@@ -399,12 +399,28 @@ pub async fn connect_from(
 
 /// 完成登录交换并用一次轻量 RPC 校验会话，成功即表示 `dsh web` 可用且凭据有效。
 pub async fn connect(credentials: &Credentials) -> Result<DshClient, ConnectError> {
+    connect_with(credentials, true).await
+}
+
+/// TUI 原生工作区模式：读取默认凭据并连接；不把登录交换得到的新 cookie 写回磁盘。
+pub async fn connect_for_tui(configured_base: Url) -> Result<DshClient, ConnectError> {
+    let paths = CredentialPaths::resolve()?;
+    let credentials = Credentials::load(&paths, configured_base)?;
+    connect_with(&credentials, false).await
+}
+
+async fn connect_with(
+    credentials: &Credentials,
+    persist_session: bool,
+) -> Result<DshClient, ConnectError> {
     let http = http_client(&credentials.base);
     let mut session = credentials.session.clone();
     if let Some(launch_url) = &credentials.launch_url {
         match exchange(&http, launch_url).await {
             Ok(cookie) => {
-                auth::save_session_to_path(&credentials.paths.session, &cookie)?;
+                if persist_session {
+                    auth::save_session_to_path(&credentials.paths.session, &cookie)?;
+                }
                 session = Some(cookie);
             }
             // DSH 重启后旧 launch token 作废，但已保存的会话 cookie 仍然有效。
@@ -1106,6 +1122,208 @@ impl DshClient {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         }))
+    }
+}
+
+/// TUI 原生 DSH 模式使用的 mux 事件；原始 JSON 值透传，由 TUI 状态机解析业务字段。
+#[derive(Debug)]
+pub enum NativeMuxEvent {
+    /// `$events` 流的一帧（ready / emit / waterfall / cancel）。
+    Events(Value),
+    /// `workspace/follow` 流的一帧（baseline / replace / upsert / remove / order ...）。
+    Workspace(Value),
+    /// 当前 follow 会话的一帧（snapshot / event / assistant-stream）。
+    Follow { session_id: String, value: Value },
+    /// follow 流结束或出错；主动切换会话时的取消不发此事件。
+    FollowEnded {
+        session_id: String,
+        error: Option<String>,
+    },
+}
+
+#[derive(Debug)]
+pub enum NativeMuxCommand {
+    OpenFollow { session_id: String },
+    CloseFollow,
+}
+
+impl DshClient {
+    pub fn base(&self) -> &Url {
+        &self.base
+    }
+
+    /// `$events/result`：回应 Host 经 `$events` 推下来的 approval / user-question waterfall。
+    pub async fn events_result(
+        &self,
+        client_id: &str,
+        event_id: &str,
+        outcome: Value,
+    ) -> Result<(), ConnectError> {
+        let _: Value = self
+            .rpc(
+                "$events/result",
+                json!({
+                    "clientId": client_id,
+                    "eventId": event_id,
+                    "outcome": outcome,
+                }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// 原生模式 mux：同时保持 `$events`、`workspace/follow` 与当前会话的 `session/follow`。
+    /// `session/follow` 由 `commands` 动态切换；mux 断开返回错误，由桥重连。
+    pub async fn run_native_mux(
+        &self,
+        events: &Sender<NativeMuxEvent>,
+        commands: &Receiver<NativeMuxCommand>,
+    ) -> Result<(), ConnectError> {
+        let mut request = mux_url(&self.base)
+            .as_str()
+            .into_client_request()
+            .map_err(|error| {
+                ConnectError::Diagnostic(format!("cannot build mux request target: {error}"))
+            })?;
+        let cookie = HeaderValue::from_str(&self.cookie.header_value()).map_err(|_| {
+            ConnectError::Diagnostic("the session cookie is not a valid header value".to_owned())
+        })?;
+        request.headers_mut().insert("Cookie", cookie);
+        let (sink, stream) = connect_mux(request, WS_CONNECT_TIMEOUT).await?.split();
+        let (mux_tx, mux_rx) = async_channel::unbounded::<MuxCommand>();
+        let _writer = AbortOnDrop(tokio::spawn(write_mux_commands(sink, mux_rx)));
+        let (frame_tx, frame_rx) = async_channel::unbounded::<Result<MuxFrame, ConnectError>>();
+        let _reader = AbortOnDrop(tokio::spawn(read_mux_frames(stream, frame_tx)));
+
+        #[derive(Clone)]
+        enum NativeRoute {
+            Events,
+            Workspace,
+            Follow(String),
+        }
+        let mut routes: HashMap<String, NativeRoute> = HashMap::new();
+        let events_stream = request_id("events");
+        routes.insert(events_stream.clone(), NativeRoute::Events);
+        let workspace_stream = request_id("workspace");
+        routes.insert(workspace_stream.clone(), NativeRoute::Workspace);
+        for (stream_id, endpoint) in [
+            (events_stream, "$events"),
+            (workspace_stream, "workspace/follow"),
+        ] {
+            mux_tx
+                .send(MuxCommand::Open {
+                    stream_id,
+                    endpoint,
+                    args: json!({}),
+                })
+                .await
+                .map_err(|_| ConnectError::Disconnected)?;
+        }
+        let mut follow: Option<(String, String)> = None;
+        loop {
+            tokio::select! {
+                frame = frame_rx.recv() => match frame {
+                    Ok(Ok(MuxFrame::Item { stream_id, value })) => {
+                        match routes.get(&stream_id).cloned() {
+                            Some(NativeRoute::Events) => {
+                                if events.send(NativeMuxEvent::Events(value)).await.is_err() {
+                                    return Ok(());
+                                }
+                            }
+                            Some(NativeRoute::Workspace) => {
+                                if events.send(NativeMuxEvent::Workspace(value)).await.is_err() {
+                                    return Ok(());
+                                }
+                            }
+                            Some(NativeRoute::Follow(session_id)) => {
+                                if events.send(NativeMuxEvent::Follow { session_id, value }).await.is_err() {
+                                    return Ok(());
+                                }
+                            }
+                            None => {}
+                        }
+                    }
+                    Ok(Ok(MuxFrame::Error { stream_id, error })) => {
+                        let message = format!("{}: {}", error.code, error.message);
+                        match routes.remove(&stream_id) {
+                            Some(NativeRoute::Follow(session_id)) => {
+                                if follow.as_ref().is_some_and(|(id, _)| id == &stream_id) {
+                                    follow = None;
+                                }
+                                let _ = events
+                                    .send(NativeMuxEvent::FollowEnded {
+                                        session_id,
+                                        error: Some(message),
+                                    })
+                                    .await;
+                            }
+                            Some(_) => {
+                                return Err(ConnectError::Rejected {
+                                    code: error.code,
+                                    message: error.message,
+                                });
+                            }
+                            None => {}
+                        }
+                    }
+                    Ok(Ok(MuxFrame::End { stream_id })) => {
+                        match routes.remove(&stream_id) {
+                            Some(NativeRoute::Follow(session_id)) => {
+                                if follow.as_ref().is_some_and(|(id, _)| id == &stream_id) {
+                                    follow = None;
+                                }
+                                let _ = events
+                                    .send(NativeMuxEvent::FollowEnded {
+                                        session_id,
+                                        error: None,
+                                    })
+                                    .await;
+                            }
+                            Some(_) => return Err(ConnectError::Disconnected),
+                            None => {}
+                        }
+                    }
+                    Ok(Err(error)) => return Err(error),
+                    Err(_) => return Err(ConnectError::Disconnected),
+                },
+                command = commands.recv() => match command {
+                    Ok(NativeMuxCommand::OpenFollow { session_id }) => {
+                        if let Some((old_stream, _)) = follow.take() {
+                            routes.remove(&old_stream);
+                            let _ = mux_tx.send(MuxCommand::Cancel { stream_id: old_stream }).await;
+                        }
+                        let stream_id = request_id("follow");
+                        routes.insert(stream_id.clone(), NativeRoute::Follow(session_id.clone()));
+                        follow = Some((stream_id.clone(), session_id.clone()));
+                        let args = json!({
+                            "request": {
+                                "address": { "kind": "session", "sessionId": session_id },
+                                "assistantStream": true,
+                                "maxMessages": 100
+                            }
+                        });
+                        if mux_tx
+                            .send(MuxCommand::Open {
+                                stream_id,
+                                endpoint: "session/follow",
+                                args,
+                            })
+                            .await
+                            .is_err()
+                        {
+                            return Err(ConnectError::Disconnected);
+                        }
+                    }
+                    Ok(NativeMuxCommand::CloseFollow) => {
+                        if let Some((old_stream, _)) = follow.take() {
+                            routes.remove(&old_stream);
+                            let _ = mux_tx.send(MuxCommand::Cancel { stream_id: old_stream }).await;
+                        }
+                    }
+                    Err(_) => return Ok(()),
+                }
+            }
+        }
     }
 }
 

@@ -677,6 +677,18 @@
       "file": "src/tui/mermaid/timeline.rs",
       "literal": "Timeline event cannot be empty",
       "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/dsh_client.rs",
+      "item": "DshClient::run_native_mux",
+      "rule": "rust.english",
+      "reason": "原生 mux 的协议诊断只经日志/ConnectError 细节上报，与既有 subscribe_with_work_timeout 同规则"
+    },
+    {
+      "file": "src/tui/native.rs",
+      "item": "expand_home",
+      "rule": "rust.english",
+      "reason": "HOME 是环境变量名，用于目录展开，不是界面文案"
     }
   ]
 }

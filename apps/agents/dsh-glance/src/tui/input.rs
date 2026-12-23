@@ -180,6 +180,16 @@ impl MultilineInput {
         true
     }
 
+    /// 把光标放到第 `line` 条视觉行的显示列 `column`（鼠标点击提示框时用）。
+    pub fn cursor_to_visual_line(&mut self, line_index: usize, column: usize, width: usize) {
+        let ranges = wrapped_lines(&self.text, width.max(1));
+        let Some(&(start, end)) = ranges.get(line_index) else {
+            return;
+        };
+        let offset = offset_at_width(&self.text[start..end], column);
+        self.cursor = start + offset;
+    }
+
     pub fn handle_key(&mut self, key: &KeyEvent, width: usize) -> bool {
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return false;

@@ -57,7 +57,6 @@ const TUI_FORBIDDEN = [
   'crate::blur',
   'crate::style',
   'crate::onboarding',
-  'crate::dsh_client',
   'crate::session_tracker',
   'crate::retry',
   'crate::file_watch',
@@ -69,6 +68,7 @@ const TUI_ALLOWED_CRATE_MODULES = new Set([
   'crate::i18n',
   'crate::auth',
   'crate::tui',
+  'crate::dsh_client',
 ]);
 
 function walkTuiSources(directory, out = []) {

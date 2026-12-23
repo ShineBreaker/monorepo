@@ -3,6 +3,7 @@
 use super::bridge::{BridgeCommand, BridgeEvent, ConnectionPhase, HISTORY_PAGE_LIMIT};
 use super::error::{SecretRedactor, UiError};
 use super::input::{key_to_input_request, InputState, MultilineInput};
+use super::native::{NativeCommand, NativeConnection, NativeEvent, NativeModal, NativeState};
 use super::osc7501::{BlockedInfo, BlockedKind, LiveRound, OscTracker, StatusSignals};
 use super::render::EntryRenderCache;
 use crate::ds_bot::{
@@ -11,10 +12,47 @@ use crate::ds_bot::{
     RunOutput, RunStatus, RunView,
 };
 use crate::i18n::{self, LocalizedMessage};
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::layout::Rect;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 pub type EntryId = u64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatMode {
+    Workspace,
+    Bot,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClickAction {
+    SwitchMode,
+    BotSelect(usize),
+    NativeNewSession,
+    NativeWorkspace(String),
+    NativeSession(String),
+    OpenDirectory,
+    OpenModelPicker,
+    OpenSessionPicker,
+    PromptFocus,
+    PromptCaret { line: usize, col: u16, width: u16 },
+    ModalChoice(usize),
+    ModalAddWorkspace(bool),
+    ModalApproval(bool),
+    ModalConfirm,
+    ModalCancel,
+    SidebarBackdrop,
+    DismissOverlay,
+}
+
+#[derive(Clone, Debug)]
+pub struct HitRegion {
+    pub rect: Rect,
+    pub action: ClickAction,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConnectionState {
@@ -262,6 +300,10 @@ pub struct App {
     pub viewport: (u16, u16),
     pub sidebar_hidden: bool,
     pub sidebar_overlay: bool,
+    pub mode: ChatMode,
+    pub native: NativeState,
+    pub hit_regions: Vec<HitRegion>,
+    pub sidebar_rect: Rect,
     deferred_selection: Option<DeferredSelection>,
 }
 
@@ -317,6 +359,10 @@ impl App {
             viewport: (80, 24),
             sidebar_hidden: false,
             sidebar_overlay: false,
+            mode: ChatMode::Bot,
+            native: NativeState::new(PathBuf::from("."), false),
+            hit_regions: Vec::new(),
+            sidebar_rect: Rect::default(),
             deferred_selection: None,
         };
         if config_error.is_some() {
@@ -473,6 +519,61 @@ impl App {
 
     /// 每次状态变化后调用；内部 tracker 去重，重复调用幂等。
     pub fn sync_osc(&mut self) {
+        if self.mode == ChatMode::Workspace {
+            let bot_key = self
+                .native
+                .current_session
+                .as_deref()
+                .map(sanitize_single_line);
+            let title_source = if !self.native.session_title.trim().is_empty() {
+                self.native.session_title.clone()
+            } else {
+                self.native.active_dir_display()
+            };
+            let bot_title = Some(sanitize_single_line(&title_source));
+            let pending = match &self.native.modal {
+                Some(NativeModal::Approval {
+                    tool_name, reason, ..
+                }) => {
+                    let summary = reason.as_deref().unwrap_or(tool_name.as_str());
+                    Some(BlockedInfo {
+                        kind: BlockedKind::Permission,
+                        summary: Some(self.redactor.redact(summary)),
+                    })
+                }
+                Some(NativeModal::Question {
+                    questions, index, ..
+                }) => {
+                    let summary = questions
+                        .get(*index)
+                        .map(|question| self.redactor.redact(&question.question));
+                    Some(BlockedInfo {
+                        kind: BlockedKind::Question,
+                        summary,
+                    })
+                }
+                _ => None,
+            };
+            let busy = matches!(self.native.connection, NativeConnection::Connecting { .. })
+                || self.native.running
+                || self.native.timeline_loading;
+            let live_round = if self.native.running {
+                Some(LiveRound::Working)
+            } else {
+                None
+            };
+            let signals = StatusSignals {
+                bot_key,
+                bot_title,
+                pending,
+                busy,
+                live_round,
+            };
+            if let Some(sequence) = self.osc.observe(&signals) {
+                self.pending_osc.push(sequence);
+            }
+            return;
+        }
         if matches!(self.connection, ConnectionState::ConfigError(_)) {
             return;
         }
@@ -1378,6 +1479,13 @@ impl App {
 
     /// 提示框文本区可用宽度：与 render 的边距/边框/内边距保持同一口径。
     fn prompt_input_width(&self) -> usize {
+        if self.mode == ChatMode::Workspace && self.native.in_home() {
+            let padding: u16 = if self.viewport.0 < 44 { 1 } else { 2 };
+            let home_width = 74
+                .min(self.viewport.0.saturating_sub(padding.saturating_mul(2)))
+                .max(1);
+            return usize::from(home_width.saturating_sub(5)).max(1);
+        }
         let sidebar = if self.sidebar_docked() { 42 } else { 0 };
         let pane = usize::from(self.viewport.0.saturating_sub(sidebar));
         let margin = if pane < 20 {
@@ -1418,6 +1526,826 @@ impl App {
             self.sidebar_hidden = !self.sidebar_hidden;
         } else {
             self.sidebar_overlay = !self.sidebar_overlay;
+        }
+    }
+
+    /// 生产入口在 Bot 状态机建好后切换到原生工作区模式；单元测试默认仍从 Bot 模式开始。
+    pub fn enable_workspace_mode(
+        &mut self,
+        initial_dir: PathBuf,
+        ask_workspace_on_load: bool,
+        start_error: Option<UiError>,
+    ) {
+        self.mode = ChatMode::Workspace;
+        let mut native = NativeState::new(initial_dir, ask_workspace_on_load);
+        if let Some(error) = start_error {
+            native.connection = NativeConnection::Failed(error);
+        }
+        self.native = native;
+        self.help_open = false;
+        self.help_scroll = 0;
+        self.sidebar_overlay = false;
+        self.sync_osc();
+    }
+
+    pub fn drain_native_commands(&mut self) -> Vec<NativeCommand> {
+        self.native.drain_commands()
+    }
+
+    pub fn on_native_event(&mut self, event: NativeEvent) {
+        self.native.on_event(event);
+        self.sync_osc();
+    }
+
+    pub fn toggle_mode(&mut self) {
+        self.mode = match self.mode {
+            ChatMode::Workspace => ChatMode::Bot,
+            ChatMode::Bot => ChatMode::Workspace,
+        };
+        self.sync_osc();
+    }
+
+    fn native_scroll_up(&mut self, lines: usize) {
+        let total = self.native.scroll.max_scroll;
+        if total == 0 {
+            return;
+        }
+        self.native.scroll.scroll_back = self
+            .native
+            .scroll
+            .scroll_back
+            .saturating_add(lines)
+            .min(total);
+        self.native.scroll.follow = false;
+    }
+
+    fn native_scroll_down(&mut self, lines: usize) {
+        if self.native.scroll.scroll_back == 0 {
+            return;
+        }
+        self.native.scroll.scroll_back = self.native.scroll.scroll_back.saturating_sub(lines);
+        if self.native.scroll.scroll_back == 0 {
+            self.native.scroll.new_content = false;
+        }
+    }
+
+    fn native_page_up(&mut self) {
+        let view = self.native.scroll.viewport_lines.max(1);
+        self.native_scroll_up(view);
+        if self.native.scroll.scroll_back >= self.native.scroll.max_scroll && self.native.has_older
+        {
+            self.native.request_older_page();
+        }
+    }
+
+    fn native_page_down(&mut self) {
+        let view = self.native.scroll.viewport_lines.max(1);
+        self.native_scroll_down(view);
+        if self.native.scroll.scroll_back == 0 {
+            self.native_scroll_to_bottom();
+        }
+    }
+
+    fn native_scroll_to_bottom(&mut self) {
+        self.native.scroll.follow = true;
+        self.native.scroll.scroll_back = 0;
+        self.native.scroll.new_content = false;
+    }
+
+    fn open_native_directory_modal(&mut self) {
+        let current = self.native.active_dir.display().to_string();
+        self.native.modal = Some(NativeModal::OpenDirectory {
+            input: InputState::from_value(current),
+            error: None,
+        });
+    }
+
+    fn open_native_session_picker(&mut self) {
+        let rows = self.native.modal_session_rows();
+        let selected = self
+            .native
+            .current_session
+            .as_deref()
+            .and_then(|id| rows.iter().position(|(session_id, _, _)| session_id == id))
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        self.native.modal = Some(NativeModal::SessionPicker { selected });
+    }
+
+    fn open_native_model_picker(&mut self) {
+        let Some(catalog) = &self.native.catalog else {
+            self.native.notice = Some(i18n::t("tui.native.model_pending"));
+            return;
+        };
+        let flat = catalog.flat();
+        if flat.is_empty() {
+            self.native.notice = Some(i18n::t("tui.native.model_empty"));
+            return;
+        }
+        let selected = self
+            .native
+            .selected_model
+            .as_ref()
+            .and_then(|choice| {
+                flat.iter().position(|model| {
+                    model.provider == choice.provider && model.model == choice.model
+                })
+            })
+            .unwrap_or(0);
+        self.native.modal = Some(NativeModal::ModelPicker { selected });
+    }
+
+    fn handle_help_key(&mut self, key: KeyEvent) {
+        if key.code == KeyCode::Esc || key.code == KeyCode::F(1) {
+            self.help_open = false;
+            self.help_scroll = 0;
+            return;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q') {
+            self.set_notice_message(i18n::t("tui.notice.quit_blocked"));
+            return;
+        }
+        let page = self.help_viewport.max(1);
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.help_scroll = self.help_scroll.saturating_sub(1);
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.help_scroll = self.help_scroll.saturating_add(1).min(self.help_max_scroll);
+            }
+            KeyCode::PageUp => {
+                self.help_scroll = self.help_scroll.saturating_sub(page);
+            }
+            KeyCode::PageDown => {
+                self.help_scroll = self
+                    .help_scroll
+                    .saturating_add(page)
+                    .min(self.help_max_scroll);
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_workspace_key(&mut self, key: KeyEvent) {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let input_width = self.prompt_input_width();
+        if control && key.code == KeyCode::Char('q') {
+            if self.native.modal.is_none() && !self.native.running {
+                self.quit = Some(QuitReason::Normal);
+            } else {
+                self.native.notice = Some(i18n::t("tui.notice.quit_blocked"));
+            }
+            return;
+        }
+        if control && key.code == KeyCode::Char('x') {
+            self.native.request_cancel();
+            return;
+        }
+        if control && key.code == KeyCode::Char('n') {
+            self.native.start_new_session();
+            return;
+        }
+        if control && key.code == KeyCode::Char('o') {
+            self.open_native_directory_modal();
+            return;
+        }
+        if control && key.code == KeyCode::Char('s') {
+            self.open_native_session_picker();
+            return;
+        }
+        if control && key.code == KeyCode::Char('g') {
+            self.open_native_model_picker();
+            return;
+        }
+        if control && key.code == KeyCode::Char('b') {
+            self.toggle_sidebar();
+            return;
+        }
+        if (control && key.code == KeyCode::Char('r')) || key.code == KeyCode::F(5) {
+            if matches!(
+                self.native.connection,
+                NativeConnection::Failed(_) | NativeConnection::Connecting { .. }
+            ) {
+                self.native.pending_commands.push(NativeCommand::Retry);
+            } else {
+                self.native
+                    .pending_commands
+                    .push(NativeCommand::RefreshCatalog);
+                self.native
+                    .pending_commands
+                    .push(NativeCommand::RefreshSessions);
+            }
+            return;
+        }
+        if control && key.code == KeyCode::Char('l') {
+            self.native.reload_current_session();
+            return;
+        }
+        if control && key.code == KeyCode::Char('j') {
+            self.native.input.handle_key(&key, input_width);
+            return;
+        }
+        if control && key.code == KeyCode::End {
+            self.native_scroll_to_bottom();
+            return;
+        }
+        if self.sidebar_overlay_open() {
+            if key.code == KeyCode::Esc {
+                self.sidebar_overlay = false;
+            }
+            return;
+        }
+        match key.code {
+            KeyCode::F(1) => {
+                self.help_open = true;
+                self.help_scroll = 0;
+                self.help_max_scroll = 0;
+            }
+            KeyCode::Up => {
+                if !self.native.input.handle_key(&key, input_width) {
+                    self.native_scroll_up(1);
+                }
+            }
+            KeyCode::Down => {
+                if !self.native.input.handle_key(&key, input_width) {
+                    self.native_scroll_down(1);
+                }
+            }
+            KeyCode::PageUp => self.native_page_up(),
+            KeyCode::PageDown => self.native_page_down(),
+            KeyCode::Esc => {}
+            KeyCode::Enter => {
+                if shift || control || alt {
+                    self.native.input.handle_key(&key, input_width);
+                } else {
+                    self.native.submit_prompt();
+                }
+            }
+            _ => {
+                self.native.input.handle_key(&key, input_width);
+            }
+        }
+    }
+
+    fn handle_native_modal_key(&mut self, key: KeyEvent) {
+        let Some(modal) = self.native.modal.clone() else {
+            return;
+        };
+        match modal {
+            NativeModal::ModelPicker { mut selected } => {
+                let count = self.native.modal_model_choices().len();
+                match key.code {
+                    KeyCode::Esc => self.native.close_active_modal(),
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        selected = selected.saturating_sub(1);
+                        if let Some(NativeModal::ModelPicker { selected: slot }) =
+                            &mut self.native.modal
+                        {
+                            *slot = selected;
+                        }
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        if count > 0 {
+                            selected = (selected + 1).min(count - 1);
+                            if let Some(NativeModal::ModelPicker { selected: slot }) =
+                                &mut self.native.modal
+                            {
+                                *slot = selected;
+                            }
+                        }
+                    }
+                    KeyCode::Enter => self.native.select_model_index(selected),
+                    _ => {}
+                }
+            }
+            NativeModal::SessionPicker { mut selected } => {
+                let rows = self.native.modal_session_rows();
+                let count = rows.len() + 1;
+                match key.code {
+                    KeyCode::Esc => self.native.close_active_modal(),
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        selected = selected.saturating_sub(1);
+                        if let Some(NativeModal::SessionPicker { selected: slot }) =
+                            &mut self.native.modal
+                        {
+                            *slot = selected;
+                        }
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        selected = (selected + 1).min(count - 1);
+                        if let Some(NativeModal::SessionPicker { selected: slot }) =
+                            &mut self.native.modal
+                        {
+                            *slot = selected;
+                        }
+                    }
+                    KeyCode::Enter => {
+                        if selected == 0 {
+                            self.native.start_new_session();
+                            self.native.close_active_modal();
+                        } else if let Some((id, _, _)) = rows.get(selected - 1).cloned() {
+                            self.native.open_session(&id);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            NativeModal::OpenDirectory { mut input, .. } => match key.code {
+                KeyCode::Esc => self.native.close_active_modal(),
+                KeyCode::Enter => self.native.submit_open_directory(),
+                _ => {
+                    if key_to_input_request(&key).is_some() {
+                        let _ = input.handle_key(&key);
+                    }
+                    if let Some(NativeModal::OpenDirectory { input: slot, error }) =
+                        &mut self.native.modal
+                    {
+                        *slot = input;
+                        *error = None;
+                    }
+                }
+            },
+            NativeModal::WorkspaceConfirm { selected_add, .. } => match key.code {
+                KeyCode::Esc => self.native.close_active_modal(),
+                KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Tab
+                | KeyCode::BackTab
+                | KeyCode::Char('h')
+                | KeyCode::Char('l') => {
+                    if let Some(NativeModal::WorkspaceConfirm {
+                        selected_add: slot, ..
+                    }) = &mut self.native.modal
+                    {
+                        *slot = !*slot;
+                    }
+                }
+                KeyCode::Char('y') | KeyCode::Char('Y') => self.native.confirm_workspace(true),
+                KeyCode::Char('n') | KeyCode::Char('N') => self.native.confirm_workspace(false),
+                KeyCode::Enter => self.native.confirm_workspace(selected_add),
+                _ => {}
+            },
+            NativeModal::Approval { selected_allow, .. } => match key.code {
+                KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Tab
+                | KeyCode::BackTab
+                | KeyCode::Char('h')
+                | KeyCode::Char('l') => {
+                    if let Some(NativeModal::Approval {
+                        selected_allow: slot,
+                        ..
+                    }) = &mut self.native.modal
+                    {
+                        *slot = !*slot;
+                    }
+                }
+                KeyCode::Char('y') | KeyCode::Char('Y') => self.native.answer_approval(true),
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                    self.native.answer_approval(false)
+                }
+                KeyCode::Enter => self.native.answer_approval(selected_allow),
+                _ => {}
+            },
+            NativeModal::Question {
+                questions,
+                index,
+                selected,
+                custom,
+                ..
+            } => {
+                let option_count = questions
+                    .get(index)
+                    .map(|question| question.options.len())
+                    .unwrap_or(0);
+                if selected >= option_count {
+                    let mut input = custom.unwrap_or_else(InputState::new);
+                    match key.code {
+                        KeyCode::Esc => {}
+                        KeyCode::Enter => {
+                            let text = input.value().trim().to_owned();
+                            if text.is_empty() {
+                                if let Some(NativeModal::Question { custom: slot, .. }) =
+                                    &mut self.native.modal
+                                {
+                                    *slot = Some(input);
+                                }
+                            } else {
+                                self.native.answer_question_flow(Some(text));
+                            }
+                        }
+                        _ => {
+                            if key_to_input_request(&key).is_some() {
+                                let _ = input.handle_key(&key);
+                            }
+                            if let Some(NativeModal::Question { custom: slot, .. }) =
+                                &mut self.native.modal
+                            {
+                                *slot = Some(input);
+                            }
+                        }
+                    }
+                } else {
+                    match key.code {
+                        KeyCode::Up | KeyCode::Char('k') => {
+                            let next = selected.saturating_sub(1);
+                            if let Some(NativeModal::Question { selected: slot, .. }) =
+                                &mut self.native.modal
+                            {
+                                *slot = next;
+                            }
+                        }
+                        KeyCode::Down | KeyCode::Char('j') => {
+                            let next = (selected + 1).min(option_count);
+                            if let Some(NativeModal::Question {
+                                selected: slot,
+                                custom,
+                                ..
+                            }) = &mut self.native.modal
+                            {
+                                *slot = next;
+                                if next == option_count && custom.is_none() {
+                                    *custom = Some(InputState::new());
+                                }
+                            }
+                        }
+                        KeyCode::Enter => self.native.answer_question_flow(None),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    fn rect_contains(x: u16, y: u16, rect: Rect) -> bool {
+        x >= rect.x
+            && x < rect.x.saturating_add(rect.width)
+            && y >= rect.y
+            && y < rect.y.saturating_add(rect.height)
+    }
+
+    pub fn on_mouse(&mut self, mouse: MouseEvent) {
+        match mouse.kind {
+            MouseEventKind::ScrollUp => self.on_mouse_wheel(mouse.column, mouse.row, -3),
+            MouseEventKind::ScrollDown => self.on_mouse_wheel(mouse.column, mouse.row, 3),
+            MouseEventKind::Down(MouseButton::Left) => self.click_at(mouse.column, mouse.row),
+            _ => {}
+        }
+    }
+
+    fn on_mouse_wheel(&mut self, column: u16, row: u16, delta: i32) {
+        if self.help_open {
+            if delta < 0 {
+                self.help_scroll = self.help_scroll.saturating_sub(3);
+            } else {
+                self.help_scroll = self.help_scroll.saturating_add(3).min(self.help_max_scroll);
+            }
+            return;
+        }
+        if self.mode == ChatMode::Workspace {
+            if self.native.modal.is_some() {
+                match &self.native.modal {
+                    Some(NativeModal::ModelPicker { selected }) => {
+                        let count = self.native.modal_model_choices().len();
+                        if count > 0 {
+                            let next = if delta < 0 {
+                                selected.saturating_sub(1)
+                            } else {
+                                (selected + 1).min(count - 1)
+                            };
+                            if let Some(NativeModal::ModelPicker { selected }) =
+                                &mut self.native.modal
+                            {
+                                *selected = next;
+                            }
+                        }
+                    }
+                    Some(NativeModal::SessionPicker { selected }) => {
+                        let count = self.native.modal_session_rows().len() + 1;
+                        let next = if delta < 0 {
+                            selected.saturating_sub(1)
+                        } else {
+                            (selected + 1).min(count - 1)
+                        };
+                        if let Some(NativeModal::SessionPicker { selected }) =
+                            &mut self.native.modal
+                        {
+                            *selected = next;
+                        }
+                    }
+                    _ => {}
+                }
+                return;
+            }
+            if !self.sidebar_rect.is_empty() && Self::rect_contains(column, row, self.sidebar_rect)
+            {
+                if delta < 0 {
+                    self.native.sidebar_scroll = self.native.sidebar_scroll.saturating_sub(3);
+                } else {
+                    self.native.sidebar_scroll = self.native.sidebar_scroll.saturating_add(3);
+                }
+                return;
+            }
+            if delta < 0 {
+                self.native_scroll_up(3);
+            } else {
+                self.native_scroll_down(3);
+            }
+        } else if self.modal.is_none() {
+            if delta < 0 {
+                self.scroll_up(3);
+            } else {
+                self.scroll_down(3);
+            }
+        }
+    }
+
+    fn click_at(&mut self, x: u16, y: u16) {
+        let target = self
+            .hit_regions
+            .iter()
+            .rev()
+            .find(|region| Self::rect_contains(x, y, region.rect))
+            .map(|region| (region.rect, region.action.clone()));
+        let Some((rect, action)) = target else {
+            return;
+        };
+        self.perform_click(action, x.saturating_sub(rect.x), y);
+    }
+
+    fn perform_click(&mut self, action: ClickAction, local_x: u16, y: u16) {
+        let _ = y;
+        match action {
+            ClickAction::SwitchMode => self.toggle_mode(),
+            ClickAction::BotSelect(index) => {
+                if self.active_run.is_some() {
+                    self.set_notice_message(i18n::t("tui.notice.run_active"));
+                } else if index < self.bots.len() && self.selected_bot != Some(index) {
+                    self.change_selected_bot(Some(index));
+                }
+            }
+            ClickAction::NativeNewSession => {
+                self.native.start_new_session();
+                self.native.close_active_modal();
+            }
+            ClickAction::NativeWorkspace(id) => {
+                if let Some(workspace) = self
+                    .native
+                    .workspaces
+                    .items
+                    .iter()
+                    .find(|workspace| workspace.id == id)
+                    .cloned()
+                {
+                    self.native.active_dir =
+                        super::native::normalize_directory(Path::new(&workspace.path));
+                    self.native.active_workspace_id = Some(id);
+                    self.native.close_active_modal();
+                    self.native.start_new_session();
+                }
+            }
+            ClickAction::NativeSession(id) => {
+                self.native.open_session(&id);
+            }
+            ClickAction::OpenDirectory => self.open_native_directory_modal(),
+            ClickAction::OpenModelPicker => self.open_native_model_picker(),
+            ClickAction::OpenSessionPicker => self.open_native_session_picker(),
+            ClickAction::PromptFocus => {}
+            ClickAction::PromptCaret {
+                line,
+                col,
+                width: caret_width,
+            } => {
+                let width = usize::from(caret_width).max(1);
+                let column = col as usize + local_x as usize;
+                if self.mode == ChatMode::Workspace
+                    && self.native.modal.is_none()
+                    && !self.help_open
+                {
+                    self.native.input.cursor_to_visual_line(line, column, width);
+                } else if self.mode == ChatMode::Bot && self.modal.is_none() && !self.help_open {
+                    self.input.cursor_to_visual_line(line, column, width);
+                }
+            }
+            ClickAction::ModalChoice(index) => match self.mode {
+                ChatMode::Workspace => self.click_native_modal_choice(index),
+                ChatMode::Bot => self.click_bot_modal_choice(index),
+            },
+            ClickAction::ModalAddWorkspace(add) => self.native.confirm_workspace(add),
+            ClickAction::ModalApproval(allow) => match self.mode {
+                ChatMode::Workspace => self.native.answer_approval(allow),
+                ChatMode::Bot => self.click_bot_modal_approval(allow),
+            },
+            ClickAction::ModalConfirm => match self.mode {
+                ChatMode::Workspace => self.confirm_native_modal(),
+                ChatMode::Bot => self.confirm_bot_modal(),
+            },
+            ClickAction::ModalCancel => match self.mode {
+                ChatMode::Workspace => self.cancel_native_modal(),
+                ChatMode::Bot => {
+                    if !self.modal_submitting() {
+                        self.close_or_back_modal();
+                        self.sync_osc();
+                    }
+                }
+            },
+            ClickAction::SidebarBackdrop => {
+                self.sidebar_overlay = false;
+            }
+            ClickAction::DismissOverlay => {
+                if self.help_open {
+                    self.help_open = false;
+                    self.help_scroll = 0;
+                } else if self.sidebar_overlay_open() {
+                    self.sidebar_overlay = false;
+                } else if self.mode == ChatMode::Workspace && self.native.modal.is_some() {
+                    self.cancel_native_modal();
+                } else if self.mode == ChatMode::Bot
+                    && self.modal.is_some()
+                    && !self.modal_submitting()
+                {
+                    self.close_or_back_modal();
+                    self.sync_osc();
+                }
+            }
+        }
+    }
+
+    fn click_bot_modal_approval(&mut self, allow: bool) {
+        if self.modal_submitting() {
+            return;
+        }
+        let Some(ModalState::Approval { action, .. }) = self.modal.clone() else {
+            return;
+        };
+        let choice = if allow {
+            ApprovalChoice::Allow
+        } else {
+            ApprovalChoice::Reject
+        };
+        if let Some(ModalState::Approval { selected, .. }) = &mut self.modal {
+            *selected = choice.clone();
+        }
+        let _ = self.submit_respond(action.action_id.clone(), RespondAnswer::Approval(choice));
+        self.sync_osc();
+    }
+
+    fn click_bot_modal_choice(&mut self, index: usize) {
+        if self.modal_submitting() {
+            return;
+        }
+        match self.modal.clone() {
+            Some(ModalState::Approval { action, .. }) => {
+                self.click_bot_modal_approval(index == 0);
+                let _ = action;
+            }
+            Some(ModalState::Question {
+                action, options, ..
+            }) => {
+                if index < options.len() {
+                    let label = options[index].label.clone();
+                    let _ = self.submit_respond(
+                        action.action_id.clone(),
+                        RespondAnswer::Selected(vec![label]),
+                    );
+                } else {
+                    self.modal = Some(ModalState::QuestionCustom {
+                        action,
+                        input: InputState::new(),
+                        submitting: false,
+                        error: None,
+                    });
+                }
+                self.sync_osc();
+            }
+            _ => {}
+        }
+    }
+
+    fn confirm_bot_modal(&mut self) {
+        if self.modal_submitting() {
+            return;
+        }
+        match self.modal.clone() {
+            Some(ModalState::Approval {
+                action, selected, ..
+            }) => {
+                let _ = self
+                    .submit_respond(action.action_id.clone(), RespondAnswer::Approval(selected));
+            }
+            Some(ModalState::Question {
+                action,
+                selected,
+                options,
+                ..
+            }) => {
+                if selected < options.len() {
+                    let label = options[selected].label.clone();
+                    let _ = self.submit_respond(
+                        action.action_id.clone(),
+                        RespondAnswer::Selected(vec![label]),
+                    );
+                } else {
+                    self.modal = Some(ModalState::QuestionCustom {
+                        action,
+                        input: InputState::new(),
+                        submitting: false,
+                        error: None,
+                    });
+                }
+            }
+            Some(ModalState::QuestionCustom { .. }) => {
+                if let Some(ModalState::QuestionCustom { action, input, .. }) = self.modal.clone() {
+                    let text = input.value().trim().to_owned();
+                    if !text.is_empty() {
+                        let _ = self
+                            .submit_respond(action.action_id.clone(), RespondAnswer::Custom(text));
+                    }
+                }
+            }
+            Some(ModalState::Unavailable { .. }) => {
+                self.set_notice_message(i18n::t("tui.notice.external_action_required"));
+            }
+            None => {}
+        }
+        self.sync_osc();
+    }
+
+    fn click_native_modal_choice(&mut self, index: usize) {
+        match self.native.modal.clone() {
+            Some(NativeModal::ModelPicker { .. }) => self.native.select_model_index(index),
+            Some(NativeModal::SessionPicker { .. }) => {
+                let rows = self.native.modal_session_rows();
+                if index == 0 {
+                    self.native.start_new_session();
+                    self.native.close_active_modal();
+                } else if let Some((id, _, _)) = rows.get(index - 1).cloned() {
+                    self.native.open_session(&id);
+                }
+            }
+            Some(NativeModal::Question {
+                questions,
+                index: question_index,
+                ..
+            }) => {
+                let option_count = questions
+                    .get(question_index)
+                    .map(|question| question.options.len())
+                    .unwrap_or(0);
+                if index < option_count {
+                    if let Some(NativeModal::Question { selected, .. }) = &mut self.native.modal {
+                        *selected = index;
+                    }
+                    self.native.answer_question_flow(None);
+                } else {
+                    if let Some(NativeModal::Question {
+                        selected, custom, ..
+                    }) = &mut self.native.modal
+                    {
+                        *selected = option_count;
+                        if custom.is_none() {
+                            *custom = Some(InputState::new());
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn confirm_native_modal(&mut self) {
+        match self.native.modal.clone() {
+            Some(NativeModal::OpenDirectory { .. }) => self.native.submit_open_directory(),
+            Some(NativeModal::WorkspaceConfirm { selected_add, .. }) => {
+                self.native.confirm_workspace(selected_add)
+            }
+            Some(NativeModal::Approval { selected_allow, .. }) => {
+                self.native.answer_approval(selected_allow)
+            }
+            Some(NativeModal::ModelPicker { selected }) => self.native.select_model_index(selected),
+            Some(NativeModal::SessionPicker { selected }) => {
+                let rows = self.native.modal_session_rows();
+                if selected == 0 {
+                    self.native.start_new_session();
+                    self.native.close_active_modal();
+                } else if let Some((id, _, _)) = rows.get(selected - 1).cloned() {
+                    self.native.open_session(&id);
+                }
+            }
+            Some(NativeModal::Question { .. }) => {
+                self.native.answer_question_flow(None);
+            }
+            None => {}
+        }
+    }
+
+    fn cancel_native_modal(&mut self) {
+        match self.native.modal.clone() {
+            Some(NativeModal::Approval { .. }) => self.native.answer_approval(false),
+            Some(NativeModal::Question { .. }) => {}
+            _ => self.native.close_active_modal(),
         }
     }
 
@@ -1519,56 +2447,97 @@ impl App {
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return;
         }
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && key.code == KeyCode::Char('c') {
             self.quit = Some(QuitReason::Interrupted);
             return;
         }
-        if matches!(self.connection, ConnectionState::ConfigError(_)) {
-            if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q') {
-                self.quit = Some(QuitReason::StartupError);
-            }
+        if control && (key.code == KeyCode::Char('t') || key.code == KeyCode::Char('m')) {
+            self.toggle_mode();
             return;
         }
-        if self.modal.is_some() {
-            self.handle_modal_key(key);
-            return;
+        match self.mode {
+            ChatMode::Workspace => {
+                if self.native.modal.is_some() {
+                    if control && key.code == KeyCode::Char('q') {
+                        self.native.notice = Some(i18n::t("tui.notice.quit_blocked"));
+                        return;
+                    }
+                    self.handle_native_modal_key(key);
+                    return;
+                }
+                if self.help_open {
+                    self.handle_help_key(key);
+                    return;
+                }
+                self.handle_workspace_key(key);
+            }
+            ChatMode::Bot => {
+                if matches!(self.connection, ConnectionState::ConfigError(_)) {
+                    if control && key.code == KeyCode::Char('q') {
+                        self.quit = Some(QuitReason::StartupError);
+                    }
+                    return;
+                }
+                if self.modal.is_some() {
+                    self.handle_modal_key(key);
+                    return;
+                }
+                if self.help_open {
+                    self.handle_help_key(key);
+                    return;
+                }
+                self.handle_normal_key(key);
+            }
         }
-        if self.help_open {
-            if key.code == KeyCode::Esc || key.code == KeyCode::F(1) {
-                self.help_open = false;
-                self.help_scroll = 0;
-                return;
-            }
-            if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q') {
-                self.set_notice_message(i18n::t("tui.notice.quit_blocked"));
-                return;
-            }
-            let page = self.help_viewport.max(1);
-            match key.code {
-                KeyCode::Up | KeyCode::Char('k') => {
-                    self.help_scroll = self.help_scroll.saturating_sub(1);
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    self.help_scroll = self.help_scroll.saturating_add(1).min(self.help_max_scroll);
-                }
-                KeyCode::PageUp => {
-                    self.help_scroll = self.help_scroll.saturating_sub(page);
-                }
-                KeyCode::PageDown => {
-                    self.help_scroll = self
-                        .help_scroll
-                        .saturating_add(page)
-                        .min(self.help_max_scroll);
-                }
-                _ => {}
-            }
-            return;
-        }
-        self.handle_normal_key(key);
     }
 
     /// bracketed paste：聊天输入保留换行（绝不把换行当作 Enter 提交），弹层自定义输入折成单行。
     pub fn on_paste(&mut self, text: String) {
+        if self.mode == ChatMode::Workspace {
+            if self.help_open {
+                return;
+            }
+            match self.native.modal.as_mut() {
+                Some(NativeModal::OpenDirectory { input, error }) => {
+                    let cleaned = sanitize_single_line(&text);
+                    if !cleaned.is_empty() {
+                        input.insert_text(&cleaned);
+                        *error = None;
+                    }
+                    return;
+                }
+                Some(NativeModal::Question {
+                    questions,
+                    index,
+                    selected,
+                    custom,
+                    ..
+                }) => {
+                    let option_count = questions
+                        .get(*index)
+                        .map(|question| question.options.len())
+                        .unwrap_or(0);
+                    if *selected >= option_count {
+                        let cleaned = sanitize_single_line(&text);
+                        if !cleaned.is_empty() {
+                            custom
+                                .get_or_insert_with(InputState::new)
+                                .insert_text(&cleaned);
+                        }
+                    }
+                    return;
+                }
+                Some(_) => return,
+                None => {}
+            }
+            let cleaned = sanitize_display_text(&text);
+            if cleaned.is_empty() {
+                return;
+            }
+            self.native.input.insert_text(&cleaned);
+            return;
+        }
         if matches!(self.connection, ConnectionState::ConfigError(_)) {
             return;
         }
@@ -1599,6 +2568,11 @@ impl App {
 
     pub fn on_resize(&mut self) {
         self.scroll.scroll_back = self.scroll.scroll_back.min(self.scroll.max_scroll);
+        self.native.scroll.scroll_back = self
+            .native
+            .scroll
+            .scroll_back
+            .min(self.native.scroll.max_scroll);
         self.help_scroll = self.help_scroll.min(self.help_max_scroll);
     }
 
@@ -2742,6 +3716,8 @@ pub(crate) fn sanitize_single_line(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::tui::native::NativeConnectPhase;
+
     use super::*;
     use crate::tui::error::ConfigProblem;
     use base64::engine::general_purpose::STANDARD;
@@ -5332,5 +6308,195 @@ mod tests {
         assert_eq!(app.input.cursor(), 2);
         app.on_key(plain(KeyCode::Down));
         assert_eq!(app.input.cursor(), 5);
+    }
+
+    #[test]
+    fn workspace_mode_toggles_with_ctrl_t_and_keeps_each_draft() {
+        let mut app = ready_app();
+        assert_eq!(app.mode, ChatMode::Bot);
+        app.input.set_value("bot draft");
+        app.on_key(ctrl('t'));
+        assert_eq!(app.mode, ChatMode::Workspace);
+        app.native.input.set_value("native draft");
+        app.on_key(ctrl('t'));
+        assert_eq!(app.mode, ChatMode::Bot);
+        assert_eq!(app.input.value(), "bot draft");
+        app.on_key(ctrl('t'));
+        assert_eq!(app.mode, ChatMode::Workspace);
+        assert_eq!(app.native.input.value(), "native draft");
+        app.on_key(ctrl('m'));
+        assert_eq!(app.mode, ChatMode::Bot);
+    }
+
+    #[test]
+    fn workspace_open_directory_asks_to_add_and_decline_keeps_unclassified() {
+        let mut app = ready_app();
+        app.enable_workspace_mode(PathBuf::from("/tmp"), false, None);
+        app.on_native_event(NativeEvent::Connection {
+            phase: NativeConnectPhase::Connected,
+            base_url: Some("http://127.0.0.1:3080".to_owned()),
+        });
+        app.on_native_event(NativeEvent::WorkspaceFrame {
+            frame: serde_json::json!({
+                "type": "baseline",
+                "value": {"items": [], "archivedSessionIds": [], "pinnedSessionIds": []}
+            }),
+        });
+        let target =
+            std::env::temp_dir().join(format!("glance-workspace-open-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&target);
+        let target_text = target.to_string_lossy().into_owned();
+        app.native.modal = Some(NativeModal::OpenDirectory {
+            input: InputState::from_value(target_text.clone()),
+            error: None,
+        });
+        app.on_key(plain(KeyCode::Enter));
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::WorkspaceConfirm { .. })
+        ));
+        app.on_key(plain(KeyCode::Char('n')));
+        assert!(app.native.modal.is_none());
+        assert!(app.native.active_workspace_id.is_none());
+        assert_eq!(
+            app.native.active_dir,
+            std::fs::canonicalize(&target).unwrap()
+        );
+        assert!(app
+            .native
+            .drain_commands()
+            .iter()
+            .any(|command| matches!(command, NativeCommand::CloseFollow)));
+        let _ = std::fs::remove_dir_all(&target);
+    }
+
+    #[test]
+    fn workspace_open_registered_directory_switches_without_question() {
+        let mut app = ready_app();
+        app.enable_workspace_mode(PathBuf::from("/tmp"), false, None);
+        app.on_native_event(NativeEvent::Connection {
+            phase: NativeConnectPhase::Connected,
+            base_url: None,
+        });
+        app.on_native_event(NativeEvent::WorkspaceFrame {
+            frame: serde_json::json!({
+                "type": "baseline",
+                "value": {
+                    "items": [{"workspaceId": "ws-1", "path": "/", "title": "root", "sessionIds": []}],
+                    "archivedSessionIds": [],
+                    "pinnedSessionIds": []
+                }
+            }),
+        });
+        app.native.modal = Some(NativeModal::OpenDirectory {
+            input: InputState::from_value("/"),
+            error: None,
+        });
+        app.on_key(plain(KeyCode::Enter));
+        assert!(app.native.modal.is_none());
+        assert_eq!(app.native.active_workspace_id.as_deref(), Some("ws-1"));
+        assert_eq!(app.native.active_dir, PathBuf::from("/"));
+    }
+
+    #[test]
+    fn workspace_model_session_and_approval_modals_use_keyboard() {
+        let mut app = ready_app();
+        app.enable_workspace_mode(PathBuf::from("/tmp/project"), false, None);
+        app.on_native_event(NativeEvent::Connection {
+            phase: NativeConnectPhase::Connected,
+            base_url: None,
+        });
+        app.on_native_event(NativeEvent::Catalog {
+            result: Ok(serde_json::json!({
+                "default": {"provider": "p", "model": "m"},
+                "groups": [{"id": "p", "name": "Provider", "models": [{"id": "m", "name": "Model M"}, {"id": "n", "name": "Model N"}]}],
+                "failures": []
+            })),
+        });
+        app.on_native_event(NativeEvent::WorkspaceFrame {
+            frame: serde_json::json!({
+                "type": "baseline",
+                "value": {"items": [{"workspaceId": "ws-1", "path": "/tmp/project", "title": "project", "sessionIds": ["s-1"]}], "archivedSessionIds": [], "pinnedSessionIds": []}
+            }),
+        });
+        app.on_native_event(NativeEvent::Sessions {
+            result: Ok(serde_json::json!({"items": [{"sessionId": "s-1", "cwd": "/tmp/project", "updatedAt": 1, "projections": {"kind": "sequenced", "asOfSeq": 1, "values": {"title": "旧会话"}}}]})),
+        });
+        app.on_key(ctrl('g'));
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::ModelPicker { .. })
+        ));
+        app.on_key(plain(KeyCode::Down));
+        app.on_key(plain(KeyCode::Enter));
+        assert_eq!(
+            app.native.selected_model.as_ref().unwrap().display_name(),
+            "Model N"
+        );
+
+        app.on_key(ctrl('s'));
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::SessionPicker { .. })
+        ));
+        app.on_key(plain(KeyCode::Down));
+        app.on_key(plain(KeyCode::Enter));
+        assert_eq!(app.native.current_session.as_deref(), Some("s-1"));
+        assert!(app.native.timeline_loading);
+
+        app.on_native_event(NativeEvent::EventsFrame {
+            frame: serde_json::json!({"type": "ready", "clientId": "client-1", "host": {}}),
+        });
+        app.on_native_event(NativeEvent::EventsFrame {
+            frame: serde_json::json!({
+                "type": "waterfall",
+                "event": "approval/request",
+                "eventId": "ev-1",
+                "agentId": "s-1",
+                "request": {"toolName": "bash", "reason": "需要权限"}
+            }),
+        });
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::Approval { .. })
+        ));
+        app.on_key(plain(KeyCode::Char('n')));
+        let commands = app.native.drain_commands();
+        assert!(commands.iter().any(|command| matches!(
+            command,
+            NativeCommand::AnswerEvents { client_id, event_id, outcome, .. }
+                if client_id == "client-1" && event_id == "ev-1" && outcome == &serde_json::json!({"kind": "result", "value": "rejected"})
+        )));
+    }
+
+    #[test]
+    fn workspace_prompt_enter_shift_enter_ctrl_j_paste_and_cancel() {
+        let mut app = ready_app();
+        app.enable_workspace_mode(PathBuf::from("/tmp/project"), false, None);
+        app.on_native_event(NativeEvent::Connection {
+            phase: NativeConnectPhase::Connected,
+            base_url: None,
+        });
+        app.on_key(plain(KeyCode::Char('a')));
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
+        app.on_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL));
+        app.on_key(plain(KeyCode::Char('b')));
+        app.on_paste("第一行\n第二行".to_owned());
+        assert_eq!(app.native.input.value(), "a\n\nb第一行\n第二行");
+        app.on_key(plain(KeyCode::Enter));
+        let commands = app.native.drain_commands();
+        assert!(commands.iter().any(|command| matches!(command, NativeCommand::CreateAndPrompt { text, .. } if text == "a\n\nb第一行\n第二行")));
+        assert_eq!(app.native.input.value(), "");
+        app.native.current_session = Some("s-1".to_owned());
+        app.native.running = true;
+        app.on_key(ctrl('x'));
+        assert!(app
+            .native
+            .drain_commands()
+            .iter()
+            .any(|command| matches!(command, NativeCommand::CancelSession { .. })));
+        app.on_key(ctrl('n'));
+        assert!(app.native.current_session.is_none());
+        assert!(app.native.timeline.is_empty());
     }
 }

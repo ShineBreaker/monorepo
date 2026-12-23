@@ -9,6 +9,8 @@ use std::sync::Arc;
 pub trait TerminalRestore {
     fn disable_raw_mode(&mut self);
     fn disable_bracketed_paste(&mut self);
+    fn disable_mouse_capture(&mut self);
+    fn pop_keyboard_enhancement(&mut self);
     fn leave_alternate_screen(&mut self);
     fn show_cursor(&mut self);
     fn flush(&mut self);
@@ -18,6 +20,8 @@ pub trait TerminalRestore {
 pub fn restore_terminal_commands(restorer: &mut impl TerminalRestore) {
     restorer.disable_raw_mode();
     restorer.disable_bracketed_paste();
+    restorer.disable_mouse_capture();
+    restorer.pop_keyboard_enhancement();
     restorer.leave_alternate_screen();
     restorer.show_cursor();
     restorer.flush();
@@ -32,6 +36,14 @@ impl TerminalRestore for ProcessTerminalRestorer {
 
     fn disable_bracketed_paste(&mut self) {
         let _ = crossterm::execute!(io::stdout(), crossterm::event::DisableBracketedPaste);
+    }
+
+    fn disable_mouse_capture(&mut self) {
+        let _ = crossterm::execute!(io::stdout(), crossterm::event::DisableMouseCapture);
+    }
+
+    fn pop_keyboard_enhancement(&mut self) {
+        let _ = crossterm::execute!(io::stdout(), crossterm::event::PopKeyboardEnhancementFlags);
     }
 
     fn leave_alternate_screen(&mut self) {
@@ -98,8 +110,16 @@ impl TerminalBackend for RealTerminalBackend {
 
     fn enter(&mut self, once: Arc<RestoreOnce>) -> io::Result<Self::Terminal> {
         let terminal = ratatui::try_init()?;
-        // 开启 bracketed paste：多行粘贴以单个 Paste 事件到达，不会把换行当成 Enter 误发送/误提交。
-        crossterm::execute!(io::stdout(), crossterm::event::EnableBracketedPaste)?;
+        // 请求 kitty 键盘协议消歧义（支持 Shift/Ctrl+Enter 与 Ctrl+T/Ctrl+M），并开启
+        // bracketed paste 与鼠标上报：多行粘贴以单个 Paste 事件到达，鼠标点击/滚轮由 TUI 解析。
+        crossterm::execute!(
+            io::stdout(),
+            crossterm::event::PushKeyboardEnhancementFlags(
+                crossterm::event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+            ),
+            crossterm::event::EnableBracketedPaste,
+            crossterm::event::EnableMouseCapture
+        )?;
         install_panic_hook(once);
         Ok(terminal)
     }
@@ -270,6 +290,14 @@ mod tests {
             self.log.push("disable_bracketed_paste");
         }
 
+        fn disable_mouse_capture(&mut self) {
+            self.log.push("disable_mouse_capture");
+        }
+
+        fn pop_keyboard_enhancement(&mut self) {
+            self.log.push("pop_keyboard_enhancement");
+        }
+
         fn leave_alternate_screen(&mut self) {
             self.log.push("leave_alternate_screen");
         }
@@ -312,6 +340,8 @@ mod tests {
             vec![
                 "disable_raw_mode",
                 "disable_bracketed_paste",
+                "disable_mouse_capture",
+                "pop_keyboard_enhancement",
                 "leave_alternate_screen",
                 "show_cursor",
                 "flush"
@@ -345,6 +375,8 @@ mod tests {
                 "enter",
                 "disable_raw_mode",
                 "disable_bracketed_paste",
+                "disable_mouse_capture",
+                "pop_keyboard_enhancement",
                 "leave_alternate_screen",
                 "show_cursor",
                 "flush"
@@ -368,13 +400,15 @@ mod tests {
                 "enter",
                 "disable_raw_mode",
                 "disable_bracketed_paste",
+                "disable_mouse_capture",
+                "pop_keyboard_enhancement",
                 "leave_alternate_screen",
                 "show_cursor",
                 "flush"
             ]
         );
         drop(session);
-        assert_eq!(log.entries().len(), 6);
+        assert_eq!(log.entries().len(), 8);
     }
 
     #[test]
@@ -395,6 +429,8 @@ mod tests {
                 "enter",
                 "disable_raw_mode",
                 "disable_bracketed_paste",
+                "disable_mouse_capture",
+                "pop_keyboard_enhancement",
                 "leave_alternate_screen",
                 "show_cursor",
                 "flush"

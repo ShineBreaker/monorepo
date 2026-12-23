@@ -2,15 +2,17 @@
 
 use super::error::{ConfigProblem, UiError};
 use crate::config::{Config, ConfigError};
-use crate::ds_bot::{self, DsBotEndpoint};
+use crate::ds_bot::{self, DsBotBindingError, DsBotEndpoint};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use url::Url;
 
 /// TUI 启动时的只读配置快照；不实现 Debug，避免打印 token。
 pub struct TuiRuntimeConfig {
-    pub endpoint: DsBotEndpoint,
+    pub endpoint: Result<DsBotEndpoint, DsBotBindingError>,
     pub preferred_bot_id: String,
+    pub dsh_base: Url,
     pub config_path: Option<PathBuf>,
     pub config_missing: bool,
 }
@@ -20,15 +22,18 @@ struct RawConfig {
     token: String,
     preferred_bot_id: String,
     dsh_home: PathBuf,
+    dsh_url: Url,
     config_path: Option<PathBuf>,
     config_missing: bool,
+    ds_bot_invalid: bool,
 }
 
 impl fmt::Debug for TuiRuntimeConfig {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("TuiRuntimeConfig")
-            .field("endpoint", &self.endpoint)
+            .field("endpoint", &self.endpoint.is_ok())
+            .field("dsh_base", &self.dsh_base)
             .field("preferred_bot_id", &self.preferred_bot_id)
             .field("config_path", &self.config_path)
             .field("config_missing", &self.config_missing)
@@ -45,21 +50,28 @@ pub fn resolve(
     else {
         return Err(UiError::Config(ConfigProblem::NoDir));
     };
-
     let raw = match Config::load_existing_from_path_with_env(path, |key| env(key)) {
         Ok(config) => RawConfig {
             endpoint: config.pet.ds_bot_endpoint,
             token: config.pet.ds_bot_token,
             preferred_bot_id: config.pet.ds_bot_id.trim().to_owned(),
             dsh_home: config.dsh.home,
+            dsh_url: config.dsh.url,
             config_path: Some(path.to_path_buf()),
             config_missing: false,
+            ds_bot_invalid: false,
         },
         Err(ConfigError::Io(error)) if error.kind() == io::ErrorKind::NotFound => fallback_raw(env),
         Err(ConfigError::OutOfRange {
             field: "pet.ds_bot_endpoint",
             ..
-        }) => return Err(UiError::Binding(ds_bot::DsBotBindingError::EndpointInvalid)),
+        }) => {
+            let mut raw = fallback_raw(env);
+            raw.config_path = Some(path.to_path_buf());
+            raw.config_missing = false;
+            raw.ds_bot_invalid = true;
+            raw
+        }
         Err(ConfigError::Io(_)) => return Err(UiError::Config(ConfigProblem::Unreadable)),
         Err(ConfigError::NoConfigDir(_)) => return Err(UiError::Config(ConfigProblem::NoDir)),
         Err(_) => return Err(UiError::Config(ConfigProblem::Invalid)),
@@ -76,18 +88,23 @@ pub fn resolve(
     let homes = ds_bot::candidate_homes(&raw.dsh_home, env_dsh_home_path, env_home_path);
     let env_endpoint = env("DS_BOT_API_ENDPOINT");
     let env_token = env(ds_bot::TOKEN_ENV);
-    let endpoint = ds_bot::resolve_binding(
-        &raw.endpoint,
-        &raw.token,
-        &homes,
-        env_endpoint.as_deref(),
-        env_token.as_deref(),
-    )
-    .map_err(UiError::Binding)?;
+    // DS-Bot 绑定失败不再阻断整个 TUI：原生当前目录模式无需 DS-Bot，切到 Bot 模式时才提示。
+    let endpoint = if raw.ds_bot_invalid {
+        Err(DsBotBindingError::EndpointInvalid)
+    } else {
+        ds_bot::resolve_binding(
+            &raw.endpoint,
+            &raw.token,
+            &homes,
+            env_endpoint.as_deref(),
+            env_token.as_deref(),
+        )
+    };
 
     Ok(TuiRuntimeConfig {
         endpoint,
         preferred_bot_id: raw.preferred_bot_id,
+        dsh_base: raw.dsh_url,
         config_path: raw.config_path,
         config_missing: raw.config_missing,
     })
@@ -115,8 +132,10 @@ fn fallback_raw(env: &dyn Fn(&str) -> Option<String>) -> RawConfig {
         token: String::new(),
         preferred_bot_id: String::new(),
         dsh_home,
+        dsh_url: Url::parse("http://127.0.0.1:3080/").expect("the default DSH URL is valid"),
         config_path: None,
         config_missing: true,
+        ds_bot_invalid: false,
     }
 }
 
@@ -193,8 +212,14 @@ mod tests {
         let config = resolve(Some(&path), &lookup).expect("fallback resolves");
         assert!(config.config_missing);
         assert!(config.config_path.is_none());
-        assert_eq!(config.endpoint.base_url, "http://127.0.0.1:17830");
-        assert_eq!(config.endpoint.token, "env-token");
+        assert_eq!(
+            config.endpoint.as_ref().expect("binding").base_url,
+            "http://127.0.0.1:17830"
+        );
+        assert_eq!(
+            config.endpoint.as_ref().expect("binding").token,
+            "env-token"
+        );
         assert_eq!(config.preferred_bot_id, "");
         assert!(!path.exists(), "config.toml must not be created");
         assert_eq!(
@@ -242,18 +267,23 @@ mod tests {
             (crate::ds_bot::TOKEN_ENV, "token-from-env"),
         ]);
         let config = resolve(Some(&root.config_path()), &lookup).expect("discover endpoint");
-        assert_eq!(config.endpoint.base_url, "http://127.0.0.1:19000");
+        assert_eq!(
+            config.endpoint.as_ref().expect("binding").base_url,
+            "http://127.0.0.1:19000"
+        );
         assert!(config.config_missing);
 
         let no_token = env(&[
             ("HOME", home_text.as_str()),
             ("DSH_HOME", dsh_home_text.as_str()),
         ]);
-        let error = resolve(Some(&root.config_path()), &no_token).expect_err("token missing");
-        assert_eq!(error, UiError::Binding(DsBotBindingError::TokenMissing));
+        let config =
+            resolve(Some(&root.config_path()), &no_token).expect("native config still loads");
+        assert_eq!(config.endpoint, Err(DsBotBindingError::TokenMissing));
         let no_endpoint = env(&[("HOME", home_text.as_str())]);
-        let error = resolve(Some(&root.config_path()), &no_endpoint).expect_err("endpoint missing");
-        assert_eq!(error, UiError::Binding(DsBotBindingError::EndpointMissing));
+        let config =
+            resolve(Some(&root.config_path()), &no_endpoint).expect("native config still loads");
+        assert_eq!(config.endpoint, Err(DsBotBindingError::EndpointMissing));
     }
 
     #[test]
@@ -278,8 +308,14 @@ language = "zh-CN"
         assert!(!config.config_missing);
         assert_eq!(config.config_path.as_deref(), Some(path.as_path()));
         assert_eq!(config.preferred_bot_id, "ruishu");
-        assert_eq!(config.endpoint.token, "config-token");
-        assert_eq!(config.endpoint.base_url, "http://127.0.0.1:17830");
+        assert_eq!(
+            config.endpoint.as_ref().expect("binding").token,
+            "config-token"
+        );
+        assert_eq!(
+            config.endpoint.as_ref().expect("binding").base_url,
+            "http://127.0.0.1:17830"
+        );
     }
 
     #[test]
@@ -311,8 +347,14 @@ ds_bot_token = "config-token"
             (crate::ds_bot::TOKEN_ENV, "env-token"),
         ]);
         let config = resolve(Some(&path), &lookup).expect("config wins");
-        assert_eq!(config.endpoint.base_url, "http://127.0.0.1:18000");
-        assert_eq!(config.endpoint.token, "config-token");
+        assert_eq!(
+            config.endpoint.as_ref().expect("binding").base_url,
+            "http://127.0.0.1:18000"
+        );
+        assert_eq!(
+            config.endpoint.as_ref().expect("binding").token,
+            "config-token"
+        );
 
         fs::write(
             &path,
@@ -325,15 +367,24 @@ ds_bot_enabled = true
         )
         .expect("rewrite config");
         let config = resolve(Some(&path), &lookup).expect("env endpoint and token");
-        assert_eq!(config.endpoint.base_url, "http://127.0.0.1:18100");
-        assert_eq!(config.endpoint.token, "env-token");
+        assert_eq!(
+            config.endpoint.as_ref().expect("binding").base_url,
+            "http://127.0.0.1:18100"
+        );
+        assert_eq!(
+            config.endpoint.as_ref().expect("binding").token,
+            "env-token"
+        );
 
         let lookup_home = env(&[
             ("DSH_HOME", dsh_text.as_str()),
             (crate::ds_bot::TOKEN_ENV, "env-token"),
         ]);
         let config = resolve(Some(&path), &lookup_home).expect("home endpoint");
-        assert_eq!(config.endpoint.base_url, "http://127.0.0.1:20000");
+        assert_eq!(
+            config.endpoint.as_ref().expect("binding").base_url,
+            "http://127.0.0.1:20000"
+        );
     }
 
     #[test]
@@ -349,8 +400,9 @@ ds_bot_token = "secret-token-value"
 "#,
         )
         .expect("write config");
-        let error = resolve(Some(&path), &env(&[])).expect_err("invalid endpoint");
-        assert_eq!(error, UiError::Binding(DsBotBindingError::EndpointInvalid));
+        let config = resolve(Some(&path), &env(&[])).expect("config still loads");
+        assert_eq!(config.endpoint, Err(DsBotBindingError::EndpointInvalid));
+        let error = UiError::Binding(DsBotBindingError::EndpointInvalid);
         let rendered = format!(
             "{} {}",
             error.render_title(Locale::ZhCn),

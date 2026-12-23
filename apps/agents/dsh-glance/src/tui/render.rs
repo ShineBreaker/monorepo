@@ -1,12 +1,13 @@
 //! ratatui 绘制层：opencode 风格会话流、侧栏、提示框、页脚与弹层。
 
 use super::app::{
-    sanitize_display_text, sanitize_single_line, App, BotRowStatus, ChatEntry, ChatRole,
-    ConnectionState, EntryId, ModalState, Notice, UnavailableReason,
+    sanitize_display_text, sanitize_single_line, App, BotRowStatus, ChatEntry, ChatMode, ChatRole,
+    ClickAction, ConnectionState, EntryId, HitRegion, ModalState, Notice, UnavailableReason,
 };
 use super::error::UiError;
-use super::input::{cursor_line, display_width, visible_input, wrapped_lines};
+use super::input::{cursor_line, display_width, visible_input, wrapped_lines, InputState};
 use super::markdown;
+use super::native::{NativeConnection, NativeModal};
 use super::theme::{self, Palette, ThemeMode};
 use crate::i18n;
 use ratatui::layout::Rect;
@@ -16,6 +17,7 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragra
 use ratatui::Frame;
 use std::collections::HashMap;
 use std::convert::TryFrom;
+use std::path::Path;
 
 /// 一次绘制内的色板视图：`no_color` 时所有前景/背景统一退回终端默认色。
 #[derive(Clone, Copy, Debug)]
@@ -159,7 +161,12 @@ fn horizontal_margin(width: u16) -> u16 {
 }
 
 fn compute_layout(area: Rect, app: &App) -> Layout {
-    let total_height = area.height;
+    // opencode 的根视图末行留白 1 行（终端最底行不落字）；会话与提示框据此上移一行。
+    let total_height = if area.height >= 2 {
+        area.height - 1
+    } else {
+        area.height
+    };
     let sidebar_docked = app.sidebar_docked() && area.width > 120;
     let sidebar_width = if sidebar_docked {
         42.min(area.width)
@@ -182,7 +189,11 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
         .saturating_sub(1)
         .saturating_sub(padding.saturating_mul(2))
         .max(1) as usize;
-    let textarea_lines = wrapped_lines(app.input.value(), text_width).len().max(1);
+    let active_input = match app.mode {
+        ChatMode::Workspace => app.native.input.value(),
+        ChatMode::Bot => app.input.value(),
+    };
+    let textarea_lines = wrapped_lines(active_input, text_width).len().max(1);
     let max_textarea = ((total_height / 3) as usize).max(6);
     let textarea_rows = textarea_lines.min(max_textarea) as u16;
     let desired_prompt = textarea_rows.saturating_add(4);
@@ -245,9 +256,16 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         return;
     }
     app.set_viewport(area.width, area.height);
+    app.hit_regions.clear();
+    app.sidebar_rect = Rect::default();
     let look = Look::new(app);
+    if app.mode == ChatMode::Workspace {
+        draw_workspace(frame, app, &look);
+        return;
+    }
     if let ConnectionState::ConfigError(error) = &app.connection {
-        draw_config_error(frame, area, app, &look, error);
+        let error = error.clone();
+        draw_config_error(frame, area, app, &look, &error);
         return;
     }
     // 整屏先铺页面底色，再逐区分层覆盖表面。
@@ -257,6 +275,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let layout = compute_layout(area, app);
 
     if !layout.sidebar.is_empty() {
+        app.sidebar_rect = layout.sidebar;
         draw_sidebar(frame, layout.sidebar, app, &look);
     }
     if !layout.conversation.is_empty() {
@@ -269,8 +288,13 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         draw_footer(frame, layout.footer, app, &look);
     }
     if !layout.overlay_sidebar.is_empty() && app.modal.is_none() && !app.help_open {
+        app.sidebar_rect = layout.overlay_sidebar;
         if !layout.overlay_scrim.is_empty() {
             draw_scrim(frame, layout.overlay_scrim, &look);
+            app.hit_regions.push(HitRegion {
+                rect: layout.overlay_scrim,
+                action: ClickAction::SidebarBackdrop,
+            });
         }
         draw_sidebar(frame, layout.overlay_sidebar, app, &look);
     }
@@ -530,7 +554,7 @@ fn connection_text(app: &App) -> String {
 
 /// 右侧栏：与 opencode 会话侧栏一致，使用 raised 背景、padding_x(2)、标题与分区。
 /// 宽终端停靠，窄终端由 Ctrl+B 以浮层显示（同一个绘制函数）。
-fn draw_sidebar(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
+fn draw_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -671,6 +695,32 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
                 )))
                 .highlight_style(selected_style);
             frame.render_stateful_widget(list, list_rect, &mut state);
+            let visible_items = (list_height as usize) / 2;
+            if visible_items > 0 {
+                let selected = app.selected_bot.unwrap_or(0);
+                let offset = if selected >= visible_items {
+                    selected + 1 - visible_items
+                } else {
+                    0
+                };
+                let mut hits = Vec::new();
+                for index in 0..app.bots.len() {
+                    if index < offset || index >= offset + visible_items {
+                        continue;
+                    }
+                    let row = index - offset;
+                    let y = list_rect.y + (row * 2) as u16;
+                    if y >= list_rect.y + list_rect.height {
+                        continue;
+                    }
+                    let height = 2u16.min(list_rect.y + list_rect.height - y);
+                    hits.push(HitRegion {
+                        rect: Rect::new(list_rect.x, y, list_rect.width, height),
+                        action: ClickAction::BotSelect(index),
+                    });
+                }
+                app.hit_regions.extend(hits);
+            }
         }
     }
     if footer_height > 0 {
@@ -770,11 +820,23 @@ fn conversation_lines(app: &mut App, look: &Look, width: u16) -> Vec<Line<'stati
         .selected_bot()
         .map(|row| display_field(app, &row.display_name))
         .unwrap_or_default();
+    let meta_provider = i18n::t("tui.chat.meta_provider");
     let timeline_len = app.conversation.timeline.len();
+    if timeline_len > 0 {
+        lines.push(Line::default());
+    }
     for index in 0..timeline_len {
         let cache = &mut app.render_cache;
         let entry = &app.conversation.timeline[index];
-        if !entry_lines(entry, look, width, &meta_name, cache, &mut lines) {
+        if !entry_lines(
+            entry,
+            look,
+            width,
+            &meta_name,
+            &meta_provider,
+            cache,
+            &mut lines,
+        ) {
             continue;
         }
         if index + 1 < timeline_len {
@@ -820,6 +882,7 @@ fn entry_lines(
     look: &Look,
     width: u16,
     meta_name: &str,
+    meta_provider: &str,
     cache: &mut EntryRenderCache,
     lines: &mut Vec<Line<'static>>,
 ) -> bool {
@@ -830,8 +893,12 @@ fn entry_lines(
     }
     let has_body = !safe.is_empty();
     let assistant = entry.role == ChatRole::Assistant;
-    let meta_key = if assistant { meta_name } else { "" };
-    if let Some(rendered) = cache.get(entry, &safe, meta_key) {
+    let meta_key = if assistant {
+        format!("{meta_name}\u{1f}{meta_provider}")
+    } else {
+        String::new()
+    };
+    if let Some(rendered) = cache.get(entry, &safe, &meta_key) {
         lines.extend(rendered);
         return true;
     }
@@ -949,13 +1016,13 @@ fn entry_lines(
                         Style::default().fg(palette.warning),
                     ));
                 } else {
-                    spans.push(Span::styled(i18n::t("tui.chat.meta_provider"), muted_style));
+                    spans.push(Span::styled(meta_provider.to_owned(), muted_style));
                 }
                 rendered.push(Line::from(clip_spans(spans, width as usize)));
             }
         }
     }
-    cache.insert(entry, &safe, meta_key, rendered.clone());
+    cache.insert(entry, &safe, &meta_key, rendered.clone());
     lines.extend(rendered);
     true
 }
@@ -1064,24 +1131,45 @@ fn disabled_input_hint(app: &App) -> Option<String> {
 
 /// 底部提示框：与 opencode `prompt::editor` 对齐——左侧 `┃` 边框、`╹▀` 底边、
 /// 上方留白 + 多行文本区 + 底部元信息行（bot · 状态 · DS-Bot）。
-fn draw_prompt(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
+fn draw_prompt(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
+    let disabled = disabled_input_hint(app);
+    let placeholder = i18n::t("tui.input.placeholder");
+    draw_prompt_box(frame, area, app, look, &placeholder, disabled);
+}
+
+/// 共用提示框绘制：聊天/Bot 两种模式分别读取各自的草稿，提示框几何与 opencode `prompt::editor` 对齐。
+fn draw_prompt_box(
+    frame: &mut Frame,
+    area: Rect,
+    app: &mut App,
+    look: &Look,
+    placeholder: &str,
+    disabled_hint: Option<String>,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
     let palette = &look.palette;
-    let focused = app.modal.is_none() && !app.help_open && !app.sidebar_overlay_open();
+    let focused = app.modal.is_none()
+        && app.native.modal.is_none()
+        && !app.help_open
+        && !app.sidebar_overlay_open();
+    let (input_value, input_cursor) = match app.mode {
+        ChatMode::Workspace => (
+            app.native.input.value().to_owned(),
+            app.native.input.cursor(),
+        ),
+        ChatMode::Bot => (app.input.value().to_owned(), app.input.cursor()),
+    };
     let boxed = area.height >= 5 && area.width >= 5;
     if !boxed {
-        let hint = disabled_input_hint(app);
+        let hint = disabled_hint;
         let (text, color) = if let Some(hint) = hint {
             (hint, palette.warning)
-        } else if app.input.is_blank() {
-            (i18n::t("tui.input.placeholder"), palette.text_muted)
+        } else if input_value.trim().is_empty() {
+            (placeholder.to_owned(), palette.text_muted)
         } else {
-            (
-                sanitize_display_text(app.input.value()),
-                palette.text_bright,
-            )
+            (sanitize_display_text(&input_value), palette.text_bright)
         };
         let line = Line::from(Span::styled(
             truncate_to_width(&text, area.width as usize),
@@ -1091,6 +1179,10 @@ fn draw_prompt(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
             Paragraph::new(line).style(Style::default().bg(palette.background)),
             area,
         );
+        app.hit_regions.push(HitRegion {
+            rect: area,
+            action: ClickAction::PromptFocus,
+        });
         return;
     }
     let padding = if app.viewport.0 < 44 { 1 } else { 2 };
@@ -1130,7 +1222,11 @@ fn draw_prompt(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
         .max(1) as usize;
     let textarea_y = area.y + 1;
     let meta_y = textarea_y + textarea_rows + 1;
-    if let Some(hint) = disabled_input_hint(app) {
+    app.hit_regions.push(HitRegion {
+        rect: area,
+        action: ClickAction::PromptFocus,
+    });
+    if let Some(hint) = disabled_hint {
         let line = Line::from(Span::styled(
             truncate_to_width(&hint, text_width),
             Style::default()
@@ -1141,12 +1237,20 @@ fn draw_prompt(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
             Paragraph::new(line).style(body_bg),
             Rect::new(text_x, textarea_y, text_width as u16, 1),
         );
-    } else if app.input.is_blank() {
+        app.hit_regions.push(HitRegion {
+            rect: Rect::new(text_x, textarea_y, text_width as u16, 1),
+            action: ClickAction::PromptCaret {
+                line: 0,
+                col: 0,
+                width: text_width as u16,
+            },
+        });
+    } else if input_value.trim().is_empty() {
         if focused {
-            let placeholder = truncate_to_width(&i18n::t("tui.input.placeholder"), text_width);
+            let placeholder_text = truncate_to_width(placeholder, text_width);
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
-                    placeholder,
+                    placeholder_text,
                     Style::default()
                         .fg(palette.text_muted)
                         .bg(palette.surface_high),
@@ -1155,12 +1259,28 @@ fn draw_prompt(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
                 Rect::new(text_x, textarea_y, text_width as u16, 1),
             );
         }
+        app.hit_regions.push(HitRegion {
+            rect: Rect::new(text_x, textarea_y, text_width as u16, 1),
+            action: ClickAction::PromptCaret {
+                line: 0,
+                col: 0,
+                width: text_width as u16,
+            },
+        });
     } else {
-        let value = app.input.value();
-        let ranges = wrapped_lines(value, text_width);
-        let current = cursor_line(value, app.input.cursor(), &ranges);
+        let ranges = wrapped_lines(&input_value, text_width);
+        let current = cursor_line(&input_value, input_cursor, &ranges);
         let window_start = current.saturating_sub(textarea_rows as usize - 1);
         for row in 0..textarea_rows as usize {
+            let rect = Rect::new(text_x, textarea_y + row as u16, text_width as u16, 1);
+            app.hit_regions.push(HitRegion {
+                rect,
+                action: ClickAction::PromptCaret {
+                    line: window_start + row,
+                    col: 0,
+                    width: text_width as u16,
+                },
+            });
             let line_index = window_start + row;
             let Some(&(start, end)) = ranges.get(line_index) else {
                 break;
@@ -1170,9 +1290,9 @@ fn draw_prompt(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
                 .fg(palette.text_bright)
                 .bg(palette.surface_high);
             if line_index == current && focused {
-                let cursor = app.input.cursor().clamp(start, end);
-                let before = &value[start..cursor];
-                let rest = &value[cursor..end];
+                let cursor = input_cursor.clamp(start, end);
+                let before = &input_value[start..cursor];
+                let rest = &input_value[cursor..end];
                 let cursor_char = rest.chars().next();
                 let after = cursor_char
                     .map(|character| &rest[character.len_utf8()..])
@@ -1191,7 +1311,7 @@ fn draw_prompt(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
                     spans.push(Span::styled(after.to_owned(), text_style));
                 }
             } else {
-                let content = &value[start..end];
+                let content = &input_value[start..end];
                 if !content.is_empty() {
                     spans.push(Span::styled(content.to_owned(), text_style));
                 }
@@ -1199,18 +1319,81 @@ fn draw_prompt(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
             if spans.is_empty() {
                 continue;
             }
-            frame.render_widget(
-                Paragraph::new(Line::from(spans)).style(body_bg),
-                Rect::new(text_x, textarea_y + row as u16, text_width as u16, 1),
-            );
+            frame.render_widget(Paragraph::new(Line::from(spans)).style(body_bg), rect);
         }
     }
-    let meta_spans: Vec<Span<'static>> = match app.selected_bot() {
-        Some(row) => {
-            let status = truncate_to_width(&status_text(app, app.selected_status()), text_width);
-            vec![
+    let meta_rect = Rect::new(text_x, meta_y, text_width as u16, 1);
+    let (meta_spans, buttons) = match app.mode {
+        ChatMode::Bot => {
+            let spans: Vec<Span<'static>> = match app.selected_bot() {
+                Some(row) => {
+                    let status =
+                        truncate_to_width(&status_text(app, app.selected_status()), text_width);
+                    vec![
+                        Span::styled(
+                            truncate_to_width(&display_field(app, &row.display_name), text_width),
+                            Style::default().fg(palette.accent).bg(palette.surface_high),
+                        ),
+                        Span::styled(
+                            " · ".to_owned(),
+                            Style::default()
+                                .fg(palette.text_muted)
+                                .bg(palette.surface_high),
+                        ),
+                        Span::styled(
+                            status,
+                            Style::default()
+                                .fg(palette.text_bright)
+                                .bg(palette.surface_high),
+                        ),
+                        Span::styled("  ".to_owned(), Style::default().bg(palette.surface_high)),
+                        Span::styled(
+                            i18n::t("tui.chat.meta_provider"),
+                            Style::default()
+                                .fg(palette.text_muted)
+                                .bg(palette.surface_high),
+                        ),
+                    ]
+                }
+                None => vec![Span::styled(
+                    i18n::t("tui.status.no_bot"),
+                    Style::default()
+                        .fg(palette.text_muted)
+                        .bg(palette.surface_high),
+                )],
+            };
+            (spans, Vec::new())
+        }
+        ChatMode::Workspace => {
+            let mode_label = i18n::t("tui.mode.workspace");
+            let model_label = app.native.current_model_label();
+            let provider = app
+                .native
+                .selected_model
+                .as_ref()
+                .map(|choice| choice.provider_display().to_owned())
+                .unwrap_or_else(|| "DSH".to_owned());
+            let mode_width = display_width(&mode_label).min(text_width);
+            let model_width = display_width(&model_label)
+                .min(text_width.saturating_sub(mode_width.saturating_add(3)));
+            let buttons = vec![
+                (
+                    Rect::new(text_x, meta_y, mode_width as u16, 1),
+                    ClickAction::SwitchMode,
+                ),
+                (
+                    Rect::new(
+                        text_x.saturating_add((mode_width + 3) as u16),
+                        meta_y,
+                        model_width as u16,
+                        1,
+                    ),
+                    ClickAction::OpenModelPicker,
+                ),
+            ];
+            let spans = vec![
                 Span::styled(
-                    truncate_to_width(&display_field(app, &row.display_name), text_width),
+                    mode_label,
                     Style::default().fg(palette.accent).bg(palette.surface_high),
                 ),
                 Span::styled(
@@ -1220,31 +1403,31 @@ fn draw_prompt(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
                         .bg(palette.surface_high),
                 ),
                 Span::styled(
-                    status,
+                    model_label,
                     Style::default()
                         .fg(palette.text_bright)
                         .bg(palette.surface_high),
                 ),
                 Span::styled("  ".to_owned(), Style::default().bg(palette.surface_high)),
                 Span::styled(
-                    i18n::t("tui.chat.meta_provider"),
+                    provider,
                     Style::default()
                         .fg(palette.text_muted)
                         .bg(palette.surface_high),
                 ),
-            ]
+            ];
+            (spans, buttons)
         }
-        None => vec![Span::styled(
-            i18n::t("tui.status.no_bot"),
-            Style::default()
-                .fg(palette.text_muted)
-                .bg(palette.surface_high),
-        )],
     };
     frame.render_widget(
         Paragraph::new(Line::from(clip_spans(meta_spans, text_width))).style(body_bg),
-        Rect::new(text_x, meta_y, text_width as u16, 1),
+        meta_rect,
     );
+    for (rect, action) in buttons {
+        if rect.width > 0 {
+            app.hit_regions.push(HitRegion { rect, action });
+        }
+    }
 }
 
 fn footer_hint(app: &App) -> String {
@@ -1273,37 +1456,108 @@ fn footer_hint(app: &App) -> String {
     i18n::t("tui.hint.normal")
 }
 
-fn draw_footer(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
+fn native_footer_hint(app: &App) -> String {
+    if app.native.modal.is_some() || app.help_open || app.sidebar_overlay_open() {
+        return footer_hint(app);
+    }
+    match app.native.connection {
+        NativeConnection::Failed(_) => i18n::t("tui.hint.native_failed"),
+        _ if app.native.in_home() => i18n::t("tui.hint.native_home"),
+        _ if app.native.running => i18n::t("tui.hint.native_running"),
+        _ => i18n::t("tui.hint.native"),
+    }
+}
+
+fn draw_footer(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     if area.width == 0 || area.height == 0 {
         return;
     }
     let palette = &look.palette;
-    let connection = connection_text(app);
-    let left = match app.endpoint_display.as_deref() {
-        Some(endpoint) => {
-            let endpoint = display_field(app, endpoint);
-            i18n::t_args(
-                "tui.status.connection_with_endpoint",
-                &[
-                    ("connection", connection.as_str()),
-                    ("endpoint", endpoint.as_str()),
-                ],
-            )
+    let (left, left_color, hint) = match app.mode {
+        ChatMode::Workspace => (
+            app.native.active_dir_display(),
+            if matches!(app.native.connection, NativeConnection::Connected) {
+                palette.text_muted
+            } else if matches!(app.native.connection, NativeConnection::Failed(_)) {
+                palette.error
+            } else {
+                palette.warning
+            },
+            native_footer_hint(app),
+        ),
+        ChatMode::Bot => {
+            let connection = connection_text(app);
+            let left = match app.endpoint_display.as_deref() {
+                Some(endpoint) => {
+                    let endpoint = display_field(app, endpoint);
+                    i18n::t_args(
+                        "tui.status.connection_with_endpoint",
+                        &[
+                            ("connection", connection.as_str()),
+                            ("endpoint", endpoint.as_str()),
+                        ],
+                    )
+                }
+                None => connection,
+            };
+            let color = if app.connection.is_connected() {
+                palette.text_muted
+            } else {
+                look.connection_color(app)
+            };
+            (left, color, footer_hint(app))
         }
-        None => connection,
     };
-    let left_color = if app.connection.is_connected() {
-        palette.text_muted
-    } else {
-        look.connection_color(app)
-    };
-    let right_spans = clip_spans(hint_spans(&footer_hint(app), palette), area.width as usize);
-    let right_width: usize = right_spans.iter().map(Span::width).sum();
-    let left_budget = usize::from(area.width).saturating_sub(right_width.saturating_add(2));
+    draw_footer_bar(frame, area, app, look, &left, left_color, &hint);
+}
+
+fn draw_footer_bar(
+    frame: &mut Frame,
+    area: Rect,
+    app: &mut App,
+    look: &Look,
+    left: &str,
+    left_color: Color,
+    hint: &str,
+) {
+    let palette = &look.palette;
     let bg_style = Style::default().bg(palette.background);
+    let chip_label = match app.mode {
+        ChatMode::Workspace => i18n::t("tui.mode.workspace"),
+        ChatMode::Bot => i18n::t("tui.mode.bot"),
+    };
+    let mut chip_text = String::new();
+    chip_text.push(' ');
+    chip_text.push_str(&chip_label);
+    chip_text.push(' ');
+    let chip_width = display_width(&chip_text).min(area.width as usize);
+    let chip_rect = Rect::new(area.x, area.y, chip_width as u16, 1);
+    if chip_width > 0 {
+        let chip_style = Style::default()
+            .fg(palette.accent)
+            .bg(palette.surface_high)
+            .add_modifier(Modifier::BOLD);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_to_width(&chip_text, chip_width),
+                chip_style,
+            )))
+            .style(Style::default().bg(palette.background)),
+            chip_rect,
+        );
+        app.hit_regions.push(HitRegion {
+            rect: chip_rect,
+            action: ClickAction::SwitchMode,
+        });
+    }
+    let used_chip = chip_width.saturating_add(2).min(area.width as usize);
+    let remaining = area.width as usize - used_chip;
+    let right_spans = clip_spans(hint_spans(hint, palette), remaining);
+    let right_width: usize = right_spans.iter().map(Span::width).sum();
+    let left_budget = remaining.saturating_sub(right_width.saturating_add(2));
     if left_budget > 0 {
-        let left_text = truncate_to_width(&left, left_budget);
-        let left_rect = Rect::new(area.x, area.y, left_budget as u16, 1);
+        let left_text = truncate_to_width(left, left_budget);
+        let left_rect = Rect::new(area.x + used_chip as u16, area.y, left_budget as u16, 1);
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 left_text,
@@ -1323,10 +1577,1294 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
     }
 }
 
-fn draw_modal(frame: &mut Frame, area: Rect, app: &App, look: &Look, modal: &ModalState) {
+fn register_hit(app: &mut App, rect: Rect, action: ClickAction) {
+    if rect.width > 0 && rect.height > 0 {
+        app.hit_regions.push(HitRegion { rect, action });
+    }
+}
+
+fn native_dialog_width(area: Rect, min: u16, max: u16) -> u16 {
+    let preferred = (area.width as u32 * 7 / 10) as u16;
+    let lower = min.min(area.width);
+    let upper = max.min(area.width).max(lower);
+    preferred.clamp(lower, upper)
+}
+
+fn draw_dialog(
+    frame: &mut Frame,
+    area: Rect,
+    title: String,
+    desired_width: u16,
+    desired_height: u16,
+    look: &Look,
+) -> Rect {
+    let width = desired_width.min(area.width).max(1);
+    let height = desired_height.min(area.height).max(area.height.min(3));
+    let x = area.x + (area.width.saturating_sub(width)) / 2;
+    let y = area.y + (area.height.saturating_sub(height)) / 2;
+    let rect = Rect::new(x, y, width, height);
+    frame.render_widget(Clear, rect);
+    let palette = &look.palette;
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .style(Style::default().bg(palette.surface))
+        .border_style(Style::default().fg(palette.accent))
+        .title(Line::from(Span::styled(
+            truncate_to_width(&title, width.saturating_sub(2) as usize),
+            Style::default()
+                .fg(palette.accent)
+                .add_modifier(Modifier::BOLD),
+        )));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    inner
+}
+
+fn row_style(selected: bool, look: &Look) -> Style {
+    if selected {
+        Style::default()
+            .fg(look.palette.accent)
+            .bg(look.palette.surface_high)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+            .fg(look.palette.text)
+            .bg(look.palette.surface)
+    }
+}
+
+fn draw_workspace(frame: &mut Frame, app: &mut App, look: &Look) {
+    let area = frame.area();
+    frame
+        .buffer_mut()
+        .set_style(area, Style::default().bg(look.palette.background));
+    let home = app.native.in_home();
+    if home {
+        if let NativeConnection::Failed(error) = app.native.connection.clone() {
+            draw_native_error(frame, area, app, look, &error);
+        } else {
+            draw_native_home(frame, area, app, look);
+        }
+    } else {
+        let layout = compute_layout(area, app);
+        if !layout.sidebar.is_empty() {
+            app.sidebar_rect = layout.sidebar;
+            draw_native_sidebar(frame, layout.sidebar, app, look);
+        }
+        if !layout.conversation.is_empty() {
+            draw_native_conversation(frame, layout.conversation, app, look);
+        }
+        if !layout.prompt.is_empty() {
+            let disabled = if app.native.timeline_loading {
+                Some(i18n::t("tui.native.loading_session"))
+            } else if !matches!(app.native.connection, NativeConnection::Connected) {
+                Some(i18n::t("tui.native.not_connected"))
+            } else {
+                None
+            };
+            let placeholder = i18n::t("tui.input.placeholder");
+            draw_prompt_box(frame, layout.prompt, app, look, &placeholder, disabled);
+        }
+        if !layout.footer.is_empty() {
+            draw_footer(frame, layout.footer, app, look);
+        }
+        if !layout.overlay_sidebar.is_empty() && app.native.modal.is_none() && !app.help_open {
+            app.sidebar_rect = layout.overlay_sidebar;
+            if !layout.overlay_scrim.is_empty() {
+                draw_scrim(frame, layout.overlay_scrim, look);
+                register_hit(app, layout.overlay_scrim, ClickAction::SidebarBackdrop);
+            }
+            draw_native_sidebar(frame, layout.overlay_sidebar, app, look);
+        }
+    }
+    if home && app.sidebar_overlay_open() && app.native.modal.is_none() && !app.help_open {
+        let width = 42.min(area.width);
+        let panel = Rect::new(
+            area.x + area.width.saturating_sub(width),
+            area.y,
+            width,
+            area.height,
+        );
+        let scrim = Rect::new(
+            area.x,
+            area.y,
+            area.width.saturating_sub(width),
+            area.height,
+        );
+        if width > 0 {
+            app.sidebar_rect = panel;
+            draw_scrim(frame, scrim, look);
+            register_hit(app, scrim, ClickAction::SidebarBackdrop);
+            draw_native_sidebar(frame, panel, app, look);
+        }
+    }
+    if app.native.modal.is_some() {
+        draw_native_modal(frame, area, app, look);
+    } else if app.help_open {
+        draw_scrim(frame, area, look);
+        draw_help(frame, area, app, look);
+    }
+}
+
+fn draw_native_error(frame: &mut Frame, area: Rect, app: &mut App, look: &Look, error: &UiError) {
+    let palette = &look.palette;
+    let margin = horizontal_margin(area.width);
+    let inner = Rect::new(
+        area.x + margin,
+        area.y,
+        area.width.saturating_sub(margin.saturating_mul(2)),
+        area.height.saturating_sub(1),
+    );
+    let mut lines = error_lines(app, look, error, palette.error);
+    lines.push(Line::default());
+    lines.push(Line::from(Span::styled(
+        i18n::t("tui.hint.native_failed"),
+        Style::default().fg(palette.text_faint),
+    )));
+    let paragraph = Paragraph::new(Text::from(lines))
+        .wrap(Wrap { trim: false })
+        .style(Style::default().fg(palette.text).bg(palette.background));
+    frame.render_widget(paragraph, inner);
+    if area.height > 0 {
+        let footer = Rect::new(
+            area.x + margin,
+            area.y + area.height - 1,
+            area.width.saturating_sub(margin.saturating_mul(2)),
+            1,
+        );
+        let hint = native_footer_hint(app);
+        draw_footer_bar(
+            frame,
+            footer,
+            app,
+            look,
+            &i18n::t("tui.native.current_dir"),
+            palette.text_muted,
+            &hint,
+        );
+    }
+}
+
+fn logo_spans(_theme: &Palette, line: &str, fg: Color, bold: bool) -> Vec<Span<'static>> {
+    let attributes = if bold {
+        Modifier::BOLD
+    } else {
+        Modifier::empty()
+    };
+    line.chars()
+        .map(|character| {
+            let text = match character {
+                '_' => ' ',
+                '^' | '~' => '▀',
+                ',' => '▄',
+                other => other,
+            };
+            Span::styled(
+                text.to_string(),
+                Style::default().fg(fg).add_modifier(attributes),
+            )
+        })
+        .collect()
+}
+
+fn draw_native_home(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
+    const LOGO_LEFT: [&str; 4] = [
+        "                   ",
+        "█▀▀█ █▀▀█ █▀▀█ █▀▀▄",
+        "█__█ █__█ █^^^ █__█",
+        "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀",
+    ];
+    const LOGO_RIGHT: [&str; 4] = [
+        "             ▄     ",
+        "█▀▀▀ █▀▀█ █▀▀█ █▀▀█",
+        "█___ █__█ █__█ █^^^",
+        "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀",
+    ];
+    let palette = &look.palette;
+    let padding: u16 = if area.width < 44 { 1 } else { 2 };
+    let logo_height: u16 = if area.width >= 44 && area.height >= 12 {
+        4
+    } else {
+        0
+    };
+    let gap: u16 = if logo_height > 0 { 2 } else { 0 };
+    let total_block = logo_height + gap + 6;
+    let top = area.y + (area.height.saturating_sub(total_block)) / 2;
+    let home_width = 75
+        .min(area.width.saturating_sub(padding.saturating_mul(2)))
+        .max(1);
+    let home_x = area.x + area.width.saturating_sub(home_width).div_ceil(2);
+    if logo_height > 0 {
+        let logo_width: u16 = 39;
+        let logo_x = area.x + area.width.saturating_sub(logo_width).div_ceil(2);
+        for (index, (left, right)) in LOGO_LEFT.iter().zip(LOGO_RIGHT).enumerate() {
+            let mut spans = logo_spans(palette, left, palette.text_muted, false);
+            spans.push(Span::raw(" "));
+            spans.extend(logo_spans(palette, right, palette.text_bright, true));
+            frame.render_widget(
+                Paragraph::new(Line::from(spans)).style(Style::default().bg(palette.background)),
+                Rect::new(logo_x, top + index as u16, logo_width.min(area.width), 1),
+            );
+        }
+    }
+    let footer_y = top + total_block.saturating_sub(1);
+    let text_width = home_width.saturating_sub(5).max(1) as usize;
+    let input_lines = wrapped_lines(app.native.input.value(), text_width)
+        .len()
+        .max(1) as u16;
+    let max_textarea = (area.height / 3).max(6);
+    let textarea_rows = input_lines.min(max_textarea);
+    let prompt_height = textarea_rows.saturating_add(4);
+    let prompt_top = footer_y
+        .saturating_sub(prompt_height)
+        .max(area.y + logo_height + gap)
+        .min(footer_y.saturating_sub(1));
+    let prompt_rect = Rect::new(
+        home_x,
+        prompt_top,
+        home_width,
+        prompt_height.min(footer_y.saturating_sub(prompt_top)),
+    );
+    if prompt_rect.height >= 5 {
+        let placeholder = i18n::t("tui.input.home_placeholder");
+        draw_prompt_box(frame, prompt_rect, app, look, &placeholder, None);
+    }
+    if footer_y < area.y + area.height {
+        let footer = Rect::new(home_x, footer_y, home_width, 1);
+        let hints = i18n::t("tui.hint.native_home");
+        let hint_spans = clip_spans(hint_spans(&hints, palette), home_width as usize);
+        let hint_width: usize = hint_spans.iter().map(Span::width).sum();
+        let left_budget = (home_width as usize).saturating_sub(hint_width.saturating_add(2));
+        if left_budget > 0 {
+            let path = truncate_to_width(&app.native.active_dir_display(), left_budget);
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    path,
+                    Style::default()
+                        .fg(palette.text_muted)
+                        .bg(palette.background),
+                )))
+                .style(Style::default().bg(palette.background)),
+                Rect::new(footer.x, footer.y, left_budget as u16, 1),
+            );
+        }
+        if hint_width > 0 {
+            frame.render_widget(
+                Paragraph::new(Line::from(hint_spans))
+                    .style(Style::default().bg(palette.background)),
+                Rect::new(
+                    footer.x + home_width.saturating_sub(hint_width as u16),
+                    footer.y,
+                    hint_width as u16,
+                    1,
+                ),
+            );
+        }
+    }
+    if area.height >= 2 {
+        let version = env!("CARGO_PKG_VERSION");
+        let version_width = display_width(version) as u16;
+        if area.width > version_width + 2 {
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    version.to_owned(),
+                    Style::default()
+                        .fg(palette.text_muted)
+                        .bg(palette.background),
+                ))),
+                Rect::new(
+                    area.x + area.width - version_width - 2,
+                    area.y + area.height - 2,
+                    version_width,
+                    1,
+                ),
+            );
+        }
+    }
+}
+
+struct NativeSidebarRow {
+    line: Line<'static>,
+    action: Option<ClickAction>,
+    selected: bool,
+}
+
+fn draw_native_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let palette = &look.palette;
+    frame.render_widget(Clear, area);
+    frame
+        .buffer_mut()
+        .set_style(area, Style::default().bg(palette.surface));
+    let padding_x = if area.width >= 8 {
+        2
+    } else {
+        u16::from(area.width > 0)
+    };
+    let padding_top = u16::from(area.height >= 4);
+    let inner = Rect::new(
+        area.x + padding_x,
+        area.y + padding_top,
+        area.width.saturating_sub(padding_x.saturating_mul(2)),
+        area.height.saturating_sub(padding_top),
+    );
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+    let width = inner.width as usize;
+    let title = if app.native.session_title.trim().is_empty() {
+        app.native
+            .active_workspace()
+            .map(|workspace| workspace.title.clone())
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| i18n::t("tui.native.current_dir"))
+    } else {
+        app.native.session_title.clone()
+    };
+    let dir_text = truncate_to_width(&app.native.active_dir_display(), width);
+    let mut header = vec![
+        Line::from(Span::styled(
+            truncate_to_width(&title, width),
+            Style::default()
+                .fg(palette.text_bright)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            dir_text,
+            Style::default().fg(palette.text_muted),
+        )),
+        Line::default(),
+        Line::from(Span::styled(
+            i18n::t("tui.native.sidebar.workspaces"),
+            Style::default().fg(palette.text_muted),
+        )),
+    ];
+    let header_height = u16::try_from(header.len())
+        .unwrap_or(u16::MAX)
+        .min(inner.height);
+    let footer_height = u16::from(inner.height >= header_height.saturating_add(4));
+    let list_height = inner.height.saturating_sub(header_height + footer_height);
+
+    let workspaces = app.native.workspaces.items.clone();
+    let active_workspace_id = app.native.active_workspace_id.clone();
+    let current_session = app.native.current_session.clone();
+    let mut rows: Vec<NativeSidebarRow> = Vec::new();
+    rows.push(NativeSidebarRow {
+        line: Line::from(Span::styled(
+            i18n::t("tui.native.sidebar.new_session"),
+            Style::default().fg(palette.accent),
+        )),
+        action: Some(ClickAction::NativeNewSession),
+        selected: false,
+    });
+    let unclassified = app.native.unclassified_sessions();
+    let has_any_workspace_or_session = !workspaces.is_empty() || !app.native.sessions.is_empty();
+    if !app.native.workspaces.loaded && app.native.sessions.is_empty() {
+        rows.push(NativeSidebarRow {
+            line: Line::from(Span::styled(
+                i18n::t("tui.native.sidebar.loading"),
+                Style::default().fg(palette.text_faint),
+            )),
+            action: None,
+            selected: false,
+        });
+    } else if !has_any_workspace_or_session {
+        rows.push(NativeSidebarRow {
+            line: Line::from(Span::styled(
+                i18n::t("tui.native.sidebar.empty"),
+                Style::default().fg(palette.text_faint),
+            )),
+            action: None,
+            selected: false,
+        });
+    }
+    for workspace in &workspaces {
+        let active = active_workspace_id.as_deref() == Some(workspace.id.as_str());
+        let label = if workspace.title.trim().is_empty() {
+            Path::new(&workspace.path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(&workspace.path)
+                .to_owned()
+        } else {
+            workspace.title.clone()
+        };
+        rows.push(NativeSidebarRow {
+            line: Line::from(Span::styled(
+                truncate_to_width(&format!("▸ {label}"), width),
+                Style::default()
+                    .fg(if active { palette.accent } else { palette.text })
+                    .add_modifier(Modifier::BOLD),
+            )),
+            action: Some(ClickAction::NativeWorkspace(workspace.id.clone())),
+            selected: active,
+        });
+        let session_ids = app.native.workspace_sessions(&workspace.id);
+        for session_id in session_ids {
+            if let Some(session) = app.native.session_by_id(&session_id) {
+                let running = session.running;
+                let selected = current_session.as_deref() == Some(session.id.as_str());
+                let mut spans = vec![
+                    Span::styled("  • ", Style::default().fg(palette.text_faint)),
+                    Span::styled(
+                        truncate_to_width(&session.title, width.saturating_sub(4)),
+                        Style::default().fg(if selected {
+                            palette.accent
+                        } else {
+                            palette.text
+                        }),
+                    ),
+                ];
+                if running {
+                    spans.push(Span::styled(" ●", Style::default().fg(palette.warning)));
+                }
+                rows.push(NativeSidebarRow {
+                    line: Line::from(clips_to_width(spans, width)),
+                    action: Some(ClickAction::NativeSession(session.id.clone())),
+                    selected,
+                });
+            }
+        }
+    }
+    if !unclassified.is_empty() {
+        rows.push(NativeSidebarRow {
+            line: Line::from(Span::styled(
+                i18n::t("tui.native.sidebar.unclassified"),
+                Style::default().fg(palette.text_muted),
+            )),
+            action: None,
+            selected: false,
+        });
+        for session in unclassified {
+            let selected = current_session.as_deref() == Some(session.id.as_str());
+            let mut spans = vec![
+                Span::styled("  • ", Style::default().fg(palette.text_faint)),
+                Span::styled(
+                    truncate_to_width(&session.title, width.saturating_sub(4)),
+                    Style::default().fg(if selected {
+                        palette.accent
+                    } else {
+                        palette.text
+                    }),
+                ),
+            ];
+            if session.running {
+                spans.push(Span::styled(" ●", Style::default().fg(palette.warning)));
+            }
+            rows.push(NativeSidebarRow {
+                line: Line::from(clips_to_width(spans, width)),
+                action: Some(ClickAction::NativeSession(session.id.clone())),
+                selected,
+            });
+        }
+    }
+    if list_height == 0 {
+        rows.clear();
+    }
+    let max_scroll = rows.len().saturating_sub(list_height as usize);
+    app.native.sidebar_scroll = app.native.sidebar_scroll.min(max_scroll);
+    let offset = app.native.sidebar_scroll;
+
+    let header_rect = Rect::new(inner.x, inner.y, inner.width, header_height);
+    frame.render_widget(
+        Paragraph::new(Text::from(std::mem::take(&mut header)))
+            .style(Style::default().bg(palette.surface)),
+        header_rect,
+    );
+    if list_height > 0 {
+        let list_rect = Rect::new(inner.x, inner.y + header_height, inner.width, list_height);
+        for (position, row) in rows
+            .iter()
+            .skip(offset)
+            .take(list_height as usize)
+            .enumerate()
+        {
+            let rect = Rect::new(
+                list_rect.x,
+                list_rect.y + position as u16,
+                list_rect.width,
+                1,
+            );
+            let style = if row.selected {
+                Style::default()
+                    .fg(palette.accent)
+                    .bg(palette.surface_high)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().bg(palette.surface)
+            };
+            frame.render_widget(Paragraph::new(row.line.clone()).style(style), rect);
+            if let Some(action) = &row.action {
+                register_hit(app, rect, action.clone());
+            }
+        }
+    }
+    if footer_height > 0 {
+        let footer_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+        let (text, color) = match &app.native.connection {
+            NativeConnection::Connected => {
+                let base = if app.native.base_url.is_empty() {
+                    i18n::t("tui.conn.connected")
+                } else {
+                    app.native.base_url.clone()
+                };
+                (base, palette.text_muted)
+            }
+            NativeConnection::Connecting { .. } => {
+                (i18n::t("tui.conn.connecting"), palette.warning)
+            }
+            NativeConnection::Failed(_) => (i18n::t("tui.native.not_connected"), palette.error),
+        };
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_to_width(&text, width),
+                Style::default().fg(color),
+            )))
+            .style(Style::default().bg(palette.surface)),
+            footer_rect,
+        );
+    }
+}
+
+fn clips_to_width(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {
+    clip_spans(spans, width)
+}
+
+fn native_conversation_lines(app: &mut App, look: &Look, width: u16) -> Vec<Line<'static>> {
+    let palette = &look.palette;
+    let mut lines = Vec::new();
+    if app.native.timeline_loading && app.native.timeline.is_empty() {
+        lines.push(Line::from(Span::styled(
+            i18n::t("tui.native.loading_session"),
+            Style::default().fg(palette.warning),
+        )));
+    }
+    if let NativeConnection::Failed(error) = &app.native.connection {
+        lines.extend(error_lines(app, look, error, palette.error));
+        lines.push(Line::default());
+    }
+    if app.native.timeline.is_empty() && !app.native.timeline_loading {
+        lines.push(Line::from(Span::styled(
+            i18n::t("tui.hist.empty"),
+            Style::default().fg(palette.text_faint),
+        )));
+    }
+    let meta_name = app
+        .native
+        .selected_model
+        .as_ref()
+        .map(|choice| choice.display_name().to_owned())
+        .unwrap_or_else(|| i18n::t("tui.native.no_model"));
+    let meta_provider = app
+        .native
+        .selected_model
+        .as_ref()
+        .map(|choice| choice.provider_display().to_owned())
+        .unwrap_or_else(|| "DSH".to_owned());
+    let timeline_len = app.native.timeline.len();
+    if timeline_len > 0 {
+        lines.push(Line::default());
+    }
+    for index in 0..timeline_len {
+        let entry = &app.native.timeline[index];
+        let cache = &mut app.render_cache;
+        if !entry_lines(
+            entry,
+            look,
+            width,
+            &meta_name,
+            &meta_provider,
+            cache,
+            &mut lines,
+        ) {
+            continue;
+        }
+        if index + 1 < timeline_len {
+            lines.push(Line::default());
+        }
+    }
+    app.render_cache.retain_timeline(&app.native.timeline);
+    if let Some(notice) = &app.native.notice {
+        if !lines.is_empty() {
+            lines.push(Line::default());
+        }
+        lines.push(Line::from(Span::styled(
+            notice.clone(),
+            Style::default().fg(palette.warning),
+        )));
+    }
+    if lines.is_empty() {
+        lines.push(Line::default());
+    }
+    lines
+}
+
+fn draw_native_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let palette = &look.palette;
+    let width = area.width;
+    let view_height = area.height as usize;
+    app.render_cache.prepare(CacheKey {
+        width,
+        mode: palette.mode,
+        no_color: look.no_color,
+    });
+    let lines = native_conversation_lines(app, look, width);
+    let paragraph = Paragraph::new(Text::from(lines))
+        .wrap(Wrap { trim: false })
+        .style(Style::default().fg(palette.text).bg(palette.background));
+    let total_lines = paragraph.line_count(width);
+    let old_max_scroll = app.native.scroll.max_scroll;
+    let max_scroll = total_lines.saturating_sub(view_height);
+    if !app.native.scroll.follow && max_scroll > old_max_scroll {
+        app.native.scroll.scroll_back = app
+            .native
+            .scroll
+            .scroll_back
+            .saturating_add(max_scroll - old_max_scroll);
+    }
+    app.native.scroll.max_scroll = max_scroll;
+    app.native.scroll.viewport_lines = view_height.max(1);
+    app.native.scroll.scroll_back = app.native.scroll.scroll_back.min(max_scroll);
+    let offset = if app.native.scroll.follow {
+        max_scroll
+    } else {
+        max_scroll.saturating_sub(app.native.scroll.scroll_back)
+    };
+    let scroll_u16 = u16::try_from(offset).unwrap_or(u16::MAX);
+    frame.render_widget(paragraph.scroll((scroll_u16, 0)), area);
+    if app.native.running && !app.native.timeline.is_empty() {
+        let has_streaming = app.native.timeline.iter().any(|entry| entry.streaming);
+        if !has_streaming {
+            // 运行状态由流式条目或提示框显示，不额外覆盖时间线文本。
+        }
+    }
+    if app.native.scroll.new_content && !app.native.scroll.follow {
+        let row = Rect::new(
+            area.x,
+            area.y + area.height.saturating_sub(1),
+            area.width,
+            1,
+        );
+        frame.render_widget(Clear, row);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                i18n::t("tui.chat.new_content"),
+                Style::default()
+                    .fg(palette.warning)
+                    .add_modifier(Modifier::BOLD),
+            )))
+            .style(Style::default().bg(palette.surface_high)),
+            row,
+        );
+    }
+}
+
+fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
+    let Some(modal) = app.native.modal.clone() else {
+        return;
+    };
+    register_hit(app, area, ClickAction::DismissOverlay);
+    let palette = &look.palette;
+    match modal {
+        NativeModal::ModelPicker { selected } => {
+            let choices = app.native.modal_model_choices();
+            let hint = i18n::t("tui.native.modal.model_hint");
+            let width = native_dialog_width(area, 40, 70);
+            let desired_height = (choices.len() as u16 + 4).min(area.height);
+            let inner = draw_dialog(
+                frame,
+                area,
+                i18n::t("tui.native.modal.model_title"),
+                width,
+                desired_height,
+                look,
+            );
+            if inner.height == 0 || inner.width == 0 {
+                return;
+            }
+            let viewport = inner.height.saturating_sub(1) as usize;
+            let offset = if selected >= viewport {
+                selected + 1 - viewport
+            } else {
+                0
+            };
+            for (position, choice) in choices.iter().enumerate().skip(offset).take(viewport) {
+                let row = Rect::new(
+                    inner.x,
+                    inner.y + (position - offset) as u16,
+                    inner.width,
+                    1,
+                );
+                let selected_row = position == selected;
+                let spans = vec![
+                    Span::styled(
+                        truncate_to_width(choice.provider_display(), inner.width as usize / 3),
+                        Style::default().fg(palette.text_muted),
+                    ),
+                    Span::styled(" · ", Style::default().fg(palette.text_muted)),
+                    Span::styled(
+                        truncate_to_width(choice.display_name(), inner.width as usize / 2),
+                        Style::default().fg(if selected_row {
+                            palette.accent
+                        } else {
+                            palette.text_bright
+                        }),
+                    ),
+                ];
+                frame.render_widget(
+                    Paragraph::new(Line::from(clip_spans(spans, inner.width as usize)))
+                        .style(row_style(selected_row, look)),
+                    row,
+                );
+                register_hit(app, row, ClickAction::ModalChoice(position));
+            }
+            if inner.height > 1 {
+                let hint_row = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+                frame.render_widget(
+                    Paragraph::new(Line::from(Span::styled(
+                        truncate_to_width(&hint, inner.width as usize),
+                        Style::default().fg(palette.text_faint),
+                    )))
+                    .style(Style::default().bg(palette.surface)),
+                    hint_row,
+                );
+            }
+        }
+        NativeModal::SessionPicker { selected } => {
+            let rows = app.native.modal_session_rows();
+            let hint = i18n::t("tui.native.modal.sessions_hint");
+            let count = rows.len() + 1;
+            let width = native_dialog_width(area, 40, 70);
+            let desired_height = (count as u16 + 4).min(area.height);
+            let inner = draw_dialog(
+                frame,
+                area,
+                i18n::t("tui.native.modal.sessions_title"),
+                width,
+                desired_height,
+                look,
+            );
+            if inner.height == 0 || inner.width == 0 {
+                return;
+            }
+            let viewport = inner.height.saturating_sub(1) as usize;
+            let offset = if selected >= viewport {
+                selected + 1 - viewport
+            } else {
+                0
+            };
+            let labels: Vec<(String, bool)> =
+                std::iter::once((i18n::t("tui.native.modal.sessions_new"), false))
+                    .chain(rows.into_iter().map(|(_, title, running)| (title, running)))
+                    .collect();
+            for (position, (title, running)) in
+                labels.iter().enumerate().skip(offset).take(viewport)
+            {
+                let row = Rect::new(
+                    inner.x,
+                    inner.y + (position - offset) as u16,
+                    inner.width,
+                    1,
+                );
+                let selected_row = position == selected;
+                let mut spans = vec![Span::styled(
+                    truncate_to_width(title, inner.width.saturating_sub(3) as usize),
+                    Style::default(),
+                )];
+                if *running {
+                    spans.push(Span::styled(" ●", Style::default().fg(palette.warning)));
+                }
+                frame.render_widget(
+                    Paragraph::new(Line::from(clip_spans(spans, inner.width as usize)))
+                        .style(row_style(selected_row, look)),
+                    row,
+                );
+                register_hit(app, row, ClickAction::ModalChoice(position));
+            }
+            if rows_empty_sessions(app) && inner.height > 1 {
+                frame.render_widget(
+                    Paragraph::new(Line::from(Span::styled(
+                        i18n::t("tui.native.modal.sessions_empty"),
+                        Style::default().fg(palette.text_faint),
+                    )))
+                    .style(Style::default().bg(palette.surface)),
+                    Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
+                );
+            } else if inner.height > 1 {
+                frame.render_widget(
+                    Paragraph::new(Line::from(Span::styled(
+                        truncate_to_width(&hint, inner.width as usize),
+                        Style::default().fg(palette.text_faint),
+                    )))
+                    .style(Style::default().bg(palette.surface)),
+                    Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
+                );
+            }
+        }
+        NativeModal::OpenDirectory { input, error } => {
+            let width = native_dialog_width(area, 40, 70);
+            let inner = draw_dialog(
+                frame,
+                area,
+                i18n::t("tui.native.modal.open_dir_title"),
+                width,
+                9,
+                look,
+            );
+            if inner.height == 0 || inner.width == 0 {
+                return;
+            }
+            let hint = i18n::t("tui.native.modal.open_dir_hint");
+            let prompt = i18n::t("tui.native.directory.empty");
+            let _ = prompt;
+            let mut lines = vec![
+                Line::from(Span::styled(
+                    truncate_to_width(&hint, inner.width as usize),
+                    Style::default().fg(palette.text_muted),
+                )),
+                Line::default(),
+            ];
+            let visible = visible_input(input.input(), inner.width.saturating_sub(1) as usize);
+            lines.push(Line::from(vec![
+                Span::styled(visible.before, Style::default().fg(palette.text_bright)),
+                Span::styled(
+                    visible.cursor,
+                    Style::default()
+                        .fg(palette.text_bright)
+                        .add_modifier(Modifier::REVERSED),
+                ),
+                Span::styled(visible.after, Style::default().fg(palette.text_bright)),
+            ]));
+            if let Some(error) = error {
+                lines.push(Line::from(Span::styled(
+                    truncate_to_width(&error, inner.width as usize),
+                    Style::default().fg(palette.error),
+                )));
+            } else {
+                lines.push(Line::default());
+            }
+            lines.push(Line::default());
+            let mut button_spans = vec![Span::styled(
+                format!(" {} ", i18n::t("tui.native.modal.open_dir_submit")),
+                Style::default()
+                    .fg(palette.accent)
+                    .bg(palette.surface_high)
+                    .add_modifier(Modifier::BOLD),
+            )];
+            button_spans.push(Span::styled("  ", Style::default()));
+            button_spans.push(Span::styled(
+                format!(" {} ", i18n::t("tui.native.modal.open_dir_cancel")),
+                Style::default().fg(palette.text_muted),
+            ));
+            lines.push(Line::from(button_spans));
+            let paragraph = Paragraph::new(Text::from(lines))
+                .wrap(Wrap { trim: false })
+                .style(Style::default().bg(palette.surface));
+            frame.render_widget(paragraph, inner);
+            let button_y = (inner.y + 5).min(inner.y + inner.height.saturating_sub(1));
+            let submit_w = display_width(&i18n::t("tui.native.modal.open_dir_submit")) as u16 + 2;
+            let cancel_w = display_width(&i18n::t("tui.native.modal.open_dir_cancel")) as u16 + 2;
+            let submit_rect = Rect::new(inner.x, button_y, submit_w.min(inner.width), 1);
+            register_hit(app, submit_rect, ClickAction::ModalConfirm);
+            let cancel_x = inner.x + submit_w + 2;
+            if cancel_x < inner.x + inner.width {
+                register_hit(
+                    app,
+                    Rect::new(
+                        cancel_x,
+                        button_y,
+                        cancel_w.min(inner.width - submit_w - 2),
+                        1,
+                    ),
+                    ClickAction::ModalCancel,
+                );
+            }
+        }
+        NativeModal::WorkspaceConfirm { path, selected_add } => {
+            let width = native_dialog_width(area, 40, 74);
+            let inner = draw_dialog(
+                frame,
+                area,
+                i18n::t("tui.native.modal.workspace_title"),
+                width,
+                11,
+                look,
+            );
+            if inner.height == 0 || inner.width == 0 {
+                return;
+            }
+            let body = i18n::t_args(
+                "tui.native.modal.workspace_body",
+                &[("path", path.to_string_lossy().as_ref())],
+            );
+            let add = format!(" {} ", i18n::t("tui.native.modal.workspace_add"));
+            let skip = format!(" {} ", i18n::t("tui.native.modal.workspace_skip"));
+            let prefix = vec![
+                Line::from(Span::styled(
+                    truncate_to_width(&path.to_string_lossy(), inner.width as usize),
+                    Style::default().fg(palette.text_bright),
+                )),
+                Line::default(),
+                Line::from(Span::styled(body, Style::default().fg(palette.text_muted))),
+                Line::default(),
+            ];
+            let prefix_count = Paragraph::new(Text::from(prefix.clone()))
+                .wrap(Wrap { trim: false })
+                .line_count(inner.width) as u16;
+            let hint = Line::from(Span::styled(
+                i18n::t("tui.native.modal.workspace_hint"),
+                Style::default().fg(palette.text_faint),
+            ));
+            let button_line = Line::from(vec![
+                Span::styled(
+                    add.clone(),
+                    if selected_add {
+                        Style::default()
+                            .fg(palette.accent)
+                            .bg(palette.surface_high)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default().fg(palette.text)
+                    },
+                ),
+                Span::raw("  "),
+                Span::styled(
+                    skip.clone(),
+                    if !selected_add {
+                        Style::default()
+                            .fg(palette.accent)
+                            .bg(palette.surface_high)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default().fg(palette.text)
+                    },
+                ),
+            ]);
+            frame.render_widget(
+                Paragraph::new(Text::from(prefix))
+                    .wrap(Wrap { trim: false })
+                    .style(Style::default().bg(palette.surface)),
+                inner,
+            );
+            let button_y = inner.y + prefix_count;
+            if button_y < inner.y + inner.height {
+                frame.render_widget(
+                    Paragraph::new(button_line).style(Style::default().bg(palette.surface)),
+                    Rect::new(inner.x, button_y, inner.width, 1),
+                );
+            }
+            if button_y + 1 < inner.y + inner.height {
+                frame.render_widget(
+                    Paragraph::new(hint).style(Style::default().bg(palette.surface)),
+                    Rect::new(inner.x, button_y + 1, inner.width, 1),
+                );
+            }
+            let add_w = display_width(&add) as u16;
+            let skip_w = display_width(&skip) as u16;
+            register_hit(
+                app,
+                Rect::new(inner.x, button_y, add_w.min(inner.width), 1),
+                ClickAction::ModalAddWorkspace(true),
+            );
+            let skip_x = inner.x + add_w + 2;
+            if skip_x < inner.x + inner.width {
+                register_hit(
+                    app,
+                    Rect::new(
+                        skip_x,
+                        button_y,
+                        skip_w.min(inner.width.saturating_sub(add_w + 2)),
+                        1,
+                    ),
+                    ClickAction::ModalAddWorkspace(false),
+                );
+            }
+        }
+        NativeModal::Approval {
+            tool_name,
+            reason,
+            selected_allow,
+            ..
+        } => {
+            let width = native_dialog_width(area, 40, 70);
+            let inner = draw_dialog(
+                frame,
+                area,
+                i18n::t("tui.native.modal.approval_title"),
+                width,
+                10,
+                look,
+            );
+            if inner.height == 0 || inner.width == 0 {
+                return;
+            }
+            let tool_line = i18n::t_args(
+                "tui.native.modal.approval_tool",
+                &[("tool", tool_name.as_str())],
+            );
+            let allow = format!(" {} ", i18n::t("tui.native.modal.allow"));
+            let reject = format!(" {} ", i18n::t("tui.native.modal.reject"));
+            let mut prefix = vec![Line::from(Span::styled(
+                truncate_to_width(&tool_line, inner.width as usize),
+                Style::default()
+                    .fg(palette.text_bright)
+                    .add_modifier(Modifier::BOLD),
+            ))];
+            if let Some(reason) = &reason {
+                let reason_line = i18n::t_args(
+                    "tui.native.modal.approval_reason",
+                    &[("reason", reason.as_str())],
+                );
+                prefix.push(Line::from(Span::styled(
+                    reason_line,
+                    Style::default().fg(palette.text_muted),
+                )));
+            }
+            prefix.push(Line::default());
+            let prefix_count = Paragraph::new(Text::from(prefix.clone()))
+                .wrap(Wrap { trim: false })
+                .line_count(inner.width) as u16;
+            frame.render_widget(
+                Paragraph::new(Text::from(prefix))
+                    .wrap(Wrap { trim: false })
+                    .style(Style::default().bg(palette.surface)),
+                inner,
+            );
+            let button_y = inner.y + prefix_count;
+            if button_y < inner.y + inner.height {
+                let button_line = Line::from(vec![
+                    Span::styled(
+                        allow.clone(),
+                        if selected_allow {
+                            Style::default()
+                                .fg(palette.success)
+                                .bg(palette.surface_high)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(palette.text)
+                        },
+                    ),
+                    Span::raw("  "),
+                    Span::styled(
+                        reject.clone(),
+                        if !selected_allow {
+                            Style::default()
+                                .fg(palette.error)
+                                .bg(palette.surface_high)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(palette.text)
+                        },
+                    ),
+                ]);
+                frame.render_widget(
+                    Paragraph::new(button_line).style(Style::default().bg(palette.surface)),
+                    Rect::new(inner.x, button_y, inner.width, 1),
+                );
+            }
+            if button_y + 2 < inner.y + inner.height {
+                frame.render_widget(
+                    Paragraph::new(Line::from(Span::styled(
+                        i18n::t("tui.native.modal.approval_hint"),
+                        Style::default().fg(palette.text_faint),
+                    )))
+                    .style(Style::default().bg(palette.surface)),
+                    Rect::new(inner.x, button_y + 2, inner.width, 1),
+                );
+            }
+            let allow_w = display_width(&allow) as u16;
+            let reject_w = display_width(&reject) as u16;
+            register_hit(
+                app,
+                Rect::new(inner.x, button_y, allow_w.min(inner.width), 1),
+                ClickAction::ModalApproval(true),
+            );
+            let reject_x = inner.x + allow_w + 2;
+            if reject_x < inner.x + inner.width {
+                register_hit(
+                    app,
+                    Rect::new(
+                        reject_x,
+                        button_y,
+                        reject_w.min(inner.width.saturating_sub(allow_w + 2)),
+                        1,
+                    ),
+                    ClickAction::ModalApproval(false),
+                );
+            }
+        }
+        NativeModal::Question {
+            questions,
+            index,
+            selected,
+            custom,
+            ..
+        } => {
+            let Some(question) = questions.get(index).cloned() else {
+                return;
+            };
+            let width = native_dialog_width(area, 40, 74);
+            let option_rows = question.options.len() + 1;
+            let desired_height = (option_rows as u16 + 11).min(area.height);
+            let inner = draw_dialog(
+                frame,
+                area,
+                i18n::t("tui.native.modal.question_title"),
+                width,
+                desired_height,
+                look,
+            );
+            if inner.height == 0 || inner.width == 0 {
+                return;
+            }
+            let progress = i18n::t_args(
+                "tui.native.modal.question_progress",
+                &[
+                    ("index", (index + 1).to_string().as_str()),
+                    ("total", questions.len().to_string().as_str()),
+                ],
+            );
+            let mut prefix = vec![Line::from(Span::styled(
+                progress,
+                Style::default().fg(palette.text_faint),
+            ))];
+            if let Some(header) = &question.header {
+                prefix.push(Line::from(Span::styled(
+                    truncate_to_width(header, inner.width as usize),
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
+                )));
+            }
+            prefix.push(Line::from(Span::styled(
+                question.question.clone(),
+                Style::default()
+                    .fg(palette.text_bright)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            if let Some(detail) = &question.detail {
+                prefix.push(Line::from(Span::styled(
+                    detail.clone(),
+                    Style::default().fg(palette.text_muted),
+                )));
+            }
+            prefix.push(Line::default());
+            let options_start = Paragraph::new(Text::from(prefix.clone()))
+                .wrap(Wrap { trim: false })
+                .line_count(inner.width) as usize;
+            let mut lines = prefix;
+
+            for (option_index, option) in question.options.iter().enumerate() {
+                let selected_row = selected == option_index;
+                let label = if option.description.is_some() {
+                    format!(
+                        "{} — {}",
+                        option.label,
+                        option.description.clone().unwrap_or_default()
+                    )
+                } else {
+                    option.label.clone()
+                };
+                lines.push(Line::from(Span::styled(
+                    clip_line_text(&label, inner.width as usize),
+                    row_style(selected_row, look),
+                )));
+            }
+            let custom_selected = selected >= question.options.len();
+            if custom_selected {
+                let input = custom.clone().unwrap_or_else(InputState::new);
+                if input.is_blank() {
+                    lines.push(Line::from(Span::styled(
+                        i18n::t("tui.native.modal.question_custom_placeholder"),
+                        Style::default()
+                            .fg(palette.text_muted)
+                            .bg(palette.surface_high),
+                    )));
+                } else {
+                    let visible =
+                        visible_input(input.input(), inner.width.saturating_sub(1) as usize);
+                    lines.push(Line::from(vec![
+                        Span::styled(
+                            visible.before,
+                            Style::default()
+                                .fg(palette.text_bright)
+                                .bg(palette.surface_high),
+                        ),
+                        Span::styled(
+                            visible.cursor,
+                            Style::default()
+                                .fg(palette.text_bright)
+                                .bg(palette.surface_high)
+                                .add_modifier(Modifier::REVERSED),
+                        ),
+                        Span::styled(
+                            visible.after,
+                            Style::default()
+                                .fg(palette.text_bright)
+                                .bg(palette.surface_high),
+                        ),
+                    ]));
+                }
+            } else {
+                lines.push(Line::from(Span::styled(
+                    i18n::t("tui.native.modal.question_other"),
+                    Style::default().fg(palette.text_muted),
+                )));
+            }
+            lines.push(Line::default());
+            lines.push(Line::from(Span::styled(
+                i18n::t("tui.native.modal.question_hint"),
+                Style::default().fg(palette.text_faint),
+            )));
+            frame.render_widget(
+                Paragraph::new(Text::from(lines))
+                    .wrap(Wrap { trim: false })
+                    .style(Style::default().bg(palette.surface)),
+                inner,
+            );
+            for index_option in 0..=question.options.len() {
+                let y = inner.y + options_start as u16 + index_option as u16;
+                if y < inner.y + inner.height && index_option < question.options.len() {
+                    register_hit(
+                        app,
+                        Rect::new(inner.x, y, inner.width, 1),
+                        ClickAction::ModalChoice(index_option),
+                    );
+                } else if index_option == question.options.len() {
+                    register_hit(
+                        app,
+                        Rect::new(
+                            inner.x,
+                            y.min(inner.y + inner.height.saturating_sub(1)),
+                            inner.width,
+                            1,
+                        ),
+                        ClickAction::ModalChoice(question.options.len()),
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn rows_empty_sessions(app: &App) -> bool {
+    app.native.sessions.is_empty()
+}
+
+fn clip_line_text(text: &str, width: usize) -> String {
+    truncate_to_width(text, width)
+}
+
+fn draw_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look, modal: &ModalState) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    register_hit(app, area, ClickAction::DismissOverlay);
     let palette = &look.palette;
     let (title, lines) = modal_content(app, look, modal, area.width);
     let width = if area.width >= 40 {
@@ -1335,6 +2873,7 @@ fn draw_modal(frame: &mut Frame, area: Rect, app: &App, look: &Look, modal: &Mod
         area.width
     };
     let inner_width = width.saturating_sub(2).max(1);
+    let clickable_lines = lines.clone();
     let paragraph = Paragraph::new(Text::from(lines))
         .wrap(Wrap { trim: false })
         .style(Style::default().fg(palette.text));
@@ -1360,6 +2899,64 @@ fn draw_modal(frame: &mut Frame, area: Rect, app: &App, look: &Look, modal: &Mod
     let inner = block.inner(modal_rect);
     frame.render_widget(block, modal_rect);
     frame.render_widget(paragraph, inner);
+    register_bot_modal_hits(app, modal, &clickable_lines, inner, inner_width);
+}
+
+fn register_bot_modal_hits(
+    app: &mut App,
+    modal: &ModalState,
+    lines: &[Line<'static>],
+    inner: Rect,
+    inner_width: u16,
+) {
+    let mut y = inner.y;
+    let cancel_label = i18n::t("tui.hint.modal_cancel");
+    for line in lines {
+        let text = line.to_string();
+        let trimmed = text.trim();
+        let option = trimmed.trim_start_matches('>').trim();
+        let height = Paragraph::new(Text::from(vec![line.clone()]))
+            .wrap(Wrap { trim: false })
+            .line_count(inner_width)
+            .max(1) as u16;
+        if y < inner.y.saturating_add(inner.height) && !trimmed.is_empty() {
+            let row = Rect::new(
+                inner.x,
+                y,
+                inner.width,
+                height.min(inner.y.saturating_add(inner.height).saturating_sub(y)),
+            );
+            match modal {
+                ModalState::Approval { .. } => {
+                    if option == i18n::t("tui.modal.option_allow") {
+                        register_hit(app, row, ClickAction::ModalApproval(true));
+                    } else if option == i18n::t("tui.modal.option_reject") {
+                        register_hit(app, row, ClickAction::ModalApproval(false));
+                    }
+                }
+                ModalState::Question { options, .. } => {
+                    for (index, candidate) in options.iter().enumerate() {
+                        let label = sanitize_display_text(&app.redactor.redact(&candidate.label));
+                        if option == label {
+                            register_hit(app, row, ClickAction::ModalChoice(index));
+                            break;
+                        }
+                    }
+                    if option == i18n::t("tui.modal.option_custom") {
+                        register_hit(app, row, ClickAction::ModalChoice(options.len()));
+                    }
+                }
+                ModalState::QuestionCustom { .. } | ModalState::Unavailable { .. } => {}
+            }
+            if trimmed == cancel_label {
+                register_hit(app, row, ClickAction::ModalCancel);
+            }
+        }
+        y = y.saturating_add(height);
+        if y >= inner.y.saturating_add(inner.height) {
+            break;
+        }
+    }
 }
 
 fn modal_content(
@@ -1538,6 +3135,9 @@ fn option_line(look: &Look, label: String, selected: bool) -> Line<'static> {
 }
 
 fn help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
+    if app.mode == ChatMode::Workspace {
+        return native_help_lines(app, look);
+    }
     let palette = &look.palette;
     let section_style = Style::default()
         .fg(palette.accent)
@@ -1568,6 +3168,8 @@ fn help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
         i18n::t("tui.help.key_scroll"),
         i18n::t("tui.help.key_esc"),
         i18n::t("tui.help.key_modal"),
+        i18n::t("tui.help.key_mode"),
+        i18n::t("tui.help.key_mouse"),
         i18n::t("tui.help.key_f1"),
     ] {
         lines.push(key_hint_line(text, look));
@@ -1600,6 +3202,90 @@ fn help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
             Style::default().fg(palette.warning),
         )));
     }
+    lines.push(Line::default());
+    lines.push(Line::from(Span::styled(
+        i18n::t("tui.help.section_limits"),
+        section_style,
+    )));
+    lines.push(Line::from(Span::styled(
+        i18n::t("tui.help.limits"),
+        Style::default().fg(palette.text_muted),
+    )));
+    lines.push(Line::default());
+    lines.push(Line::from(Span::styled(
+        i18n::t("tui.help.footer"),
+        Style::default().fg(palette.text_faint),
+    )));
+    lines
+}
+
+fn native_help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
+    let palette = &look.palette;
+    let section_style = Style::default()
+        .fg(palette.accent)
+        .add_modifier(Modifier::BOLD);
+    let mut lines = vec![
+        Line::from(Span::styled(
+            i18n::t("tui.help.intro"),
+            Style::default()
+                .fg(palette.text)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::default(),
+        Line::from(Span::styled(
+            i18n::t("tui.help.section_keys"),
+            section_style,
+        )),
+    ];
+    for text in [
+        i18n::t("tui.help.key_mode"),
+        i18n::t("tui.help.key_enter"),
+        i18n::t("tui.help.key_native_new"),
+        i18n::t("tui.help.key_native_sessions"),
+        i18n::t("tui.help.key_native_models"),
+        i18n::t("tui.help.key_native_directory"),
+        i18n::t("tui.help.key_native_cancel"),
+        i18n::t("tui.help.key_ctrl_b"),
+        i18n::t("tui.help.key_ctrl_r"),
+        i18n::t("tui.help.key_ctrl_q"),
+        i18n::t("tui.help.key_ctrl_c"),
+        i18n::t("tui.help.key_scroll"),
+        i18n::t("tui.help.key_esc"),
+        i18n::t("tui.help.key_mouse"),
+        i18n::t("tui.help.key_f1"),
+    ] {
+        lines.push(key_hint_line(text, look));
+    }
+    lines.push(Line::default());
+    lines.push(Line::from(Span::styled(
+        i18n::t("tui.help.section_connection"),
+        section_style,
+    )));
+    let endpoint = if app.native.base_url.is_empty() {
+        i18n::t("tui.help.endpoint_unknown")
+    } else {
+        display_field(app, &app.native.base_url)
+    };
+    lines.push(Line::from(Span::styled(
+        i18n::t_args("tui.help.endpoint", &[("endpoint", endpoint.as_str())]),
+        Style::default().fg(palette.text_muted),
+    )));
+    lines.push(Line::from(Span::styled(
+        format!(
+            "{}：{}",
+            i18n::t("tui.native.current_dir"),
+            app.native.active_dir_display()
+        ),
+        Style::default().fg(palette.text_muted),
+    )));
+    lines.push(Line::from(Span::styled(
+        if app.osc_enabled {
+            i18n::t("tui.help.osc_enabled")
+        } else {
+            i18n::t("tui.help.osc_disabled")
+        },
+        Style::default().fg(palette.text_muted),
+    )));
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
         i18n::t("tui.help.section_limits"),
@@ -1681,9 +3367,10 @@ fn draw_help(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     app.help_scroll = app.help_scroll.min(max_scroll);
     let offset = u16::try_from(app.help_scroll).unwrap_or(u16::MAX);
     frame.render_widget(paragraph.scroll((offset, 0)), inner);
+    register_hit(app, area, ClickAction::DismissOverlay);
 }
 
-fn draw_config_error(frame: &mut Frame, area: Rect, app: &App, look: &Look, error: &UiError) {
+fn draw_config_error(frame: &mut Frame, area: Rect, app: &mut App, look: &Look, error: &UiError) {
     let palette = &look.palette;
     let mut lines = error_lines(app, look, error, palette.error);
     lines.push(Line::default());
@@ -1692,11 +3379,12 @@ fn draw_config_error(frame: &mut Frame, area: Rect, app: &App, look: &Look, erro
         Style::default().fg(palette.text_faint),
     )));
     let margin_x = u16::from(area.width >= 12) * 2;
+    let footer_height = u16::from(area.height >= 2);
     let inner = Rect::new(
         area.x + margin_x,
         area.y,
         area.width.saturating_sub(margin_x.saturating_mul(2)),
-        area.height,
+        area.height.saturating_sub(footer_height),
     );
     let paragraph = Paragraph::new(Text::from(lines))
         .wrap(Wrap { trim: false })
@@ -1706,6 +3394,15 @@ fn draw_config_error(frame: &mut Frame, area: Rect, app: &App, look: &Look, erro
         .buffer_mut()
         .set_style(area, Style::default().bg(palette.background));
     frame.render_widget(paragraph, inner);
+    if footer_height > 0 {
+        let footer = Rect::new(
+            area.x + margin_x,
+            area.y + area.height - 1,
+            area.width.saturating_sub(margin_x.saturating_mul(2)),
+            1,
+        );
+        draw_footer(frame, footer, app, look);
+    }
 }
 
 #[cfg(test)]
@@ -1716,12 +3413,15 @@ mod tests {
     };
     use crate::i18n;
     use crate::tui::app::{
-        App, AppInit, ChatEntry, ChatRole, ConnectionState, EntrySource, ModalState, Notice,
-        UnavailableReason,
+        App, AppInit, ChatEntry, ChatMode, ChatRole, ClickAction, ConnectionState, EntrySource,
+        ModalState, Notice, UnavailableReason,
     };
     use crate::tui::bridge::{BridgeEvent, ConnectionPhase};
     use crate::tui::error::{ConfigProblem, SecretRedactor, UiError};
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use crate::tui::native::{NativeConnectPhase, NativeEvent, NativeModal};
+    use crossterm::event::{
+        KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
     use ratatui::backend::TestBackend;
     use ratatui::style::Color;
     use ratatui::Terminal;
@@ -2248,21 +3948,21 @@ mod tests {
         assert_eq!(layout.sidebar, ratatui::layout::Rect::new(128, 0, 42, 45));
         assert_eq!(
             layout.conversation,
-            ratatui::layout::Rect::new(2, 0, 124, 39)
+            ratatui::layout::Rect::new(2, 0, 124, 38)
         );
-        assert_eq!(layout.prompt, ratatui::layout::Rect::new(2, 39, 124, 5));
-        assert_eq!(layout.footer, ratatui::layout::Rect::new(2, 44, 124, 1));
+        assert_eq!(layout.prompt, ratatui::layout::Rect::new(2, 38, 124, 5));
+        assert_eq!(layout.footer, ratatui::layout::Rect::new(2, 43, 124, 1));
         let palette = super::Look::new(&app).palette;
         assert_eq!(cell(&buffer, 128, 0).bg, palette.surface);
         assert_eq!(cell(&buffer, 125, 20).bg, palette.background);
         assert_ne!(palette.surface, palette.background);
         // 提示框：左边框列用页面底色、正文表面用 raised.high、底边用 ╹▀。
-        assert_eq!(cell(&buffer, 2, 40).bg, palette.background);
-        assert_eq!(cell(&buffer, 2, 40).fg, palette.accent);
-        assert_eq!(cell(&buffer, 4, 40).bg, palette.surface_high);
-        assert_eq!(cell(&buffer, 3, 43).symbol(), "▀");
-        assert_eq!(cell(&buffer, 3, 43).fg, palette.surface_high);
-        assert_eq!(cell(&buffer, 2, 44).bg, palette.background);
+        assert_eq!(cell(&buffer, 2, 39).bg, palette.background);
+        assert_eq!(cell(&buffer, 2, 39).fg, palette.accent);
+        assert_eq!(cell(&buffer, 4, 39).bg, palette.surface_high);
+        assert_eq!(cell(&buffer, 3, 42).symbol(), "▀");
+        assert_eq!(cell(&buffer, 3, 42).fg, palette.surface_high);
+        assert_eq!(cell(&buffer, 2, 43).bg, palette.surface_high);
         // 侧栏整块只有 raised 与 raised.high 两种背景，绝无 Reset。
         for (x, y, current) in visible_cells(&buffer, layout.sidebar) {
             let bg = current.bg;
@@ -2325,21 +4025,21 @@ mod tests {
         });
         let buffer = render_buffer(&mut app, 80, 24);
         let palette = super::Look::new(&app).palette;
-        // 主区左右留白 2 列：用户消息是整行 raised 块（顶部留白 + 正文 + 底部留白）。
-        let border = cell(&buffer, 2, 0);
+        // 主区左右留白 2 列：首行留 1 行空白（同 opencode 行顶 margin），其后是 raised 用户块。
+        let border = cell(&buffer, 2, 1);
         assert_eq!(border.symbol(), "┃");
         assert_eq!(border.fg, palette.accent);
         assert_eq!(border.bg, palette.surface);
-        assert_eq!(cell(&buffer, 10, 0).bg, palette.surface);
-        let user_text = cell(&buffer, 5, 1);
+        assert_eq!(cell(&buffer, 10, 1).bg, palette.surface);
+        let user_text = cell(&buffer, 5, 2);
         assert_eq!(user_text.symbol(), "你");
         assert_eq!(user_text.fg, palette.text_bright);
         assert_eq!(user_text.bg, palette.surface);
         // 空行之后是助手消息：页面底色、左缩进 3 列、无角色标签前缀，底部有 bot 元信息行。
-        assert_eq!(cell(&buffer, 5, 4).symbol(), "好");
-        assert_eq!(cell(&buffer, 5, 4).fg, palette.text);
-        assert_eq!(cell(&buffer, 5, 4).bg, palette.background);
-        let meta = cell(&buffer, 5, 5);
+        assert_eq!(cell(&buffer, 5, 5).symbol(), "好");
+        assert_eq!(cell(&buffer, 5, 5).fg, palette.text);
+        assert_eq!(cell(&buffer, 5, 5).bg, palette.background);
+        let meta = cell(&buffer, 5, 6);
         assert_eq!(meta.symbol(), "B");
         assert_eq!(meta.fg, palette.accent);
         assert_eq!(meta.bg, palette.background);
@@ -2715,20 +4415,20 @@ mod tests {
     fn input_placeholder_and_disabled_hint_use_palette() {
         let mut app = app_with_bots("Bot A");
         let palette = super::Look::new(&app).palette;
-        // 80×24：conversation 18 行 + prompt 5 行（y=18..22）+ footer 1 行。
+        // 80×24：conversation 17 行 + prompt 5 行（y=17..21）+ footer 1 行 + 末行留白。
         let buffer = render_buffer(&mut app, 80, 24);
-        let border = cell(&buffer, 2, 18);
+        let border = cell(&buffer, 2, 17);
         assert_eq!(border.symbol(), "┃");
         assert_eq!(border.fg, palette.accent);
         assert_eq!(border.bg, palette.background);
-        assert_eq!(cell(&buffer, 4, 18).bg, palette.surface_high);
-        let placeholder = cell(&buffer, 5, 19);
+        assert_eq!(cell(&buffer, 4, 17).bg, palette.surface_high);
+        let placeholder = cell(&buffer, 5, 18);
         assert_eq!(placeholder.fg, palette.text_muted);
         assert_eq!(placeholder.bg, palette.surface_high);
 
         app.connection = ConnectionState::Failed(UiError::Config(ConfigProblem::Invalid));
         let buffer = render_buffer(&mut app, 80, 24);
-        let hint = cell(&buffer, 5, 19);
+        let hint = cell(&buffer, 5, 18);
         assert_eq!(hint.fg, palette.warning);
         assert_eq!(hint.bg, palette.surface_high);
     }
@@ -2903,7 +4603,7 @@ mod tests {
             history_key: None,
         }];
         app.scroll.follow = true;
-        let screen = render_to_string(&mut app, 28, 8);
+        let screen = render_to_string(&mut app, 28, 9);
         assert!(
             screen.contains("lambda"),
             "follow mode must render the real wrapped bottom line"
@@ -2923,12 +4623,12 @@ mod tests {
             })
             .collect();
         anchor_app.scroll.follow = true;
-        let _ = render_to_string(&mut anchor_app, 40, 8);
+        let _ = render_to_string(&mut anchor_app, 40, 9);
         assert!(anchor_app.scroll.max_scroll > 5);
         anchor_app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
         anchor_app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
         anchor_app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
-        let _ = render_to_string(&mut anchor_app, 40, 8);
+        let _ = render_to_string(&mut anchor_app, 40, 9);
         let offset_before = anchor_app
             .scroll
             .max_scroll
@@ -2943,7 +4643,7 @@ mod tests {
             seq: None,
             history_key: None,
         });
-        let _ = render_to_string(&mut anchor_app, 40, 8);
+        let _ = render_to_string(&mut anchor_app, 40, 9);
         let offset_after = anchor_app
             .scroll
             .max_scroll
@@ -2956,7 +4656,7 @@ mod tests {
         // 顶部前置历史时保持 offset=0 并只按真实换行增量推进 scroll_back。
         anchor_app.scroll.follow = false;
         anchor_app.scroll.scroll_back = anchor_app.scroll.max_scroll;
-        let _ = render_to_string(&mut anchor_app, 40, 8);
+        let _ = render_to_string(&mut anchor_app, 40, 9);
         let old_max = anchor_app.scroll.max_scroll;
         anchor_app.conversation.timeline.insert(
             0,
@@ -2972,7 +4672,7 @@ mod tests {
                 history_key: None,
             },
         );
-        let _ = render_to_string(&mut anchor_app, 40, 8);
+        let _ = render_to_string(&mut anchor_app, 40, 9);
         assert!(anchor_app.scroll.max_scroll > old_max);
         assert_eq!(
             anchor_app
@@ -3008,19 +4708,19 @@ mod tests {
         let buffer = render_buffer(&mut app, 80, 24);
         let palette = super::Look::new(&app).palette;
         let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 80, 24), &app);
-        // 两行输入使提示框从 5 行长到 6 行，会话区相应从 18 行缩到 17 行。
-        assert_eq!(layout.prompt, ratatui::layout::Rect::new(2, 17, 76, 6));
-        assert_eq!(layout.footer, ratatui::layout::Rect::new(2, 23, 76, 1));
-        assert_eq!(cell(&buffer, 2, 17).symbol(), "┃");
-        assert_eq!(cell(&buffer, 2, 21).symbol(), "┃");
-        assert_eq!(cell(&buffer, 2, 22).symbol(), "╹");
-        assert_eq!(cell(&buffer, 3, 22).symbol(), "▀");
+        // 两行输入使提示框从 5 行长到 6 行，会话区相应缩一行；最底行留白。
+        assert_eq!(layout.prompt, ratatui::layout::Rect::new(2, 16, 76, 6));
+        assert_eq!(layout.footer, ratatui::layout::Rect::new(2, 22, 76, 1));
+        assert_eq!(cell(&buffer, 2, 16).symbol(), "┃");
+        assert_eq!(cell(&buffer, 2, 20).symbol(), "┃");
+        assert_eq!(cell(&buffer, 2, 21).symbol(), "╹");
+        assert_eq!(cell(&buffer, 3, 21).symbol(), "▀");
+        assert_eq!(cell(&buffer, 5, 17).symbol(), "第");
+        assert_eq!(cell(&buffer, 5, 17).fg, palette.text_bright);
+        assert_eq!(cell(&buffer, 5, 17).bg, palette.surface_high);
         assert_eq!(cell(&buffer, 5, 18).symbol(), "第");
-        assert_eq!(cell(&buffer, 5, 18).fg, palette.text_bright);
-        assert_eq!(cell(&buffer, 5, 18).bg, palette.surface_high);
-        assert_eq!(cell(&buffer, 5, 19).symbol(), "第");
-        assert_eq!(cell(&buffer, 5, 21).symbol(), "B");
-        assert_eq!(cell(&buffer, 5, 21).fg, palette.accent);
+        assert_eq!(cell(&buffer, 5, 20).symbol(), "B");
+        assert_eq!(cell(&buffer, 5, 20).fg, palette.accent);
     }
 
     #[test]
@@ -3030,7 +4730,7 @@ mod tests {
         app.conversation.timeline = vec![entry(1, ChatRole::User, text, false)];
         let lines = conversation_lines_at(&mut app, 30);
         assert!(lines.len() >= 5, "long user text must wrap: {lines:?}");
-        for line in &lines {
+        for line in lines.iter().filter(|line| !line.to_string().is_empty()) {
             let rendered = line.to_string();
             assert!(rendered.starts_with('┃'), "user block row: {rendered:?}");
             assert_eq!(super::display_width(&rendered), 30, "row: {rendered:?}");
@@ -3048,7 +4748,7 @@ mod tests {
         )];
         let lines = conversation_lines_at(&mut app, 30);
         assert!(lines.len() >= 4, "long reply must wrap: {lines:?}");
-        for line in &lines {
+        for line in lines.iter().filter(|line| !line.to_string().is_empty()) {
             let rendered = line.to_string();
             assert!(
                 rendered.starts_with("   "),
@@ -3068,8 +4768,13 @@ mod tests {
 
         app.conversation.timeline = vec![entry(2, ChatRole::Assistant, "", true)];
         let lines = conversation_lines_at(&mut app, 30);
-        assert_eq!(lines.len(), 1);
-        let streaming = lines[0].to_string();
+        let non_empty: Vec<_> = lines
+            .iter()
+            .map(|line| line.to_string())
+            .filter(|line| !line.is_empty())
+            .collect();
+        assert_eq!(non_empty.len(), 1);
+        let streaming = non_empty[0].clone();
         assert!(
             streaming.contains(&i18n::t("tui.chat.generating")),
             "{streaming:?}"
@@ -3111,5 +4816,290 @@ mod tests {
         let buffer = render_buffer(&mut app, 80, 24);
         assert_ne!(cell(&buffer, 10, 10).bg, palette.scrim);
         assert_eq!(cell(&buffer, 38, 10).bg, palette.background);
+    }
+
+    fn native_app(dir: &str) -> App {
+        let mut app = app_with_bots("Bot A");
+        app.enable_workspace_mode(std::path::PathBuf::from(dir), false, None);
+        app.on_native_event(NativeEvent::Connection {
+            phase: NativeConnectPhase::Connected,
+            base_url: Some("http://127.0.0.1:3080".to_owned()),
+        });
+        app.on_native_event(NativeEvent::Catalog {
+            result: Ok(serde_json::json!({
+                "default": {"provider": "p", "model": "m"},
+                "groups": [{"id": "p", "name": "Provider", "models": [
+                    {"id": "m", "name": "Model M"},
+                    {"id": "n", "name": "Model N"}
+                ]}],
+                "failures": []
+            })),
+        });
+        app.on_native_event(NativeEvent::WorkspaceFrame {
+            frame: serde_json::json!({
+                "type": "baseline",
+                "value": {
+                    "items": [{"workspaceId": "ws-1", "path": dir, "title": "project", "sessionIds": ["s-2"]}],
+                    "archivedSessionIds": [],
+                    "pinnedSessionIds": []
+                }
+            }),
+        });
+        app.on_native_event(NativeEvent::Sessions {
+            result: Ok(serde_json::json!({
+                "items": [
+                    {"sessionId": "s-2", "running": false, "blank": false, "cwd": dir, "updatedAt": 200,
+                     "projections": {"kind": "sequenced", "asOfSeq": 1, "values": {"title": "修复登录", "modelSelection": {"lastUsed": {"provider": "p", "model": "m"}}}}},
+                    {"sessionId": "s-1", "running": false, "blank": false, "cwd": "/tmp/other", "updatedAt": 100,
+                     "projections": {"kind": "sequenced", "asOfSeq": 1, "values": {"title": "未分类会话"}}}
+                ]
+            })),
+        });
+        let _ = app.native.drain_commands();
+        app
+    }
+
+    fn click_region(app: &mut App, rect: ratatui::layout::Rect) {
+        let event = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: rect.x + rect.width / 2,
+            row: rect.y + rect.height / 2,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.on_mouse(event);
+    }
+
+    fn find_action(app: &App, predicate: impl Fn(&ClickAction) -> bool) -> ratatui::layout::Rect {
+        app.hit_regions
+            .iter()
+            .rev()
+            .find(|region| predicate(&region.action))
+            .map(|region| region.rect)
+            .expect("expected hit region")
+    }
+
+    #[test]
+    fn native_home_matches_opencode_initial_layout() {
+        let mut app = native_app("/tmp/project");
+        let screen = render_to_string(&mut app, 120, 40);
+        assert!(screen.contains("█▀▀█"), "logo:\n{screen}");
+        assert!(screen.contains(&i18n::t("tui.input.home_placeholder")));
+        assert!(screen.contains(&i18n::t("tui.mode.workspace")));
+        assert!(screen.contains("Model M"));
+        assert!(screen.contains("/tmp/project"));
+        assert!(screen.contains(env!("CARGO_PKG_VERSION")));
+        let buffer = render_buffer(&mut app, 120, 40);
+        let palette = super::Look::new(&app).palette;
+        assert_eq!(cell(&buffer, 23, 20).symbol(), "┃");
+        assert_eq!(cell(&buffer, 23, 20).fg, palette.accent);
+        assert_eq!(cell(&buffer, 23, 20).bg, palette.background);
+        assert_eq!(cell(&buffer, 24, 20).bg, palette.surface_high);
+        assert_eq!(cell(&buffer, 23, 24).symbol(), "╹");
+        assert_eq!(cell(&buffer, 24, 24).symbol(), "▀");
+        assert!(cell(&buffer, 23, 25).symbol() != " ");
+    }
+
+    #[test]
+    fn native_session_view_renders_workspace_sidebar_timeline_and_meta() {
+        let mut app = native_app("/tmp/project");
+        app.native.open_session("s-2");
+        app.on_native_event(NativeEvent::FollowFrame {
+            session_id: "s-2".to_owned(),
+            frame: serde_json::json!({
+                "type": "snapshot",
+                "header": {"version": 4, "id": "s-2", "createdAt": 1, "cwd": "/tmp/project", "isSeeded": false},
+                "cursor": 2,
+                "records": [
+                    {"type": "event", "event": {"type": "user/message", "seq": 1, "time": 1, "data": {"id": "u1", "role": "user", "content": [{"type": "text", "text": "你好"}]}}},
+                    {"type": "event", "event": {"type": "assistant/message", "seq": 2, "time": 2, "data": {"message": {"content": [{"type": "text", "text": "世界"}]}}}}
+                ],
+                "hasMore": false,
+                "projections": {"asOfSeq": 2, "values": {"title": "修复登录"}}
+            }),
+        });
+        let screen = render_to_string(&mut app, 170, 45);
+        assert!(screen.contains("修复登录"));
+        assert!(screen.contains("你好"));
+        assert!(screen.contains("世界"));
+        assert!(screen.contains("Model M"));
+        assert!(screen.contains(&i18n::t("tui.mode.workspace")));
+        assert!(screen.contains(&i18n::t("tui.native.sidebar.unclassified")));
+        let buffer = render_buffer(&mut app, 170, 45);
+        let palette = super::Look::new(&app).palette;
+        assert_eq!(cell(&buffer, 128, 0).bg, palette.surface);
+    }
+
+    #[test]
+    fn native_mouse_clicks_toggle_mode_and_choose_modal_rows() {
+        let mut app = native_app("/tmp/project");
+        let _ = render_to_string(&mut app, 120, 40);
+        let mode_rect = find_action(&app, |action| matches!(action, ClickAction::SwitchMode));
+        click_region(&mut app, mode_rect);
+        assert_eq!(app.mode, ChatMode::Bot);
+
+        let mut app = native_app("/tmp/project");
+        app.native.modal = Some(NativeModal::ModelPicker { selected: 0 });
+        let _ = render_to_string(&mut app, 80, 24);
+        let row = find_action(
+            &app,
+            |action| matches!(action, ClickAction::ModalChoice(index) if *index == 1),
+        );
+        click_region(&mut app, row);
+        assert_eq!(
+            app.native.selected_model.as_ref().unwrap().display_name(),
+            "Model N"
+        );
+        assert!(app.native.modal.is_none());
+
+        app.native.modal = Some(NativeModal::WorkspaceConfirm {
+            path: std::path::PathBuf::from("/tmp/new-dir"),
+            selected_add: true,
+        });
+        let _ = render_to_string(&mut app, 80, 24);
+        let decline = find_action(&app, |action| {
+            matches!(action, ClickAction::ModalAddWorkspace(false))
+        });
+        click_region(&mut app, decline);
+        assert!(app.native.modal.is_none());
+        assert!(app.native.active_workspace_id.is_none());
+
+        app.native.modal = Some(NativeModal::Approval {
+            client_id: "client-1".to_owned(),
+            event_id: "ev-1".to_owned(),
+            tool_name: "bash".to_owned(),
+            reason: Some("需要权限".to_owned()),
+            selected_allow: true,
+        });
+        let _ = render_to_string(&mut app, 80, 24);
+        let reject = find_action(&app, |action| {
+            matches!(action, ClickAction::ModalApproval(false))
+        });
+        click_region(&mut app, reject);
+        assert!(app.native.modal.is_none());
+        assert!(app
+            .native
+            .drain_commands()
+            .iter()
+            .any(|command| matches!(command, crate::tui::native::NativeCommand::AnswerEvents { outcome, .. } if outcome == &serde_json::json!({"kind":"result","value":"rejected"}))));
+    }
+
+    #[test]
+    fn config_error_footer_mode_chip_returns_to_workspace() {
+        let mut app = app_with_bots("Bot A");
+        app.mode = ChatMode::Bot;
+        app.connection = ConnectionState::ConfigError(crate::tui::error::UiError::Config(
+            crate::tui::error::ConfigProblem::Invalid,
+        ));
+        let screen = render_to_string(&mut app, 80, 24);
+        assert!(screen.contains(&i18n::t("tui.mode.bot")));
+        let mode_rect = find_action(&app, |action| matches!(action, ClickAction::SwitchMode));
+        click_region(&mut app, mode_rect);
+        assert_eq!(app.mode, ChatMode::Workspace);
+    }
+
+    #[test]
+    fn native_mouse_wheel_moves_modal_picker_selection() {
+        let mut app = native_app("/tmp/project");
+        app.native.modal = Some(NativeModal::ModelPicker { selected: 0 });
+        let _ = render_to_string(&mut app, 80, 24);
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 10,
+            row: 10,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::ModelPicker { selected: 1 })
+        ));
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::ScrollUp,
+            column: 10,
+            row: 10,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::ModelPicker { selected: 0 })
+        ));
+        app.native.modal = Some(NativeModal::SessionPicker { selected: 0 });
+        let _ = render_to_string(&mut app, 80, 24);
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 10,
+            row: 10,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::SessionPicker { selected: 1 })
+        ));
+    }
+
+    #[test]
+    fn native_mouse_prompt_caret_and_wheel_scroll_work() {
+        let mut app = native_app("/tmp/project");
+        app.native.open_session("s-2");
+        app.on_native_event(NativeEvent::FollowFrame {
+            session_id: "s-2".to_owned(),
+            frame: serde_json::json!({
+                "type": "snapshot",
+                "header": {"version": 4, "id": "s-2", "createdAt": 1, "cwd": "/tmp/project", "isSeeded": false},
+                "cursor": 1,
+                "records": [{"type": "event", "event": {"type": "assistant/message", "seq": 1, "time": 1, "data": {"message": {"content": [{"type": "text", "text": "第一行\n第二行\n第三行\n第四行\n第五行\n第六行\n第七行\n第八行\n第九行\n第十行\n第十一行\n第十二行"}]}}}}],
+                "hasMore": false,
+                "projections": {"asOfSeq": 1, "values": {"title": "修复登录"}}
+            }),
+        });
+        app.native.input.set_value("abcd");
+        let _ = render_to_string(&mut app, 80, 24);
+        let caret = find_action(&app, |action| {
+            matches!(action, ClickAction::PromptCaret { line: 0, .. })
+        });
+        let event = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: caret.x + 2,
+            row: caret.y,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.on_mouse(event);
+        assert_eq!(app.native.input.cursor(), 2);
+        let _ = render_to_string(&mut app, 40, 12);
+        assert!(app.native.scroll.max_scroll > 0);
+        let scroll_event = MouseEvent {
+            kind: MouseEventKind::ScrollUp,
+            column: 5,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.on_mouse(scroll_event);
+        assert!(!app.native.scroll.follow);
+        assert!(app.native.scroll.scroll_back > 0);
+    }
+
+    #[test]
+    fn native_no_color_resets_all_native_surfaces() {
+        let mut app = native_app("/tmp/project");
+        app.no_color = true;
+        let buffer = render_buffer(&mut app, 120, 40);
+        for cell in buffer.content() {
+            assert_eq!(cell.fg, Color::Reset);
+            assert_eq!(cell.bg, Color::Reset);
+        }
+        app.native.open_session("s-2");
+        let buffer = render_buffer(&mut app, 170, 45);
+        for cell in buffer.content() {
+            assert_eq!(cell.fg, Color::Reset);
+            assert_eq!(cell.bg, Color::Reset);
+        }
+    }
+
+    #[test]
+    fn bot_sidebar_click_selects_bot() {
+        let mut app = app_with_bots("Bot A");
+        let _ = render_to_string(&mut app, 170, 45);
+        let row = find_action(&app, |action| matches!(action, ClickAction::BotSelect(1)));
+        click_region(&mut app, row);
+        assert_eq!(app.selected_bot, Some(1));
     }
 }

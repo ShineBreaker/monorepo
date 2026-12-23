@@ -7,6 +7,8 @@ pub mod error;
 pub mod input;
 pub mod markdown;
 pub mod mermaid;
+pub mod native;
+pub mod native_bridge;
 pub mod osc7501;
 pub mod render;
 pub mod status;
@@ -15,15 +17,56 @@ pub mod theme;
 
 use app::{App, AppInit};
 use config::TuiRuntimeConfig;
-use error::SecretRedactor;
+use error::{SecretRedactor, UiError};
+use native_bridge::NativeBridgeHandle;
 use status::StatusEmitter;
 use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::Duration;
+use url::Url;
 
+/// 接受 `--tui` 或 `--tui <目录>`；第二个参数不能是另一个选项。
+fn parse_tui_arguments(arguments: &[OsString]) -> Result<Option<PathBuf>, ()> {
+    match arguments {
+        [tui] if tui.to_str() == Some("--tui") => Ok(None),
+        [tui, directory]
+            if tui.to_str() == Some("--tui")
+                && directory.to_str().is_some_and(|value| !value.is_empty())
+                && !directory.to_string_lossy().starts_with('-') =>
+        {
+            Ok(Some(PathBuf::from(directory)))
+        }
+        _ => Err(()),
+    }
+}
+
+#[cfg(test)]
 fn valid_arguments(arguments: &[OsString]) -> bool {
-    arguments.len() == 1 && arguments[0].to_str() == Some("--tui")
+    parse_tui_arguments(arguments).is_ok()
+}
+
+fn initial_workspace_directory(
+    explicit: Option<PathBuf>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<(PathBuf, bool), ()> {
+    let Some(explicit) = explicit else {
+        let current = std::env::current_dir().map_err(|_| ())?;
+        return Ok((native::normalize_directory(&current), false));
+    };
+    let raw = explicit.to_string_lossy();
+    let expanded = native::expand_home(&raw);
+    let absolute = if expanded.is_absolute() {
+        expanded
+    } else {
+        std::env::current_dir().map_err(|_| ())?.join(expanded)
+    };
+    let normalized = native::normalize_directory(&absolute);
+    if !normalized.is_dir() {
+        return Err(());
+    }
+    let _ = env;
+    Ok((normalized, true))
 }
 
 fn resolve_runtime(
@@ -38,31 +81,58 @@ pub fn run(
     config_path: Option<PathBuf>,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> u8 {
-    if !valid_arguments(&arguments) {
-        eprintln!("{}", crate::i18n::t("tui.cli.tui_only"));
-        return 2;
-    }
+    let explicit_dir = match parse_tui_arguments(&arguments) {
+        Ok(directory) => directory,
+        Err(()) => {
+            eprintln!("{}", crate::i18n::t("tui.cli.tui_only"));
+            return 2;
+        }
+    };
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         eprintln!("{}", crate::i18n::t("tui.error.not_a_tty"));
         return 1;
     }
+    let (initial_dir, ask_workspace_on_load) = match initial_workspace_directory(explicit_dir, env)
+    {
+        Ok(value) => value,
+        Err(()) => {
+            eprintln!("{}", crate::i18n::t("tui.native.directory.invalid_start"));
+            return 2;
+        }
+    };
     let resolved = resolve_runtime(config_path, env);
     let emitter = StatusEmitter::new(std::io::stdout().is_terminal(), env);
+    let mut native_start_error: Option<UiError> = None;
+    let mut native_bridge_config: Option<(Url, SecretRedactor)> = None;
+    let mut runtime_endpoint = None;
     let mut app = match &resolved {
         Ok(runtime) => {
-            let redactor = SecretRedactor::new(Some(runtime.endpoint.token.clone()));
+            let redactor = SecretRedactor::new(
+                runtime
+                    .endpoint
+                    .as_ref()
+                    .ok()
+                    .map(|endpoint| endpoint.token.clone()),
+            );
+            let (endpoint_display, binding_error) = match &runtime.endpoint {
+                Ok(endpoint) => (Some(endpoint.base_url.clone()), None),
+                Err(error) => (None, Some(*error)),
+            };
+            runtime_endpoint = runtime.endpoint.as_ref().ok().cloned();
+            native_bridge_config = Some((runtime.dsh_base.clone(), redactor.clone()));
             let mut app = App::new(AppInit {
                 preferred_bot_id: runtime.preferred_bot_id.clone(),
                 config_missing: runtime.config_missing,
                 redactor,
                 osc_enabled: emitter.is_enabled(),
-                endpoint_display: Some(runtime.endpoint.base_url.clone()),
-                config_error: None,
+                endpoint_display,
+                config_error: binding_error.map(UiError::Binding),
             });
             app.no_color = env("NO_COLOR").is_some_and(|value| !value.is_empty());
             app
         }
         Err(error) => {
+            native_start_error = Some(error.clone());
             let mut app = App::new(AppInit {
                 preferred_bot_id: String::new(),
                 config_missing: false,
@@ -75,11 +145,8 @@ pub fn run(
             app
         }
     };
+    app.enable_workspace_mode(initial_dir, ask_workspace_on_load, native_start_error);
     let mut emitter = emitter;
-    let runtime_endpoint = resolved
-        .as_ref()
-        .ok()
-        .map(|runtime| runtime.endpoint.clone());
     terminal::install_signal_handlers();
     let mut session = match terminal::TerminalSession::<terminal::RealTerminalBackend>::enter(
         terminal::RealTerminalBackend,
@@ -95,17 +162,28 @@ pub fn run(
         }
     };
     let bridge = runtime_endpoint.map(bridge::spawn);
-    let exit_code = event_loop(&mut session, &mut app, &mut emitter, bridge.as_ref());
+    let native_bridge =
+        native_bridge_config.map(|(base, redactor)| native_bridge::spawn(base, redactor));
+    let exit_code = event_loop(
+        &mut session,
+        &mut app,
+        &mut emitter,
+        bridge.as_ref(),
+        native_bridge.as_ref(),
+    );
     session.leave();
     if let Some(bridge) = &bridge {
+        bridge.shutdown();
+    }
+    if let Some(bridge) = &native_bridge {
         bridge.shutdown();
     }
     exit_code
 }
 
 /// 空闲时最长等待（毫秒）：流式 run 期间缩短，让增量尽快上屏。
-fn poll_timeout(has_active_run: bool) -> Duration {
-    if has_active_run {
+fn poll_timeout(busy: bool) -> Duration {
+    if busy {
         Duration::from_millis(16)
     } else {
         Duration::from_millis(100)
@@ -117,9 +195,9 @@ fn event_loop(
     app: &mut App,
     emitter: &mut StatusEmitter,
     bridge: Option<&bridge::BridgeHandle>,
+    native_bridge: Option<&NativeBridgeHandle>,
 ) -> u8 {
-    // 脏标记：只有状态真的变化（bridge 事件、按键、粘贴、缩放）才重绘，
-    // poll 超时空闲时不再以 10Hz 全量重画。
+    // 脏标记：只有状态真的变化（bridge 事件、按键、粘贴、缩放、鼠标）才重绘。
     let mut redraw = true;
     loop {
         if let Some(bridge) = bridge {
@@ -128,8 +206,19 @@ fn event_loop(
                 redraw = true;
             }
         }
+        if let Some(native) = native_bridge {
+            while let Some(event) = native.try_recv_event() {
+                app.on_native_event(event);
+                redraw = true;
+            }
+        }
         for command in app.drain_commands() {
             if let Some(bridge) = bridge {
+                let _ = bridge.commands().try_send(command);
+            }
+        }
+        for command in app.drain_native_commands() {
+            if let Some(bridge) = native_bridge {
                 let _ = bridge.commands().try_send(command);
             }
         }
@@ -151,10 +240,15 @@ fn event_loop(
         if let Some(code) = terminal::take_signal_exit() {
             return code;
         }
-        match crossterm::event::poll(poll_timeout(app.active_run.is_some())) {
+        let busy = app.active_run.is_some()
+            || (app.mode == app::ChatMode::Workspace && app.native.running);
+        match crossterm::event::poll(poll_timeout(busy)) {
             Ok(true) => match crossterm::event::read() {
                 Ok(crossterm::event::Event::Key(key)) => {
                     app.on_key(key);
+                    if app.mode == app::ChatMode::Workspace {
+                        app.sync_osc();
+                    }
                     redraw = true;
                 }
                 Ok(crossterm::event::Event::Resize(width, height)) => {
@@ -164,6 +258,13 @@ fn event_loop(
                 }
                 Ok(crossterm::event::Event::Paste(text)) => {
                     app.on_paste(text);
+                    redraw = true;
+                }
+                Ok(crossterm::event::Event::Mouse(mouse)) => {
+                    app.on_mouse(mouse);
+                    if app.mode == app::ChatMode::Workspace {
+                        app.sync_osc();
+                    }
                     redraw = true;
                 }
                 Ok(_) => {}
@@ -188,13 +289,15 @@ mod tests {
     }
 
     #[test]
-    fn only_exact_single_tui_argument_is_accepted() {
+    fn only_tui_and_optional_directory_arguments_are_accepted() {
         assert!(valid_arguments(&args(&["--tui"])));
+        assert!(valid_arguments(&args(&["--tui", "/tmp/project"])));
         assert!(!valid_arguments(&args(&[])));
         assert!(!valid_arguments(&args(&["--tui", "--open-main"])));
         assert!(!valid_arguments(&args(&["--tui", "--tui"])));
         assert!(!valid_arguments(&args(&["--open-main"])));
         assert!(!valid_arguments(&args(&["--open-session", "--tui"])));
+        assert!(!valid_arguments(&args(&["--tui", "/tmp/a", "extra"])));
     }
 
     #[test]
@@ -207,8 +310,14 @@ mod tests {
         let missing = PathBuf::from("/nonexistent-dsh-glance-tui-test/config.toml");
         let runtime = resolve_runtime(Some(missing), &lookup).expect("fallback config");
         assert!(runtime.config_missing);
-        assert_eq!(runtime.endpoint.base_url, "http://127.0.0.1:17830");
-        assert_eq!(runtime.endpoint.token, "injected-token");
+        assert_eq!(
+            runtime.endpoint.as_ref().expect("binding").base_url,
+            "http://127.0.0.1:17830"
+        );
+        assert_eq!(
+            runtime.endpoint.as_ref().expect("binding").token,
+            "injected-token"
+        );
     }
 
     #[test]

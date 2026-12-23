@@ -10,7 +10,30 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ### Added
 
-- TUI: opencode-aligned main chat interface in the existing lightweight
+- TUI workspace mode (default for `dsh-glance --tui [DIR]`): opens the
+  current directory (or an explicit directory with `~`/relative expansion and
+  exit-code-2 validation) as a workspace over the native DSH client with an
+  opencode-aligned home screen (no top bar, character logo, 75-column centered
+  prompt, directory/footer hints, bottom-right version), direct conversation
+  flow, `models/catalog` model picker (`Ctrl+G`), new session (`Ctrl+N`) and
+  session restore (`Ctrl+S`/sidebar via `session/follow`), workspace grouping
+  with an **Unclassified** group, `workspace/create` confirmation when opening
+  an unregistered directory (declining keeps the session unclassified),
+  `$events` approvals/questions through `$events/result`, cancel/reload/refresh
+  controls, and clickable footer/meta mode buttons. Workspace mode reads DSH
+  credentials read-only (no new cookie persisted) and does not block startup
+  when DS-Bot binding fails; Bot mode shows a mode-switchable config error.
+- TUI mouse support in both modes: wheel scrolling (conversation/sidebar/help/
+  pickers), clicking sidebar bots/workspaces/sessions/New session, mode/model
+  buttons, multiline prompt caret placement, modal choices/buttons, and
+  backdrop/scrim dismissal; terminal entry enables mouse capture and requests
+  kitty keyboard-protocol disambiguation (so Shift/Ctrl+Enter and Ctrl+T/Ctrl+M
+  are distinct on supporting terminals), and every restore path pops keyboard
+  flags and disables mouse capture. Mode switching is bound to `Ctrl+T` (with
+  `Ctrl+M` kept as an alias when the terminal reports it distinctly), plus the
+  clickable footer/meta buttons.
+
+- TUI (Bot mode): opencode-aligned main chat interface in the existing lightweight
   ratatui renderer — no top status bar; 2-column chat margins; a 42-column
   right sidebar docked above 120 columns (raised surface, selected bot
   name/status, `Bots` section, two-line bot rows, connection/endpoint footer)
@@ -32,7 +55,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
   keep their single-line `tui-input` editor.
 
 - Terminal UI (`dsh-glance --tui`): a Rust (`ratatui`/`crossterm`/`tui-input`)
-  foreground chat over the DS-Bot local API with bot selection and local
+  foreground chat with native workspace mode plus Bot mode over the DS-Bot
+  local API (switchable with `Ctrl+T`) with bot selection and local
   status, SSE streaming replies, paged bot history, approval/question modals,
   run cancel and `Last-Event-ID` resume, zh-CN/en i18n, and terminal restore
   with cursor Show, signal handling and best-effort panic recovery. `--tui`

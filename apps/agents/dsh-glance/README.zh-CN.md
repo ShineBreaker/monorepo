@@ -84,7 +84,7 @@
     <td width="50%" valign="top">
       <h3>⌨️ 终端界面（<code>--tui</code>）</h3>
       <p>
-        轻量 Rust <strong>ratatui</strong> 终端对话界面，通过 DS-Bot 本地 API 对话，并对齐 opencode 会话主界面（右侧栏、多行提示框、raised 用户消息块、opencode 风格页脚按键提示）；支持 SSE 流式回复、翻阅 bot 历史、应答审批/提问与取消/续流 run——无需打开 WebUI，也不初始化 GTK/WebKit。通过 <code>dsh-glance --tui</code> 与桌面守护进程并存运行。
+        轻量 Rust <strong>ratatui</strong> 终端对话界面，与 opencode 视觉对齐：默认工作区模式在当前目录连接原生 DSH 会话，提供 opencode 风格首页、会话/模型选择、工作区分组、键盘优先输入与鼠标支持；可随时切换 DS-Bot 本地 API 对话，保留 SSE 流式回复、bot 历史分页、审批/提问与取消/续流。无需打开 WebUI 或初始化 GTK/WebKit，通过 <code>dsh-glance --tui [DIR]</code> 与桌面守护进程并存运行。
       </p>
     </td>
     <td width="50%" valign="top">
@@ -145,45 +145,33 @@ dsh-glance --open-session <ID>  # 打开主窗口并直达指定会话
 dsh-glance --toggle-prompt      # 展开或收起快捷输入面板
 dsh-glance --status             # 查看连接、主窗口与伴侣状态
 dsh-glance --quit               # 优雅退出常驻进程
-dsh-glance --tui                # 打开终端界面（DS-Bot 本地 API，需要交互式 TTY）
+dsh-glance --tui [DIR]          # 打开终端界面（默认工作区模式；Ctrl+T 切 Bot；需要交互式 TTY）
 ```
 
 ---
 
 ## 终端界面（`--tui`）
 
-`dsh-glance --tui` 以同一二进制启动前台终端界面：在 GTK/WebKit 初始化之前进入，不依赖 `DISPLAY`/`WAYLAND_DISPLAY`，不使用守护进程的单实例 IPC，可与桌面守护进程及其他终端界面会话并存。它直接对接 **DS-Bot 本地 API**，无需打开 DSH WebUI。
+`dsh-glance --tui [DIR]` 以同一二进制启动前台终端界面：在 GTK/WebKit 初始化之前进入，不依赖 `DISPLAY`/`WAYLAND_DISPLAY`，不使用守护进程的单实例 IPC，可与桌面守护进程及其他终端界面会话并存。
+
+- **工作区模式（默认）**：以当前目录（或 `DIR`）为工作区，通过原生 DSH 客户端连接本机 `dsh web`；首屏对齐 opencode 首页（字符 logo、75 列居中提示框、带目录与按键提示的页脚、右下版本、底部留白），会话视图提供用户消息块、助手 Markdown、模型/模式元信息、按工作区及「未分类」分组的侧栏，以及审批/提问。支持模型选择（`Ctrl+G`）、新建会话（`Ctrl+N`）、恢复先前会话（`Ctrl+S` 或侧栏点击，基于 `session/follow`）、打开目录（`Ctrl+O`），并在打开未注册目录时询问是否加入工作区（选择否即归入**未分类**）。DSH 凭据/launch URL 复用现有原生配置，不回写新 cookie。
+- **Bot 模式**：对接 DS-Bot 本地 API（无需打开 DSH WebUI），可用 `Ctrl+T`、页脚模式 chip 或提示框模式按钮切换；保留对齐 opencode 的聊天壳、bot 侧栏、SSE 流式回复、bot 历史分页（DS-Bot 的长生命周期 bot 历史，不是 DSH 原生会话）、审批/提问、取消/续流与 DS-Bot token/scope 行为。
 
 ```sh
-env -u DISPLAY -u WAYLAND_DISPLAY dsh-glance --tui
+env -u DISPLAY -u WAYLAND_DISPLAY dsh-glance --tui                 # 当前目录，直接进入 opencode 首页
+env -u DISPLAY -u WAYLAND_DISPLAY dsh-glance --tui ~/Projects/demo # 询问是否添加到工作区
 ```
 
-前置条件与启动：
+两种模式对配置均为**只读**，不新增配置键：`config.toml` 缺失时不创建、不写盘，回退到环境变量与候选 DSH home 并显示非阻塞提示。工作区模式复用现有 `[dsh]` 连接与已保存的 DSH launch URL/会话凭据；Bot 模式使用 `pet.ds_bot_endpoint`/`pet.ds_bot_token`、`DS_BOT_API_ENDPOINT`/token 环境变量，或候选 DSH home（`dsh.home`、`DSH_HOME`、`~/.local/share/dsh`、`~/.dsh`、`~/.ds-bot`）下的 `bot/api-endpoint.json`，端点仅允许本机 `http://`（`127.0.0.1`、`localhost`、`[::1]`）。`pet.ds_bot_enabled` **不是**终端界面的前置开关；DS-Bot 绑定失败只影响 Bot 模式（显示解决指引与可点击的模式 chip 返回工作区），绝不静默回退到原生 DSH 会话。token 不显示在 UI、日志或 OSC 中。
 
-- DS-Bot 本地 API 默认关闭：在 DS Bot **设置 → 连接 → API** 中启用并创建访问令牌。scope：`read`（bot 列表、历史、run 查询与续流）、`message`（发送、取消与提问应答），审批动作另需 high-risk `approval`。
-- 端点与 token 复用现有配置/环境变量：`pet.ds_bot_endpoint` / `pet.ds_bot_token`、`DS_BOT_API_ENDPOINT` / token 环境变量，或候选 DSH home（`dsh.home`、`DSH_HOME`、`~/.local/share/dsh`、`~/.dsh`、`~/.ds-bot`）下的 `bot/api-endpoint.json`。端点仅允许本机 `http://`（`127.0.0.1`、`localhost`、`[::1]`）。`pet.ds_bot_enabled` **不是**终端界面的前置开关（它只绑定桌宠快捷输入）；`pet.ds_bot_id` 作为首选 bot。
-- 终端界面对配置**只读**：`config.toml` 缺失时不创建、不写盘，回退到环境变量与候选 DSH home 并显示非阻塞提示；配置非法、端点缺失/无效或 token 缺失时显示本地化全屏错误与解决指引，绝不回退到原生 DSH 会话。token 不显示在 UI、日志或 OSC 中。
-- stdin 与 stdout 必须都是交互式 TTY；`--tui` 必须是首个且唯一参数（带额外参数退出 `2`，非 TTY 退出 `1`；正常退出 `0`，启动/终端错误 `1`，Ctrl-C/SIGINT `130`，SIGTERM `143`；所有退出路径恢复终端并发送显示光标的 `Show` 序列，panic 恢复为尽力而为）。
+- `--tui` 必须是首个参数，接受无参数或一个现存目录参数；多余/非法参数或无效目录退出 `2`，非 TTY 或终端初始化失败退出 `1`，正常 `Ctrl+Q` 退出 `0`，Ctrl-C/SIGINT `130`，SIGTERM `143`。stdin 与 stdout 必须都是交互式 TTY。所有退出路径恢复 raw mode、离开 alternate screen、关闭 bracketed paste 与鼠标捕获，并发送显示光标的 `Show` 序列（panic 恢复为尽力而为）。
+- **键盘优先 + 鼠标**：`Enter` 发送；`Shift+Enter`/`Ctrl+Enter`/`Alt+Enter`/`Ctrl+J` 在输入中换行；`↑`/`↓` 优先跨视觉行移动光标，否则滚动会话；`PageUp`/`PageDown`/`Ctrl+End` 翻页；`Ctrl+N` 新会话、`Ctrl+S` 会话选择器、`Ctrl+G` 模型选择器、`Ctrl+O` 打开目录、`Ctrl+B` 切换 42 列侧栏（宽于 120 列停靠，窄终端浮层 + scrim）、`Ctrl+X` 取消、`Ctrl+L` 重载当前会话、`Ctrl+R`/`F5` 刷新或重连、`Ctrl+T` 切模式、`F1` 帮助、`Esc` 关闭浮层。TUI 进入时请求 kitty 键盘协议消歧义，支持的终端（Ghostty/kitty）可区分 `Shift+Enter`/`Ctrl+Enter`；旧终端可用 `Ctrl+J`/`Alt+Enter` 换行。Bot 模式下 `Tab`/`Shift+Tab` 切换 bot，`Ctrl+A` 重开待处理弹层，`Ctrl+X` 取消 run。鼠标支持滚轮滚动、点击侧栏/会话/新建会话、模式/模型按钮、提示框光标定位与弹层选项/按钮；不支持拖拽、双击与右键菜单。
+- **共用渲染**：聊天输入为多行编辑器（`MultilineInput`），弹层自定义输入保持单行；bracketed paste 在聊天输入中保留换行且不触发发送。全部消息（用户、助手、系统、错误，含历史与流式）使用 `tui-markdown 0.3.15` + syntect 渲染 Markdown；`mermaid` 代码块由移植自 `anomalyco/opencode` `packages/cli-rs/crates/mermaid`（MIT）的模块绘制 flowchart/sequence/state/timeline/gitGraph/gantt，非法语法回退代码块且流式不完整输入不会 panic。色板对齐 opencode 的 `opencode` 暗/亮主题（`DSH_GLANCE_THEME`、`COLORFGBG`；`NO_COLOR` 使用终端默认色）。全部界面文案支持 zh-CN/en。
+- **Ghostty OSC 7501**：仅在 stdout 为交互式 TTY 时以 `app=dsh-glance` 上报程序状态；状态 `idle`/`working`/`blocked`/`done`/`error`，blocked kind `permission`/`question`/`auth`，不做能力探测，不发送 `progress`，退出不发送 `state=clear`。`DSH_GLANCE_PROGRAM_STATUS` 大小写不敏感且不去首尾空白：未设置或精确空串开启；精确 `1`/`true`/`yes`/`on` 开启；其他值（含 `0`/`false`/`no`/`off` 与带空格）关闭。
 
-支持的能力：
+依赖：Rust `ratatui 0.30.2`、`crossterm 0.29`、`tui-input 0.15.6`、`tui-markdown 0.3.15`（含 `syntect`；暗色 `Base16OceanDark`、亮色 `Base16OceanLight`）、`indexmap`、`regex`、`unicode-segmentation`、启用 `stream` feature 的 `reqwest`，以及用于原生 DSH mux 的 `tokio-tungstenite 0.28`——不新增 C 系统库、不引入 Node/JavaScript 运行时、不新增配置键。
 
-- 对齐 opencode 会话主界面的轻量 ratatui 层：终端宽度大于 120 列时右侧停靠 42 列侧栏（raised 表面、选中 bot 名称/状态、两行 bot 列表、底部连接状态/端点），`Ctrl+B` 可隐藏/恢复；窄终端默认隐藏，`Ctrl+B` 以右侧浮层打开并用 scrim 压暗主区。会话主列左右留白 2 列：用户消息为整行 raised 块 + `┃` 边框，助手 Markdown 左缩进 3 列并在底部显示 `bot · DS-Bot` 元信息行，提示框带左边框/底边且多行文本区最多 `max(H/3, 6)` 行，页脚左侧显示连接信息、右侧按 opencode 风格排版按键提示。连接状态与 bot 列表（首选 bot 按 id/name 匹配，找不到则选第一个并提示）；选中 bot 显示本地状态，其他 bot 显示活动/空闲。
-- SSE 流式回复（`delta`、`human.required`、`run.resumed` 与终态事件）；`Ctrl+X` 取消当前 run，`Ctrl+R` 续流（含自动 `Last-Event-ID` 重试）。
-- bot 历史分页（在顶部按 `PageUp` 加载更早消息），通过稳定条目 ID 与当前流式消息合并。历史是 DS-Bot 的长生命周期 bot 对话历史，**不是** DSH 原生会话。
-- 审批与提问弹层（`Enter` 提交、`Esc` 关闭、`Ctrl+A` 重开）；`secret`、`browser_hold`、`view`、隐私/本机审批及 `canRespondViaApi: false` 必须在桌面、手机或网页界面处理，终端界面不会通过 API 应答或伪装成功。
-- 按键：`Enter` 发送，`Shift+Enter`/`Ctrl+Enter`/`Alt+Enter`/`Ctrl+J` 在多行输入中换行，`↑`/`↓` 优先在输入内跨视觉行移动光标（否则滚动会话），`Tab`/`Shift+Tab` 切换 bot（无活跃 run 时），`Ctrl+B` 切换侧栏（宽终端停靠显隐/窄终端浮层），`F1` 帮助，`Ctrl+Q` 正常退出，`Ctrl+C` 立即退出；`q` 是普通输入字符，`Esc` 关闭弹层/帮助/侧栏浮层且不会退出或取消流；bracketed paste 在聊天输入保留换行（不触发发送），弹层单行自定义回答把换行折成空格；全部界面文案支持 zh-CN/en，`NO_COLOR` 可禁用彩色。
-- 全部消息（用户、助手、系统、错误，含历史与流式）使用 `tui-markdown 0.3.15` 做 Markdown 渲染，并默认启用 `highlight-code`（syntect）语法高亮：标题、粗体/斜体、列表、链接、行内代码、表格与 fenced 代码块。`mermaid` 代码块由独立模块绘制为图表（flowchart、sequence、state、timeline、gitGraph、gantt），该模块移植自 `anomalyco/opencode` 的 `packages/cli-rs/crates/mermaid`（MIT）；非法语法回退为代码块，流式中不完整输入不会 panic。样式跟随与 opencode `opencode` 主题逐项对齐的 TUI 暗/亮语义色板（`DSH_GLANCE_THEME`、`COLORFGBG`；`NO_COLOR` 时使用终端默认色）。
-
-依赖：Rust `ratatui 0.30.2`、`crossterm 0.29`、`tui-input 0.15.6`、`tui-markdown 0.3.15`（含 `syntect`；暗色用代码主题 `Base16OceanDark`，亮色用 `Base16OceanLight`）、`indexmap`、`regex`、`unicode-segmentation` 与启用 `stream` feature 的 `reqwest`——不新增 C 系统库、不引入 Node/JavaScript 运行时、不新增配置键。
-
-Ghostty OSC 7501 程序状态：
-
-- 仅在 stdout 为交互式 TTY 时上报 `idle` / `working` / `blocked` / `done` / `error`，带 `app=dsh-glance`（blocked 的 kind 为 `permission` / `question` / `auth`；不发送 `progress`）。不做 capability 探测，退出不发送 `state=clear`，将 `done`/`error` 留给用户；切换 bot 会发出带新标题的新 `idle`。
-- 默认开启；`DSH_GLANCE_PROGRAM_STATUS` 大小写不敏感且**不去首尾空白**：未设置或精确空串为开启，精确等于 `1`/`true`/`yes`/`on` 为开启，其他值（含 `0`/`false`/`no`/`off` 及带空格的值）为关闭。例如：`DSH_GLANCE_PROGRAM_STATUS=0 dsh-glance --tui`。
-
-限制：同一时刻仅一个活跃 run（进行中不能发送或切换 bot，先 `Ctrl+X` 取消）；不支持附件/图片上传、历史搜索/编辑/删除、鼠标；提问为单选，自定义答案以服务端校验为准；其他 bot 只根据 `GET /v1/bots` 显示活动/空闲；不做配置热重载（`ui.language` 在重新打开时生效）；429 只提示稍后重试且不显示 `Retry-After`；在收到 `runId` 前取消只会本机中止流。详见[使用指南](../../../docs/dsh-glance/GUIDE.md)、[配置参考](../../../docs/dsh-glance/CONFIGURATION.md)与 [SPEC](../../../docs/dsh-glance/SPEC.md)。
-
----
+限制：工作区模式未覆盖 opencode 的全部路由/功能（不支持附件/图片上传或拖放、slash 命令/自动补全、自定义 agent、会话重命名/删除/搜索、多选提问、拖拽/双击/右键、自定义主题与自定义模型 ID；仅应答 `approval/request` 与 `user-questions/request` waterfall）。Bot 模式同一时刻仅一个活跃 run（进行中不能发送或切换 bot，先取消）；提问为单选且自定义答案以服务端校验为准；其他 bot 只根据 `GET /v1/bots` 显示活动/空闲；不支持附件/图片上传、历史搜索/编辑/删除；429 只提示稍后重试且不显示延迟。不做配置热重载（`ui.language` 在重新打开时生效）。测试不发送真实 bot/DSH 流量；完整契约见 [SPEC §4.10](../../../docs/dsh-glance/SPEC.md)。
 
 ## 进阶文档
 
