@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 pub const JUST_DRAGGED_MS: u64 = 100;
 /// 弹弓双击窗口（ms）：两次左键按下的间隔小于它即弹弓。
 pub const SLINGSHOT_DOUBLE_MS: u64 = 200;
+/// 弹弓最小拉距（px）：拉距不足的双击按普通放下结算。
+pub const SLINGSHOT_MIN_DIST: f64 = 48.0;
 /// 抓取瞬间速度得分阈值（px/s）；超过后本次点击不再播点击动画。
 pub const SCORE_MIN_SPEED: f64 = 400.0;
 
@@ -211,7 +213,7 @@ impl DragController {
         Vec::new()
     }
 
-    /// 指针移动：<5px 不进入拖拽；≥5px 进入拖拽并播一次拖拽动画，之后才记录轨迹并瞄准弹簧。
+    /// 指针移动：<8px 不进入拖拽；≥8px 进入拖拽并播一次拖拽动画，之后才记录轨迹并瞄准弹簧。
     pub fn pointer_move(
         &mut self,
         pos: (f64, f64),
@@ -321,7 +323,7 @@ impl DragController {
                 dist,
                 power,
                 velocity,
-            } => {
+            } if dist >= SLINGSHOT_MIN_DIST => {
                 log::info!(
                     "pet drag: sling dist={dist:.0} power={power:.2} vx={:.0} vy={:.0}",
                     velocity.0,
@@ -352,7 +354,8 @@ impl DragController {
                     vy: velocity.1,
                 });
             }
-            ReleaseDecision::Place => {
+            // 拉距不足的弹弓视为双击误触，按普通放下结算。
+            ReleaseDecision::Sling { .. } | ReleaseDecision::Place => {
                 (ctx.on_place)(box_pt);
                 events.push(DragEventOut::Place {
                     x: box_pt.0,
@@ -1182,14 +1185,14 @@ mod tests {
         assert_eq!(h.calls.borrow().stop_autonomy, 1);
         assert_eq!(h.calls.borrow().release_lock, 1);
 
-        // <5px 不进入拖拽，不播动画，不记轨迹。
+        // <8px 不进入拖拽，不播动画，不记轨迹。
         h.run(Op::Move((502.0, 351.0)), t0 + Duration::from_millis(10));
         assert!(!h.drag.is_dragging());
         assert!(h.calls.borrow().plays.is_empty());
         assert!(h.drag.trail().is_empty());
 
-        // 恰好 5px 进入拖拽并播一次动画；轨迹只从越阈后开始记录。
-        h.run(Op::Move((504.0, 353.0)), t0 + Duration::from_millis(20));
+        // 恰好 8px 进入拖拽并播一次动画；轨迹只从越阈后开始记录。
+        h.run(Op::Move((508.0, 350.0)), t0 + Duration::from_millis(20));
         assert!(h.drag.is_dragging());
         assert_eq!(h.calls.borrow().plays, ["drag1"]);
         assert_eq!(h.drag.trail().len(), 1);
@@ -1329,7 +1332,7 @@ mod tests {
         let t2 = t0 + Duration::from_millis(60);
         h.run(Op::Down(PointerButton::Left, (500.0, 350.0)), t2);
         h.run(Op::Move((420.0, 300.0)), t2 + Duration::from_millis(60));
-        h.box_pos.set((380.0, 280.0));
+        h.box_pos.set((340.0, 240.0));
         h.run(Op::Up((420.0, 300.0)), t2 + Duration::from_millis(80));
         let flights = h.calls.borrow().flights.clone();
         assert_eq!(flights.len(), 1);
@@ -1345,6 +1348,86 @@ mod tests {
         h.run(Op::Move((540.0, 350.0)), t3 + Duration::from_millis(20));
         h.run(Op::Up((540.0, 350.0)), t3 + Duration::from_millis(400));
         assert_eq!(h.calls.borrow().flights.len(), 1, "三连击不应弹两次");
+    }
+
+    #[test]
+    fn slingshot_requires_minimum_pull_distance() {
+        let two_presses = |h: &mut Harness| {
+            let t0 = Instant::now();
+            h.run(Op::Down(PointerButton::Left, (500.0, 350.0)), t0);
+            h.run(Op::Up((500.0, 350.0)), t0 + Duration::from_millis(5));
+            let t2 = t0 + Duration::from_millis(60);
+            h.run(Op::Down(PointerButton::Left, (500.0, 350.0)), t2);
+            h.run(Op::Move((420.0, 300.0)), t2 + Duration::from_millis(60));
+            t2 + Duration::from_millis(80)
+        };
+
+        // 小拉距 20px：低于 SLINGSHOT_MIN_DIST，双击不弹射，温柔放下。
+        let mut h = Harness::new();
+        let up_at = two_presses(&mut h);
+        h.box_pos.set((380.0, 300.0));
+        let events = h.run(Op::Up((420.0, 300.0)), up_at);
+        assert!(h.calls.borrow().flights.is_empty());
+        assert_eq!(h.calls.borrow().places, [(380.0, 300.0)]);
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, DragEventOut::Place { .. })));
+
+        // 明显拉距 100px：达到 SLINGSHOT_MIN_DIST，向右弹弓起飞。
+        let mut h = Harness::new();
+        let up_at = two_presses(&mut h);
+        h.box_pos.set((300.0, 300.0));
+        let events = h.run(Op::Up((420.0, 300.0)), up_at);
+        assert!(h.calls.borrow().places.is_empty());
+        let flights = h.calls.borrow().flights.clone();
+        assert_eq!(flights.len(), 1);
+        assert_eq!((flights[0].0, flights[0].1), (300.0, 300.0));
+        assert!(
+            (flights[0].2 - 1000.0).abs() < 1e-6,
+            "vx was {}",
+            flights[0].2
+        );
+        assert!(flights[0].3.abs() < 1e-9, "vy was {}", flights[0].3);
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, DragEventOut::StartFlight { .. })));
+    }
+
+    #[test]
+    fn long_press_drag_releases_smoothly_for_place_and_fast_fling() {
+        // 长按模式：正常缓慢拖动后松手，温柔放下。
+        let mut h = Harness::new();
+        h.drag.set_long_press_ms(250);
+        let t0 = Instant::now();
+        h.run(Op::Down(PointerButton::Left, (500.0, 350.0)), t0);
+        h.run(Op::Move((540.0, 350.0)), t0 + Duration::from_millis(260));
+        assert!(h.drag.is_dragging());
+        h.run(Op::Move((580.0, 350.0)), t0 + Duration::from_millis(300));
+        h.run(Op::Move((620.0, 350.0)), t0 + Duration::from_millis(340));
+        h.box_pos.set((500.0, 300.0));
+        h.run(Op::Up((620.0, 350.0)), t0 + Duration::from_millis(345));
+        assert!(h.calls.borrow().flights.is_empty());
+        assert_eq!(h.calls.borrow().places, [(500.0, 300.0)]);
+
+        // 长按模式：长按后高速甩手仍然爽快飞出。
+        let mut h = Harness::new();
+        h.drag.set_long_press_ms(250);
+        let t0 = Instant::now();
+        h.run(Op::Down(PointerButton::Left, (500.0, 350.0)), t0);
+        h.run(Op::Move((540.0, 350.0)), t0 + Duration::from_millis(260));
+        assert!(h.drag.is_dragging());
+        h.run(Op::Move((576.0, 350.0)), t0 + Duration::from_millis(280));
+        h.run(Op::Move((612.0, 350.0)), t0 + Duration::from_millis(300));
+        h.box_pos.set((532.0, 300.0));
+        h.run(Op::Up((612.0, 350.0)), t0 + Duration::from_millis(300));
+        assert!(h.calls.borrow().places.is_empty());
+        let flights = h.calls.borrow().flights.clone();
+        assert_eq!(flights.len(), 1);
+        assert!(
+            flights[0].2 > 0.0,
+            "长按后高速甩动应向右飞：{}",
+            flights[0].2
+        );
     }
 
     #[test]

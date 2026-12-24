@@ -15,7 +15,7 @@ pub const FEET_Y: f64 = 330.0;
 /// 点击与拖拽的命中矩形（640×360 画布像素）。
 pub const HIT_BOX: (f64, f64, f64, f64) = (200.0, 50.0, 440.0, 335.0);
 /// 拖拽判定阈值（px）。
-pub const DRAG_THRESHOLD: f64 = 5.0;
+pub const DRAG_THRESHOLD: f64 = 8.0;
 /// 越界摆放的可见下限（px）。
 pub const MIN_REACHABLE_PX: f64 = 24.0;
 /// 移动距离缩放的基准宽度（px）。

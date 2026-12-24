@@ -15,23 +15,25 @@ pub const SPRING_C: f64 = 30.0;
 /// 拖拽轨迹保留窗口（ms）。
 pub const TRAIL_KEEP_MS: f64 = 200.0;
 /// 初速估算窗口（ms）。
-pub const RELEASE_WINDOW_MS: f64 = 150.0;
-/// 松手前停顿超过它即温柔放下（ms）。
-pub const RELEASE_STALE_MS: f64 = 150.0;
+pub const RELEASE_WINDOW_MS: f64 = 100.0;
+/// 松手前停顿达到它即温柔放下（ms）。
+pub const RELEASE_STALE_MS: f64 = 75.0;
+/// 窗口内端点净位移下限（px）；低于它视为原地晃动或短距离挪位。
+pub const MIN_THROW_DISPLACEMENT_PX: f64 = 56.0;
 /// 窗口太短视为不可估算（ms）。
 pub const MIN_SPAN_MS: f64 = 20.0;
 /// 分段速度的最小 dt（ms）。
 pub const SEG_MIN_DT_MS: f64 = 8.0;
 /// 低于此速度即不抛（px/s）。
-pub const DEAD_ZONE_SPEED: f64 = 500.0;
+pub const DEAD_ZONE_SPEED: f64 = 1350.0;
 /// 甩出速度软上限（px/s）。
 pub const MAX_THROW_SPEED: f64 = 3600.0;
 /// 端点均值与窗口峰值的权重。
-pub const PEAK_WEIGHT: f64 = 0.5;
+pub const PEAK_WEIGHT: f64 = 0.2;
 /// 参考加速度（px/s²）。
 pub const ACCEL_REF: f64 = 8000.0;
 /// 加速度增益上限。
-pub const ACCEL_GAIN_MAX: f64 = 0.6;
+pub const ACCEL_GAIN_MAX: f64 = 0.25;
 /// 抛掷默认重力（px/s²）。
 pub const GRAVITY: f64 = 1400.0;
 /// 碰边恢复系数。
@@ -679,7 +681,7 @@ pub fn estimate_release_velocity(
         return None;
     }
     let last = trail[trail.len() - 1];
-    if now_ms - last.t > RELEASE_STALE_MS {
+    if now_ms - last.t >= RELEASE_STALE_MS {
         return None;
     }
     let window: Vec<DragSample> = trail
@@ -694,6 +696,10 @@ pub fn estimate_release_velocity(
     let last = window[window.len() - 1];
     let span_ms = last.t - first.t;
     if span_ms < MIN_SPAN_MS {
+        return None;
+    }
+    let displacement = (last.x - first.x).hypot(last.y - first.y);
+    if displacement < MIN_THROW_DISPLACEMENT_PX {
         return None;
     }
     let base_vx = ((last.x - first.x) / span_ms) * 1000.0;
@@ -718,9 +724,16 @@ pub fn estimate_release_velocity(
             pt = sample.t;
         }
     }
+    if let Some(&(tail_speed, tail_t)) = segments.last() {
+        // 尾段减速守卫：临近松手时明显刹车停手，一律温柔放下。
+        if last.t - tail_t <= 35.0 && (tail_speed < base_speed * 0.45 || tail_speed < 650.0) {
+            return None;
+        }
+    }
+    let peak_cap = base_speed * 2.0;
     let peak_speed = segments
         .iter()
-        .map(|(speed, _)| *speed)
+        .map(|(speed, _)| (*speed).min(peak_cap))
         .fold(f64::NEG_INFINITY, f64::max);
     let peak_speed = if segments.is_empty() {
         base_speed
@@ -1861,8 +1874,8 @@ mod tests {
         let accelerating_v = estimate_release_velocity(&accelerating, 1000.0, &p).unwrap();
         assert!(accelerating_v.0 > steady_v.0);
 
-        // PEAK_WEIGHT=0.5：减速样本 accel 增益为 0，初速 = softClamp(0.5*1200 + 0.5*2000)。
-        // 若峰值权重缺失（只按端点均值 1200），结果会落在 ~1020.5 而不是 1291.75。
+        // PEAK_WEIGHT=0.2：减速样本 accel 增益为 0，初速 = softClamp(0.8*1700 + 0.2*2200) = softClamp(1800)。
+        // 尾段 1200 高于 0.45*1700 与 650，不触发尾段减速守卫；若峰值权重缺失，结果会明显偏低。
         let peak_weighted = [
             DragSample {
                 t: 900.0,
@@ -1871,51 +1884,52 @@ mod tests {
             },
             DragSample {
                 t: 950.0,
-                x: 100.0,
+                x: 110.0,
                 y: 0.0,
             },
             DragSample {
                 t: 1000.0,
-                x: 120.0,
+                x: 170.0,
                 y: 0.0,
             },
         ];
         let peak_v = estimate_release_velocity(&peak_weighted, 1000.0, &p).unwrap();
         assert!(
-            (peak_v.0 - 1291.7506).abs() < 0.1,
+            (peak_v.0 - 1416.4896).abs() < 0.1,
             "peak weight result was {}",
             peak_v.0
         );
         assert!(peak_v.1.abs() < 1e-9);
 
-        // SEG_MIN_DT_MS=8：904/908ms 的密集采样向前合并到 908ms 结算，
-        // 分段为 5000 与 3333.33 px/s，初速 0.5*4000 + 0.5*5000 = 4500 过软钳速 ≈ 2568.58。
-        // 若不合并，峰值会取 10000，初速约 3084.1。
+        // SEG_MIN_DT_MS=8：974/978ms 的密集采样向前合并到 978ms 结算，
+        // 分段为 5000 与 3333.33 px/s，端点均值 4000、峰值夹紧后仍取 5000，
+        // PEAK_WEIGHT=0.2 → 0.8*4000 + 0.2*5000 = 4200，软钳速约 2478.95；尾段不触发减速守卫。
+        // 若不合并，峰值会取 10000（后被夹紧到 8000），初速会更高。
         let dense = [
             DragSample {
-                t: 900.0,
+                t: 970.0,
                 x: 0.0,
                 y: 0.0,
             },
             DragSample {
-                t: 904.0,
+                t: 974.0,
                 x: 40.0,
                 y: 0.0,
             },
             DragSample {
-                t: 908.0,
+                t: 978.0,
                 x: 40.0,
                 y: 0.0,
             },
             DragSample {
-                t: 920.0,
+                t: 990.0,
                 x: 80.0,
                 y: 0.0,
             },
         ];
         let dense_v = estimate_release_velocity(&dense, 1000.0, &p).unwrap();
         assert!(
-            (dense_v.0 - 2568.5827).abs() < 0.1,
+            (dense_v.0 - 2478.9484).abs() < 0.1,
             "seg-min-dt merged result was {}",
             dense_v.0
         );
@@ -2029,6 +2043,92 @@ mod tests {
             }
             other => panic!("expected sling, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn release_feel_scenarios_place_normal_drags_and_throw_deliberate_flings() {
+        let p = physics();
+        let sample = |t: f64, x: f64, y: f64| DragSample { t, x, y };
+
+        // 1. 慢速拖动（400 px/s）松手：温柔放下。
+        let slow_drag = [
+            sample(900.0, 0.0, 100.0),
+            sample(950.0, 20.0, 100.0),
+            sample(1000.0, 40.0, 100.0),
+        ];
+        assert_eq!(estimate_release_velocity(&slow_drag, 1000.0, &p), None);
+
+        // 2. 常规快速挪位（950 px/s，持续 120ms）：窗口只取最近 100ms，仍温柔放下。
+        let quick_drag: Vec<DragSample> = (0..=6u32)
+            .map(|step| {
+                let k = f64::from(step);
+                sample(880.0 + k * 20.0, k * 19.0, 100.0)
+            })
+            .collect();
+        assert_eq!(estimate_release_velocity(&quick_drag, 1000.0, &p), None);
+
+        // 3. 挪到位后停顿 85ms 再松手：超时直接放下；恰好 75ms 边界也按放下处理。
+        let paused_drag = [
+            sample(830.0, 0.0, 100.0),
+            sample(850.0, 36.0, 100.0),
+            sample(870.0, 72.0, 100.0),
+            sample(890.0, 108.0, 100.0),
+            sample(905.0, 135.0, 100.0),
+            sample(915.0, 153.0, 100.0),
+        ];
+        assert_eq!(estimate_release_velocity(&paused_drag, 1000.0, &p), None);
+        let stale_boundary = [sample(900.0, 0.0, 100.0), sample(925.0, 60.0, 100.0)];
+        assert_eq!(estimate_release_velocity(&stale_boundary, 1000.0, &p), None);
+
+        // 4. 正常拖动中途单个 8ms 3000 px/s 抖动尖峰：峰值夹紧到 base*2 后仍放下。
+        // 端点均值 1050、首段 400、尖峰 3000→夹紧 2100、末段 1112.9（尾段未减速）；
+        // 夹紧后加速加权 1575 → 软钳速约 1275.67 < 1350；不夹紧则为 1800 → 1416.49 误甩。
+        let jitter = [
+            sample(900.0, 0.0, 100.0),
+            sample(930.0, 12.0, 100.0),
+            sample(938.0, 36.0, 100.0),
+            sample(1000.0, 105.0, 100.0),
+        ];
+        assert_eq!(estimate_release_velocity(&jitter, 1000.0, &p), None);
+
+        // 5. 高速拖动但最后 35ms 减速刹车到 400 px/s：尾段减速守卫温柔放下。
+        let braking = [
+            sample(900.0, 0.0, 100.0),
+            sample(930.0, 72.0, 100.0),
+            sample(965.0, 156.0, 100.0),
+            sample(1000.0, 170.0, 100.0),
+        ];
+        assert_eq!(estimate_release_velocity(&braking, 1000.0, &p), None);
+
+        // 6. 短位移抖动（30px / 25ms）：净位移低于 56px 直接放下；55px 快抖也被拦。
+        let short_shake = [sample(975.0, 0.0, 100.0), sample(1000.0, 30.0, 100.0)];
+        assert_eq!(estimate_release_velocity(&short_shake, 1000.0, &p), None);
+        let near_threshold = [sample(975.0, 0.0, 100.0), sample(1000.0, 55.0, 100.0)];
+        assert_eq!(estimate_release_velocity(&near_threshold, 1000.0, &p), None);
+
+        // 7. 刻意高速持续甩手（1800 px/s、窗口位移 180px、尾段维持高速）：飞出且方向准确。
+        let deliberate = [
+            sample(900.0, 0.0, 0.0),
+            sample(920.0, 21.6, 28.8),
+            sample(940.0, 43.2, 57.6),
+            sample(960.0, 64.8, 86.4),
+            sample(980.0, 86.4, 115.2),
+            sample(1000.0, 108.0, 144.0),
+        ];
+        let velocity =
+            estimate_release_velocity(&deliberate, 1000.0, &p).expect("deliberate fling throws");
+        let speed = velocity.0.hypot(velocity.1);
+        assert!(speed > DEAD_ZONE_SPEED);
+        assert!(
+            (velocity.0 / speed - 0.6).abs() < 1e-9,
+            "x direction was {}",
+            velocity.0 / speed
+        );
+        assert!(
+            (velocity.1 / speed - 0.8).abs() < 1e-9,
+            "y direction was {}",
+            velocity.1 / speed
+        );
     }
 
     #[test]
