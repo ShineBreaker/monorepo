@@ -31,5 +31,7 @@
   "pa.menu.sleep": "Sleep",
   "pa.menu.wake": "Wake up",
   "pa.pet.window_title": "dsh-glance pet",
-  "pa.menu.new_chat": "New chat"
+  "pa.menu.new_chat": "New chat",
+  "pa.menu.big_bang": "Big Bang",
+  "pa.about.close": "Close"
 }

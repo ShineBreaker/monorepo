@@ -59,6 +59,7 @@ pub enum MenuAction {
     ThirdParty,
     OpenMain,
     Prompt,
+    BigBang,
     NewChat,
     Reconnect,
     About,
@@ -85,6 +86,7 @@ impl MenuAction {
             Self::ThirdParty => "third-party",
             Self::OpenMain => "open-main",
             Self::Prompt => "prompt",
+            Self::BigBang => "big-bang",
             Self::NewChat => "new-chat",
             Self::Reconnect => "reconnect",
             Self::About => "about",
@@ -343,6 +345,7 @@ pub fn is_sleep_allowed_action(action: Option<&MenuAction>) -> bool {
                 | MenuAction::ThirdParty
                 | MenuAction::OpenMain
                 | MenuAction::Prompt
+                | MenuAction::BigBang
                 | MenuAction::NewChat
                 | MenuAction::Reconnect
                 | MenuAction::About
@@ -668,6 +671,7 @@ pub enum MenuCommand {
     Reload,
     OpenMain,
     Prompt,
+    BigBang,
     NewChat,
     Reconnect,
     About,
@@ -697,6 +701,7 @@ pub fn dispatch_menu_action(
             MenuAction::Reload => vec![MenuCommand::Reload],
             MenuAction::OpenMain => vec![MenuCommand::OpenMain],
             MenuAction::Prompt => vec![MenuCommand::Prompt],
+            MenuAction::BigBang => vec![MenuCommand::BigBang],
             MenuAction::NewChat => vec![MenuCommand::NewChat],
             MenuAction::Reconnect => vec![MenuCommand::Reconnect],
             MenuAction::About => vec![MenuCommand::About],
@@ -766,6 +771,10 @@ fn native_menu_defaults(
         MenuNode::Leaf(MenuLeaf::action(
             &i18n::t("pa.menu.prompt"),
             MenuAction::Prompt,
+        )),
+        MenuNode::Leaf(MenuLeaf::action(
+            &i18n::t("pa.menu.big_bang"),
+            MenuAction::BigBang,
         )),
     ];
     if !ds_bot_bound {
@@ -1013,6 +1022,7 @@ mod tests {
             MenuAction::ThirdParty,
             MenuAction::OpenMain,
             MenuAction::Prompt,
+            MenuAction::BigBang,
             MenuAction::Reconnect,
             MenuAction::About,
             MenuAction::Quit,
@@ -1406,6 +1416,7 @@ mod tests {
         for (action, expected) in [
             (MenuAction::OpenMain, MenuCommand::OpenMain),
             (MenuAction::Prompt, MenuCommand::Prompt),
+            (MenuAction::BigBang, MenuCommand::BigBang),
             (MenuAction::Reconnect, MenuCommand::Reconnect),
             (MenuAction::About, MenuCommand::About),
             (MenuAction::Quit, MenuCommand::Quit),
@@ -1484,6 +1495,7 @@ mod tests {
             [
                 crate::i18n::t("pa.menu.open_main"),
                 crate::i18n::t("pa.menu.prompt"),
+                crate::i18n::t("pa.menu.big_bang"),
                 crate::i18n::t("pa.menu.new_chat"),
                 crate::i18n::t("pa.menu.reconnect"),
                 crate::i18n::t("pa.menu.anim"),
@@ -1500,6 +1512,7 @@ mod tests {
             [
                 crate::i18n::t("pa.menu.open_main"),
                 crate::i18n::t("pa.menu.prompt"),
+                crate::i18n::t("pa.menu.big_bang"),
                 crate::i18n::t("pa.menu.new_chat"),
                 crate::i18n::t("pa.menu.reconnect"),
                 crate::i18n::t("pa.menu.anim"),
@@ -1556,6 +1569,7 @@ mod tests {
             [
                 crate::i18n::t("pa.menu.open_main"),
                 crate::i18n::t("pa.menu.prompt"),
+                crate::i18n::t("pa.menu.big_bang"),
                 crate::i18n::t("pa.menu.reconnect"),
                 crate::i18n::t("pa.menu.anim"),
                 crate::i18n::t("pa.menu.sleep"),

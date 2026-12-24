@@ -1,19 +1,39 @@
 //! 原生桌宠悬浮窗：layer-shell 徽章，显示连接桥与会话的状态，长按可拖，右键有菜单。
 
+mod big_bang;
 mod drag;
 mod pill;
 mod prompt_panel;
 mod toast;
 
+pub(crate) use big_bang::read_selection;
 pub(crate) use prompt_panel::PromptHost;
 pub(crate) use toast::ToastHost;
 
 /// 给桌宠命中区复用文件拖放能力（与徽章/面板同一实现）。
+#[allow(
+    dead_code,
+    reason = "保留给现有文件拖放调用方的兼容 API；当前调用点改用 install_smart_drop"
+)]
 pub(crate) fn install_file_drop(
     target: &impl gtk4::prelude::IsA<gtk4::Widget>,
     on_paths: impl Fn(Vec<PathBuf>) + 'static,
 ) {
     drag::install_file_drop(target, on_paths);
+}
+
+/// 同时接受文件与纯文本的拖放（文件进快捷输入，纯文本按长度分流给大爆炸或快捷输入）。
+pub(crate) fn install_smart_drop(
+    target: &impl gtk4::prelude::IsA<gtk4::Widget>,
+    on_files: impl Fn(Vec<PathBuf>) + 'static,
+    on_text: impl Fn(String) + 'static,
+) {
+    drag::install_smart_drop(target, on_files, on_text);
+}
+
+/// 纯文本落点判断：多词/较长/含换行且非纯 URL 交给大爆炸，其余进快捷输入。
+pub(crate) fn text_prefers_big_bang(text: &str) -> bool {
+    drag::text_prefers_big_bang(text)
 }
 
 use crate::config::{self, WidgetConfig};
@@ -106,6 +126,7 @@ impl Widget {
             bounds_of(screen, size),
         );
 
+        crate::style::install_shared();
         let pill = pill::Pill::new(config);
         let provider = gtk4::CssProvider::new();
         provider.load_from_string(&style(config));
@@ -183,11 +204,31 @@ impl Widget {
         ));
         {
             let weak = Rc::downgrade(&widget);
-            drag::install_file_drop(&widget.pill.widget, move |paths| {
+            drag::install_smart_drop(
+                &widget.pill.widget,
+                {
+                    let weak = weak.clone();
+                    move |paths| {
+                        if let Some(widget) = weak.upgrade() {
+                            widget.add_prompt_paths(paths);
+                        }
+                    }
+                },
+                move |text| {
+                    if let Some(widget) = weak.upgrade() {
+                        widget.handle_text_drop(text);
+                    }
+                },
+            );
+            let weak = Rc::downgrade(&widget);
+            let middle = gtk4::GestureClick::new();
+            middle.set_button(2);
+            middle.connect_released(move |_, _, _, _| {
                 if let Some(widget) = weak.upgrade() {
-                    widget.add_prompt_paths(paths);
+                    widget.open_big_bang_from_selection();
                 }
             });
+            widget.pill.widget.add_controller(middle);
         }
 
         // 徽章建出来是空闲的样子：桥已经在连了，先按真实状态画一次。
@@ -345,6 +386,34 @@ impl Widget {
         if let Some(host) = self.prompt.borrow().as_ref() {
             let host = Rc::clone(host);
             host.show_with_paths(paths);
+        }
+    }
+
+    fn handle_text_drop(&self, text: String) {
+        if text_prefers_big_bang(&text) {
+            self.open_big_bang(text);
+        } else {
+            self.show_prompt_text(&text);
+        }
+    }
+
+    fn show_prompt_text(&self, text: &str) {
+        if let Some(host) = self.prompt.borrow().as_ref().cloned() {
+            host.show_with_text(text);
+        }
+    }
+
+    /// 请求带着指定文本打开大爆炸弹窗。
+    pub(crate) fn open_big_bang(&self, text: String) {
+        if let Some(host) = self.prompt.borrow().as_ref().cloned() {
+            host.open_big_bang(text);
+        }
+    }
+
+    /// 读取当前选区/剪贴板并打开大爆炸弹窗。
+    pub(crate) fn open_big_bang_from_selection(&self) {
+        if let Some(host) = self.prompt.borrow().as_ref().cloned() {
+            host.open_big_bang_from_selection();
         }
     }
 
@@ -597,6 +666,7 @@ fn install_menu(
 
     let popover = gtk4::PopoverMenu::from_model(Some(&menu));
     popover.set_parent(&pill.widget);
+    popover.add_css_class("dsh-popover");
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
     let right = gtk4::GestureClick::new();

@@ -251,6 +251,10 @@ pub fn install(
 
 /// 在 `target` 上接受文件拖放：优先 `gdk::FileList`，再退回 `text/uri-list` 字符串。
 /// 拖到上面时给 `target` 挂 `drag-over` 类，松手后把本地绝对路径交给 `on_paths`。
+#[allow(
+    dead_code,
+    reason = "保留给现有文件拖放调用方的兼容 API；当前调用点改用 install_smart_drop"
+)]
 pub(super) fn install_file_drop(
     target: &impl IsA<gtk4::Widget>,
     on_paths: impl Fn(Vec<PathBuf>) + 'static,
@@ -278,6 +282,78 @@ pub(super) fn install_file_drop(
         },
         on_paths,
     );
+}
+
+/// 同时接受文件与纯文本的拖放：本地文件或 `text/uri-list` 走 `on_files`，
+/// 其余非空文本走 `on_text`。
+pub(super) fn install_smart_drop(
+    target: &impl IsA<gtk4::Widget>,
+    on_files: impl Fn(Vec<PathBuf>) + 'static,
+    on_text: impl Fn(String) + 'static,
+) {
+    let on_files: Rc<dyn Fn(Vec<PathBuf>)> = Rc::new(on_files);
+    let on_text: Rc<dyn Fn(String)> = Rc::new(on_text);
+    add_file_drop(
+        target,
+        gdk::FileList::static_type(),
+        |value| {
+            let Ok(list) = value.get::<gdk::FileList>() else {
+                return Vec::new();
+            };
+            list.files().iter().filter_map(gio::File::path).collect()
+        },
+        Rc::clone(&on_files),
+    );
+    let drop = DropTarget::new(String::static_type(), gdk::DragAction::COPY);
+    drop.connect_enter(|target, _, _| {
+        if let Some(widget) = target.widget() {
+            widget.add_css_class("drag-over");
+        }
+        gdk::DragAction::COPY
+    });
+    drop.connect_leave(|target| {
+        if let Some(widget) = target.widget() {
+            widget.remove_css_class("drag-over");
+        }
+    });
+    drop.connect_drop(move |target, value, _, _| {
+        if let Some(widget) = target.widget() {
+            widget.remove_css_class("drag-over");
+        }
+        let Ok(text) = value.get::<String>() else {
+            return false;
+        };
+        let paths = parse_uri_list(&text);
+        if !paths.is_empty() {
+            on_files(paths);
+            return true;
+        }
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        on_text(trimmed.to_owned());
+        true
+    });
+    target.add_controller(drop);
+}
+
+fn is_pure_url(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let candidate =
+        lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.");
+    candidate && !text.chars().any(char::is_whitespace)
+}
+
+/// 拖入的纯文本是否应该直接唤起大爆炸：多词/较长/含换行且不是纯 URL。
+pub(super) fn text_prefers_big_bang(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || is_pure_url(trimmed) {
+        return false;
+    }
+    let has_space = trimmed.chars().any(char::is_whitespace);
+    let long = trimmed.chars().count() > 12;
+    has_space || long
 }
 
 fn add_file_drop(
@@ -705,5 +781,18 @@ mod tests {
             ]
         );
         assert!(super::parse_uri_list("  \n# only a comment\n").is_empty());
+    }
+
+    #[test]
+    fn dropped_text_routes_to_big_bang_only_when_it_is_long_or_multi_word() {
+        assert!(!super::text_prefers_big_bang(""));
+        assert!(!super::text_prefers_big_bang("   "));
+        assert!(!super::text_prefers_big_bang("https://example.test/a/b"));
+        assert!(!super::text_prefers_big_bang("总结"));
+        assert!(super::text_prefers_big_bang("hello world"));
+        assert!(super::text_prefers_big_bang("第一行\n第二行"));
+        assert!(super::text_prefers_big_bang(
+            "这是一段超过十二个字符的长文本"
+        ));
     }
 }
