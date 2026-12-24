@@ -289,6 +289,8 @@
       const SHELL_CSS = `
 html[data-dsh-glance-shell='1'] div[class$='_frame'][data-animating]{transition:none!important}
 html[data-dsh-glance-shell='1'] [class*='DropOverlay'],html[data-dsh-glance-shell='1'] [class*='dropOverlay'],html[data-dsh-glance-shell='1'] [class*='DropZone'],html[data-dsh-glance-shell='1'] [class*='dropZone']{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html[data-dsh-glance-shell='1'] [data-dsh-glance-fullpanel-host='1']{padding:0!important}
+html[data-dsh-glance-shell='1'] [data-shortcut-modal='settings'],html[data-dsh-glance-shell='1'] .bt-settings{box-sizing:border-box!important;margin:0!important;top:0!important;right:0!important;bottom:0!important;left:0!important;transform:none!important;width:100%!important;max-width:100%!important;height:100%!important;max-height:100%!important;border-radius:0!important;box-shadow:none!important}
 html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,html[data-dsh-glance-paused='1'] *::after{animation-play-state:paused!important}
 `;
 

@@ -24,7 +24,7 @@ pub(super) const SIZE: (i32, i32) = (420, 244);
 const GAP: i32 = 8;
 
 /// 路径标签太宽时用省略号截住，面板宽度不被它撑开。
-const CHIP_CHARS: i32 = 20;
+const CHIP_CHARS: i32 = 28;
 
 /// 进程内记住的最近发送记录条数。
 const HISTORY_LIMIT: usize = 20;
@@ -40,7 +40,20 @@ enum KeyAction {
     Ignore,
 }
 
+#[cfg(test)]
 fn key_action(key: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> KeyAction {
+    key_action_for(key, state, false)
+}
+
+/// 组合输入（IME preedit）激活时一律返回 `Ignore`，把回车、上下选词与 Esc 交给输入法消费。
+fn key_action_for(
+    key: gtk4::gdk::Key,
+    state: gtk4::gdk::ModifierType,
+    composing: bool,
+) -> KeyAction {
+    if composing {
+        return KeyAction::Ignore;
+    }
     match key {
         gtk4::gdk::Key::Escape => KeyAction::Dismiss,
         gtk4::gdk::Key::Up => KeyAction::HistoryPrev,
@@ -363,7 +376,13 @@ pub(super) struct PromptPanel {
     open_big_bang: Rc<dyn Fn(Option<String>)>,
     /// 已经发出、还在等连接桥回答：这期间不重复提交，也不清空输入。
     pending: Cell<bool>,
+    /// 中文/日文等输入法处于 preedit 组词态：为真时放行 Enter/Up/Down/Esc 给 GtkIMContext。
+    composing: Cell<bool>,
+    /// 面板开关代际号：关闭或重新打开后递增，取消此前未落地的异步选区直发回调。
+    open_gen: Cell<u64>,
     paths: RefCell<Vec<PathBuf>>,
+    /// 本面板经剪贴板创建的 0600 临时 PNG，在移除附件或销毁时清理。
+    temp_images: RefCell<Vec<PathBuf>>,
     history: RefCell<Vec<String>>,
     history_index: Cell<Option<usize>>,
     syncing: Cell<bool>,
@@ -382,7 +401,7 @@ impl PromptPanel {
         window.set_default_size(SIZE.0, SIZE.1);
         window.set_decorated(false);
         window.set_resizable(false);
-        // 窗口层透明，内容卡片自己半透明：样式表靠这个类找到窗口。不施加毛玻璃。
+        // 窗口层透明，内容卡片采用统一实心高对比表面令牌（src/style.rs）。不施加毛玻璃。
         window.add_css_class("dsh-prompt-window");
         window.init_layer_shell();
         window.set_layer(Layer::Top);
@@ -395,12 +414,13 @@ impl PromptPanel {
         let card = Box::new(Orientation::Vertical, 8);
         card.add_css_class("dsh-prompt-card");
 
-        let paths_box = Box::new(Orientation::Horizontal, 4);
+        let paths_box = Box::new(Orientation::Horizontal, 6);
         let path_strip = ScrolledWindow::new();
         path_strip.add_css_class("dsh-prompt-paths");
         path_strip.set_policy(PolicyType::Automatic, PolicyType::Never);
         path_strip.set_propagate_natural_height(true);
         path_strip.set_propagate_natural_width(false);
+        path_strip.set_hexpand(true);
         path_strip.set_child(Some(&paths_box));
         path_strip.set_visible(false);
 
@@ -465,13 +485,14 @@ impl PromptPanel {
 
         let header = Box::new(Orientation::Horizontal, 8);
         header.append(&route_pill);
-        header.append(&path_strip);
         let spacer = Box::new(Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         header.append(&spacer);
         header.append(&big_bang);
         header.append(&close);
         card.append(&header);
+        // 附件路径条独占一整行，避免在 420px 宽的头排里被压扁成 `/t…`。
+        card.append(&path_strip);
         card.append(&text_scroller);
         card.append(&one_step_box);
         card.append(&status);
@@ -480,6 +501,14 @@ impl PromptPanel {
         application.add_window(&window);
 
         Rc::new_cyclic(|weak: &Weak<PromptPanel>| {
+            {
+                let weak = weak.clone();
+                text_view.connect_preedit_changed(move |_, preedit| {
+                    if let Some(panel) = weak.upgrade() {
+                        panel.composing.set(!preedit.is_empty());
+                    }
+                });
+            }
             {
                 let weak = weak.clone();
                 buffer.connect_changed(move |_| {
@@ -491,18 +520,24 @@ impl PromptPanel {
                     }
                 });
             }
-            // 输入框上的按键：Bubble 阶段只处理没被 IME 消费的 Enter 与历史翻找；
-            // IME 组词时选词回车在目标阶段已被 GtkIMContext 消费，不会冒泡到这里。
+            // 输入框按键保持 Capture 阶段，防止非组词 Enter 先被 GtkTextView 吞成换行；
+            // 同时结合 preedit_changed 组合态标志与 Submit 分支单次 im_context_filter_keypress，
+            // 确保各类中文 IME（含 preedit 恒空的输入法）选词回车绝不提前发送。
             {
                 let keys = EventControllerKey::new();
-                keys.set_propagation_phase(PropagationPhase::Bubble);
+                keys.set_propagation_phase(PropagationPhase::Capture);
                 let weak = weak.clone();
-                keys.connect_key_pressed(move |_, key, _, state| {
+                keys.connect_key_pressed(move |controller, key, _, state| {
                     let Some(panel) = weak.upgrade() else {
                         return glib::Propagation::Proceed;
                     };
-                    match key_action(key, state) {
+                    match key_action_for(key, state, panel.composing.get()) {
                         KeyAction::Submit => {
+                            if let Some(event) = controller.current_event() {
+                                if panel.text_view.im_context_filter_keypress(&event) {
+                                    return glib::Propagation::Stop;
+                                }
+                            }
                             panel.submit();
                             glib::Propagation::Stop
                         }
@@ -525,16 +560,17 @@ impl PromptPanel {
                 });
                 text_view.add_controller(keys);
             }
-            // 窗口上的按键：焦点落在哪个控件上都认 Esc。
+            // 窗口上的按键：非 IME 组词态下，焦点落在哪个控件上都认 Esc；组词态先把 Esc 交给输入法取消候选。
             {
                 let keys = EventControllerKey::new();
                 keys.set_propagation_phase(PropagationPhase::Capture);
                 let weak = weak.clone();
                 keys.connect_key_pressed(move |_, key, _, state| {
-                    if key_action(key, state) == KeyAction::Dismiss {
-                        if let Some(panel) = weak.upgrade() {
-                            panel.hide();
-                        }
+                    let Some(panel) = weak.upgrade() else {
+                        return glib::Propagation::Proceed;
+                    };
+                    if key_action_for(key, state, panel.composing.get()) == KeyAction::Dismiss {
+                        panel.hide();
                         glib::Propagation::Stop
                     } else {
                         glib::Propagation::Proceed
@@ -656,7 +692,10 @@ impl PromptPanel {
                 one_step_box,
                 open_big_bang,
                 pending: Cell::new(false),
+                composing: Cell::new(false),
+                open_gen: Cell::new(0),
                 paths: RefCell::new(Vec::new()),
+                temp_images: RefCell::new(Vec::new()),
                 history: RefCell::new(Vec::new()),
                 history_index: Cell::new(None),
                 syncing: Cell::new(false),
@@ -671,6 +710,8 @@ impl PromptPanel {
 
     /// 展开到相对于悬浮徽章算好的位置，并把键盘焦点放到输入框。
     pub(super) fn show_at(&self, at: (i32, i32)) {
+        self.open_gen.set(self.open_gen.get().wrapping_add(1));
+        self.composing.set(false);
         // 每次展开都按当前配置刷新：设置页热重载后无需重建面板，按钮状态立刻跟着变。
         let bound = (self.actions.ds_bot_bound)();
         self.new_chat.set_visible(!bound);
@@ -696,8 +737,11 @@ impl PromptPanel {
         self.focus_input();
     }
 
-    /// 收起：取消映射并恢复不抢键盘的模式。
+    /// 收起：复位输入法状态、取消未落地异步动作并恢复不抢键盘的模式。
     pub(super) fn hide(&self) {
+        self.open_gen.set(self.open_gen.get().wrapping_add(1));
+        self.text_view.reset_im_context();
+        self.composing.set(false);
         self.window.set_visible(false);
         self.window.set_keyboard_mode(KeyboardMode::None);
     }
@@ -722,6 +766,14 @@ impl PromptPanel {
             let mut paths = self.paths.borrow_mut();
             remove_one_path(&mut paths, path);
         }
+        let mut temp_images = self.temp_images.borrow_mut();
+        if let Some(pos) = temp_images.iter().position(|kept| kept == path) {
+            let temp = temp_images.remove(pos);
+            if let Err(error) = std::fs::remove_file(&temp) {
+                log::debug!("cleanup temp clipboard image {}: {error}", temp.display());
+            }
+        }
+        drop(temp_images);
         self.rebuild_paths();
         self.refresh_send();
     }
@@ -732,11 +784,16 @@ impl PromptPanel {
         }
         let paths = self.paths.borrow().clone();
         for path in &paths {
-            let display = path.display().to_string();
+            let display = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| path.display().to_string());
             let chip_text = i18n::t_args("wt.prompt.path_chip", &[("path", display.as_str())]);
             let label = Label::new(Some(&chip_text));
             label.set_max_width_chars(CHIP_CHARS);
-            label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            label.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
             let chip = Button::new();
             chip.add_css_class("dsh-chip");
             chip.set_child(Some(&label));
@@ -897,7 +954,7 @@ impl PromptPanel {
     }
 
     /// 点击 One Step 动作胶囊：有草稿或附件时立刻组合清晰指令直发；
-    /// 两者都为空时自动抓取当前选区/剪贴板内容直发，绝不把孤零零的动词发给 Agent。
+    /// 两者都为空时自动抓取当前选区/剪贴板内容直发，若面板已关闭或代际变化则放弃发送。
     fn run_step(&self, action: StepAction) {
         if self.pending.get() {
             return;
@@ -907,10 +964,14 @@ impl PromptPanel {
         let paths = self.paths.borrow().clone();
         if draft.trim().is_empty() && paths.is_empty() {
             let weak = self.weak.clone();
+            let gen = self.open_gen.get();
             big_bang::read_selection(move |selected| {
                 let Some(panel) = weak.upgrade() else {
                     return;
                 };
+                if !panel.is_visible() || panel.open_gen.get() != gen || panel.pending.get() {
+                    return;
+                }
                 if selected.trim().is_empty() {
                     panel.set_status(&i18n::t("wt.bigbang.empty"), false);
                     panel.focus_input();
@@ -946,6 +1007,7 @@ impl PromptPanel {
             };
             match content {
                 Some(ClipboardContent::Image(path)) => {
+                    panel.temp_images.borrow_mut().push(path.clone());
                     panel.add_paths(vec![path]);
                     panel.focus_input();
                 }
@@ -1002,6 +1064,11 @@ impl PromptPanel {
 
 impl Drop for PromptPanel {
     fn drop(&mut self) {
+        for temp in self.temp_images.borrow_mut().drain(..) {
+            if let Err(error) = std::fs::remove_file(&temp) {
+                log::debug!("cleanup temp clipboard image {}: {error}", temp.display());
+            }
+        }
         // GTK 的顶层窗口表会攥住没销毁的窗口。
         self.window.destroy();
     }
@@ -1010,8 +1077,8 @@ impl Drop for PromptPanel {
 #[cfg(test)]
 mod tests {
     use super::{
-        actions_for, add_unique_paths, compose_step_prompt, key_action, place, remove_one_path,
-        KeyAction, PromptPanel, StepAction, SIZE,
+        actions_for, add_unique_paths, compose_step_prompt, key_action, key_action_for, place,
+        remove_one_path, KeyAction, PromptPanel, StepAction, SIZE,
     };
     use gtk4::prelude::*;
     use std::cell::Cell;
@@ -1084,6 +1151,31 @@ mod tests {
         assert_eq!(
             key_action(gtk4::gdk::Key::Tab, gtk4::gdk::ModifierType::empty()),
             KeyAction::Ignore
+        );
+    }
+
+    #[test]
+    fn composing_defers_return_arrows_and_escape_to_ime() {
+        for key in [
+            gtk4::gdk::Key::Return,
+            gtk4::gdk::Key::KP_Enter,
+            gtk4::gdk::Key::Up,
+            gtk4::gdk::Key::Down,
+            gtk4::gdk::Key::Escape,
+        ] {
+            assert_eq!(
+                key_action_for(key, gtk4::gdk::ModifierType::empty(), true),
+                KeyAction::Ignore,
+                "IME preedit active must not intercept {key:?}"
+            );
+        }
+        assert_eq!(
+            key_action_for(
+                gtk4::gdk::Key::Return,
+                gtk4::gdk::ModifierType::empty(),
+                false
+            ),
+            KeyAction::Submit
         );
     }
 

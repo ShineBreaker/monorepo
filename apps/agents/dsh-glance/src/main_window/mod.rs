@@ -347,39 +347,36 @@ impl MainWindow {
                 });
             }
             {
-                let esc = EventControllerKey::new();
-                esc.set_propagation_phase(PropagationPhase::Capture);
-                esc.connect_key_pressed({
-                    let this = Weak::clone(this);
-                    move |_, key, _, _| {
-                        if key == gdk::Key::Escape {
-                            if let Some(main) = this.upgrade() {
-                                main.close_find();
-                            }
-                            return glib::Propagation::Stop;
-                        }
-                        glib::Propagation::Proceed
+                let this = Weak::clone(this);
+                find.entry.connect_activate(move |_| {
+                    if let Some(main) = this.upgrade() {
+                        main.find_step(true);
                     }
                 });
-                find.entry.add_controller(esc);
-
-                // Enter 放在 Bubble 阶段，确保中文 IME 选词回车先由 GtkIMContext 消费。
-                let enter = EventControllerKey::new();
-                enter.set_propagation_phase(PropagationPhase::Bubble);
-                enter.connect_key_pressed({
+            }
+            {
+                let keys = EventControllerKey::new();
+                keys.set_propagation_phase(PropagationPhase::Capture);
+                keys.connect_key_pressed({
                     let this = Weak::clone(this);
                     move |_, key, _, state| {
-                        if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
-                            if let Some(main) = this.upgrade() {
-                                let forward = !state.contains(gdk::ModifierType::SHIFT_MASK);
-                                main.find_step(forward);
-                            }
+                        let Some(main) = this.upgrade() else {
+                            return glib::Propagation::Proceed;
+                        };
+                        if key == gdk::Key::Escape {
+                            main.close_find();
+                            return glib::Propagation::Stop;
+                        }
+                        if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter)
+                            && state.contains(gdk::ModifierType::SHIFT_MASK)
+                        {
+                            main.find_step(false);
                             return glib::Propagation::Stop;
                         }
                         glib::Propagation::Proceed
                     }
                 });
-                find.entry.add_controller(enter);
+                find.entry.add_controller(keys);
             }
             Self {
                 window,
@@ -748,6 +745,10 @@ impl MainWindow {
     }
 
     fn handle_shortcut(&self, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        if key == gdk::Key::Escape && self.find.widget.is_visible() {
+            self.close_find();
+            return glib::Propagation::Stop;
+        }
         let Some(shortcut) = shortcut(key, state) else {
             return glib::Propagation::Proceed;
         };
@@ -816,11 +817,10 @@ impl MainWindow {
             return;
         }
         self.find.count.set_label("");
-        controller.search(
-            query.as_str(),
-            webkit6::FindOptions::CASE_INSENSITIVE.bits(),
-            u32::MAX,
-        );
+        let options =
+            (webkit6::FindOptions::CASE_INSENSITIVE | webkit6::FindOptions::WRAP_AROUND).bits();
+        controller.search(query.as_str(), options, u32::MAX);
+        controller.count_matches(query.as_str(), options, u32::MAX);
     }
 
     fn find_step(&self, forward: bool) {
@@ -884,12 +884,6 @@ impl MainWindow {
         if let Some(controller) = shell.view.find_controller() {
             let this = Weak::clone(&self.weak);
             controller.connect_counted_matches(move |_, count| {
-                if let Some(main) = this.upgrade() {
-                    main.set_find_count(count);
-                }
-            });
-            let this = Weak::clone(&self.weak);
-            controller.connect_found_text(move |_, count| {
                 if let Some(main) = this.upgrade() {
                     main.set_find_count(count);
                 }
@@ -1208,13 +1202,13 @@ fn shortcut(key: gdk::Key, modifiers: gdk::ModifierType) -> Option<Shortcut> {
     let shift = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
     let alt = modifiers.contains(gdk::ModifierType::ALT_MASK);
     match key {
-        gdk::Key::w | gdk::Key::W if control => Some(Shortcut::Hide),
+        gdk::Key::w | gdk::Key::W if control && !shift && !alt => Some(Shortcut::Hide),
         gdk::Key::f | gdk::Key::F if control && !shift && !alt => Some(Shortcut::Find),
         gdk::Key::r | gdk::Key::R if control && shift && !alt => {
             Some(Shortcut::Page(PageAction::ReloadBypassCache))
         }
         gdk::Key::r | gdk::Key::R if control && !alt => Some(Shortcut::Page(PageAction::Reload)),
-        gdk::Key::F5 if !alt => Some(Shortcut::Page(PageAction::Reload)),
+        gdk::Key::F5 if !alt && !shift => Some(Shortcut::Page(PageAction::Reload)),
         gdk::Key::equal | gdk::Key::plus | gdk::Key::KP_Add if control && !alt => {
             Some(Shortcut::Page(PageAction::Zoom(ZOOM_STEP)))
         }
@@ -1284,9 +1278,11 @@ mod tests {
             // 页面自己的按键不能被抢走。
             (gdk::Key::w, gdk::ModifierType::empty(), None),
             (gdk::Key::w, gdk::ModifierType::SHIFT_MASK, None),
+            (gdk::Key::w, shift_control, None),
             (gdk::Key::equal, gdk::ModifierType::empty(), None),
             (gdk::Key::_0, gdk::ModifierType::empty(), None),
             (gdk::Key::F5, control(), Some(Page(Reload))),
+            (gdk::Key::F5, alt, None),
             (gdk::Key::f, gdk::ModifierType::empty(), None),
             (gdk::Key::f, shift_control, None),
             (gdk::Key::Left, gdk::ModifierType::empty(), None),

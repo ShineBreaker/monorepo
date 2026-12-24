@@ -21,6 +21,7 @@ struct SurfaceTokens {
     ink_muted: &'static str,
     accent: &'static str,
     accent_hover: &'static str,
+    accent_ink: &'static str,
     accent_soft: &'static str,
     accent_border: &'static str,
     on_accent: &'static str,
@@ -37,14 +38,15 @@ const LIGHT: SurfaceTokens = SurfaceTokens {
     border_strong: "alpha(#0f172a, 0.22)",
     ink: "#181b20",
     ink_secondary: "#4b5260",
-    ink_muted: "#646c7a",
-    accent: "#2563eb",
-    accent_hover: "#1d4ed8",
-    accent_soft: "alpha(#2563eb, 0.11)",
-    accent_border: "alpha(#2563eb, 0.36)",
+    ink_muted: "#57606e",
+    accent: "#1d4ed8",
+    accent_hover: "#1e40af",
+    accent_ink: "#1d4ed8",
+    accent_soft: "alpha(#1d4ed8, 0.10)",
+    accent_border: "alpha(#1d4ed8, 0.36)",
     on_accent: "#ffffff",
-    success: "#16a34a",
-    warning: "#d97706",
+    success: "#15803d",
+    warning: "#b45309",
     error: "#dc2626",
 };
 
@@ -52,15 +54,16 @@ const DARK: SurfaceTokens = SurfaceTokens {
     surface: "#1c1e24",
     surface_subtle: "#252831",
     surface_hover: "#2e323d",
-    border: "alpha(#ffffff, 0.11)",
-    border_strong: "alpha(#ffffff, 0.20)",
+    border: "alpha(#ffffff, 0.12)",
+    border_strong: "alpha(#ffffff, 0.22)",
     ink: "#f0f2f5",
-    ink_secondary: "#b0b7c3",
-    ink_muted: "#8b93a2",
-    accent: "#4f8cff",
-    accent_hover: "#689eff",
-    accent_soft: "alpha(#4f8cff, 0.16)",
-    accent_border: "alpha(#4f8cff, 0.44)",
+    ink_secondary: "#b8bfcb",
+    ink_muted: "#959eab",
+    accent: "#2563eb",
+    accent_hover: "#1d4ed8",
+    accent_ink: "#93c5fd",
+    accent_soft: "alpha(#3b82f6, 0.18)",
+    accent_border: "alpha(#60a5fa, 0.48)",
     on_accent: "#ffffff",
     success: "#34d399",
     warning: "#f59e0b",
@@ -87,47 +90,79 @@ fn themed_rules(t: SurfaceTokens) -> String {
 .dsh-popup-subtitle,
 .dsh-popup-muted {{ color: {ink_secondary}; }}
 .dsh-popup-hint {{ color: {ink_muted}; }}
+button.dsh-btn-primary,
+button.dsh-prompt-send,
 .dsh-btn-primary,
 .dsh-prompt-send {{
+    background-image: none;
     background-color: {accent};
     color: {on_accent};
 }}
+button.dsh-btn-primary:hover:not(:disabled),
+button.dsh-prompt-send:hover:not(:disabled),
 .dsh-btn-primary:hover:not(:disabled),
 .dsh-prompt-send:hover:not(:disabled) {{
+    background-image: none;
     background-color: {accent_hover};
+    color: {on_accent};
 }}
+button.dsh-btn-primary:disabled,
+button.dsh-prompt-send:disabled,
 .dsh-btn-primary:disabled,
 .dsh-prompt-send:disabled {{
+    background-image: none;
     background-color: {surface_subtle};
     color: {ink_muted};
 }}
+button.dsh-btn-secondary,
+button.dsh-prompt-open,
+button.dsh-prompt-new-chat,
 .dsh-btn-secondary,
 .dsh-prompt-open,
 .dsh-prompt-new-chat {{
+    background-image: none;
     border-color: {border_strong};
     background-color: {surface_subtle};
     color: {ink};
 }}
+button.dsh-btn-secondary:hover:not(:disabled),
+button.dsh-prompt-open:hover:not(:disabled),
+button.dsh-prompt-new-chat:hover:not(:disabled),
 .dsh-btn-secondary:hover:not(:disabled),
 .dsh-prompt-open:hover:not(:disabled),
 .dsh-prompt-new-chat:hover:not(:disabled) {{
+    background-image: none;
     background-color: {surface_hover};
 }}
+button.dsh-btn-ghost,
 .dsh-btn-ghost {{
+    background-image: none;
+    background-color: transparent;
     color: {ink_secondary};
 }}
+button.dsh-btn-ghost:hover:not(:disabled),
 .dsh-btn-ghost:hover:not(:disabled) {{
+    background-image: none;
     background-color: {surface_hover};
     color: {ink};
 }}
+button.dsh-btn-icon,
+button.dsh-prompt-close,
+button.dsh-toast-close,
 .dsh-btn-icon,
 .dsh-prompt-close,
 .dsh-toast-close {{
+    background-image: none;
+    background-color: transparent;
     color: {ink_secondary};
 }}
+button.dsh-btn-icon:hover,
+button.dsh-prompt-close:hover,
+button.dsh-toast-close:hover,
 .dsh-btn-icon:hover,
 .dsh-prompt-close:hover,
 .dsh-toast-close:hover {{
+    background-image: none;
     background-color: {surface_hover};
     color: {ink};
 }}
@@ -137,44 +172,62 @@ fn themed_rules(t: SurfaceTokens) -> String {
 .dsh-toast-card button:focus-visible,
 .dsh-about-card button:focus-visible,
 .dsh-find-bar button:focus-visible,
-.dsh-find-bar entry:focus-visible {{
+.dsh-find-bar entry:focus-visible,
+.dsh-bigbang-preview:focus-visible,
+.dsh-status-card button:focus-visible {{
     outline: 2px solid {accent};
     outline-offset: 2px;
 }}
+button.dsh-chip,
+button.dsh-prompt-chip,
 .dsh-chip,
 .dsh-prompt-chip {{
+    background-image: none;
     border-color: {border};
     background-color: {surface_subtle};
     color: {ink};
 }}
+button.dsh-chip:hover,
+button.dsh-prompt-chip:hover,
 .dsh-chip:hover,
 .dsh-prompt-chip:hover {{
+    background-image: none;
     background-color: {surface_hover};
     border-color: {border_strong};
 }}
+button.dsh-chip-action,
 .dsh-chip-action {{
+    background-image: none;
     border-color: {accent_border};
     background-color: {accent_soft};
-    color: {accent};
+    color: {accent_ink};
 }}
+button.dsh-chip-action:hover:not(:disabled),
 .dsh-chip-action:hover:not(:disabled) {{
+    background-image: none;
     background-color: {accent};
     color: {on_accent};
     border-color: {accent};
 }}
+button.dsh-chip-token,
 .dsh-chip-token {{
+    background-image: none;
     border-color: {border};
     background-color: {surface_subtle};
     color: {ink};
 }}
+button.dsh-chip-token:hover,
 .dsh-chip-token:hover {{
+    background-image: none;
     background-color: {surface_hover};
     border-color: {border_strong};
 }}
+button.dsh-chip-token.is-selected,
 .dsh-chip-token.is-selected {{
-    background-color: {accent};
+    background-image: none;
+    background-color: {accent_soft};
     border-color: {accent};
-    color: {on_accent};
+    color: {accent_ink};
 }}
 .dsh-route-pill {{
     background-color: {surface_subtle};
@@ -184,14 +237,19 @@ fn themed_rules(t: SurfaceTokens) -> String {
 .dsh-route-pill.is-bot {{
     background-color: {accent_soft};
     border-color: {accent_border};
-    color: {accent};
+    color: {accent_ink};
 }}
 .dsh-segmented {{
     background-color: {surface_subtle};
     border-color: {border};
 }}
-.dsh-segmented button {{ color: {ink_secondary}; }}
+.dsh-segmented button {{
+    background-image: none;
+    background-color: transparent;
+    color: {ink_secondary};
+}}
 .dsh-segmented button.is-active {{
+    background-image: none;
     background-color: {surface};
     color: {ink};
 }}
@@ -199,7 +257,11 @@ fn themed_rules(t: SurfaceTokens) -> String {
     border-color: {border};
     background-color: {surface_subtle};
 }}
-.dsh-prompt-text:focus-within {{ border-color: {accent}; }}
+.dsh-prompt-text:focus-within {{
+    border-color: {accent};
+    outline: 2px solid {accent_border};
+    outline-offset: 1px;
+}}
 .dsh-prompt-input,
 .dsh-prompt-input text {{ color: {ink}; }}
 .dsh-prompt-status {{ color: {ink_secondary}; }}
@@ -262,6 +324,7 @@ popover.dsh-popover separator {{ background-color: {border}; }}
         ink_muted = t.ink_muted,
         accent = t.accent,
         accent_hover = t.accent_hover,
+        accent_ink = t.accent_ink,
         accent_soft = t.accent_soft,
         accent_border = t.accent_border,
         on_accent = t.on_accent,
@@ -516,15 +579,85 @@ fn follows_system_color_scheme(provider: &gtk4::CssProvider) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::shared_css;
+    use super::{shared_css, DARK, LIGHT};
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    fn parse_hex(hex: &str) -> (f64, f64, f64) {
+        let h = hex.trim_start_matches('#');
+        let r = u8::from_str_radix(&h[0..2], 16).unwrap_or(0) as f64 / 255.0;
+        let g = u8::from_str_radix(&h[2..4], 16).unwrap_or(0) as f64 / 255.0;
+        let b = u8::from_str_radix(&h[4..6], 16).unwrap_or(0) as f64 / 255.0;
+        (r, g, b)
+    }
+
+    fn blend(fg: (f64, f64, f64), bg: (f64, f64, f64), alpha: f64) -> (f64, f64, f64) {
+        (
+            fg.0 * alpha + bg.0 * (1.0 - alpha),
+            fg.1 * alpha + bg.1 * (1.0 - alpha),
+            fg.2 * alpha + bg.2 * (1.0 - alpha),
+        )
+    }
+
+    fn rel_luminance((r, g, b): (f64, f64, f64)) -> f64 {
+        let lin = |c: f64| {
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+
+    fn contrast(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
+        let (l1, l2) = (rel_luminance(a), rel_luminance(b));
+        let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn shared_popup_tokens_meet_wcag_aa_contrast_in_both_modes() {
+        for (name, t, soft_rgb, soft_alpha) in [
+            ("light", LIGHT, parse_hex("#1d4ed8"), 0.10),
+            ("dark", DARK, parse_hex("#3b82f6"), 0.18),
+        ] {
+            let surface = parse_hex(t.surface);
+            let subtle = parse_hex(t.surface_subtle);
+            let accent = parse_hex(t.accent);
+            let accent_hover = parse_hex(t.accent_hover);
+            let on_accent = parse_hex(t.on_accent);
+            let accent_ink = parse_hex(t.accent_ink);
+            let soft_on_surface = blend(soft_rgb, surface, soft_alpha);
+            for (pair, ratio) in [
+                ("ink/surface", contrast(parse_hex(t.ink), surface)),
+                (
+                    "ink_secondary/surface",
+                    contrast(parse_hex(t.ink_secondary), surface),
+                ),
+                ("ink_muted/subtle", contrast(parse_hex(t.ink_muted), subtle)),
+                ("on_accent/accent", contrast(on_accent, accent)),
+                ("on_accent/accent_hover", contrast(on_accent, accent_hover)),
+                (
+                    "accent_ink/accent_soft",
+                    contrast(accent_ink, soft_on_surface),
+                ),
+                ("error/surface", contrast(parse_hex(t.error), surface)),
+            ] {
+                assert!(
+                    ratio >= 4.5,
+                    "{name} {pair} contrast {ratio:.2}:1 is below WCAG AA 4.5:1"
+                );
+            }
+        }
+    }
 
     #[test]
     fn shared_popup_stylesheet_defines_unified_light_and_dark_surfaces() {
         let css = shared_css();
         for needle in [
             "@media (prefers-color-scheme: dark)",
+            "background-image: none;",
             ".dsh-popup-card",
             ".dsh-prompt-card",
             ".dsh-bigbang-card",

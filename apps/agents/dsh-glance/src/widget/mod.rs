@@ -628,6 +628,10 @@ fn install_menu(
         Some(&i18n::t("wt.widget.menu_open_main")),
         Some("widget.open-main"),
     );
+    menu.append(
+        Some(&i18n::t("wt.prompt.big_bang")),
+        Some("widget.big-bang"),
+    );
     menu.append(Some(&i18n::t("wt.widget.menu_reset")), Some("widget.reset"));
     menu.append(
         Some(&i18n::t("wt.widget.menu_reconnect")),
@@ -643,6 +647,20 @@ fn install_menu(
         group.add_action(&action);
     };
     add("open-main", Rc::clone(&actions.open_main));
+    add(
+        "big-bang",
+        Rc::new({
+            let widget = widget.clone();
+            move || {
+                let widget = widget.clone();
+                big_bang::read_selection(move |text| {
+                    if let Some(widget) = widget.upgrade() {
+                        widget.open_big_bang(text);
+                    }
+                });
+            }
+        }),
+    );
     add(
         "reset",
         Rc::new({

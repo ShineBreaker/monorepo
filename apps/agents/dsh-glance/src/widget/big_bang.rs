@@ -8,8 +8,8 @@ use super::Actions;
 use crate::i18n;
 use gtk4::gio::prelude::*;
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Button, Entry, EventControllerKey, FlowBox, Label, Orientation};
-use gtk4::{PolicyType, PropagationPhase, ScrolledWindow, SelectionMode, Window};
+use gtk4::{Align, Box as GtkBox, Button, Entry, EventControllerKey, Label, Orientation};
+use gtk4::{PolicyType, PropagationPhase, ScrolledWindow, Window};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -20,7 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const NAMESPACE: &str = "dsh-glance-bigbang";
 
 /// 大爆炸弹窗的逻辑尺寸；定位计算与窗口默认尺寸共用。
-pub(super) const SIZE: (i32, i32) = (460, 340);
+pub(super) const SIZE: (i32, i32) = (500, 380);
 
 /// 面板里可挑选的分块方式。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -101,13 +101,33 @@ fn trim_ascii_token(token: &str) -> &str {
     token.trim_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?'))
 }
 
-/// 把一个连续中文段按虚词切段，再把每段平衡切成 2–4 字的自然词块（不产生满屏单字）。
+/// 把一个连续中文段按虚词切段，再把每段平衡切成 2–4 字的自然词块（不产生满屏单字，
+/// 且避免在「是否 / 因为 / 所以 / 可以」等高频双字词中间切开）。
 fn chinese_tokens(run: &str) -> Vec<String> {
+    let chars: Vec<char> = run.chars().collect();
     let mut parts: Vec<Vec<char>> = Vec::new();
     let mut current: Vec<char> = Vec::new();
-    for c in run.chars() {
+    for (idx, &c) in chars.iter().enumerate() {
+        let next = chars.get(idx + 1).copied();
+        let prev = idx.checked_sub(1).and_then(|i| chars.get(i).copied());
+        // 「是否」「因为」「所以」「可以」等常见固定双字词保持完整，不在首字后切开。
+        let keep_with_next = matches!(
+            (c as u32, next.map(|n| n as u32)),
+            (0x662F, Some(0x5426)) // 是否
+                | (0x4E3A, Some(0x4EC0 | 0x4E86 | 0x6B64)) // 什么/为了/为此
+                | (0x5728, Some(0x4E8E)) // 在于
+        ) || matches!(
+            (prev.map(|p| p as u32), c as u32),
+            (Some(0x56E0), 0x4E3A) // 因为
+                | (Some(0x6240), 0x4EE5) // 所以
+                | (Some(0x53EF), 0x4EE5) // 可以
+        );
+        // 若当前字是「是」且紧跟「否」，先把前面已积攒的词块结算掉，让「是否」另起一块。
+        if c as u32 == 0x662F && next.map(|n| n as u32) == Some(0x5426) && !current.is_empty() {
+            parts.push(std::mem::take(&mut current));
+        }
         current.push(c);
-        if is_function_char(c) && !current.is_empty() {
+        if is_function_char(c) && !keep_with_next && !current.is_empty() {
             parts.push(std::mem::take(&mut current));
         }
     }
@@ -457,24 +477,41 @@ fn run_wl_paste() -> String {
 }
 
 fn paste_command(args: &[&str]) -> Option<String> {
-    let args: Vec<String> = args.iter().map(|value| (*value).to_owned()).collect();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let output = std::process::Command::new("wl-paste")
-            .args(&args)
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok();
-        let text = output
-            .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok());
-        let _ = sender.send(text);
-    });
-    receiver
-        .recv_timeout(Duration::from_millis(750))
-        .ok()
-        .flatten()
+    use std::io::Read as _;
+    let mut child = std::process::Command::new("wl-paste")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + Duration::from_millis(750);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                let mut stdout = child.stdout.take()?;
+                let mut bytes = Vec::new();
+                stdout.read_to_end(&mut bytes).ok()?;
+                return String::from_utf8(bytes).ok();
+            }
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
 }
 
 /// 共享大爆炸宿主：徽章、桌宠与命令行共用同一套弹窗与选区读取逻辑。
@@ -544,7 +581,7 @@ struct State {
 /// 大爆炸弹窗本体：模式切换、词块选择、预览编辑、复制与 Agent 动作条。
 pub(crate) struct BigBangPopup {
     window: Window,
-    flow: FlowBox,
+    tokens_box: GtkBox,
     preview: Entry,
     status: Label,
     words_button: Button,
@@ -612,15 +649,12 @@ impl BigBangPopup {
         scroller.set_policy(PolicyType::Never, PolicyType::Automatic);
         scroller.set_vexpand(true);
         scroller.set_hexpand(true);
-        scroller.set_min_content_height(120);
-        let flow = FlowBox::new();
-        flow.set_selection_mode(SelectionMode::None);
-        flow.set_column_spacing(6);
-        flow.set_row_spacing(6);
-        flow.set_hexpand(true);
-        flow.set_halign(Align::Fill);
-        flow.set_valign(Align::Start);
-        scroller.set_child(Some(&flow));
+        scroller.set_min_content_height(172);
+        let tokens_box = GtkBox::new(Orientation::Vertical, 6);
+        tokens_box.set_hexpand(true);
+        tokens_box.set_halign(Align::Fill);
+        tokens_box.set_valign(Align::Start);
+        scroller.set_child(Some(&tokens_box));
 
         let preview = Entry::new();
         preview.add_css_class("dsh-bigbang-preview");
@@ -787,7 +821,7 @@ impl BigBangPopup {
             }
             Self {
                 window,
-                flow,
+                tokens_box,
                 preview,
                 status,
                 words_button,
@@ -824,7 +858,7 @@ impl BigBangPopup {
         self.rebuild_tokens();
         self.sync_mode_buttons();
         self.refresh_preview();
-        self.set_status("");
+        self.set_status("", false);
         self.window.set_margin(Edge::Left, at.0);
         self.window.set_margin(Edge::Top, at.1);
         self.window.set_keyboard_mode(KeyboardMode::OnDemand);
@@ -842,27 +876,61 @@ impl BigBangPopup {
         self.window.set_keyboard_mode(KeyboardMode::None);
     }
 
-    fn set_status(&self, text: &str) {
+    fn set_status(&self, text: &str, error: bool) {
         self.status.set_label(text);
         self.status.set_visible(!text.is_empty());
+        if error {
+            self.status.add_css_class("dsh-prompt-error");
+        } else {
+            self.status.remove_css_class("dsh-prompt-error");
+        }
     }
 
     fn single_line(text: &str) -> String {
         text.replace(['\r', '\n'], " ")
     }
 
+    /// 估算单个词块按钮在 13px 字体下的逻辑宽度（px），用于在 468px 卡片内自然流式换行排布。
+    fn estimated_chip_width(text: &str) -> i32 {
+        let cols: i32 = text
+            .chars()
+            .map(|ch| if ch.is_ascii() { 8 } else { 14 })
+            .sum();
+        (cols + 26).clamp(44, 440)
+    }
+
     fn rebuild_tokens(self: &Rc<Self>) {
-        self.flow.remove_all();
+        while let Some(child) = self.tokens_box.first_child() {
+            self.tokens_box.remove(&child);
+        }
         self.buttons.borrow_mut().clear();
-        let blocks = self.state.borrow().blocks.clone();
+        let (mode, blocks) = {
+            let state = self.state.borrow();
+            (state.mode, state.blocks.clone())
+        };
+        let row_budget = SIZE.0 - 40;
+        let mut current_row: Option<GtkBox> = None;
+        let mut current_width = 0i32;
+
         for (index, block) in blocks.into_iter().enumerate() {
             let label = Label::new(Some(&block));
-            label.set_max_width_chars(30);
-            label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
             let button = Button::new();
             button.add_css_class("dsh-chip-token");
-            button.set_child(Some(&label));
             button.set_tooltip_text(Some(&block));
+            if mode == SegmentMode::Sentences {
+                label.set_wrap(true);
+                label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+                label.set_xalign(0.0);
+                button.set_hexpand(true);
+                button.set_halign(Align::Fill);
+            } else {
+                label.set_max_width_chars(32);
+                label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                button.set_hexpand(false);
+                button.set_halign(Align::Start);
+            }
+            button.set_child(Some(&label));
+
             // 仅在 Capture 阶段记录 Shift 键态而不抢占手势，真正触发走 Button::connect_clicked，
             // 这样鼠标单击、Shift 连选以及键盘 Space/Enter 都能稳定工作。
             let shift_held = Rc::new(Cell::new(false));
@@ -889,7 +957,25 @@ impl BigBangPopup {
                     }
                 });
             }
-            self.flow.insert(&button, -1);
+
+            if mode == SegmentMode::Sentences {
+                self.tokens_box.append(&button);
+            } else {
+                let width = Self::estimated_chip_width(&block);
+                let fits = current_row.is_some() && current_width + 6 + width <= row_budget;
+                if !fits {
+                    let row = GtkBox::new(Orientation::Horizontal, 6);
+                    row.set_halign(Align::Start);
+                    self.tokens_box.append(&row);
+                    current_row = Some(row);
+                    current_width = width;
+                } else {
+                    current_width += 6 + width;
+                }
+                if let Some(row) = &current_row {
+                    row.append(&button);
+                }
+            }
             self.buttons.borrow_mut().push(button);
         }
         self.sync_token_classes();
@@ -1006,19 +1092,19 @@ impl BigBangPopup {
     fn copy_selected(&self) {
         let target = self.target_text();
         if target.is_empty() {
-            self.set_status(&i18n::t("wt.bigbang.empty"));
+            self.set_status(&i18n::t("wt.bigbang.empty"), false);
             return;
         }
         if let Some(display) = gtk4::gdk::Display::default() {
             display.clipboard().set_text(&target);
         }
-        self.set_status(&i18n::t("wt.bigbang.copied"));
+        self.set_status(&i18n::t("wt.bigbang.copied"), false);
     }
 
     fn ask_agent_action(self: &Rc<Self>) {
         let target = self.target_text();
         if target.is_empty() {
-            self.set_status(&i18n::t("wt.bigbang.empty"));
+            self.set_status(&i18n::t("wt.bigbang.empty"), false);
             return;
         }
         (self.ask_agent)(target);
@@ -1028,7 +1114,7 @@ impl BigBangPopup {
     fn send_action(self: &Rc<Self>, action: BigBangAction) {
         let target = self.target_text();
         if target.is_empty() {
-            self.set_status(&i18n::t("wt.bigbang.empty"));
+            self.set_status(&i18n::t("wt.bigbang.empty"), false);
             return;
         }
         let action_label = action.label();
@@ -1038,19 +1124,19 @@ impl BigBangPopup {
         );
         match (self.actions.submit_prompt)(prompt, Vec::new()) {
             Ok(()) => self.hide(),
-            Err(reason) => self.set_status(&reason),
+            Err(reason) => self.set_status(&reason, true),
         }
     }
 
     fn send_preview_direct(self: &Rc<Self>) {
         let target = self.target_text();
         if target.is_empty() {
-            self.set_status(&i18n::t("wt.bigbang.empty"));
+            self.set_status(&i18n::t("wt.bigbang.empty"), false);
             return;
         }
         match (self.actions.submit_prompt)(target, Vec::new()) {
             Ok(()) => self.hide(),
-            Err(reason) => self.set_status(&reason),
+            Err(reason) => self.set_status(&reason, true),
         }
     }
 }
