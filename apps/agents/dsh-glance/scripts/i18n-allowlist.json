@@ -689,6 +689,30 @@
       "item": "expand_home",
       "rule": "rust.english",
       "reason": "HOME 是环境变量名，用于目录展开，不是界面文案"
+    },
+    {
+      "file": "src/style.rs",
+      "item": "LIGHT",
+      "rule": "rust.english",
+      "reason": "GTK CSS 浅色表面令牌（alpha()/色值），不是界面文案"
+    },
+    {
+      "file": "src/style.rs",
+      "item": "DARK",
+      "rule": "rust.english",
+      "reason": "GTK CSS 暗色表面令牌（alpha()/色值），不是界面文案"
+    },
+    {
+      "file": "src/style.rs",
+      "item": "shared_css",
+      "rule": "rust.english",
+      "reason": "GTK CSS 媒体查询包裹模板，不是界面文案"
+    },
+    {
+      "file": "src/style.rs",
+      "literal": "shared popup design system",
+      "rule": "rust.english",
+      "reason": "GTK CssProvider 的调试名称，不是界面文案"
     }
   ]
 }
