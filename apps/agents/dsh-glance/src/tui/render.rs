@@ -1,9 +1,9 @@
 //! ratatui 绘制层：opencode 风格会话流、侧栏、提示框、页脚与弹层。
 
 use super::app::{
-    sanitize_display_text, sanitize_single_line, App, BotRowStatus, ChatEntry, ChatMode, ChatRole,
-    ClickAction, ConnectionState, EntryId, HitRegion, ModalState, Notice, ScrollState,
-    UnavailableReason,
+    sanitize_display_text, sanitize_endpoint_display, sanitize_single_line, App, BotRowStatus,
+    ChatEntry, ChatMode, ChatRole, ClickAction, ConnectionState, EntryId, HitRegion, ModalState,
+    Notice, ScrollState, UnavailableReason,
 };
 use super::commands::PickerRow;
 use super::error::UiError;
@@ -72,9 +72,9 @@ impl Look {
 
 /// 会话条目的全量零拷贝渲染缓存（Markdown 与工作区元信息共用）。
 ///
-/// 值类型为共享 `Rc<[Line<'static>]>`，每帧只克隆指针；缓存键覆盖条目 id、
-/// 文本长度/哈希、展开态、流式标记、diff 数量与元信息指纹。宽度、明暗或
-/// `NO_COLOR` 变化时整表失效。
+/// 值类型为共享 `Rc<[Line<'static>]>`，每帧只克隆指针；缓存键只取条目修订号、
+/// 元信息修订号、展开态、流式标记与 diff 数量，不再在命中前哈希全文或元信息原文。
+/// 宽度、明暗或 `NO_COLOR` 变化时整表失效。
 #[derive(Default)]
 pub struct EntryRenderCache {
     key: Option<CacheKey>,
@@ -93,12 +93,11 @@ struct CacheKey {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct RenderKey {
     entry_id: EntryId,
-    text_len: usize,
-    text_hash: u64,
+    revision: u64,
+    meta_revision: u64,
     expanded: bool,
     streaming: bool,
     diff_count: usize,
-    meta_hash: u64,
 }
 
 struct CachedEntry {
@@ -115,28 +114,31 @@ fn hash_value(value: &impl Hash) -> u64 {
 fn markdown_key(entry: &ChatEntry, model: &str, provider: &str) -> RenderKey {
     RenderKey {
         entry_id: entry.id,
-        text_len: entry.text.len(),
-        text_hash: hash_value(&entry.text),
+        revision: entry.revision,
+        meta_revision: hash_value(&(model, provider)),
         expanded: false,
         streaming: entry.streaming,
         diff_count: 0,
-        meta_hash: hash_value(&(entry.role, model, provider)),
     }
 }
 
-fn native_meta_key(entry: &ChatEntry, meta: &NativeEntryMeta, expanded: bool) -> RenderKey {
+fn native_meta_key(
+    entry: &ChatEntry,
+    meta: &NativeEntryMeta,
+    meta_revision: u64,
+    expanded: bool,
+) -> RenderKey {
     let diff_count = match meta {
         NativeEntryMeta::CodeEdit { diffs, .. } => diffs.len(),
         _ => 0,
     };
     RenderKey {
         entry_id: entry.id,
-        text_len: entry.text.len(),
-        text_hash: hash_value(&entry.text),
+        revision: entry.revision,
+        meta_revision,
         expanded,
         streaming: entry.streaming,
         diff_count,
-        meta_hash: hash_value(meta),
     }
 }
 
@@ -230,7 +232,7 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
             };
             let pane_width = area.width.saturating_sub(sidebar_width);
             let sidebar = if sidebar_docked {
-                Rect::new(area.x + pane_width, area.y, sidebar_width, area.height)
+                Rect::new(area.x + pane_width, area.y, sidebar_width, total_height)
             } else {
                 Rect::new(area.x, area.y, 0, area.height)
             };
@@ -249,7 +251,7 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
             } else {
                 0
             };
-            let sidebar = Rect::new(area.x, area.y, sidebar_width, area.height);
+            let sidebar = Rect::new(area.x, area.y, sidebar_width, total_height);
             let pane_x = area.x + sidebar_width;
             let pane_width = area.width.saturating_sub(sidebar_width);
             (sidebar, pane_x, pane_width, false)
@@ -504,7 +506,7 @@ fn draw_completion_popup(frame: &mut Frame, anchor: Rect, app: &mut App, look: &
     if rows.is_empty() {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                truncate_to_width(&i18n::t("tui.completion.empty"), inner_width),
+                truncate_to_width_ellipsis(&i18n::t("tui.completion.empty"), inner_width),
                 Style::default().fg(palette.text_faint).bg(palette.surface),
             )))
             .style(Style::default().bg(palette.surface)),
@@ -552,7 +554,7 @@ fn draw_completion_popup(frame: &mut Frame, anchor: Rect, app: &mut App, look: &
             }
             let row_rect = Rect::new(inner.x, y, inner.width, 1);
             frame.render_widget(
-                Paragraph::new(Line::from(clip_spans(spans, inner_width)))
+                Paragraph::new(Line::from(clip_spans_ellipsis(spans, inner_width)))
                     .style(row_style(selected_row, look)),
                 row_rect,
             );
@@ -562,7 +564,7 @@ fn draw_completion_popup(frame: &mut Frame, anchor: Rect, app: &mut App, look: &
     if inner.height > 1 {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                truncate_to_width(&i18n::t("tui.completion.hint"), inner_width),
+                truncate_to_width_ellipsis(&i18n::t("tui.completion.hint"), inner_width),
                 Style::default().fg(palette.text_faint).bg(palette.surface),
             )))
             .style(Style::default().bg(palette.surface)),
@@ -607,6 +609,21 @@ fn truncate_to_width(text: &str, width: usize) -> String {
         used += cells;
         output.push(character);
     }
+    output
+}
+
+fn truncate_to_width_ellipsis(text: &str, width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    if display_width(text) <= width {
+        return text.to_owned();
+    }
+    if width == 1 {
+        return "…".to_owned();
+    }
+    let mut output = truncate_to_width(text, width - 1);
+    output.push('…');
     output
 }
 
@@ -847,14 +864,14 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     match app.selected_bot() {
         Some(row) => {
             header.push(Line::from(Span::styled(
-                truncate_to_width(&display_field(app, &row.display_name), width),
+                truncate_to_width_ellipsis(&display_field(app, &row.display_name), width),
                 Style::default()
                     .fg(palette.text_bright)
                     .add_modifier(Modifier::BOLD),
             )));
             let status = app.selected_status();
             header.push(Line::from(Span::styled(
-                truncate_to_width(&status_text(app, status), width),
+                truncate_to_width_ellipsis(&status_text(app, status), width),
                 Style::default().fg(look.status_color(status)),
             )));
         }
@@ -942,7 +959,11 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
                             Style::default().fg(palette.text_faint),
                         ));
                     }
-                    ListItem::new(vec![Line::from(first), Line::from(second)])
+                    let content_width = inner.width.saturating_sub(2) as usize;
+                    ListItem::new(vec![
+                        Line::from(clip_spans_ellipsis(first, content_width)),
+                        Line::from(clip_spans_ellipsis(second, content_width)),
+                    ])
                 })
                 .collect();
             let mut state = ListState::default().with_selected(app.selected_bot);
@@ -1010,7 +1031,7 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
         };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                truncate_to_width(&line, width),
+                truncate_to_width_ellipsis(&line, width),
                 Style::default().fg(color),
             )))
             .style(Style::default().bg(palette.surface)),
@@ -1197,13 +1218,13 @@ fn entry_lines(
     cache: &mut EntryRenderCache,
 ) -> Option<Rc<[Line<'static>]>> {
     let palette = &look.palette;
-    let safe = sanitize_display_text(&entry.text);
-    if safe.trim().is_empty() && !entry.streaming {
-        return None;
-    }
     let key = markdown_key(entry, meta_name, meta_provider);
     if let Some(rendered) = cache.get(&key) {
         return Some(rendered);
+    }
+    let safe = sanitize_display_text(&entry.text);
+    if safe.trim().is_empty() && !entry.streaming {
+        return None;
     }
     let has_body = !safe.is_empty();
     let assistant = entry.role == ChatRole::Assistant;
@@ -1316,7 +1337,7 @@ fn entry_lines(
                 spans.push(Span::styled(name, Style::default().fg(palette.accent)));
                 spans.push(Span::styled(" · ".to_owned(), muted_style));
                 spans.push(Span::styled(meta_provider.to_owned(), muted_style));
-                rendered.push(Line::from(clip_spans(spans, width as usize)));
+                rendered.push(Line::from(clip_spans_ellipsis(spans, width as usize)));
             }
         }
     }
@@ -1548,7 +1569,7 @@ fn draw_prompt_box(
             (sanitize_display_text(&input_value), palette.text_bright)
         };
         let line = Line::from(Span::styled(
-            truncate_to_width(&text, area.width as usize),
+            truncate_to_width_ellipsis(&text, area.width as usize),
             Style::default().fg(color).bg(palette.background),
         ));
         frame.render_widget(
@@ -1604,7 +1625,7 @@ fn draw_prompt_box(
     });
     if let Some(hint) = disabled_hint {
         let line = Line::from(Span::styled(
-            truncate_to_width(&hint, text_width),
+            truncate_to_width_ellipsis(&hint, text_width),
             Style::default()
                 .fg(palette.warning)
                 .bg(palette.surface_high),
@@ -1623,7 +1644,7 @@ fn draw_prompt_box(
         });
     } else if input_value.trim().is_empty() {
         if focused {
-            let placeholder_text = truncate_to_width(placeholder, text_width);
+            let placeholder_text = truncate_to_width_ellipsis(placeholder, text_width);
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
                     placeholder_text,
@@ -1703,11 +1724,16 @@ fn draw_prompt_box(
         ChatMode::Bot => {
             let spans: Vec<Span<'static>> = match app.selected_bot() {
                 Some(row) => {
-                    let status =
-                        truncate_to_width(&status_text(app, app.selected_status()), text_width);
+                    let status = truncate_to_width_ellipsis(
+                        &status_text(app, app.selected_status()),
+                        text_width,
+                    );
                     vec![
                         Span::styled(
-                            truncate_to_width(&display_field(app, &row.display_name), text_width),
+                            truncate_to_width_ellipsis(
+                                &display_field(app, &row.display_name),
+                                text_width,
+                            ),
                             Style::default().fg(palette.accent).bg(palette.surface_high),
                         ),
                         Span::styled(
@@ -1742,12 +1768,12 @@ fn draw_prompt_box(
         }
         ChatMode::Workspace => {
             let mode_label = i18n::t("tui.mode.workspace");
-            let model_label = app.native.current_model_label();
+            let model_label = display_field(app, &app.native.current_model_label());
             let provider = app
                 .native
                 .selected_model
                 .as_ref()
-                .map(|choice| choice.provider_display().to_owned())
+                .map(|choice| display_field(app, choice.provider_display()))
                 .unwrap_or_else(|| "DSH".to_owned());
             let mode_width = display_width(&mode_label).min(text_width);
             let model_width = display_width(&model_label)
@@ -1805,7 +1831,7 @@ fn draw_prompt_box(
         }
     };
     frame.render_widget(
-        Paragraph::new(Line::from(clip_spans(meta_spans, text_width))).style(body_bg),
+        Paragraph::new(Line::from(clip_spans_ellipsis(meta_spans, text_width))).style(body_bg),
         meta_rect,
     );
     for (rect, action) in buttons {
@@ -1824,7 +1850,7 @@ fn composer_status_line(app: &App, look: &Look, width: u16) -> Option<Line<'stat
     let palette = &look.palette;
     let style = |fg| Style::default().fg(fg).bg(palette.background);
     if app.leader_active {
-        return Some(Line::from(clip_spans(
+        return Some(Line::from(clip_spans_ellipsis(
             vec![
                 Span::styled(
                     i18n::t("tui.leader.active"),
@@ -1874,7 +1900,7 @@ fn composer_status_line(app: &App, look: &Look, width: u16) -> Option<Line<'stat
     }
     if let Some(name) = name {
         spans.push(Span::styled(
-            truncate_to_width(&name, width as usize),
+            truncate_to_width_ellipsis(&name, width as usize),
             style(palette.accent),
         ));
         if app.mode == ChatMode::Workspace {
@@ -1896,7 +1922,7 @@ fn composer_status_line(app: &App, look: &Look, width: u16) -> Option<Line<'stat
         i18n::t("tui.chat.generating"),
         style(palette.warning),
     ));
-    Some(Line::from(clip_spans(spans, width as usize)))
+    Some(Line::from(clip_spans_ellipsis(spans, width as usize)))
 }
 
 fn draw_composer_status(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
@@ -1939,7 +1965,10 @@ fn footer_hint(app: &App) -> String {
 }
 
 fn native_footer_hint(app: &App) -> String {
-    if app.native.modal.is_some() || app.help_open || app.sidebar_overlay_open() {
+    if app.native.modal.is_some() {
+        return i18n::t("tui.hint.modal");
+    }
+    if app.help_open || app.sidebar_overlay_open() {
         return footer_hint(app);
     }
     match app.native.connection {
@@ -2036,10 +2065,10 @@ fn draw_footer_bar(
     let remaining = area.width as usize - used_chip;
     let left_budget = display_width(left).min(remaining.saturating_sub(2));
     let right_budget = remaining.saturating_sub(left_budget.saturating_add(2));
-    let right_spans = clip_spans(hint_spans(hint, palette), right_budget);
+    let right_spans = clip_spans_ellipsis(hint_spans(hint, palette), right_budget);
     let right_width: usize = right_spans.iter().map(Span::width).sum();
     if left_budget > 0 {
-        let left_text = truncate_to_width(left, left_budget);
+        let left_text = truncate_to_width_ellipsis(left, left_budget);
         let left_rect = Rect::new(area.x + used_chip as u16, area.y, left_budget as u16, 1);
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
@@ -2122,6 +2151,7 @@ fn draw_workspace(frame: &mut Frame, app: &mut App, look: &Look) {
         .buffer_mut()
         .set_style(area, Style::default().bg(look.palette.background));
     let home = app.native.in_home();
+    let mut modal_scrim = area;
     if home {
         if let NativeConnection::Failed(error) = app.native.connection.clone() {
             draw_native_error(frame, area, app, look, &error);
@@ -2154,6 +2184,12 @@ fn draw_workspace(frame: &mut Frame, app: &mut App, look: &Look) {
         }
         if !layout.footer.is_empty() {
             draw_footer(frame, layout.footer, app, look);
+            modal_scrim = Rect::new(
+                area.x,
+                area.y,
+                area.width,
+                layout.footer.y.saturating_sub(area.y),
+            );
         }
         if !layout.overlay_sidebar.is_empty() && app.native.modal.is_none() && !app.help_open {
             app.sidebar_rect = layout.overlay_sidebar;
@@ -2186,7 +2222,7 @@ fn draw_workspace(frame: &mut Frame, app: &mut App, look: &Look) {
         }
     }
     if app.native.modal.is_some() {
-        draw_native_modal(frame, area, app, look);
+        draw_native_modal(frame, area, modal_scrim, app, look);
     } else if app.help_open {
         draw_scrim(frame, area, look);
         draw_help(frame, area, app, look);
@@ -2353,11 +2389,14 @@ fn draw_native_home(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     if footer_y < area.y + area.height {
         let footer = Rect::new(home_x, footer_y, home_width, 1);
         let hints = i18n::t("tui.hint.native_home");
-        let hint_spans = clip_spans(hint_spans(&hints, palette), home_width as usize);
+        let hint_spans = clip_spans_ellipsis(hint_spans(&hints, palette), home_width as usize);
         let hint_width: usize = hint_spans.iter().map(Span::width).sum();
         let left_budget = (home_width as usize).saturating_sub(hint_width.saturating_add(2));
         if left_budget > 0 {
-            let path = truncate_to_width(&app.native.active_dir_display(), left_budget);
+            let path = truncate_to_width_ellipsis(
+                &display_field(app, &app.native.active_dir_display()),
+                left_budget,
+            );
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
                     path,
@@ -2455,7 +2494,7 @@ fn draw_native_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look
         return;
     }
     let width = inner.width as usize;
-    let title = if app.native.session_title.trim().is_empty() {
+    let raw_title = if app.native.session_title.trim().is_empty() {
         app.native
             .active_workspace()
             .map(|workspace| workspace.title.clone())
@@ -2464,10 +2503,12 @@ fn draw_native_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look
     } else {
         app.native.session_title.clone()
     };
-    let dir_text = truncate_to_width(&app.native.active_dir_display(), width);
+    let title = display_field(app, &raw_title);
+    let dir_text =
+        truncate_to_width_ellipsis(&display_field(app, &app.native.active_dir_display()), width);
     let mut header = vec![
         Line::from(Span::styled(
-            truncate_to_width(&title, width),
+            truncate_to_width_ellipsis(&title, width),
             Style::default()
                 .fg(palette.text_bright)
                 .add_modifier(Modifier::BOLD),
@@ -2532,9 +2573,10 @@ fn draw_native_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look
         } else {
             workspace.title.clone()
         };
+        let label = display_field(app, &label);
         rows.push(NativeSidebarRow {
             line: Line::from(Span::styled(
-                truncate_to_width(&format!("▸ {label}"), width),
+                truncate_to_width_ellipsis(&format!("▸ {label}"), width),
                 Style::default()
                     .fg(if active { palette.accent } else { palette.text })
                     .add_modifier(Modifier::BOLD),
@@ -2547,10 +2589,11 @@ fn draw_native_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look
             if let Some(session) = app.native.session_by_id(&session_id) {
                 let running = session.running;
                 let selected = current_session.as_deref() == Some(session.id.as_str());
+                let session_title = display_field(app, &session.title);
                 let mut spans = vec![
                     Span::styled("  • ", Style::default().fg(palette.text_faint)),
                     Span::styled(
-                        truncate_to_width(&session.title, width.saturating_sub(4)),
+                        truncate_to_width_ellipsis(&session_title, width.saturating_sub(4)),
                         Style::default().fg(if selected {
                             palette.accent
                         } else {
@@ -2580,10 +2623,11 @@ fn draw_native_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look
         });
         for session in unclassified {
             let selected = current_session.as_deref() == Some(session.id.as_str());
+            let session_title = display_field(app, &session.title);
             let mut spans = vec![
                 Span::styled("  • ", Style::default().fg(palette.text_faint)),
                 Span::styled(
-                    truncate_to_width(&session.title, width.saturating_sub(4)),
+                    truncate_to_width_ellipsis(&session_title, width.saturating_sub(4)),
                     Style::default().fg(if selected {
                         palette.accent
                     } else {
@@ -2649,7 +2693,7 @@ fn draw_native_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look
                 let base = if app.native.base_url.is_empty() {
                     i18n::t("tui.conn.connected")
                 } else {
-                    app.native.base_url.clone()
+                    sanitize_endpoint_display(&app.redactor, &app.native.base_url)
                 };
                 (base, palette.text_muted)
             }
@@ -2660,7 +2704,7 @@ fn draw_native_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look
         };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                truncate_to_width(&text, width),
+                truncate_to_width_ellipsis(&text, width),
                 Style::default().fg(color),
             )))
             .style(Style::default().bg(palette.surface)),
@@ -2671,6 +2715,33 @@ fn draw_native_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look
 
 fn clips_to_width(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {
     clip_spans(spans, width)
+}
+
+fn clip_spans_ellipsis(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {
+    if width == 0 {
+        return Vec::new();
+    }
+    let total: usize = spans.iter().map(Span::width).sum();
+    if total <= width {
+        return spans;
+    }
+    let style = spans.last().map(|span| span.style).unwrap_or_default();
+    let mut clipped = clip_spans(spans, width.saturating_sub(1));
+    while let Some(last) = clipped.last_mut() {
+        let trimmed_width = last.content.trim_end_matches([' ', '·']);
+        if trimmed_width.len() == last.content.len() {
+            break;
+        }
+        let trimmed = trimmed_width.to_owned();
+        if trimmed.is_empty() {
+            clipped.pop();
+        } else {
+            last.content = trimmed.into();
+            break;
+        }
+    }
+    clipped.push(Span::styled("…".to_owned(), style));
+    clipped
 }
 
 const NATIVE_COLLAPSED_EDIT_PREVIEW_LINES: usize = 5;
@@ -3159,12 +3230,13 @@ fn native_meta_entry_lines(
 fn native_meta_cached(
     entry: &ChatEntry,
     meta: &NativeEntryMeta,
+    meta_revision: u64,
     expanded: bool,
     look: &Look,
     width: u16,
     cache: &mut EntryRenderCache,
 ) -> Option<Rc<[Line<'static>]>> {
-    let key = native_meta_key(entry, meta, expanded);
+    let key = native_meta_key(entry, meta, meta_revision, expanded);
     if let Some(rendered) = cache.get(&key) {
         return Some(rendered);
     }
@@ -3209,13 +3281,13 @@ fn native_conversation_segments(app: &mut App, look: &Look, width: u16) -> Vec<R
         .native
         .selected_model
         .as_ref()
-        .map(|choice| choice.display_name().to_owned())
+        .map(|choice| display_field(app, choice.display_name()))
         .unwrap_or_else(|| i18n::t("tui.native.no_model"));
     let meta_provider = app
         .native
         .selected_model
         .as_ref()
-        .map(|choice| choice.provider_display().to_owned())
+        .map(|choice| display_field(app, choice.provider_display()))
         .unwrap_or_else(|| "DSH".to_owned());
     let timeline_len = app.native.timeline.len();
     if timeline_len > 0 {
@@ -3234,7 +3306,8 @@ fn native_conversation_segments(app: &mut App, look: &Look, width: u16) -> Vec<R
                 push_segment_lines(&mut segments, vec![Line::default()], None);
             }
             let rendered = if let Some(meta) = meta {
-                native_meta_cached(entry, meta, expanded, look, width, cache)
+                let meta_revision = native.meta_revision(entry.id);
+                native_meta_cached(entry, meta, meta_revision, expanded, look, width, cache)
                     .and_then(|lines| shared_segment(lines, Some(entry.id)))
             } else {
                 entry_lines(entry, look, width, &meta_name, &meta_provider, cache)
@@ -3246,16 +3319,6 @@ fn native_conversation_segments(app: &mut App, look: &Look, width: u16) -> Vec<R
             }
         }
         cache.retain_timeline(&native.timeline);
-    }
-    if let Some(notice) = &app.native.notice {
-        if !segments.is_empty() {
-            push_segment_lines(&mut segments, vec![Line::default()], None);
-        }
-        push_segment_lines(
-            &mut segments,
-            fixed_line(notice.clone(), warning, width),
-            None,
-        );
     }
     if segments.is_empty() {
         push_segment_lines(&mut segments, vec![Line::default()], None);
@@ -3284,7 +3347,7 @@ fn draw_native_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: 
     );
     let mut overlay = Vec::new();
     if let Some(notice) = &app.native.notice {
-        overlay.push(sanitize_single_line(notice));
+        overlay.push(sanitize_single_line(&app.redactor.redact(notice)));
     }
     if app.native.scroll.new_content && !app.native.scroll.follow {
         overlay.push(i18n::t("tui.chat.new_content"));
@@ -3300,7 +3363,7 @@ fn draw_native_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: 
         frame.render_widget(Clear, row);
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                truncate_to_width(&text, area.width as usize),
+                truncate_to_width_ellipsis(&text, area.width as usize),
                 Style::default()
                     .fg(palette.warning)
                     .add_modifier(Modifier::BOLD),
@@ -3365,7 +3428,8 @@ fn draw_searchable_list_dialog(
         spans.push(Span::styled(visible.after, input_style));
     }
     if query.is_blank() {
-        let placeholder = truncate_to_width(&i18n::t("tui.search.placeholder"), inner_width);
+        let placeholder =
+            truncate_to_width_ellipsis(&i18n::t("tui.search.placeholder"), inner_width);
         spans = vec![Span::styled(
             format!("{} {}", placeholder, " "),
             Style::default().fg(palette.text_muted).bg(palette.surface),
@@ -3387,7 +3451,7 @@ fn draw_searchable_list_dialog(
         if list_height > 0 {
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
-                    truncate_to_width(empty_text, inner_width),
+                    truncate_to_width_ellipsis(empty_text, inner_width),
                     Style::default().fg(palette.text_faint).bg(palette.surface),
                 )))
                 .style(Style::default().bg(palette.surface)),
@@ -3445,7 +3509,7 @@ fn draw_searchable_list_dialog(
             }
             let rect = Rect::new(inner.x, y, inner.width, 1);
             frame.render_widget(
-                Paragraph::new(Line::from(clip_spans(spans, inner_width)))
+                Paragraph::new(Line::from(clip_spans_ellipsis(spans, inner_width)))
                     .style(row_style(selected_row, look)),
                 rect,
             );
@@ -3456,7 +3520,7 @@ fn draw_searchable_list_dialog(
         let hint_y = inner.y + inner.height - 1;
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                truncate_to_width(hint, inner_width),
+                truncate_to_width_ellipsis(hint, inner_width),
                 Style::default().fg(palette.text_faint),
             )))
             .style(Style::default().bg(palette.surface)),
@@ -3522,7 +3586,7 @@ fn draw_input_dialog(
     if let Some(error) = error {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                truncate_to_width(error, inner_width),
+                truncate_to_width_ellipsis(error, inner_width),
                 Style::default().fg(palette.error),
             )))
             .style(Style::default().bg(palette.surface)),
@@ -3563,7 +3627,7 @@ fn draw_input_dialog(
     if inner.height >= 5 {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                truncate_to_width(hint, inner_width),
+                truncate_to_width_ellipsis(hint, inner_width),
                 Style::default().fg(palette.text_faint),
             )))
             .style(Style::default().bg(palette.surface)),
@@ -3572,23 +3636,27 @@ fn draw_input_dialog(
     }
 }
 
-fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
+fn draw_native_modal(frame: &mut Frame, area: Rect, scrim: Rect, app: &mut App, look: &Look) {
     let Some(modal) = app.native.modal.clone() else {
         return;
     };
     if area.width == 0 || area.height == 0 {
         return;
     }
+    draw_scrim(frame, scrim, look);
     let palette = &look.palette;
     match modal {
         NativeModal::ModelPicker { selected, query } => {
-            let rows: Vec<PickerRow> = app
-                .filtered_model_choices(query.value())
+            let choices = app.filtered_model_choices(query.value());
+            let rows: Vec<PickerRow> = choices
                 .into_iter()
                 .map(|choice| PickerRow {
-                    label: choice.display_name().to_owned(),
-                    detail: choice.provider_display().to_owned(),
-                    badge: choice.reasoning_effort.unwrap_or_default(),
+                    label: display_field(app, choice.display_name()),
+                    detail: display_field(app, choice.provider_display()),
+                    badge: choice
+                        .reasoning_effort
+                        .map(|effort| sanitize_single_line(&app.redactor.redact(&effort)))
+                        .unwrap_or_default(),
                     value: choice.model,
                     command: None,
                 })
@@ -3609,8 +3677,8 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
             );
         }
         NativeModal::SessionPicker { selected, query } => {
-            let rows: Vec<PickerRow> = app
-                .filtered_session_rows(query.value())
+            let session_rows = app.filtered_session_rows(query.value());
+            let rows: Vec<PickerRow> = session_rows
                 .into_iter()
                 .map(|(id, title, running, pinned)| {
                     let mut badge = String::new();
@@ -3624,7 +3692,7 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
                         badge.push_str(&i18n::t("tui.native.running_marker"));
                     }
                     PickerRow {
-                        label: title,
+                        label: display_field(app, &title),
                         detail: String::new(),
                         badge,
                         value: id,
@@ -3657,8 +3725,8 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
             let rows: Vec<PickerRow> = results
                 .into_iter()
                 .map(|hit| PickerRow {
-                    label: hit.session_title,
-                    detail: sanitize_single_line(&hit.snippet),
+                    label: display_field(app, &hit.session_title),
+                    detail: display_field(app, &hit.snippet),
                     badge: String::new(),
                     value: hit.session_id,
                     command: None,
@@ -3814,7 +3882,7 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
             register_hit(app, skip_rect, ClickAction::ModalAddWorkspace(false));
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
-                    truncate_to_width(
+                    truncate_to_width_ellipsis(
                         &i18n::t("tui.native.modal.workspace_hint"),
                         inner.width as usize,
                     ),
@@ -3842,15 +3910,17 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
             if inner.height < 4 || inner.width == 0 {
                 return;
             }
+            let tool_name = sanitize_single_line(&app.redactor.redact(&tool_name));
             let tool_line = i18n::t_args(
                 "tui.native.modal.approval_tool",
                 &[("tool", tool_name.as_str())],
             );
             let mut lines = vec![Line::from(Span::styled(
-                truncate_to_width(&tool_line, inner.width as usize),
+                truncate_to_width_ellipsis(&tool_line, inner.width as usize),
                 Style::default().fg(palette.text_bright),
             ))];
             if let Some(reason) = reason {
+                let reason = sanitize_display_text(&app.redactor.redact(&reason));
                 let reason_text = i18n::t_args(
                     "tui.native.modal.approval_reason",
                     &[("reason", reason.as_str())],
@@ -3914,7 +3984,7 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
             }
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
-                    truncate_to_width(
+                    truncate_to_width_ellipsis(
                         &i18n::t("tui.native.modal.approval_hint"),
                         inner.width as usize,
                     ),
@@ -3962,7 +4032,7 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
             if let Some(header) = &question.header {
                 rows.push((
                     Line::from(Span::styled(
-                        sanitize_single_line(header),
+                        sanitize_single_line(&app.redactor.redact(header)),
                         Style::default()
                             .fg(palette.accent)
                             .add_modifier(Modifier::BOLD),
@@ -3973,7 +4043,7 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
             }
             for row in wrap_line_spans(
                 &[Span::styled(
-                    sanitize_display_text(&question.question),
+                    sanitize_display_text(&app.redactor.redact(&question.question)),
                     Style::default().fg(palette.text_bright),
                 )],
                 inner.width as usize,
@@ -3987,7 +4057,7 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
             if let Some(detail) = &question.detail {
                 for row in wrap_line_spans(
                     &[Span::styled(
-                        sanitize_display_text(detail),
+                        sanitize_display_text(&app.redactor.redact(detail)),
                         Style::default().fg(palette.text_muted),
                     )],
                     inner.width as usize,
@@ -4015,11 +4085,11 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
                     "{} {}{}",
                     if active { ">" } else { " " },
                     checkbox,
-                    sanitize_single_line(&option.label)
+                    sanitize_single_line(&app.redactor.redact(&option.label))
                 );
                 rows.push((
                     Line::from(Span::styled(
-                        truncate_to_width(&label, inner.width as usize),
+                        truncate_to_width_ellipsis(&label, inner.width as usize),
                         if active {
                             Style::default()
                                 .fg(palette.accent)
@@ -4035,7 +4105,10 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
                 if let Some(description) = &option.description {
                     for row in wrap_line_spans(
                         &[Span::styled(
-                            format!("    {}", sanitize_single_line(description)),
+                            format!(
+                                "    {}",
+                                sanitize_single_line(&app.redactor.redact(description))
+                            ),
                             Style::default().fg(palette.text_muted),
                         )],
                         inner.width as usize,
@@ -4063,7 +4136,7 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
                     .unwrap_or_else(|| format!("> {custom_label}"));
                 rows.push((
                     Line::from(Span::styled(
-                        truncate_to_width(&input_line, inner.width as usize),
+                        truncate_to_width_ellipsis(&input_line, inner.width as usize),
                         Style::default().fg(palette.accent).bg(palette.surface_high),
                     )),
                     Some(ClickAction::ModalChoice(question.options.len())),
@@ -4073,7 +4146,7 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
                 let custom_line = ["  ", custom_label.as_str()].concat();
                 rows.push((
                     Line::from(Span::styled(
-                        truncate_to_width(&custom_line, inner.width as usize),
+                        truncate_to_width_ellipsis(&custom_line, inner.width as usize),
                         Style::default().fg(palette.text_muted),
                     )),
                     Some(ClickAction::ModalChoice(question.options.len())),
@@ -4106,7 +4179,7 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
             if inner.height > 1 {
                 frame.render_widget(
                     Paragraph::new(Line::from(Span::styled(
-                        truncate_to_width(&hint, inner.width as usize),
+                        truncate_to_width_ellipsis(&hint, inner.width as usize),
                         Style::default().fg(palette.text_faint),
                     ))),
                     Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
@@ -4120,6 +4193,13 @@ fn draw_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look, modal: 
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let footer = compute_layout(area, app).footer;
+    let scrim = if footer.is_empty() {
+        area
+    } else {
+        Rect::new(area.x, area.y, area.width, footer.y.saturating_sub(area.y))
+    };
+    draw_scrim(frame, scrim, look);
     register_hit(app, area, ClickAction::DismissOverlay);
     let palette = &look.palette;
     let (title, lines) = modal_content(app, look, modal, area.width);
@@ -4503,8 +4583,11 @@ fn native_help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
         i18n::t("tui.help.key_native_models"),
         i18n::t("tui.help.key_native_directory"),
         i18n::t("tui.help.key_native_cancel"),
+        i18n::t("tui.help.key_ctrl_x"),
+        i18n::t("tui.help.key_ctrl_p"),
+        i18n::t("tui.help.key_ctrl_l"),
         i18n::t("tui.help.key_ctrl_b"),
-        i18n::t("tui.help.key_ctrl_r"),
+        i18n::t("tui.help.key_ctrl_r_workspace"),
         i18n::t("tui.help.key_ctrl_q"),
         i18n::t("tui.help.key_ctrl_c"),
         i18n::t("tui.help.key_scroll"),
@@ -4518,7 +4601,7 @@ fn native_help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
         .native
         .commands
         .iter()
-        .map(|command| format!("/{}", command.name))
+        .map(|command| display_field(app, &format!("/{}", command.name)))
         .collect();
     let command_list = if commands.is_empty() {
         i18n::t("tui.help.commands_remote_empty")
@@ -4544,7 +4627,7 @@ fn native_help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
     let endpoint = if app.native.base_url.is_empty() {
         i18n::t("tui.help.endpoint_unknown")
     } else {
-        display_field(app, &app.native.base_url)
+        sanitize_endpoint_display(&app.redactor, &app.native.base_url)
     };
     lines.push(Line::from(Span::styled(
         i18n::t_args("tui.help.endpoint", &[("endpoint", endpoint.as_str())]),
@@ -4554,7 +4637,7 @@ fn native_help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
         format!(
             "{}：{}",
             i18n::t("tui.native.current_dir"),
-            app.native.active_dir_display()
+            display_field(app, &app.native.active_dir_display())
         ),
         Style::default().fg(palette.text_muted),
     )));
@@ -4905,7 +4988,7 @@ mod tests {
         assert!(screen.contains(&i18n::t("tui.modal.option_allow")));
         assert!(screen.contains(&i18n::t("tui.modal.option_reject")));
         assert!(screen.contains(&i18n::t("tui.hint.modal_cancel")));
-        assert!(screen.contains("Ctrl+X"));
+        assert!(!screen.contains("按 Ctrl+X 取消"));
 
         let question = PendingAction::from_value(&serde_json::json!({
             "kind": "question",
@@ -5023,6 +5106,7 @@ mod tests {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         let screen = render_to_string(&mut app, 80, 24);
         assert!(screen.contains("中文"));
@@ -5043,6 +5127,7 @@ mod tests {
                 time: None,
                 seq: Some(index),
                 history_key: None,
+                revision: 1,
             })
             .collect();
         let _ = render_to_string(&mut app, 80, 24);
@@ -5230,7 +5315,7 @@ mod tests {
         let mut app = app_with_bots("Bot A");
         let buffer = render_buffer(&mut app, 170, 45);
         let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 170, 45), &app);
-        assert_eq!(layout.sidebar, ratatui::layout::Rect::new(0, 0, 24, 45));
+        assert_eq!(layout.sidebar, ratatui::layout::Rect::new(0, 0, 24, 44));
         assert_eq!(
             layout.conversation,
             ratatui::layout::Rect::new(26, 0, 142, 37)
@@ -5309,6 +5394,7 @@ mod tests {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         let buffer = render_buffer(&mut app, 80, 24);
         let palette = super::Look::new(&app).palette;
@@ -5344,6 +5430,7 @@ mod tests {
             time: None,
             seq: Some(id),
             history_key: None,
+            revision: 1,
         }
     }
 
@@ -5463,6 +5550,11 @@ mod tests {
             .unwrap()
             .text
             .push_str("续写");
+        app.conversation
+            .timeline
+            .last_mut()
+            .unwrap()
+            .bump_revision();
         let _ = render_to_string(&mut app, 80, 24);
         assert_eq!(app.render_cache.misses(), 1);
         assert_eq!(app.render_cache.hits(), 500);
@@ -5854,6 +5946,7 @@ mod tests {
                 time: None,
                 seq: Some(index),
                 history_key: None,
+                revision: 1,
             })
             .collect();
         app.connection = ConnectionState::Failed(UiError::Api {
@@ -5889,6 +5982,7 @@ mod tests {
             time: None,
             seq: Some(1),
             history_key: None,
+            revision: 1,
         }];
         app.scroll.follow = true;
         let screen = render_to_string(&mut app, 28, 9);
@@ -5908,6 +6002,7 @@ mod tests {
                 time: None,
                 seq: Some(index),
                 history_key: None,
+                revision: 1,
             })
             .collect();
         anchor_app.scroll.follow = true;
@@ -5930,6 +6025,7 @@ mod tests {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         let _ = render_to_string(&mut anchor_app, 40, 9);
         let offset_after = anchor_app
@@ -5958,6 +6054,7 @@ mod tests {
                 time: None,
                 seq: None,
                 history_key: None,
+                revision: 1,
             },
         );
         let _ = render_to_string(&mut anchor_app, 40, 9);
@@ -6425,6 +6522,7 @@ mod tests {
         app.native.modal = Some(NativeModal::Approval {
             client_id: "client-1".to_owned(),
             event_id: "ev-1".to_owned(),
+            session_id: "s-1".to_owned(),
             tool_name: "bash".to_owned(),
             reason: Some("需要权限".to_owned()),
             selected: NativeApprovalChoice::AllowOnce,
@@ -6586,6 +6684,7 @@ mod tests {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         let screen = render_to_string(&mut app, 80, 24);
         let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 80, 24), &app);
@@ -6625,6 +6724,7 @@ mod tests {
                 time: None,
                 seq: Some(index),
                 history_key: None,
+                revision: 1,
             })
             .collect();
         let _ = render_to_string(&mut app, 40, 12);
@@ -6644,6 +6744,7 @@ mod tests {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         let screen = render_to_string(&mut app, 40, 12);
         assert!(screen.contains("NEWEST LINE"), "{screen}");
@@ -6665,6 +6766,7 @@ mod tests {
                 time: None,
                 seq: Some(1),
                 history_key: None,
+                revision: 1,
             },
             ChatEntry {
                 id: 8002,
@@ -6675,12 +6777,12 @@ mod tests {
                 time: None,
                 seq: Some(2),
                 history_key: None,
+                revision: 1,
             },
         ];
         app.native
-            .entry_meta
-            .insert(8001, NativeEntryMeta::SystemPrompt);
-        app.native.entry_meta.insert(
+            .set_entry_meta(8001, NativeEntryMeta::SystemPrompt);
+        app.native.set_entry_meta(
             8002,
             NativeEntryMeta::CodeEdit {
                 call_id: "c1".to_owned(),
@@ -6697,7 +6799,7 @@ mod tests {
         let _ = render_to_string(&mut app, 100, 30);
         assert_eq!(app.render_cache.misses(), 0);
         assert_eq!(app.render_cache.hits(), 2);
-        app.native.entry_meta.insert(
+        app.native.set_entry_meta(
             8002,
             NativeEntryMeta::CodeEdit {
                 call_id: "c1".to_owned(),
@@ -6752,5 +6854,129 @@ mod tests {
             screen.contains(&i18n::t_args("tui.effort.meta", &[("effort", "default")])),
             "{screen}"
         );
+    }
+
+    #[test]
+    fn workspace_notice_renders_once_and_clears_after_turn_end() {
+        let mut app = native_app("/tmp/project");
+        app.native.show_home = false;
+        app.native.current_session = Some("s-2".to_owned());
+        app.native.timeline_loading = false;
+        app.native.timeline = vec![ChatEntry {
+            id: 7001,
+            role: ChatRole::Assistant,
+            text: "短会话".to_owned(),
+            source: EntrySource::History,
+            streaming: false,
+            time: None,
+            seq: Some(1),
+            history_key: None,
+            revision: 1,
+        }];
+        let notice = i18n::t("tui.notice.ctrl_c_stop");
+        app.native.notice = Some(notice.clone());
+        app.native.running = true;
+        let screen = render_to_string(&mut app, 120, 35);
+        assert_eq!(screen.matches(&notice).count(), 1, "{screen}");
+        app.on_native_event(NativeEvent::FollowFrame {
+            session_id: "s-2".to_owned(),
+            frame: serde_json::json!({"type": "event", "event": {"type": "turn/end"}}),
+        });
+        assert!(app.native.notice.is_none());
+    }
+
+    #[test]
+    fn workspace_modal_footer_hint_and_scrim_cover_background() {
+        let mut app = native_app("/tmp/project");
+        app.native.show_home = false;
+        app.native.current_session = Some("s-2".to_owned());
+        app.native.timeline_loading = false;
+        app.native.timeline = vec![ChatEntry {
+            id: 7002,
+            role: ChatRole::Assistant,
+            text: "底层内容".to_owned(),
+            source: EntrySource::History,
+            streaming: false,
+            time: None,
+            seq: Some(1),
+            history_key: None,
+            revision: 1,
+        }];
+        app.native.modal = Some(NativeModal::RenameSession {
+            session_id: "s-2".to_owned(),
+            input: InputState::from_value("新名字"),
+        });
+        let buffer = render_buffer(&mut app, 120, 35);
+        let screen = render_to_string(&mut app, 120, 35);
+        let normalize = |text: String| text.replace(" · ", "  ");
+        assert!(
+            screen.contains(&normalize(i18n::t("tui.hint.modal"))),
+            "{screen}"
+        );
+        assert!(
+            !screen.contains(&normalize(i18n::t("tui.hint.normal"))),
+            "{screen}"
+        );
+        let palette = super::Look::new(&app).palette;
+        assert_eq!(cell(&buffer, 0, 0).bg, palette.scrim);
+    }
+
+    #[test]
+    fn native_help_lists_leader_palette_reload_and_workspace_refresh() {
+        let app = native_app("/tmp/project");
+        let look = super::Look::new(&app);
+        let text = super::native_help_lines(&app, &look)
+            .iter()
+            .map(|line| line.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains(&i18n::t("tui.help.key_ctrl_x")), "{text}");
+        assert!(text.contains(&i18n::t("tui.help.key_ctrl_p")), "{text}");
+        assert!(text.contains(&i18n::t("tui.help.key_ctrl_l")), "{text}");
+        assert!(
+            text.contains(&i18n::t("tui.help.key_ctrl_r_workspace")),
+            "{text}"
+        );
+        assert!(!text.contains(&i18n::t("tui.help.key_ctrl_r")), "{text}");
+        assert_ne!(
+            crate::tui::commands::BuiltinCommand::Sessions.shortcut(),
+            crate::tui::commands::BuiltinCommand::Resume.shortcut()
+        );
+        assert_eq!(
+            crate::tui::commands::BuiltinCommand::Resume.shortcut(),
+            "Ctrl+X l"
+        );
+    }
+
+    #[test]
+    fn narrow_status_and_sidebar_hints_end_with_ellipsis() {
+        let mut app = native_app("/tmp/project");
+        app.native.show_home = false;
+        app.native.current_session = Some("s-2".to_owned());
+        app.native.timeline_loading = false;
+        app.native.running = true;
+        app.native.run_started_at = Some(std::time::Instant::now());
+        if let Some(model) = app.native.selected_model.as_mut() {
+            model.model_name = "VeryLongModelNameForNarrowTerminalTruncation".to_owned();
+        }
+        let screen = render_to_string(&mut app, 50, 16);
+        assert!(screen.contains('…'), "{screen}");
+
+        let truncated = super::truncate_to_width_ellipsis("abcdef", 4);
+        assert_eq!(truncated, "abc…");
+        let spans = vec![
+            ratatui::text::Span::styled("空闲".to_owned(), ratatui::style::Style::default()),
+            ratatui::text::Span::styled(" · ".to_owned(), ratatui::style::Style::default()),
+            ratatui::text::Span::styled("bot-main".to_owned(), ratatui::style::Style::default()),
+            ratatui::text::Span::styled(
+                " · translator".to_owned(),
+                ratatui::style::Style::default(),
+            ),
+        ];
+        let clipped = super::clip_spans_ellipsis(spans, 10);
+        let text: String = clipped.iter().map(|span| span.content.as_ref()).collect();
+        assert!(super::display_width(&text) <= 10);
+        assert!(text.ends_with('…'), "{text}");
+        assert!(!text.contains("· …"), "{text}");
     }
 }

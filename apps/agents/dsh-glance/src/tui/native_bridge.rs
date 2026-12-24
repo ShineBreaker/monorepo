@@ -175,6 +175,23 @@ async fn connected_loop(
                     let _ = mux_command_tx.send(NativeMuxCommand::CloseFollow).await;
                     return ConnectedExit::Shutdown;
                 }
+                Ok(NativeCommand::SearchSessions { request_id, query }) => {
+                    let client = client.clone();
+                    let events = events.clone();
+                    let redactor = redactor.clone();
+                    tokio::spawn(async move {
+                        let result = client
+                            .rpc::<Value>("session/search", json!({ "request": { "query": query } }))
+                            .await;
+                        let _ = events
+                            .send(NativeEvent::SessionsSearched {
+                                request_id,
+                                query,
+                                result: result.map_err(|error| map_connect_error(&error, &redactor)),
+                            })
+                            .await;
+                    });
+                }
                 Ok(command) => {
                     handle_command(&client, &mux_command_tx, command, events, redactor).await;
                 }
@@ -424,18 +441,7 @@ async fn handle_command(
                 })
                 .await;
         }
-        NativeCommand::SearchSessions { request_id, query } => {
-            let result = client
-                .rpc::<Value>("session/search", json!({ "request": { "query": query } }))
-                .await;
-            let _ = events
-                .send(NativeEvent::SessionsSearched {
-                    request_id,
-                    query,
-                    result: result.map_err(|error| map_connect_error(&error, redactor)),
-                })
-                .await;
-        }
+        NativeCommand::SearchSessions { .. } => {}
         NativeCommand::CancelSession {
             request_id,
             session_id,
@@ -718,7 +724,7 @@ mod tests {
             assert!(!rendered.contains("secret-token"));
             assert!(!rendered.is_empty());
         }
-        let mut state = NativeState::new(PathBuf::from("/tmp"), false);
+        let mut state = NativeState::new(PathBuf::from("/tmp"), false, SecretRedactor::none());
         state.on_event(NativeEvent::Connection {
             phase: NativeConnectPhase::Failed(map_connect_error(
                 &ConnectError::Unauthorized,

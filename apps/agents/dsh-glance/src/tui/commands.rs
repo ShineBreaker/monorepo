@@ -123,7 +123,7 @@ impl BuiltinCommand {
             Self::New => "Ctrl+N",
             Self::Clear => "—",
             Self::Sessions => "Ctrl+S",
-            Self::Resume => "Ctrl+S",
+            Self::Resume => "Ctrl+X l",
             Self::Search => "Ctrl+X s",
             Self::Rename => "Ctrl+X r",
             Self::Fork => "Ctrl+X f",
