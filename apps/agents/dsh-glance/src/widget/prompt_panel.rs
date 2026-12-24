@@ -1,5 +1,6 @@
 //! 快捷提示词输入面板：左键短按或拖入文件时展开，Enter 发送，Shift+Enter 换行，Esc 收起。
 
+use super::big_bang::{self, BigBangHost, ClipboardContent};
 use super::drag;
 use super::Actions;
 use crate::i18n;
@@ -17,7 +18,7 @@ use std::rc::{Rc, Weak};
 const NAMESPACE: &str = "dsh-glance-prompt";
 
 /// 面板窗口的逻辑尺寸；定位计算与窗口默认尺寸共用。
-pub(super) const SIZE: (i32, i32) = (360, 176);
+pub(super) const SIZE: (i32, i32) = (420, 244);
 
 /// 面板与徽章之间留的空隙。
 const GAP: i32 = 8;
@@ -25,18 +26,25 @@ const GAP: i32 = 8;
 /// 路径标签太宽时用省略号截住，面板宽度不被它撑开。
 const CHIP_CHARS: i32 = 20;
 
+/// 进程内记住的最近发送记录条数。
+const HISTORY_LIMIT: usize = 20;
+
 /// 面板输入区按下的键该做什么。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum KeyAction {
     Submit,
     Newline,
     Dismiss,
+    HistoryPrev,
+    HistoryNext,
     Ignore,
 }
 
 fn key_action(key: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> KeyAction {
     match key {
         gtk4::gdk::Key::Escape => KeyAction::Dismiss,
+        gtk4::gdk::Key::Up => KeyAction::HistoryPrev,
+        gtk4::gdk::Key::Down => KeyAction::HistoryNext,
         gtk4::gdk::Key::Return | gtk4::gdk::Key::KP_Enter => {
             if state.contains(gtk4::gdk::ModifierType::SHIFT_MASK) {
                 KeyAction::Newline
@@ -94,11 +102,12 @@ pub(super) fn display_screen_size() -> (i32, i32) {
         .map_or((0, 0), |geometry| (geometry.width(), geometry.height()))
 }
 
-/// 共享快捷输入面板宿主：徽章与桌宠共用同一套面板生命周期与定位逻辑。
+/// 共享快捷输入面板宿主：徽章与桌宠共用同一套面板生命周期、定位与大爆炸接线。
 pub(crate) struct PromptHost {
     application: gtk4::Application,
     actions: Actions,
     panel: RefCell<Option<Rc<PromptPanel>>>,
+    big_bang: RefCell<Option<Rc<BigBangHost>>>,
     anchor: Rc<dyn Fn() -> (i32, i32, i32, i32)>,
 }
 
@@ -112,17 +121,47 @@ impl PromptHost {
             application: application.clone(),
             actions,
             panel: RefCell::new(None),
+            big_bang: RefCell::new(None),
             anchor,
         })
     }
 
-    fn panel(&self) -> Rc<PromptPanel> {
+    fn panel(self: &Rc<Self>) -> Rc<PromptPanel> {
         if let Some(panel) = self.panel.borrow().as_ref() {
             return Rc::clone(panel);
         }
-        let panel = PromptPanel::new(&self.application, self.actions.clone());
+        let weak = Rc::downgrade(self);
+        let open_big_bang: Rc<dyn Fn(Option<String>)> = Rc::new(move |text| {
+            if let Some(host) = weak.upgrade() {
+                match text {
+                    Some(text) => host.open_big_bang(text),
+                    None => host.open_big_bang_from_selection(),
+                }
+            }
+        });
+        let panel = PromptPanel::new(&self.application, self.actions.clone(), open_big_bang);
         *self.panel.borrow_mut() = Some(Rc::clone(&panel));
         panel
+    }
+
+    fn big_bang_host(self: &Rc<Self>) -> Rc<BigBangHost> {
+        if let Some(host) = self.big_bang.borrow().as_ref() {
+            return Rc::clone(host);
+        }
+        let weak = Rc::downgrade(self);
+        let ask_agent: Rc<dyn Fn(String)> = Rc::new(move |text| {
+            if let Some(host) = weak.upgrade() {
+                host.show_with_text(&text);
+            }
+        });
+        let host = BigBangHost::new(
+            &self.application,
+            self.actions.clone(),
+            Rc::clone(&self.anchor),
+            ask_agent,
+        );
+        *self.big_bang.borrow_mut() = Some(Rc::clone(&host));
+        host
     }
 
     fn show_prompt(&self, panel: &PromptPanel) {
@@ -145,6 +184,25 @@ impl PromptHost {
         let panel = self.panel();
         panel.add_paths(paths);
         self.show_prompt(&panel);
+    }
+
+    /// 带入一段文本展开面板（拖入短文本、从大爆炸「问 Agent」回填共用）。
+    pub(crate) fn show_with_text(self: &Rc<Self>, text: &str) {
+        let panel = self.panel();
+        panel.set_text(text);
+        self.show_prompt(&panel);
+    }
+
+    /// 带着指定文本打开大爆炸弹窗。
+    pub(crate) fn open_big_bang(self: &Rc<Self>, text: String) {
+        let host = self.big_bang_host();
+        host.open_with(&text);
+    }
+
+    /// 读取当前选区/剪贴板文本并打开大爆炸弹窗。
+    pub(crate) fn open_big_bang_from_selection(self: &Rc<Self>) {
+        let host = self.big_bang_host();
+        host.open_from_selection();
     }
 
     /// 连接桥回执：快捷提示词已发出并建好会话。面板清空输入并收起。
@@ -202,6 +260,89 @@ pub(super) fn remove_one_path(existing: &mut Vec<PathBuf>, path: &Path) -> bool 
     }
 }
 
+/// 上下文 One Step 动作胶囊。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StepAction {
+    AnalyzeImage,
+    ExtractText,
+    Summarize,
+    SummarizePoints,
+    CodeReview,
+    ExplainDetail,
+    Translate,
+    Explain,
+    Polish,
+}
+
+impl StepAction {
+    fn action_label(self) -> String {
+        match self {
+            Self::AnalyzeImage => i18n::t("wt.prompt.step_analyze_image"),
+            Self::ExtractText => i18n::t("wt.prompt.step_extract_text"),
+            Self::Summarize => i18n::t("wt.prompt.step_summarize"),
+            Self::SummarizePoints => i18n::t("wt.prompt.step_summarize_points"),
+            Self::CodeReview => i18n::t("wt.prompt.step_code_review"),
+            Self::ExplainDetail => i18n::t("wt.prompt.step_explain_detail"),
+            Self::Translate => i18n::t("wt.prompt.step_translate"),
+            Self::Explain => i18n::t("wt.prompt.step_explain"),
+            Self::Polish => i18n::t("wt.prompt.step_polish"),
+        }
+    }
+}
+
+const IMAGE_ACTIONS: [StepAction; 3] = [
+    StepAction::AnalyzeImage,
+    StepAction::ExtractText,
+    StepAction::Summarize,
+];
+const FILE_ACTIONS: [StepAction; 4] = [
+    StepAction::SummarizePoints,
+    StepAction::CodeReview,
+    StepAction::ExplainDetail,
+    StepAction::Translate,
+];
+const TEXT_ACTIONS: [StepAction; 4] = [
+    StepAction::Summarize,
+    StepAction::Translate,
+    StepAction::Explain,
+    StepAction::Polish,
+];
+
+fn is_image_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "gif"
+            )
+        })
+}
+
+/// 按当前附件决定 One Step 动作胶囊：图片、其他文件、纯文本各一组。
+fn actions_for(paths: &[PathBuf]) -> &'static [StepAction] {
+    if paths.iter().any(|path| is_image_path(path)) {
+        &IMAGE_ACTIONS
+    } else if !paths.is_empty() {
+        &FILE_ACTIONS
+    } else {
+        &TEXT_ACTIONS
+    }
+}
+
+/// 组合 One Step 直发指令：有草稿时发送「指令：\n文本」，没有草稿只发指令。
+fn compose_step_prompt(action_label: &str, draft: &str) -> String {
+    let draft = draft.trim();
+    if draft.is_empty() {
+        action_label.to_owned()
+    } else {
+        i18n::t_args(
+            "wt.prompt.action_with_text",
+            &[("action", action_label), ("text", draft)],
+        )
+    }
+}
+
 /// 展开的快捷提示词面板。它只弱引用自己，回调不会把面板攥住；悬浮窗持有它的强引用。
 pub(super) struct PromptPanel {
     window: Window,
@@ -210,23 +351,32 @@ pub(super) struct PromptPanel {
     buffer: gtk4::TextBuffer,
     path_strip: ScrolledWindow,
     paths_box: Box,
+    route_pill: Label,
     send: Button,
     /// 「新建对话」按钮；绑定 DS-Bot 时整颗隐藏。
     new_chat: Button,
     /// 发送中/发送失败的提示；空字符串时隐藏。
     status: Label,
+    /// 上下文 One Step 动作胶囊条。
+    one_step_box: Box,
+    /// 打开大爆炸：`Some` 带入当前草稿，`None` 读取剪贴板/选区。
+    open_big_bang: Rc<dyn Fn(Option<String>)>,
     /// 已经发出、还在等连接桥回答：这期间不重复提交，也不清空输入。
     pending: Cell<bool>,
     paths: RefCell<Vec<PathBuf>>,
+    history: RefCell<Vec<String>>,
+    history_index: Cell<Option<usize>>,
+    syncing: Cell<bool>,
     actions: Actions,
-    provider: gtk4::CssProvider,
 }
 
 impl PromptPanel {
-    pub(super) fn new(application: &gtk4::Application, actions: Actions) -> Rc<Self> {
-        let provider = gtk4::CssProvider::new();
-        provider.load_from_string(style());
-        crate::style::install(&provider, "prompt panel style");
+    pub(super) fn new(
+        application: &gtk4::Application,
+        actions: Actions,
+        open_big_bang: Rc<dyn Fn(Option<String>)>,
+    ) -> Rc<Self> {
+        crate::style::install_shared();
         let window = Window::new();
         window.set_title(Some(&i18n::t("wt.prompt.window_title")));
         window.set_default_size(SIZE.0, SIZE.1);
@@ -254,8 +404,16 @@ impl PromptPanel {
         path_strip.set_child(Some(&paths_box));
         path_strip.set_visible(false);
 
+        let route_pill = Label::new(Some(&i18n::t("wt.prompt.route_dsh_session")));
+        route_pill.add_css_class("dsh-route-pill");
+        route_pill.set_valign(Align::Center);
+
+        let big_bang = Button::with_label(&i18n::t("wt.prompt.big_bang"));
+        big_bang.add_css_class("dsh-btn-secondary");
+        big_bang.set_valign(Align::Center);
+
         let close = Button::with_label("×");
-        close.add_css_class("dsh-prompt-close");
+        close.add_css_class("dsh-btn-icon");
         close.set_valign(Align::Center);
         close.set_tooltip_text(Some(&i18n::t("wt.prompt.close_tooltip")));
 
@@ -271,38 +429,51 @@ impl PromptPanel {
         text_scroller.set_vexpand(true);
         text_scroller.set_child(Some(&text_view));
 
+        let one_step_box = Box::new(Orientation::Horizontal, 6);
+        one_step_box.set_halign(Align::Start);
+        one_step_box.set_valign(Align::Center);
+
         let status = Label::new(None);
         status.add_css_class("dsh-prompt-status");
         status.set_xalign(0.0);
         status.set_wrap(true);
         status.set_visible(false);
 
+        let clipboard = Button::with_label(&i18n::t("wt.prompt.read_clipboard"));
+        clipboard.add_css_class("dsh-btn-ghost");
+        clipboard.set_halign(Align::Start);
         let open = Button::with_label(&i18n::t("wt.prompt.open_in_main"));
-        open.add_css_class("dsh-prompt-open");
+        open.add_css_class("dsh-btn-secondary");
         open.set_halign(Align::Start);
         let new_chat = Button::with_label(&i18n::t("wt.prompt.new_chat"));
-        new_chat.add_css_class("dsh-prompt-new-chat");
+        new_chat.add_css_class("dsh-btn-secondary");
         new_chat.set_halign(Align::Start);
-        new_chat.set_hexpand(true);
         // 绑定 DS-Bot 时会话全由它管理，不再提供「新建对话」。
         new_chat.set_visible(!(actions.ds_bot_bound)());
         let send = Button::with_label(&i18n::t("wt.prompt.send"));
-        send.add_css_class("dsh-prompt-send");
+        send.add_css_class("dsh-btn-primary");
         send.set_halign(Align::End);
         send.set_sensitive(false);
         let actions_row = Box::new(Orientation::Horizontal, 8);
+        let actions_spacer = Box::new(Orientation::Horizontal, 0);
+        actions_spacer.set_hexpand(true);
+        actions_row.append(&clipboard);
         actions_row.append(&open);
         actions_row.append(&new_chat);
+        actions_row.append(&actions_spacer);
         actions_row.append(&send);
 
         let header = Box::new(Orientation::Horizontal, 8);
+        header.append(&route_pill);
+        header.append(&path_strip);
         let spacer = Box::new(Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
-        header.append(&path_strip);
         header.append(&spacer);
+        header.append(&big_bang);
         header.append(&close);
         card.append(&header);
         card.append(&text_scroller);
+        card.append(&one_step_box);
         card.append(&status);
         card.append(&actions_row);
         window.set_child(Some(&card));
@@ -313,23 +484,44 @@ impl PromptPanel {
                 let weak = weak.clone();
                 buffer.connect_changed(move |_| {
                     if let Some(panel) = weak.upgrade() {
+                        if !panel.syncing.get() {
+                            panel.history_index.set(None);
+                        }
                         panel.refresh_send();
                     }
                 });
             }
-            // 输入框上的按键：Enter 发送；Shift+Enter 留给输入框插入换行。
+            // 输入框上的按键：Bubble 阶段只处理没被 IME 消费的 Enter 与历史翻找；
+            // IME 组词时选词回车在目标阶段已被 GtkIMContext 消费，不会冒泡到这里。
             {
                 let keys = EventControllerKey::new();
-                keys.set_propagation_phase(PropagationPhase::Capture);
+                keys.set_propagation_phase(PropagationPhase::Bubble);
                 let weak = weak.clone();
-                keys.connect_key_pressed(move |_, key, _, state| match key_action(key, state) {
-                    KeyAction::Submit => {
-                        if let Some(panel) = weak.upgrade() {
+                keys.connect_key_pressed(move |_, key, _, state| {
+                    let Some(panel) = weak.upgrade() else {
+                        return glib::Propagation::Proceed;
+                    };
+                    match key_action(key, state) {
+                        KeyAction::Submit => {
                             panel.submit();
+                            glib::Propagation::Stop
                         }
-                        glib::Propagation::Stop
+                        KeyAction::HistoryPrev => {
+                            if panel.history_step(true) {
+                                glib::Propagation::Stop
+                            } else {
+                                glib::Propagation::Proceed
+                            }
+                        }
+                        KeyAction::HistoryNext => {
+                            if panel.history_step(false) {
+                                glib::Propagation::Stop
+                            } else {
+                                glib::Propagation::Proceed
+                            }
+                        }
+                        _ => glib::Propagation::Proceed,
                     }
-                    _ => glib::Propagation::Proceed,
                 });
                 text_view.add_controller(keys);
             }
@@ -390,12 +582,42 @@ impl PromptPanel {
             }
             {
                 let weak = weak.clone();
-                drag::install_file_drop(&card, move |paths| {
+                big_bang.connect_clicked(move |_| {
                     if let Some(panel) = weak.upgrade() {
-                        panel.add_paths(paths);
-                        panel.focus_input();
+                        panel.open_big_bang_from_editor();
                     }
                 });
+            }
+            {
+                let weak = weak.clone();
+                clipboard.connect_clicked(move |_| {
+                    if let Some(panel) = weak.upgrade() {
+                        panel.read_clipboard_into_editor();
+                    }
+                });
+            }
+            {
+                drag::install_smart_drop(
+                    &card,
+                    {
+                        let weak = weak.clone();
+                        move |paths| {
+                            if let Some(panel) = weak.upgrade() {
+                                panel.add_paths(paths);
+                                panel.focus_input();
+                            }
+                        }
+                    },
+                    {
+                        let weak = weak.clone();
+                        move |text| {
+                            if let Some(panel) = weak.upgrade() {
+                                panel.insert_text(&text);
+                                panel.focus_input();
+                            }
+                        }
+                    },
+                );
             }
             // 映射完成后补一次焦点：合成器按 OnDemand 给出键盘时输入框直接可打。
             {
@@ -427,13 +649,18 @@ impl PromptPanel {
                 buffer,
                 path_strip,
                 paths_box,
+                route_pill,
                 send,
                 new_chat,
                 status,
+                one_step_box,
+                open_big_bang,
                 pending: Cell::new(false),
                 paths: RefCell::new(Vec::new()),
+                history: RefCell::new(Vec::new()),
+                history_index: Cell::new(None),
+                syncing: Cell::new(false),
                 actions,
-                provider,
             }
         })
     }
@@ -447,10 +674,21 @@ impl PromptPanel {
         // 每次展开都按当前配置刷新：设置页热重载后无需重建面板，按钮状态立刻跟着变。
         let bound = (self.actions.ds_bot_bound)();
         self.new_chat.set_visible(!bound);
+        if bound {
+            self.route_pill
+                .set_label(&i18n::t("wt.prompt.route_ds_bot"));
+            self.route_pill.add_css_class("is-bot");
+        } else {
+            self.route_pill
+                .set_label(&i18n::t("wt.prompt.route_dsh_session"));
+            self.route_pill.remove_css_class("is-bot");
+        }
         let hint = i18n::t("wt.prompt.new_chat_done");
         if bound && self.status.label().as_str() == hint.as_str() {
             self.set_status("", false);
         }
+        self.history_index.set(None);
+        self.refresh_one_step_actions();
         self.window.set_margin(Edge::Left, at.0);
         self.window.set_margin(Edge::Top, at.1);
         self.window.set_keyboard_mode(KeyboardMode::OnDemand);
@@ -500,7 +738,7 @@ impl PromptPanel {
             label.set_max_width_chars(CHIP_CHARS);
             label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
             let chip = Button::new();
-            chip.add_css_class("dsh-prompt-chip");
+            chip.add_css_class("dsh-chip");
             chip.set_child(Some(&label));
             chip.set_tooltip_text(Some(&path.display().to_string()));
             let clicked_path = path.clone();
@@ -513,12 +751,48 @@ impl PromptPanel {
             self.paths_box.append(&chip);
         }
         self.path_strip.set_visible(!paths.is_empty());
+        self.refresh_one_step_actions();
+    }
+
+    /// 重建上下文 One Step 动作胶囊条（图片 / 其他文件 / 纯文本）。
+    fn refresh_one_step_actions(&self) {
+        while let Some(child) = self.one_step_box.first_child() {
+            self.one_step_box.remove(&child);
+        }
+        let actions = actions_for(&self.paths.borrow());
+        for action in actions.iter().copied() {
+            let button = Button::with_label(&action.action_label());
+            button.add_css_class("dsh-chip-action");
+            let weak = self.weak.clone();
+            button.connect_clicked(move |_| {
+                if let Some(panel) = weak.upgrade() {
+                    panel.run_step(action);
+                }
+            });
+            self.one_step_box.append(&button);
+        }
     }
 
     fn text(&self) -> String {
         self.buffer
             .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true)
             .to_string()
+    }
+
+    fn set_text(&self, text: &str) {
+        self.syncing.set(true);
+        self.buffer.set_text(text);
+        self.syncing.set(false);
+        self.refresh_send();
+    }
+
+    fn insert_text(&self, text: &str) {
+        self.syncing.set(true);
+        let mut end = self.buffer.end_iter();
+        self.buffer.insert(&mut end, text);
+        self.syncing.set(false);
+        self.history_index.set(None);
+        self.refresh_send();
     }
 
     fn refresh_send(&self) {
@@ -537,6 +811,58 @@ impl PromptPanel {
         }
     }
 
+    fn remember(&self, text: &str) {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let mut history = self.history.borrow_mut();
+        if history.last().map(String::as_str) != Some(trimmed) {
+            history.push(trimmed.to_owned());
+        }
+        if history.len() > HISTORY_LIMIT {
+            let excess = history.len() - HISTORY_LIMIT;
+            history.drain(0..excess);
+        }
+        drop(history);
+        self.history_index.set(None);
+    }
+
+    /// ↑/↓ 翻找历史；返回是否消费了这次按键。
+    fn history_step(&self, older: bool) -> bool {
+        let (index, text) = {
+            let history = self.history.borrow();
+            if history.is_empty() {
+                return false;
+            }
+            let current = self.history_index.get();
+            if current.is_none() && !self.text().trim().is_empty() {
+                return false;
+            }
+            if older {
+                let next = match current {
+                    None => Some(0),
+                    Some(index) if index + 1 < history.len() => Some(index + 1),
+                    Some(index) => Some(index),
+                };
+                let position = next.unwrap_or(0);
+                (next, history[history.len() - 1 - position].clone())
+            } else {
+                match current {
+                    None => return false,
+                    Some(0) => (None, String::new()),
+                    Some(index) => {
+                        let next = index - 1;
+                        (Some(next), history[history.len() - 1 - next].clone())
+                    }
+                }
+            }
+        };
+        self.set_text(&text);
+        self.history_index.set(index);
+        true
+    }
+
     /// 提交：输入先留在面板里，等连接桥回执；成功由 [`Self::succeeded`] 清空并收起，
     /// 失败由 [`Self::failed`] 显示原因、保留输入。连接桥没有启动（命令通道还没建好）时同步报错。
     pub(super) fn submit(&self) {
@@ -548,20 +874,85 @@ impl PromptPanel {
         if text.trim().is_empty() && paths.is_empty() {
             return;
         }
-        self.pending.set(true);
-        self.send.set_sensitive(false);
-        self.set_status(&i18n::t("wt.prompt.sending"), false);
-        if let Err(reason) = (self.actions.submit_prompt)(text, paths) {
-            self.failed(&reason);
+        let _ = self.submit_message(text, paths);
+    }
+
+    fn submit_message(&self, text: String, paths: Vec<PathBuf>) -> bool {
+        if self.pending.get() || (text.trim().is_empty() && paths.is_empty()) {
+            return false;
         }
+        self.pending.set(true);
+        self.refresh_send();
+        self.set_status(&i18n::t("wt.prompt.sending"), false);
+        match (self.actions.submit_prompt)(text.clone(), paths) {
+            Ok(()) => {
+                self.remember(&text);
+                true
+            }
+            Err(reason) => {
+                self.failed(&reason);
+                false
+            }
+        }
+    }
+
+    /// 点击 One Step 动作胶囊：立刻组合清晰指令并直发当前路由。
+    fn run_step(&self, action: StepAction) {
+        if self.pending.get() {
+            return;
+        }
+        let label = action.action_label();
+        let prompt = compose_step_prompt(&label, &self.text());
+        let paths = self.paths.borrow().clone();
+        let _ = self.submit_message(prompt, paths);
+    }
+
+    /// 头部大爆炸按钮：有草稿就带草稿过去，否则由宿主读取选区/剪贴板。
+    fn open_big_bang_from_editor(&self) {
+        let draft = self.text();
+        let source = if draft.trim().is_empty() {
+            None
+        } else {
+            Some(draft)
+        };
+        (self.open_big_bang)(source);
+        self.hide();
+    }
+
+    /// 读系统剪贴板：优先图片落 0600 临时 PNG 附入路径条，其次文件列表，其次文本插入输入框。
+    fn read_clipboard_into_editor(&self) {
+        let weak = self.weak.clone();
+        big_bang::read_clipboard(move |content| {
+            let Some(panel) = weak.upgrade() else {
+                return;
+            };
+            match content {
+                Some(ClipboardContent::Image(path)) => {
+                    panel.add_paths(vec![path]);
+                    panel.focus_input();
+                }
+                Some(ClipboardContent::Files(paths)) => {
+                    panel.add_paths(paths);
+                    panel.focus_input();
+                }
+                Some(ClipboardContent::Text(text)) => {
+                    panel.insert_text(&text);
+                    panel.focus_input();
+                }
+                None => panel.set_status(&i18n::t("wt.prompt.clipboard_empty"), false),
+            }
+        });
     }
 
     /// 连接桥回执提交成功：清空输入并收起面板。
     pub(super) fn succeeded(&self) {
         self.pending.set(false);
+        self.syncing.set(true);
         self.buffer.set_text("");
+        self.syncing.set(false);
         self.paths.borrow_mut().clear();
         self.rebuild_paths();
+        self.history_index.set(None);
         self.set_status("", false);
         self.refresh_send();
         self.hide();
@@ -577,7 +968,7 @@ impl PromptPanel {
     /// 真机验收：直接放一段草稿进输入框。
     #[cfg(test)]
     pub(super) fn set_draft(&self, text: &str) {
-        self.buffer.set_text(text);
+        self.set_text(text);
     }
 
     #[cfg(test)]
@@ -595,68 +986,14 @@ impl Drop for PromptPanel {
     fn drop(&mut self) {
         // GTK 的顶层窗口表会攥住没销毁的窗口。
         self.window.destroy();
-        if let Some(display) = gtk4::gdk::Display::default() {
-            gtk4::style_context_remove_provider_for_display(&display, &self.provider);
-        }
     }
-}
-
-/// 面板样式：窗口层透明，卡片半透明、不模糊，跟随系统亮/暗主题。
-pub(super) fn style() -> &'static str {
-    "window.dsh-prompt-window { background-color: transparent; }
-    .dsh-prompt-card {
-        background-color: alpha(#ffffff, 0.92); color: #1f2329;
-        border: 2px solid alpha(#000000, 0.08); border-radius: 14px; padding: 10px;
-    }
-    .dsh-prompt-card.drag-over { border-color: #0ea5e9; }
-    .dsh-prompt-chip {
-        min-height: 22px; padding: 0 8px; border-radius: 999px;
-        border: 1px solid alpha(#000000, 0.12); background-color: alpha(#000000, 0.05);
-        box-shadow: none; color: #1f2329; font-size: 12px;
-    }
-    .dsh-prompt-text { border: none; background-color: transparent; }
-    .dsh-prompt-input { background-color: transparent; color: #1f2329; font-size: 14px; }
-    .dsh-prompt-send {
-        background-color: #0ea5e9; color: #ffffff; border: none; border-radius: 8px;
-        padding: 4px 14px; font-weight: 700; box-shadow: none;
-    }
-    .dsh-prompt-send:disabled {
-        background-color: alpha(#0ea5e9, 0.35); color: alpha(#ffffff, 0.7);
-    }
-    .dsh-prompt-open {
-        background-color: transparent; border: 1px solid alpha(#000000, 0.15);
-        border-radius: 8px; padding: 4px 10px; color: #1f2329; box-shadow: none;
-    }
-    .dsh-prompt-close {
-        min-width: 20px; min-height: 20px; padding: 0 4px;
-        border: none; background-color: transparent; box-shadow: none;
-        color: #1f2329; font-weight: 700; font-size: 16px;
-    }
-    .dsh-prompt-status { font-size: 12px; color: alpha(#1f2329, 0.72); }
-    .dsh-prompt-status.dsh-prompt-error { color: #dc2626; }
-    @media (prefers-color-scheme: dark) {
-        .dsh-prompt-card {
-            background-color: alpha(#1c1c24, 0.88); color: #ececf1;
-            border-color: alpha(#ffffff, 0.10);
-        }
-        .dsh-prompt-card.drag-over { border-color: #38bdf8; }
-        .dsh-prompt-chip {
-            border-color: alpha(#ffffff, 0.16); background-color: alpha(#ffffff, 0.08);
-            color: #ececf1;
-        }
-        .dsh-prompt-input { color: #ececf1; }
-        .dsh-prompt-close { color: #ececf1; }
-        .dsh-prompt-open { border-color: alpha(#ffffff, 0.2); color: #ececf1; }
-        .dsh-prompt-status { color: alpha(#ececf1, 0.72); }
-        .dsh-prompt-status.dsh-prompt-error { color: #f87171; }
-    }"
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        add_unique_paths, key_action, place, remove_one_path, style, Actions, KeyAction,
-        PromptPanel, SIZE,
+        actions_for, add_unique_paths, compose_step_prompt, key_action, place, remove_one_path,
+        KeyAction, PromptPanel, StepAction, SIZE,
     };
     use gtk4::prelude::*;
     use std::cell::Cell;
@@ -674,7 +1011,7 @@ mod tests {
                 return;
             };
             let bound = Rc::new(Cell::new(true));
-            let actions = Actions {
+            let actions = super::Actions {
                 open_main: Rc::new(|| {}),
                 reconnect: Rc::new(|| {}),
                 submit_prompt: Rc::new(|_, _| Ok(())),
@@ -685,13 +1022,15 @@ mod tests {
                 },
                 open_session: Rc::new(|_| {}),
             };
-            let panel = PromptPanel::new(&app, actions);
+            let panel = PromptPanel::new(&app, actions, Rc::new(|_| {}));
             assert!(!panel.new_chat.get_visible(), "bound hides new chat");
             panel.show_at((10, 10));
             assert!(!panel.new_chat.get_visible());
+            assert!(panel.route_pill.has_css_class("is-bot"));
             bound.set(false);
             panel.show_at((10, 10));
             assert!(panel.new_chat.get_visible(), "unbound shows new chat");
+            assert!(!panel.route_pill.has_css_class("is-bot"));
             bound.set(true);
             panel.show_at((10, 10));
             assert!(!panel.new_chat.get_visible(), "re-bound hides it again");
@@ -717,6 +1056,14 @@ mod tests {
             KeyAction::Dismiss
         );
         assert_eq!(
+            key_action(gtk4::gdk::Key::Up, gtk4::gdk::ModifierType::empty()),
+            KeyAction::HistoryPrev
+        );
+        assert_eq!(
+            key_action(gtk4::gdk::Key::Down, gtk4::gdk::ModifierType::empty()),
+            KeyAction::HistoryNext
+        );
+        assert_eq!(
             key_action(gtk4::gdk::Key::Tab, gtk4::gdk::ModifierType::empty()),
             KeyAction::Ignore
         );
@@ -726,11 +1073,11 @@ mod tests {
     #[test]
     fn the_panel_opens_below_the_badge_and_flips_above_when_there_is_no_room() {
         let panel = SIZE;
-        assert_eq!(place((500, 300), 52, (1000, 800), panel), (346, 360));
-        assert_eq!(place((500, 700), 52, (1000, 800), panel), (346, 516));
+        assert_eq!(place((500, 300), 52, (1000, 800), panel), (316, 360));
+        assert_eq!(place((500, 700), 52, (1000, 800), panel), (316, 448));
         // 水平居中会被屏幕边缘钳住。
         assert_eq!(place((10, 300), 52, (1000, 800), panel), (0, 360));
-        assert_eq!(place((900, 300), 52, (1000, 800), panel), (640, 360));
+        assert_eq!(place((900, 300), 52, (1000, 800), panel), (580, 360));
         // 屏幕比面板还小：钳到左上角，不出现负数。
         assert_eq!(place((0, 0), 52, (100, 100), panel), (0, 0));
     }
@@ -750,12 +1097,67 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_style_is_transparent_themed_and_highlights_drop_targets() {
-        let sheet = style();
-        assert!(sheet.contains("window.dsh-prompt-window"));
-        assert!(sheet.contains(".dsh-prompt-card.drag-over"));
-        assert!(sheet.contains(".dsh-prompt-send:disabled"));
-        assert!(sheet.contains(".dsh-prompt-close"));
-        assert!(sheet.contains("prefers-color-scheme: dark"));
+    fn one_step_actions_follow_the_attachment_kind() {
+        let image = vec![PathBuf::from("/tmp/shot.PNG")];
+        assert_eq!(
+            actions_for(&image),
+            &[
+                StepAction::AnalyzeImage,
+                StepAction::ExtractText,
+                StepAction::Summarize
+            ]
+        );
+        let file = vec![PathBuf::from("/tmp/main.rs")];
+        assert_eq!(
+            actions_for(&file),
+            &[
+                StepAction::SummarizePoints,
+                StepAction::CodeReview,
+                StepAction::ExplainDetail,
+                StepAction::Translate
+            ]
+        );
+        assert_eq!(
+            actions_for(&[]),
+            &[
+                StepAction::Summarize,
+                StepAction::Translate,
+                StepAction::Explain,
+                StepAction::Polish
+            ]
+        );
+        // 图片与普通文件混在一起时按图片动作。
+        let mixed = vec![
+            PathBuf::from("/tmp/main.rs"),
+            PathBuf::from("/tmp/shot.gif"),
+        ];
+        assert_eq!(actions_for(&mixed), actions_for(&image));
+    }
+
+    #[test]
+    fn one_step_prompt_pairs_the_action_with_the_draft() {
+        let prompt = compose_step_prompt("总结", "  这两天的改动  ");
+        assert!(prompt.contains("总结"));
+        assert!(prompt.ends_with("这两天的改动"));
+        let command_only = compose_step_prompt("总结", "   ");
+        assert_eq!(command_only, "总结");
+    }
+
+    #[test]
+    fn the_panel_uses_the_shared_popup_stylesheet() {
+        let sheet = crate::style::shared_css();
+        for needle in [
+            "window.dsh-prompt-window",
+            ".dsh-prompt-card",
+            ".dsh-prompt-card.drag-over",
+            ".dsh-btn-primary:disabled",
+            ".dsh-prompt-close",
+            ".dsh-prompt-input",
+            ".dsh-chip-action",
+            ".dsh-route-pill",
+            "prefers-color-scheme: dark",
+        ] {
+            assert!(sheet.contains(needle), "missing shared CSS rule: {needle}");
+        }
     }
 }

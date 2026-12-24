@@ -407,6 +407,7 @@ pub struct PetInstance {
     last_about: RefCell<Option<String>>,
     last_transform: RefCell<Option<(Facing, f64, Option<f64>)>>,
     menu_popup: RefCell<Option<gtk4::PopoverMenu>>,
+    about_popup: RefCell<Option<Rc<AboutPopup>>>,
     rng_state: Cell<u64>,
     walk_clock: Cell<Option<Instant>>,
     layout_dirty: Cell<bool>,
@@ -432,6 +433,7 @@ impl PetInstance {
             layout,
             rng_seed,
         } = initial;
+        crate::style::install_shared();
         let window = gtk4::Window::new();
         let window_title = i18n::t("pa.pet.window_title");
         window.set_title(Some(&window_title));
@@ -506,12 +508,9 @@ impl PetInstance {
         let bubble_provider = gtk4::CssProvider::new();
         bubble_provider.load_from_string(&format!(
             ".dsh-pet-bubble.{bubble_class} {{
-                background-color: alpha(#ffffff, 0.92);
-                color: #2b2b2b;
                 border-radius: {radius:.2}px;
                 padding: {pad_y:.2}px {pad_x:.2}px;
                 min-width: {min_width:.2}px;
-                box-shadow: 0 2px 8px alpha(#000000, 0.18);
             }}"
         ));
         if let Some(display) = gtk4::gdk::Display::default() {
@@ -581,6 +580,7 @@ impl PetInstance {
             last_about: RefCell::new(None),
             last_transform: RefCell::new(Some((Facing::Left, 0.0, None))),
             menu_popup: RefCell::new(None),
+            about_popup: RefCell::new(None),
             rng_state: Cell::new(rng_seed),
             walk_clock: Cell::new(None),
             layout_dirty: Cell::new(false),
@@ -1813,12 +1813,92 @@ impl PetInstance {
         let title = i18n::t("pa.about.title");
         log::info!("pet[{}]: about: {}", self.config.id, text);
         *self.last_about.borrow_mut() = Some(text.clone());
-        let dialog = gtk4::AlertDialog::builder()
-            .message(title.as_str())
-            .detail(text.as_str())
-            .modal(true)
-            .build();
-        dialog.show(Some(&self.window));
+        let _ = self.about_popup.borrow_mut().take();
+        let window = gtk4::Window::new();
+        window.set_title(Some(&title));
+        window.set_default_size(360, 200);
+        window.set_decorated(false);
+        window.set_resizable(false);
+        window.add_css_class("dsh-about-window");
+        window.init_layer_shell();
+        window.set_layer(Layer::Top);
+        window.set_namespace(Some("dsh-glance-about"));
+        window.set_anchor(Edge::Left, true);
+        window.set_anchor(Edge::Top, true);
+        window.set_keyboard_mode(KeyboardMode::None);
+        window.set_exclusive_zone(0);
+        let width = 360;
+        let height = 200;
+        window.set_margin(Edge::Left, ((self.screen.0 - width) / 2).max(0));
+        window.set_margin(Edge::Top, ((self.screen.1 - height) / 2).max(0));
+        let card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        card.add_css_class("dsh-about-card");
+        let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        let title_label = gtk4::Label::new(Some(&title));
+        title_label.add_css_class("dsh-popup-title");
+        title_label.set_xalign(0.0);
+        title_label.set_hexpand(true);
+        let close = gtk4::Button::with_label("×");
+        close.add_css_class("dsh-btn-icon");
+        close.set_tooltip_text(Some(&i18n::t("pa.about.close")));
+        header.append(&title_label);
+        header.append(&close);
+        let body = gtk4::Label::new(Some(&text));
+        body.add_css_class("dsh-popup-muted");
+        body.set_wrap(true);
+        body.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+        body.set_max_width_chars(44);
+        body.set_xalign(0.0);
+        body.set_justify(gtk4::Justification::Left);
+        card.append(&header);
+        card.append(&body);
+        window.set_child(Some(&card));
+        if let Some(world) = self.world.upgrade() {
+            world.application.add_window(&window);
+        }
+        let popup = Rc::new(AboutPopup::new(window));
+        {
+            let weak = Rc::downgrade(&popup);
+            close.connect_clicked(move |_| {
+                if let Some(popup) = weak.upgrade() {
+                    popup.hide();
+                }
+            });
+        }
+        {
+            let keys = gtk4::EventControllerKey::new();
+            keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+            let weak = Rc::downgrade(&popup);
+            keys.connect_key_pressed(move |_, key, _, _| {
+                if key == gtk4::gdk::Key::Escape {
+                    if let Some(popup) = weak.upgrade() {
+                        popup.hide();
+                    }
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            });
+            popup.window.add_controller(keys);
+        }
+        {
+            let weak = Rc::downgrade(&popup);
+            popup
+                .window
+                .connect_notify_local(Some("is-active"), move |window, _| {
+                    if window.is_active() {
+                        return;
+                    }
+                    if let Some(popup) = weak.upgrade() {
+                        if popup.window.is_visible() {
+                            popup.hide();
+                        }
+                    }
+                });
+        }
+        popup.window.set_keyboard_mode(KeyboardMode::OnDemand);
+        popup.window.present();
+        close.grab_focus();
+        *self.about_popup.borrow_mut() = Some(popup);
     }
 
     fn menu_tree(&self) -> Vec<MenuNode> {
@@ -1904,6 +1984,11 @@ impl PetInstance {
                         world.toggle_prompt();
                     }
                 }
+                MenuCommand::BigBang => {
+                    if let Some(world) = self.world.upgrade() {
+                        world.open_big_bang_from_selection();
+                    }
+                }
                 MenuCommand::NewChat => {
                     if let Some(world) = self.world.upgrade() {
                         (world.actions.new_chat)();
@@ -1966,6 +2051,7 @@ impl PetInstance {
         );
         self.window.insert_action_group("pet-menu", Some(&group));
         let popover = gtk4::PopoverMenu::from_model(Some(&menu));
+        popover.add_css_class("dsh-popover");
         popover.set_parent(&self.fixed);
         popover.set_has_arrow(false);
         // `fixed` 是整个带气泡边距的窗口（比角色大一圈），不指定指向点时默认按父控件
@@ -1980,6 +2066,16 @@ impl PetInstance {
     fn handle_file_drop(self: &Rc<Self>, paths: Vec<PathBuf>) {
         if let Some(world) = self.world.upgrade() {
             world.show_prompt_with_paths(paths);
+        }
+    }
+
+    fn handle_text_drop(self: &Rc<Self>, text: String) {
+        if let Some(world) = self.world.upgrade() {
+            if crate::widget::text_prefers_big_bang(&text) {
+                world.open_big_bang(text);
+            } else {
+                world.show_prompt_with_text(&text);
+            }
         }
     }
 
@@ -2041,11 +2137,33 @@ impl PetInstance {
         }
         self.fixed.add_controller(right);
         let weak = Rc::downgrade(self);
-        crate::widget::install_file_drop(&self.fixed, move |paths| {
+        crate::widget::install_smart_drop(
+            &self.fixed,
+            {
+                let weak = weak.clone();
+                move |paths| {
+                    if let Some(instance) = weak.upgrade() {
+                        instance.handle_file_drop(paths);
+                    }
+                }
+            },
+            move |text| {
+                if let Some(instance) = weak.upgrade() {
+                    instance.handle_text_drop(text);
+                }
+            },
+        );
+        let middle = gtk4::GestureClick::new();
+        middle.set_button(2);
+        let weak = Rc::downgrade(self);
+        middle.connect_released(move |_, _, _, _| {
             if let Some(instance) = weak.upgrade() {
-                instance.handle_file_drop(paths);
+                if let Some(world) = instance.world.upgrade() {
+                    world.open_big_bang_from_selection();
+                }
             }
         });
+        self.fixed.add_controller(middle);
         let bubble_click = gtk4::GestureClick::new();
         bubble_click.set_button(1);
         let weak = Rc::downgrade(self);
@@ -2163,6 +2281,28 @@ impl Drop for PetInstance {
         self.picture
             .set_paintable(None::<&gtk4::gdk::MemoryTexture>);
         self.player.borrow_mut().player.take();
+        self.window.destroy();
+    }
+}
+
+/// 关于浮卡：统一风格的 layer-shell 无边框窗口，Esc 或失焦收起。
+struct AboutPopup {
+    window: gtk4::Window,
+}
+
+impl AboutPopup {
+    fn new(window: gtk4::Window) -> Self {
+        Self { window }
+    }
+
+    fn hide(&self) {
+        self.window.set_visible(false);
+        self.window.set_keyboard_mode(KeyboardMode::None);
+    }
+}
+
+impl Drop for AboutPopup {
+    fn drop(&mut self) {
         self.window.destroy();
     }
 }
@@ -2783,6 +2923,21 @@ impl PetWorld {
     pub(crate) fn show_prompt_with_paths(self: &Rc<Self>, paths: Vec<PathBuf>) {
         let host = self.ensure_prompt_host();
         host.show_with_paths(paths);
+    }
+
+    pub(crate) fn show_prompt_with_text(self: &Rc<Self>, text: &str) {
+        let host = self.ensure_prompt_host();
+        host.show_with_text(text);
+    }
+
+    pub(crate) fn open_big_bang(self: &Rc<Self>, text: String) {
+        let host = self.ensure_prompt_host();
+        host.open_big_bang(text);
+    }
+
+    pub(crate) fn open_big_bang_from_selection(self: &Rc<Self>) {
+        let host = self.ensure_prompt_host();
+        host.open_big_bang_from_selection();
     }
 
     pub(crate) fn on_prompt_submitted(&self) {
@@ -5427,7 +5582,7 @@ mod tests {
             .count();
         assert!(
             drop_targets >= 2,
-            "install_file_drop should attach drop targets to the pet hit area, got {drop_targets}"
+            "install_smart_drop should attach drop targets to the pet hit area, got {drop_targets}"
         );
 
         // ①b 右键菜单守卫：按压/拖拽中与松手 100ms 内不弹菜单（不注册 SimpleAction）。

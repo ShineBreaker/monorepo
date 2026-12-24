@@ -78,6 +78,13 @@ impl Companion {
         }
     }
 
+    fn open_big_bang(&self, text: String) {
+        match self {
+            Self::Badge(widget) => widget.open_big_bang(text),
+            Self::Pet(pet) => pet.open_big_bang(text),
+        }
+    }
+
     fn describe(&self) -> String {
         match self {
             Self::Badge(widget) => format!("companion: badge; {}", widget.describe()),
@@ -92,6 +99,7 @@ pub enum Command {
     OpenMain,
     OpenSession(String),
     TogglePrompt,
+    BigBang,
     /// 报告主窗口与连接桥此刻的状态，用来排查「窗口怎么没出来」。
     Status,
     /// 在已加载的页面里执行一段脚本并回显结果；只在调试模式点名 `eval` 时可用。
@@ -120,6 +128,7 @@ where
                 commands.push(Command::OpenSession(session_id));
             }
             Some("--toggle-prompt") => commands.push(Command::TogglePrompt),
+            Some("--big-bang") => commands.push(Command::BigBang),
             Some("--status") => commands.push(Command::Status),
             Some("--eval") => {
                 let script = arguments
@@ -298,6 +307,15 @@ fn dispatch(application: &gtk4::Application, command: Command) -> Option<String>
         Command::TogglePrompt => {
             log::info!("command: toggle the quick prompt");
             toggle_prompt();
+        }
+        Command::BigBang => {
+            log::info!("command: open the big bang popup");
+            let companion = COMPANION.with(|slot| slot.borrow().clone());
+            crate::widget::read_selection(move |text| {
+                if let Some(companion) = &companion {
+                    companion.open_big_bang(text);
+                }
+            });
         }
         Command::Status => return Some(status_report()),
         Command::Eval(script) => return Some(evaluate_in_page(&script)),
@@ -1128,6 +1146,7 @@ mod tests {
         );
         assert_eq!(parse(&["--open-main"]), Ok(vec![Command::OpenMain]));
         assert_eq!(parse(&["--status"]), Ok(vec![Command::Status]));
+        assert_eq!(parse(&["--big-bang"]), Ok(vec![Command::BigBang]));
         assert_eq!(
             parse(&["--eval", "document.title"]),
             Ok(vec![Command::Eval("document.title".to_owned())])

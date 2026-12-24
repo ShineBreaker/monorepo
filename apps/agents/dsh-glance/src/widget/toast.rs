@@ -1,14 +1,14 @@
-//! 会话提醒条：等回答、出错、完成时在徽章旁弹出一枚紧凑半透明浮条。
+//! 会话提醒条：等回答、出错、完成时在徽章旁弹出一枚紧凑浮条。
 
 use super::Actions;
 use crate::dsh_client::SessionEvent;
 use crate::i18n;
 use gtk4::prelude::*;
-use gtk4::{Align, Box, Button, Label, Orientation, Window};
+use gtk4::{Align, Box, Button, EventControllerMotion, Label, Orientation, Window};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// 合成器里认出提醒条的 layer 名字。
 const NAMESPACE: &str = "dsh-glance-toast";
@@ -22,12 +22,33 @@ const GAP: i32 = 36;
 /// 没有标题时用会话 id 的前几字符代替。
 const SHORT_ID_CHARS: usize = 8;
 
+/// 提醒条的语义状态，决定左侧色条使用哪套统一语义色。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum NoticeKind {
+    NeedsInput,
+    Error,
+    Done,
+    Info,
+}
+
+impl NoticeKind {
+    fn css_class(self) -> &'static str {
+        match self {
+            Self::NeedsInput => "is-needs-input",
+            Self::Error => "is-error",
+            Self::Done => "is-done",
+            Self::Info => "is-info",
+        }
+    }
+}
+
 /// 一条提醒条要显示的内容与停留规则。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Notice {
     pub session_id: String,
     pub title: String,
     pub status: String,
+    pub kind: NoticeKind,
     /// `Done` 自动淡出的时间；`None` 表示一直留到点击、关闭或替换。
     pub auto_hide: Option<Duration>,
 }
@@ -44,6 +65,7 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             session_id: session_id.clone(),
             title: display_title(title.as_deref(), session_id),
             status: non_empty(summary).unwrap_or_else(|| i18n::t("wt.toast.status_needs_input")),
+            kind: NoticeKind::NeedsInput,
             auto_hide: None,
         }),
         SessionEvent::Error {
@@ -54,12 +76,14 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             session_id: session_id.clone(),
             title: display_title(title.as_deref(), session_id),
             status: non_empty(message).unwrap_or_else(|| i18n::t("wt.toast.status_error")),
+            kind: NoticeKind::Error,
             auto_hide: None,
         }),
         SessionEvent::Done { session_id, title } => (done_toast_secs > 0).then(|| Notice {
             session_id: session_id.clone(),
             title: display_title(title.as_deref(), session_id),
             status: i18n::t("wt.toast.status_done"),
+            kind: NoticeKind::Done,
             auto_hide: Some(Duration::from_secs(done_toast_secs)),
         }),
         SessionEvent::Working { .. } | SessionEvent::Removed { .. } => None,
@@ -84,6 +108,11 @@ fn display_title(title: Option<&str>, session_id: &str) -> String {
 fn non_empty(text: &str) -> Option<String> {
     let trimmed = text.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// 悬停暂停后剩余的自动隐藏时长：到点或过期时钳到零。
+pub(super) fn remaining_at(deadline: Instant, now: Instant) -> Duration {
+    deadline.saturating_duration_since(now)
 }
 
 /// 提醒条紧挨任意锚点矩形 `(x, y, w, h)`：优先在上方，放不下就翻到下方；
@@ -199,6 +228,7 @@ impl ToastHost {
             session_id: String::new(),
             title: title.to_owned(),
             status: status.to_owned(),
+            kind: NoticeKind::Info,
             auto_hide: Some(Duration::from_secs(10)),
         });
     }
@@ -236,10 +266,11 @@ impl ToastHost {
 /// 一枚提醒条窗口。悬浮窗持有强引用；窗口里的回调只拿弱引用。
 pub(super) struct Toast {
     window: Window,
+    accent: Box,
     title: Label,
+    badge: Label,
     status: Label,
     actions: Actions,
-    provider: gtk4::CssProvider,
     /// 当前显示的那条提醒；`None` 表示没显示。
     current: RefCell<Option<Notice>>,
     /// 等待回答/出错这类粘滞提醒的队列，最后一条是当前显示的（若有）。
@@ -249,13 +280,17 @@ pub(super) struct Toast {
     last_at: Cell<(i32, i32)>,
     /// 每次显示/隐藏都加一，旧的自动隐藏计时器发现代数不对就什么也不做。
     generation: Cell<u64>,
+    /// 鼠标悬停在提醒条上：暂停自动隐藏倒计时。
+    hovered: Cell<bool>,
+    /// 暂停时剩下的自动隐藏时长；`None` 表示当前没有自动隐藏。
+    remaining: Cell<Option<Duration>>,
+    /// 正在运行的自动隐藏到期时刻；暂停时为 `None`。
+    deadline: Cell<Option<Instant>>,
 }
 
 impl Toast {
     pub(super) fn new(application: &gtk4::Application, actions: Actions) -> Rc<Self> {
-        let provider = gtk4::CssProvider::new();
-        provider.load_from_string(style());
-        crate::style::install(&provider, "toast style");
+        crate::style::install_shared();
         let window = Window::new();
         window.set_title(Some(&i18n::t("wt.toast.window_title")));
         window.set_default_size(SIZE.0, SIZE.1);
@@ -273,29 +308,44 @@ impl Toast {
 
         let card = Box::new(Orientation::Horizontal, 8);
         card.add_css_class("dsh-toast-card");
+        let accent = Box::new(Orientation::Vertical, 0);
+        accent.add_css_class("dsh-toast-accent");
+        accent.set_valign(Align::Fill);
+        accent.set_hexpand(false);
+        accent.set_can_target(false);
+
         let text_box = Box::new(Orientation::Vertical, 1);
         text_box.set_hexpand(true);
         text_box.set_valign(Align::Center);
+        let title_row = Box::new(Orientation::Horizontal, 6);
         let title = Label::new(None);
         title.add_css_class("dsh-toast-title");
         title.set_xalign(0.0);
         title.set_halign(Align::Fill);
+        title.set_hexpand(true);
         title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         // 上限按中文字符的宽度留够：再长就省略，窗口宽度固定在 [SIZE]。
         title.set_max_width_chars(14);
+        let badge = Label::new(None);
+        badge.add_css_class("dsh-toast-badge");
+        badge.set_valign(Align::Center);
+        badge.set_visible(false);
+        title_row.append(&title);
+        title_row.append(&badge);
         let status = Label::new(None);
         status.add_css_class("dsh-toast-status");
         status.set_xalign(0.0);
         status.set_halign(Align::Fill);
         status.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         status.set_max_width_chars(16);
-        text_box.append(&title);
+        text_box.append(&title_row);
         text_box.append(&status);
 
         let close = Button::with_label("×");
         close.add_css_class("dsh-toast-close");
         close.set_valign(Align::Center);
         close.set_tooltip_text(Some(&i18n::t("wt.toast.close_tooltip")));
+        card.append(&accent);
         card.append(&text_box);
         card.append(&close);
         window.set_child(Some(&card));
@@ -321,16 +371,40 @@ impl Toast {
                     }
                 });
             }
+            {
+                let motion = EventControllerMotion::new();
+                {
+                    let weak = weak.clone();
+                    motion.connect_enter(move |_, _, _| {
+                        if let Some(toast) = weak.upgrade() {
+                            toast.hover_enter();
+                        }
+                    });
+                }
+                {
+                    let weak = weak.clone();
+                    motion.connect_leave(move |_| {
+                        if let Some(toast) = weak.upgrade() {
+                            toast.hover_leave();
+                        }
+                    });
+                }
+                card.add_controller(motion);
+            }
             Self {
                 window,
+                accent,
                 title,
+                badge,
                 status,
                 actions,
-                provider,
                 current: RefCell::new(None),
                 sticky: RefCell::new(Vec::new()),
                 last_at: Cell::new((0, 0)),
                 generation: Cell::new(0),
+                hovered: Cell::new(false),
+                remaining: Cell::new(None),
+                deadline: Cell::new(None),
             }
         })
     }
@@ -355,29 +429,90 @@ impl Toast {
     }
 
     fn display(self: &Rc<Self>, notice: &Notice, at: (i32, i32)) {
+        for class in [
+            NoticeKind::NeedsInput.css_class(),
+            NoticeKind::Error.css_class(),
+            NoticeKind::Done.css_class(),
+            NoticeKind::Info.css_class(),
+        ] {
+            self.accent.remove_css_class(class);
+        }
+        self.accent.add_css_class(notice.kind.css_class());
         self.title.set_label(&notice.title);
         self.status.set_label(&notice.status);
+        let queued = if notice.auto_hide.is_none() {
+            self.sticky.borrow().len().saturating_sub(1)
+        } else {
+            0
+        };
+        if queued > 0 {
+            self.badge.set_label(&format!("+{}", queued));
+            self.badge.set_visible(true);
+        } else {
+            self.badge.set_label("");
+            self.badge.set_visible(false);
+        }
         *self.current.borrow_mut() = Some(notice.clone());
         self.window.set_margin(Edge::Left, at.0);
         self.window.set_margin(Edge::Top, at.1);
         let generation = self.generation.get().wrapping_add(1);
         self.generation.set(generation);
+        self.deadline.set(None);
+        self.remaining.set(None);
         self.window.present();
         if let Some(delay) = notice.auto_hide {
-            let weak = Rc::downgrade(self);
-            glib::timeout_add_local_once(delay, move || {
-                if let Some(toast) = weak.upgrade() {
-                    if toast.generation.get() == generation {
-                        toast.hide();
-                    }
+            self.remaining.set(Some(delay));
+            if self.hovered.get() {
+                return;
+            }
+            self.deadline.set(Some(Instant::now() + delay));
+            self.schedule_auto_hide(generation, delay);
+        }
+    }
+
+    fn schedule_auto_hide(self: &Rc<Self>, generation: u64, delay: Duration) {
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(delay, move || {
+            if let Some(toast) = weak.upgrade() {
+                if toast.generation.get() == generation && !toast.hovered.get() {
+                    toast.hide();
                 }
-            });
+            }
+        });
+    }
+
+    fn hover_enter(self: &Rc<Self>) {
+        if self.hovered.get() {
+            return;
+        }
+        self.hovered.set(true);
+        if let Some(deadline) = self.deadline.get() {
+            let remaining = remaining_at(deadline, Instant::now());
+            self.deadline.set(None);
+            self.remaining.set(Some(remaining));
+            self.generation.set(self.generation.get().wrapping_add(1));
+        }
+    }
+
+    fn hover_leave(self: &Rc<Self>) {
+        if !self.hovered.get() {
+            return;
+        }
+        self.hovered.set(false);
+        if let Some(remaining) = self.remaining.get() {
+            let now = Instant::now();
+            self.deadline.set(Some(now + remaining));
+            let generation = self.generation.get();
+            self.schedule_auto_hide(generation, remaining);
         }
     }
 
     /// 只收起当前窗口（自动隐藏到点）；粘滞队列不动。
     pub(super) fn hide(&self) {
         self.generation.set(self.generation.get().wrapping_add(1));
+        self.hovered.set(false);
+        self.remaining.set(None);
+        self.deadline.set(None);
         self.current.borrow_mut().take();
         self.window.set_visible(false);
     }
@@ -452,41 +587,15 @@ impl Drop for Toast {
     fn drop(&mut self) {
         // GTK 的顶层窗口表会攥住没销毁的窗口。
         self.window.destroy();
-        if let Some(display) = gtk4::gdk::Display::default() {
-            gtk4::style_context_remove_provider_for_display(&display, &self.provider);
-        }
     }
-}
-
-/// 提醒条样式：卡片半透明、不模糊，跟随系统亮/暗主题。
-pub(super) fn style() -> &'static str {
-    "window.dsh-toast-window { background-color: transparent; }
-    .dsh-toast-card {
-        background-color: alpha(#ffffff, 0.92); color: #1f2329;
-        border: 1px solid alpha(#000000, 0.08); border-radius: 12px; padding: 8px 12px;
-    }
-    .dsh-toast-title { font-weight: 700; font-size: 13px; }
-    .dsh-toast-status { font-size: 12px; color: alpha(#1f2329, 0.78); }
-    .dsh-toast-close {
-        min-width: 20px; min-height: 20px; padding: 0 4px; margin-left: 4px;
-        border: none; background-color: transparent; box-shadow: none;
-        color: #1f2329; font-weight: 700; font-size: 16px;
-    }
-    @media (prefers-color-scheme: dark) {
-        .dsh-toast-card {
-            background-color: alpha(#1c1c24, 0.88); color: #ececf1;
-            border-color: alpha(#ffffff, 0.10);
-        }
-        .dsh-toast-status { color: alpha(#ececf1, 0.78); }
-        .dsh-toast-close { color: #ececf1; }
-    }"
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{notice, place, style, SIZE};
+    use super::{notice, place, remaining_at, NoticeKind, SIZE};
     use crate::dsh_client::SessionEvent;
     use crate::i18n;
+    use std::time::{Duration, Instant};
 
     fn needs_input(title: Option<&str>, summary: &str) -> SessionEvent {
         SessionEvent::NeedsInput {
@@ -501,6 +610,7 @@ mod tests {
         let waiting = notice(&needs_input(Some("修个 bug"), "用哪个方案？"), 6).unwrap();
         assert_eq!(waiting.title, "修个 bug");
         assert_eq!(waiting.status, "用哪个方案？");
+        assert_eq!(waiting.kind, NoticeKind::NeedsInput);
         assert_eq!(waiting.auto_hide, None);
 
         let fallback = notice(&needs_input(None, "  "), 6).unwrap();
@@ -520,6 +630,7 @@ mod tests {
             (error.title.as_str(), error.status.as_str()),
             ("s", "no API key")
         );
+        assert_eq!(error.kind, NoticeKind::Error);
         let blank_error = notice(
             &SessionEvent::Error {
                 session_id: "s".to_owned(),
@@ -540,6 +651,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(done.status, i18n::t("wt.toast.status_done"));
+        assert_eq!(done.kind, NoticeKind::Done);
         assert_eq!(done.auto_hide, Some(std::time::Duration::from_secs(6)));
         assert_eq!(
             notice(
@@ -619,11 +731,35 @@ mod tests {
     }
 
     #[test]
-    fn the_toast_style_follows_the_theme() {
-        let sheet = style();
-        assert!(sheet.contains("window.dsh-toast-window"));
-        assert!(sheet.contains(".dsh-toast-card"));
-        assert!(sheet.contains(".dsh-toast-close"));
-        assert!(sheet.contains("prefers-color-scheme: dark"));
+    fn hover_pause_keeps_only_the_time_that_was_left() {
+        let now = Instant::now();
+        let deadline = now + Duration::from_millis(2500);
+        assert_eq!(
+            remaining_at(deadline, now + Duration::from_millis(1000)),
+            Duration::from_millis(1500)
+        );
+        assert_eq!(
+            remaining_at(deadline, now + Duration::from_millis(4000)),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn the_toast_uses_the_shared_stylesheet_with_a_status_accent() {
+        let sheet = crate::style::shared_css();
+        for needle in [
+            "window.dsh-toast-window",
+            ".dsh-toast-card",
+            ".dsh-toast-accent",
+            ".dsh-toast-badge",
+            "is-needs-input",
+            "is-error",
+            "is-done",
+            "is-info",
+            ".dsh-toast-close",
+            "prefers-color-scheme: dark",
+        ] {
+            assert!(sheet.contains(needle), "missing shared CSS rule: {needle}");
+        }
     }
 }
