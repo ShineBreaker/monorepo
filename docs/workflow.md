@@ -2,18 +2,25 @@
 
 适用场景是开始任务、创建分支、提交改动、更新 CI 或准备发布。
 
-## 本地工作流（LayerFS）
+## 本地工作流（Git 为主）
 
-LayerFS 只用于需要修改代码的任务；修正文档或单纯发版不需要 LayerFS，直接在 Git 工作树完成。需要改代码时，任务分支在 LayerFS 项目 `work/monorepo` 上创建与合并，Git 仓库是上游记录与发版来源。操作细则以项目技能 [develop-in-layerfs](../.agents/skills/develop-in-layerfs/SKILL.md) 为准；本节只写本仓库的固定取值。
+### 默认：直接在主分支修改
+
+单会话、工作树干净、改动局部且能当场验证时，直接在 `main` 上做小步修改；完成一个可独立验证的小块后做本地原子提交，提交前通过对应检查（根 `just check`、项目门禁或受影响的专项测试）。提交前先看 `git status --short --branch`，工作树不干净时先确认归属。
+
+以下任一情况开普通 Git worktree 或任务分支，不直接改 `main`：已有其他会话在改同一仓库；工作树有未提交改动；要改根 `justfile`、`tooling/`、共享工具、CI、发布链路或多项目；预计多轮试错、可能回滚或需要评审。worktree 建在仓库外（例如 `git worktree add ../monorepo-<task> -b <task> main`），完成后用常规 Git 合并回 `main`；不要动他人工作树的未提交改动。
+
+### 仅限并发多 agent：LayerFS
+
+仅在多个 agent 同时修改同一活跃项目、需要逐写入快照或任务分支审计时使用，不是所有代码改动的默认入口。项目 `work/monorepo`（SQLite Store `work`，`linux-host`）；只使用 host 工作区（`workspace mount --host`）：本机无 Docker，Linux namespaces Sandbox 需要 root；操作细则以项目技能 [develop-in-layerfs](../.agents/skills/develop-in-layerfs/SKILL.md) 为准。
 
 1. 确认状态：`layerfs branch list work/monorepo` 与 `git status --short --branch`。Git 工作树里不属于本次任务的未提交改动保持原样，不 stash、不提交。
-2. 从 `main` 建任务分支：`layerfs branch fork work/monorepo <task> main`。分支名只允许小写字母、数字与 `.`、`_`、`-`（LayerFS 不接受 `/`），长度 1–63 且首尾为字母或数字，例如 `fix-guix-center-grid`、`feat-guix-center-sticky-search`。建分支不复制数据，通常不到一秒。
-3. 读取按路径进行：`file read`、`file grep`、`file list`。修改用 `file edit`、`file write --create`、`file apply --patch -`，优先一次调用完成一组相关改动；每次写调用就是一个 Commit，提交信息沿用 `<type>(<scope>): <subject>` 规则。
-4. 构建与测试在 host 工作区执行：`workspace mount work/monorepo <task> --host --name <task>`，然后 `workspace exec host:<task> '<命令>'`，结束用 `workspace unmount host:<task> --discard`。本机没有 Docker，Linux namespaces Sandbox 需要 root，所以只用 host 工作区；它与直接在主机运行等价，隔离由任务分支与文件 Commit 保证。
-5. 取回 main 的新提交：`branch merge work/monorepo <task> main`。`Conflict` 时先复制 main 版本再重放自己的改动，具体步骤见技能 `work.md`。
-6. 交付前运行根 `just check`、项目门禁和受影响的专项测试；失败最多修复三轮，确认是环境限制时记录并继续其他模块。
-7. 发布到 LayerFS main：`branch merge work/monorepo main <task> --into <task>-pub --expected <main 头>`，用 `commit diff` 核对只包含本次任务路径，再 `branch publish work/monorepo <task>-pub --expected <main 头>`。`<task>` 保留为记录，`<task>-pub` 是流水线分支。
-8. Git 同步仍按本仓库规则：默认禁止自动 push、发布制品或改写历史，用户明确授权时允许执行。需要本地 Git 提交时，在 `<task>-pub` 的 host 工作区里执行 `git add -A && git commit`，不要另起 git 分支或 `checkout` 覆盖工作树。
+2. 从 `main` 建任务分支：`layerfs branch fork work/monorepo <task> main`。分支名只允许小写字母、数字与 `.`、`_`、`-`（LayerFS 不接受 `/`），长度 1–63 且首尾为字母或数字，例如 `fix-guix-center-grid`、`feat-guix-center-sticky-search`。
+3. 读取与修改：用 `file read`、`file grep`、`file list`、`file edit`、`file write --create`、`file apply --patch -`；每次写调用就是一个 Commit，提交信息沿用 `<type>(<scope>): <subject>` 规则。
+4. 构建与测试在 host 工作区：`workspace mount work/monorepo <task> --host --name <task>`、`workspace exec host:<task> '<命令>'`，结束 `workspace unmount host:<task> --discard`。交付前运行根 `just check`、项目门禁和受影响的专项测试；失败最多修复三轮，确认是环境限制时记录并继续其他模块。
+5. 交付按技能 `develop-in-layerfs` 的 `branch merge` / `branch publish` 流程：`branch merge work/monorepo main <task> --into <task>-pub --expected <main 头>`，用 `commit diff` 核对只包含本次任务路径，再 `branch publish work/monorepo <task>-pub --expected <main 头>`。`<task>` 保留为记录，`<task>-pub` 等流水线分支用完清理。
+6. **同步回 Git main**：LayerFS 交付完成后，把同一改动提交到本地 Git `main`（或从 Git main 合并），确保 Git 仓库与 LayerFS `main` 内容一致；Git 仍是上游记录与发版来源，不能停在 LayerFS main。是否 push 按本仓库规则，默认禁止自动 push、发布制品或改写历史，用户明确授权时允许执行。
+7. 合并规则：`/.lww` 继承 `.gitignore`，并让 `.git/index` 走新写优先。
 
 ## 提交规范
 

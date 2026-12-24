@@ -37,11 +37,10 @@
 
 项目局部 Just 配方经 `just project-task <project> <recipe> [args]` 委派；格式化 `fmt` 会写文件，`fmt-check` 只检查。图形界面、设备和桌面 shell 的 `run` 配方不代表可在无用户确认时启动。项目自己的 Justfile 是实现细节的唯一权威入口。
 
-## LayerFS
+## 本地工作流
 
-- 适用范围：仅在需要修改代码时使用 LayerFS 任务分支；修正文档或单纯发版直接在 Git 工作树完成，不创建 LayerFS 分支。
-- 项目：`work/monorepo`（SQLite Store `work`，`linux-host`），由 `main` 的干净克隆导入。
-- 任务分支：`layerfs branch fork work/monorepo <task> main`；`main` 只经 `branch publish` 前进。流程见 [docs/workflow.md](docs/workflow.md)，细则见 [.agents/skills/develop-in-layerfs/SKILL.md](.agents/skills/develop-in-layerfs/SKILL.md)。
-- 只使用 host 工作区（`workspace mount --host`）：本机无 Docker，Linux namespaces Sandbox 需要 root。
-- 合并规则：`/.lww` 继承 `.gitignore`，并让 `.git/index` 走新写优先。
-- Git 仓库仍是上游记录与发版来源；LayerFS 内的交付不替代 `git push`。
+- 默认直接在主分支 `main` 上做小步修改：单个会话、工作树干净、改动局部且能当场验证时，直接修改并在验证后做本地原子提交；提交前通过对应检查（根 `just check` 或项目门禁）。
+- 以下任一情况开普通 Git worktree 或任务分支，不直接改 `main`：已有其他会话在改同一仓库或工作树有未提交改动；要改根 `justfile`、`tooling/`、共享工具、CI、发布链路或多项目；预计多轮试错、可能回滚或需要评审。完成后用常规 Git 合并回 `main`。
+- 仅在多个 agent 同时修改同一活跃项目、需要逐写入快照或任务分支审计时使用 LayerFS（项目 `work/monorepo`，SQLite Store `work`，`linux-host`）。只使用 host 工作区（`workspace mount --host`）：本机无 Docker，Linux namespaces Sandbox 需要 root；合并规则 `/.lww` 继承 `.gitignore`，并让 `.git/index` 走新写优先。
+- LayerFS 交付后必须同步回本地 Git `main`，不能停在 LayerFS main；Git 仓库仍是上游记录与发版来源。流程见 [docs/workflow.md](docs/workflow.md)，LayerFS 细则见 [.agents/skills/develop-in-layerfs/SKILL.md](.agents/skills/develop-in-layerfs/SKILL.md)。
+- 任何路径下 `main` 同时只有一个写入者；默认不自动 push，需用户明确授权。
