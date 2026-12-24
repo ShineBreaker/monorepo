@@ -2,12 +2,16 @@
 
 use super::app::{
     sanitize_display_text, sanitize_single_line, App, BotRowStatus, ChatEntry, ChatMode, ChatRole,
-    ClickAction, ConnectionState, EntryId, HitRegion, ModalState, Notice, UnavailableReason,
+    ClickAction, ConnectionState, EntryId, HitRegion, ModalState, Notice, ScrollState,
+    UnavailableReason,
 };
+use super::commands::PickerRow;
 use super::error::UiError;
 use super::input::{cursor_line, display_width, visible_input, wrapped_lines, InputState};
 use super::markdown;
-use super::native::{NativeConnection, NativeDiff, NativeEntryMeta, NativeModal};
+use super::native::{
+    NativeApprovalChoice, NativeConnection, NativeDiff, NativeEntryMeta, NativeModal,
+};
 use super::theme::{self, Palette, ThemeMode};
 use crate::i18n;
 use ratatui::layout::Rect;
@@ -15,9 +19,12 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::convert::TryFrom;
+use std::hash::{Hash, Hasher};
 use std::path::Path;
+use std::rc::Rc;
 
 /// 一次绘制内的色板视图：`no_color` 时所有前景/背景统一退回终端默认色。
 #[derive(Clone, Copy, Debug)]
@@ -28,7 +35,7 @@ struct Look {
 
 impl Look {
     fn new(app: &App) -> Self {
-        let palette = theme::palette(theme::current_mode());
+        let palette = theme::palette(app.theme_setting.resolve());
         let palette = if app.no_color {
             palette.without_color()
         } else {
@@ -63,10 +70,11 @@ impl Look {
     }
 }
 
-/// 会话条目的 Markdown/Mermaid 渲染缓存。
+/// 会话条目的全量零拷贝渲染缓存（Markdown 与工作区元信息共用）。
 ///
-/// 非流式条目只渲染一次；流式条目文本变化时只重渲染它自己。宽度、明暗模式或
-/// `NO_COLOR` 变化时整表失效（这些都会改变最终行内容）。
+/// 值类型为共享 `Rc<[Line<'static>]>`，每帧只克隆指针；缓存键覆盖条目 id、
+/// 文本长度/哈希、展开态、流式标记、diff 数量与元信息指纹。宽度、明暗或
+/// `NO_COLOR` 变化时整表失效。
 #[derive(Default)]
 pub struct EntryRenderCache {
     key: Option<CacheKey>,
@@ -82,11 +90,54 @@ struct CacheKey {
     no_color: bool,
 }
 
-struct CachedEntry {
-    text: String,
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RenderKey {
+    entry_id: EntryId,
+    text_len: usize,
+    text_hash: u64,
+    expanded: bool,
     streaming: bool,
-    meta: String,
-    lines: Vec<Line<'static>>,
+    diff_count: usize,
+    meta_hash: u64,
+}
+
+struct CachedEntry {
+    key: RenderKey,
+    lines: Rc<[Line<'static>]>,
+}
+
+fn hash_value(value: &impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn markdown_key(entry: &ChatEntry, model: &str, provider: &str) -> RenderKey {
+    RenderKey {
+        entry_id: entry.id,
+        text_len: entry.text.len(),
+        text_hash: hash_value(&entry.text),
+        expanded: false,
+        streaming: entry.streaming,
+        diff_count: 0,
+        meta_hash: hash_value(&(entry.role, model, provider)),
+    }
+}
+
+fn native_meta_key(entry: &ChatEntry, meta: &NativeEntryMeta, expanded: bool) -> RenderKey {
+    let diff_count = match meta {
+        NativeEntryMeta::CodeEdit { diffs, .. } => diffs.len(),
+        _ => 0,
+    };
+    RenderKey {
+        entry_id: entry.id,
+        text_len: entry.text.len(),
+        text_hash: hash_value(&entry.text),
+        expanded,
+        streaming: entry.streaming,
+        diff_count,
+        meta_hash: hash_value(meta),
+    }
 }
 
 impl EntryRenderCache {
@@ -109,25 +160,26 @@ impl EntryRenderCache {
         self.misses = 0;
     }
 
-    fn get(&mut self, entry: &ChatEntry, text: &str, meta: &str) -> Option<Vec<Line<'static>>> {
-        let cached = self.entries.get(&entry.id).filter(|cached| {
-            cached.text == text && cached.streaming == entry.streaming && cached.meta == meta
-        })?;
+    fn get(&mut self, key: &RenderKey) -> Option<Rc<[Line<'static>]>> {
+        let cached = self
+            .entries
+            .get(&key.entry_id)
+            .filter(|cached| &cached.key == key)?;
         self.hits += 1;
-        Some(cached.lines.clone())
+        Some(Rc::clone(&cached.lines))
     }
 
-    fn insert(&mut self, entry: &ChatEntry, text: &str, meta: &str, lines: Vec<Line<'static>>) {
+    fn insert(&mut self, key: RenderKey, lines: Vec<Line<'static>>) -> Rc<[Line<'static>]> {
         self.misses += 1;
+        let lines: Rc<[Line<'static>]> = Rc::from(lines.into_boxed_slice());
         self.entries.insert(
-            entry.id,
+            key.entry_id,
             CachedEntry {
-                text: text.to_owned(),
-                streaming: entry.streaming,
-                meta: meta.to_owned(),
-                lines,
+                key,
+                lines: Rc::clone(&lines),
             },
         );
+        lines
     }
 
     /// 丢弃已不在时间线里的条目，避免历史重载后无限增长。
@@ -293,6 +345,12 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let look = Look::new(app);
     if app.mode == ChatMode::Workspace {
         draw_workspace(frame, app, &look);
+        if !app.in_config_error() {
+            draw_toast_overlay(frame, area, app, &look);
+            if app.command_palette.is_some() {
+                draw_command_palette(frame, area, app, &look);
+            }
+        }
         return;
     }
     if let ConnectionState::ConfigError(error) = &app.connection {
@@ -318,6 +376,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     if !layout.prompt.is_empty() {
         draw_prompt(frame, layout.prompt, app, &look);
+        draw_completion_popup(frame, layout.prompt, app, &look);
     }
     if !layout.footer.is_empty() {
         draw_footer(frame, layout.footer, app, &look);
@@ -339,6 +398,176 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         // 帮助层是最顶层覆盖层：先整屏压暗（清掉底层残字），再在居中矩形绘制帮助框。
         draw_scrim(frame, area, &look);
         draw_help(frame, area, app, &look);
+    }
+    draw_toast_overlay(frame, area, app, &look);
+    if app.command_palette.is_some() {
+        draw_command_palette(frame, area, app, &look);
+    }
+}
+
+fn draw_toast_overlay(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
+    let Some(toast) = &app.toast else {
+        return;
+    };
+    if toast.expires_at <= std::time::Instant::now() {
+        return;
+    }
+    let text = sanitize_single_line(&toast.text);
+    if text.is_empty() || area.width < 4 {
+        return;
+    }
+    let max_width = area.width.saturating_sub(4) as usize;
+    let text = truncate_to_width(&text, max_width);
+    let width = (display_width(&text) as u16)
+        .saturating_add(4)
+        .min(area.width);
+    let x = area.x + area.width.saturating_sub(width) / 2;
+    let y = area.y + area.height.saturating_sub(1);
+    let rect = Rect::new(x, y, width, 1);
+    frame.render_widget(Clear, rect);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            format!(
+                " {} ",
+                truncate_to_width(&text, width.saturating_sub(2) as usize)
+            ),
+            Style::default()
+                .fg(look.palette.accent)
+                .bg(look.palette.surface_high)
+                .add_modifier(Modifier::BOLD),
+        )))
+        .style(Style::default().bg(look.palette.surface_high)),
+        rect,
+    );
+}
+
+fn draw_command_palette(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
+    let Some(palette) = app.command_palette.clone() else {
+        return;
+    };
+    draw_scrim(frame, area, look);
+    let rows = app.command_palette_rows();
+    draw_searchable_list_dialog(
+        frame,
+        area,
+        app,
+        look,
+        ListDialog {
+            title: &i18n::t("tui.palette.title"),
+            query: &palette.query,
+            rows: &rows,
+            selected: palette.selected,
+            empty_text: &i18n::t("tui.palette.empty"),
+            hint: &i18n::t("tui.palette.hint"),
+        },
+    );
+}
+
+fn draw_completion_popup(frame: &mut Frame, anchor: Rect, app: &mut App, look: &Look) {
+    if app.completion.is_none()
+        || app.command_palette.is_some()
+        || app.help_open
+        || (app.mode == ChatMode::Workspace && app.native.modal.is_some())
+        || (app.mode == ChatMode::Bot && app.modal.is_some())
+    {
+        return;
+    }
+    let rows = app.completion_rows();
+    let selected = app
+        .completion
+        .as_ref()
+        .map(|state| state.selected)
+        .unwrap_or(0);
+    let area = frame.area();
+    if area.width < 4 || area.height < 4 {
+        return;
+    }
+    let palette = &look.palette;
+    let desired_height = (rows.len().clamp(1, 8) as u16).saturating_add(3);
+    let height = desired_height.min(area.height.saturating_sub(1)).max(3);
+    let width = anchor.width.max(1).min(area.width);
+    let x = anchor.x.min(area.x + area.width.saturating_sub(width));
+    let y = anchor.y.saturating_sub(height).max(area.y);
+    let rect = Rect::new(x, y, width, height);
+    frame.render_widget(Clear, rect);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .style(Style::default().bg(palette.surface))
+        .border_style(Style::default().fg(palette.accent));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    if inner.height == 0 || inner.width == 0 {
+        return;
+    }
+    let list_height = inner.height.saturating_sub(1) as usize;
+    let inner_width = inner.width as usize;
+    if rows.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_to_width(&i18n::t("tui.completion.empty"), inner_width),
+                Style::default().fg(palette.text_faint).bg(palette.surface),
+            )))
+            .style(Style::default().bg(palette.surface)),
+            Rect::new(inner.x, inner.y, inner.width, 1),
+        );
+    } else {
+        let offset = if selected >= list_height && list_height > 0 {
+            selected + 1 - list_height
+        } else {
+            0
+        };
+        for (position, row) in rows.iter().enumerate().skip(offset).take(list_height) {
+            let y = inner.y + (position - offset) as u16;
+            let selected_row = position == selected;
+            let bg = if selected_row {
+                palette.surface_high
+            } else {
+                palette.surface
+            };
+            let mut spans = vec![Span::styled(
+                row.label.clone(),
+                Style::default()
+                    .fg(if selected_row {
+                        palette.accent
+                    } else {
+                        palette.text_bright
+                    })
+                    .bg(bg),
+            )];
+            if !row.detail.is_empty() {
+                spans.push(Span::styled(
+                    " · ".to_owned(),
+                    Style::default().fg(palette.text_muted).bg(bg),
+                ));
+                spans.push(Span::styled(
+                    row.detail.clone(),
+                    Style::default().fg(palette.text_muted).bg(bg),
+                ));
+            }
+            if !row.badge.is_empty() {
+                spans.push(Span::styled(
+                    format!("  {}", row.badge),
+                    Style::default().fg(palette.accent).bg(bg),
+                ));
+            }
+            let row_rect = Rect::new(inner.x, y, inner.width, 1);
+            frame.render_widget(
+                Paragraph::new(Line::from(clip_spans(spans, inner_width)))
+                    .style(row_style(selected_row, look)),
+                row_rect,
+            );
+            register_hit(app, row_rect, ClickAction::CompletionChoice(position));
+        }
+    }
+    if inner.height > 1 {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_to_width(&i18n::t("tui.completion.hint"), inner_width),
+                Style::default().fg(palette.text_faint).bg(palette.surface),
+            )))
+            .style(Style::default().bg(palette.surface)),
+            Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
+        );
     }
 }
 
@@ -810,72 +1039,93 @@ fn error_lines(app: &App, look: &Look, error: &UiError, color: Color) -> Vec<Lin
     lines
 }
 
-fn conversation_lines(app: &mut App, look: &Look, width: u16) -> Vec<Line<'static>> {
+struct RenderSegment {
+    lines: Rc<[Line<'static>]>,
+    clickable: Option<EntryId>,
+}
+
+fn segment(lines: Vec<Line<'static>>, clickable: Option<EntryId>) -> Option<RenderSegment> {
+    shared_segment(Rc::from(lines.into_boxed_slice()), clickable)
+}
+
+fn shared_segment(lines: Rc<[Line<'static>]>, clickable: Option<EntryId>) -> Option<RenderSegment> {
+    if lines.is_empty() {
+        return None;
+    }
+    Some(RenderSegment { lines, clickable })
+}
+
+fn wrap_owned_lines(lines: Vec<Line<'static>>, width: u16) -> Vec<Line<'static>> {
+    let mut wrapped = Vec::new();
+    for line in lines {
+        for row in wrap_line_spans(&line.spans, width.max(1) as usize) {
+            wrapped.push(Line {
+                style: line.style,
+                alignment: line.alignment,
+                spans: row,
+            });
+        }
+    }
+    wrapped
+}
+
+fn fixed_line(text: String, style: Style, width: u16) -> Vec<Line<'static>> {
+    wrap_owned_lines(vec![Line::from(Span::styled(text, style))], width)
+}
+
+fn push_segment_lines(
+    segments: &mut Vec<RenderSegment>,
+    lines: Vec<Line<'static>>,
+    clickable: Option<EntryId>,
+) {
+    if let Some(seg) = segment(lines, clickable) {
+        segments.push(seg);
+    }
+}
+
+fn conversation_segments(app: &mut App, look: &Look, width: u16) -> Vec<RenderSegment> {
     let palette = &look.palette;
-    let mut lines = Vec::new();
+    let mut segments: Vec<RenderSegment> = Vec::new();
+    let warning = Style::default().fg(palette.warning);
     if app.conversation.history_initial_loading {
-        lines.push(Line::from(Span::styled(
-            i18n::t("tui.hist.loading"),
-            Style::default().fg(palette.warning),
-        )));
+        push_segment_lines(
+            &mut segments,
+            fixed_line(i18n::t("tui.hist.loading"), warning, width),
+            None,
+        );
     }
     if app.conversation.history_earlier_loading {
-        lines.push(Line::from(Span::styled(
-            i18n::t("tui.hist.loading_earlier"),
-            Style::default().fg(palette.warning),
-        )));
+        push_segment_lines(
+            &mut segments,
+            fixed_line(i18n::t("tui.hist.loading_earlier"), warning, width),
+            None,
+        );
     }
-    if app.selected_bot().is_none() {
-        if app.bots.is_empty() {
-            if matches!(
-                app.connection,
-                ConnectionState::Connecting { .. } | ConnectionState::Retrying { .. }
-            ) {
-                lines.push(Line::from(Span::styled(
-                    i18n::t("tui.bots.loading"),
-                    Style::default().fg(palette.warning),
-                )));
-            }
-            lines.push(Line::from(Span::styled(
-                i18n::t("tui.bots.empty"),
-                Style::default().fg(palette.text_muted),
-            )));
-            lines.push(Line::from(Span::styled(
-                i18n::t("tui.bots.empty_hint"),
-                Style::default().fg(palette.text_faint),
-            )));
-        } else {
-            lines.push(Line::from(Span::styled(
-                i18n::t("tui.status.no_bot"),
-                Style::default().fg(palette.text_muted),
-            )));
-        }
+    let timeline_len = app.conversation.timeline.len();
+    if timeline_len > 0 {
+        push_segment_lines(&mut segments, vec![Line::default()], None);
     }
     let meta_name = app
         .selected_bot()
         .map(|row| display_field(app, &row.display_name))
         .unwrap_or_default();
     let meta_provider = i18n::t("tui.chat.meta_provider");
-    let timeline_len = app.conversation.timeline.len();
-    if timeline_len > 0 {
-        lines.push(Line::default());
-    }
     for index in 0..timeline_len {
-        let cache = &mut app.render_cache;
-        let entry = &app.conversation.timeline[index];
-        if !entry_lines(
-            entry,
+        let rendered = entry_lines(
+            &app.conversation.timeline[index],
             look,
             width,
             &meta_name,
             &meta_provider,
-            cache,
-            &mut lines,
-        ) {
-            continue;
-        }
-        if index + 1 < timeline_len {
-            lines.push(Line::default());
+            &mut app.render_cache,
+        );
+        if let Some(lines) = rendered {
+            if let Some(seg) = shared_segment(lines, None) {
+                segments.push(seg);
+            }
+            if index + 1 < timeline_len {
+                push_segment_lines(&mut segments, vec![Line::default()], None);
+            }
         }
     }
     app.render_cache.retain_timeline(&app.conversation.timeline);
@@ -884,32 +1134,58 @@ fn conversation_lines(app: &mut App, look: &Look, width: u16) -> Vec<Line<'stati
         && !app.conversation.history_initial_loading
         && app.selected_bot().is_some()
     {
-        lines.push(Line::from(Span::styled(
-            i18n::t("tui.hist.empty"),
-            Style::default().fg(palette.text_faint),
-        )));
+        push_segment_lines(
+            &mut segments,
+            fixed_line(
+                i18n::t("tui.hist.empty"),
+                Style::default().fg(palette.text_faint),
+                width,
+            ),
+            None,
+        );
     }
-    // 错误块放在时间线末尾：默认跟随底部时也能看到脱敏细节与指引，而不是被滚出可视区。
     if let Some(error) = &app.conversation.history_error {
-        if !lines.is_empty() {
-            lines.push(Line::default());
+        if !segments.is_empty() {
+            push_segment_lines(&mut segments, vec![Line::default()], None);
         }
-        lines.extend(error_lines(app, look, error, palette.error));
-        lines.push(Line::from(Span::styled(
-            i18n::t("tui.hist.retry_hint"),
-            Style::default().fg(palette.text_muted),
-        )));
+        push_segment_lines(
+            &mut segments,
+            wrap_owned_lines(error_lines(app, look, error, palette.error), width),
+            None,
+        );
+        push_segment_lines(
+            &mut segments,
+            fixed_line(
+                i18n::t("tui.hist.retry_hint"),
+                Style::default().fg(palette.text_muted),
+                width,
+            ),
+            None,
+        );
     }
     if let ConnectionState::Failed(error) = &app.connection {
-        if !lines.is_empty() {
-            lines.push(Line::default());
+        if !segments.is_empty() {
+            push_segment_lines(&mut segments, vec![Line::default()], None);
         }
-        lines.extend(error_lines(app, look, error, palette.error));
+        push_segment_lines(
+            &mut segments,
+            wrap_owned_lines(error_lines(app, look, error, palette.error), width),
+            None,
+        );
     }
-    if lines.is_empty() {
-        lines.push(Line::default());
+    if segments.is_empty() {
+        push_segment_lines(&mut segments, vec![Line::default()], None);
     }
-    lines
+    segments
+}
+
+#[cfg(test)]
+fn conversation_lines(app: &mut App, look: &Look, width: u16) -> Vec<Line<'static>> {
+    let segments = conversation_segments(app, look, width);
+    segments
+        .iter()
+        .flat_map(|segment| segment.lines.iter().cloned())
+        .collect()
 }
 
 fn entry_lines(
@@ -919,24 +1195,18 @@ fn entry_lines(
     meta_name: &str,
     meta_provider: &str,
     cache: &mut EntryRenderCache,
-    lines: &mut Vec<Line<'static>>,
-) -> bool {
+) -> Option<Rc<[Line<'static>]>> {
     let palette = &look.palette;
     let safe = sanitize_display_text(&entry.text);
     if safe.trim().is_empty() && !entry.streaming {
-        return false;
+        return None;
+    }
+    let key = markdown_key(entry, meta_name, meta_provider);
+    if let Some(rendered) = cache.get(&key) {
+        return Some(rendered);
     }
     let has_body = !safe.is_empty();
     let assistant = entry.role == ChatRole::Assistant;
-    let meta_key = if assistant {
-        format!("{meta_name}\u{1f}{meta_provider}")
-    } else {
-        String::new()
-    };
-    if let Some(rendered) = cache.get(entry, &safe, &meta_key) {
-        lines.extend(rendered);
-        return true;
-    }
     let muted_style = Style::default().fg(palette.text_muted);
     let faint_style = Style::default()
         .fg(palette.text_faint)
@@ -946,7 +1216,7 @@ fn entry_lines(
         ChatRole::User => {
             let base_style = Style::default().fg(palette.text_bright).bg(palette.surface);
             if width >= 5 {
-                let content_width = width - 5; // 左边框 1 + 内边距 2 + 右边距 2
+                let content_width = width - 5;
                 let block_style = Style::default().bg(palette.surface);
                 let border_style = Style::default().fg(palette.accent).bg(palette.surface);
                 let blank = || {
@@ -1050,9 +1320,104 @@ fn entry_lines(
             }
         }
     }
-    cache.insert(entry, &safe, &meta_key, rendered.clone());
-    lines.extend(rendered);
-    true
+    Some(cache.insert(key, rendered))
+}
+
+fn collect_visible(segments: &[RenderSegment], offset: usize, height: usize) -> Vec<Line<'static>> {
+    let end = offset.saturating_add(height);
+    let mut visible = Vec::with_capacity(height);
+    let mut cursor = 0usize;
+    for seg in segments {
+        let len = seg.lines.len();
+        let seg_end = cursor.saturating_add(len);
+        cursor = seg_end;
+        if seg_end <= offset {
+            continue;
+        }
+        if cursor > end {
+            let start = offset.saturating_sub(cursor - len).min(len);
+            let stop = end.saturating_sub(cursor - len).min(len);
+            visible.extend(seg.lines[start..stop].iter().cloned());
+            break;
+        }
+        let start = offset.saturating_sub(cursor - len);
+        visible.extend(seg.lines[start..].iter().cloned());
+        if visible.len() >= height {
+            break;
+        }
+    }
+    visible.truncate(height);
+    visible
+}
+
+fn render_segments(
+    frame: &mut Frame,
+    area: Rect,
+    look: &Look,
+    segments: &[RenderSegment],
+    scroll: &mut ScrollState,
+    hit_regions: &mut Vec<HitRegion>,
+) {
+    let palette = &look.palette;
+    let view_height = area.height as usize;
+    let total_lines: usize = segments.iter().map(|segment| segment.lines.len()).sum();
+    let old_max_scroll = scroll.max_scroll;
+    let max_scroll = total_lines.saturating_sub(view_height);
+    if scroll.scroll_back == 0 {
+        scroll.follow = true;
+        scroll.new_content = false;
+    }
+    if !scroll.follow && max_scroll > old_max_scroll {
+        scroll.scroll_back = scroll
+            .scroll_back
+            .saturating_add(max_scroll - old_max_scroll);
+    }
+    scroll.max_scroll = max_scroll;
+    scroll.viewport_lines = view_height.max(1);
+    scroll.scroll_back = scroll.scroll_back.min(max_scroll);
+    if scroll.scroll_back == 0 {
+        scroll.follow = true;
+        scroll.new_content = false;
+    }
+    let offset = if scroll.follow {
+        max_scroll
+    } else {
+        max_scroll.saturating_sub(scroll.scroll_back)
+    };
+    let visible = collect_visible(segments, offset, view_height);
+    frame.render_widget(
+        Paragraph::new(Text::from(visible))
+            .style(Style::default().fg(palette.text).bg(palette.background)),
+        area,
+    );
+    let mut start = 0usize;
+    let view_end = offset.saturating_add(view_height);
+    for seg in segments {
+        let seg_len = seg.lines.len();
+        let end = start.saturating_add(seg_len);
+        if let Some(id) = seg.clickable {
+            let visible_start = start.max(offset);
+            let visible_end = end.min(view_end);
+            if visible_start < visible_end {
+                let rect = Rect::new(
+                    area.x,
+                    area.y + (visible_start - offset) as u16,
+                    area.width,
+                    (visible_end - visible_start) as u16,
+                );
+                if rect.width > 0 && rect.height > 0 {
+                    hit_regions.push(HitRegion {
+                        rect,
+                        action: ClickAction::NativeToggleEntry(id),
+                    });
+                }
+            }
+        }
+        start = end;
+        if start >= view_end {
+            break;
+        }
+    }
 }
 
 fn draw_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
@@ -1060,46 +1425,20 @@ fn draw_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
         return;
     }
     let palette = &look.palette;
-    let width = area.width;
-    let view_height = area.height as usize;
     app.render_cache.prepare(CacheKey {
-        width,
+        width: area.width,
         mode: palette.mode,
         no_color: look.no_color,
     });
-    let lines = conversation_lines(app, look, width);
-    let paragraph = Paragraph::new(Text::from(lines))
-        .wrap(Wrap { trim: false })
-        .style(Style::default().fg(palette.text).bg(palette.background));
-    let total_lines = paragraph.line_count(width);
-    let old_max_scroll = app.scroll.max_scroll;
-    let max_scroll = total_lines.saturating_sub(view_height);
-    if app.scroll.scroll_back == 0 {
-        app.scroll.follow = true;
-        app.scroll.new_content = false;
-    }
-    if !app.scroll.follow && max_scroll > old_max_scroll {
-        // 内容增长（底部追加或顶部前置历史）时保持当前视口锚点，避免 offset 随 max_scroll 漂移。
-        app.scroll.scroll_back = app
-            .scroll
-            .scroll_back
-            .saturating_add(max_scroll - old_max_scroll);
-    }
-    app.scroll.max_scroll = max_scroll;
-    app.scroll.viewport_lines = view_height.max(1);
-    app.scroll.scroll_back = app.scroll.scroll_back.min(max_scroll);
-    if app.scroll.scroll_back == 0 {
-        app.scroll.follow = true;
-        app.scroll.new_content = false;
-    }
-    let offset = if app.scroll.follow {
-        max_scroll
-    } else {
-        max_scroll.saturating_sub(app.scroll.scroll_back)
-    };
-    let scroll_u16 = u16::try_from(offset).unwrap_or(u16::MAX);
-    frame.render_widget(paragraph.scroll((scroll_u16, 0)), area);
-
+    let segments = conversation_segments(app, look, area.width);
+    render_segments(
+        frame,
+        area,
+        look,
+        &segments,
+        &mut app.scroll,
+        &mut app.hit_regions,
+    );
     let mut overlay = Vec::new();
     if let Some(notice) = &app.notice {
         overlay.push(notice_text(app, notice));
@@ -1189,7 +1528,8 @@ fn draw_prompt_box(
     let focused = app.modal.is_none()
         && app.native.modal.is_none()
         && !app.help_open
-        && !app.sidebar_overlay_open();
+        && !app.sidebar_overlay_open()
+        && app.command_palette.is_none();
     let (input_value, input_cursor) = match app.mode {
         ChatMode::Workspace => (
             app.native.input.value().to_owned(),
@@ -1445,6 +1785,21 @@ fn draw_prompt_box(
                         .fg(palette.text_muted)
                         .bg(palette.surface_high),
                 ),
+                Span::styled(
+                    " · ".to_owned(),
+                    Style::default()
+                        .fg(palette.text_muted)
+                        .bg(palette.surface_high),
+                ),
+                Span::styled(
+                    i18n::t_args(
+                        "tui.effort.meta",
+                        &[("effort", app.native.reasoning_effort_label().as_str())],
+                    ),
+                    Style::default()
+                        .fg(palette.warning)
+                        .bg(palette.surface_high),
+                ),
             ];
             (spans, buttons)
         }
@@ -1460,47 +1815,7 @@ fn draw_prompt_box(
     }
 }
 
-fn workspace_slash_prefix(app: &App) -> Option<String> {
-    let trimmed = app.native.input.value().trim();
-    let rest = trimmed.strip_prefix('/')?;
-    if rest.chars().any(|character| character.is_whitespace()) {
-        return None;
-    }
-    if !rest.chars().all(|character| {
-        character.is_ascii_lowercase()
-            || character.is_ascii_digit()
-            || character == '-'
-            || character == '_'
-    }) {
-        return None;
-    }
-    Some(rest.to_owned())
-}
-
-fn slash_command_candidates(app: &App, query: &str) -> Vec<(String, String)> {
-    let mut rows: Vec<(String, String)> = Vec::new();
-    for (name, description) in [
-        ("resume", i18n::t("tui.command.resume")),
-        ("new", i18n::t("tui.command.new")),
-        ("model", i18n::t("tui.command.model")),
-        ("open", i18n::t("tui.command.open")),
-        ("help", i18n::t("tui.command.help")),
-        ("quit", i18n::t("tui.command.quit")),
-    ] {
-        if name.starts_with(query) {
-            rows.push((name.to_owned(), description));
-        }
-    }
-    for command in &app.native.commands {
-        if command.name.starts_with(query) && !rows.iter().any(|(name, _)| name == &command.name) {
-            rows.push((
-                command.name.clone(),
-                display_field(app, &command.description),
-            ));
-        }
-    }
-    rows
-}
+const SPINNER_FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
 fn composer_status_line(app: &App, look: &Look, width: u16) -> Option<Line<'static>> {
     if width == 0 {
@@ -1508,6 +1823,21 @@ fn composer_status_line(app: &App, look: &Look, width: u16) -> Option<Line<'stat
     }
     let palette = &look.palette;
     let style = |fg| Style::default().fg(fg).bg(palette.background);
+    if app.leader_active {
+        return Some(Line::from(clip_spans(
+            vec![
+                Span::styled(
+                    i18n::t("tui.leader.active"),
+                    style(palette.accent).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!("  {}", i18n::t("tui.leader.hint")),
+                    style(palette.text_muted),
+                ),
+            ],
+            width as usize,
+        )));
+    }
     let generating = match app.mode {
         ChatMode::Workspace => app.native.running,
         ChatMode::Bot => app
@@ -1515,51 +1845,57 @@ fn composer_status_line(app: &App, look: &Look, width: u16) -> Option<Line<'stat
             .as_ref()
             .is_some_and(|run| run.phase != super::app::RunPhase::Interrupted),
     };
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    if generating {
-        let name = match app.mode {
-            ChatMode::Workspace => Some(app.native.current_model_label()),
-            ChatMode::Bot => app
-                .selected_bot()
-                .map(|row| display_field(app, &row.display_name))
-                .filter(|name| !name.is_empty()),
-        };
-        if let Some(name) = name {
+    if !generating {
+        return None;
+    }
+    let spinner = SPINNER_FRAMES[(app.spin_tick as usize) % SPINNER_FRAMES.len()];
+    let mut spans: Vec<Span<'static>> = vec![
+        Span::styled(spinner.to_string(), style(palette.accent)),
+        Span::styled(" ".to_owned(), Style::default().bg(palette.background)),
+    ];
+    let name = match app.mode {
+        ChatMode::Workspace => Some(app.native.current_model_label()),
+        ChatMode::Bot => app
+            .selected_bot()
+            .map(|row| display_field(app, &row.display_name))
+            .filter(|name| !name.is_empty()),
+    };
+    if app.mode == ChatMode::Workspace {
+        if let Some(started) = app.native.run_started_at {
             spans.push(Span::styled(
-                truncate_to_width(&name, width as usize),
-                style(palette.accent),
+                format!("{:.1}s", started.elapsed().as_secs_f32()),
+                style(palette.text_muted),
             ));
-            spans.push(Span::styled(" · ".to_owned(), style(palette.text_muted)));
-        }
-        spans.push(Span::styled(
-            i18n::t("tui.chat.generating"),
-            style(palette.warning),
-        ));
-        return Some(Line::from(clip_spans(spans, width as usize)));
-    }
-    if app.mode != ChatMode::Workspace {
-        return None;
-    }
-    let query = workspace_slash_prefix(app)?;
-    let candidates = slash_command_candidates(app, &query);
-    if candidates.is_empty() {
-        return None;
-    }
-    for (index, (name, description)) in candidates.iter().enumerate() {
-        if index > 0 {
             spans.push(Span::styled(
-                "  ".to_owned(),
+                " · ".to_owned(),
                 Style::default().bg(palette.background),
             ));
         }
-        spans.push(Span::styled(format!("/{name}"), style(palette.accent)));
-        if !description.is_empty() {
+    }
+    if let Some(name) = name {
+        spans.push(Span::styled(
+            truncate_to_width(&name, width as usize),
+            style(palette.accent),
+        ));
+        if app.mode == ChatMode::Workspace {
             spans.push(Span::styled(
-                format!(" {description}"),
+                " · ".to_owned(),
+                Style::default().bg(palette.background),
+            ));
+            spans.push(Span::styled(
+                app.native.reasoning_effort_label(),
                 style(palette.text_muted),
             ));
         }
+        spans.push(Span::styled(
+            " · ".to_owned(),
+            Style::default().bg(palette.background),
+        ));
     }
+    spans.push(Span::styled(
+        i18n::t("tui.chat.generating"),
+        style(palette.warning),
+    ));
     Some(Line::from(clip_spans(spans, width as usize)))
 }
 
@@ -1814,6 +2150,7 @@ fn draw_workspace(frame: &mut Frame, app: &mut App, look: &Look) {
             };
             let placeholder = i18n::t("tui.input.placeholder");
             draw_prompt_box(frame, layout.prompt, app, look, &placeholder, disabled);
+            draw_completion_popup(frame, layout.prompt, app, look);
         }
         if !layout.footer.is_empty() {
             draw_footer(frame, layout.footer, app, look);
@@ -2011,6 +2348,7 @@ fn draw_native_home(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     if prompt_rect.height >= 5 {
         let placeholder = i18n::t("tui.input.home_placeholder");
         draw_prompt_box(frame, prompt_rect, app, look, &placeholder, None);
+        draw_completion_popup(frame, prompt_rect, app, look);
     }
     if footer_y < area.y + area.height {
         let footer = Rect::new(home_x, footer_y, home_width, 1);
@@ -2347,11 +2685,6 @@ enum NativeDiffKind {
 struct NativeDiffLine {
     kind: NativeDiffKind,
     text: String,
-}
-
-struct NativeConversationRender {
-    lines: Vec<Line<'static>>,
-    clickables: Vec<(usize, usize, EntryId)>,
 }
 
 fn native_compact_meta(meta: &NativeEntryMeta) -> bool {
@@ -2823,24 +3156,54 @@ fn native_meta_entry_lines(
     lines
 }
 
-fn native_conversation_lines(app: &mut App, look: &Look, width: u16) -> NativeConversationRender {
+fn native_meta_cached(
+    entry: &ChatEntry,
+    meta: &NativeEntryMeta,
+    expanded: bool,
+    look: &Look,
+    width: u16,
+    cache: &mut EntryRenderCache,
+) -> Option<Rc<[Line<'static>]>> {
+    let key = native_meta_key(entry, meta, expanded);
+    if let Some(rendered) = cache.get(&key) {
+        return Some(rendered);
+    }
+    let rendered = native_meta_entry_lines(entry, meta, expanded, look, width);
+    if rendered.is_empty() {
+        return None;
+    }
+    Some(cache.insert(key, rendered))
+}
+
+fn native_conversation_segments(app: &mut App, look: &Look, width: u16) -> Vec<RenderSegment> {
     let palette = &look.palette;
-    let mut lines = Vec::new();
+    let mut segments: Vec<RenderSegment> = Vec::new();
+    let warning = Style::default().fg(palette.warning);
     if app.native.timeline_loading && app.native.timeline.is_empty() {
-        lines.push(Line::from(Span::styled(
-            i18n::t("tui.native.loading_session"),
-            Style::default().fg(palette.warning),
-        )));
+        push_segment_lines(
+            &mut segments,
+            fixed_line(i18n::t("tui.native.loading_session"), warning, width),
+            None,
+        );
     }
     if let NativeConnection::Failed(error) = &app.native.connection {
-        lines.extend(error_lines(app, look, error, palette.error));
-        lines.push(Line::default());
+        push_segment_lines(
+            &mut segments,
+            wrap_owned_lines(error_lines(app, look, error, palette.error), width),
+            None,
+        );
+        push_segment_lines(&mut segments, vec![Line::default()], None);
     }
     if app.native.timeline.is_empty() && !app.native.timeline_loading {
-        lines.push(Line::from(Span::styled(
-            i18n::t("tui.hist.empty"),
-            Style::default().fg(palette.text_faint),
-        )));
+        push_segment_lines(
+            &mut segments,
+            fixed_line(
+                i18n::t("tui.hist.empty"),
+                Style::default().fg(palette.text_faint),
+                width,
+            ),
+            None,
+        );
     }
     let meta_name = app
         .native
@@ -2856,9 +3219,8 @@ fn native_conversation_lines(app: &mut App, look: &Look, width: u16) -> NativeCo
         .unwrap_or_else(|| "DSH".to_owned());
     let timeline_len = app.native.timeline.len();
     if timeline_len > 0 {
-        lines.push(Line::default());
+        push_segment_lines(&mut segments, vec![Line::default()], None);
     }
-    let mut clickables: Vec<(usize, usize, EntryId)> = Vec::new();
     let mut prev_compact = false;
     {
         let native = &app.native;
@@ -2869,48 +3231,36 @@ fn native_conversation_lines(app: &mut App, look: &Look, width: u16) -> NativeCo
             let expanded = native.expanded_entries.contains(&entry.id);
             let compact = meta.is_some_and(native_compact_meta);
             if index > 0 && !(prev_compact && compact) {
-                lines.push(Line::default());
+                push_segment_lines(&mut segments, vec![Line::default()], None);
             }
-            let start = lines.len();
             let rendered = if let Some(meta) = meta {
-                let rendered_lines = native_meta_entry_lines(entry, meta, expanded, look, width);
-                let ok = !rendered_lines.is_empty();
-                lines.extend(rendered_lines);
-                ok
+                native_meta_cached(entry, meta, expanded, look, width, cache)
+                    .and_then(|lines| shared_segment(lines, Some(entry.id)))
             } else {
-                entry_lines(
-                    entry,
-                    look,
-                    width,
-                    &meta_name,
-                    &meta_provider,
-                    cache,
-                    &mut lines,
-                )
+                entry_lines(entry, look, width, &meta_name, &meta_provider, cache)
+                    .and_then(|lines| shared_segment(lines, None))
             };
-            if rendered {
-                let end = lines.len();
-                if meta.is_some() && end > start {
-                    clickables.push((start, end, entry.id));
-                }
+            if let Some(seg) = rendered {
+                segments.push(seg);
                 prev_compact = compact;
             }
         }
         cache.retain_timeline(&native.timeline);
     }
     if let Some(notice) = &app.native.notice {
-        if !lines.is_empty() {
-            lines.push(Line::default());
+        if !segments.is_empty() {
+            push_segment_lines(&mut segments, vec![Line::default()], None);
         }
-        lines.push(Line::from(Span::styled(
-            notice.clone(),
-            Style::default().fg(palette.warning),
-        )));
+        push_segment_lines(
+            &mut segments,
+            fixed_line(notice.clone(), warning, width),
+            None,
+        );
     }
-    if lines.is_empty() {
-        lines.push(Line::default());
+    if segments.is_empty() {
+        push_segment_lines(&mut segments, vec![Line::default()], None);
     }
-    NativeConversationRender { lines, clickables }
+    segments
 }
 
 fn draw_native_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
@@ -2918,66 +3268,29 @@ fn draw_native_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: 
         return;
     }
     let palette = &look.palette;
-    let width = area.width;
-    let view_height = area.height as usize;
     app.render_cache.prepare(CacheKey {
-        width,
+        width: area.width,
         mode: palette.mode,
         no_color: look.no_color,
     });
-    let NativeConversationRender { lines, clickables } =
-        native_conversation_lines(app, look, width);
-    let paragraph = Paragraph::new(Text::from(lines))
-        .wrap(Wrap { trim: false })
-        .style(Style::default().fg(palette.text).bg(palette.background));
-    let total_lines = paragraph.line_count(width);
-    let old_max_scroll = app.native.scroll.max_scroll;
-    let max_scroll = total_lines.saturating_sub(view_height);
-    if app.native.scroll.scroll_back == 0 {
-        app.native.scroll.follow = true;
-        app.native.scroll.new_content = false;
-    }
-    if !app.native.scroll.follow && max_scroll > old_max_scroll {
-        app.native.scroll.scroll_back = app
-            .native
-            .scroll
-            .scroll_back
-            .saturating_add(max_scroll - old_max_scroll);
-    }
-    app.native.scroll.max_scroll = max_scroll;
-    app.native.scroll.viewport_lines = view_height.max(1);
-    app.native.scroll.scroll_back = app.native.scroll.scroll_back.min(max_scroll);
-    if app.native.scroll.scroll_back == 0 {
-        app.native.scroll.follow = true;
-        app.native.scroll.new_content = false;
-    }
-    let offset = if app.native.scroll.follow {
-        max_scroll
-    } else {
-        max_scroll.saturating_sub(app.native.scroll.scroll_back)
-    };
-    let scroll_u16 = u16::try_from(offset).unwrap_or(u16::MAX);
-    frame.render_widget(paragraph.scroll((scroll_u16, 0)), area);
-    for (start, end, id) in clickables {
-        let visible_start = start.max(offset);
-        let visible_end = end.min(offset.saturating_add(view_height));
-        if visible_start < visible_end {
-            let rect = Rect::new(
-                area.x,
-                area.y + (visible_start - offset) as u16,
-                area.width,
-                (visible_end - visible_start) as u16,
-            );
-            register_hit(app, rect, ClickAction::NativeToggleEntry(id));
-        }
-    }
-    if app.native.running && !app.native.timeline.is_empty() {
-        let has_streaming = app.native.timeline.iter().any(|entry| entry.streaming);
-        if !has_streaming {
-            // 运行状态由流式条目或提示框显示，不额外覆盖时间线文本。
-        }
+    let segments = native_conversation_segments(app, look, area.width);
+    render_segments(
+        frame,
+        area,
+        look,
+        &segments,
+        &mut app.native.scroll,
+        &mut app.hit_regions,
+    );
+    let mut overlay = Vec::new();
+    if let Some(notice) = &app.native.notice {
+        overlay.push(sanitize_single_line(notice));
     }
     if app.native.scroll.new_content && !app.native.scroll.follow {
+        overlay.push(i18n::t("tui.chat.new_content"));
+    }
+    if !overlay.is_empty() {
+        let text = overlay.join(" · ");
         let row = Rect::new(
             area.x,
             area.y + area.height.saturating_sub(1),
@@ -2987,7 +3300,7 @@ fn draw_native_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: 
         frame.render_widget(Clear, row);
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                i18n::t("tui.chat.new_content"),
+                truncate_to_width(&text, area.width as usize),
                 Style::default()
                     .fg(palette.warning)
                     .add_modifier(Modifier::BOLD),
@@ -2998,333 +3311,525 @@ fn draw_native_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: 
     }
 }
 
+struct ListDialog<'a> {
+    title: &'a str,
+    query: &'a InputState,
+    rows: &'a [PickerRow],
+    selected: usize,
+    empty_text: &'a str,
+    hint: &'a str,
+}
+
+fn draw_searchable_list_dialog(
+    frame: &mut Frame,
+    area: Rect,
+    app: &mut App,
+    look: &Look,
+    dialog: ListDialog<'_>,
+) {
+    let ListDialog {
+        title,
+        query,
+        rows,
+        selected,
+        empty_text,
+        hint,
+    } = dialog;
+    register_hit(app, area, ClickAction::DismissOverlay);
+    let palette = &look.palette;
+    let width = native_dialog_width(area, 40, 74);
+    let desired_height = (rows.len().min(12) as u16).saturating_add(5);
+    let inner = draw_dialog(
+        frame,
+        area,
+        title.to_owned(),
+        width,
+        desired_height.min(area.height),
+        look,
+    );
+    if inner.height == 0 || inner.width == 0 {
+        return;
+    }
+    let inner_width = inner.width as usize;
+    let visible = visible_input(query.input(), inner_width);
+    let input_style = Style::default()
+        .fg(palette_text_bright(palette))
+        .bg(palette.surface);
+    let carat_style = input_style.add_modifier(Modifier::REVERSED);
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    if !visible.before.is_empty() {
+        spans.push(Span::styled(visible.before, input_style));
+    }
+    spans.push(Span::styled(visible.cursor, carat_style));
+    if !visible.after.is_empty() {
+        spans.push(Span::styled(visible.after, input_style));
+    }
+    if query.is_blank() {
+        let placeholder = truncate_to_width(&i18n::t("tui.search.placeholder"), inner_width);
+        spans = vec![Span::styled(
+            format!("{} {}", placeholder, " "),
+            Style::default().fg(palette.text_muted).bg(palette.surface),
+        )];
+    }
+    frame.render_widget(
+        Paragraph::new(Line::from(clip_spans(spans, inner_width)))
+            .style(Style::default().bg(palette.surface)),
+        Rect::new(inner.x, inner.y, inner.width, 1),
+    );
+    let row_y = inner.y.saturating_add(2);
+    let list_height = inner.height.saturating_sub(3) as usize;
+    let offset = if selected >= list_height && list_height > 0 {
+        selected + 1 - list_height
+    } else {
+        0
+    };
+    if rows.is_empty() {
+        if list_height > 0 {
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    truncate_to_width(empty_text, inner_width),
+                    Style::default().fg(palette.text_faint).bg(palette.surface),
+                )))
+                .style(Style::default().bg(palette.surface)),
+                Rect::new(inner.x, row_y, inner.width, 1),
+            );
+        }
+    } else {
+        for (position, row) in rows.iter().enumerate().skip(offset).take(list_height) {
+            let y = row_y + (position - offset) as u16;
+            if y >= inner.y.saturating_add(inner.height).saturating_sub(1) {
+                break;
+            }
+            let selected_row = position == selected;
+            let mut spans = vec![Span::styled(
+                row.label.clone(),
+                Style::default()
+                    .fg(if selected_row {
+                        palette.accent
+                    } else {
+                        palette.text_bright
+                    })
+                    .bg(if selected_row {
+                        palette.surface_high
+                    } else {
+                        palette.surface
+                    }),
+            )];
+            if !row.detail.is_empty() {
+                spans.push(Span::styled(
+                    " · ".to_owned(),
+                    Style::default().fg(palette.text_muted).bg(if selected_row {
+                        palette.surface_high
+                    } else {
+                        palette.surface
+                    }),
+                ));
+                spans.push(Span::styled(
+                    row.detail.clone(),
+                    Style::default().fg(palette.text_muted).bg(if selected_row {
+                        palette.surface_high
+                    } else {
+                        palette.surface
+                    }),
+                ));
+            }
+            if !row.badge.is_empty() {
+                spans.push(Span::styled(
+                    format!("  {}", row.badge),
+                    Style::default().fg(palette.accent).bg(if selected_row {
+                        palette.surface_high
+                    } else {
+                        palette.surface
+                    }),
+                ));
+            }
+            let rect = Rect::new(inner.x, y, inner.width, 1);
+            frame.render_widget(
+                Paragraph::new(Line::from(clip_spans(spans, inner_width)))
+                    .style(row_style(selected_row, look)),
+                rect,
+            );
+            register_hit(app, rect, ClickAction::ModalChoice(position));
+        }
+    }
+    if inner.height > 1 {
+        let hint_y = inner.y + inner.height - 1;
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_to_width(hint, inner_width),
+                Style::default().fg(palette.text_faint),
+            )))
+            .style(Style::default().bg(palette.surface)),
+            Rect::new(inner.x, hint_y, inner.width, 1),
+        );
+    }
+}
+
+fn palette_text_bright(palette: &Palette) -> Color {
+    palette.text_bright
+}
+
+struct InputDialog<'a> {
+    title: &'a str,
+    input: &'a InputState,
+    hint: &'a str,
+    error: Option<&'a str>,
+    submit_label: &'a str,
+    cancel_label: &'a str,
+}
+
+fn draw_input_dialog(
+    frame: &mut Frame,
+    area: Rect,
+    app: &mut App,
+    look: &Look,
+    dialog: InputDialog<'_>,
+) {
+    let InputDialog {
+        title,
+        input,
+        hint,
+        error,
+        submit_label,
+        cancel_label,
+    } = dialog;
+    register_hit(app, area, ClickAction::DismissOverlay);
+    let palette = &look.palette;
+    let width = native_dialog_width(area, 40, 70);
+    let inner = draw_dialog(frame, area, title.to_owned(), width, 8, look);
+    if inner.height < 3 || inner.width == 0 {
+        return;
+    }
+    let inner_width = inner.width as usize;
+    let visible = visible_input(input.input(), inner_width);
+    let style = Style::default().fg(palette.text_bright).bg(palette.surface);
+    let mut spans = Vec::new();
+    if !visible.before.is_empty() {
+        spans.push(Span::styled(visible.before, style));
+    }
+    spans.push(Span::styled(
+        visible.cursor,
+        style.add_modifier(Modifier::REVERSED),
+    ));
+    if !visible.after.is_empty() {
+        spans.push(Span::styled(visible.after, style));
+    }
+    frame.render_widget(
+        Paragraph::new(Line::from(clip_spans(spans, inner_width)))
+            .style(Style::default().bg(palette.surface)),
+        Rect::new(inner.x, inner.y, inner.width, 1),
+    );
+    if let Some(error) = error {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_to_width(error, inner_width),
+                Style::default().fg(palette.error),
+            )))
+            .style(Style::default().bg(palette.surface)),
+            Rect::new(inner.x, inner.y.saturating_add(1), inner.width, 1),
+        );
+    }
+    let button_y = inner.y + inner.height.saturating_sub(2);
+    let submit = format!(" {} ", submit_label);
+    let cancel = format!(" {} ", cancel_label);
+    let submit_width = display_width(&submit) as u16;
+    let cancel_width = display_width(&cancel) as u16;
+    let submit_rect = Rect::new(inner.x, button_y, submit_width.min(inner.width), 1);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            truncate_to_width(&submit, inner.width as usize),
+            Style::default().fg(palette.accent).bg(palette.surface_high),
+        )))
+        .style(Style::default().bg(palette.surface_high)),
+        submit_rect,
+    );
+    register_hit(app, submit_rect, ClickAction::ModalConfirm);
+    if inner.width > submit_width + 1 {
+        let cancel_rect = Rect::new(
+            inner.x + submit_width + 1,
+            button_y,
+            cancel_width.min(inner.width.saturating_sub(submit_width + 1)),
+            1,
+        );
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_to_width(&cancel, inner.width as usize),
+                Style::default().fg(palette.text_muted).bg(palette.surface),
+            ))),
+            cancel_rect,
+        );
+        register_hit(app, cancel_rect, ClickAction::ModalCancel);
+    }
+    if inner.height >= 5 {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_to_width(hint, inner_width),
+                Style::default().fg(palette.text_faint),
+            )))
+            .style(Style::default().bg(palette.surface)),
+            Rect::new(inner.x, button_y.saturating_sub(1), inner.width, 1),
+        );
+    }
+}
+
 fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     let Some(modal) = app.native.modal.clone() else {
         return;
     };
-    register_hit(app, area, ClickAction::DismissOverlay);
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
     let palette = &look.palette;
     match modal {
-        NativeModal::ModelPicker { selected } => {
-            let choices = app.native.modal_model_choices();
-            let hint = i18n::t("tui.native.modal.model_hint");
-            let width = native_dialog_width(area, 40, 70);
-            let desired_height = (choices.len() as u16 + 4).min(area.height);
-            let inner = draw_dialog(
+        NativeModal::ModelPicker { selected, query } => {
+            let rows: Vec<PickerRow> = app
+                .filtered_model_choices(query.value())
+                .into_iter()
+                .map(|choice| PickerRow {
+                    label: choice.display_name().to_owned(),
+                    detail: choice.provider_display().to_owned(),
+                    badge: choice.reasoning_effort.unwrap_or_default(),
+                    value: choice.model,
+                    command: None,
+                })
+                .collect();
+            draw_searchable_list_dialog(
                 frame,
                 area,
-                i18n::t("tui.native.modal.model_title"),
-                width,
-                desired_height,
+                app,
                 look,
+                ListDialog {
+                    title: &i18n::t("tui.native.modal.model_title"),
+                    query: &query,
+                    rows: &rows,
+                    selected,
+                    empty_text: &i18n::t("tui.native.model_empty"),
+                    hint: &i18n::t("tui.native.modal.model_hint"),
+                },
             );
-            if inner.height == 0 || inner.width == 0 {
-                return;
-            }
-            let viewport = inner.height.saturating_sub(1) as usize;
-            let offset = if selected >= viewport {
-                selected + 1 - viewport
-            } else {
-                0
-            };
-            for (position, choice) in choices.iter().enumerate().skip(offset).take(viewport) {
-                let row = Rect::new(
-                    inner.x,
-                    inner.y + (position - offset) as u16,
-                    inner.width,
-                    1,
-                );
-                let selected_row = position == selected;
-                let spans = vec![
-                    Span::styled(
-                        truncate_to_width(choice.provider_display(), inner.width as usize / 3),
-                        Style::default().fg(palette.text_muted),
-                    ),
-                    Span::styled(" · ", Style::default().fg(palette.text_muted)),
-                    Span::styled(
-                        truncate_to_width(choice.display_name(), inner.width as usize / 2),
-                        Style::default().fg(if selected_row {
-                            palette.accent
-                        } else {
-                            palette.text_bright
-                        }),
-                    ),
-                ];
-                frame.render_widget(
-                    Paragraph::new(Line::from(clip_spans(spans, inner.width as usize)))
-                        .style(row_style(selected_row, look)),
-                    row,
-                );
-                register_hit(app, row, ClickAction::ModalChoice(position));
-            }
-            if inner.height > 1 {
-                let hint_row = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-                frame.render_widget(
-                    Paragraph::new(Line::from(Span::styled(
-                        truncate_to_width(&hint, inner.width as usize),
-                        Style::default().fg(palette.text_faint),
-                    )))
-                    .style(Style::default().bg(palette.surface)),
-                    hint_row,
-                );
-            }
         }
-        NativeModal::SessionPicker { selected } => {
-            let rows = app.native.modal_session_rows();
-            let hint = i18n::t("tui.native.modal.sessions_hint");
-            let count = rows.len() + 1;
-            let width = native_dialog_width(area, 40, 70);
-            let desired_height = (count as u16 + 4).min(area.height);
-            let inner = draw_dialog(
+        NativeModal::SessionPicker { selected, query } => {
+            let rows: Vec<PickerRow> = app
+                .filtered_session_rows(query.value())
+                .into_iter()
+                .map(|(id, title, running, pinned)| {
+                    let mut badge = String::new();
+                    if pinned {
+                        badge.push_str(&i18n::t("tui.native.pinned_marker"));
+                    }
+                    if running {
+                        if !badge.is_empty() {
+                            badge.push(' ');
+                        }
+                        badge.push_str(&i18n::t("tui.native.running_marker"));
+                    }
+                    PickerRow {
+                        label: title,
+                        detail: String::new(),
+                        badge,
+                        value: id,
+                        command: None,
+                    }
+                })
+                .collect();
+            draw_searchable_list_dialog(
                 frame,
                 area,
-                i18n::t("tui.native.modal.sessions_title"),
-                width,
-                desired_height,
+                app,
                 look,
+                ListDialog {
+                    title: &i18n::t("tui.native.modal.sessions_title"),
+                    query: &query,
+                    rows: &rows,
+                    selected,
+                    empty_text: &i18n::t("tui.native.modal.sessions_empty"),
+                    hint: &i18n::t("tui.native.modal.sessions_hint_inline"),
+                },
             );
-            if inner.height == 0 || inner.width == 0 {
-                return;
-            }
-            let viewport = inner.height.saturating_sub(1) as usize;
-            let offset = if selected >= viewport {
-                selected + 1 - viewport
+        }
+        NativeModal::GlobalSearch {
+            query,
+            selected,
+            results,
+            loading,
+            ..
+        } => {
+            let rows: Vec<PickerRow> = results
+                .into_iter()
+                .map(|hit| PickerRow {
+                    label: hit.session_title,
+                    detail: sanitize_single_line(&hit.snippet),
+                    badge: String::new(),
+                    value: hit.session_id,
+                    command: None,
+                })
+                .collect();
+            let empty = if loading {
+                i18n::t("tui.native.modal.search_loading")
             } else {
-                0
+                i18n::t("tui.native.modal.search_empty")
             };
-            let labels: Vec<(String, bool)> =
-                std::iter::once((i18n::t("tui.native.modal.sessions_new"), false))
-                    .chain(rows.into_iter().map(|(_, title, running)| (title, running)))
-                    .collect();
-            for (position, (title, running)) in
-                labels.iter().enumerate().skip(offset).take(viewport)
-            {
-                let row = Rect::new(
-                    inner.x,
-                    inner.y + (position - offset) as u16,
-                    inner.width,
-                    1,
-                );
-                let selected_row = position == selected;
-                let mut spans = vec![Span::styled(
-                    truncate_to_width(title, inner.width.saturating_sub(3) as usize),
-                    Style::default(),
-                )];
-                if *running {
-                    spans.push(Span::styled(" ●", Style::default().fg(palette.warning)));
-                }
-                frame.render_widget(
-                    Paragraph::new(Line::from(clip_spans(spans, inner.width as usize)))
-                        .style(row_style(selected_row, look)),
-                    row,
-                );
-                register_hit(app, row, ClickAction::ModalChoice(position));
-            }
-            if rows_empty_sessions(app) && inner.height > 1 {
-                frame.render_widget(
-                    Paragraph::new(Line::from(Span::styled(
-                        i18n::t("tui.native.modal.sessions_empty"),
-                        Style::default().fg(palette.text_faint),
-                    )))
-                    .style(Style::default().bg(palette.surface)),
-                    Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
-                );
-            } else if inner.height > 1 {
-                frame.render_widget(
-                    Paragraph::new(Line::from(Span::styled(
-                        truncate_to_width(&hint, inner.width as usize),
-                        Style::default().fg(palette.text_faint),
-                    )))
-                    .style(Style::default().bg(palette.surface)),
-                    Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
-                );
-            }
+            draw_searchable_list_dialog(
+                frame,
+                area,
+                app,
+                look,
+                ListDialog {
+                    title: &i18n::t("tui.native.modal.search_title"),
+                    query: &query,
+                    rows: &rows,
+                    selected,
+                    empty_text: &empty,
+                    hint: &i18n::t("tui.native.modal.search_hint"),
+                },
+            );
+        }
+        NativeModal::EffortPicker { selected, query } => {
+            let rows: Vec<PickerRow> = app
+                .filtered_effort_options(query.value())
+                .into_iter()
+                .map(|option| PickerRow {
+                    label: if option == "default" {
+                        i18n::t("tui.effort.default")
+                    } else {
+                        option.to_owned()
+                    },
+                    detail: String::new(),
+                    badge: String::new(),
+                    value: option.to_owned(),
+                    command: None,
+                })
+                .collect();
+            draw_searchable_list_dialog(
+                frame,
+                area,
+                app,
+                look,
+                ListDialog {
+                    title: &i18n::t("tui.effort.title"),
+                    query: &query,
+                    rows: &rows,
+                    selected,
+                    empty_text: &i18n::t("tui.effort.empty"),
+                    hint: &i18n::t("tui.effort.hint"),
+                },
+            );
+        }
+        NativeModal::RenameSession { input, .. } => {
+            draw_input_dialog(
+                frame,
+                area,
+                app,
+                look,
+                InputDialog {
+                    title: &i18n::t("tui.native.rename.title"),
+                    input: &input,
+                    hint: &i18n::t("tui.native.rename.hint"),
+                    error: None,
+                    submit_label: &i18n::t("tui.native.rename.submit"),
+                    cancel_label: &i18n::t("tui.native.modal.open_dir_cancel"),
+                },
+            );
         }
         NativeModal::OpenDirectory { input, error } => {
-            let width = native_dialog_width(area, 40, 70);
-            let inner = draw_dialog(
+            draw_input_dialog(
                 frame,
                 area,
-                i18n::t("tui.native.modal.open_dir_title"),
-                width,
-                9,
+                app,
                 look,
+                InputDialog {
+                    title: &i18n::t("tui.native.modal.open_dir_title"),
+                    input: &input,
+                    hint: &i18n::t("tui.native.modal.open_dir_hint"),
+                    error: error.as_deref(),
+                    submit_label: &i18n::t("tui.native.modal.open_dir_submit"),
+                    cancel_label: &i18n::t("tui.native.modal.open_dir_cancel"),
+                },
             );
-            if inner.height == 0 || inner.width == 0 {
-                return;
-            }
-            let hint = i18n::t("tui.native.modal.open_dir_hint");
-            let prompt = i18n::t("tui.native.directory.empty");
-            let _ = prompt;
-            let mut lines = vec![
-                Line::from(Span::styled(
-                    truncate_to_width(&hint, inner.width as usize),
-                    Style::default().fg(palette.text_muted),
-                )),
-                Line::default(),
-            ];
-            let visible = visible_input(input.input(), inner.width.saturating_sub(1) as usize);
-            lines.push(Line::from(vec![
-                Span::styled(visible.before, Style::default().fg(palette.text_bright)),
-                Span::styled(
-                    visible.cursor,
-                    Style::default()
-                        .fg(palette.text_bright)
-                        .add_modifier(Modifier::REVERSED),
-                ),
-                Span::styled(visible.after, Style::default().fg(palette.text_bright)),
-            ]));
-            if let Some(error) = error {
-                lines.push(Line::from(Span::styled(
-                    truncate_to_width(&error, inner.width as usize),
-                    Style::default().fg(palette.error),
-                )));
-            } else {
-                lines.push(Line::default());
-            }
-            lines.push(Line::default());
-            let mut button_spans = vec![Span::styled(
-                format!(" {} ", i18n::t("tui.native.modal.open_dir_submit")),
-                Style::default()
-                    .fg(palette.accent)
-                    .bg(palette.surface_high)
-                    .add_modifier(Modifier::BOLD),
-            )];
-            button_spans.push(Span::styled("  ", Style::default()));
-            button_spans.push(Span::styled(
-                format!(" {} ", i18n::t("tui.native.modal.open_dir_cancel")),
-                Style::default().fg(palette.text_muted),
-            ));
-            lines.push(Line::from(button_spans));
-            let paragraph = Paragraph::new(Text::from(lines))
-                .wrap(Wrap { trim: false })
-                .style(Style::default().bg(palette.surface));
-            frame.render_widget(paragraph, inner);
-            let button_y = (inner.y + 5).min(inner.y + inner.height.saturating_sub(1));
-            let submit_w = display_width(&i18n::t("tui.native.modal.open_dir_submit")) as u16 + 2;
-            let cancel_w = display_width(&i18n::t("tui.native.modal.open_dir_cancel")) as u16 + 2;
-            let submit_rect = Rect::new(inner.x, button_y, submit_w.min(inner.width), 1);
-            register_hit(app, submit_rect, ClickAction::ModalConfirm);
-            let cancel_x = inner.x + submit_w + 2;
-            if cancel_x < inner.x + inner.width {
-                register_hit(
-                    app,
-                    Rect::new(
-                        cancel_x,
-                        button_y,
-                        cancel_w.min(inner.width - submit_w - 2),
-                        1,
-                    ),
-                    ClickAction::ModalCancel,
-                );
-            }
         }
         NativeModal::WorkspaceConfirm { path, selected_add } => {
-            let width = native_dialog_width(area, 40, 74);
+            register_hit(app, area, ClickAction::DismissOverlay);
+            let width = native_dialog_width(area, 40, 70);
             let inner = draw_dialog(
                 frame,
                 area,
                 i18n::t("tui.native.modal.workspace_title"),
                 width,
-                11,
+                10,
                 look,
             );
-            if inner.height == 0 || inner.width == 0 {
+            if inner.height < 3 || inner.width == 0 {
                 return;
             }
-            let body = i18n::t_args(
+            let text = i18n::t_args(
                 "tui.native.modal.workspace_body",
-                &[("path", path.to_string_lossy().as_ref())],
+                &[("path", path.display().to_string().as_str())],
             );
-            let add = format!(" {} ", i18n::t("tui.native.modal.workspace_add"));
-            let skip = format!(" {} ", i18n::t("tui.native.modal.workspace_skip"));
-            let prefix = vec![
-                Line::from(Span::styled(
-                    truncate_to_width(&path.to_string_lossy(), inner.width as usize),
-                    Style::default().fg(palette.text_bright),
-                )),
-                Line::default(),
-                Line::from(Span::styled(body, Style::default().fg(palette.text_muted))),
-                Line::default(),
-            ];
-            let prefix_count = Paragraph::new(Text::from(prefix.clone()))
-                .wrap(Wrap { trim: false })
-                .line_count(inner.width) as u16;
-            let hint = Line::from(Span::styled(
-                i18n::t("tui.native.modal.workspace_hint"),
-                Style::default().fg(palette.text_faint),
-            ));
-            let button_line = Line::from(vec![
-                Span::styled(
-                    add.clone(),
-                    if selected_add {
-                        Style::default()
-                            .fg(palette.accent)
-                            .bg(palette.surface_high)
-                            .add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default().fg(palette.text)
-                    },
-                ),
-                Span::raw("  "),
-                Span::styled(
-                    skip.clone(),
-                    if !selected_add {
-                        Style::default()
-                            .fg(palette.accent)
-                            .bg(palette.surface_high)
-                            .add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default().fg(palette.text)
-                    },
-                ),
-            ]);
+            let body = wrap_line_spans(
+                &[Span::styled(text, Style::default().fg(palette.text))],
+                inner.width as usize,
+            );
+            for (offset, row) in body
+                .iter()
+                .take(inner.height.saturating_sub(3) as usize)
+                .enumerate()
+            {
+                frame.render_widget(
+                    Paragraph::new(Line::from(clip_spans(row.clone(), inner.width as usize)))
+                        .style(Style::default().bg(palette.surface)),
+                    Rect::new(inner.x, inner.y + offset as u16, inner.width, 1),
+                );
+            }
+            let add = i18n::t("tui.native.modal.workspace_add");
+            let skip = i18n::t("tui.native.modal.workspace_skip");
+            let button_y = inner.y + inner.height - 2;
+            let add_style = if selected_add {
+                Style::default().fg(palette.accent).bg(palette.surface_high)
+            } else {
+                Style::default().fg(palette.text).bg(palette.surface)
+            };
+            let skip_style = if selected_add {
+                Style::default().fg(palette.text).bg(palette.surface)
+            } else {
+                Style::default().fg(palette.accent).bg(palette.surface_high)
+            };
+            let half = inner.width / 2;
+            let add_rect = Rect::new(inner.x, button_y, half, 1);
+            let skip_rect = Rect::new(inner.x + half, button_y, inner.width - half, 1);
             frame.render_widget(
-                Paragraph::new(Text::from(prefix))
-                    .wrap(Wrap { trim: false })
-                    .style(Style::default().bg(palette.surface)),
-                inner,
+                Paragraph::new(Line::from(Span::styled(
+                    truncate_to_width(&format!(" {add} "), half as usize),
+                    add_style,
+                ))),
+                add_rect,
             );
-            let button_y = inner.y + prefix_count;
-            if button_y < inner.y + inner.height {
-                frame.render_widget(
-                    Paragraph::new(button_line).style(Style::default().bg(palette.surface)),
-                    Rect::new(inner.x, button_y, inner.width, 1),
-                );
-            }
-            if button_y + 1 < inner.y + inner.height {
-                frame.render_widget(
-                    Paragraph::new(hint).style(Style::default().bg(palette.surface)),
-                    Rect::new(inner.x, button_y + 1, inner.width, 1),
-                );
-            }
-            let add_w = display_width(&add) as u16;
-            let skip_w = display_width(&skip) as u16;
-            register_hit(
-                app,
-                Rect::new(inner.x, button_y, add_w.min(inner.width), 1),
-                ClickAction::ModalAddWorkspace(true),
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    truncate_to_width(&format!(" {skip} "), skip_rect.width as usize),
+                    skip_style,
+                ))),
+                skip_rect,
             );
-            let skip_x = inner.x + add_w + 2;
-            if skip_x < inner.x + inner.width {
-                register_hit(
-                    app,
-                    Rect::new(
-                        skip_x,
-                        button_y,
-                        skip_w.min(inner.width.saturating_sub(add_w + 2)),
-                        1,
+            register_hit(app, add_rect, ClickAction::ModalAddWorkspace(true));
+            register_hit(app, skip_rect, ClickAction::ModalAddWorkspace(false));
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    truncate_to_width(
+                        &i18n::t("tui.native.modal.workspace_hint"),
+                        inner.width as usize,
                     ),
-                    ClickAction::ModalAddWorkspace(false),
-                );
-            }
+                    Style::default().fg(palette.text_faint),
+                ))),
+                Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
+            );
         }
         NativeModal::Approval {
             tool_name,
             reason,
-            selected_allow,
+            selected,
             ..
         } => {
+            register_hit(app, area, ClickAction::DismissOverlay);
             let width = native_dialog_width(area, 40, 70);
             let inner = draw_dialog(
                 frame,
@@ -3334,264 +3839,281 @@ fn draw_native_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
                 10,
                 look,
             );
-            if inner.height == 0 || inner.width == 0 {
+            if inner.height < 4 || inner.width == 0 {
                 return;
             }
             let tool_line = i18n::t_args(
                 "tui.native.modal.approval_tool",
                 &[("tool", tool_name.as_str())],
             );
-            let allow = format!(" {} ", i18n::t("tui.native.modal.allow"));
-            let reject = format!(" {} ", i18n::t("tui.native.modal.reject"));
-            let mut prefix = vec![Line::from(Span::styled(
+            let mut lines = vec![Line::from(Span::styled(
                 truncate_to_width(&tool_line, inner.width as usize),
-                Style::default()
-                    .fg(palette.text_bright)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(palette.text_bright),
             ))];
-            if let Some(reason) = &reason {
-                let reason_line = i18n::t_args(
+            if let Some(reason) = reason {
+                let reason_text = i18n::t_args(
                     "tui.native.modal.approval_reason",
                     &[("reason", reason.as_str())],
                 );
-                prefix.push(Line::from(Span::styled(
-                    reason_line,
-                    Style::default().fg(palette.text_muted),
-                )));
+                for row in wrap_line_spans(
+                    &[Span::styled(
+                        reason_text,
+                        Style::default().fg(palette.text_muted),
+                    )],
+                    inner.width as usize,
+                ) {
+                    lines.push(Line::from(clip_spans(row, inner.width as usize)));
+                }
             }
-            prefix.push(Line::default());
-            let prefix_count = Paragraph::new(Text::from(prefix.clone()))
-                .wrap(Wrap { trim: false })
-                .line_count(inner.width) as u16;
-            frame.render_widget(
-                Paragraph::new(Text::from(prefix))
-                    .wrap(Wrap { trim: false })
-                    .style(Style::default().bg(palette.surface)),
-                inner,
-            );
-            let button_y = inner.y + prefix_count;
-            if button_y < inner.y + inner.height {
-                let button_line = Line::from(vec![
-                    Span::styled(
-                        allow.clone(),
-                        if selected_allow {
-                            Style::default()
-                                .fg(palette.success)
-                                .bg(palette.surface_high)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default().fg(palette.text)
-                        },
-                    ),
-                    Span::raw("  "),
-                    Span::styled(
-                        reject.clone(),
-                        if !selected_allow {
-                            Style::default()
-                                .fg(palette.error)
-                                .bg(palette.surface_high)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default().fg(palette.text)
-                        },
-                    ),
-                ]);
+            let max_body = inner.height.saturating_sub(4) as usize;
+            for (offset, line) in lines.iter().take(max_body).enumerate() {
                 frame.render_widget(
-                    Paragraph::new(button_line).style(Style::default().bg(palette.surface)),
-                    Rect::new(inner.x, button_y, inner.width, 1),
+                    Paragraph::new(line.clone()).style(Style::default().bg(palette.surface)),
+                    Rect::new(inner.x, inner.y + offset as u16, inner.width, 1),
                 );
             }
-            if button_y + 2 < inner.y + inner.height {
+            let button_y = inner.y + inner.height - 2;
+            let choices = [
+                (
+                    NativeApprovalChoice::AllowOnce,
+                    i18n::t("tui.native.modal.allow"),
+                ),
+                (
+                    NativeApprovalChoice::AllowAlways,
+                    i18n::t("tui.native.modal.allow_always"),
+                ),
+                (
+                    NativeApprovalChoice::Reject,
+                    i18n::t("tui.native.modal.reject"),
+                ),
+            ];
+            let mut x = inner.x;
+            for (choice, label) in choices {
+                let text = format!(" {label} ");
+                let width = display_width(&text) as u16;
+                if width == 0 || x >= inner.x + inner.width {
+                    continue;
+                }
+                let rect = Rect::new(x, button_y, width.min(inner.x + inner.width - x), 1);
                 frame.render_widget(
                     Paragraph::new(Line::from(Span::styled(
-                        i18n::t("tui.native.modal.approval_hint"),
-                        Style::default().fg(palette.text_faint),
-                    )))
-                    .style(Style::default().bg(palette.surface)),
-                    Rect::new(inner.x, button_y + 2, inner.width, 1),
+                        truncate_to_width(&text, rect.width as usize),
+                        if selected == choice {
+                            Style::default()
+                                .fg(palette.accent)
+                                .bg(palette.surface_high)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(palette.text).bg(palette.surface)
+                        },
+                    ))),
+                    rect,
                 );
+                register_hit(app, rect, ClickAction::NativeApprovalChoice(choice));
+                x = x.saturating_add(width).saturating_add(1);
             }
-            let allow_w = display_width(&allow) as u16;
-            let reject_w = display_width(&reject) as u16;
-            register_hit(
-                app,
-                Rect::new(inner.x, button_y, allow_w.min(inner.width), 1),
-                ClickAction::ModalApproval(true),
-            );
-            let reject_x = inner.x + allow_w + 2;
-            if reject_x < inner.x + inner.width {
-                register_hit(
-                    app,
-                    Rect::new(
-                        reject_x,
-                        button_y,
-                        reject_w.min(inner.width.saturating_sub(allow_w + 2)),
-                        1,
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    truncate_to_width(
+                        &i18n::t("tui.native.modal.approval_hint"),
+                        inner.width as usize,
                     ),
-                    ClickAction::ModalApproval(false),
-                );
-            }
+                    Style::default().fg(palette.text_faint),
+                ))),
+                Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
+            );
         }
         NativeModal::Question {
             questions,
             index,
             selected,
             custom,
+            checked,
             ..
         } => {
-            let Some(question) = questions.get(index).cloned() else {
+            register_hit(app, area, ClickAction::DismissOverlay);
+            let Some(question) = questions.get(index) else {
                 return;
             };
-            let width = native_dialog_width(area, 40, 74);
-            let option_rows = question.options.len() + 1;
-            let desired_height = (option_rows as u16 + 11).min(area.height);
+            let width = native_dialog_width(area, 40, 70);
+            let title = format!(
+                "{} · {}",
+                i18n::t("tui.native.modal.question_title"),
+                i18n::t_args(
+                    "tui.native.modal.question_progress",
+                    &[
+                        ("index", &(index + 1).to_string()),
+                        ("total", &questions.len().to_string())
+                    ],
+                )
+            );
             let inner = draw_dialog(
                 frame,
                 area,
-                i18n::t("tui.native.modal.question_title"),
+                title,
                 width,
-                desired_height,
+                (area.height * 2 / 3).max(10),
                 look,
             );
-            if inner.height == 0 || inner.width == 0 {
+            if inner.height < 3 || inner.width == 0 {
                 return;
             }
-            let progress = i18n::t_args(
-                "tui.native.modal.question_progress",
-                &[
-                    ("index", (index + 1).to_string().as_str()),
-                    ("total", questions.len().to_string().as_str()),
-                ],
-            );
-            let mut prefix = vec![Line::from(Span::styled(
-                progress,
-                Style::default().fg(palette.text_faint),
-            ))];
+            let mut rows: Vec<(Line<'static>, Option<ClickAction>, Option<usize>)> = Vec::new();
             if let Some(header) = &question.header {
-                prefix.push(Line::from(Span::styled(
-                    truncate_to_width(header, inner.width as usize),
-                    Style::default()
-                        .fg(palette.accent)
-                        .add_modifier(Modifier::BOLD),
-                )));
-            }
-            prefix.push(Line::from(Span::styled(
-                question.question.clone(),
-                Style::default()
-                    .fg(palette.text_bright)
-                    .add_modifier(Modifier::BOLD),
-            )));
-            if let Some(detail) = &question.detail {
-                prefix.push(Line::from(Span::styled(
-                    detail.clone(),
-                    Style::default().fg(palette.text_muted),
-                )));
-            }
-            prefix.push(Line::default());
-            let options_start = Paragraph::new(Text::from(prefix.clone()))
-                .wrap(Wrap { trim: false })
-                .line_count(inner.width) as usize;
-            let mut lines = prefix;
-
-            for (option_index, option) in question.options.iter().enumerate() {
-                let selected_row = selected == option_index;
-                let label = if option.description.is_some() {
-                    format!(
-                        "{} — {}",
-                        option.label,
-                        option.description.clone().unwrap_or_default()
-                    )
-                } else {
-                    option.label.clone()
-                };
-                lines.push(Line::from(Span::styled(
-                    clip_line_text(&label, inner.width as usize),
-                    row_style(selected_row, look),
-                )));
-            }
-            let custom_selected = selected >= question.options.len();
-            if custom_selected {
-                let input = custom.clone().unwrap_or_else(InputState::new);
-                if input.is_blank() {
-                    lines.push(Line::from(Span::styled(
-                        i18n::t("tui.native.modal.question_custom_placeholder"),
+                rows.push((
+                    Line::from(Span::styled(
+                        sanitize_single_line(header),
                         Style::default()
-                            .fg(palette.text_muted)
-                            .bg(palette.surface_high),
-                    )));
-                } else {
-                    let visible =
-                        visible_input(input.input(), inner.width.saturating_sub(1) as usize);
-                    lines.push(Line::from(vec![
-                        Span::styled(
-                            visible.before,
-                            Style::default()
-                                .fg(palette.text_bright)
-                                .bg(palette.surface_high),
-                        ),
-                        Span::styled(
-                            visible.cursor,
-                            Style::default()
-                                .fg(palette.text_bright)
-                                .bg(palette.surface_high)
-                                .add_modifier(Modifier::REVERSED),
-                        ),
-                        Span::styled(
-                            visible.after,
-                            Style::default()
-                                .fg(palette.text_bright)
-                                .bg(palette.surface_high),
-                        ),
-                    ]));
-                }
-            } else {
-                lines.push(Line::from(Span::styled(
-                    i18n::t("tui.native.modal.question_other"),
-                    Style::default().fg(palette.text_muted),
-                )));
+                            .fg(palette.accent)
+                            .add_modifier(Modifier::BOLD),
+                    )),
+                    None,
+                    None,
+                ));
             }
-            lines.push(Line::default());
-            lines.push(Line::from(Span::styled(
-                i18n::t("tui.native.modal.question_hint"),
-                Style::default().fg(palette.text_faint),
-            )));
-            frame.render_widget(
-                Paragraph::new(Text::from(lines))
-                    .wrap(Wrap { trim: false })
-                    .style(Style::default().bg(palette.surface)),
-                inner,
-            );
-            for index_option in 0..=question.options.len() {
-                let y = inner.y + options_start as u16 + index_option as u16;
-                if y < inner.y + inner.height && index_option < question.options.len() {
-                    register_hit(
-                        app,
-                        Rect::new(inner.x, y, inner.width, 1),
-                        ClickAction::ModalChoice(index_option),
-                    );
-                } else if index_option == question.options.len() {
-                    register_hit(
-                        app,
-                        Rect::new(
-                            inner.x,
-                            y.min(inner.y + inner.height.saturating_sub(1)),
-                            inner.width,
-                            1,
-                        ),
-                        ClickAction::ModalChoice(question.options.len()),
-                    );
+            for row in wrap_line_spans(
+                &[Span::styled(
+                    sanitize_display_text(&question.question),
+                    Style::default().fg(palette.text_bright),
+                )],
+                inner.width as usize,
+            ) {
+                rows.push((
+                    Line::from(clip_spans(row, inner.width as usize)),
+                    None,
+                    None,
+                ));
+            }
+            if let Some(detail) = &question.detail {
+                for row in wrap_line_spans(
+                    &[Span::styled(
+                        sanitize_display_text(detail),
+                        Style::default().fg(palette.text_muted),
+                    )],
+                    inner.width as usize,
+                ) {
+                    rows.push((
+                        Line::from(clip_spans(row, inner.width as usize)),
+                        None,
+                        None,
+                    ));
                 }
+            }
+            rows.push((Line::default(), None, None));
+            for (option_index, option) in question.options.iter().enumerate() {
+                let active = selected == option_index;
+                let checkbox = if question.multi_select {
+                    if checked.iter().any(|label| label == &option.label) {
+                        i18n::t("tui.native.modal.checkbox_on")
+                    } else {
+                        i18n::t("tui.native.modal.checkbox_off")
+                    }
+                } else {
+                    String::new()
+                };
+                let label = format!(
+                    "{} {}{}",
+                    if active { ">" } else { " " },
+                    checkbox,
+                    sanitize_single_line(&option.label)
+                );
+                rows.push((
+                    Line::from(Span::styled(
+                        truncate_to_width(&label, inner.width as usize),
+                        if active {
+                            Style::default()
+                                .fg(palette.accent)
+                                .bg(palette.surface_high)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(palette.text).bg(palette.surface)
+                        },
+                    )),
+                    Some(ClickAction::ModalChoice(option_index)),
+                    Some(option_index),
+                ));
+                if let Some(description) = &option.description {
+                    for row in wrap_line_spans(
+                        &[Span::styled(
+                            format!("    {}", sanitize_single_line(description)),
+                            Style::default().fg(palette.text_muted),
+                        )],
+                        inner.width as usize,
+                    ) {
+                        rows.push((
+                            Line::from(clip_spans(row, inner.width as usize)),
+                            None,
+                            None,
+                        ));
+                    }
+                }
+            }
+            let custom_active = selected >= question.options.len();
+            let custom_label = i18n::t("tui.native.modal.question_other");
+            if custom_active {
+                let input_line = custom
+                    .as_ref()
+                    .map(|input| {
+                        let visible = visible_input(input.input(), inner.width as usize - 4);
+                        format!(
+                            "> {} {}{}{}",
+                            custom_label, visible.before, visible.cursor, visible.after
+                        )
+                    })
+                    .unwrap_or_else(|| format!("> {custom_label}"));
+                rows.push((
+                    Line::from(Span::styled(
+                        truncate_to_width(&input_line, inner.width as usize),
+                        Style::default().fg(palette.accent).bg(palette.surface_high),
+                    )),
+                    Some(ClickAction::ModalChoice(question.options.len())),
+                    Some(question.options.len()),
+                ));
+            } else {
+                let custom_line = ["  ", custom_label.as_str()].concat();
+                rows.push((
+                    Line::from(Span::styled(
+                        truncate_to_width(&custom_line, inner.width as usize),
+                        Style::default().fg(palette.text_muted),
+                    )),
+                    Some(ClickAction::ModalChoice(question.options.len())),
+                    Some(question.options.len()),
+                ));
+            }
+            let hint = if question.multi_select {
+                i18n::t("tui.native.modal.question_multi_hint")
+            } else {
+                i18n::t("tui.native.modal.question_hint")
+            };
+            let list_height = inner.height.saturating_sub(2) as usize;
+            let offset = if selected + 4 >= list_height {
+                (selected + 4).saturating_sub(list_height.saturating_sub(1))
+            } else {
+                0
+            };
+            for (row_offset, (line, action, _)) in
+                rows.iter().skip(offset).take(list_height).enumerate()
+            {
+                let y = inner.y + row_offset as u16;
+                frame.render_widget(
+                    Paragraph::new(line.clone()).style(Style::default().bg(palette.surface)),
+                    Rect::new(inner.x, y, inner.width, 1),
+                );
+                if let Some(action) = action {
+                    register_hit(app, Rect::new(inner.x, y, inner.width, 1), action.clone());
+                }
+            }
+            if inner.height > 1 {
+                frame.render_widget(
+                    Paragraph::new(Line::from(Span::styled(
+                        truncate_to_width(&hint, inner.width as usize),
+                        Style::default().fg(palette.text_faint),
+                    ))),
+                    Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
+                );
             }
         }
     }
-}
-
-fn rows_empty_sessions(app: &App) -> bool {
-    app.native.sessions.is_empty()
-}
-
-fn clip_line_text(text: &str, width: usize) -> String {
-    truncate_to_width(text, width)
 }
 
 fn draw_modal(frame: &mut Frame, area: Rect, app: &mut App, look: &Look, modal: &ModalState) {
@@ -4176,7 +4698,11 @@ mod tests {
     };
     use crate::tui::bridge::{BridgeEvent, ConnectionPhase};
     use crate::tui::error::{ConfigProblem, SecretRedactor, UiError};
-    use crate::tui::native::{NativeConnectPhase, NativeEvent, NativeModal};
+    use crate::tui::input::InputState;
+    use crate::tui::native::{
+        NativeApprovalChoice, NativeConnectPhase, NativeDiff, NativeEntryMeta, NativeEvent,
+        NativeModal,
+    };
     use crossterm::event::{
         KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     };
@@ -5062,7 +5588,7 @@ mod tests {
     }
 
     #[test]
-    fn mermaid_fence_renders_diagram_or_falls_back_to_code_in_conversation() {
+    fn mermaid_fence_renders_as_highlighted_code_in_conversation() {
         let mut app = app_with_bots("Bot A");
         app.conversation.timeline = vec![entry(
             1,
@@ -5073,8 +5599,7 @@ mod tests {
         let screen = render_to_string(&mut app, 80, 24);
         assert!(screen.contains("Start"), "{screen}");
         assert!(screen.contains("Done"), "{screen}");
-        assert!(!screen.contains("flowchart LR"), "{screen}");
-        assert!(!screen.contains("```"), "{screen}");
+        assert!(screen.contains("flowchart LR"), "{screen}");
 
         app.conversation.timeline = vec![entry(
             2,
@@ -5083,7 +5608,6 @@ mod tests {
             false,
         )];
         let screen = render_to_string(&mut app, 80, 24);
-        assert!(screen.contains("```mermaid"), "{screen}");
         assert!(screen.contains("bogus statement"), "{screen}");
     }
 
@@ -5115,13 +5639,12 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        // 出错语句之后无内容：绘制出错前的前缀图表，而不是回退代码。
+        // 流式不完整的 mermaid 代码块按普通高亮代码优雅渲染，永不 panic。
         let prefix = joined(&mut app, "```mermaid\nflowchart LR\n  A --> B\n  C((cir");
-        assert!(prefix.contains('A') && prefix.contains('B'), "{prefix}");
-        assert!(!prefix.contains("((cir"), "{prefix}");
-        // 最后一行本身不完整且没有可绘制前缀：回退为代码块。
+        assert!(prefix.contains("flowchart LR"), "{prefix}");
+        assert!(prefix.contains("A --> B"), "{prefix}");
         let fallback = joined(&mut app, "```mermaid\nflowchart LR\n  A -->");
-        assert!(fallback.contains("```mermaid"), "{fallback}");
+        assert!(fallback.contains("flowchart LR"), "{fallback}");
         assert!(fallback.contains("A -->"), "{fallback}");
     }
 
@@ -5871,7 +6394,10 @@ mod tests {
         assert_eq!(app.mode, ChatMode::Bot);
 
         let mut app = native_app("/tmp/project");
-        app.native.modal = Some(NativeModal::ModelPicker { selected: 0 });
+        app.native.modal = Some(NativeModal::ModelPicker {
+            selected: 0,
+            query: InputState::new(),
+        });
         let _ = render_to_string(&mut app, 80, 24);
         let row = find_action(
             &app,
@@ -5901,11 +6427,14 @@ mod tests {
             event_id: "ev-1".to_owned(),
             tool_name: "bash".to_owned(),
             reason: Some("需要权限".to_owned()),
-            selected_allow: true,
+            selected: NativeApprovalChoice::AllowOnce,
         });
         let _ = render_to_string(&mut app, 80, 24);
         let reject = find_action(&app, |action| {
-            matches!(action, ClickAction::ModalApproval(false))
+            matches!(
+                action,
+                ClickAction::NativeApprovalChoice(NativeApprovalChoice::Reject)
+            )
         });
         click_region(&mut app, reject);
         assert!(app.native.modal.is_none());
@@ -5933,7 +6462,10 @@ mod tests {
     #[test]
     fn native_mouse_wheel_moves_modal_picker_selection() {
         let mut app = native_app("/tmp/project");
-        app.native.modal = Some(NativeModal::ModelPicker { selected: 0 });
+        app.native.modal = Some(NativeModal::ModelPicker {
+            selected: 0,
+            query: InputState::new(),
+        });
         let _ = render_to_string(&mut app, 80, 24);
         app.on_mouse(MouseEvent {
             kind: MouseEventKind::ScrollDown,
@@ -5943,7 +6475,7 @@ mod tests {
         });
         assert!(matches!(
             app.native.modal,
-            Some(NativeModal::ModelPicker { selected: 1 })
+            Some(NativeModal::ModelPicker { selected: 1, .. })
         ));
         app.on_mouse(MouseEvent {
             kind: MouseEventKind::ScrollUp,
@@ -5953,9 +6485,12 @@ mod tests {
         });
         assert!(matches!(
             app.native.modal,
-            Some(NativeModal::ModelPicker { selected: 0 })
+            Some(NativeModal::ModelPicker { selected: 0, .. })
         ));
-        app.native.modal = Some(NativeModal::SessionPicker { selected: 0 });
+        app.native.modal = Some(NativeModal::SessionPicker {
+            selected: 0,
+            query: InputState::new(),
+        });
         let _ = render_to_string(&mut app, 80, 24);
         app.on_mouse(MouseEvent {
             kind: MouseEventKind::ScrollDown,
@@ -5965,7 +6500,7 @@ mod tests {
         });
         assert!(matches!(
             app.native.modal,
-            Some(NativeModal::SessionPicker { selected: 1 })
+            Some(NativeModal::SessionPicker { selected: 1, .. })
         ));
     }
 
@@ -6112,5 +6647,110 @@ mod tests {
         });
         let screen = render_to_string(&mut app, 40, 12);
         assert!(screen.contains("NEWEST LINE"), "{screen}");
+    }
+
+    #[test]
+    fn native_meta_cache_reuses_rows_and_invalidates_on_diff_change() {
+        let mut app = native_app("/tmp/project");
+        app.native.show_home = false;
+        app.native.current_session = Some("s-2".to_owned());
+        app.native.timeline_loading = false;
+        app.native.timeline = vec![
+            ChatEntry {
+                id: 8001,
+                role: ChatRole::System,
+                text: "SYS".to_owned(),
+                source: EntrySource::History,
+                streaming: false,
+                time: None,
+                seq: Some(1),
+                history_key: None,
+            },
+            ChatEntry {
+                id: 8002,
+                role: ChatRole::Assistant,
+                text: "".to_owned(),
+                source: EntrySource::History,
+                streaming: false,
+                time: None,
+                seq: Some(2),
+                history_key: None,
+            },
+        ];
+        app.native
+            .entry_meta
+            .insert(8001, NativeEntryMeta::SystemPrompt);
+        app.native.entry_meta.insert(
+            8002,
+            NativeEntryMeta::CodeEdit {
+                call_id: "c1".to_owned(),
+                diffs: vec![NativeDiff {
+                    path: "src/a.rs".to_owned(),
+                    old_text: Some("old".to_owned()),
+                    new_text: Some("new1".to_owned()),
+                }],
+            },
+        );
+        let _ = render_to_string(&mut app, 100, 30);
+        assert_eq!(app.render_cache.misses(), 2);
+        assert_eq!(app.render_cache.hits(), 0);
+        let _ = render_to_string(&mut app, 100, 30);
+        assert_eq!(app.render_cache.misses(), 0);
+        assert_eq!(app.render_cache.hits(), 2);
+        app.native.entry_meta.insert(
+            8002,
+            NativeEntryMeta::CodeEdit {
+                call_id: "c1".to_owned(),
+                diffs: vec![NativeDiff {
+                    path: "src/a.rs".to_owned(),
+                    old_text: Some("old".to_owned()),
+                    new_text: Some("new2".to_owned()),
+                }],
+            },
+        );
+        let _ = render_to_string(&mut app, 100, 30);
+        assert_eq!(app.render_cache.misses(), 1);
+        assert_eq!(app.render_cache.hits(), 1);
+    }
+
+    #[test]
+    fn completion_popup_palette_toast_leader_and_spinner_render() {
+        let mut app = native_app("/tmp/project");
+        app.native.show_home = false;
+        app.native.current_session = Some("s-2".to_owned());
+        app.native.timeline_loading = false;
+        app.native.input.set_value("/");
+        app.sync_completion();
+        let screen = render_to_string(&mut app, 110, 32);
+        assert!(screen.contains("/new"), "{screen}");
+        assert!(screen.contains(&i18n::t("tui.completion.hint")), "{screen}");
+        app.native.input.clear();
+        app.sync_completion();
+
+        app.toggle_command_palette();
+        let screen = render_to_string(&mut app, 110, 32);
+        assert!(screen.contains(&i18n::t("tui.palette.title")), "{screen}");
+        assert!(screen.contains("Ctrl+N"), "{screen}");
+        assert!(screen.contains(&i18n::t("tui.palette.hint")), "{screen}");
+        app.command_palette = None;
+
+        app.set_toast("操作回执");
+        app.leader_active = true;
+        let screen = render_to_string(&mut app, 110, 32);
+        assert!(screen.contains(&i18n::t("tui.leader.active")), "{screen}");
+        assert!(screen.contains("操作回执"), "{screen}");
+
+        app.leader_active = false;
+        app.native.running = true;
+        app.native.run_started_at = Some(std::time::Instant::now());
+        app.spin_tick = 0;
+        let screen = render_to_string(&mut app, 110, 32);
+        assert!(screen.contains('⠋'), "{screen}");
+        assert!(screen.contains("Model M"), "{screen}");
+        assert!(screen.contains(&i18n::t("tui.chat.generating")), "{screen}");
+        assert!(
+            screen.contains(&i18n::t_args("tui.effort.meta", &[("effort", "default")])),
+            "{screen}"
+        );
     }
 }

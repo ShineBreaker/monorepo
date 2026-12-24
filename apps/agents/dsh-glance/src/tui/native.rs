@@ -10,19 +10,20 @@ use crate::i18n;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 pub type EntryId = u64;
 const NATIVE_ENTRY_BASE: EntryId = 1_000_000_000;
 
 /// 原生工作区会话中可折叠条目的展示元数据（系统提示、上下文注入、思考、工具调用、代码编辑等）。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct NativeDiff {
     pub path: String,
     pub old_text: Option<String>,
     pub new_text: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum NativeEntryMeta {
     ContextInjection {
         label: String,
@@ -47,6 +48,7 @@ pub enum NativeEntryMeta {
     },
 }
 const OLDER_PAGE_MESSAGES: u32 = 80;
+pub const EFFORT_OPTIONS: [&str; 5] = ["default", "low", "medium", "high", "xhigh"];
 
 fn default_scroll() -> ScrollState {
     ScrollState {
@@ -481,13 +483,59 @@ pub struct QuestionItem {
     pub multi_select: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeApprovalChoice {
+    AllowOnce,
+    AllowAlways,
+    Reject,
+}
+
+impl NativeApprovalChoice {
+    pub fn next(self, step: isize) -> Self {
+        match (self, step.signum()) {
+            (Self::AllowOnce, -1) | (Self::AllowOnce, 0) => Self::AllowOnce,
+            (Self::AllowOnce, _) => Self::AllowAlways,
+            (Self::AllowAlways, -1) => Self::AllowOnce,
+            (Self::AllowAlways, 0) => Self::AllowAlways,
+            (Self::AllowAlways, _) => Self::Reject,
+            (Self::Reject, -1) => Self::AllowAlways,
+            (Self::Reject, 0) => Self::Reject,
+            (Self::Reject, _) => Self::AllowOnce,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchHit {
+    pub session_id: String,
+    pub session_title: String,
+    pub snippet: String,
+}
+
 #[derive(Clone, Debug)]
 pub enum NativeModal {
     ModelPicker {
         selected: usize,
+        query: InputState,
     },
     SessionPicker {
         selected: usize,
+        query: InputState,
+    },
+    GlobalSearch {
+        query: InputState,
+        selected: usize,
+        results: Vec<SearchHit>,
+        loading: bool,
+        request_id: Option<u64>,
+    },
+    EffortPicker {
+        selected: usize,
+        query: InputState,
+    },
+    RenameSession {
+        session_id: String,
+        input: InputState,
     },
     OpenDirectory {
         input: InputState,
@@ -502,7 +550,7 @@ pub enum NativeModal {
         event_id: String,
         tool_name: String,
         reason: Option<String>,
-        selected_allow: bool,
+        selected: NativeApprovalChoice,
     },
     Question {
         client_id: String,
@@ -512,6 +560,7 @@ pub enum NativeModal {
         selected: usize,
         custom: Option<InputState>,
         answers: Vec<Value>,
+        checked: Vec<String>,
     },
 }
 
@@ -544,6 +593,28 @@ pub enum NativeCommand {
         request_id: u64,
         session_id: String,
         choice: ModelChoice,
+    },
+    RenameSession {
+        request_id: u64,
+        session_id: String,
+        title: String,
+    },
+    ForkSession {
+        request_id: u64,
+        session_id: String,
+    },
+    ArchiveSession {
+        request_id: u64,
+        session_id: String,
+    },
+    PinSession {
+        request_id: u64,
+        session_id: String,
+        pinned: bool,
+    },
+    SearchSessions {
+        request_id: u64,
+        query: String,
     },
     CancelSession {
         request_id: u64,
@@ -634,6 +705,33 @@ pub enum NativeEvent {
         session_id: String,
         result: Result<Value, UiError>,
     },
+    SessionRenamed {
+        request_id: u64,
+        session_id: String,
+        title: String,
+        result: Result<Value, UiError>,
+    },
+    SessionForked {
+        request_id: u64,
+        source_id: String,
+        result: Result<Value, UiError>,
+    },
+    SessionArchived {
+        request_id: u64,
+        session_id: String,
+        result: Result<Value, UiError>,
+    },
+    SessionPinned {
+        request_id: u64,
+        session_id: String,
+        pinned: bool,
+        result: Result<Value, UiError>,
+    },
+    SessionsSearched {
+        request_id: u64,
+        query: String,
+        result: Result<Value, UiError>,
+    },
     OperationSettled {
         request_id: u64,
         result: Result<Value, UiError>,
@@ -677,7 +775,12 @@ pub struct NativeState {
     pub sidebar_scroll: usize,
     pub events_client_id: Option<String>,
     pub pending_commands: Vec<NativeCommand>,
-    pending_prompt: Option<PendingPrompt>,
+    pending_prompts: Vec<PendingPrompt>,
+    pub reasoning_effort: Option<String>,
+    pub receipt: Option<String>,
+    pub run_started_at: Option<Instant>,
+    always_allowed_tools: HashSet<String>,
+    pending_open_session: Option<String>,
     pending_workspace_create: Option<(u64, PathBuf)>,
     pending_model_request: Option<(u64, ModelChoice)>,
     next_entry_id: EntryId,
@@ -725,7 +828,12 @@ impl NativeState {
             sidebar_scroll: 0,
             events_client_id: None,
             pending_commands: Vec::new(),
-            pending_prompt: None,
+            pending_prompts: Vec::new(),
+            reasoning_effort: None,
+            receipt: None,
+            run_started_at: None,
+            always_allowed_tools: HashSet::new(),
+            pending_open_session: None,
             pending_workspace_create: None,
             pending_model_request: None,
             next_entry_id: NATIVE_ENTRY_BASE,
@@ -915,7 +1023,7 @@ impl NativeState {
         self.show_home
             && self.current_session.is_none()
             && self.timeline.is_empty()
-            && self.pending_prompt.is_none()
+            && self.pending_prompts.is_empty()
     }
 
     pub fn active_workspace(&self) -> Option<&WorkspaceInfo> {
@@ -991,6 +1099,8 @@ impl NativeState {
         self.has_older = false;
         self.oldest_seq = None;
         self.running = false;
+        self.run_started_at = None;
+        self.pending_prompts.clear();
         self.seen_seqs.clear();
         self.streaming_attempts.clear();
         self.streaming_thinking.clear();
@@ -1007,6 +1117,7 @@ impl NativeState {
 
     pub fn open_session(&mut self, session_id: &str) {
         if self.current_session.as_deref() == Some(session_id) && !self.timeline_loading {
+            self.close_active_modal();
             return;
         }
         let Some(session) = self.session_by_id(session_id).cloned() else {
@@ -1020,6 +1131,9 @@ impl NativeState {
         self.has_older = false;
         self.oldest_seq = None;
         self.running = session.running;
+        self.run_started_at = session.running.then(Instant::now);
+        self.pending_prompts.clear();
+        self.pending_open_session = None;
         self.seen_seqs.clear();
         self.streaming_attempts.clear();
         self.streaming_thinking.clear();
@@ -1039,10 +1153,13 @@ impl NativeState {
                 .map(|workspace| workspace.id.clone());
         }
         if let Some(model) = &session.model {
-            self.selected_model = Some(match &self.catalog {
+            self.reasoning_effort = model.reasoning_effort.clone();
+            let mut resolved = match &self.catalog {
                 Some(catalog) => catalog.resolve(model.clone()),
                 None => model.clone(),
-            });
+            };
+            resolved.reasoning_effort = self.reasoning_effort.clone();
+            self.selected_model = Some(resolved);
         }
         self.pending_commands.push(NativeCommand::OpenFollow {
             session_id: session.id,
@@ -1129,7 +1246,8 @@ impl NativeState {
         let Some(choice) = catalog.flat().get(flat_index).cloned() else {
             return;
         };
-        let resolved = catalog.resolve(choice);
+        let mut resolved = catalog.resolve(choice);
+        resolved.reasoning_effort = self.reasoning_effort.clone();
         if let Some(session_id) = self.current_session.clone() {
             let request_id = self.alloc_request_id();
             self.selected_model = Some(resolved.clone());
@@ -1145,8 +1263,192 @@ impl NativeState {
         self.close_modal();
     }
 
+    pub fn take_receipt(&mut self) -> Option<String> {
+        self.receipt.take()
+    }
+
+    pub fn reasoning_effort_label(&self) -> String {
+        self.reasoning_effort
+            .clone()
+            .unwrap_or_else(|| "default".to_owned())
+    }
+
+    /// 更新思考强度并随 `session/selectModel` 下发；`None` 代表服务端默认。
+    pub fn set_reasoning_effort(&mut self, effort: Option<&str>) {
+        let normalized = effort
+            .map(str::trim)
+            .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("default"))
+            .map(str::to_ascii_lowercase);
+        if let Some(value) = &normalized {
+            if !matches!(value.as_str(), "low" | "medium" | "high" | "xhigh") {
+                return;
+            }
+        }
+        self.reasoning_effort = normalized.clone();
+        if let Some(model) = self.selected_model.as_mut() {
+            model.reasoning_effort = normalized.clone();
+        }
+        if let (Some(session_id), Some(mut choice)) =
+            (self.current_session.clone(), self.selected_model.clone())
+        {
+            choice.reasoning_effort = normalized;
+            let request_id = self.alloc_request_id();
+            self.pending_model_request = Some((request_id, choice.clone()));
+            self.pending_commands.push(NativeCommand::SelectModel {
+                request_id,
+                session_id,
+                choice,
+            });
+        }
+        self.receipt = Some(i18n::t_args(
+            "tui.toast.effort_set",
+            &[("effort", self.reasoning_effort_label().as_str())],
+        ));
+    }
+
+    pub fn rename_session(&mut self, session_id: &str, title: &str) {
+        let title = title.trim();
+        if title.is_empty() {
+            self.notice = Some(i18n::t("tui.native.rename.empty"));
+            return;
+        }
+        let request_id = self.alloc_request_id();
+        self.pending_commands.push(NativeCommand::RenameSession {
+            request_id,
+            session_id: session_id.to_owned(),
+            title: title.to_owned(),
+        });
+    }
+
+    pub fn rename_current(&mut self, title: &str) {
+        if let Some(session_id) = self.current_session.clone() {
+            self.rename_session(&session_id, title);
+        } else {
+            self.notice = Some(i18n::t("tui.native.no_session"));
+        }
+    }
+
+    pub fn fork_session(&mut self, session_id: &str) {
+        let request_id = self.alloc_request_id();
+        self.pending_commands.push(NativeCommand::ForkSession {
+            request_id,
+            session_id: session_id.to_owned(),
+        });
+    }
+
+    pub fn fork_current(&mut self) {
+        if let Some(session_id) = self.current_session.clone() {
+            self.fork_session(&session_id);
+        } else {
+            self.notice = Some(i18n::t("tui.native.no_session"));
+        }
+    }
+
+    pub fn archive_session(&mut self, session_id: &str) {
+        let request_id = self.alloc_request_id();
+        self.pending_commands.push(NativeCommand::ArchiveSession {
+            request_id,
+            session_id: session_id.to_owned(),
+        });
+    }
+
+    pub fn archive_current(&mut self) {
+        if let Some(session_id) = self.current_session.clone() {
+            self.archive_session(&session_id);
+        } else {
+            self.notice = Some(i18n::t("tui.native.no_session"));
+        }
+    }
+
+    pub fn is_pinned(&self, session_id: &str) -> bool {
+        self.workspaces
+            .pinned_session_ids
+            .iter()
+            .any(|id| id == session_id)
+    }
+
+    pub fn pin_session(&mut self, session_id: &str, pinned: bool) {
+        let request_id = self.alloc_request_id();
+        self.pending_commands.push(NativeCommand::PinSession {
+            request_id,
+            session_id: session_id.to_owned(),
+            pinned,
+        });
+    }
+
+    pub fn toggle_pin_session(&mut self, session_id: &str) {
+        let pinned = !self.is_pinned(session_id);
+        self.pin_session(session_id, pinned);
+    }
+
+    pub fn toggle_pin_current(&mut self) {
+        if let Some(session_id) = self.current_session.clone() {
+            self.toggle_pin_session(&session_id);
+        } else {
+            self.notice = Some(i18n::t("tui.native.no_session"));
+        }
+    }
+
+    /// 发起全局内容搜索；响应通过当前 `GlobalSearch` 弹层的 requestId 匹配。
+    pub fn run_search(&mut self, query: String) {
+        let query = query.trim().to_owned();
+        let request_id = self.alloc_request_id();
+        if let Some(NativeModal::GlobalSearch {
+            loading,
+            request_id: slot,
+            results,
+            selected,
+            ..
+        }) = self.modal.as_mut()
+        {
+            *loading = !query.is_empty();
+            *slot = Some(request_id);
+            if query.is_empty() {
+                results.clear();
+                *selected = 0;
+                return;
+            }
+        }
+        if !query.is_empty() {
+            self.pending_commands
+                .push(NativeCommand::SearchSessions { request_id, query });
+        }
+    }
+
+    /// 一键展开/收起全部思考与工具调用折叠条目，返回切换后的展开状态。
+    pub fn toggle_all_details(&mut self) -> bool {
+        let ids: Vec<EntryId> = self
+            .entry_meta
+            .iter()
+            .filter(|(_, meta)| {
+                matches!(
+                    meta,
+                    NativeEntryMeta::Thinking
+                        | NativeEntryMeta::ToolCall { .. }
+                        | NativeEntryMeta::ToolResult { .. }
+                        | NativeEntryMeta::CodeEdit { .. }
+                )
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        if ids.is_empty() {
+            return false;
+        }
+        let all_expanded = ids.iter().all(|id| self.expanded_entries.contains(id));
+        if all_expanded {
+            for id in ids {
+                self.expanded_entries.remove(&id);
+            }
+            false
+        } else {
+            self.expanded_entries.extend(ids);
+            true
+        }
+    }
+
     pub fn submit_prompt(&mut self) {
-        if self.input.is_blank() || self.timeline_loading || self.pending_prompt.is_some() {
+        let creating = self.current_session.is_none() && !self.pending_prompts.is_empty();
+        if self.input.is_blank() || self.timeline_loading || creating {
             return;
         }
         if !matches!(self.connection, NativeConnection::Connected) {
@@ -1161,6 +1463,7 @@ impl NativeState {
             return;
         }
         let display_text = super::app::sanitize_display_text(&text);
+        self.input.push_history(&text);
         self.input.clear();
         let user_entry_id = self.alloc_entry_id();
         self.timeline.push(ChatEntry {
@@ -1174,10 +1477,13 @@ impl NativeState {
             history_key: None,
         });
         self.show_home = false;
+        if !self.running {
+            self.run_started_at = Some(Instant::now());
+        }
         self.running = true;
         self.notice = None;
         let request_id = self.alloc_request_id();
-        self.pending_prompt = Some(PendingPrompt {
+        self.pending_prompts.push(PendingPrompt {
             request_id,
             user_entry_id,
         });
@@ -1271,7 +1577,7 @@ impl NativeState {
                     if let Some(selected) = &self.selected_model {
                         if let Some(resolved) = catalog.find(&selected.provider, &selected.model) {
                             self.selected_model = Some(ModelChoice {
-                                reasoning_effort: selected.reasoning_effort.clone(),
+                                reasoning_effort: resolved.reasoning_effort.clone(),
                                 ..resolved
                             });
                         } else {
@@ -1282,6 +1588,11 @@ impl NativeState {
                     }
                     if let Some(model) = self.selected_model.as_mut() {
                         *model = catalog.resolve(model.clone());
+                        if let Some(effort) = &self.reasoning_effort {
+                            model.reasoning_effort = Some(effort.clone());
+                        } else {
+                            self.reasoning_effort = model.reasoning_effort.clone();
+                        }
                     }
                     self.catalog = Some(catalog);
                 }
@@ -1315,6 +1626,11 @@ impl NativeState {
                         {
                             self.session_title = session.title.clone();
                             self.running = session.running || !self.streaming_attempts.is_empty();
+                        }
+                    }
+                    if let Some(pending) = self.pending_open_session.clone() {
+                        if self.sessions.iter().any(|session| session.id == pending) {
+                            self.open_session(&pending);
                         }
                     }
                     self.sync_workspace_binding();
@@ -1387,12 +1703,12 @@ impl NativeState {
                 request_id,
                 session_id,
             } => {
-                if self
-                    .pending_prompt
-                    .as_ref()
-                    .is_some_and(|pending| pending.request_id == request_id)
+                if let Some(index) = self
+                    .pending_prompts
+                    .iter()
+                    .position(|pending| pending.request_id == request_id)
                 {
-                    self.pending_prompt = None;
+                    self.pending_prompts.remove(index);
                     let first = self.current_session.is_none();
                     self.current_session = Some(session_id.clone());
                     if self.session_title.is_empty() {
@@ -1412,20 +1728,24 @@ impl NativeState {
                 }
             }
             NativeEvent::PromptFailed { request_id, error } => {
-                if self
-                    .pending_prompt
-                    .as_ref()
-                    .is_some_and(|pending| pending.request_id == request_id)
+                if let Some(index) = self
+                    .pending_prompts
+                    .iter()
+                    .position(|pending| pending.request_id == request_id)
                 {
-                    if let Some(pending) = self.pending_prompt.take() {
-                        self.timeline
-                            .retain(|entry| entry.id != pending.user_entry_id);
+                    let pending = self.pending_prompts.remove(index);
+                    self.timeline
+                        .retain(|entry| entry.id != pending.user_entry_id);
+                    if self.current_session.is_none() {
                         if self.timeline.is_empty() {
                             self.show_home = true;
                         }
+                        if self.pending_prompts.is_empty() {
+                            self.running = false;
+                            self.run_started_at = None;
+                            self.timeline_loading = false;
+                        }
                     }
-                    self.running = false;
-                    self.timeline_loading = false;
                     self.append_error_entry(&error);
                 }
             }
@@ -1488,6 +1808,165 @@ impl NativeState {
                 session_id,
                 result,
             } => self.apply_command_result(request_id, &session_id, result),
+            NativeEvent::SessionRenamed {
+                request_id,
+                session_id,
+                title,
+                result,
+            } => {
+                let _ = request_id;
+                match result {
+                    Ok(value) => {
+                        let accepted = value
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                            .unwrap_or(title);
+                        if let Some(session) = self
+                            .sessions
+                            .iter_mut()
+                            .find(|session| session.id == session_id)
+                        {
+                            session.title = accepted.clone();
+                        }
+                        if self.current_session.as_deref() == Some(session_id.as_str()) {
+                            self.session_title = accepted.clone();
+                        }
+                        self.receipt = Some(i18n::t("tui.toast.renamed"));
+                        self.pending_commands.push(NativeCommand::RefreshSessions);
+                    }
+                    Err(error) => self.notice = Some(error.render_title(i18n::active())),
+                }
+            }
+            NativeEvent::SessionForked {
+                request_id,
+                source_id,
+                result,
+            } => {
+                let _ = request_id;
+                match result {
+                    Ok(value) => {
+                        if let Some(new_id) = value
+                            .get("sessionId")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                        {
+                            if self.session_by_id(&new_id).is_none() {
+                                let mut child = self
+                                    .session_by_id(&source_id)
+                                    .cloned()
+                                    .unwrap_or_else(|| SessionInfo {
+                                        id: new_id.clone(),
+                                        title: i18n::t("tui.native.forked_session"),
+                                        cwd: Some(self.active_dir.to_string_lossy().into_owned()),
+                                        updated_at: 0,
+                                        running: false,
+                                        blank: false,
+                                        origin: None,
+                                        model: self.selected_model.clone(),
+                                    });
+                                child.id = new_id.clone();
+                                if child.title.trim().is_empty() {
+                                    child.title = i18n::t("tui.native.forked_session");
+                                }
+                                child.running = false;
+                                self.sessions.insert(0, child);
+                            }
+                            self.receipt = Some(i18n::t("tui.toast.forked"));
+                            self.pending_commands.push(NativeCommand::RefreshSessions);
+                            self.open_session(&new_id);
+                        } else {
+                            self.notice = Some(i18n::t("tui.native.error.protocol"));
+                        }
+                    }
+                    Err(error) => self.notice = Some(error.render_title(i18n::active())),
+                }
+            }
+            NativeEvent::SessionArchived {
+                request_id,
+                session_id,
+                result,
+            } => {
+                let _ = request_id;
+                match result {
+                    Ok(_) => {
+                        if !self
+                            .workspaces
+                            .archived_session_ids
+                            .iter()
+                            .any(|id| id == &session_id)
+                        {
+                            self.workspaces
+                                .archived_session_ids
+                                .push(session_id.clone());
+                        }
+                        if self.current_session.as_deref() == Some(session_id.as_str()) {
+                            self.start_new_session();
+                        }
+                        self.receipt = Some(i18n::t("tui.toast.archived"));
+                        self.pending_commands.push(NativeCommand::RefreshSessions);
+                    }
+                    Err(error) => self.notice = Some(error.render_title(i18n::active())),
+                }
+            }
+            NativeEvent::SessionPinned {
+                request_id,
+                session_id,
+                pinned,
+                result,
+            } => {
+                let _ = request_id;
+                match result {
+                    Ok(_) => {
+                        self.workspaces
+                            .pinned_session_ids
+                            .retain(|id| id != &session_id);
+                        if pinned {
+                            self.workspaces.pinned_session_ids.push(session_id);
+                        }
+                        self.receipt = Some(if pinned {
+                            i18n::t("tui.toast.pinned")
+                        } else {
+                            i18n::t("tui.toast.unpinned")
+                        });
+                    }
+                    Err(error) => self.notice = Some(error.render_title(i18n::active())),
+                }
+            }
+            NativeEvent::SessionsSearched {
+                request_id,
+                query,
+                result,
+            } => {
+                let current = matches!(
+                    &self.modal,
+                    Some(NativeModal::GlobalSearch {
+                        request_id: Some(current),
+                        ..
+                    }) if *current == request_id
+                );
+                if current {
+                    let hits = match (&result, &self.sessions) {
+                        (Ok(value), sessions) => parse_search_hits(value, sessions),
+                        (Err(_), _) => Vec::new(),
+                    };
+                    if let Some(NativeModal::GlobalSearch {
+                        loading,
+                        results,
+                        selected,
+                        ..
+                    }) = self.modal.as_mut()
+                    {
+                        *loading = false;
+                        *results = hits;
+                        *selected = 0;
+                    }
+                    let _ = query;
+                    if let Err(error) = result {
+                        self.notice = Some(error.render_title(i18n::active()));
+                    }
+                }
+            }
             NativeEvent::OperationSettled { request_id, result } => {
                 if let Err(error) = result {
                     let _ = request_id;
@@ -1557,13 +2036,27 @@ impl NativeState {
                                     .and_then(Value::as_object)
                                     .and_then(localized_text)
                             });
-                        self.open_modal(NativeModal::Approval {
-                            client_id,
-                            event_id,
-                            tool_name,
-                            reason,
-                            selected_allow: true,
-                        });
+                        if self.always_allowed_tools.contains(&tool_name) {
+                            let request_id = self.alloc_request_id();
+                            self.pending_commands.push(NativeCommand::AnswerEvents {
+                                request_id,
+                                client_id,
+                                event_id,
+                                outcome: json!({ "kind": "result", "value": "allowed-once" }),
+                            });
+                            self.receipt = Some(i18n::t_args(
+                                "tui.toast.auto_allowed",
+                                &[("tool", tool_name.as_str())],
+                            ));
+                        } else {
+                            self.open_modal(NativeModal::Approval {
+                                client_id,
+                                event_id,
+                                tool_name,
+                                reason,
+                                selected: NativeApprovalChoice::AllowOnce,
+                            });
+                        }
                     }
                     "user-questions/request" => {
                         let request = frame.get("request").unwrap_or(&Value::Null);
@@ -1577,6 +2070,7 @@ impl NativeState {
                                 selected: 0,
                                 custom: None,
                                 answers: Vec::new(),
+                                checked: Vec::new(),
                             });
                         }
                     }
@@ -1662,6 +2156,13 @@ impl NativeState {
                         self.session_title = title.to_owned();
                     }
                     if let Some(model) = parse_model_projection(values, self.catalog.as_ref()) {
+                        if self.reasoning_effort.is_none() {
+                            self.reasoning_effort = model.reasoning_effort.clone();
+                        }
+                        let mut model = model;
+                        if let Some(effort) = &self.reasoning_effort {
+                            model.reasoning_effort = Some(effort.clone());
+                        }
                         self.selected_model = Some(model);
                     }
                 }
@@ -1764,6 +2265,9 @@ impl NativeState {
                     None,
                 );
                 self.streaming_attempts.insert(attempt_id, entry_id);
+                if !self.running {
+                    self.run_started_at = Some(Instant::now());
+                }
                 self.running = true;
             }
             "chunk" => {
@@ -2262,16 +2766,35 @@ impl NativeState {
     }
 
     pub fn answer_approval(&mut self, allow: bool) {
+        self.answer_approval_choice(if allow {
+            NativeApprovalChoice::AllowOnce
+        } else {
+            NativeApprovalChoice::Reject
+        });
+    }
+
+    pub fn answer_approval_choice(&mut self, choice: NativeApprovalChoice) {
         let Some(NativeModal::Approval {
             client_id,
             event_id,
+            tool_name,
             ..
         }) = self.modal.take()
         else {
             return;
         };
         let request_id = self.alloc_request_id();
-        let outcome = if allow { "allowed-once" } else { "rejected" };
+        let outcome = match choice {
+            NativeApprovalChoice::Reject => "rejected",
+            NativeApprovalChoice::AllowOnce | NativeApprovalChoice::AllowAlways => "allowed-once",
+        };
+        if choice == NativeApprovalChoice::AllowAlways && !tool_name.trim().is_empty() {
+            self.always_allowed_tools.insert(tool_name.clone());
+            self.receipt = Some(i18n::t_args(
+                "tui.toast.always_allowed",
+                &[("tool", tool_name.as_str())],
+            ));
+        }
         if client_id.is_empty() || event_id.is_empty() {
             self.notice = Some(i18n::t("tui.native.error.unavailable"));
         } else {
@@ -2296,6 +2819,7 @@ impl NativeState {
             selected,
             custom,
             mut answers,
+            checked,
         }) = self.modal.take()
         else {
             return;
@@ -2304,9 +2828,23 @@ impl NativeState {
             return;
         };
         let submitted = submit_text.as_deref();
+        let multi_selected: Vec<String> = if question.multi_select {
+            if checked.is_empty() && selected < question.options.len() {
+                vec![question.options[selected].label.clone()]
+            } else {
+                checked.clone()
+            }
+        } else {
+            Vec::new()
+        };
         let (answer_item, next_custom) = if let Some(text) = submitted {
             (
                 json!({ "id": question.id, "selected": [], "custom": text }),
+                None,
+            )
+        } else if !multi_selected.is_empty() {
+            (
+                json!({ "id": question.id, "selected": multi_selected }),
                 None,
             )
         } else if selected < question.options.len() {
@@ -2329,6 +2867,7 @@ impl NativeState {
                 selected,
                 custom: next_custom,
                 answers,
+                checked,
             });
             return;
         }
@@ -2342,6 +2881,7 @@ impl NativeState {
                 selected: 0,
                 custom: None,
                 answers,
+                checked: Vec::new(),
             });
             return;
         }
@@ -2378,6 +2918,40 @@ impl NativeState {
             (*selected).min(questions[*index].options.len()),
         ))
     }
+}
+
+fn parse_search_hits(value: &Value, sessions: &[SessionInfo]) -> Vec<SearchHit> {
+    value
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let session_id = item
+                        .get("sessionId")
+                        .and_then(Value::as_str)
+                        .filter(|id| !id.is_empty())?
+                        .to_owned();
+                    let session_title = sessions
+                        .iter()
+                        .find(|session| session.id == session_id)
+                        .map(|session| session.title.clone())
+                        .unwrap_or_else(|| i18n::t("tui.native.untitled_session"));
+                    let snippet = super::app::sanitize_single_line(
+                        item.get("snippet")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default(),
+                    );
+                    Some(SearchHit {
+                        session_id,
+                        session_title,
+                        snippet,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn parse_selection(value: &Value, catalog: Option<&ModelCatalog>) -> Option<ModelChoice> {
@@ -2490,6 +3064,7 @@ fn parse_questions(request: &Value) -> Vec<QuestionItem> {
                         options,
                         multi_select: item
                             .get("multiSelect")
+                            .or_else(|| item.get("multiple"))
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
                     })
@@ -3253,5 +3828,98 @@ mod tests {
         state.start_new_session();
         assert!(state.commands.is_empty());
         assert!(!state.commands_loaded_for_current());
+    }
+    #[test]
+    fn session_actions_and_effort_update_state_and_emit_commands() {
+        let mut state = NativeState::new(PathBuf::from("/tmp/project"), false);
+        state.current_session = Some("s-1".to_owned());
+        state.session_title = "旧标题".to_owned();
+        state.sessions.push(SessionInfo {
+            id: "s-1".to_owned(),
+            title: "旧标题".to_owned(),
+            cwd: Some("/tmp/project".to_owned()),
+            updated_at: 1,
+            running: false,
+            blank: false,
+            origin: None,
+            model: Some(ModelChoice {
+                provider: "p".to_owned(),
+                provider_name: "P".to_owned(),
+                model: "m".to_owned(),
+                model_name: "M".to_owned(),
+                reasoning_effort: None,
+            }),
+        });
+        state.selected_model = state.sessions[0].model.clone();
+        state.catalog = Some(ModelCatalog {
+            default: state.selected_model.clone(),
+            groups: vec![ModelGroup {
+                provider: "p".to_owned(),
+                provider_name: "P".to_owned(),
+                models: vec![state.selected_model.clone().unwrap()],
+            }],
+            failures: Vec::new(),
+        });
+        state.rename_current("新标题");
+        assert!(matches!(
+            state.drain_commands().pop(),
+            Some(NativeCommand::RenameSession { title, .. }) if title == "新标题"
+        ));
+        state.on_event(NativeEvent::SessionRenamed {
+            request_id: 1,
+            session_id: "s-1".to_owned(),
+            title: "新标题".to_owned(),
+            result: Ok(json!({"title": "新标题"})),
+        });
+        assert_eq!(state.session_title, "新标题");
+        assert!(state.take_receipt().is_some());
+
+        state.set_reasoning_effort(Some("high"));
+        assert_eq!(state.reasoning_effort.as_deref(), Some("high"));
+        assert!(matches!(
+            state.drain_commands().pop(),
+            Some(NativeCommand::SelectModel { choice, .. })
+                if choice.reasoning_effort.as_deref() == Some("high")
+        ));
+        assert!(state.take_receipt().is_some());
+
+        state.toggle_pin_current();
+        assert!(matches!(
+            state.drain_commands().pop(),
+            Some(NativeCommand::PinSession { pinned: true, .. })
+        ));
+        state.on_event(NativeEvent::SessionPinned {
+            request_id: 2,
+            session_id: "s-1".to_owned(),
+            pinned: true,
+            result: Ok(json!({})),
+        });
+        assert!(state.is_pinned("s-1"));
+        assert!(state.take_receipt().is_some());
+
+        state.archive_current();
+        assert!(matches!(
+            state.drain_commands().pop(),
+            Some(NativeCommand::ArchiveSession { .. })
+        ));
+        state.on_event(NativeEvent::SessionArchived {
+            request_id: 3,
+            session_id: "s-1".to_owned(),
+            result: Ok(json!({})),
+        });
+        assert!(state
+            .workspaces
+            .archived_session_ids
+            .contains(&"s-1".to_owned()));
+        assert!(state.current_session.is_none());
+        assert!(state.take_receipt().is_some());
+
+        state.on_event(NativeEvent::SessionForked {
+            request_id: 4,
+            source_id: "s-1".to_owned(),
+            result: Ok(json!({"sessionId": "s-fork"})),
+        });
+        assert_eq!(state.current_session.as_deref(), Some("s-fork"));
+        assert!(state.take_receipt().is_some());
     }
 }

@@ -1,11 +1,17 @@
 //! TUI 纯状态机：连接、bot 选择、会话时间线、run 生命周期、审批/提问 modal 与 OSC 信号。
 
 use super::bridge::{BridgeCommand, BridgeEvent, ConnectionPhase, HISTORY_PAGE_LIMIT};
+use super::commands::{BuiltinCommand, PickerRow};
 use super::error::{SecretRedactor, UiError};
+use super::files::scan_workspace_files;
+use super::fuzzy::fuzzy_match;
 use super::input::{key_to_input_request, InputState, MultilineInput};
-use super::native::{NativeCommand, NativeConnection, NativeEvent, NativeModal, NativeState};
+use super::native::{
+    NativeApprovalChoice, NativeCommand, NativeConnection, NativeEvent, NativeModal, NativeState,
+};
 use super::osc7501::{BlockedInfo, BlockedKind, LiveRound, OscTracker, StatusSignals};
 use super::render::EntryRenderCache;
+use super::theme::{self, ThemeMode};
 use crate::ds_bot::{
     ApprovalChoice, BotSummary, DsBotApiError, DsBotHealth, HistoryCursor, HistoryItem,
     HistoryResponse, PendingAction, PendingKind, PendingOption, RespondAnswer, RunError, RunEvent,
@@ -18,8 +24,10 @@ use crossterm::event::{
 use ratatui::layout::Rect;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub type EntryId = u64;
+pub type SessionRow = (String, String, bool, bool);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatMode {
@@ -41,8 +49,11 @@ pub enum ClickAction {
     PromptFocus,
     PromptCaret { line: usize, col: u16, width: u16 },
     ModalChoice(usize),
+    PaletteChoice(usize),
+    CompletionChoice(usize),
     ModalAddWorkspace(bool),
     ModalApproval(bool),
+    NativeApprovalChoice(NativeApprovalChoice),
     ModalConfirm,
     ModalCancel,
     SidebarBackdrop,
@@ -211,6 +222,73 @@ pub enum ModalState {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeSetting {
+    Auto,
+    Dark,
+    Light,
+}
+
+impl ThemeSetting {
+    pub fn resolve(self) -> ThemeMode {
+        match self {
+            Self::Auto => theme::current_mode(),
+            Self::Dark => ThemeMode::Dark,
+            Self::Light => ThemeMode::Light,
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "dark" => Some(Self::Dark),
+            "light" => Some(Self::Light),
+            _ => None,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Dark => Self::Light,
+            Self::Light => Self::Auto,
+            Self::Auto => Self::Dark,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CommandPaletteState {
+    pub query: InputState,
+    pub selected: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompletionKind {
+    Slash,
+    File,
+}
+
+#[derive(Clone, Debug)]
+pub struct CompletionState {
+    pub kind: CompletionKind,
+    pub selected: usize,
+    key: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub text: String,
+    pub expires_at: Instant,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileMention {
+    pub start: usize,
+    pub replace_end: usize,
+    pub query: String,
+    pub suffix: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Notice {
     BotNotFound { wanted: String },
@@ -306,6 +384,16 @@ pub struct App {
     pub native: NativeState,
     pub hit_regions: Vec<HitRegion>,
     pub sidebar_rect: Rect,
+    pub command_palette: Option<CommandPaletteState>,
+    pub completion: Option<CompletionState>,
+    completion_dismissed: Option<String>,
+    pub toast: Option<Toast>,
+    pub leader_active: bool,
+    pub theme_setting: ThemeSetting,
+    pub spin_tick: u64,
+    last_escape: Option<Instant>,
+    external_editor_requested: bool,
+    pub pending_terminal_osc: Vec<String>,
     deferred_selection: Option<DeferredSelection>,
 }
 
@@ -366,6 +454,16 @@ impl App {
             native: NativeState::new(PathBuf::from("."), false),
             hit_regions: Vec::new(),
             sidebar_rect: Rect::default(),
+            command_palette: None,
+            completion: None,
+            completion_dismissed: None,
+            toast: None,
+            leader_active: false,
+            theme_setting: ThemeSetting::Auto,
+            spin_tick: 0,
+            last_escape: None,
+            external_editor_requested: false,
+            pending_terminal_osc: Vec::new(),
             deferred_selection: None,
         };
         if config_error.is_some() {
@@ -391,6 +489,782 @@ impl App {
 
     pub fn take_quit(&mut self) -> Option<QuitReason> {
         self.quit.take()
+    }
+
+    pub fn drain_terminal_osc(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.pending_terminal_osc)
+    }
+
+    pub fn tick(&mut self, now: Instant) -> bool {
+        if self
+            .toast
+            .as_ref()
+            .is_some_and(|toast| now >= toast.expires_at)
+        {
+            self.toast = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn set_toast(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        if !text.trim().is_empty() {
+            self.toast = Some(Toast {
+                text,
+                expires_at: Instant::now() + Duration::from_millis(2500),
+            });
+        }
+    }
+
+    fn flush_receipt(&mut self) {
+        if let Some(receipt) = self.native.take_receipt() {
+            self.set_toast(receipt);
+        }
+    }
+
+    pub fn in_config_error(&self) -> bool {
+        matches!(self.connection, ConnectionState::ConfigError(_))
+            || matches!(
+                &self.native.connection,
+                NativeConnection::Failed(UiError::Config(_))
+            )
+    }
+
+    pub fn file_mention_at(value: &str, cursor: usize) -> Option<FileMention> {
+        let cursor = cursor.min(value.len());
+        if !value.is_char_boundary(cursor) {
+            return None;
+        }
+        let head = &value[..cursor];
+        let start = head.rfind('@')?;
+        if start > 0 {
+            let previous = head[..start].chars().next_back()?;
+            if !previous.is_whitespace() {
+                return None;
+            }
+        }
+        let token = &head[start + 1..];
+        if token.chars().any(char::is_whitespace) {
+            return None;
+        }
+        let (query, suffix) = match token.find('#') {
+            Some(index) => (&token[..index], &token[index..]),
+            None => (token, ""),
+        };
+        Some(FileMention {
+            start,
+            replace_end: start + 1 + query.len(),
+            query: query.to_owned(),
+            suffix: suffix.to_owned(),
+        })
+    }
+
+    fn active_input_parts(&self) -> (String, usize) {
+        match self.mode {
+            ChatMode::Workspace => (
+                self.native.input.value().to_owned(),
+                self.native.input.cursor(),
+            ),
+            ChatMode::Bot => (self.input.value().to_owned(), self.input.cursor()),
+        }
+    }
+
+    fn active_input_is_disabled(&self) -> bool {
+        match self.mode {
+            ChatMode::Workspace => self.native.modal.is_some() || self.help_open,
+            ChatMode::Bot => self.modal.is_some() || self.help_open,
+        }
+    }
+
+    pub fn sync_completion(&mut self) {
+        if self.in_config_error()
+            || self.command_palette.is_some()
+            || self.active_input_is_disabled()
+        {
+            self.completion = None;
+            self.completion_dismissed = None;
+            return;
+        }
+        let (value, cursor) = self.active_input_parts();
+        let slash = value
+            .strip_prefix('/')
+            .filter(|rest| !rest.chars().any(char::is_whitespace));
+        let (kind, key) = if let Some(rest) = slash {
+            (CompletionKind::Slash, format!("slash:{rest}"))
+        } else if self.mode == ChatMode::Workspace {
+            match Self::file_mention_at(&value, cursor) {
+                Some(mention) => (
+                    CompletionKind::File,
+                    format!(
+                        "file:{}:{}:{}",
+                        mention.start, mention.query, mention.suffix
+                    ),
+                ),
+                None => {
+                    self.completion = None;
+                    self.completion_dismissed = None;
+                    return;
+                }
+            }
+        } else {
+            self.completion = None;
+            self.completion_dismissed = None;
+            return;
+        };
+        if self.completion_dismissed.as_deref() == Some(key.as_str()) {
+            self.completion = None;
+            return;
+        }
+        self.completion_dismissed = None;
+        let keep_selection = self
+            .completion
+            .as_ref()
+            .filter(|state| state.kind == kind && state.key == key)
+            .map(|state| state.selected)
+            .unwrap_or(0);
+        self.completion = Some(CompletionState {
+            kind,
+            selected: keep_selection,
+            key,
+        });
+    }
+
+    pub fn completion_rows(&self) -> Vec<PickerRow> {
+        let Some(state) = &self.completion else {
+            return Vec::new();
+        };
+        let (value, cursor) = self.active_input_parts();
+        match state.kind {
+            CompletionKind::Slash => {
+                let query = value.strip_prefix('/').unwrap_or("");
+                let mut scored: Vec<(i32, usize, PickerRow)> = BuiltinCommand::ALL
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(index, command)| {
+                        let name = command.name();
+                        let description = command.description();
+                        let score = fuzzy_match(query, name)
+                            .map(|score| score + 20)
+                            .or_else(|| fuzzy_match(query, &description))?;
+                        Some((score, index, command.slash_row()))
+                    })
+                    .collect();
+                scored
+                    .sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+                let mut rows: Vec<PickerRow> = scored.into_iter().map(|(_, _, row)| row).collect();
+                if self.mode == ChatMode::Workspace {
+                    let mut dsh: Vec<(i32, usize, PickerRow)> = self
+                        .native
+                        .commands
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, command)| BuiltinCommand::from_name(&command.name).is_none())
+                        .filter_map(|(index, command)| {
+                            let description = sanitize_single_line(&command.description);
+                            let score = fuzzy_match(query, &command.name)
+                                .map(|score| score + 15)
+                                .or_else(|| fuzzy_match(query, &description))?;
+                            Some((
+                                score,
+                                index,
+                                PickerRow {
+                                    label: format!("/{}", command.name),
+                                    detail: description,
+                                    badge: command.input_hint.clone().unwrap_or_default(),
+                                    value: command.name.clone(),
+                                    command: None,
+                                },
+                            ))
+                        })
+                        .collect();
+                    dsh.sort_by(|left, right| {
+                        right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1))
+                    });
+                    rows.extend(dsh.into_iter().map(|(_, _, row)| row));
+                }
+                rows
+            }
+            CompletionKind::File => {
+                let Some(mention) = Self::file_mention_at(&value, cursor) else {
+                    return Vec::new();
+                };
+                let files = scan_workspace_files(&self.native.active_dir, 5000);
+                let mut scored: Vec<(i32, String)> = files
+                    .into_iter()
+                    .filter_map(|path| {
+                        let score = if mention.query.is_empty() {
+                            Some(0)
+                        } else {
+                            fuzzy_match(&mention.query, &path)
+                        }?;
+                        Some((score, path))
+                    })
+                    .collect();
+                scored
+                    .sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+                scored
+                    .into_iter()
+                    .take(50)
+                    .map(|(_, path)| PickerRow {
+                        label: path.clone(),
+                        detail: String::new(),
+                        badge: String::new(),
+                        value: path,
+                        command: None,
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    fn apply_completion(&mut self, index: usize, execute: bool) {
+        let Some(kind) = self.completion.as_ref().map(|state| state.kind) else {
+            return;
+        };
+        let rows = self.completion_rows();
+        let Some(row) = rows.get(index).cloned() else {
+            return;
+        };
+        match kind {
+            CompletionKind::Slash => {
+                if execute {
+                    match self.mode {
+                        ChatMode::Workspace => self.native.input.clear(),
+                        ChatMode::Bot => self.input.clear(),
+                    }
+                    if let Some(command) = row.command {
+                        self.execute_builtin(command, None);
+                    } else if self.mode == ChatMode::Workspace {
+                        self.native.execute_command(format!("/{}", row.value));
+                    }
+                } else {
+                    let text = format!("/{} ", row.value);
+                    match self.mode {
+                        ChatMode::Workspace => self.native.input.set_value(text),
+                        ChatMode::Bot => self.input.set_value(text),
+                    }
+                }
+            }
+            CompletionKind::File => {
+                let (value, cursor) = self.active_input_parts();
+                let Some(mention) = Self::file_mention_at(&value, cursor) else {
+                    return;
+                };
+                let before = &value[..mention.start];
+                let after = &value[mention.replace_end..];
+                let (replacement, new_cursor) = if !mention.suffix.is_empty() {
+                    let cursor = before.len() + 1 + row.value.len() + mention.suffix.len();
+                    (format!("{before}@{}{after}", row.value), cursor)
+                } else {
+                    let spacer = if after
+                        .chars()
+                        .next()
+                        .is_none_or(|character| !character.is_whitespace())
+                    {
+                        " "
+                    } else {
+                        ""
+                    };
+                    let cursor = before.len() + 1 + row.value.len() + spacer.len();
+                    (format!("{before}@{}{spacer}{after}", row.value), cursor)
+                };
+                self.native
+                    .input
+                    .set_value_with_cursor(replacement, new_cursor);
+            }
+        }
+        self.sync_completion();
+        self.native.maybe_prepare_commands();
+    }
+
+    pub fn handle_completion_key(&mut self, key: &KeyEvent) -> bool {
+        let Some(state) = self.completion.clone() else {
+            return false;
+        };
+        let rows = self.completion_rows();
+        let count = rows.len();
+        match key.code {
+            KeyCode::Esc => {
+                self.completion_dismissed = Some(state.key.clone());
+                self.completion = None;
+                true
+            }
+            KeyCode::Up => {
+                if count > 0 {
+                    let selected = if state.selected == 0 {
+                        count - 1
+                    } else {
+                        (state.selected - 1).min(count - 1)
+                    };
+                    if let Some(slot) = self.completion.as_mut() {
+                        slot.selected = selected;
+                    }
+                }
+                true
+            }
+            KeyCode::Down => {
+                if count > 0 {
+                    let selected = (state.selected + 1) % count;
+                    if let Some(slot) = self.completion.as_mut() {
+                        slot.selected = selected;
+                    }
+                }
+                true
+            }
+            KeyCode::Tab => {
+                let selected = state.selected.min(count.saturating_sub(1));
+                if count > 0 {
+                    self.apply_completion(selected, false);
+                }
+                true
+            }
+            KeyCode::Enter
+                if !key.modifiers.intersects(
+                    KeyModifiers::SHIFT | KeyModifiers::CONTROL | KeyModifiers::ALT,
+                ) =>
+            {
+                let selected = state.selected.min(count.saturating_sub(1));
+                if count > 0 {
+                    self.apply_completion(selected, true);
+                    true
+                } else {
+                    self.completion = None;
+                    false
+                }
+            }
+            _ => false,
+        }
+    }
+
+    pub fn toggle_command_palette(&mut self) {
+        if self.in_config_error() {
+            return;
+        }
+        if self.command_palette.is_some() {
+            self.command_palette = None;
+            return;
+        }
+        self.completion = None;
+        self.command_palette = Some(CommandPaletteState {
+            query: InputState::new(),
+            selected: 0,
+        });
+    }
+
+    pub fn command_palette_rows(&self) -> Vec<PickerRow> {
+        let query = self
+            .command_palette
+            .as_ref()
+            .map(|palette| palette.query.value().to_owned())
+            .unwrap_or_default();
+        super::commands::palette_rows(&query)
+    }
+
+    pub fn handle_palette_key(&mut self, key: KeyEvent) -> bool {
+        let Some(mut palette) = self.command_palette.clone() else {
+            return false;
+        };
+        let rows = self.command_palette_rows();
+        let count = rows.len();
+        match key.code {
+            KeyCode::Esc => {
+                self.command_palette = None;
+            }
+            KeyCode::Up => {
+                if count > 0 {
+                    palette.selected = if palette.selected == 0 {
+                        count - 1
+                    } else {
+                        (palette.selected - 1).min(count - 1)
+                    };
+                }
+                self.command_palette = Some(palette);
+            }
+            KeyCode::Down => {
+                if count > 0 {
+                    palette.selected = (palette.selected + 1) % count;
+                }
+                self.command_palette = Some(palette);
+            }
+            KeyCode::Enter
+                if !key.modifiers.intersects(
+                    KeyModifiers::SHIFT | KeyModifiers::CONTROL | KeyModifiers::ALT,
+                ) =>
+            {
+                let selected = palette.selected.min(count.saturating_sub(1));
+                self.command_palette = None;
+                if let Some(command) = rows.get(selected).and_then(|row| row.command) {
+                    self.execute_builtin(command, None);
+                }
+            }
+            _ => {
+                let previous = palette.query.value().to_owned();
+                if key_to_input_request(&key).is_some() {
+                    let _ = palette.query.handle_key(&key);
+                }
+                if palette.query.value() != previous {
+                    palette.selected = 0;
+                }
+                self.command_palette = Some(palette);
+            }
+        }
+        true
+    }
+
+    pub fn handle_leader_key(&mut self, key: KeyEvent) {
+        self.leader_active = false;
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && key.code == KeyCode::Char('x') {
+            self.cancel_active_generation();
+            return;
+        }
+        if key.code == KeyCode::Esc {
+            return;
+        }
+        let KeyCode::Char(character) = key.code else {
+            return;
+        };
+        let command = match character {
+            'n' => Some((BuiltinCommand::New, None)),
+            'l' => Some((BuiltinCommand::Sessions, None)),
+            's' => Some((BuiltinCommand::Search, None)),
+            'm' => Some((BuiltinCommand::Model, None)),
+            't' => Some((BuiltinCommand::Effort, None)),
+            'd' => Some((BuiltinCommand::Details, None)),
+            'f' => Some((BuiltinCommand::Fork, None)),
+            'r' => Some((BuiltinCommand::Rename, None)),
+            'a' => Some((BuiltinCommand::Archive, None)),
+            'p' => Some((BuiltinCommand::Pin, None)),
+            'c' => Some((BuiltinCommand::Copy, None)),
+            'x' => Some((BuiltinCommand::Export, None)),
+            'e' => Some((BuiltinCommand::Editor, None)),
+            'b' => None,
+            'q' => Some((BuiltinCommand::Quit, None)),
+            _ => None,
+        };
+        if character == 'b' {
+            self.toggle_sidebar();
+            return;
+        }
+        if let Some((command, argument)) = command {
+            self.execute_builtin(command, argument);
+        }
+    }
+
+    fn cancel_active_generation(&mut self) {
+        match self.mode {
+            ChatMode::Workspace => {
+                if self.native.running {
+                    self.native.request_cancel();
+                    self.native.notice = Some(i18n::t("tui.notice.ctrl_c_stop"));
+                    self.set_toast(i18n::t("tui.toast.cancelling"));
+                }
+            }
+            ChatMode::Bot => {
+                if self.active_run.is_some() {
+                    self.cancel_run();
+                    self.set_notice_message(i18n::t("tui.notice.ctrl_c_stop"));
+                    self.set_toast(i18n::t("tui.toast.cancelling"));
+                }
+            }
+        }
+    }
+
+    pub fn execute_builtin(&mut self, command: BuiltinCommand, argument: Option<&str>) {
+        let argument = argument.map(str::trim).filter(|value| !value.is_empty());
+        match command {
+            BuiltinCommand::New => match self.mode {
+                ChatMode::Workspace => {
+                    self.native.input.clear();
+                    self.native.start_new_session();
+                }
+                ChatMode::Bot => self.set_toast(i18n::t("tui.notice.workspace_only")),
+            },
+            BuiltinCommand::Clear => match self.mode {
+                ChatMode::Workspace => {
+                    self.native.input.clear();
+                    self.native.start_new_session();
+                }
+                ChatMode::Bot => self.input.clear(),
+            },
+            BuiltinCommand::Sessions | BuiltinCommand::Resume => {
+                if self.mode == ChatMode::Workspace {
+                    self.native.input.clear();
+                    self.open_native_session_picker();
+                } else {
+                    self.set_toast(i18n::t("tui.notice.workspace_only"));
+                }
+            }
+            BuiltinCommand::Search => {
+                if self.mode == ChatMode::Workspace {
+                    self.native.input.clear();
+                    self.open_native_search(argument);
+                } else {
+                    self.set_toast(i18n::t("tui.notice.workspace_only"));
+                }
+            }
+            BuiltinCommand::Rename => {
+                if self.mode == ChatMode::Workspace {
+                    if let Some(title) = argument {
+                        self.native.input.clear();
+                        self.native.rename_current(title);
+                    } else {
+                        self.native.input.clear();
+                        self.open_native_rename_modal();
+                    }
+                } else {
+                    self.set_toast(i18n::t("tui.notice.workspace_only"));
+                }
+            }
+            BuiltinCommand::Fork => {
+                self.run_workspace_action(true, |app| app.native.fork_current())
+            }
+            BuiltinCommand::Archive => {
+                self.run_workspace_action(true, |app| app.native.archive_current())
+            }
+            BuiltinCommand::Pin => {
+                self.run_workspace_action(true, |app| app.native.toggle_pin_current())
+            }
+            BuiltinCommand::Models | BuiltinCommand::Model => {
+                if self.mode == ChatMode::Workspace {
+                    self.native.input.clear();
+                    self.open_native_model_picker();
+                } else {
+                    self.set_toast(i18n::t("tui.notice.workspace_only"));
+                }
+            }
+            BuiltinCommand::Effort => {
+                if self.mode == ChatMode::Workspace {
+                    if let Some(effort) = argument {
+                        self.native.input.clear();
+                        self.native.set_reasoning_effort(Some(effort));
+                    } else {
+                        self.native.input.clear();
+                        self.open_native_effort_picker();
+                    }
+                } else {
+                    self.set_toast(i18n::t("tui.notice.workspace_only"));
+                }
+            }
+            BuiltinCommand::Copy => self.copy_last_assistant(),
+            BuiltinCommand::Export => self.export_conversation(),
+            BuiltinCommand::Editor => {
+                if !self.active_input_is_disabled() {
+                    self.external_editor_requested = true;
+                }
+            }
+            BuiltinCommand::Details => {
+                if self.mode == ChatMode::Workspace {
+                    let expanded = self.native.toggle_all_details();
+                    self.set_toast(if expanded {
+                        i18n::t("tui.toast.details_expanded")
+                    } else {
+                        i18n::t("tui.toast.details_collapsed")
+                    });
+                } else {
+                    self.set_toast(i18n::t("tui.notice.workspace_only"));
+                }
+            }
+            BuiltinCommand::Open => {
+                if self.mode == ChatMode::Workspace {
+                    self.native.input.clear();
+                    if let Some(path) = argument {
+                        let expanded = super::native::expand_home(path);
+                        let resolved = if expanded.is_absolute() {
+                            expanded
+                        } else {
+                            self.native.active_dir.join(expanded)
+                        };
+                        self.native
+                            .request_open_directory(super::native::normalize_directory(&resolved));
+                    } else {
+                        self.open_native_directory_modal();
+                    }
+                } else {
+                    self.set_toast(i18n::t("tui.notice.workspace_only"));
+                }
+            }
+            BuiltinCommand::Theme => {
+                let setting = match argument {
+                    Some(value) => match ThemeSetting::parse(value) {
+                        Some(setting) => setting,
+                        None => {
+                            self.set_toast(i18n::t("tui.toast.theme_invalid"));
+                            return;
+                        }
+                    },
+                    None => self.theme_setting.next(),
+                };
+                self.theme_setting = setting;
+                let label = match setting {
+                    ThemeSetting::Auto => i18n::t("tui.theme.auto"),
+                    ThemeSetting::Dark => i18n::t("tui.theme.dark"),
+                    ThemeSetting::Light => i18n::t("tui.theme.light"),
+                };
+                self.set_toast(i18n::t_args(
+                    "tui.toast.theme_set",
+                    &[("mode", label.as_str())],
+                ));
+            }
+            BuiltinCommand::Mode => self.toggle_mode(),
+            BuiltinCommand::Help => {
+                match self.mode {
+                    ChatMode::Workspace => self.native.input.clear(),
+                    ChatMode::Bot => self.input.clear(),
+                }
+                self.help_open = true;
+                self.help_scroll = 0;
+                self.help_max_scroll = 0;
+            }
+            BuiltinCommand::Quit => match self.mode {
+                ChatMode::Workspace => {
+                    if self.native.modal.is_none() && !self.native.running {
+                        self.quit = Some(QuitReason::Normal);
+                    } else {
+                        self.native.notice = Some(i18n::t("tui.notice.quit_blocked"));
+                    }
+                }
+                ChatMode::Bot => {
+                    if self.modal.is_none() && self.active_run.is_none() {
+                        self.quit = Some(QuitReason::Normal);
+                    } else {
+                        self.set_notice_message(i18n::t("tui.notice.quit_blocked"));
+                    }
+                }
+            },
+        }
+        self.sync_completion();
+        self.native.maybe_prepare_commands();
+    }
+
+    fn run_workspace_action(&mut self, available: bool, action: impl FnOnce(&mut Self)) {
+        if self.mode == ChatMode::Workspace && available {
+            self.native.input.clear();
+            action(self);
+        } else if self.mode != ChatMode::Workspace {
+            self.set_toast(i18n::t("tui.notice.workspace_only"));
+        }
+    }
+
+    fn dispatch_slash_command(&mut self) -> bool {
+        let raw = match self.mode {
+            ChatMode::Workspace => self.native.input.value().trim().to_owned(),
+            ChatMode::Bot => self.input.value().trim().to_owned(),
+        };
+        let Some((name, arguments)) = parse_slash_command(&raw) else {
+            return false;
+        };
+        if let Some(command) = BuiltinCommand::from_name(name) {
+            match self.mode {
+                ChatMode::Workspace => self.native.input.clear(),
+                ChatMode::Bot => self.input.clear(),
+            }
+            self.execute_builtin(command, (!arguments.is_empty()).then_some(arguments));
+            return true;
+        }
+        if self.mode == ChatMode::Workspace {
+            if self.native.has_command(name) {
+                self.native.input.clear();
+                self.native.execute_command(raw);
+                return true;
+            }
+            if self.native.current_session.is_some() && !self.native.commands_loaded_for_current() {
+                self.native.ensure_commands_loaded();
+                self.native.notice = Some(i18n::t("tui.notice.commands_loading"));
+                return true;
+            }
+        }
+        false
+    }
+
+    fn last_assistant_text(&self) -> Option<String> {
+        let entry =
+            match self.mode {
+                ChatMode::Workspace => self.native.timeline.iter().rev().find(|entry| {
+                    entry.role == ChatRole::Assistant && !entry.text.trim().is_empty()
+                }),
+                ChatMode::Bot => self.conversation.timeline.iter().rev().find(|entry| {
+                    entry.role == ChatRole::Assistant && !entry.text.trim().is_empty()
+                }),
+            }?;
+        Some(sanitize_display_text(&entry.text))
+    }
+
+    fn copy_last_assistant(&mut self) {
+        let Some(text) = self.last_assistant_text() else {
+            self.set_toast(i18n::t("tui.toast.nothing_to_copy"));
+            return;
+        };
+        match super::clipboard::write_text(&text) {
+            super::clipboard::ClipboardWrite::System => {
+                self.set_toast(i18n::t("tui.toast.copied"));
+            }
+            super::clipboard::ClipboardWrite::Osc52(sequence) => {
+                self.pending_terminal_osc.push(sequence);
+                self.set_toast(i18n::t("tui.toast.copied_osc52"));
+            }
+        }
+    }
+
+    fn export_conversation(&mut self) {
+        let title = match self.mode {
+            ChatMode::Workspace if !self.native.session_title.trim().is_empty() => {
+                self.native.session_title.clone()
+            }
+            _ => i18n::t("tui.export.title"),
+        };
+        let mut content = format!("# {}\n\n", sanitize_single_line(&title));
+        let entries: Vec<&ChatEntry> = match self.mode {
+            ChatMode::Workspace => self.native.timeline.iter().collect(),
+            ChatMode::Bot => self.conversation.timeline.iter().collect(),
+        };
+        let include = |role: ChatRole| matches!(role, ChatRole::User | ChatRole::Assistant);
+        for entry in entries.into_iter().filter(|entry| include(entry.role)) {
+            let role = match entry.role {
+                ChatRole::User => i18n::t("tui.chat.role_user"),
+                ChatRole::Assistant => i18n::t("tui.chat.role_assistant"),
+                ChatRole::System => i18n::t("tui.chat.role_system"),
+                ChatRole::Error => i18n::t("tui.chat.role_error"),
+            };
+            content.push_str(&format!("## {}\n\n{}\n\n", role, entry.text.trim()));
+        }
+        let directory = match self.mode {
+            ChatMode::Workspace => self.native.active_dir.clone(),
+            ChatMode::Bot => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+        };
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or_default();
+        let path = directory.join(format!("dsh-glance-export-{millis}.md"));
+        match std::fs::write(&path, content) {
+            Ok(()) => {
+                let display = path.display().to_string();
+                self.set_toast(i18n::t_args(
+                    "tui.toast.exported",
+                    &[("path", display.as_str())],
+                ));
+            }
+            Err(_) => self.set_toast(i18n::t("tui.toast.export_failed")),
+        }
+    }
+
+    pub fn take_external_editor_request(&mut self) -> Option<String> {
+        if !self.external_editor_requested {
+            return None;
+        }
+        self.external_editor_requested = false;
+        Some(self.active_input_parts().0)
+    }
+
+    pub fn apply_external_editor_result(&mut self, text: String) {
+        let cleaned = sanitize_display_text(&text);
+        match self.mode {
+            ChatMode::Workspace => self.native.input.set_value(cleaned),
+            ChatMode::Bot => self.input.set_value(cleaned),
+        }
+        self.sync_completion();
     }
 
     pub fn selected_bot(&self) -> Option<&BotRow> {
@@ -1166,6 +2040,7 @@ impl App {
         let Some(bot_id) = self.selected_bot().map(|row| row.summary.id.clone()) else {
             return;
         };
+        self.input.push_history(&text);
         self.input.clear();
         let epoch = self.epoch;
         let request_id = self.alloc_request_id();
@@ -1589,11 +2464,17 @@ impl App {
     }
 
     pub fn drain_native_commands(&mut self) -> Vec<NativeCommand> {
+        if let Some(receipt) = self.native.take_receipt() {
+            self.set_toast(receipt);
+        }
         self.native.drain_commands()
     }
 
     pub fn on_native_event(&mut self, event: NativeEvent) {
         self.native.on_event(event);
+        if let Some(receipt) = self.native.take_receipt() {
+            self.set_toast(receipt);
+        }
         if !self.native.running {
             self.ctrl_c_cancel_requested = false;
         }
@@ -1673,7 +2554,10 @@ impl App {
             .and_then(|id| rows.iter().position(|(session_id, _, _)| session_id == id))
             .map(|index| index + 1)
             .unwrap_or(0);
-        self.native.modal = Some(NativeModal::SessionPicker { selected });
+        self.native.modal = Some(NativeModal::SessionPicker {
+            selected,
+            query: InputState::new(),
+        });
     }
 
     fn open_native_model_picker(&mut self) {
@@ -1696,82 +2580,108 @@ impl App {
                 })
             })
             .unwrap_or(0);
-        self.native.modal = Some(NativeModal::ModelPicker { selected });
+        self.native.modal = Some(NativeModal::ModelPicker {
+            selected,
+            query: InputState::new(),
+        });
     }
 
-    /// 工作区斜杠命令：本地 UI 命令优先，其余 DSH 命令经 `commands/execute` 执行；
-    /// 未知的 `/...` 当作普通消息输入（避免把绝对路径误判成命令）。
-    fn dispatch_workspace_command(&mut self) -> bool {
-        let raw = self.native.input.value().trim().to_owned();
-        let Some((name, arguments)) = parse_slash_command(&raw) else {
-            return false;
+    fn open_native_effort_picker(&mut self) {
+        let current = self.native.reasoning_effort_label();
+        let selected = super::native::EFFORT_OPTIONS
+            .iter()
+            .position(|option| option.eq_ignore_ascii_case(&current))
+            .unwrap_or(0);
+        self.native.modal = Some(NativeModal::EffortPicker {
+            selected,
+            query: InputState::new(),
+        });
+    }
+
+    fn open_native_rename_modal(&mut self) {
+        let Some(session_id) = self.native.current_session.clone() else {
+            self.native.notice = Some(i18n::t("tui.native.no_session"));
+            return;
         };
-        match name {
-            "resume" => {
-                self.native.input.clear();
-                self.open_native_session_picker();
-                true
-            }
-            "new" => {
-                self.native.input.clear();
-                self.ctrl_c_cancel_requested = false;
-                self.native.start_new_session();
-                true
-            }
-            "model" => {
-                self.native.input.clear();
-                self.open_native_model_picker();
-                true
-            }
-            "open" => {
-                self.native.input.clear();
-                let path = arguments.trim();
-                if path.is_empty() {
-                    self.open_native_directory_modal();
-                } else {
-                    let expanded = super::native::expand_home(path);
-                    let resolved = if expanded.is_absolute() {
-                        expanded
-                    } else {
-                        self.native.active_dir.join(expanded)
-                    };
-                    self.native
-                        .request_open_directory(super::native::normalize_directory(&resolved));
-                }
-                true
-            }
-            "help" => {
-                self.native.input.clear();
-                self.help_open = true;
-                self.help_scroll = 0;
-                self.help_max_scroll = 0;
-                true
-            }
-            "quit" => {
-                self.native.input.clear();
-                if self.native.running {
-                    self.native.notice = Some(i18n::t("tui.notice.quit_blocked"));
-                } else {
-                    self.quit = Some(QuitReason::Normal);
-                }
-                true
-            }
-            _ => {
-                if self.native.has_command(name) {
-                    self.native.input.clear();
-                    self.native.execute_command(raw);
-                    true
-                } else if self.native.current_session.is_some()
-                    && !self.native.commands_loaded_for_current()
-                {
-                    self.native.ensure_commands_loaded();
-                    self.native.notice = Some(i18n::t("tui.notice.commands_loading"));
-                    true
-                } else {
-                    false
-                }
-            }
+        let input = InputState::from_value(self.native.session_title.clone());
+        self.native.modal = Some(NativeModal::RenameSession { session_id, input });
+    }
+
+    fn open_native_search(&mut self, initial: Option<&str>) {
+        let initial = initial.unwrap_or_default().trim().to_owned();
+        self.native.modal = Some(NativeModal::GlobalSearch {
+            query: InputState::from_value(initial.clone()),
+            selected: 0,
+            results: Vec::new(),
+            loading: false,
+            request_id: None,
+        });
+        if !initial.is_empty() {
+            self.native.run_search(initial);
         }
+    }
+
+    pub fn filtered_session_rows(&self, query: &str) -> Vec<SessionRow> {
+        let mut rows: Vec<(i32, usize, SessionRow)> = self
+            .native
+            .modal_session_rows()
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, (id, title, running))| {
+                let pinned = self.native.is_pinned(&id);
+                let score = if query.trim().is_empty() {
+                    Some(0)
+                } else {
+                    fuzzy_match(query, &title).or_else(|| fuzzy_match(query, &id))
+                }?;
+                Some((score, index, (id, title, running, pinned)))
+            })
+            .collect();
+        rows.sort_by(|left, right| {
+            (right.2)
+                .3
+                .cmp(&(left.2).3)
+                .then_with(|| right.0.cmp(&left.0))
+                .then_with(|| left.1.cmp(&right.1))
+        });
+        rows.into_iter().map(|(_, _, row)| row).collect()
+    }
+
+    pub fn filtered_model_choices(&self, query: &str) -> Vec<super::native::ModelChoice> {
+        let mut scored: Vec<(i32, usize, super::native::ModelChoice)> = self
+            .native
+            .modal_model_choices()
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, choice)| {
+                let haystack = format!(
+                    "{} {} {}",
+                    choice.display_name(),
+                    choice.provider_display(),
+                    choice.model
+                );
+                let score = if query.trim().is_empty() {
+                    Some(0)
+                } else {
+                    fuzzy_match(query, &haystack)
+                }?;
+                Some((score, index, choice))
+            })
+            .collect();
+        scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+        scored.into_iter().map(|(_, _, choice)| choice).collect()
+    }
+
+    pub fn filtered_effort_options(&self, query: &str) -> Vec<&'static str> {
+        super::native::EFFORT_OPTIONS
+            .into_iter()
+            .filter(|option| {
+                query.trim().is_empty()
+                    || fuzzy_match(query, option).is_some()
+                    || (option.eq(&"default")
+                        && fuzzy_match(query, &i18n::t("tui.effort.default")).is_some())
+            })
+            .collect()
     }
 
     fn handle_help_key(&mut self, key: KeyEvent) {
@@ -1810,7 +2720,6 @@ impl App {
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let input_width = self.prompt_input_width();
-        self.native.maybe_prepare_commands();
         if control && key.code == KeyCode::Char('q') {
             if self.native.modal.is_none() && !self.native.running {
                 self.quit = Some(QuitReason::Normal);
@@ -1819,12 +2728,8 @@ impl App {
             }
             return;
         }
-        if control && key.code == KeyCode::Char('x') {
-            self.native.request_cancel();
-            return;
-        }
         if control && key.code == KeyCode::Char('n') {
-            self.native.start_new_session();
+            self.execute_builtin(BuiltinCommand::New, None);
             return;
         }
         if control && key.code == KeyCode::Char('o') {
@@ -1858,7 +2763,6 @@ impl App {
                     .pending_commands
                     .push(NativeCommand::RefreshSessions);
             }
-            self.native.maybe_prepare_commands();
             return;
         }
         if control && key.code == KeyCode::Char('l') {
@@ -1877,6 +2781,9 @@ impl App {
             if key.code == KeyCode::Esc {
                 self.sidebar_overlay = false;
             }
+            return;
+        }
+        if self.handle_completion_key(&key) {
             return;
         }
         match key.code {
@@ -1901,7 +2808,7 @@ impl App {
             KeyCode::Enter => {
                 if shift || control || alt {
                     self.native.input.handle_key(&key, input_width);
-                } else if !self.dispatch_workspace_command() {
+                } else if !self.dispatch_slash_command() {
                     self.ctrl_c_cancel_requested = false;
                     self.native.submit_prompt();
                 }
@@ -1918,64 +2825,263 @@ impl App {
             return;
         };
         match modal {
-            NativeModal::ModelPicker { mut selected } => {
-                let count = self.native.modal_model_choices().len();
+            NativeModal::ModelPicker {
+                mut selected,
+                mut query,
+            } => {
+                let rows = self.filtered_model_choices(query.value());
                 match key.code {
                     KeyCode::Esc => self.native.close_active_modal(),
-                    KeyCode::Up | KeyCode::Char('k') => {
+                    KeyCode::Up => {
                         selected = selected.saturating_sub(1);
-                        if let Some(NativeModal::ModelPicker { selected: slot }) =
-                            &mut self.native.modal
-                        {
-                            *slot = selected;
-                        }
+                        self.native.modal = Some(NativeModal::ModelPicker { selected, query });
                     }
-                    KeyCode::Down | KeyCode::Char('j') => {
-                        if count > 0 {
-                            selected = (selected + 1).min(count - 1);
-                            if let Some(NativeModal::ModelPicker { selected: slot }) =
-                                &mut self.native.modal
-                            {
-                                *slot = selected;
+                    KeyCode::Down => {
+                        if !rows.is_empty() {
+                            selected = (selected + 1).min(rows.len() - 1);
+                        }
+                        self.native.modal = Some(NativeModal::ModelPicker { selected, query });
+                    }
+                    KeyCode::Enter => {
+                        let index = selected.min(rows.len().saturating_sub(1));
+                        if let Some(choice) = rows.get(index).cloned() {
+                            let flat = self.native.modal_model_choices();
+                            if let Some(flat_index) = flat.iter().position(|model| {
+                                model.provider == choice.provider && model.model == choice.model
+                            }) {
+                                self.native.select_model_index(flat_index);
                             }
                         }
                     }
-                    KeyCode::Enter => self.native.select_model_index(selected),
-                    _ => {}
+                    _ => {
+                        let previous = query.value().to_owned();
+                        if key_to_input_request(&key).is_some() {
+                            let _ = query.handle_key(&key);
+                        }
+                        if query.value() != previous {
+                            selected = 0;
+                        }
+                        self.native.modal = Some(NativeModal::ModelPicker { selected, query });
+                    }
                 }
             }
-            NativeModal::SessionPicker { mut selected } => {
-                let rows = self.native.modal_session_rows();
-                let count = rows.len() + 1;
+            NativeModal::SessionPicker {
+                mut selected,
+                mut query,
+            } => {
+                let rows = self.filtered_session_rows(query.value());
+                let count = rows.len();
+                if selected >= count && count > 0 {
+                    selected = count - 1;
+                }
+                let control = key.modifiers.contains(KeyModifiers::CONTROL);
+                match (key.code, control) {
+                    (KeyCode::Esc, _) => self.native.close_active_modal(),
+                    (KeyCode::Up, _) => {
+                        selected = selected.saturating_sub(1);
+                        self.native.modal = Some(NativeModal::SessionPicker { selected, query });
+                    }
+                    (KeyCode::Down, _) => {
+                        if count > 0 {
+                            selected = (selected + 1).min(count - 1);
+                        }
+                        self.native.modal = Some(NativeModal::SessionPicker { selected, query });
+                    }
+                    (KeyCode::Enter, _) => {
+                        if let Some((session_id, _, _, _)) = rows.get(selected) {
+                            self.native.open_session(&session_id.clone());
+                        }
+                    }
+                    (KeyCode::Char('r') | KeyCode::Char('R'), true) => {
+                        if let Some((session_id, title, _, _)) = rows.get(selected) {
+                            self.native.modal = Some(NativeModal::RenameSession {
+                                session_id: session_id.clone(),
+                                input: InputState::from_value(title.clone()),
+                            });
+                        }
+                    }
+                    (KeyCode::Char('p') | KeyCode::Char('P'), true) => {
+                        if let Some((session_id, _, _, _)) = rows.get(selected) {
+                            self.native.toggle_pin_session(session_id);
+                            self.native.modal =
+                                Some(NativeModal::SessionPicker { selected, query });
+                        }
+                    }
+                    (KeyCode::Char('d') | KeyCode::Char('D'), true) => {
+                        if let Some((session_id, _, _, _)) = rows.get(selected) {
+                            self.native.archive_session(session_id);
+                            self.native.modal =
+                                Some(NativeModal::SessionPicker { selected, query });
+                        }
+                    }
+                    (KeyCode::Char('f') | KeyCode::Char('F'), true) => {
+                        if let Some((session_id, _, _, _)) = rows.get(selected) {
+                            self.native.fork_session(session_id);
+                            self.native.modal =
+                                Some(NativeModal::SessionPicker { selected, query });
+                        }
+                    }
+                    (KeyCode::Char('n') | KeyCode::Char('N'), true) => {
+                        self.native.start_new_session();
+                    }
+                    _ => {
+                        let previous = query.value().to_owned();
+                        if key_to_input_request(&key).is_some() {
+                            let _ = query.handle_key(&key);
+                        }
+                        if query.value() != previous {
+                            selected = 0;
+                        }
+                        self.native.modal = Some(NativeModal::SessionPicker { selected, query });
+                    }
+                }
+            }
+            NativeModal::GlobalSearch {
+                mut query,
+                mut selected,
+                results,
+                mut loading,
+                mut request_id,
+            } => match key.code {
+                KeyCode::Esc => self.native.close_active_modal(),
+                KeyCode::Up => {
+                    selected = selected.saturating_sub(1);
+                    self.native.modal = Some(NativeModal::GlobalSearch {
+                        query,
+                        selected,
+                        results,
+                        loading,
+                        request_id,
+                    });
+                }
+                KeyCode::Down => {
+                    if !results.is_empty() {
+                        selected = (selected + 1).min(results.len() - 1);
+                    }
+                    self.native.modal = Some(NativeModal::GlobalSearch {
+                        query,
+                        selected,
+                        results,
+                        loading,
+                        request_id,
+                    });
+                }
+                KeyCode::Enter => {
+                    if let Some(hit) = results.get(selected).cloned() {
+                        self.native.open_session(&hit.session_id);
+                        self.native.close_active_modal();
+                    } else if !query.is_blank() {
+                        let text = query.value().to_owned();
+                        self.native.modal = Some(NativeModal::GlobalSearch {
+                            query,
+                            selected,
+                            results,
+                            loading,
+                            request_id,
+                        });
+                        self.native.run_search(text);
+                    }
+                }
+                _ => {
+                    let previous = query.value().to_owned();
+                    if key_to_input_request(&key).is_some() {
+                        let _ = query.handle_key(&key);
+                    }
+                    let changed = query.value() != previous;
+                    if changed {
+                        selected = 0;
+                        loading = true;
+                        request_id = None;
+                    }
+                    let next_query = query.value().trim().to_owned();
+                    self.native.modal = Some(NativeModal::GlobalSearch {
+                        query,
+                        selected,
+                        results,
+                        loading,
+                        request_id,
+                    });
+                    if changed {
+                        if next_query.is_empty() {
+                            if let Some(NativeModal::GlobalSearch {
+                                results,
+                                loading,
+                                request_id,
+                                ..
+                            }) = self.native.modal.as_mut()
+                            {
+                                results.clear();
+                                *loading = false;
+                                *request_id = None;
+                            }
+                        } else {
+                            self.native.run_search(next_query);
+                        }
+                    }
+                }
+            },
+            NativeModal::EffortPicker {
+                mut selected,
+                mut query,
+            } => {
+                let rows = self.filtered_effort_options(query.value());
                 match key.code {
                     KeyCode::Esc => self.native.close_active_modal(),
-                    KeyCode::Up | KeyCode::Char('k') => {
+                    KeyCode::Up => {
                         selected = selected.saturating_sub(1);
-                        if let Some(NativeModal::SessionPicker { selected: slot }) =
-                            &mut self.native.modal
-                        {
-                            *slot = selected;
-                        }
+                        self.native.modal = Some(NativeModal::EffortPicker { selected, query });
                     }
-                    KeyCode::Down | KeyCode::Char('j') => {
-                        selected = (selected + 1).min(count - 1);
-                        if let Some(NativeModal::SessionPicker { selected: slot }) =
-                            &mut self.native.modal
-                        {
-                            *slot = selected;
+                    KeyCode::Down => {
+                        if !rows.is_empty() {
+                            selected = (selected + 1).min(rows.len() - 1);
                         }
+                        self.native.modal = Some(NativeModal::EffortPicker { selected, query });
                     }
                     KeyCode::Enter => {
-                        if selected == 0 {
-                            self.native.start_new_session();
+                        let index = selected.min(rows.len().saturating_sub(1));
+                        if let Some(option) = rows.get(index) {
+                            let effort = if *option == "default" {
+                                None
+                            } else {
+                                Some(*option)
+                            };
+                            self.native.set_reasoning_effort(effort);
                             self.native.close_active_modal();
-                        } else if let Some((id, _, _)) = rows.get(selected - 1).cloned() {
-                            self.native.open_session(&id);
                         }
                     }
-                    _ => {}
+                    _ => {
+                        let previous = query.value().to_owned();
+                        if key_to_input_request(&key).is_some() {
+                            let _ = query.handle_key(&key);
+                        }
+                        if query.value() != previous {
+                            selected = 0;
+                        }
+                        self.native.modal = Some(NativeModal::EffortPicker { selected, query });
+                    }
                 }
             }
+            NativeModal::RenameSession {
+                session_id,
+                mut input,
+            } => match key.code {
+                KeyCode::Esc => self.native.close_active_modal(),
+                KeyCode::Enter => {
+                    let title = input.value().trim().to_owned();
+                    if title.is_empty() {
+                        self.native.notice = Some(i18n::t("tui.native.rename.empty"));
+                    } else {
+                        self.native.rename_session(&session_id, &title);
+                        self.native.close_active_modal();
+                    }
+                }
+                _ => {
+                    if key_to_input_request(&key).is_some() {
+                        let _ = input.handle_key(&key);
+                    }
+                    self.native.modal = Some(NativeModal::RenameSession { session_id, input });
+                }
+            },
             NativeModal::OpenDirectory { mut input, .. } => match key.code {
                 KeyCode::Esc => self.native.close_active_modal(),
                 KeyCode::Enter => self.native.submit_open_directory(),
@@ -2011,26 +3117,45 @@ impl App {
                 KeyCode::Enter => self.native.confirm_workspace(selected_add),
                 _ => {}
             },
-            NativeModal::Approval { selected_allow, .. } => match key.code {
-                KeyCode::Left
-                | KeyCode::Right
-                | KeyCode::Tab
-                | KeyCode::BackTab
-                | KeyCode::Char('h')
-                | KeyCode::Char('l') => {
-                    if let Some(NativeModal::Approval {
-                        selected_allow: slot,
-                        ..
-                    }) = &mut self.native.modal
+            NativeModal::Approval { selected, .. } => match key.code {
+                KeyCode::Left => {
+                    if let Some(NativeModal::Approval { selected: slot, .. }) =
+                        &mut self.native.modal
                     {
-                        *slot = !*slot;
+                        *slot = slot.next(-1);
                     }
                 }
-                KeyCode::Char('y') | KeyCode::Char('Y') => self.native.answer_approval(true),
-                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                    self.native.answer_approval(false)
+                KeyCode::Right | KeyCode::Tab => {
+                    if let Some(NativeModal::Approval { selected: slot, .. }) =
+                        &mut self.native.modal
+                    {
+                        *slot = slot.next(1);
+                    }
                 }
-                KeyCode::Enter => self.native.answer_approval(selected_allow),
+                KeyCode::BackTab | KeyCode::Char('h') => {
+                    if let Some(NativeModal::Approval { selected: slot, .. }) =
+                        &mut self.native.modal
+                    {
+                        *slot = slot.next(-1);
+                    }
+                }
+                KeyCode::Char('l') => {
+                    if let Some(NativeModal::Approval { selected: slot, .. }) =
+                        &mut self.native.modal
+                    {
+                        *slot = slot.next(1);
+                    }
+                }
+                KeyCode::Char('y') | KeyCode::Char('Y') => self
+                    .native
+                    .answer_approval_choice(NativeApprovalChoice::AllowOnce),
+                KeyCode::Char('a') | KeyCode::Char('A') => self
+                    .native
+                    .answer_approval_choice(NativeApprovalChoice::AllowAlways),
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => self
+                    .native
+                    .answer_approval_choice(NativeApprovalChoice::Reject),
+                KeyCode::Enter => self.native.answer_approval_choice(selected),
                 _ => {}
             },
             NativeModal::Question {
@@ -2040,8 +3165,9 @@ impl App {
                 custom,
                 ..
             } => {
-                let option_count = questions
-                    .get(index)
+                let question = questions.get(index).cloned();
+                let option_count = question
+                    .as_ref()
                     .map(|question| question.options.len())
                     .unwrap_or(0);
                 if selected >= option_count {
@@ -2073,7 +3199,7 @@ impl App {
                     }
                 } else {
                     match key.code {
-                        KeyCode::Up | KeyCode::Char('k') => {
+                        KeyCode::Up => {
                             let next = selected.saturating_sub(1);
                             if let Some(NativeModal::Question { selected: slot, .. }) =
                                 &mut self.native.modal
@@ -2081,7 +3207,7 @@ impl App {
                                 *slot = next;
                             }
                         }
-                        KeyCode::Down | KeyCode::Char('j') => {
+                        KeyCode::Down => {
                             let next = (selected + 1).min(option_count);
                             if let Some(NativeModal::Question {
                                 selected: slot,
@@ -2092,6 +3218,27 @@ impl App {
                                 *slot = next;
                                 if next == option_count && custom.is_none() {
                                     *custom = Some(InputState::new());
+                                }
+                            }
+                        }
+                        KeyCode::Char(' ')
+                            if question
+                                .as_ref()
+                                .is_some_and(|question| question.multi_select) =>
+                        {
+                            if let Some(question) = &question {
+                                if let Some(option) = question.options.get(selected) {
+                                    if let Some(NativeModal::Question { checked: slot, .. }) =
+                                        &mut self.native.modal
+                                    {
+                                        if let Some(position) =
+                                            slot.iter().position(|label| label == &option.label)
+                                        {
+                                            slot.remove(position);
+                                        } else {
+                                            slot.push(option.label.clone());
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2131,33 +3278,68 @@ impl App {
         }
         if self.mode == ChatMode::Workspace {
             if self.native.modal.is_some() {
-                match &self.native.modal {
-                    Some(NativeModal::ModelPicker { selected }) => {
-                        let count = self.native.modal_model_choices().len();
+                let modal = self.native.modal.clone();
+                match modal {
+                    Some(NativeModal::ModelPicker { selected, query }) => {
+                        let count = self.filtered_model_choices(query.value()).len();
                         if count > 0 {
                             let next = if delta < 0 {
                                 selected.saturating_sub(1)
                             } else {
                                 (selected + 1).min(count - 1)
                             };
-                            if let Some(NativeModal::ModelPicker { selected }) =
+                            if let Some(NativeModal::ModelPicker { selected, .. }) =
                                 &mut self.native.modal
                             {
                                 *selected = next;
                             }
                         }
                     }
-                    Some(NativeModal::SessionPicker { selected }) => {
-                        let count = self.native.modal_session_rows().len() + 1;
-                        let next = if delta < 0 {
-                            selected.saturating_sub(1)
-                        } else {
-                            (selected + 1).min(count - 1)
-                        };
-                        if let Some(NativeModal::SessionPicker { selected }) =
-                            &mut self.native.modal
-                        {
-                            *selected = next;
+                    Some(NativeModal::SessionPicker { selected, query }) => {
+                        let count = self.filtered_session_rows(query.value()).len();
+                        if count > 0 {
+                            let next = if delta < 0 {
+                                selected.saturating_sub(1)
+                            } else {
+                                (selected + 1).min(count - 1)
+                            };
+                            if let Some(NativeModal::SessionPicker { selected, .. }) =
+                                &mut self.native.modal
+                            {
+                                *selected = next;
+                            }
+                        }
+                    }
+                    Some(NativeModal::EffortPicker { selected, query }) => {
+                        let count = self.filtered_effort_options(query.value()).len();
+                        if count > 0 {
+                            let next = if delta < 0 {
+                                selected.saturating_sub(1)
+                            } else {
+                                (selected + 1).min(count - 1)
+                            };
+                            if let Some(NativeModal::EffortPicker { selected, .. }) =
+                                &mut self.native.modal
+                            {
+                                *selected = next;
+                            }
+                        }
+                    }
+                    Some(NativeModal::GlobalSearch {
+                        selected, results, ..
+                    }) => {
+                        let count = results.len();
+                        if count > 0 {
+                            let next = if delta < 0 {
+                                selected.saturating_sub(1)
+                            } else {
+                                (selected + 1).min(count - 1)
+                            };
+                            if let Some(NativeModal::GlobalSearch { selected, .. }) =
+                                &mut self.native.modal
+                            {
+                                *selected = next;
+                            }
                         }
                     }
                     _ => {}
@@ -2198,6 +3380,8 @@ impl App {
             return;
         };
         self.perform_click(action, x.saturating_sub(rect.x), y);
+        self.sync_completion();
+        self.flush_receipt();
     }
 
     fn perform_click(&mut self, action: ClickAction, local_x: u16, y: u16) {
@@ -2263,14 +3447,33 @@ impl App {
                 }
             }
             ClickAction::ModalChoice(index) => match self.mode {
-                ChatMode::Workspace => self.click_native_modal_choice(index),
-                ChatMode::Bot => self.click_bot_modal_choice(index),
+                ChatMode::Workspace => {
+                    if self.command_palette.is_some() {
+                        self.select_palette_row(index);
+                    } else if self.completion.is_some() {
+                        self.apply_completion_selected(index);
+                    } else {
+                        self.click_native_modal_choice(index);
+                    }
+                }
+                ChatMode::Bot => {
+                    if self.command_palette.is_some() {
+                        self.select_palette_row(index);
+                    } else if self.completion.is_some() {
+                        self.apply_completion_selected(index);
+                    } else {
+                        self.click_bot_modal_choice(index);
+                    }
+                }
             },
+            ClickAction::PaletteChoice(index) => self.select_palette_row(index),
+            ClickAction::CompletionChoice(index) => self.apply_completion_selected(index),
             ClickAction::ModalAddWorkspace(add) => self.native.confirm_workspace(add),
             ClickAction::ModalApproval(allow) => match self.mode {
                 ChatMode::Workspace => self.native.answer_approval(allow),
                 ChatMode::Bot => self.click_bot_modal_approval(allow),
             },
+            ClickAction::NativeApprovalChoice(choice) => self.native.answer_approval_choice(choice),
             ClickAction::ModalConfirm => match self.mode {
                 ChatMode::Workspace => self.confirm_native_modal(),
                 ChatMode::Bot => self.confirm_bot_modal(),
@@ -2288,7 +3491,9 @@ impl App {
                 self.sidebar_overlay = false;
             }
             ClickAction::DismissOverlay => {
-                if self.help_open {
+                if self.command_palette.is_some() {
+                    self.command_palette = None;
+                } else if self.help_open {
                     self.help_open = false;
                     self.help_scroll = 0;
                 } else if self.sidebar_overlay_open() {
@@ -2406,16 +3611,53 @@ impl App {
         self.sync_osc();
     }
 
+    fn select_palette_row(&mut self, index: usize) {
+        let rows = self.command_palette_rows();
+        self.command_palette = None;
+        if let Some(command) = rows.get(index).and_then(|row| row.command) {
+            self.execute_builtin(command, None);
+        }
+    }
+
+    fn apply_completion_selected(&mut self, index: usize) {
+        self.apply_completion(index, true);
+    }
+
     fn click_native_modal_choice(&mut self, index: usize) {
         match self.native.modal.clone() {
-            Some(NativeModal::ModelPicker { .. }) => self.native.select_model_index(index),
-            Some(NativeModal::SessionPicker { .. }) => {
-                let rows = self.native.modal_session_rows();
-                if index == 0 {
-                    self.native.start_new_session();
-                    self.native.close_active_modal();
-                } else if let Some((id, _, _)) = rows.get(index - 1).cloned() {
+            Some(NativeModal::ModelPicker { query, .. }) => {
+                let rows = self.filtered_model_choices(query.value());
+                if let Some(choice) = rows.get(index).cloned() {
+                    let flat = self.native.modal_model_choices();
+                    if let Some(flat_index) = flat.iter().position(|model| {
+                        model.provider == choice.provider && model.model == choice.model
+                    }) {
+                        self.native.select_model_index(flat_index);
+                    }
+                }
+            }
+            Some(NativeModal::SessionPicker { query, .. }) => {
+                let rows = self.filtered_session_rows(query.value());
+                if let Some((id, _, _, _)) = rows.get(index).cloned() {
                     self.native.open_session(&id);
+                }
+            }
+            Some(NativeModal::EffortPicker { query, .. }) => {
+                let rows = self.filtered_effort_options(query.value());
+                if let Some(option) = rows.get(index) {
+                    let effort = if *option == "default" {
+                        None
+                    } else {
+                        Some(*option)
+                    };
+                    self.native.set_reasoning_effort(effort);
+                    self.native.close_active_modal();
+                }
+            }
+            Some(NativeModal::GlobalSearch { results, .. }) => {
+                if let Some(hit) = results.get(index).cloned() {
+                    self.native.open_session(&hit.session_id);
+                    self.native.close_active_modal();
                 }
             }
             Some(NativeModal::Question {
@@ -2423,15 +3665,41 @@ impl App {
                 index: question_index,
                 ..
             }) => {
-                let option_count = questions
-                    .get(question_index)
+                let question = questions.get(question_index).cloned();
+                let option_count = question
+                    .as_ref()
                     .map(|question| question.options.len())
                     .unwrap_or(0);
                 if index < option_count {
-                    if let Some(NativeModal::Question { selected, .. }) = &mut self.native.modal {
-                        *selected = index;
+                    let multi = question
+                        .as_ref()
+                        .is_some_and(|question| question.multi_select);
+                    if multi {
+                        if let Some(option) = question
+                            .as_ref()
+                            .and_then(|question| question.options.get(index))
+                        {
+                            if let Some(NativeModal::Question {
+                                selected, checked, ..
+                            }) = &mut self.native.modal
+                            {
+                                *selected = index;
+                                if let Some(position) =
+                                    checked.iter().position(|label| label == &option.label)
+                                {
+                                    checked.remove(position);
+                                } else {
+                                    checked.push(option.label.clone());
+                                }
+                            }
+                        }
+                    } else {
+                        if let Some(NativeModal::Question { selected, .. }) = &mut self.native.modal
+                        {
+                            *selected = index;
+                        }
+                        self.native.answer_question_flow(None);
                     }
-                    self.native.answer_question_flow(None);
                 } else {
                     if let Some(NativeModal::Question {
                         selected, custom, ..
@@ -2454,17 +3722,53 @@ impl App {
             Some(NativeModal::WorkspaceConfirm { selected_add, .. }) => {
                 self.native.confirm_workspace(selected_add)
             }
-            Some(NativeModal::Approval { selected_allow, .. }) => {
-                self.native.answer_approval(selected_allow)
+            Some(NativeModal::Approval { selected, .. }) => {
+                self.native.answer_approval_choice(selected)
             }
-            Some(NativeModal::ModelPicker { selected }) => self.native.select_model_index(selected),
-            Some(NativeModal::SessionPicker { selected }) => {
-                let rows = self.native.modal_session_rows();
-                if selected == 0 {
-                    self.native.start_new_session();
-                    self.native.close_active_modal();
-                } else if let Some((id, _, _)) = rows.get(selected - 1).cloned() {
+            Some(NativeModal::ModelPicker { selected, query }) => {
+                let rows = self.filtered_model_choices(query.value());
+                let index = selected.min(rows.len().saturating_sub(1));
+                if let Some(choice) = rows.get(index).cloned() {
+                    let flat = self.native.modal_model_choices();
+                    if let Some(flat_index) = flat.iter().position(|model| {
+                        model.provider == choice.provider && model.model == choice.model
+                    }) {
+                        self.native.select_model_index(flat_index);
+                    }
+                }
+            }
+            Some(NativeModal::SessionPicker { selected, query }) => {
+                let rows = self.filtered_session_rows(query.value());
+                if let Some((id, _, _, _)) = rows.get(selected).cloned() {
                     self.native.open_session(&id);
+                }
+            }
+            Some(NativeModal::EffortPicker { selected, query }) => {
+                let rows = self.filtered_effort_options(query.value());
+                let index = selected.min(rows.len().saturating_sub(1));
+                if let Some(option) = rows.get(index) {
+                    let effort = if *option == "default" {
+                        None
+                    } else {
+                        Some(*option)
+                    };
+                    self.native.set_reasoning_effort(effort);
+                    self.native.close_active_modal();
+                }
+            }
+            Some(NativeModal::GlobalSearch {
+                selected, results, ..
+            }) => {
+                if let Some(hit) = results.get(selected).cloned() {
+                    self.native.open_session(&hit.session_id);
+                    self.native.close_active_modal();
+                }
+            }
+            Some(NativeModal::RenameSession { session_id, input }) => {
+                let title = input.value().trim().to_owned();
+                if !title.is_empty() {
+                    self.native.rename_session(&session_id, &title);
+                    self.native.close_active_modal();
                 }
             }
             Some(NativeModal::Question { .. }) => {
@@ -2476,7 +3780,9 @@ impl App {
 
     fn cancel_native_modal(&mut self) {
         match self.native.modal.clone() {
-            Some(NativeModal::Approval { .. }) => self.native.answer_approval(false),
+            Some(NativeModal::Approval { .. }) => self
+                .native
+                .answer_approval_choice(NativeApprovalChoice::Reject),
             Some(NativeModal::Question { .. }) => {}
             _ => self.native.close_active_modal(),
         }
@@ -2495,17 +3801,26 @@ impl App {
             }
             return;
         }
-        if control && key.code == KeyCode::Char('x') {
-            self.cancel_run();
+        if control && key.code == KeyCode::Char('a') {
+            if let Some(pending) = self.active_run.as_ref().and_then(|run| run.pending.clone()) {
+                self.modal = Some(Self::modal_for_pending(pending));
+                return;
+            }
+        }
+        if control && key.code == KeyCode::Char('n') {
+            self.execute_builtin(BuiltinCommand::New, None);
             return;
         }
-        if control && key.code == KeyCode::Char('a') {
-            if self.modal.is_none() {
-                if let Some(pending) = self.active_run.as_ref().and_then(|run| run.pending.clone())
-                {
-                    self.modal = Some(Self::modal_for_pending(pending));
-                }
-            }
+        if control && key.code == KeyCode::Char('s') {
+            self.execute_builtin(BuiltinCommand::Sessions, None);
+            return;
+        }
+        if control && key.code == KeyCode::Char('g') {
+            self.execute_builtin(BuiltinCommand::Model, None);
+            return;
+        }
+        if control && key.code == KeyCode::Char('o') {
+            self.execute_builtin(BuiltinCommand::Open, None);
             return;
         }
         if (control && key.code == KeyCode::Char('r')) || key.code == KeyCode::F(5) {
@@ -2538,6 +3853,9 @@ impl App {
             self.scroll_to_bottom();
             return;
         }
+        if self.handle_completion_key(&key) {
+            return;
+        }
         match key.code {
             KeyCode::F(1) => {
                 self.help_open = true;
@@ -2566,7 +3884,7 @@ impl App {
             KeyCode::Enter => {
                 if shift || control || alt {
                     self.input.handle_key(&key, input_width);
-                } else {
+                } else if !self.dispatch_slash_command() {
                     self.send_input();
                 }
             }
@@ -2612,25 +3930,85 @@ impl App {
         }
     }
 
+    fn generation_active(&self) -> bool {
+        match self.mode {
+            ChatMode::Workspace => self.native.running,
+            ChatMode::Bot => self.active_run.is_some(),
+        }
+    }
+
     pub fn on_key(&mut self, key: KeyEvent) {
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return;
         }
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
-        if control && key.code == KeyCode::Char('v') {
-            if key.kind == KeyEventKind::Press {
-                self.paste_from_clipboard();
-            }
-            return;
-        }
         if control && key.code == KeyCode::Char('c') {
             if key.kind == KeyEventKind::Press {
                 self.handle_ctrl_c();
             }
             return;
         }
+        if self.leader_active {
+            self.handle_leader_key(key);
+            self.sync_completion();
+            self.flush_receipt();
+            return;
+        }
+        if self.command_palette.is_some() {
+            if control && key.code == KeyCode::Char('p') {
+                self.toggle_command_palette();
+                return;
+            }
+            self.handle_palette_key(key);
+            self.flush_receipt();
+            return;
+        }
+        if control && key.code == KeyCode::Char('v') {
+            if key.kind == KeyEventKind::Press {
+                self.paste_from_clipboard();
+            }
+            return;
+        }
         if control && (key.code == KeyCode::Char('t') || key.code == KeyCode::Char('m')) {
             self.toggle_mode();
+            return;
+        }
+        if control && key.code == KeyCode::Char('x') && !self.in_config_error() {
+            self.leader_active = true;
+            self.sync_completion();
+            return;
+        }
+        let overlay_open = match self.mode {
+            ChatMode::Workspace => self.native.modal.is_some() || self.sidebar_overlay_open(),
+            ChatMode::Bot => self.modal.is_some(),
+        };
+        let inline_pin_modal = self.mode == ChatMode::Workspace
+            && matches!(&self.native.modal, Some(NativeModal::SessionPicker { .. }));
+        if control && key.code == KeyCode::Char('p') && !inline_pin_modal && !self.in_config_error()
+        {
+            self.toggle_command_palette();
+            if self.mode == ChatMode::Workspace {
+                self.native.maybe_prepare_commands();
+            }
+            return;
+        }
+        if key.code == KeyCode::Esc
+            && !overlay_open
+            && !self.help_open
+            && self.completion.is_none()
+            && self.generation_active()
+        {
+            let now = Instant::now();
+            let repeated = self
+                .last_escape
+                .take()
+                .is_some_and(|previous| now.duration_since(previous) <= Duration::from_millis(500));
+            if repeated {
+                self.cancel_active_generation();
+            } else {
+                self.last_escape = Some(now);
+                self.set_toast(i18n::t("tui.toast.esc_stop_hint"));
+            }
             return;
         }
         match self.mode {
@@ -2641,13 +4019,11 @@ impl App {
                         return;
                     }
                     self.handle_native_modal_key(key);
-                    return;
-                }
-                if self.help_open {
+                } else if self.help_open {
                     self.handle_help_key(key);
-                    return;
+                } else {
+                    self.handle_workspace_key(key);
                 }
-                self.handle_workspace_key(key);
             }
             ChatMode::Bot => {
                 if matches!(self.connection, ConnectionState::ConfigError(_)) {
@@ -2658,14 +4034,17 @@ impl App {
                 }
                 if self.modal.is_some() {
                     self.handle_modal_key(key);
-                    return;
-                }
-                if self.help_open {
+                } else if self.help_open {
                     self.handle_help_key(key);
-                    return;
+                } else {
+                    self.handle_normal_key(key);
                 }
-                self.handle_normal_key(key);
             }
+        }
+        self.sync_completion();
+        self.flush_receipt();
+        if self.mode == ChatMode::Workspace {
+            self.native.maybe_prepare_commands();
         }
     }
 
@@ -2675,15 +4054,53 @@ impl App {
             if self.help_open {
                 return;
             }
+            let normalized = super::clipboard::normalize_pasted_text(&text);
+            let single_line = sanitize_single_line(&normalized);
+            let mut pending_search = None;
             match self.native.modal.as_mut() {
                 Some(NativeModal::OpenDirectory { input, error }) => {
-                    let normalized = super::clipboard::normalize_pasted_text(&text);
-                    let cleaned = sanitize_single_line(&normalized);
-                    if !cleaned.is_empty() {
-                        input.insert_text(&cleaned);
+                    if !single_line.is_empty() {
+                        input.insert_text(&single_line);
                         *error = None;
                     }
                     return;
+                }
+                Some(NativeModal::ModelPicker { selected, query }) => {
+                    if !single_line.is_empty() {
+                        query.insert_text(&single_line);
+                        *selected = 0;
+                    }
+                    return;
+                }
+                Some(NativeModal::SessionPicker { selected, query })
+                | Some(NativeModal::EffortPicker { selected, query }) => {
+                    if !single_line.is_empty() {
+                        query.insert_text(&single_line);
+                        *selected = 0;
+                    }
+                    return;
+                }
+                Some(NativeModal::RenameSession { input, .. }) => {
+                    if !single_line.is_empty() {
+                        input.insert_text(&single_line);
+                    }
+                    return;
+                }
+                Some(NativeModal::GlobalSearch {
+                    query,
+                    selected,
+                    results,
+                    loading,
+                    request_id,
+                }) => {
+                    if !single_line.is_empty() {
+                        query.insert_text(&single_line);
+                        *selected = 0;
+                        results.clear();
+                        *loading = true;
+                        *request_id = None;
+                        pending_search = Some(query.value().trim().to_owned());
+                    }
                 }
                 Some(NativeModal::Question {
                     questions,
@@ -2696,26 +4113,31 @@ impl App {
                         .get(*index)
                         .map(|question| question.options.len())
                         .unwrap_or(0);
-                    if *selected >= option_count {
-                        let normalized = super::clipboard::normalize_pasted_text(&text);
-                        let cleaned = sanitize_single_line(&normalized);
-                        if !cleaned.is_empty() {
-                            custom
-                                .get_or_insert_with(InputState::new)
-                                .insert_text(&cleaned);
-                        }
+                    if *selected >= option_count && !single_line.is_empty() {
+                        custom
+                            .get_or_insert_with(InputState::new)
+                            .insert_text(&single_line);
                     }
                     return;
                 }
                 Some(_) => return,
                 None => {}
             }
-            let normalized = super::clipboard::normalize_pasted_text(&text);
+            if let Some(query) = pending_search {
+                if !query.is_empty() {
+                    self.native.run_search(query);
+                }
+                return;
+            }
+            if self.native.modal.is_some() {
+                return;
+            }
             let cleaned = sanitize_display_text(&normalized);
             if cleaned.is_empty() {
                 return;
             }
             self.native.input.insert_text(&cleaned);
+            self.sync_completion();
             self.native.maybe_prepare_commands();
             return;
         }
@@ -2747,6 +4169,7 @@ impl App {
             return;
         }
         self.input.insert_text(&cleaned);
+        self.sync_completion();
     }
 
     pub fn on_resize(&mut self) {
@@ -3923,7 +5346,7 @@ pub(crate) fn sanitize_single_line(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::native::NativeConnectPhase;
+    use crate::tui::native::{NativeConnectPhase, NativeEntryMeta};
 
     use super::*;
     use crate::tui::error::ConfigProblem;
@@ -4887,6 +6310,7 @@ mod tests {
             },
         );
         app.on_key(ctrl('x'));
+        app.on_key(ctrl('x'));
         let _ = app.drain_commands();
         frame(
             &mut app,
@@ -4918,6 +6342,7 @@ mod tests {
         let mut app = ready_app();
         let (request_id, _epoch) = send_text(&mut app, "no run id yet");
         let _ = app.drain_osc();
+        app.on_key(ctrl('x'));
         app.on_key(ctrl('x'));
         let commands = app.drain_commands();
         assert!(matches!(
@@ -4960,6 +6385,7 @@ mod tests {
                 pending_action: approval,
             },
         );
+        app.on_key(ctrl('x'));
         app.on_key(ctrl('x'));
         let commands = app.drain_commands();
         let cancel_request = match commands.as_slice() {
@@ -5006,6 +6432,7 @@ mod tests {
             .any(|entry| entry.role == ChatRole::Error));
 
         app.on_key(ctrl('x'));
+        app.on_key(ctrl('x'));
         let commands = app.drain_commands();
         let cancel_request = match commands.as_slice() {
             [BridgeCommand::CancelRun { request_id, .. }] => *request_id,
@@ -5041,6 +6468,7 @@ mod tests {
                 turn: None,
             },
         );
+        app.on_key(ctrl('x'));
         app.on_key(ctrl('x'));
         let commands = app.drain_commands();
         let cancel_request = match commands.as_slice() {
@@ -6713,6 +8141,8 @@ mod tests {
         app.native.current_session = Some("s-1".to_owned());
         app.native.running = true;
         app.on_key(ctrl('x'));
+        assert!(app.leader_active);
+        app.on_key(ctrl('x'));
         assert!(app
             .native
             .drain_commands()
@@ -6796,5 +8226,411 @@ mod tests {
             .any(|command| matches!(command, NativeCommand::CancelSession { .. })));
         app.on_key(ctrl('c'));
         assert_eq!(app.take_quit(), Some(QuitReason::Interrupted));
+    }
+
+    fn workspace_ready(dir: &str) -> App {
+        let mut app = ready_app();
+        app.enable_workspace_mode(PathBuf::from(dir), false, None);
+        app.on_native_event(NativeEvent::Connection {
+            phase: NativeConnectPhase::Connected,
+            base_url: Some("http://127.0.0.1:3080".to_owned()),
+        });
+        app.on_native_event(NativeEvent::Catalog {
+            result: Ok(json!({
+                "default": {"provider": "p", "model": "m"},
+                "groups": [{"id": "p", "name": "Provider", "models": [
+                    {"id": "m", "name": "Model M"},
+                    {"id": "n", "name": "Model N"}
+                ]}],
+                "failures": []
+            })),
+        });
+        app.on_native_event(NativeEvent::Sessions {
+            result: Ok(json!({
+                "items": [
+                    {"sessionId": "s-1", "running": false, "blank": false, "cwd": dir, "updatedAt": 200,
+                     "projections": {"kind": "sequenced", "asOfSeq": 1, "values": {"title": "修复登录"}}},
+                    {"sessionId": "s-2", "running": true, "blank": false, "cwd": dir, "updatedAt": 100,
+                     "projections": {"kind": "sequenced", "asOfSeq": 1, "values": {"title": "其他会话"}}}
+                ]
+            })),
+        });
+        app.native.current_session = Some("s-1".to_owned());
+        app.native.session_title = "修复登录".to_owned();
+        let _ = app.native.drain_commands();
+        app
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("dsh-glance-{tag}-{unique}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn command_palette_filters_executes_and_theme_switches_at_runtime() {
+        let mut app = workspace_ready("/tmp/project");
+        app.native.timeline.push(ChatEntry {
+            id: 42,
+            role: ChatRole::System,
+            text: "思考内容".to_owned(),
+            source: EntrySource::System,
+            streaming: false,
+            time: None,
+            seq: None,
+            history_key: None,
+        });
+        app.native.entry_meta.insert(42, NativeEntryMeta::Thinking);
+        app.on_key(ctrl('p'));
+        assert!(app.command_palette.is_some());
+        for character in "details".chars() {
+            app.on_key(plain(KeyCode::Char(character)));
+        }
+        let rows = app.command_palette_rows();
+        assert_eq!(
+            rows.first().and_then(|row| row.command),
+            Some(BuiltinCommand::Details)
+        );
+        app.on_key(plain(KeyCode::Enter));
+        assert!(app.command_palette.is_none());
+        assert!(app.native.expanded_entries.contains(&42));
+        assert!(app.toast.is_some());
+
+        app.on_paste("/theme light".to_owned());
+        app.on_key(plain(KeyCode::Enter));
+        assert_eq!(app.theme_setting, ThemeSetting::Light);
+        assert_eq!(app.native.input.value(), "");
+        app.on_paste("/theme dark".to_owned());
+        app.on_key(plain(KeyCode::Enter));
+        assert_eq!(app.theme_setting, ThemeSetting::Dark);
+        app.on_paste("/theme auto".to_owned());
+        app.on_key(plain(KeyCode::Enter));
+        assert_eq!(app.theme_setting, ThemeSetting::Auto);
+
+        let mut error_app = App::new(AppInit {
+            preferred_bot_id: String::new(),
+            config_missing: false,
+            redactor: SecretRedactor::none(),
+            osc_enabled: false,
+            endpoint_display: None,
+            config_error: Some(UiError::Config(ConfigProblem::Invalid)),
+        });
+        error_app.on_key(ctrl('p'));
+        assert!(error_app.command_palette.is_none());
+    }
+
+    #[test]
+    fn leader_sequences_emit_session_commands_and_double_esc_cancels() {
+        let mut app = workspace_ready("/tmp/project");
+        app.on_key(ctrl('x'));
+        assert!(app.leader_active);
+        app.on_key(plain(KeyCode::Char('r')));
+        assert!(!app.leader_active);
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::RenameSession { .. })
+        ));
+        app.on_key(plain(KeyCode::Esc));
+
+        app.native.input.set_value("/rename 新标题");
+        app.on_key(plain(KeyCode::Enter));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::RenameSession { title, .. }) if title == "新标题"
+        ));
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('f')));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::ForkSession { session_id, .. }) if session_id == "s-1"
+        ));
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('a')));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::ArchiveSession { session_id, .. }) if session_id == "s-1"
+        ));
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('p')));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::PinSession { session_id, pinned: true, .. })
+                if session_id == "s-1"
+        ));
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('s')));
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::GlobalSearch { .. })
+        ));
+        app.on_key(plain(KeyCode::Esc));
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('t')));
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::EffortPicker { .. })
+        ));
+        app.on_key(plain(KeyCode::Esc));
+
+        app.native.running = true;
+        app.on_key(plain(KeyCode::Esc));
+        assert!(app.toast.is_some());
+        assert!(!app
+            .native
+            .drain_commands()
+            .iter()
+            .any(|command| matches!(command, NativeCommand::CancelSession { .. })));
+        app.on_key(plain(KeyCode::Esc));
+        assert!(app
+            .native
+            .drain_commands()
+            .iter()
+            .any(|command| matches!(command, NativeCommand::CancelSession { .. })));
+    }
+
+    #[test]
+    fn slash_and_file_popups_complete_and_preserve_line_suffix() {
+        let root = temp_dir("completion");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("target")).unwrap();
+        std::fs::create_dir_all(root.join(".hidden")).unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+        std::fs::write(root.join("README.md"), "# readme").unwrap();
+        std::fs::write(root.join("target/ignored.rs"), "x").unwrap();
+        std::fs::write(root.join(".hidden/secret.txt"), "x").unwrap();
+        let mut app = workspace_ready(&root.to_string_lossy());
+        app.on_key(plain(KeyCode::Char('/')));
+        assert_eq!(
+            app.completion.as_ref().map(|state| state.kind),
+            Some(CompletionKind::Slash)
+        );
+        let rows = app.completion_rows();
+        assert!(rows.len() >= 21);
+        assert!(rows.iter().any(|row| row.label == "/effort"));
+        app.on_key(plain(KeyCode::Tab));
+        assert_eq!(app.native.input.value(), "/new ");
+        assert!(app.completion.is_none());
+
+        app.native.input.clear();
+        app.on_key(plain(KeyCode::Char('@')));
+        assert_eq!(
+            app.completion.as_ref().map(|state| state.kind),
+            Some(CompletionKind::File)
+        );
+        for character in "src".chars() {
+            app.on_key(plain(KeyCode::Char(character)));
+        }
+        let rows = app.completion_rows();
+        assert!(rows.iter().any(|row| row.label == "src/main.rs"));
+        assert!(!rows.iter().any(|row| row.label.contains("target/")));
+        assert!(!rows.iter().any(|row| row.label.contains(".hidden/")));
+        app.on_key(plain(KeyCode::Tab));
+        assert_eq!(app.native.input.value(), "@src/main.rs ");
+
+        app.native.input.set_value("@sr#L10-L20");
+        app.sync_completion();
+        let rows = app.completion_rows();
+        let index = rows
+            .iter()
+            .position(|row| row.label == "src/main.rs")
+            .expect("filtered file row");
+        app.apply_completion(index, false);
+        assert_eq!(app.native.input.value(), "@src/main.rs#L10-L20");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn session_picker_search_inline_keys_models_effort_and_global_search() {
+        let mut app = workspace_ready("/tmp/project");
+        app.on_key(ctrl('s'));
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::SessionPicker { .. })
+        ));
+        app.on_key(plain(KeyCode::Char('修')));
+        assert_eq!(app.filtered_session_rows("修").len(), 1);
+        app.on_key(ctrl('r'));
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::RenameSession { .. })
+        ));
+        app.on_key(plain(KeyCode::Esc));
+        app.on_key(ctrl('s'));
+        app.on_key(ctrl('p'));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::PinSession { pinned: true, .. })
+        ));
+        app.on_key(ctrl('d'));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::ArchiveSession { .. })
+        ));
+        app.on_key(ctrl('f'));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::ForkSession { .. })
+        ));
+        app.on_key(ctrl('n'));
+        assert!(app.native.current_session.is_none());
+
+        app.native.current_session = Some("s-1".to_owned());
+        app.on_key(ctrl('g'));
+        for character in "model n".chars() {
+            app.on_key(plain(KeyCode::Char(character)));
+        }
+        app.on_key(plain(KeyCode::Enter));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::SelectModel { choice, .. }) if choice.model == "n"
+        ));
+
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('t')));
+        for character in "high".chars() {
+            app.on_key(plain(KeyCode::Char(character)));
+        }
+        app.on_key(plain(KeyCode::Enter));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::SelectModel { choice, .. })
+                if choice.reasoning_effort.as_deref() == Some("high")
+        ));
+        assert_eq!(app.native.reasoning_effort.as_deref(), Some("high"));
+
+        app.native.input.set_value("/search 登录");
+        app.on_key(plain(KeyCode::Enter));
+        let search_commands = app.native.drain_commands();
+        let (request_id, query) = search_commands
+            .into_iter()
+            .find_map(|command| match command {
+                NativeCommand::SearchSessions { request_id, query } => Some((request_id, query)),
+                _ => None,
+            })
+            .expect("search command");
+        assert_eq!(query, "登录");
+        app.on_native_event(NativeEvent::SessionsSearched {
+            request_id,
+            query,
+            result: Ok(json!({"items": [{"sessionId": "s-2", "snippet": "修复登录"}]})),
+        });
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::GlobalSearch { ref results, .. }) if results.len() == 1
+        ));
+        app.on_key(plain(KeyCode::Enter));
+        assert_eq!(app.native.current_session.as_deref(), Some("s-2"));
+    }
+
+    #[test]
+    fn approval_always_and_question_multi_select_flow() {
+        let mut app = workspace_ready("/tmp/project");
+        app.on_native_event(NativeEvent::EventsFrame {
+            frame: json!({"type": "ready", "clientId": "client-1", "host": {}}),
+        });
+        let approval_frame = json!({
+            "type": "waterfall",
+            "event": "approval/request",
+            "eventId": "ev-1",
+            "agentId": "s-1",
+            "request": {"toolName": "Bash", "reason": "需要联网"}
+        });
+        app.on_native_event(NativeEvent::EventsFrame {
+            frame: approval_frame.clone(),
+        });
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::Approval { .. })
+        ));
+        app.on_key(plain(KeyCode::Char('a')));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::AnswerEvents { outcome, .. })
+                if outcome == json!({"kind": "result", "value": "allowed-once"})
+        ));
+        assert!(app.toast.is_some());
+        let mut second = approval_frame;
+        second["eventId"] = json!("ev-2");
+        app.on_native_event(NativeEvent::EventsFrame { frame: second });
+        assert!(app.native.modal.is_none());
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::AnswerEvents { outcome, .. })
+                if outcome == json!({"kind": "result", "value": "allowed-once"})
+        ));
+
+        app.on_native_event(NativeEvent::EventsFrame {
+            frame: json!({
+                "type": "waterfall",
+                "event": "user-questions/request",
+                "eventId": "ev-3",
+                "agentId": "s-1",
+                "request": {"questions": [{
+                    "id": "q1",
+                    "question": "选择多个？",
+                    "multiple": true,
+                    "options": [{"label": "A"}, {"label": "B"}, {"label": "C"}]
+                }]}
+            }),
+        });
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::Question { .. })
+        ));
+        app.on_key(plain(KeyCode::Char(' ')));
+        app.on_key(plain(KeyCode::Down));
+        app.on_key(plain(KeyCode::Char(' ')));
+        app.on_key(plain(KeyCode::Enter));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::AnswerEvents { outcome, .. })
+                if outcome == json!({"kind": "result", "value": {"answers": [{"id": "q1", "selected": ["A", "B"]}]}})
+        ));
+    }
+
+    #[test]
+    fn export_editor_and_toast_ticks() {
+        let root = temp_dir("export");
+        let mut app = workspace_ready(&root.to_string_lossy());
+        app.native.timeline.push(ChatEntry {
+            id: 7,
+            role: ChatRole::Assistant,
+            text: "导出正文".to_owned(),
+            source: EntrySource::LiveStream,
+            streaming: false,
+            time: None,
+            seq: None,
+            history_key: None,
+        });
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('x')));
+        let exported: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md"))
+            .collect();
+        assert_eq!(exported.len(), 1);
+        let content = std::fs::read_to_string(exported[0].path()).unwrap();
+        assert!(content.contains("导出正文"));
+        assert!(app.toast.is_some());
+
+        app.native.input.set_value("原始提示");
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('e')));
+        let initial = app.take_external_editor_request().expect("editor request");
+        assert_eq!(initial, "原始提示");
+        app.apply_external_editor_result("新的提示".to_owned());
+        assert_eq!(app.native.input.value(), "新的提示");
+
+        app.set_toast("淡出提示");
+        assert!(app.toast.is_some());
+        let future = Instant::now() + Duration::from_secs(3);
+        assert!(app.tick(future));
+        assert!(app.toast.is_none());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

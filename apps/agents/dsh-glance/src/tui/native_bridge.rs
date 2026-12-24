@@ -346,6 +346,96 @@ async fn handle_command(
                 })
                 .await;
         }
+        NativeCommand::RenameSession {
+            request_id,
+            session_id,
+            title,
+        } => {
+            let result = client
+                .rpc::<Value>(
+                    "session/rename",
+                    json!({ "request": { "sessionId": session_id, "title": title } }),
+                )
+                .await;
+            let _ = events
+                .send(NativeEvent::SessionRenamed {
+                    request_id,
+                    session_id,
+                    title,
+                    result: result.map_err(|error| map_connect_error(&error, redactor)),
+                })
+                .await;
+        }
+        NativeCommand::ForkSession {
+            request_id,
+            session_id,
+        } => {
+            let result = client
+                .rpc::<Value>(
+                    "session/fork",
+                    json!({ "request": { "sessionId": session_id } }),
+                )
+                .await;
+            let _ = events
+                .send(NativeEvent::SessionForked {
+                    request_id,
+                    source_id: session_id,
+                    result: result.map_err(|error| map_connect_error(&error, redactor)),
+                })
+                .await;
+        }
+        NativeCommand::ArchiveSession {
+            request_id,
+            session_id,
+        } => {
+            let result = client
+                .rpc::<Value>(
+                    "workspace/archiveSession",
+                    json!({ "request": { "sessionId": session_id, "stopActivity": true } }),
+                )
+                .await;
+            let _ = events
+                .send(NativeEvent::SessionArchived {
+                    request_id,
+                    session_id,
+                    result: result.map_err(|error| map_connect_error(&error, redactor)),
+                })
+                .await;
+        }
+        NativeCommand::PinSession {
+            request_id,
+            session_id,
+            pinned,
+        } => {
+            let method = if pinned {
+                "workspace/pinSession"
+            } else {
+                "workspace/unpinSession"
+            };
+            let result = client
+                .rpc::<Value>(method, json!({ "request": { "sessionId": session_id } }))
+                .await;
+            let _ = events
+                .send(NativeEvent::SessionPinned {
+                    request_id,
+                    session_id,
+                    pinned,
+                    result: result.map_err(|error| map_connect_error(&error, redactor)),
+                })
+                .await;
+        }
+        NativeCommand::SearchSessions { request_id, query } => {
+            let result = client
+                .rpc::<Value>("session/search", json!({ "request": { "query": query } }))
+                .await;
+            let _ = events
+                .send(NativeEvent::SessionsSearched {
+                    request_id,
+                    query,
+                    result: result.map_err(|error| map_connect_error(&error, redactor)),
+                })
+                .await;
+        }
         NativeCommand::CancelSession {
             request_id,
             session_id,

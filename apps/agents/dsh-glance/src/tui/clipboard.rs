@@ -1,6 +1,7 @@
 //! 系统剪贴板粘贴：文字、文件路径与图片（图片落到临时文件后返回其路径）。
 //! 只通过系统已有的 `wl-paste` / `xclip` 读取，不引入新的 Rust 依赖。
 
+use base64::Engine as _;
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -16,6 +17,53 @@ const MAX_CLIPBOARD_BYTES: u64 = 4 * 1024 * 1024;
 enum Backend {
     Wayland,
     X11,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClipboardWrite {
+    System,
+    Osc52(String),
+}
+
+/// OSC 52 剪贴板序列（hex/base64 标准载荷），适合没有 wl-copy/xclip 的终端。
+pub fn osc52_sequence(text: &str) -> String {
+    let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
+    format!("\x1b]52;c;{encoded}\x1b\\")
+}
+
+fn write_to_tool(program: &str, arguments: &[&str], text: &str) -> bool {
+    let Ok(mut child) = Command::new(program)
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let Some(mut stdin) = child.stdin.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return false;
+    };
+    if stdin.write_all(text.as_bytes()).is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return false;
+    }
+    drop(stdin);
+    child.wait().is_ok_and(|status| status.success())
+}
+
+/// 写入系统剪贴板：Wayland/X11 工具优先，失败时回退为 OSC 52 终端序列。
+pub fn write_text(text: &str) -> ClipboardWrite {
+    if write_to_tool("wl-copy", &[], text) {
+        return ClipboardWrite::System;
+    }
+    if write_to_tool("xclip", &["-selection", "clipboard"], text) {
+        return ClipboardWrite::System;
+    }
+    ClipboardWrite::Osc52(osc52_sequence(text))
 }
 
 /// 读取当前系统剪贴板；Wayland 优先，X11 作为回退。
@@ -279,7 +327,7 @@ fn run_tool(program: &str, arguments: &[&str]) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_pasted_text, quoted_existing_path};
+    use super::{normalize_pasted_text, osc52_sequence, quoted_existing_path};
 
     #[test]
     fn file_uri_lists_become_paths_and_plain_text_is_untouched() {
@@ -308,5 +356,12 @@ mod tests {
             normalize_pasted_text("'not a real path'"),
             "'not a real path'"
         );
+    }
+    #[test]
+    fn osc52_sequence_carries_base64_payload_with_terminator() {
+        let sequence = osc52_sequence("hello");
+        assert!(sequence.starts_with("\x1b]52;c;"));
+        assert!(sequence.ends_with("\x1b\\"));
+        assert!(sequence.contains("aGVsbG8="));
     }
 }

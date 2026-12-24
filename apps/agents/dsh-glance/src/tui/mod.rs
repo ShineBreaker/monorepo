@@ -3,11 +3,13 @@
 pub mod app;
 pub mod bridge;
 pub mod clipboard;
+pub mod commands;
 pub mod config;
 pub mod error;
+pub mod files;
+pub mod fuzzy;
 pub mod input;
 pub mod markdown;
-pub mod mermaid;
 pub mod native;
 pub mod native_bridge;
 pub mod osc7501;
@@ -191,6 +193,51 @@ fn poll_timeout(busy: bool) -> Duration {
     }
 }
 
+fn external_editor() -> String {
+    ["EDITOR", "VISUAL"]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok())
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "vi".to_owned())
+}
+
+fn run_external_editor(
+    session: &mut terminal::TerminalSession<terminal::RealTerminalBackend>,
+    app: &mut App,
+    initial: String,
+) -> Result<(), ()> {
+    let path = std::env::temp_dir().join(format!("dsh-glance-prompt-{}.md", std::process::id()));
+    if std::fs::write(&path, &initial).is_err() {
+        app.set_toast(crate::i18n::t("tui.toast.editor_failed"));
+        return Ok(());
+    }
+    let editor = external_editor();
+    let mut parts = editor.split_whitespace();
+    let program = parts.next().unwrap_or("vi");
+    session.suspend();
+    let status = std::process::Command::new(program)
+        .args(parts)
+        .arg(&path)
+        .status();
+    let edited = std::fs::read_to_string(&path).ok();
+    let _ = std::fs::remove_file(&path);
+    session.resume().map_err(|_| ())?;
+    match (status, edited) {
+        (Ok(status), Some(text)) if status.success() => {
+            let cleaned = text
+                .strip_suffix('\n')
+                .map(|value| value.strip_suffix('\r').unwrap_or(value))
+                .unwrap_or(&text)
+                .to_owned();
+            app.apply_external_editor_result(cleaned);
+            app.set_toast(crate::i18n::t("tui.toast.editor_done"));
+        }
+        _ => app.set_toast(crate::i18n::t("tui.toast.editor_failed")),
+    }
+    Ok(())
+}
+
 fn event_loop(
     session: &mut terminal::TerminalSession<terminal::RealTerminalBackend>,
     app: &mut App,
@@ -200,6 +247,7 @@ fn event_loop(
 ) -> u8 {
     // 脏标记：只有状态真的变化（bridge 事件、按键、粘贴、缩放、鼠标）才重绘。
     let mut redraw = true;
+    let mut last_spin = std::time::Instant::now();
     loop {
         if let Some(bridge) = bridge {
             while let Some(event) = bridge.try_recv_event() {
@@ -223,6 +271,27 @@ fn event_loop(
                 let _ = bridge.commands().try_send(command);
             }
         }
+        if let Some(initial) = app.take_external_editor_request() {
+            if run_external_editor(session, app, initial).is_err() {
+                return 1;
+            }
+            redraw = true;
+        }
+        let now = std::time::Instant::now();
+        if app.tick(now) {
+            redraw = true;
+        }
+        let busy = app.active_run.is_some()
+            || (app.mode == app::ChatMode::Workspace && app.native.running);
+        if busy {
+            if now.duration_since(last_spin) >= Duration::from_millis(100) {
+                app.spin_tick = app.spin_tick.wrapping_add(1);
+                last_spin = now;
+                redraw = true;
+            }
+        } else {
+            last_spin = now;
+        }
         if redraw {
             let Some(terminal) = session.terminal_mut() else {
                 return 1;
@@ -235,14 +304,19 @@ fn event_loop(
         for sequence in app.drain_osc() {
             let _ = emitter.write_sequence(&sequence);
         }
+        for sequence in app.drain_terminal_osc() {
+            use std::io::Write as _;
+            let stdout = std::io::stdout();
+            let mut lock = stdout.lock();
+            let _ = lock.write_all(sequence.as_bytes());
+            let _ = lock.flush();
+        }
         if let Some(reason) = app.take_quit() {
             return reason.exit_code();
         }
         if let Some(code) = terminal::take_signal_exit() {
             return code;
         }
-        let busy = app.active_run.is_some()
-            || (app.mode == app::ChatMode::Workspace && app.native.running);
         match crossterm::event::poll(poll_timeout(busy)) {
             Ok(true) => match crossterm::event::read() {
                 Ok(crossterm::event::Event::Key(key)) => {
@@ -262,11 +336,14 @@ fn event_loop(
                     redraw = true;
                 }
                 Ok(crossterm::event::Event::Mouse(mouse)) => {
+                    let ignored = matches!(mouse.kind, crossterm::event::MouseEventKind::Moved);
                     app.on_mouse(mouse);
                     if app.mode == app::ChatMode::Workspace {
                         app.sync_osc();
                     }
-                    redraw = true;
+                    if !ignored {
+                        redraw = true;
+                    }
                 }
                 Ok(_) => {}
                 Err(_) => return 1,
