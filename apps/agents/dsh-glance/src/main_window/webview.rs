@@ -5,18 +5,22 @@ use crate::config::MainWindowConfig;
 use crate::i18n::{Locale, Localizable, LocalizedMessage};
 use base64::Engine as _;
 use futures_util::future::{select, Either};
+use glib::translate::{from_glib_borrow, from_glib_none};
 use gtk4::gdk;
 use gtk4::pango::prelude::FontExt as _;
 use gtk4::prelude::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
+use std::rc::Rc;
 use std::time::Duration;
 use url::Url;
 use webkit6::prelude::*;
 use webkit6::{
-    NetworkSession, UserContentInjectedFrames, UserContentManager, UserScript,
-    UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebContext, WebView,
+    NavigationPolicyDecision, NavigationType, NetworkSession, PolicyDecisionType,
+    UserContentInjectedFrames, UserContentManager, UserScript, UserScriptInjectionTime,
+    UserStyleLevel, UserStyleSheet, WebContext, WebView,
 };
 
 /// WebView 操作失败：可本地化的原因，或直接来自 WebKit/GLib 的错误。
@@ -74,25 +78,44 @@ async fn answered<T>(
 /// 自己的 `_root` 也染上了底色，这是那些「块」和背景颜色不一致的原因，不要再这样选。
 /// 类名是「哈希_原名」的 CSS Modules 形式，只有下划线后的原名稳定，所以按后缀匹配；
 /// DSH 改了类名或令牌名时，这些规则要么不再命中、要么回退到写死的主题色，功能不受影响。
-const TRANSPARENT_CSS: &str = r#"html, body { background-color: transparent !important; }
+///
+/// 模板中的 `__LIGHT__` / `__DARK__` 等占位由 [`transparent_css`] 按用户透明度换算后填入；
+/// 直接用 `div[class$="_frame"]` 选外壳，不再用根级 `:has()`，避免 DSH React 的任意 DOM
+/// 变更触发整棵子树样式失效与重排。
+const TRANSPARENT_CSS_TEMPLATE: &str = r#"html, body { background-color: transparent !important; }
 
-/* 亮色：sidebar-fill 86% 叠在 bg-base 86% 上的最终结果 */
-div[class$="_frame"]:has([class$="_sidebarCol"]) {
-  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--base01, #f9fafb)) 86%, color-mix(in srgb, var(--dsw-alias-bg-base, var(--base00, #ffffff)) 86%, transparent) 14%) !important;
+div[class$="_frame"] {
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--base01, #f9fafb)) __LIGHT__%, color-mix(in srgb, var(--dsw-alias-bg-base, var(--base00, #ffffff)) __LIGHT__%, transparent) __LIGHT_REST__%) !important;
 }
 div[class$="_sidebarCol"] {
   background-color: transparent !important;
 }
 
-/* 暗色：sidebar-fill 50% 叠在 bg-base 50% 上的最终结果 */
-body[data-ds-dark-theme] div[class$="_frame"]:has([class$="_sidebarCol"]) {
-  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--base01, #1b1b1c)) 50%, color-mix(in srgb, var(--dsw-alias-bg-base, var(--base00, #151517)) 50%, transparent) 50%) !important;
+body[data-ds-dark-theme] div[class$="_frame"] {
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--base01, #1b1b1c)) __DARK__%, color-mix(in srgb, var(--dsw-alias-bg-base, var(--base00, #151517)) __DARK__%, transparent) __DARK_REST__%) !important;
 }
 body[data-ds-dark-theme] div[class$="_sidebarCol"] {
   background-color: transparent !important;
 }
 
-/* 去掉下面这些与外壳重复的底色层；侧栏内容根的类名以 _quietBars 结尾，不在 _root 里 */
+html[data-dsh-glance-fullpanel="1"] div[class$="_frame"] {
+  visibility: hidden !important;
+}
+[data-dsh-glance-fullpanel-host="1"] > [class$="_mask"] {
+  background: transparent !important;
+}
+[data-dsh-glance-fullpanel-host="1"] > [class$="_panel"] {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--base01, #f9fafb)) __LIGHT__%, color-mix(in srgb, var(--dsw-alias-bg-base, var(--base00, #ffffff)) __LIGHT__%, transparent) __LIGHT_REST__%) !important;
+}
+body[data-ds-dark-theme] [data-dsh-glance-fullpanel-host="1"] > [class$="_panel"] {
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--base01, #1b1b1c)) __DARK__%, color-mix(in srgb, var(--dsw-alias-bg-base, var(--base00, #151517)) __DARK__%, transparent) __DARK_REST__%) !important;
+}
+
 div[class$="_centerCol"] div[class$="_root"]:has(> div[class$="_body"]),
 div[class$="_sidebarCol"] div[class$="_root"],
 div[class$="_sidebarCol"] div[class$="_quietBars"],
@@ -102,6 +125,32 @@ div[class$="_composerSeat"] {
 }
 span[class*="_scrollFade"] { background: none !important; }"#;
 
+/// 用户配置的透明度映射为页面外壳背景不透明度：亮色留得更厚保障深色文字对比度，
+/// 暗色更通透。默认 0.90 对应亮色 86%、暗色 56%。
+fn transparent_css(opacity: f64) -> String {
+    let light = (opacity * 0.96).clamp(0.35, 0.98);
+    let dark = (opacity * 0.62).clamp(0.25, 0.92);
+    let light_percent = (light * 100.0).round() as u32;
+    let dark_percent = (dark * 100.0).round() as u32;
+    TRANSPARENT_CSS_TEMPLATE
+        .replace("__LIGHT_REST__", &(100 - light_percent).to_string())
+        .replace("__LIGHT__", &light_percent.to_string())
+        .replace("__DARK_REST__", &(100 - dark_percent).to_string())
+        .replace("__DARK__", &dark_percent.to_string())
+}
+
+/// 壳层握手脚本（文档开始加载时注入）：告诉 DSH 官方插件当前有原生壳层及其透明度/
+/// 透明 CSS 状态，插件据此启用自己的壳层优化；普通浏览器访问 dsh web 时这些标记不存在。
+pub(super) fn shell_marker_script(opacity: f64, transparent: bool) -> String {
+    let opacity = serde_json::to_string(&opacity).expect("an f64 always encodes as JSON");
+    let transparent = if transparent { "true" } else { "false" };
+    format!(
+        "document.documentElement.dataset.dshGlanceShell='1'; \
+         window.__dshGlanceShell={{opacity:{opacity},transparent:{transparent}}}; \
+         document.documentElement.style.setProperty('--dsh-glance-bg-alpha','{opacity}');"
+    )
+}
+
 /// WebKitGTK 2.50.3 的 CSS anchor positioning 兼容修正：
 /// - DSH 的更多/右键菜单用 0×0 的 `position: fixed` 锚点定位；WebKitGTK 对零尺寸锚点上的
 ///   `position-anchor` 菜单只参与布局与命中测试却完全不落笔（画面空白，点菜单项无从下手）。
@@ -110,7 +159,11 @@ span[class*="_scrollFade"] { background: none !important; }"#;
 ///   `text-overflow: ellipsis` 时，WebKitGTK 会把标签文字整段漏画；改回可见溢出并取消省略。
 ///
 /// 这两条只改 WebKit 下 DSH 菜单的绘制缺陷，不覆盖页面自身的主题样式。
-const WEBKIT_COMPAT_CSS: &str = r#"[style*="anchor-name"][style*="width: 0px"][style*="height: 0px"] {
+const WEBKIT_COMPAT_CSS: &str = r#":root, body {
+  --dsw-menu-backdrop-filter: none !important;
+  --dsw-mask-blur: none !important;
+}
+[style*="anchor-name"][style*="width: 0px"][style*="height: 0px"] {
   width: 1px !important;
   height: 1px !important;
   pointer-events: none !important;
@@ -138,7 +191,63 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
   const MENU = '[role="menu"][data-anchor-side][data-menu-material]';
   const GAP = 4;
   const EDGE = 12;
+  const FULL_PANEL_OFFICIAL = "[data-shortcut-modal='settings'], .bt-settings";
+  const FULL_PANEL = `${FULL_PANEL_OFFICIAL}, div[role="presentation"]`;
+  const isFullPanelHost = element => {
+    if (!(element instanceof Element)) return false;
+    if (element.matches(FULL_PANEL_OFFICIAL)) return true;
+    return (
+      element.matches('div[role="presentation"]') &&
+      element.querySelector('[class$="_panel"]') !== null &&
+      element.querySelector('[class$="_nav"]') !== null
+    );
+  };
+  const syncFullPanel = records => {
+    const touchesFullPanel = node => {
+      if (!node) return false;
+      if (typeof node.hasAttribute === 'function' && node.hasAttribute('data-dsh-glance-fullpanel-host')) return true;
+      if (typeof node.matches !== 'function') return false;
+      if (node.matches(FULL_PANEL)) return true;
+      return typeof node.querySelector === 'function' && node.querySelector(FULL_PANEL) !== null;
+    };
+    let touched = false;
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (touchesFullPanel(node)) touched = true;
+      }
+      for (const node of record.removedNodes) {
+        if (
+          node &&
+          typeof node.removeAttribute === 'function' &&
+          typeof node.hasAttribute === 'function' &&
+          node.hasAttribute('data-dsh-glance-fullpanel-host')
+        ) {
+          node.removeAttribute('data-dsh-glance-fullpanel-host');
+          touched = true;
+        }
+        if (touchesFullPanel(node)) touched = true;
+      }
+      if (touched) break;
+    }
+    if (!touched) return;
+    const candidates = document.querySelectorAll(FULL_PANEL);
+    let active = 0;
+    for (let index = 0; index < candidates.length; index += 1) {
+      const candidate = candidates[index];
+      if (!isFullPanelHost(candidate)) continue;
+      candidate.setAttribute('data-dsh-glance-fullpanel-host', '1');
+      active += 1;
+    }
+    const marked = document.querySelectorAll('[data-dsh-glance-fullpanel-host="1"]');
+    for (let index = 0; index < marked.length; index += 1) {
+      const host = marked[index];
+      if (!isFullPanelHost(host)) host.removeAttribute('data-dsh-glance-fullpanel-host');
+    }
+    if (active > 0) document.documentElement.setAttribute('data-dsh-glance-fullpanel', '1');
+    else document.documentElement.removeAttribute('data-dsh-glance-fullpanel');
+  };
   const managed = new Set();
+  const anchors = new WeakMap();
   let queued = null;
 
   const topLimit = popup => {
@@ -147,18 +256,25 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
   };
 
   const anchorOf = popup => {
+    const cached = anchors.get(popup);
+    if (cached) return cached;
     const name = getComputedStyle(popup).positionAnchor;
     if (!name || name === 'auto') return null;
     const elements = document.querySelectorAll('[style*="anchor-name"]');
     for (let index = 0; index < elements.length; index += 1) {
-      if (elements[index].style.getPropertyValue('anchor-name').trim() === name) return elements[index];
+      if (elements[index].style.getPropertyValue('anchor-name').trim() === name) {
+        anchors.set(popup, elements[index]);
+        return elements[index];
+      }
     }
     return null;
   };
 
   const place = popup => {
     if (!popup.isConnected) {
+      resizeObserver.unobserve(popup);
       managed.delete(popup);
+      anchors.delete(popup);
       return;
     }
     // 子菜单从右侧展开，走的是另一套锚点，不在这里接管。
@@ -206,11 +322,13 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
     if (queued === null) queued = requestAnimationFrame(flush);
   };
 
+  const resizeObserver = new ResizeObserver(schedule);
+
   const adopt = popup => {
     if (managed.has(popup) || getComputedStyle(popup).position !== 'fixed') return;
     managed.add(popup);
-    // 打开动画期间内容高度还可能变，尺寸一变就重新摆一次。
-    new ResizeObserver(schedule).observe(popup);
+    // 打开动画期间内容高度还可能变，尺寸一变就重新摆一次；共用一个观察器，撤下时解绑。
+    resizeObserver.observe(popup);
     place(popup);
   };
 
@@ -225,11 +343,16 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
     for (const record of records) {
       for (const node of record.addedNodes) scan(node);
     }
+    syncFullPanel(records);
   });
   if (document.body) observer.observe(document.body, { childList: true });
   else document.addEventListener('DOMContentLoaded', () => observer.observe(document.body, { childList: true }), { once: true });
-  window.addEventListener('scroll', schedule, { capture: true, passive: true });
-  window.addEventListener('resize', schedule);
+  const onViewportChange = () => {
+    if (managed.size === 0) return;
+    schedule();
+  };
+  window.addEventListener('scroll', onViewportChange, { capture: true, passive: true });
+  window.addEventListener('resize', onViewportChange);
 })();
 "##;
 
@@ -367,12 +490,205 @@ fn deliver_clipboard_image(view: &WebView, request: i32) {
     });
 }
 
+/// 跨源 / 非 http(s) 导航的归类结果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NavigationTarget {
+    /// 同源 http(s)：留在应用内的当前 WebView 打开。
+    InApp,
+    /// 跨源 http(s)：交给系统默认浏览器。
+    External,
+    /// 新窗口请求但不是 http(s)（`about:blank`、`javascript:` 等）：忽略，不弹窗。
+    Ignore,
+    /// 同窗口的非 http(s) 或无法解析目标：保持 WebKit 默认处理。
+    Other,
+}
+
+fn same_origin(first: &Url, second: &Url) -> bool {
+    let (Some(first_host), Some(second_host)) = (first.host_str(), second.host_str()) else {
+        return false;
+    };
+    first.scheme().eq_ignore_ascii_case(second.scheme())
+        && first_host.eq_ignore_ascii_case(second_host)
+        && first.port_or_known_default() == second.port_or_known_default()
+}
+
+/// 按 DSH origin、目标 URL 与是否新窗口请求，决定导航去向。
+fn classify_navigation(
+    dsh_origin: &Url,
+    target_uri: &str,
+    is_new_window: bool,
+) -> NavigationTarget {
+    let Ok(target) = Url::parse(target_uri) else {
+        return if is_new_window {
+            NavigationTarget::Ignore
+        } else {
+            NavigationTarget::Other
+        };
+    };
+    if !matches!(target.scheme(), "http" | "https") {
+        return if is_new_window {
+            NavigationTarget::Ignore
+        } else {
+            NavigationTarget::Other
+        };
+    }
+    if same_origin(dsh_origin, &target) {
+        NavigationTarget::InApp
+    } else {
+        NavigationTarget::External
+    }
+}
+
+fn launch_external(view: &WebView, uri: &str) {
+    let parent = view.root().and_downcast::<gtk4::Window>();
+    let launched_uri = uri.to_owned();
+    gtk4::UriLauncher::new(uri).launch(
+        parent.as_ref(),
+        None::<&gtk4::gio::Cancellable>,
+        move |result| {
+            if let Err(error) = result {
+                log::warn!("cannot hand {launched_uri} to the default browser: {error}");
+            }
+        },
+    );
+}
+
+extern "C" fn create_trampoline(
+    web_view: *mut webkit6::ffi::WebKitWebView,
+    navigation_action: *mut webkit6::ffi::WebKitNavigationAction,
+    user_data: glib::ffi::gpointer,
+) -> *mut gtk4::ffi::GtkWidget {
+    // SAFETY: WebKit 只在信号回调期间传入有效指针；user_data 来自 `watch_navigation` 的 Box::into_raw。
+    unsafe {
+        let origin = Rc::clone(&*(user_data as *const Rc<RefCell<Option<Url>>>));
+        let view = from_glib_borrow::<_, WebView>(web_view);
+        let mut action: webkit6::NavigationAction = from_glib_none(navigation_action);
+        let uri = action
+            .request()
+            .and_then(|request| request.uri())
+            .map(|uri| uri.to_string());
+        if let Some(uri) = uri {
+            let target = match origin.borrow().as_ref() {
+                Some(origin) => classify_navigation(origin, &uri, true),
+                None => NavigationTarget::Ignore,
+            };
+            match target {
+                NavigationTarget::InApp => view.load_uri(&uri),
+                NavigationTarget::External => launch_external(&view, &uri),
+                NavigationTarget::Ignore | NavigationTarget::Other => {}
+            }
+        }
+    }
+    std::ptr::null_mut()
+}
+
+fn watch_navigation(view: &WebView, origin: &Rc<RefCell<Option<Url>>>) {
+    let policy_origin = Rc::clone(origin);
+    view.connect_decide_policy(move |view, decision, decision_type| {
+        if !matches!(
+            decision_type,
+            PolicyDecisionType::NavigationAction | PolicyDecisionType::NewWindowAction
+        ) {
+            return false;
+        }
+        let Some(navigation) = decision.downcast_ref::<NavigationPolicyDecision>() else {
+            return false;
+        };
+        let Some(mut action) = navigation.navigation_action() else {
+            return false;
+        };
+        let is_new_window = decision_type == PolicyDecisionType::NewWindowAction;
+        let clicked =
+            action.is_user_gesture() || action.navigation_type() == NavigationType::LinkClicked;
+        if !clicked {
+            return false;
+        }
+        let Some(uri) = action
+            .request()
+            .and_then(|request| request.uri())
+            .map(|uri| uri.to_string())
+        else {
+            return false;
+        };
+        let origin = policy_origin.borrow();
+        let Some(origin) = origin.as_ref() else {
+            return false;
+        };
+        if classify_navigation(origin, &uri, is_new_window) == NavigationTarget::External {
+            launch_external(view, &uri);
+            decision.ignore();
+            true
+        } else {
+            false
+        }
+    });
+
+    // webkit6 的生成绑定把 `create` 返回值标成非空 `gtk::Widget`，无法表达 NULL
+    // （不创建新窗口）；这里连原始信号，返回 NULL 让 WebKit 放弃新建窗口。
+    let create_origin = Rc::clone(origin);
+    // SAFETY: receiver 是当前存活的 WebView GObject；回调签名与 WebKitWebView::create 一致；
+    // 闭包数据是 Box<Rc<...>>，由 g_signal_connect_data 的 destroy notify 在 view 销毁时释放。
+    unsafe {
+        let _ = glib::signal::connect_raw::<Rc<RefCell<Option<Url>>>>(
+            view.as_ptr().cast(),
+            c"create".as_ptr(),
+            Some(std::mem::transmute::<*const (), unsafe extern "C" fn()>(
+                create_trampoline as *const (),
+            )),
+            Box::into_raw(Box::new(create_origin)),
+        );
+    }
+}
+
+fn download_directory() -> PathBuf {
+    glib::user_special_dir(glib::UserDirectory::Downloads)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(glib::home_dir)
+}
+
+fn sanitize_download_name(suggested: &str) -> String {
+    let name = suggested
+        .rsplit(['/', '\\'])
+        .next()
+        .map(str::trim)
+        .unwrap_or("");
+    let cleaned = name.replace('\0', "");
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "download".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+/// 建议文件名只取基名并防目录穿越；重名时在扩展名前追加 `(1)`、`(2)`。
+fn unique_download_path(dir: &Path, suggested: &str) -> PathBuf {
+    let name = sanitize_download_name(suggested);
+    let candidate = dir.join(&name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let (stem, extension) = match name.rfind('.') {
+        Some(index) if index > 0 => (&name[..index], &name[index..]),
+        _ => (name.as_str(), ""),
+    };
+    let mut suffix = 1u32;
+    loop {
+        let candidate = dir.join(format!("{stem} ({suffix}){extension}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        suffix += 1;
+    }
+}
 /// 一个透明 WebView、它独占的进程池（`WebContext`）和它的临时网络会话。会话凭据只保存在
 /// dsh-glance 自己的 session 文件里，WebKit 不往磁盘落任何数据。
 pub struct Shell {
     pub view: WebView,
     _context: WebContext,
     session: NetworkSession,
+    content: UserContentManager,
+    transparent_sheet: RefCell<Option<UserStyleSheet>>,
+    origin: Rc<RefCell<Option<Url>>>,
     /// 最近一次加载失败过。失败之后 WebKit 照样会发出加载完成的信号，靠它把那次完成拦下。
     failed: Cell<bool>,
 }
@@ -406,19 +722,46 @@ impl Shell {
             &[],
             &[],
         ));
-        if config.inject_transparent_css {
-            content.add_style_sheet(&UserStyleSheet::new(
-                TRANSPARENT_CSS,
+        // 壳层握手：文档开始时先于页面脚本声明原生壳层，供 DSH 官方插件接管性能优化。
+        content.add_script(&UserScript::new(
+            &shell_marker_script(config.opacity, config.inject_transparent_css),
+            UserContentInjectedFrames::TopFrame,
+            UserScriptInjectionTime::Start,
+            &[],
+            &[],
+        ));
+        let transparent_sheet = if config.inject_transparent_css {
+            let sheet = UserStyleSheet::new(
+                &transparent_css(config.opacity),
                 UserContentInjectedFrames::AllFrames,
                 UserStyleLevel::User,
                 &[],
                 &[],
-            ));
-        }
+            );
+            content.add_style_sheet(&sheet);
+            Some(sheet)
+        } else {
+            None
+        };
         // 每个窗口实例独占一个 WebContext，也就是独占一个进程池：默认 WebContext 的池活到
         // 进程结束，网络进程会一直留着；独占的池随 Shell 一起销毁，页面进程和网络进程才都会退出。
         let context = WebContext::new();
         let session = NetworkSession::new_ephemeral();
+        session.connect_download_started(|_, download| {
+            download.connect_decide_destination(|download, suggested_filename| {
+                let dir = download_directory();
+                if let Err(error) = std::fs::create_dir_all(&dir) {
+                    log::warn!(
+                        "cannot create download directory {}: {error}",
+                        dir.display()
+                    );
+                }
+                let path = unique_download_path(&dir, suggested_filename);
+                download.set_destination(path.to_string_lossy().as_ref());
+                log::info!("download: saving to {}", path.display());
+                true
+            });
+        });
         let view = WebView::builder()
             .web_context(&context)
             .network_session(&session)
@@ -429,10 +772,18 @@ impl Shell {
         view.set_vexpand(true);
         if let Some(settings) = WebViewExt::settings(&view) {
             apply_system_fonts(&view, &settings);
-            if crate::debug::flags().console {
+            settings.set_hardware_acceleration_policy(webkit6::HardwareAccelerationPolicy::Always);
+            settings.set_enable_smooth_scrolling(true);
+            settings.set_enable_webgl(true);
+            settings.set_enable_back_forward_navigation_gestures(true);
+            let debug = crate::debug::flags();
+            settings.set_enable_developer_extras(debug.eval || debug.console);
+            if debug.console {
                 settings.set_enable_write_console_messages_to_stdout(true);
             }
         }
+        let origin = Rc::new(RefCell::new(None));
+        watch_navigation(&view, &origin);
         content.connect_script_message_received(Some(PASTE_HANDLER), {
             let view = view.clone();
             move |_, value| {
@@ -446,8 +797,43 @@ impl Shell {
             view,
             _context: context,
             session,
+            content,
+            transparent_sheet: RefCell::new(transparent_sheet),
+            origin,
             failed: Cell::new(false),
         }
+    }
+
+    /// 热替换透明样式表；兼容样式表与脚本保持不动。
+    pub(super) fn update_transparent_css(&self, opacity: f64) {
+        let sheet = UserStyleSheet::new(
+            &transparent_css(opacity),
+            UserContentInjectedFrames::AllFrames,
+            UserStyleLevel::User,
+            &[],
+            &[],
+        );
+        let mut current = self.transparent_sheet.borrow_mut();
+        if let Some(previous) = current.as_ref() {
+            self.content.remove_style_sheet(previous);
+        }
+        self.content.add_style_sheet(&sheet);
+        *current = Some(sheet);
+    }
+
+    /// 关闭透明样式注入（热重载切回 `inject_transparent_css = false` 时）。
+    pub(super) fn clear_transparent_css(&self) {
+        let mut current = self.transparent_sheet.borrow_mut();
+        if let Some(previous) = current.take() {
+            self.content.remove_style_sheet(&previous);
+        }
+    }
+
+    /// 配置热重载时同步页面里的壳层握手变量（透明度 / 透明开关）。
+    pub(super) fn update_shell_marker(&self, opacity: f64, transparent: bool) {
+        let script = shell_marker_script(opacity, transparent);
+        self.view
+            .evaluate_javascript(&script, None, None, None::<&gtk4::gio::Cancellable>, |_| {});
     }
 
     /// 最近一次加载是不是以失败告终。失败之后 WebKit 照样会发出加载完成的信号，
@@ -483,6 +869,7 @@ impl Shell {
             manager.add_cookie_future(&cookie),
         )
         .await?;
+        *self.origin.borrow_mut() = Some(base.clone());
         self.view.load_uri(base.as_str());
         Ok(())
     }
@@ -601,7 +988,8 @@ mod tests {
     /// 否则带哈希的作者类名优先级更高，页面还是不透明。
     #[test]
     fn the_transparent_style_sheet_outweighs_the_page_on_every_declaration() {
-        let declarations: Vec<&str> = super::TRANSPARENT_CSS
+        let sheet = super::transparent_css(0.9);
+        let declarations: Vec<&str> = sheet
             .split('{')
             .skip(1)
             .filter_map(|block| block.split('}').next())
@@ -615,11 +1003,25 @@ mod tests {
         }
     }
 
+    /// 壳层握手脚本固定声明 shell 标记、透明度/透明开关对象与背景透明度变量。
+    #[test]
+    fn the_shell_marker_script_announces_opacity_and_transparency() {
+        let script = super::shell_marker_script(0.75, true);
+        for needle in [
+            "document.documentElement.dataset.dshGlanceShell='1'",
+            "window.__dshGlanceShell={opacity:0.75,transparent:true}",
+            "document.documentElement.style.setProperty('--dsh-glance-bg-alpha','0.75')",
+        ] {
+            assert!(script.contains(needle), "{needle}: {script}");
+        }
+        assert!(super::shell_marker_script(0.9, false).contains("opacity:0.9,transparent:false"));
+    }
+
     /// 亮色主题的底色明显比暗色厚：深色文字直接压在壁纸上读不了；
     /// 且圆角缺口处露出的框架底色必须与左侧侧栏一致（侧栏列不再叠第二层）。
     #[test]
     fn the_light_theme_keeps_much_more_of_its_base_color_than_the_dark_one() {
-        let sheet = super::TRANSPARENT_CSS;
+        let sheet = super::transparent_css(0.9);
         let (light, dark) = sheet
             .split_once("body[data-ds-dark-theme]")
             .expect("the dark rules");
@@ -646,11 +1048,11 @@ mod tests {
             "{light}"
         );
         assert!(
-            dark.contains("var(--dsw-specific-sidebar-fill, var(--base01, #1b1b1c)) 50%"),
+            dark.contains("var(--dsw-specific-sidebar-fill, var(--base01, #1b1b1c)) 56%"),
             "{dark}"
         );
         assert!(
-            dark.contains("var(--dsw-alias-bg-base, var(--base00, #151517)) 50%"),
+            dark.contains("var(--dsw-alias-bg-base, var(--base00, #151517)) 56%"),
             "{dark}"
         );
         assert!(sheet.contains(
@@ -661,16 +1063,78 @@ mod tests {
         ));
     }
 
+    /// 透明样式表随配置的透明度动态换算，默认亮色 86% / 暗色 56%，极端值夹在可读范围内。
+    #[test]
+    fn the_transparent_sheet_follows_opacity_and_clamps_to_readable_bounds() {
+        let default = super::transparent_css(0.9);
+        assert!(default.contains("var(--dsw-specific-sidebar-fill, var(--base01, #f9fafb)) 86%"));
+        assert!(default.contains("var(--dsw-specific-sidebar-fill, var(--base01, #1b1b1c)) 56%"));
+        let transparent = super::transparent_css(0.0);
+        assert!(
+            transparent.contains("var(--base01, #f9fafb)) 35%"),
+            "{transparent}"
+        );
+        assert!(
+            transparent.contains("var(--base01, #1b1b1c)) 25%"),
+            "{transparent}"
+        );
+        let opaque = super::transparent_css(2.0);
+        assert!(opaque.contains("var(--base01, #f9fafb)) 98%"), "{opaque}");
+        assert!(opaque.contains("var(--base01, #1b1b1c)) 92%"), "{opaque}");
+    }
+
+    /// 全页设置浮层铺满主窗：隐藏底层框架却保活状态，遮罩透明，面板复用同款半透明主题底色。
+    #[test]
+    fn the_fullpanel_overlay_reuses_the_translucent_shell_backdrop() {
+        let sheet = super::transparent_css(0.9);
+        assert!(sheet.contains(r#"html[data-dsh-glance-fullpanel="1"] div[class$="_frame"] {"#));
+        assert!(sheet.contains("visibility: hidden !important;"));
+        assert!(sheet.contains(r#"[data-dsh-glance-fullpanel-host="1"] > [class$="_mask"] {"#));
+        assert!(sheet.contains("background: transparent !important;"));
+        assert!(sheet.contains(r#"[data-dsh-glance-fullpanel-host="1"] > [class$="_panel"] {"#));
+        for needle in [
+            "width: 100% !important;",
+            "max-width: 100% !important;",
+            "height: 100% !important;",
+            "border-radius: 0 !important;",
+            "box-shadow: none !important;",
+            "var(--dsw-specific-sidebar-fill, var(--base01, #f9fafb)) 86%",
+            "var(--dsw-alias-bg-base, var(--base00, #ffffff)) 86%",
+            "var(--dsw-specific-sidebar-fill, var(--base01, #1b1b1c)) 56%",
+            "var(--dsw-alias-bg-base, var(--base00, #151517)) 56%",
+        ] {
+            assert!(
+                sheet.contains(needle),
+                "missing fullpanel rule: {needle}\n{sheet}"
+            );
+        }
+        for property in ["z-index", "overflow", "position"] {
+            assert!(
+                !sheet.contains(property),
+                "fullpanel style must not use {property}"
+            );
+        }
+    }
+
     /// 只允许应用框架带底色（扁平化后的侧栏最终色）；中心会话根、输入卡、标题等嵌套 `_root`
     /// 不能再被染色，侧栏列本身不再叠加第二层。
     #[test]
     fn only_the_window_shell_containers_get_a_tint() {
-        for block in super::TRANSPARENT_CSS.split('}') {
+        let sheet = super::transparent_css(0.9);
+        assert!(!sheet.contains(r#"div[class$="_frame"]:has"#));
+        for block in sheet.split('}') {
             if !block.contains("color-mix(") {
                 continue;
             }
-            let frame = block.contains(r#"div[class$="_frame"]:has([class$="_sidebarCol"])"#);
-            assert!(frame, "unexpected tinted block: {block}");
+            let selector = block.split('{').next().unwrap_or("");
+            let frame = selector.contains(r#"div[class$="_frame"]"#);
+            let panel = selector.contains(r#"data-dsh-glance-fullpanel-host="1""#)
+                && selector.contains(r#"[class$="_panel"]"#);
+            assert!(frame || panel, "unexpected tinted block: {block}");
+            assert!(
+                !selector.contains(":has("),
+                "the frame selector must not use :has(): {selector}"
+            );
             assert!(
                 block.contains("--dsw-specific-sidebar-fill")
                     && block.contains("--dsw-alias-bg-base"),
@@ -683,7 +1147,7 @@ mod tests {
     /// 不引入全局 `*`、不改 z-index / overflow / position，避免影响 DSH 弹层定位。
     #[test]
     fn the_transparent_sheet_uses_base16_fallback_without_global_overrides() {
-        let sheet = super::TRANSPARENT_CSS;
+        let sheet = super::transparent_css(0.9);
         assert!(sheet.contains("var(--base00, #ffffff)"));
         assert!(sheet.contains("var(--base00, #151517)"));
         assert!(sheet.contains("var(--base01, #f9fafb)"));
@@ -716,6 +1180,9 @@ mod tests {
         assert!(sheet.contains("pointer-events: none !important"));
         assert!(sheet.contains(r#"[role="menu"] [class$="_itemLabel"]"#));
         assert!(sheet.contains("text-overflow: clip !important"));
+        assert!(sheet.contains(":root, body {"));
+        assert!(sheet.contains("--dsw-menu-backdrop-filter: none !important;"));
+        assert!(sheet.contains("--dsw-mask-blur: none !important;"));
     }
 
     /// 菜单定位脚本只认 DSH 的 data-* 约定，不写死带哈希的类名；定位仍写成 anchor()，
@@ -732,6 +1199,20 @@ mod tests {
         ] {
             assert!(script.contains(needle), "{needle}");
         }
+        assert_eq!(
+            script.matches("new ResizeObserver(").count(),
+            1,
+            "共用一个尺寸观察器"
+        );
+        assert!(script.contains("new WeakMap()"));
+        assert!(script.contains("if (managed.size === 0) return;"));
+        assert!(script.contains("resizeObserver.unobserve(popup);"));
+        assert!(script.contains("data-dsh-glance-fullpanel"));
+        assert!(script.contains("data-dsh-glance-fullpanel-host"));
+        assert!(script.contains(".bt-settings"));
+        assert!(script.contains("[data-shortcut-modal='settings']"));
+        assert!(script.contains("[class$=\"_panel\"]"));
+        assert!(script.contains("[class$=\"_nav\"]"));
         // CSS Modules 的类名形如「哈希_原名」，带下划线前缀的类名一段都不能出现。
         assert!(!script.contains("_portal"), "不得依赖带哈希的类名");
         assert!(!script.contains("_list"), "不得依赖带哈希的类名");
@@ -764,5 +1245,114 @@ mod tests {
             script,
             r#"window.__dshGlancePasteDeliver?.(7, "image/png", "A\"B");"#
         );
+    }
+
+    #[test]
+    fn classify_navigation_separates_same_origin_external_and_popup_targets() {
+        use super::{classify_navigation, NavigationTarget};
+        use url::Url;
+        let origin = Url::parse("http://127.0.0.1:3080/").expect("origin");
+        let cases = [
+            (
+                "http://127.0.0.1:3080/session/abc?tab=1#msg",
+                false,
+                NavigationTarget::InApp,
+            ),
+            (
+                "http://127.0.0.1:3080/settings",
+                true,
+                NavigationTarget::InApp,
+            ),
+            (
+                "https://docs.example.com/guide",
+                false,
+                NavigationTarget::External,
+            ),
+            (
+                "https://docs.example.com/guide",
+                true,
+                NavigationTarget::External,
+            ),
+            ("http://127.0.0.1:3081/", false, NavigationTarget::External),
+            ("https://127.0.0.1:3080/", false, NavigationTarget::External),
+            ("http://localhost:3080/", false, NavigationTarget::External),
+            ("mailto:someone@example.com", false, NavigationTarget::Other),
+            ("mailto:someone@example.com", true, NavigationTarget::Ignore),
+            ("about:blank", false, NavigationTarget::Other),
+            ("about:blank", true, NavigationTarget::Ignore),
+            ("javascript:void(0)", true, NavigationTarget::Ignore),
+            ("not a url", false, NavigationTarget::Other),
+            ("not a url", true, NavigationTarget::Ignore),
+        ];
+        for (uri, is_new_window, expected) in cases {
+            assert_eq!(
+                classify_navigation(&origin, uri, is_new_window),
+                expected,
+                "{uri} new_window={is_new_window}"
+            );
+        }
+        let default_ports = Url::parse("https://example.com/").expect("origin");
+        assert_eq!(
+            classify_navigation(&default_ports, "https://example.com:443/a", false),
+            NavigationTarget::InApp,
+            "default https port is the same origin"
+        );
+        assert_eq!(
+            classify_navigation(&default_ports, "https://example.com:8443/a", false),
+            NavigationTarget::External,
+            "a different port is cross-origin"
+        );
+    }
+
+    #[test]
+    fn download_paths_stay_inside_the_target_directory_and_never_overwrite() {
+        use super::unique_download_path;
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let dir = std::env::temp_dir().join(format!(
+            "dsh-glance-download-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("time")
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        assert_eq!(
+            unique_download_path(&dir, "report.pdf"),
+            dir.join("report.pdf")
+        );
+        fs::write(dir.join("report.pdf"), b"old").expect("fixture");
+        assert_eq!(
+            unique_download_path(&dir, "report.pdf"),
+            dir.join("report (1).pdf")
+        );
+        fs::write(dir.join("report (1).pdf"), b"old").expect("fixture");
+        assert_eq!(
+            unique_download_path(&dir, "report.pdf"),
+            dir.join("report (2).pdf")
+        );
+
+        for (suggested, expected) in [
+            ("../evil.txt", "evil.txt"),
+            ("nested/folder/other.txt", "other.txt"),
+            ("nested\\dir\\escape.txt", "escape.txt"),
+        ] {
+            let resolved = unique_download_path(&dir, suggested);
+            assert_eq!(resolved.parent(), Some(dir.as_path()), "{suggested}");
+            assert_eq!(
+                resolved.file_name().and_then(|name| name.to_str()),
+                Some(expected),
+                "{suggested}"
+            );
+        }
+        fs::write(dir.join("evil.txt"), b"old").expect("fixture");
+        assert_eq!(
+            unique_download_path(&dir, "../evil.txt"),
+            dir.join("evil (1).txt")
+        );
+        assert_eq!(unique_download_path(&dir, ""), dir.join("download"));
+        assert_eq!(unique_download_path(&dir, ".."), dir.join("download"));
+        fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

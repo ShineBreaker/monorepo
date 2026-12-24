@@ -28,8 +28,7 @@ impl StatusPage {
         detail.set_justify(gtk4::Justification::Center);
         detail.set_halign(Align::Center);
         let retry = Button::with_label(&i18n::t("mw.error.retry"));
-        retry.add_css_class("suggested-action");
-        retry.add_css_class("pill");
+        retry.add_css_class("dsh-btn-primary");
         retry.set_halign(Align::Center);
         retry.connect_clicked(move |_| on_retry());
 

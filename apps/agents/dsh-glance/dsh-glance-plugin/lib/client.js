@@ -144,23 +144,39 @@
         const ramp = [];
         for (const slot of slots) {
           const rgb = parseColor(colors[slot]);
-          if (rgb !== null) ramp.push({ name: baseName(slot), lum: luminance(rgb) });
+          if (rgb !== null) ramp.push({ name: baseName(slot), lum: luminance(rgb), rgb });
         }
         ramp.sort((first, second) => first.lum - second.lum);
         return ramp.filter((entry, index) => index === 0 || entry.lum - ramp[index - 1].lum > 1e-4);
       }
 
-      // 坡道上亮度 lum 对应的值：两端夹紧，中间用相邻两档 color-mix。
+      // sRGB 逐通道线性混合并取整；输出静态色值，避免 WebKit 每帧重算 color-mix。
+      function mixRgb(primary, secondary, weight) {
+        const ratio = Math.min(100, Math.max(0, weight)) / 100;
+        return [0, 1, 2].map(channel =>
+          Math.round(primary[channel] * ratio + secondary[channel] * (1 - ratio)),
+        );
+      }
+
+      function formatHex(rgb) {
+        return `#${rgb.map(channel => channel.toString(16).padStart(2, '0')).join('')}`;
+      }
+
+      function formatAlpha(rgb, alpha) {
+        return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+      }
+
+      // 坡道上亮度 lum 对应的静态色：两端夹紧，中间按相邻两档线性混合。
       function rampValue(lum, ramp) {
-        if (lum <= ramp[0].lum) return `var(${ramp[0].name})`;
+        if (lum <= ramp[0].lum) return formatHex(ramp[0].rgb);
         const top = ramp[ramp.length - 1];
-        if (lum >= top.lum) return `var(${top.name})`;
+        if (lum >= top.lum) return formatHex(top.rgb);
         let index = 0;
         while (ramp[index + 1].lum < lum) index += 1;
         const lower = ramp[index];
         const upper = ramp[index + 1];
         const weight = Math.round(((lum - lower.lum) / (upper.lum - lower.lum)) * 100);
-        return `color-mix(in srgb, var(${upper.name}) ${weight}%, var(${lower.name}))`;
+        return formatHex(mixRgb(upper.rgb, lower.rgb, weight));
       }
 
       // DSH 彩色系列对应的 base 强调色槽位，以及每个系列里充当主色的色阶。
@@ -172,9 +188,9 @@
 
       // 原色相对主色的混合比例：比主色亮就与坡道亮端混，比主色暗就与暗端混。
       // 比例取「主色 × 比例 + 端点 × 余量 ≈ 原色」的最小二乘解，对主色某个通道偏暗的情况更稳。
-      function blendValue(rgb, main, ramp, accent) {
+      function blendValue(rgb, main, ramp, accentRgb) {
         const lighter = luminance(rgb) > luminance(main);
-        const anchor = lighter ? ramp[ramp.length - 1].name : ramp[0].name;
+        const anchor = lighter ? ramp[ramp.length - 1] : ramp[0];
         let dot = 0;
         let length = 0;
         for (let channel = 0; channel < 3; channel += 1) {
@@ -183,21 +199,23 @@
           length += mainOffset * mainOffset;
         }
         const weight = length === 0 ? 100 : Math.round(Math.min(1, Math.max(0, dot / length)) * 100);
-        return weight >= 100
-          ? `var(${accent})`
-          : `color-mix(in srgb, var(${accent}) ${weight}%, var(${anchor}))`;
+        if (weight >= 100) return formatHex(accentRgb);
+        return formatHex(mixRgb(accentRgb, anchor.rgb, weight));
       }
 
       // 把方案映射为 DSH 调色板（--dsw-static-*）的覆盖值：灰阶按亮度对位到方案坡道，
-      // 彩色系列保持原值相对主色的淡/深程度并换成对应强调色。dsw 是 DSH 的调色板原值。
+      // 彩色系列保持原值相对主色的淡/深程度并换成对应强调色；所有 --dsw-static-* 值都
+      // 直接算成静态 #rrggbb / rgba(...)，同时继续发布 --base00..--base17 给用户样式。
       function mapPalette(dsw, colors, useBase24, isDark, schemeIsDark) {
         const ramp = grayRamp(colors, useBase24);
         const overrides = {};
-        // 方案的每个槽位都发布成 --baseNN：下面的值只引用它们，用户自己的 CSS 也能直接用。
         for (let slot = 0; slot < colors.length; slot += 1) overrides[baseName(slot)] = colors[slot];
-        // 暗色界面用暗色方案的亮色强调变体（base12..17）；浅色方案的那几档是为浅背景调的深色，不套用。
         const bright = isDark && useBase24 && schemeIsDark;
-        const accentName = slot => baseName(bright ? BRIGHT_SLOTS[slot] : slot);
+        const accentSlot = slot => (bright ? BRIGHT_SLOTS[slot] : slot);
+        const accentOf = slot => {
+          const rgb = parseColor(colors[accentSlot(slot)]);
+          return rgb === null ? parseColor(colors[slot]) : rgb;
+        };
         const mains = {};
         for (const [name, value] of Object.entries(dsw)) {
           const match = STATIC_PATTERN.exec(name.slice('--dsw-static-'.length));
@@ -211,15 +229,18 @@
           }
           const slot = ACCENT_SLOTS[series];
           if (slot === undefined) continue;
+          const accent = accentOf(slot);
+          if (accent === null) continue;
           if (/^-[a-z]\d+$/.test(suffix)) {
-            overrides[name] = `color-mix(in srgb, var(${accentName(slot)}) ${Number(suffix.slice(2))}%, transparent)`;
+            const alpha = Number(suffix.slice(2)) / 100;
+            overrides[name] = formatAlpha(accent, alpha);
             continue;
           }
           if (!(series in mains)) mains[series] = parseColor(dsw[`--dsw-static-${series}-${ACCENT_MAIN_STEP[series]}`]);
           if (mains[series] === null) continue;
           overrides[name] = Number(stepText) === ACCENT_MAIN_STEP[series]
-            ? `var(${accentName(slot)})`
-            : blendValue(rgb, mains[series], ramp, accentName(slot));
+            ? formatHex(accent)
+            : blendValue(rgb, mains[series], ramp, accent);
         }
         return overrides;
       }
@@ -233,6 +254,160 @@
         const tokens = {};
         for (const name of Object.keys(light)) tokens[name] = { light: light[name], dark: dark[name] };
         return tokens;
+      }
+
+      function hasShellMarker() {
+        return typeof window !== 'undefined' && window.__dshGlanceShell !== undefined && window.__dshGlanceShell !== null;
+      }
+
+      // 仅原生壳层里实时同步背景透明度变量；普通浏览器不受影响。
+      function updateShellBgAlpha(opacity) {
+        if (!hasShellMarker()) return;
+        const value = Number(opacity);
+        if (!Number.isFinite(value)) return;
+        if (typeof document === 'undefined' || !document.documentElement) return;
+        if (
+          document.documentElement.style &&
+          typeof document.documentElement.style.setProperty === 'function'
+        ) {
+          document.documentElement.style.setProperty('--dsh-glance-bg-alpha', String(value));
+        }
+        if (window.__dshGlanceShell) window.__dshGlanceShell.opacity = value;
+      }
+
+      const SHELL_TOKENS = {
+        '--dsw-mask-blur': { light: 'none', dark: 'none' },
+        '--dsw-menu-backdrop-filter': { light: 'none', dark: 'none' },
+        '--dsw-menu-surface-fill': {
+          light: 'rgba(252,253,254,0.96)',
+          dark: 'rgba(42,44,50,0.96)',
+        },
+        '--ds-transition-duration': { light: '0.14s', dark: '0.14s' },
+        '--ds-transition-duration-slow': { light: '0.14s', dark: '0.14s' },
+      };
+
+      const SHELL_CSS = `
+html[data-dsh-glance-shell='1'] div[class$='_frame'][data-animating]{transition:none!important}
+html[data-dsh-glance-shell='1'] [class*='DropOverlay'],html[data-dsh-glance-shell='1'] [class*='dropOverlay'],html[data-dsh-glance-shell='1'] [class*='DropZone'],html[data-dsh-glance-shell='1'] [class*='dropZone']{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,html[data-dsh-glance-paused='1'] *::after{animation-play-state:paused!important}
+`;
+
+      // 壳层协调器：禁用布局抖动动画、暂停隐藏态动画、同步全屏设置页官方标记，
+      // 并返回卸载清理函数（仅在检测到 window.__dshGlanceShell 时安装）。
+      function installShellCoordinator() {
+        if (typeof document === 'undefined' || typeof window === 'undefined') return () => {};
+        const root = document.documentElement || null;
+        let style = null;
+        if (
+          document.head &&
+          typeof document.head.appendChild === 'function' &&
+          typeof document.createElement === 'function'
+        ) {
+          if (typeof document.head.querySelector === 'function') {
+            const existing = document.head.querySelector('style[data-plugin-css="dsh-glance-shell"]');
+            if (existing && typeof existing.remove === 'function') existing.remove();
+          }
+          style = document.createElement('style');
+          style.setAttribute('data-plugin-css', 'dsh-glance-shell');
+          style.textContent = SHELL_CSS;
+          document.head.appendChild(style);
+        }
+
+        let manualPaused = false;
+        const applyPaused = () => {
+          if (!root) return;
+          const hidden = document.hidden === true || document.visibilityState === 'hidden';
+          if (manualPaused || hidden) root.setAttribute('data-dsh-glance-paused', '1');
+          else root.removeAttribute('data-dsh-glance-paused');
+        };
+        const setPaused = paused => {
+          manualPaused = Boolean(paused);
+          applyPaused();
+        };
+        window.__dshGlanceSetPaused = setPaused;
+        if (typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', applyPaused);
+        }
+        applyPaused();
+
+        const FULL_PANEL_SELECTOR = "[data-shortcut-modal='settings'],.bt-settings";
+        const syncFullPanel = () => {
+          if (!root || typeof document.querySelectorAll !== 'function') return;
+          const hosts = document.querySelectorAll(FULL_PANEL_SELECTOR);
+          let active = 0;
+          for (let index = 0; index < hosts.length; index += 1) {
+            const host = hosts[index];
+            if (host && typeof host.setAttribute === 'function') {
+              host.setAttribute('data-dsh-glance-fullpanel-host', '1');
+              active += 1;
+            }
+          }
+          const marked = document.querySelectorAll('[data-dsh-glance-fullpanel-host="1"]');
+          for (let index = 0; index < marked.length; index += 1) {
+            const host = marked[index];
+            if (typeof host.matches === 'function' && !host.matches(FULL_PANEL_SELECTOR)) {
+              host.removeAttribute('data-dsh-glance-fullpanel-host');
+            }
+          }
+          if (active > 0) root.setAttribute('data-dsh-glance-fullpanel', '1');
+          else root.removeAttribute('data-dsh-glance-fullpanel');
+        };
+        let observer = null;
+        if (
+          typeof MutationObserver === 'function' &&
+          document.body &&
+          typeof document.body === 'object'
+        ) {
+          const touches = node => {
+            if (!node) return false;
+            if (typeof node.hasAttribute === 'function' && node.hasAttribute('data-dsh-glance-fullpanel-host')) {
+              return true;
+            }
+            if (typeof node.matches !== 'function') return false;
+            if (node.matches(FULL_PANEL_SELECTOR)) return true;
+            return typeof node.querySelector === 'function' && node.querySelector(FULL_PANEL_SELECTOR) !== null;
+          };
+          observer = new MutationObserver(records => {
+            let changed = false;
+            for (const record of records) {
+              for (const node of record.addedNodes) if (touches(node)) changed = true;
+              for (const node of record.removedNodes) {
+                if (node && typeof node.removeAttribute === 'function') {
+                  node.removeAttribute('data-dsh-glance-fullpanel-host');
+                }
+                if (touches(node)) changed = true;
+              }
+              if (changed) break;
+            }
+            if (changed) syncFullPanel();
+          });
+          observer.observe(document.body, { childList: true });
+        }
+        syncFullPanel();
+        if (window.__dshGlanceShell) updateShellBgAlpha(window.__dshGlanceShell.opacity);
+        return () => {
+          if (observer) observer.disconnect();
+          if (typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', applyPaused);
+          }
+          if (window.__dshGlanceSetPaused === setPaused) delete window.__dshGlanceSetPaused;
+          if (root) root.removeAttribute('data-dsh-glance-paused');
+          if (root) root.removeAttribute('data-dsh-glance-fullpanel');
+          if (typeof document.querySelectorAll === 'function') {
+            const marked = document.querySelectorAll('[data-dsh-glance-fullpanel-host="1"]');
+            for (let index = 0; index < marked.length; index += 1) {
+              if (typeof marked[index].removeAttribute === 'function') {
+                marked[index].removeAttribute('data-dsh-glance-fullpanel-host');
+              }
+            }
+          }
+          if (style) {
+            if (typeof style.remove === 'function') style.remove();
+            else if (style.parentNode && typeof style.parentNode.removeChild === 'function') {
+              style.parentNode.removeChild(style);
+            }
+          }
+        };
       }
 
 
@@ -1562,6 +1737,7 @@
         const updateField = useCallback(
           (entry, value, delay = 0) => {
             const name = keyName(entry);
+            if (entry.key === 'main_window.opacity') updateShellBgAlpha(value);
             const ctl = saveCtl.current;
             setConfig(previous => {
               if (!previous) return previous;
@@ -2608,6 +2784,7 @@
 
       function apply(ctx) {
         if (typeof window !== 'undefined') installSessionOpener(ctx);
+        const shellMode = hasShellMarker();
         if (hasBrowserRuntime()) {
           ensureI18n().catch(() => {});
           // 启动即套用已保存的配色；读不到配置时留到设置页加载再套。
@@ -2631,6 +2808,27 @@
             },
             'dsh-glance: theme layer',
           );
+        }
+        if (shellMode) {
+          const theme = ctx.theme || null;
+          if (
+            theme &&
+            typeof theme.overrideTokens === 'function' &&
+            typeof ctx.effect === 'function'
+          ) {
+            ctx.effect(
+              () => {
+                const dispose = theme.overrideTokens('dsh-glance:shell', SHELL_TOKENS);
+                return () => {
+                  if (typeof dispose === 'function') dispose();
+                };
+              },
+              'dsh-glance: shell tokens',
+            );
+          }
+          if (typeof ctx.effect === 'function') {
+            ctx.effect(() => installShellCoordinator(), 'dsh-glance: shell coordinator');
+          }
         }
         ctx.slots.inject('settings.section', function* () {
           yield ctx.slots.register(

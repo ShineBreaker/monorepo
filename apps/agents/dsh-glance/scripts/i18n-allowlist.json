@@ -145,9 +145,21 @@
     },
     {
       "file": "src/main_window/webview.rs",
-      "item": "TRANSPARENT_CSS",
+      "item": "TRANSPARENT_CSS_TEMPLATE",
       "rule": "rust.han",
-      "reason": "注入 WebUI 的透明样式表含中文注释，不是界面文案"
+      "reason": "注入 WebUI 的透明样式表模板，不是界面文案"
+    },
+    {
+      "file": "src/main_window/webview.rs",
+      "item": "shell_marker_script",
+      "rule": "rust.english",
+      "reason": "注入 WebUI 的壳层握手脚本模板，不是界面文案"
+    },
+    {
+      "file": "src/main_window/webview.rs",
+      "item": "unique_download_path",
+      "rule": "rust.english",
+      "reason": "下载重名后缀的文件名模板，不是界面文案"
     },
     {
       "file": "src/main_window/webview.rs",

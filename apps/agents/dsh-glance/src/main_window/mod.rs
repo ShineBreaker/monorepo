@@ -15,7 +15,10 @@ use error_page::{StatusBar, StatusPage};
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
-use gtk4::{ApplicationWindow, EventControllerKey, Overlay, PropagationPhase, Stack};
+use gtk4::{
+    Align, ApplicationWindow, Box, Button, Entry, EventControllerKey, Label, Orientation, Overlay,
+    PropagationPhase, Stack,
+};
 use onboarding::{ConnectionPage, OnboardingPage};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -128,11 +131,12 @@ pub struct MainWindow {
     overlay: Overlay,
     status: StatusPage,
     bar: StatusBar,
+    find: FindBar,
     onboard: Rc<OnboardingPage>,
     connect_page: Rc<ConnectionPage>,
     /// 首次引导还没走完：在应用层调 `require_onboarding` 后为 true，直到点击完成。
     onboarding_required: Cell<bool>,
-    appearance: MainWindowConfig,
+    appearance: RefCell<MainWindowConfig>,
     base: Url,
     state: RefCell<State>,
     weak: Weak<Self>,
@@ -140,11 +144,63 @@ pub struct MainWindow {
     _blur: Option<Blur>,
 }
 
+/// 原生页内查找条：浮在 overlay 右上角，对接 WebKit FindController。
+struct FindBar {
+    widget: Box,
+    entry: Entry,
+    count: Label,
+    previous: Button,
+    next: Button,
+    close: Button,
+}
+
+impl FindBar {
+    fn new() -> Self {
+        let widget = Box::new(Orientation::Horizontal, 6);
+        widget.add_css_class("dsh-find-bar");
+        widget.set_halign(Align::End);
+        widget.set_valign(Align::Start);
+        widget.set_visible(false);
+
+        let entry = Entry::new();
+        entry.add_css_class("dsh-find-entry");
+        entry.set_placeholder_text(Some(&i18n::t("mw.find.placeholder")));
+        entry.set_tooltip_text(Some(&i18n::t("mw.find.placeholder")));
+        let count = Label::new(None);
+        count.add_css_class("dsh-find-count");
+        let previous = Button::with_label(&i18n::t("mw.find.previous_symbol"));
+        previous.add_css_class("dsh-btn-icon");
+        previous.set_tooltip_text(Some(&i18n::t("mw.find.previous")));
+        let next = Button::with_label(&i18n::t("mw.find.next_symbol"));
+        next.add_css_class("dsh-btn-icon");
+        next.set_tooltip_text(Some(&i18n::t("mw.find.next")));
+        let close = Button::with_label(&i18n::t("mw.find.close_symbol"));
+        close.add_css_class("dsh-btn-icon");
+        close.set_tooltip_text(Some(&i18n::t("mw.find.close")));
+
+        widget.append(&entry);
+        widget.append(&count);
+        widget.append(&previous);
+        widget.append(&next);
+        widget.append(&close);
+        Self {
+            widget,
+            entry,
+            count,
+            previous,
+            next,
+            close,
+        }
+    }
+}
+
 /// 内置快捷键。
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Shortcut {
     /// `Ctrl+W`：隐藏主窗口。
     Hide,
+    /// `Ctrl+F`：打开并聚焦页内查找条。
+    Find,
     /// 作用在页面上的快捷键。
     Page(PageAction),
 }
@@ -156,6 +212,12 @@ enum PageAction {
     ZoomReset,
     /// `F5` / `Ctrl+R`。
     Reload,
+    /// `Ctrl+Shift+R`。
+    ReloadBypassCache,
+    /// `Alt+Left`。
+    Back,
+    /// `Alt+Right`。
+    Forward,
 }
 
 impl MainWindow {
@@ -175,12 +237,19 @@ impl MainWindow {
         // 不画标题栏：关闭靠 Ctrl+W 或合成器。不显式关掉的话，开了客户端装饰的桌面上会多出一条。
         window.set_decorated(false);
         install_style(&appearance);
+        crate::style::install_shared();
         window.add_css_class("dsh-main");
-        window.set_opacity(appearance.opacity);
+        window.set_opacity(if appearance.inject_transparent_css {
+            1.0
+        } else {
+            appearance.opacity
+        });
 
         let overlay = Overlay::new();
         let bar = StatusBar::new();
         overlay.add_overlay(&bar.widget);
+        let find = FindBar::new();
+        overlay.add_overlay(&find.widget);
         let on_retry: Rc<dyn Fn()> = Rc::new(on_retry);
         let status = StatusPage::new({
             let on_retry = Rc::clone(&on_retry);
@@ -245,16 +314,74 @@ impl MainWindow {
                 OnboardingPage::new(config.dsh.home.clone(), Rc::clone(&on_retry), finish);
             stack.add_named(&onboard.widget, Some(PAGE_ONBOARD));
             stack.add_named(&connect_page.widget, Some(PAGE_CONNECT));
+            {
+                let this = Weak::clone(this);
+                find.entry.connect_changed(move |_| {
+                    if let Some(main) = this.upgrade() {
+                        main.on_find_query_changed();
+                    }
+                });
+            }
+            {
+                let this = Weak::clone(this);
+                find.previous.connect_clicked(move |_| {
+                    if let Some(main) = this.upgrade() {
+                        main.find_step(false);
+                    }
+                });
+            }
+            {
+                let this = Weak::clone(this);
+                find.next.connect_clicked(move |_| {
+                    if let Some(main) = this.upgrade() {
+                        main.find_step(true);
+                    }
+                });
+            }
+            {
+                let this = Weak::clone(this);
+                find.close.connect_clicked(move |_| {
+                    if let Some(main) = this.upgrade() {
+                        main.close_find();
+                    }
+                });
+            }
+            {
+                let keys = EventControllerKey::new();
+                keys.set_propagation_phase(PropagationPhase::Capture);
+                keys.connect_key_pressed({
+                    let this = Weak::clone(this);
+                    move |_, key, _, state| {
+                        let Some(main) = this.upgrade() else {
+                            return glib::Propagation::Proceed;
+                        };
+                        match key {
+                            gdk::Key::Escape => {
+                                main.close_find();
+                                glib::Propagation::Stop
+                            }
+                            gdk::Key::Return | gdk::Key::KP_Enter => {
+                                let forward = !state.contains(gdk::ModifierType::SHIFT_MASK);
+                                main.find_step(forward);
+                                glib::Propagation::Stop
+                            }
+                            _ => glib::Propagation::Proceed,
+                        }
+                    }
+                });
+                find.entry.add_controller(keys);
+            }
             Self {
                 window,
                 stack,
                 overlay,
                 status,
                 bar,
+                find,
                 onboard,
                 connect_page,
                 onboarding_required: Cell::new(false),
-                appearance,
+                appearance: RefCell::new(appearance),
                 base: config.dsh.url.clone(),
                 state: RefCell::new(State::default()),
                 weak: Weak::<MainWindow>::clone(this),
@@ -263,19 +390,37 @@ impl MainWindow {
         })
     }
 
-    /// 配置热重载：把能立即生效的字段应用上（见 SPEC §4.6）。`blur` 的开关是启动字段
-    /// （Wayland 分支的登记只在建窗时做），重装样式时沿用启动时的值，只换新的模糊半径。
+    /// 配置热重载：透明 CSS 开启时窗口保持完全不透明（背景透明度由页面透明样式表承担），
+    /// 并把新的透明度热更新到已挂载 WebView；关闭透明 CSS 时透明度直接落在窗口上。
     pub fn apply_config(&self, config: &MainWindowConfig) {
-        self.window.set_opacity(config.opacity);
-        let mut styling = self.appearance.clone();
-        styling.blur_radius = config.blur_radius;
+        if config.inject_transparent_css {
+            self.window.set_opacity(1.0);
+        } else {
+            self.window.set_opacity(config.opacity);
+        }
+        {
+            let mut appearance = self.appearance.borrow_mut();
+            appearance.opacity = config.opacity;
+            appearance.blur_radius = config.blur_radius;
+            appearance.inject_transparent_css = config.inject_transparent_css;
+        }
+        let styling = self.appearance.borrow().clone();
         install_style(&styling);
+        if let Some(shell) = self.state.borrow().shell.clone() {
+            if config.inject_transparent_css {
+                shell.update_transparent_css(config.opacity);
+            } else {
+                shell.clear_transparent_css();
+            }
+            shell.update_shell_marker(config.opacity, config.inject_transparent_css);
+        }
         self.window.queue_draw();
     }
 
     /// 关闭只是隐藏：WebView 留着，下次打开立即恢复；空闲到期再销毁。
     fn close(&self) -> glib::Propagation {
         self.window.set_visible(false);
+        self.set_webview_paused(true);
         self.arm_idle();
         glib::Propagation::Stop
     }
@@ -285,6 +430,7 @@ impl MainWindow {
         self.disarm_idle();
         self.withdraw_undrawn_page();
         self.window.present();
+        self.set_webview_paused(false);
         if self.onboarding_required.get() {
             self.onboard.on_shown();
             self.show_page(PAGE_ONBOARD);
@@ -317,6 +463,9 @@ impl MainWindow {
         if ready {
             self.mount_webview();
         }
+        if self.showing_web() {
+            self.focus_webview();
+        }
         log::debug!("main window: shown, {}", self.describe());
     }
 
@@ -343,6 +492,7 @@ impl MainWindow {
         if loaded {
             if self.page_drawn() {
                 self.show_page(PAGE_WEB);
+                self.focus_webview();
             } else {
                 self.status.show_connecting(0);
                 self.show_page(PAGE_STATUS);
@@ -409,6 +559,28 @@ impl MainWindow {
         self.stack.visible_child_name().as_deref() == Some(PAGE_WEB)
     }
 
+    /// 把键盘焦点交给当前 WebView，重开窗口后可以直接输入。
+    fn focus_webview(&self) {
+        if let Some(shell) = self.state.borrow().shell.clone() {
+            shell.view.grab_focus();
+        }
+    }
+
+    /// 主窗隐藏/展示时暂停或恢复页面动画；没有 WebView 或尚未装上插件时是空操作。
+    fn set_webview_paused(&self, paused: bool) {
+        let Some(shell) = self.state.borrow().shell.clone() else {
+            return;
+        };
+        let script = if paused {
+            "window.__dshGlanceSetPaused?.(true)"
+        } else {
+            "window.__dshGlanceSetPaused?.(false)"
+        };
+        shell
+            .view
+            .evaluate_javascript(script, None, None, None::<&gtk4::gio::Cancellable>, |_| {});
+    }
+
     /// 可见页还是状态页、页面已经加载、连接桥正常，而且状态页这一帧确实画过了，才让页面露面。
     /// 窗口背景全透明：渲染树是空的那一帧 GTK 不提交 buffer，合成器也就不会映射这个窗口，
     /// 而 WebKit 要等窗口可见才产出第一帧。所以第一帧永远交给状态页，页面只在它之后出现。
@@ -425,6 +597,7 @@ impl MainWindow {
             let frame = self.state.borrow().painted;
             self.state.borrow_mut().page_frame = Some(frame);
             self.stack.set_visible_child_name(PAGE_WEB);
+            self.focus_webview();
             log::debug!("page: shown after frame {frame}");
         }
     }
@@ -565,15 +738,17 @@ impl MainWindow {
     }
 
     fn handle_shortcut(&self, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-        let Some(shortcut) = shortcut(key, state.contains(gdk::ModifierType::CONTROL_MASK)) else {
+        let Some(shortcut) = shortcut(key, state) else {
             return glib::Propagation::Proceed;
         };
         match shortcut {
             Shortcut::Hide => {
                 self.window.set_visible(false);
+                self.set_webview_paused(true);
                 self.arm_idle();
                 glib::Propagation::Stop
             }
+            Shortcut::Find => self.open_find(),
             Shortcut::Page(action) => self.run_on_page(action),
         }
     }
@@ -593,8 +768,82 @@ impl MainWindow {
             PageAction::Zoom(factor) => view.set_zoom_level(zoomed(view.zoom_level(), factor)),
             PageAction::ZoomReset => view.set_zoom_level(1.0),
             PageAction::Reload => view.reload(),
+            PageAction::ReloadBypassCache => view.reload_bypass_cache(),
+            PageAction::Back => view.go_back(),
+            PageAction::Forward => view.go_forward(),
         }
         glib::Propagation::Stop
+    }
+
+    fn find_controller(&self) -> Option<webkit6::FindController> {
+        self.state
+            .borrow()
+            .shell
+            .as_ref()
+            .and_then(|shell| shell.view.find_controller())
+    }
+
+    fn open_find(&self) -> glib::Propagation {
+        if !self.showing_web() || self.find_controller().is_none() {
+            return glib::Propagation::Proceed;
+        }
+        self.find.widget.set_visible(true);
+        self.find.entry.grab_focus();
+        if !self.find.entry.text().is_empty() {
+            self.on_find_query_changed();
+        }
+        glib::Propagation::Stop
+    }
+
+    fn on_find_query_changed(&self) {
+        let query = self.find.entry.text();
+        let Some(controller) = self.find_controller() else {
+            return;
+        };
+        if query.is_empty() {
+            controller.search_finish();
+            self.find.count.set_label("");
+            return;
+        }
+        self.find.count.set_label("");
+        controller.search(
+            query.as_str(),
+            webkit6::FindOptions::CASE_INSENSITIVE.bits(),
+            u32::MAX,
+        );
+    }
+
+    fn find_step(&self, forward: bool) {
+        if self.find.entry.text().is_empty() {
+            return;
+        }
+        let Some(controller) = self.find_controller() else {
+            return;
+        };
+        if forward {
+            controller.search_next();
+        } else {
+            controller.search_previous();
+        }
+    }
+
+    fn close_find(&self) {
+        self.find.widget.set_visible(false);
+        self.find.count.set_label("");
+        if let Some(controller) = self.find_controller() {
+            controller.search_finish();
+        }
+        self.focus_webview();
+    }
+
+    fn set_find_count(&self, count: u32) {
+        if !self.find.widget.get_visible() {
+            return;
+        }
+        let count = count.to_string();
+        self.find
+            .count
+            .set_label(&i18n::t_args("mw.find.count", &[("count", count.as_str())]));
     }
 
     /// 第一次需要时才创建 WebView；连上 dsh web 之后 session 文件里才有可用的 cookie。
@@ -616,9 +865,32 @@ impl MainWindow {
     }
 
     fn mount_webview_with(&self, base: Url, cookie: crate::auth::SessionCookie) {
-        // 新页面挂上来，状态页回到连接中：上一次「无法打开 DSH 页面」不能再留着。
+        // 新页面挂上来，状态页回到连接中；上一次「无法打开 DSH 页面」与查找条都不能再留着。
         self.status.show_connecting(0);
-        let shell = Rc::new(webview::Shell::new(&self.appearance));
+        self.find.widget.set_visible(false);
+        self.find.count.set_label("");
+        let appearance = self.appearance.borrow().clone();
+        let shell = Rc::new(webview::Shell::new(&appearance));
+        if let Some(controller) = shell.view.find_controller() {
+            let this = Weak::clone(&self.weak);
+            controller.connect_counted_matches(move |_, count| {
+                if let Some(main) = this.upgrade() {
+                    main.set_find_count(count);
+                }
+            });
+            let this = Weak::clone(&self.weak);
+            controller.connect_found_text(move |_, count| {
+                if let Some(main) = this.upgrade() {
+                    main.set_find_count(count);
+                }
+            });
+            let this = Weak::clone(&self.weak);
+            controller.connect_failed_to_find_text(move |_| {
+                if let Some(main) = this.upgrade() {
+                    main.set_find_count(0);
+                }
+            });
+        }
         {
             let this = Weak::clone(&self.weak);
             let current = Rc::downgrade(&shell);
@@ -734,11 +1006,12 @@ impl MainWindow {
     /// 关着的主窗口开始计空闲；没有 WebView，或配置关闭了销毁，就不计。
     fn arm_idle(&self) {
         self.disarm_idle();
-        if !self.appearance.idle_destroy_enabled || !self.has_webview() {
+        if !self.appearance.borrow().idle_destroy_enabled || !self.has_webview() {
             return;
         }
         let seconds = self
             .appearance
+            .borrow()
             .idle_destroy_secs
             .clamp(1, u64::from(u32::MAX)) as u32;
         let this = Weak::clone(&self.weak);
@@ -766,6 +1039,8 @@ impl MainWindow {
         // 永远不会释放。它都要走了，先把焦点交还给窗口。
         gtk4::prelude::RootExt::set_focus(&self.window, gtk4::Widget::NONE);
         self.overlay.set_child(gtk4::Widget::NONE);
+        self.find.widget.set_visible(false);
+        self.find.count.set_label("");
         self.disarm_idle();
         {
             let mut state = self.state.borrow_mut();
@@ -851,23 +1126,27 @@ fn style(config: &MainWindowConfig) -> String {
         "window.dsh-main {{ background-color: transparent; {blur} }}
         .dsh-page-scrim {{ background-color: alpha(#ffffff, 0.86); }}
         .dsh-page-scrim {{ color: #1f2329; }}
-        .dsh-status-card {{ background-color: alpha(#ffffff, 0.88); color: #1f2329; \
-            border-radius: 18px; padding: 28px 36px; }}
+        .dsh-status-card {{ background-color: #ffffff; color: #181b20; \
+            border: 1px solid alpha(#0f172a, 0.12); \
+            border-radius: 14px; padding: 28px 36px; }}
         .dsh-status-card button {{ margin-top: 8px; }}
         .dsh-onboard-card {{ padding: 26px 34px 22px 34px; }}
         .dsh-onboard-title {{ margin-bottom: 2px; }}
         .dsh-onboard-status {{ font-weight: 600; }}
         .dsh-plugin-name {{ font-weight: 700; }}
-        .dsh-onboard-error {{ color: #c01c28; }}
+        .dsh-onboard-error {{ color: #dc2626; }}
         .dsh-link-button {{ padding: 2px 6px; }}
-        .dsh-status-bar {{ background-color: alpha(#ffffff, 0.92); color: #1f2329; \
-            border-radius: 999px; padding: 4px 14px; margin-top: 10px; }}
+        .dsh-status-bar {{ background-color: #ffffff; color: #181b20; \
+            border: 1px solid alpha(#0f172a, 0.12); \
+            border-radius: 14px; padding: 4px 14px; margin-top: 10px; }}
         @media (prefers-color-scheme: dark) {{
             .dsh-page-scrim {{ background-color: alpha(#151517, 0.50); }}
             .dsh-page-scrim {{ color: #ececf1; }}
-            .dsh-status-card {{ background-color: alpha(#1c1c24, 0.82); color: #ececf1; }}
-            .dsh-onboard-error {{ color: #ff7b72; }}
-            .dsh-status-bar {{ background-color: alpha(#1c1c24, 0.86); color: #ececf1; }}
+            .dsh-status-card {{ background-color: #1c1e24; color: #f0f2f5; \
+                border-color: alpha(#ffffff, 0.11); }}
+            .dsh-onboard-error {{ color: #f87171; }}
+            .dsh-status-bar {{ background-color: #1c1e24; color: #f0f2f5; \
+                border-color: alpha(#ffffff, 0.11); }}
         }}"
     )
 }
@@ -914,19 +1193,29 @@ fn install_style(config: &MainWindowConfig) {
 }
 
 /// 内置快捷键；其余按键一律放行给页面。
-fn shortcut(key: gdk::Key, control: bool) -> Option<Shortcut> {
-    match (key, control) {
-        (gdk::Key::w | gdk::Key::W, true) => Some(Shortcut::Hide),
-        (gdk::Key::r | gdk::Key::R, true) | (gdk::Key::F5, _) => {
-            Some(Shortcut::Page(PageAction::Reload))
+fn shortcut(key: gdk::Key, modifiers: gdk::ModifierType) -> Option<Shortcut> {
+    let control = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
+    let shift = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
+    let alt = modifiers.contains(gdk::ModifierType::ALT_MASK);
+    match key {
+        gdk::Key::w | gdk::Key::W if control => Some(Shortcut::Hide),
+        gdk::Key::f | gdk::Key::F if control && !shift && !alt => Some(Shortcut::Find),
+        gdk::Key::r | gdk::Key::R if control && shift && !alt => {
+            Some(Shortcut::Page(PageAction::ReloadBypassCache))
         }
-        (gdk::Key::equal | gdk::Key::plus | gdk::Key::KP_Add, true) => {
+        gdk::Key::r | gdk::Key::R if control && !alt => Some(Shortcut::Page(PageAction::Reload)),
+        gdk::Key::F5 if !alt => Some(Shortcut::Page(PageAction::Reload)),
+        gdk::Key::equal | gdk::Key::plus | gdk::Key::KP_Add if control && !alt => {
             Some(Shortcut::Page(PageAction::Zoom(ZOOM_STEP)))
         }
-        (gdk::Key::minus | gdk::Key::KP_Subtract, true) => {
+        gdk::Key::minus | gdk::Key::KP_Subtract if control && !alt => {
             Some(Shortcut::Page(PageAction::Zoom(1.0 / ZOOM_STEP)))
         }
-        (gdk::Key::_0 | gdk::Key::KP_0, true) => Some(Shortcut::Page(PageAction::ZoomReset)),
+        gdk::Key::_0 | gdk::Key::KP_0 if control && !alt => {
+            Some(Shortcut::Page(PageAction::ZoomReset))
+        }
+        gdk::Key::Left if alt && !control => Some(Shortcut::Page(PageAction::Back)),
+        gdk::Key::Right if alt && !control => Some(Shortcut::Page(PageAction::Forward)),
         _ => None,
     }
 }
@@ -956,13 +1245,21 @@ mod tests {
 
     #[test]
     fn the_documented_shortcuts_are_the_only_ones_intercepted() {
-        use PageAction::{Reload, Zoom, ZoomReset};
-        use Shortcut::{Hide, Page};
+        use PageAction::{Back, Forward, Reload, ReloadBypassCache, Zoom, ZoomReset};
+        use Shortcut::{Find, Hide, Page};
+        let shift_control = control() | gdk::ModifierType::SHIFT_MASK;
+        let alt = gdk::ModifierType::ALT_MASK;
         for (key, state, expected) in [
             (gdk::Key::w, control(), Some(Hide)),
             (gdk::Key::W, control(), Some(Hide)),
+            (gdk::Key::f, control(), Some(Find)),
+            (gdk::Key::F, control(), Some(Find)),
             (gdk::Key::F5, gdk::ModifierType::empty(), Some(Page(Reload))),
             (gdk::Key::r, control(), Some(Page(Reload))),
+            (gdk::Key::r, shift_control, Some(Page(ReloadBypassCache))),
+            (gdk::Key::R, shift_control, Some(Page(ReloadBypassCache))),
+            (gdk::Key::Left, alt, Some(Page(Back))),
+            (gdk::Key::Right, alt, Some(Page(Forward))),
             (gdk::Key::equal, control(), Some(Page(Zoom(1.1)))),
             (gdk::Key::plus, control(), Some(Page(Zoom(1.1)))),
             (gdk::Key::KP_Add, control(), Some(Page(Zoom(1.1)))),
@@ -980,12 +1277,14 @@ mod tests {
             (gdk::Key::equal, gdk::ModifierType::empty(), None),
             (gdk::Key::_0, gdk::ModifierType::empty(), None),
             (gdk::Key::F5, control(), Some(Page(Reload))),
+            (gdk::Key::f, gdk::ModifierType::empty(), None),
+            (gdk::Key::f, shift_control, None),
+            (gdk::Key::Left, gdk::ModifierType::empty(), None),
+            (gdk::Key::Right, gdk::ModifierType::empty(), None),
+            (gdk::Key::Left, control(), None),
+            (gdk::Key::r, gdk::ModifierType::SHIFT_MASK, None),
         ] {
-            assert_eq!(
-                shortcut(key, state.contains(gdk::ModifierType::CONTROL_MASK)),
-                expected,
-                "{key:?} {state:?}"
-            );
+            assert_eq!(shortcut(key, state), expected, "{key:?} {state:?}");
         }
     }
 
@@ -1097,7 +1396,8 @@ mod tests {
         assert_eq!(zoomed(ZOOM_LIMITS.0, 1.0 / 1.1), ZOOM_LIMITS.0);
     }
 
-    /// 热重载应用 `main_window` 的立即生效字段：透明度立刻换，样式表随之重装。
+    /// 热重载应用 `main_window` 的立即生效字段：透明 CSS 开启时窗口保持不透明，
+    /// 由页面透明样式表承担透明度；关闭透明 CSS 时透明度才落回窗口。
     #[test]
     fn applying_config_updates_the_window_opacity() {
         // 闭包在进程唯一的 GTK 线程上运行；没有显示服务器时整个测试跳过。
@@ -1108,6 +1408,11 @@ mod tests {
                 return;
             };
             let main = MainWindow::new(&app, &Config::default(), || {});
+            assert!(
+                (main.window.opacity() - 1.0).abs() < 1.0 / 255.0,
+                "transparent CSS keeps the window fully opaque: {}",
+                main.window.opacity()
+            );
             let mut config = Config::default();
             config.main_window.opacity = 0.25;
             config.main_window.blur_radius = 64;
@@ -1115,8 +1420,15 @@ mod tests {
             main.apply_config(&config.main_window);
 
             assert!(
+                (main.window.opacity() - 1.0).abs() < 1.0 / 255.0,
+                "transparent CSS mode stays fully opaque on hot reload: {}",
+                main.window.opacity()
+            );
+            config.main_window.inject_transparent_css = false;
+            main.apply_config(&config.main_window);
+            assert!(
                 (main.window.opacity() - 0.25).abs() < 1.0 / 255.0,
-                "opacity hot reload lands on the window: {}",
+                "without transparent CSS the opacity lands on the window: {}",
                 main.window.opacity()
             );
             let css = super::STYLE_PROVIDER.with(|cell| {
@@ -1146,6 +1458,29 @@ mod tests {
             "{css}"
         );
         assert!(css.contains(".dsh-page-scrim { color: #ececf1; }"), "{css}");
+    }
+
+    #[test]
+    fn status_surfaces_use_solid_tokens_and_a_fourteen_pixel_radius() {
+        let css = super::style(&Config::default().main_window);
+        for needle in [
+            ".dsh-status-card { background-color: #ffffff;",
+            "border: 1px solid alpha(#0f172a, 0.12);",
+            "border-radius: 14px;",
+            ".dsh-status-bar { background-color: #ffffff;",
+            ".dsh-status-card { background-color: #1c1e24; color: #f0f2f5;",
+            "border-color: alpha(#ffffff, 0.11);",
+        ] {
+            assert!(css.contains(needle), "missing {needle}: {css}");
+        }
+        for old in [
+            "alpha(#ffffff, 0.88)",
+            "alpha(#1c1c24, 0.82)",
+            "alpha(#ffffff, 0.92)",
+            "alpha(#1c1c24, 0.86)",
+        ] {
+            assert!(!css.contains(old), "old translucent surface remains: {old}");
+        }
     }
 
     /// 常驻时不打开主窗口，就绝不创建 WebView：连接上了也不创建，但要把「已连接」记下来，

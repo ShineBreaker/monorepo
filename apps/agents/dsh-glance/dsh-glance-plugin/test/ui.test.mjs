@@ -107,7 +107,8 @@ test('配色方案并入界面样式分组，经 DSH 官方主题覆盖层下发
     "inject: ['slots', 'theme']",
     'overrideTokens(THEME_SOURCE, tokens)',
     "'--dsw-static-'",
-    'color-mix(in srgb, var(',
+    'formatAlpha(',
+    'formatHex(',
     "'data-glance-scheme': option",
     "'data-glance-theme-custom': ''",
     "setValue('theme.variant'",
@@ -115,6 +116,7 @@ test('配色方案并入界面样式分组，经 DSH 官方主题覆盖层下发
     assert.ok(code.includes(needle), `配色实现缺少：${needle}`);
   }
   assert.ok(!code.includes('reapplyThemeStyle'), '不再直接写 body.style 注入主题');
+  assert.ok(!code.includes('color-mix(in srgb, var(--base'), '配色映射不再生成运行时 color-mix');
   assert.ok(!code.includes('BASE16_PRESETS'), '旧的自造 base16 预设已移除');
 
   // 色彩深度不再是标题旁的分段控件，而是选中卡片上的徽标：点一下切换，图标层数跟着深度走。

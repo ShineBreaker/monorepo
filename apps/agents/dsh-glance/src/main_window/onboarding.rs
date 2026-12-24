@@ -105,12 +105,13 @@ impl ConnectionPanel {
             let plugin_hint = muted("");
             plugin_hint.set_hexpand(true);
             let recheck = Button::with_label(&i18n::t("mw.connect.recheck"));
+            recheck.add_css_class("dsh-btn-secondary");
             let recheck_row = Box::new(Orientation::Horizontal, 8);
             recheck_row.append(&plugin_hint);
             recheck_row.append(&recheck);
 
             let manual_toggle = Button::with_label(&i18n::t("mw.connect.manual_toggle"));
-            manual_toggle.add_css_class("flat");
+            manual_toggle.add_css_class("dsh-btn-ghost");
             manual_toggle.add_css_class("dsh-link-button");
             let revealer = Revealer::new();
             revealer.set_reveal_child(false);
@@ -121,8 +122,7 @@ impl ConnectionPanel {
             entry.set_placeholder_text(Some(&i18n::t("mw.connect.manual_placeholder")));
             entry.set_width_chars(40);
             let save = Button::with_label(&i18n::t("mw.connect.save_and_connect"));
-            save.add_css_class("suggested-action");
-            save.add_css_class("pill");
+            save.add_css_class("dsh-btn-primary");
             let error = muted("");
             error.add_css_class("dsh-onboard-error");
             error.set_visible(false);
@@ -393,13 +393,12 @@ impl PluginStep {
             let spinner = Spinner::new();
             spinner.set_visible(false);
             let install = Button::with_label(&i18n::t("mw.setup.start_install"));
-            install.add_css_class("suggested-action");
-            install.add_css_class("pill");
+            install.add_css_class("dsh-btn-primary");
             let repair = Button::with_label(&i18n::t("mw.setup.repair_broken"));
-            repair.add_css_class("suggested-action");
-            repair.add_css_class("pill");
+            repair.add_css_class("dsh-btn-secondary");
             repair.set_visible(false);
             let recheck = Button::with_label(&i18n::t("mw.setup.recheck"));
+            recheck.add_css_class("dsh-btn-secondary");
             let buttons = Box::new(Orientation::Horizontal, 8);
             buttons.append(&install);
             buttons.append(&spinner);
@@ -961,10 +960,9 @@ impl OnboardingPage {
             steps.add_named(&done, Some(STEP_PAGE_NAMES[4]));
 
             let back = Button::with_label(&i18n::t("mw.setup.back"));
-            back.add_css_class("flat");
+            back.add_css_class("dsh-btn-secondary");
             let next = Button::with_label(&i18n::t("mw.setup.next"));
-            next.add_css_class("suggested-action");
-            next.add_css_class("pill");
+            next.add_css_class("dsh-btn-primary");
             let navigation = Box::new(Orientation::Horizontal, 8);
             navigation.set_halign(Align::End);
             navigation.append(&back);
