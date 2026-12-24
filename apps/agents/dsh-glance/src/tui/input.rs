@@ -7,6 +7,20 @@ use tui_input::{Input, InputRequest};
 #[derive(Clone, Debug, Default)]
 pub struct InputState {
     input: Input,
+    undo: Vec<(String, usize)>,
+    redo: Vec<(String, usize)>,
+}
+
+const HISTORY_LIMIT: usize = 50;
+
+fn push_snapshot(stack: &mut Vec<(String, usize)>, snapshot: (String, usize)) {
+    if stack.last() == Some(&snapshot) {
+        return;
+    }
+    if stack.len() >= HISTORY_LIMIT {
+        stack.remove(0);
+    }
+    stack.push(snapshot);
 }
 
 impl InputState {
@@ -17,6 +31,7 @@ impl InputState {
     pub fn from_value(value: impl Into<String>) -> Self {
         Self {
             input: Input::from(value.into()),
+            ..Self::default()
         }
     }
 
@@ -30,26 +45,82 @@ impl InputState {
 
     pub fn set_value(&mut self, value: impl Into<String>) {
         self.input = Input::from(value.into());
+        self.undo.clear();
+        self.redo.clear();
     }
 
     pub fn clear(&mut self) {
         self.input.reset();
+        self.undo.clear();
+        self.redo.clear();
     }
 
     pub fn take(&mut self) -> String {
+        self.undo.clear();
+        self.redo.clear();
         self.input.value_and_reset()
     }
 
+    fn snapshot(&self) -> (String, usize) {
+        (self.input.value().to_owned(), self.input.cursor())
+    }
+
+    fn restore(&mut self, snapshot: (String, usize)) {
+        let mut input = Input::from(snapshot.0);
+        let _ = input.handle(InputRequest::SetCursor(snapshot.1));
+        self.input = input;
+    }
+
     pub fn handle_key(&mut self, key: &KeyEvent) -> bool {
-        key_to_input_request(key).is_some_and(|request| self.input.handle(request).is_some())
+        if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+            return false;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('z') {
+            return self.undo();
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('y') {
+            return self.redo();
+        }
+        let Some(request) = key_to_input_request(key) else {
+            return false;
+        };
+        if is_edit_request(request) {
+            let snapshot = self.snapshot();
+            push_snapshot(&mut self.undo, snapshot);
+            self.redo.clear();
+        }
+        self.input.handle(request).is_some()
     }
 
     pub fn handle_request(&mut self, request: InputRequest) -> bool {
         self.input.handle(request).is_some()
     }
 
+    fn undo(&mut self) -> bool {
+        let Some(previous) = self.undo.pop() else {
+            return false;
+        };
+        let current = self.snapshot();
+        self.restore(previous);
+        push_snapshot(&mut self.redo, current);
+        true
+    }
+
+    fn redo(&mut self) -> bool {
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
+        let current = self.snapshot();
+        self.restore(next);
+        push_snapshot(&mut self.undo, current);
+        true
+    }
+
     /// 单行粘贴/批量插入：逐字符走 tui-input，不把换行当作 Enter。
     pub fn insert_text(&mut self, text: &str) {
+        let snapshot = self.snapshot();
+        push_snapshot(&mut self.undo, snapshot);
+        self.redo.clear();
         for character in text.chars() {
             let _ = self.input.handle(InputRequest::InsertChar(character));
         }
@@ -58,6 +129,21 @@ impl InputState {
     pub fn input(&self) -> &Input {
         &self.input
     }
+}
+
+fn is_edit_request(request: InputRequest) -> bool {
+    matches!(
+        request,
+        InputRequest::InsertChar(_)
+            | InputRequest::DeletePrevChar
+            | InputRequest::DeleteNextChar
+            | InputRequest::DeletePrevWord
+            | InputRequest::DeleteNextWord
+            | InputRequest::DeleteLine
+            | InputRequest::DeleteTillEnd
+            | InputRequest::DeleteFromStart
+            | InputRequest::Yank
+    )
 }
 
 /// crossterm 0.29 键事件到输入请求；Up/Down/Tab/Enter/PageUp/PageDown 等不进输入。
@@ -70,21 +156,48 @@ pub fn key_to_input_request(key: &KeyEvent) -> Option<InputRequest> {
             Some(InputRequest::InsertChar(character))
         }
         (KeyCode::Backspace, KeyModifiers::NONE) => Some(InputRequest::DeletePrevChar),
+        (KeyCode::Backspace, KeyModifiers::CONTROL)
+        | (KeyCode::Backspace, KeyModifiers::ALT)
+        | (KeyCode::Char('w'), KeyModifiers::CONTROL) => Some(InputRequest::DeletePrevWord),
+        (KeyCode::Delete, KeyModifiers::CONTROL) | (KeyCode::Char('d'), KeyModifiers::ALT) => {
+            Some(InputRequest::DeleteNextWord)
+        }
         (KeyCode::Delete, KeyModifiers::NONE) => Some(InputRequest::DeleteNextChar),
         (KeyCode::Left, KeyModifiers::NONE) => Some(InputRequest::GoToPrevChar),
         (KeyCode::Right, KeyModifiers::NONE) => Some(InputRequest::GoToNextChar),
-        (KeyCode::Home, KeyModifiers::NONE) => Some(InputRequest::GoToStart),
-        (KeyCode::End, KeyModifiers::NONE) => Some(InputRequest::GoToEnd),
+        (KeyCode::Left, KeyModifiers::CONTROL) | (KeyCode::Char('b'), KeyModifiers::ALT) => {
+            Some(InputRequest::GoToPrevWord)
+        }
+        (KeyCode::Right, KeyModifiers::CONTROL) | (KeyCode::Char('f'), KeyModifiers::ALT) => {
+            Some(InputRequest::GoToNextWord)
+        }
+        (KeyCode::Home, KeyModifiers::NONE) | (KeyCode::Char('a'), KeyModifiers::CONTROL) => {
+            Some(InputRequest::GoToStart)
+        }
+        (KeyCode::End, KeyModifiers::NONE) | (KeyCode::Char('e'), KeyModifiers::CONTROL) => {
+            Some(InputRequest::GoToEnd)
+        }
+        (KeyCode::Char('u'), KeyModifiers::CONTROL) => Some(InputRequest::DeleteFromStart),
+        (KeyCode::Char('k'), KeyModifiers::CONTROL) => Some(InputRequest::DeleteTillEnd),
         _ => None,
     }
 }
 
-/// 聊天输入的多行编辑器：保存原始文本与光标字节偏移，换行由 Shift/Ctrl/Alt+Enter 或
-/// Ctrl+J 插入，其余控制键沿用单行输入的语义；视觉换行与光标上下移动共享 `wrapped_lines`。
+/// 聊天输入的多行编辑器：保存原始文本与光标字节偏移，支持词级/行级编辑、
+/// 有界撤销重做与输入历史；换行由 Shift/Ctrl/Alt+Enter 或 Ctrl+J 插入。
 #[derive(Clone, Debug, Default)]
 pub struct MultilineInput {
     text: String,
     cursor: usize,
+    undo: Vec<(String, usize)>,
+    redo: Vec<(String, usize)>,
+    history: Vec<String>,
+    history_index: Option<usize>,
+    history_draft: String,
+}
+
+fn is_word_char(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
 }
 
 impl MultilineInput {
@@ -95,7 +208,11 @@ impl MultilineInput {
     pub fn from_value(value: impl Into<String>) -> Self {
         let text = value.into();
         let cursor = text.len();
-        Self { text, cursor }
+        Self {
+            text,
+            cursor,
+            ..Self::default()
+        }
     }
 
     pub fn value(&self) -> &str {
@@ -110,15 +227,37 @@ impl MultilineInput {
         let text = value.into();
         self.cursor = text.len();
         self.text = text;
+        self.undo.clear();
+        self.redo.clear();
+        self.history_index = None;
+        self.history_draft.clear();
+    }
+
+    pub fn set_value_with_cursor(&mut self, value: impl Into<String>, cursor: usize) {
+        let text = value.into();
+        self.cursor = cursor.min(text.len());
+        self.text = text;
+        self.undo.clear();
+        self.redo.clear();
+        self.history_index = None;
+        self.history_draft.clear();
     }
 
     pub fn clear(&mut self) {
         self.text.clear();
         self.cursor = 0;
+        self.undo.clear();
+        self.redo.clear();
+        self.history_index = None;
+        self.history_draft.clear();
     }
 
     pub fn take(&mut self) -> String {
         self.cursor = 0;
+        self.undo.clear();
+        self.redo.clear();
+        self.history_index = None;
+        self.history_draft.clear();
         std::mem::take(&mut self.text)
     }
 
@@ -126,8 +265,110 @@ impl MultilineInput {
         self.cursor
     }
 
+    /// 记住已发送的提示词，供 ↑/↓ 回翻；保留未发送草稿。
+    pub fn push_history(&mut self, text: &str) {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if self.history.last().map(String::as_str) != Some(trimmed) {
+            if self.history.len() >= HISTORY_LIMIT {
+                self.history.remove(0);
+            }
+            self.history.push(trimmed.to_owned());
+        }
+        self.history_index = None;
+        self.history_draft.clear();
+    }
+
+    fn stop_history(&mut self) {
+        self.history_index = None;
+        self.history_draft.clear();
+    }
+
+    fn snapshot(&self) -> (String, usize) {
+        (self.text.clone(), self.cursor)
+    }
+
+    fn record_undo(&mut self) {
+        let snapshot = self.snapshot();
+        push_snapshot(&mut self.undo, snapshot);
+        self.redo.clear();
+        self.stop_history();
+    }
+
+    fn restore(&mut self, snapshot: (String, usize)) {
+        self.text = snapshot.0;
+        self.cursor = snapshot.1.min(self.text.len());
+    }
+
+    fn undo(&mut self) -> bool {
+        let Some(previous) = self.undo.pop() else {
+            return false;
+        };
+        let current = self.snapshot();
+        self.restore(previous);
+        push_snapshot(&mut self.redo, current);
+        self.stop_history();
+        true
+    }
+
+    fn redo(&mut self) -> bool {
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
+        let current = self.snapshot();
+        self.restore(next);
+        push_snapshot(&mut self.undo, current);
+        self.stop_history();
+        true
+    }
+
+    fn history_prev(&mut self) -> bool {
+        if self.history.is_empty() {
+            return false;
+        }
+        let next_index = match self.history_index {
+            None => {
+                self.history_draft = self.text.clone();
+                self.history.len() - 1
+            }
+            Some(0) => 0,
+            Some(index) => index - 1,
+        };
+        let snapshot = self.snapshot();
+        push_snapshot(&mut self.undo, snapshot);
+        self.redo.clear();
+        self.history_index = Some(next_index);
+        self.text = self.history[next_index].clone();
+        self.cursor = self.text.len();
+        true
+    }
+
+    fn history_next(&mut self) -> bool {
+        let Some(index) = self.history_index else {
+            return false;
+        };
+        let snapshot = self.snapshot();
+        push_snapshot(&mut self.undo, snapshot);
+        self.redo.clear();
+        if index + 1 < self.history.len() {
+            self.history_index = Some(index + 1);
+            self.text = self.history[index + 1].clone();
+        } else {
+            self.history_index = None;
+            self.text = std::mem::take(&mut self.history_draft);
+        }
+        self.cursor = self.text.len();
+        true
+    }
+
     /// 粘贴/批量插入：保留换行，不当作 Enter 提交。
     pub fn insert_text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.record_undo();
         self.text.insert_str(self.cursor, text);
         self.cursor += text.len();
     }
@@ -146,7 +387,62 @@ impl MultilineInput {
             .map(|character| self.cursor + character.len_utf8())
     }
 
+    fn word_left(&self) -> usize {
+        let indices: Vec<(usize, char)> = self.text[..self.cursor].char_indices().collect();
+        let mut index = indices.len();
+        while index > 0 && !is_word_char(indices[index - 1].1) {
+            index -= 1;
+        }
+        while index > 0 && is_word_char(indices[index - 1].1) {
+            index -= 1;
+        }
+        indices.get(index).map(|(offset, _)| *offset).unwrap_or(0)
+    }
+
+    fn word_right(&self) -> usize {
+        let rest = &self.text[self.cursor..];
+        let mut chars = rest.char_indices().peekable();
+        while let Some(&(_, character)) = chars.peek() {
+            if is_word_char(character) {
+                break;
+            }
+            chars.next();
+        }
+        let mut end = self.cursor;
+        while let Some(&(offset, character)) = chars.peek() {
+            if !is_word_char(character) {
+                break;
+            }
+            end = self.cursor + offset + character.len_utf8();
+            chars.next();
+        }
+        end
+    }
+
+    fn line_bounds(&self) -> (usize, usize) {
+        let start = self.text[..self.cursor]
+            .rfind('\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let end = self.text[self.cursor..]
+            .find('\n')
+            .map(|index| self.cursor + index)
+            .unwrap_or(self.text.len());
+        (start, end)
+    }
+
+    fn delete_range(&mut self, start: usize, end: usize) -> bool {
+        if start >= end || end > self.text.len() {
+            return false;
+        }
+        self.record_undo();
+        self.text.drain(start..end);
+        self.cursor = start;
+        true
+    }
+
     fn insert_char(&mut self, character: char) -> bool {
+        self.record_undo();
         self.text.insert(self.cursor, character);
         self.cursor += character.len_utf8();
         true
@@ -188,19 +484,19 @@ impl MultilineInput {
         };
         let offset = offset_at_width(&self.text[start..end], column);
         self.cursor = start + offset;
+        self.stop_history();
     }
 
     pub fn handle_key(&mut self, key: &KeyEvent, width: usize) -> bool {
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return false;
         }
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let modified_enter = key.code == KeyCode::Enter
             && key
                 .modifiers
                 .intersects(KeyModifiers::SHIFT | KeyModifiers::CONTROL | KeyModifiers::ALT);
-        if modified_enter
-            || (key.code == KeyCode::Char('j') && key.modifiers == KeyModifiers::CONTROL)
-        {
+        if modified_enter || (key.code == KeyCode::Char('j') && control) {
             return self.insert_char('\n');
         }
         match (key.code, key.modifiers) {
@@ -213,15 +509,19 @@ impl MultilineInput {
             }
             (KeyCode::Backspace, KeyModifiers::NONE) => match self.prev_boundary() {
                 Some(previous) => {
-                    self.text.drain(previous..self.cursor);
-                    self.cursor = previous;
-                    true
+                    let cursor = self.cursor;
+                    self.delete_range(previous, cursor)
                 }
                 None => false,
             },
             (KeyCode::Delete, KeyModifiers::NONE) => match self.next_boundary() {
                 Some(next) => {
-                    self.text.drain(self.cursor..next);
+                    let cursor = self.cursor;
+                    if cursor >= next {
+                        return false;
+                    }
+                    self.record_undo();
+                    self.text.drain(cursor..next);
                     true
                 }
                 None => false,
@@ -256,8 +556,71 @@ impl MultilineInput {
                 self.cursor = end;
                 handled
             }
-            (KeyCode::Up, KeyModifiers::NONE) => self.move_up(width),
-            (KeyCode::Down, KeyModifiers::NONE) => self.move_down(width),
+            (KeyCode::Up, KeyModifiers::NONE) => {
+                let lines = wrapped_lines(&self.text, width);
+                let first_line = cursor_line(&self.text, self.cursor, &lines) == 0;
+                if first_line && !self.history.is_empty() {
+                    self.history_prev()
+                } else {
+                    self.move_up(width)
+                }
+            }
+            (KeyCode::Down, KeyModifiers::NONE) => {
+                let lines = wrapped_lines(&self.text, width);
+                let last_line = cursor_line(&self.text, self.cursor, &lines) + 1 >= lines.len();
+                if self.history_index.is_some() && last_line {
+                    self.history_next()
+                } else {
+                    self.move_down(width)
+                }
+            }
+            (KeyCode::Left, KeyModifiers::CONTROL) | (KeyCode::Char('b'), KeyModifiers::ALT) => {
+                let target = self.word_left();
+                let handled = self.cursor != target;
+                self.cursor = target;
+                handled
+            }
+            (KeyCode::Right, KeyModifiers::CONTROL) | (KeyCode::Char('f'), KeyModifiers::ALT) => {
+                let target = self.word_right();
+                let handled = self.cursor != target;
+                self.cursor = target;
+                handled
+            }
+            (KeyCode::Char('w'), KeyModifiers::CONTROL)
+            | (KeyCode::Backspace, KeyModifiers::ALT) => {
+                let target = self.word_left();
+                let cursor = self.cursor;
+                self.delete_range(target, cursor)
+            }
+            (KeyCode::Char('d'), KeyModifiers::ALT) | (KeyCode::Delete, KeyModifiers::CONTROL) => {
+                let target = self.word_right();
+                let cursor = self.cursor;
+                self.delete_range(cursor, target)
+            }
+            (KeyCode::Char('a'), KeyModifiers::CONTROL) => {
+                let (start, _) = self.line_bounds();
+                let handled = self.cursor != start;
+                self.cursor = start;
+                handled
+            }
+            (KeyCode::Char('e'), KeyModifiers::CONTROL) => {
+                let (_, end) = self.line_bounds();
+                let handled = self.cursor != end;
+                self.cursor = end;
+                handled
+            }
+            (KeyCode::Char('u'), KeyModifiers::CONTROL) => {
+                let (start, _) = self.line_bounds();
+                let cursor = self.cursor;
+                self.delete_range(start, cursor)
+            }
+            (KeyCode::Char('k'), KeyModifiers::CONTROL) => {
+                let (_, end) = self.line_bounds();
+                let cursor = self.cursor;
+                self.delete_range(cursor, end)
+            }
+            (KeyCode::Char('z'), KeyModifiers::CONTROL) => self.undo(),
+            (KeyCode::Char('y'), KeyModifiers::CONTROL) => self.redo(),
             _ => false,
         }
     }
@@ -455,7 +818,7 @@ mod tests {
         }
         assert_eq!(
             key_to_input_request(&key_with(KeyCode::Char('a'), KeyModifiers::CONTROL)),
-            None
+            Some(InputRequest::GoToStart)
         );
         assert_eq!(
             key_to_input_request(&key_with(KeyCode::Char('a'), KeyModifiers::ALT)),
@@ -606,5 +969,89 @@ mod tests {
         input.insert_text("\n中");
         assert_eq!(input.value(), "abcd\n中");
         assert!(!input.handle_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), 10));
+    }
+
+    #[test]
+    fn word_level_movement_deletion_and_line_editing_work() {
+        let mut input = MultilineInput::from_value("alpha beta gamma");
+        assert!(input.handle_key(&key_with(KeyCode::Left, KeyModifiers::CONTROL), 40));
+        assert_eq!(input.cursor(), 11);
+        assert!(input.handle_key(&key_with(KeyCode::Char('b'), KeyModifiers::ALT), 40));
+        assert_eq!(input.cursor(), 6);
+        assert!(input.handle_key(&key_with(KeyCode::Right, KeyModifiers::CONTROL), 40));
+        assert_eq!(input.cursor(), 10);
+        assert!(input.handle_key(&key_with(KeyCode::Char('f'), KeyModifiers::ALT), 40));
+        assert_eq!(input.cursor(), 16);
+
+        input.set_value("alpha beta");
+        input.cursor_to_visual_line(0, 100, 40);
+        assert!(input.handle_key(&key_with(KeyCode::Char('w'), KeyModifiers::CONTROL), 40));
+        assert_eq!(input.value(), "alpha ");
+
+        input.set_value("alpha beta");
+        input.cursor_to_visual_line(0, 0, 40);
+        assert!(input.handle_key(&key_with(KeyCode::Char('d'), KeyModifiers::ALT), 40));
+        assert_eq!(input.value(), " beta");
+
+        input.set_value("line one\nline two");
+        assert!(input.handle_key(&key_with(KeyCode::Char('a'), KeyModifiers::CONTROL), 40));
+        assert_eq!(input.cursor(), 9);
+        assert!(input.handle_key(&key_with(KeyCode::Char('e'), KeyModifiers::CONTROL), 40));
+        assert_eq!(input.cursor(), 17);
+        assert!(input.handle_key(&key_with(KeyCode::Char('u'), KeyModifiers::CONTROL), 40));
+        assert_eq!(input.value(), "line one\n");
+        input.set_value("abc def");
+        input.cursor_to_visual_line(0, 3, 40);
+        assert!(input.handle_key(&key_with(KeyCode::Char('k'), KeyModifiers::CONTROL), 40));
+        assert_eq!(input.value(), "abc");
+    }
+
+    #[test]
+    fn undo_redo_and_history_preserve_draft() {
+        let mut input = MultilineInput::new();
+        assert!(input.handle_key(&key(KeyCode::Char('a')), 20));
+        assert!(input.handle_key(&key(KeyCode::Char('b')), 20));
+        assert!(input.handle_key(&key_with(KeyCode::Char('z'), KeyModifiers::CONTROL), 20));
+        assert_eq!(input.value(), "a");
+        assert!(input.handle_key(&key_with(KeyCode::Char('y'), KeyModifiers::CONTROL), 20));
+        assert_eq!(input.value(), "ab");
+
+        let mut input = MultilineInput::new();
+        input.push_history("first prompt");
+        input.push_history("second prompt");
+        assert!(!input.handle_key(&key_with(KeyCode::Char('z'), KeyModifiers::CONTROL), 20));
+        // 未发送草稿在翻历史时保留，按 ↓ 可恢复。
+        input.set_value("draft");
+        assert!(input.handle_key(&key(KeyCode::Up), 20));
+        assert_eq!(input.value(), "second prompt");
+        assert!(input.handle_key(&key(KeyCode::Up), 20));
+        assert_eq!(input.value(), "first prompt");
+        assert!(input.handle_key(&key(KeyCode::Down), 20));
+        assert_eq!(input.value(), "second prompt");
+        assert!(input.handle_key(&key(KeyCode::Down), 20));
+        assert_eq!(input.value(), "draft");
+    }
+
+    #[test]
+    fn single_line_undo_redo_and_word_request_mapping() {
+        let mut input = InputState::new();
+        assert!(input.handle_key(&key(KeyCode::Char('h'))));
+        assert!(input.handle_key(&key(KeyCode::Char('i'))));
+        assert!(input.handle_key(&key_with(KeyCode::Char('z'), KeyModifiers::CONTROL)));
+        assert_eq!(input.value(), "h");
+        assert!(input.handle_key(&key_with(KeyCode::Char('y'), KeyModifiers::CONTROL)));
+        assert_eq!(input.value(), "hi");
+        assert_eq!(
+            key_to_input_request(&key_with(KeyCode::Left, KeyModifiers::CONTROL)),
+            Some(InputRequest::GoToPrevWord)
+        );
+        assert_eq!(
+            key_to_input_request(&key_with(KeyCode::Char('w'), KeyModifiers::CONTROL)),
+            Some(InputRequest::DeletePrevWord)
+        );
+        assert_eq!(
+            key_to_input_request(&key_with(KeyCode::Backspace, KeyModifiers::ALT)),
+            Some(InputRequest::DeletePrevWord)
+        );
     }
 }

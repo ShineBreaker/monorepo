@@ -162,6 +162,29 @@ impl<B: TerminalBackend> TerminalSession<B> {
         self.terminal.as_mut()
     }
 
+    /// 临时挂起终端（如外部 `$EDITOR`）：恢复 raw 模式与光标，但不消耗最终退出闸门。
+    pub fn suspend(&mut self) {
+        self.leave();
+        self.once = Arc::new(RestoreOnce::new());
+    }
+
+    /// 从挂起状态重新进入终端，供外部编辑器返回后的 TUI 继续绘制。
+    pub fn resume(&mut self) -> io::Result<()> {
+        let once = Arc::new(RestoreOnce::new());
+        match self.backend.enter(Arc::clone(&once)) {
+            Ok(terminal) => {
+                self.terminal = Some(terminal);
+                self.once = once;
+                Ok(())
+            }
+            Err(error) => {
+                self.once = once;
+                self.leave();
+                Err(error)
+            }
+        }
+    }
+
     /// 幂等恢复；任何退出路径（显式 leave、Drop、panic）都经由 RestoreOnce。
     pub fn leave(&mut self) {
         let once = Arc::clone(&self.once);
@@ -486,5 +509,35 @@ mod tests {
         assert!(session.terminal_mut().is_some());
         session.leave();
         assert!(session.terminal_mut().is_none());
+    }
+    #[test]
+    fn suspend_restores_terminal_and_resume_reenters_without_losing_final_restore() {
+        let log = Log::default();
+        let backend = FakeBackend {
+            log: log.clone(),
+            fail_enter: false,
+        };
+        let mut session = TerminalSession::enter(backend).expect("enter");
+        assert!(session.terminal_mut().is_some());
+        session.suspend();
+        assert!(session.terminal_mut().is_none());
+        assert!(log.entries().contains(&"show_cursor"));
+        session.resume().expect("resume");
+        assert!(session.terminal_mut().is_some());
+        assert_eq!(
+            log.entries()
+                .iter()
+                .filter(|entry| **entry == "enter")
+                .count(),
+            2
+        );
+        session.leave();
+        assert_eq!(
+            log.entries()
+                .iter()
+                .filter(|entry| **entry == "show_cursor")
+                .count(),
+            2
+        );
     }
 }
