@@ -10,6 +10,7 @@ async function loadClient(extraGlobals = {}) {
   const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
   const chunkCode = await readFile(new URL('../lib/client.dsbot.js', import.meta.url), 'utf8');
   const registrations = [];
+  const { window: windowExtras = {}, ...globals } = extraGlobals;
   const context = vm.createContext({
     window: {
       __ModuleLoader__: {
@@ -17,10 +18,11 @@ async function loadClient(extraGlobals = {}) {
           registrations.push(info);
         },
       },
+      ...windowExtras,
     },
     console,
     URL,
-    ...extraGlobals,
+    ...globals,
   });
   new vm.Script(chunkCode, { filename: 'lib/client.dsbot.js' }).runInContext(context);
   new vm.Script(code, { filename: 'lib/client.js' }).runInContext(context);
@@ -905,34 +907,34 @@ test('buildThemeOverrides：灰阶按亮度对位、彩色换成强调色，暗�
   assert.equal(tokens['--base00'].dark, '#282c34');
   assert.equal(tokens['--base17'].dark, '#de73ff');
 
-  // 灰阶与界面明暗无关：DSH 的最深背景落到方案最暗一档，最亮前景落到最亮一档，中间落在相邻两档之间。
+  // 灰阶与界面明暗无关：DSH 的最深背景落到方案最暗一档，最亮前景落到最亮一档，中间落在相邻两档之间；
+  // 全部 --dsw-static-* 都写静态 #rrggbb / rgba(...)，不再有运行时 color-mix。
   const deep = tokens['--dsw-static-neutral-bluish-950'];
-  assert.deepEqual(deep, { light: 'var(--base11)', dark: 'var(--base11)' });
-  assert.deepEqual(tokens['--dsw-static-neutral-00'], { light: 'var(--base07)', dark: 'var(--base07)' });
-  assert.deepEqual(tokens['--dsw-static-neutral-1000'], { light: 'var(--base11)', dark: 'var(--base11)' });
+  assert.deepEqual(deep, { light: '#181a1f', dark: '#181a1f' });
+  assert.deepEqual(tokens['--dsw-static-neutral-00'], { light: '#ffffff', dark: '#ffffff' });
+  assert.deepEqual(tokens['--dsw-static-neutral-1000'], { light: '#181a1f', dark: '#181a1f' });
   assert.deepEqual(tokens['--dsw-static-neutral-bluish-50'], {
-    light: 'color-mix(in srgb, var(--base07) 78%, var(--base06))',
-    dark: 'color-mix(in srgb, var(--base07) 78%, var(--base06))',
+    light: '#fafafa',
+    dark: '#fafafa',
   });
-  const mid = tokens['--dsw-static-neutral-bluish-875'].light;
-  assert.match(mid, /^color-mix\(in srgb, var\(--base10\) \d+%, var\(--base11\)\)$/);
+  assert.equal(tokens['--dsw-static-neutral-bluish-875'].light, '#202329');
 
   // 主色直接换成强调色；淡色保持与亮端的混合比例，深色保持与暗端的混合比例。
-  assert.deepEqual(tokens['--dsw-static-deepseek-500'], { light: 'var(--base0D)', dark: 'var(--base16)' });
-  assert.match(tokens['--dsw-static-deepseek-100'].light, /^color-mix\(in srgb, var\(--base0D\) \d+%, var\(--base07\)\)$/);
-  assert.match(tokens['--dsw-static-deepseek-800'].light, /^color-mix\(in srgb, var\(--base0D\) \d+%, var\(--base11\)\)$/);
+  assert.deepEqual(tokens['--dsw-static-deepseek-500'], { light: '#4aa5f0', dark: '#4dc4ff' });
+  assert.equal(tokens['--dsw-static-deepseek-100'].light, '#e6f2fd');
+  assert.equal(tokens['--dsw-static-deepseek-800'].light, '#2f597d');
   assert.deepEqual(tokens['--dsw-static-red-400-a12'], {
-    light: 'color-mix(in srgb, var(--base08) 12%, transparent)',
-    dark: 'color-mix(in srgb, var(--base12) 12%, transparent)',
+    light: 'rgba(224, 85, 97, 0.12)',
+    dark: 'rgba(255, 97, 110, 0.12)',
   });
-  assert.match(tokens['--dsw-static-green-500-a08'].light, /^color-mix\(in srgb, var\(--base0B\) 8%, transparent\)$/);
+  assert.equal(tokens['--dsw-static-green-500-a08'].light, 'rgba(140, 194, 101, 0.08)');
 
-  // 每个被引用的 --baseNN 都已定义，否则整条值在计算时会失效。
   for (const [name, modes] of Object.entries(tokens)) {
+    if (!name.startsWith('--dsw-static-')) continue;
     for (const value of Object.values(modes)) {
-      for (const [, reference] of value.matchAll(/var\((--base[0-9A-F]+)\)/g)) {
-        assert.ok(tokens[reference], `${name} 引用了未定义的 ${reference}`);
-      }
+      assert.match(value, /^(#[0-9a-f]{6}|rgba\(\d+, \d+, \d+, [0-9.]+\))$/, `${name}=${value}`);
+      assert.equal(value.includes('color-mix('), false, `${name} 不应含 color-mix`);
+      assert.equal(value.includes('var('), false, `${name} 不应引用 CSS 变量`);
     }
   }
   for (const slot of [...Array(24).keys()]) {
@@ -941,15 +943,15 @@ test('buildThemeOverrides：灰阶按亮度对位、彩色换成强调色，暗�
 
   // base16 模式不使用亮色变体，坡道也只有 8 档。
   const base16 = plugin.buildThemeOverrides(plugin.SCHEMES.nord.colors, false, true, DSW_PALETTE);
-  assert.deepEqual(base16['--dsw-static-deepseek-500'], { light: 'var(--base0D)', dark: 'var(--base0D)' });
-  assert.equal(base16['--dsw-static-neutral-1000'].light, 'var(--base00)');
-  assert.equal(base16['--dsw-static-neutral-00'].light, 'var(--base06)', 'Nord 最亮的是 base06，按亮度自动对位');
+  assert.deepEqual(base16['--dsw-static-deepseek-500'], { light: '#81a1c1', dark: '#81a1c1' });
+  assert.equal(base16['--dsw-static-neutral-1000'].light, '#2e3440');
+  assert.equal(base16['--dsw-static-neutral-00'].light, '#eceff4', 'Nord 最亮的是 base06，按亮度自动对位');
 
   // 浅色方案在暗色界面下不套用亮色变体（它的 base12..17 是为浅背景调的深色）。
   const github = plugin.buildThemeOverrides(plugin.SCHEMES.github.colors, true, false, DSW_PALETTE);
-  assert.equal(github['--dsw-static-deepseek-500'].dark, 'var(--base0D)');
-  assert.equal(github['--dsw-static-neutral-00'].light, 'var(--base00)', '浅色方案的最亮一档是 base00');
-  assert.equal(github['--dsw-static-neutral-1000'].light, 'var(--base11)');
+  assert.equal(github['--dsw-static-deepseek-500'].dark, '#0969da');
+  assert.equal(github['--dsw-static-neutral-00'].light, '#ffffff', '浅色方案的最亮一档是 base00');
+  assert.equal(github['--dsw-static-neutral-1000'].light, '#000000');
 
   assert.deepEqual(plugin.buildThemeOverrides(['#000000'], true, true, DSW_PALETTE), {});
 });
@@ -1002,13 +1004,13 @@ test('applyTheme 经 ctx.theme.overrideTokens 下发；DSH 默认与无效自定
   plugin.applyTheme({ palette: 'onedark', variant: 'base24', custom_colors: '' });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].source, 'dsh-glance');
-  assert.deepEqual(plain(calls[0].tokens['--dsw-static-neutral-bluish-950']), { light: 'var(--base11)', dark: 'var(--base11)' });
+  assert.deepEqual(plain(calls[0].tokens['--dsw-static-neutral-bluish-950']), { light: '#181a1f', dark: '#181a1f' });
 
   // 换配色是整层替换，不经过「撤掉再建」的空档。
   plugin.applyTheme({ palette: 'nord', variant: 'base16', custom_colors: '' });
   assert.equal(calls.length, 2);
   assert.equal(disposed, 0);
-  assert.equal(calls[1].tokens['--dsw-static-neutral-bluish-950'].light, 'var(--base00)');
+  assert.equal(calls[1].tokens['--dsw-static-neutral-bluish-950'].light, '#2e3440');
 
   plugin.applyTheme({ palette: 'custom', custom_colors: '{bad json' });
   plugin.applyTheme({ palette: 'dsh', variant: 'base24', custom_colors: '' });
@@ -1384,4 +1386,185 @@ test('设置页绑定 DS-Bot：bot 列表来自本地 API 下拉选择并保存 
     () => botMenu().props.items.some(item => item.id === 'bot_1' && item.label === '瑞树 (bot_1)'),
     'bot list restored',
   );
+});
+
+test('普通浏览器（无 window.__dshGlanceShell）不注册 dsh-glance:shell 令牌层与壳层样式', async () => {
+  const overrides = [];
+  const cleanups = [];
+  const { loaded, context } = await loadClient({
+    document: {
+      documentElement: { style: { setProperty() {} }, setAttribute() {}, removeAttribute() {} },
+      head: { appendChild() { throw new Error('unexpected shell stylesheet'); } },
+      body: {},
+    },
+  });
+  const plugin = loaded.factory(hostRequire(simpleReactStub()).require);
+  plugin.apply({
+    theme: {
+      overrideTokens(source, tokens) {
+        overrides.push({ source, tokens });
+        return () => {};
+      },
+    },
+    effect(fn) { cleanups.push(fn()); },
+    slots: {
+      inject(_key, callback) { return callback; },
+      register() { return () => {}; },
+    },
+  });
+  assert.equal(overrides.length, 0, '普通浏览器不注册壳层性能令牌');
+  assert.equal('__dshGlanceSetPaused' in context.window, false);
+  for (const cleanup of cleanups) {
+    if (typeof cleanup === 'function') cleanup();
+  }
+});
+
+test('原生壳层模式注册 dsh-glance:shell 令牌、托管样式表、暂停协调器与全屏设置同步，并可完整清理', async () => {
+  const rootAttrs = new Map();
+  const rootProps = new Map();
+  const headNodes = [];
+  const listeners = new Map();
+  const hosts = [];
+  let observerCallback = null;
+  const root = {
+    style: { setProperty(name, value) { rootProps.set(name, value); } },
+    setAttribute(name, value) { rootAttrs.set(name, value); },
+    removeAttribute(name) { rootAttrs.delete(name); },
+  };
+  const head = {
+    appendChild(node) {
+      node.parentNode = head;
+      headNodes.push(node);
+      return node;
+    },
+  };
+  const document = {
+    documentElement: root,
+    head,
+    body: {},
+    hidden: false,
+    visibilityState: 'visible',
+    createElement(tag) {
+      const node = {
+        tagName: String(tag).toUpperCase(),
+        attrs: new Map(),
+        textContent: '',
+        setAttribute(name, value) { this.attrs.set(name, value); },
+        removeAttribute(name) { this.attrs.delete(name); },
+        remove() {
+          const index = headNodes.indexOf(this);
+          if (index !== -1) headNodes.splice(index, 1);
+          this.parentNode = null;
+        },
+      };
+      return node;
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      if (listeners.has(type)) listeners.get(type).delete(fn);
+    },
+    querySelectorAll(selector) {
+      if (selector.includes('data-shortcut-modal')) return hosts;
+      if (selector.includes('fullpanel-host')) {
+        return hosts.filter(host => host.attrs.has('data-dsh-glance-fullpanel-host'));
+      }
+      return [];
+    },
+  };
+  class FakeMutationObserver {
+    constructor(callback) { observerCallback = callback; }
+    observe() {}
+    disconnect() { observerCallback = null; }
+  }
+  const { loaded, context } = await loadClient({
+    document,
+    MutationObserver: FakeMutationObserver,
+    window: { __dshGlanceShell: { opacity: 0.9, transparent: true } },
+  });
+  const plugin = loaded.factory(hostRequire(simpleReactStub()).require);
+  const overrides = [];
+  let disposed = 0;
+  const cleanups = [];
+  plugin.apply({
+    theme: {
+      overrideTokens(source, tokens) {
+        overrides.push({ source, tokens });
+        return () => { disposed += 1; };
+      },
+    },
+    effect(fn) { cleanups.push(fn()); },
+    slots: {
+      inject(_key, callback) { return callback; },
+      register() { return () => {}; },
+    },
+  });
+
+  assert.equal(overrides.length, 1);
+  assert.equal(overrides[0].source, 'dsh-glance:shell');
+  assert.deepEqual(plain(overrides[0].tokens), {
+    '--dsw-mask-blur': { light: 'none', dark: 'none' },
+    '--dsw-menu-backdrop-filter': { light: 'none', dark: 'none' },
+    '--dsw-menu-surface-fill': {
+      light: 'rgba(252,253,254,0.96)',
+      dark: 'rgba(42,44,50,0.96)',
+    },
+    '--ds-transition-duration': { light: '0.14s', dark: '0.14s' },
+    '--ds-transition-duration-slow': { light: '0.14s', dark: '0.14s' },
+  });
+
+  const style = headNodes.find(node => node.attrs.get('data-plugin-css') === 'dsh-glance-shell');
+  assert.ok(style, '壳层样式表已注入');
+  for (const needle of [
+    "div[class$='_frame'][data-animating]",
+    'transition:none!important',
+    'DropOverlay',
+    'DropZone',
+    'backdrop-filter:none!important',
+    'animation-play-state:paused!important',
+  ]) {
+    assert.ok(style.textContent.includes(needle), `壳层样式缺少：${needle}`);
+  }
+  assert.equal(rootProps.get('--dsh-glance-bg-alpha'), '0.9');
+  assert.equal(typeof context.window.__dshGlanceSetPaused, 'function');
+  context.window.__dshGlanceSetPaused(true);
+  assert.equal(rootAttrs.get('data-dsh-glance-paused'), '1');
+  context.window.__dshGlanceSetPaused(false);
+  assert.equal(rootAttrs.get('data-dsh-glance-paused'), undefined);
+  document.hidden = true;
+  document.visibilityState = 'hidden';
+  for (const fn of [...(listeners.get('visibilitychange') || [])]) fn();
+  assert.equal(rootAttrs.get('data-dsh-glance-paused'), '1');
+  document.hidden = false;
+  document.visibilityState = 'visible';
+  for (const fn of [...(listeners.get('visibilitychange') || [])]) fn();
+  assert.equal(rootAttrs.get('data-dsh-glance-paused'), undefined);
+
+  const host = {
+    nodeType: 1,
+    attrs: new Map(),
+    setAttribute(name, value) { this.attrs.set(name, value); },
+    removeAttribute(name) { this.attrs.delete(name); },
+    hasAttribute(name) { return this.attrs.has(name); },
+    matches(selector) { return selector.includes('data-shortcut-modal'); },
+  };
+  hosts.push(host);
+  observerCallback([{ addedNodes: [host], removedNodes: [] }]);
+  assert.equal(rootAttrs.get('data-dsh-glance-fullpanel'), '1');
+  assert.equal(host.attrs.get('data-dsh-glance-fullpanel-host'), '1');
+  hosts.splice(hosts.indexOf(host), 1);
+  observerCallback([{ addedNodes: [], removedNodes: [host] }]);
+  assert.equal(rootAttrs.get('data-dsh-glance-fullpanel'), undefined);
+  assert.equal(host.attrs.has('data-dsh-glance-fullpanel-host'), false);
+
+  for (const cleanup of cleanups) {
+    if (typeof cleanup === 'function') cleanup();
+  }
+  assert.equal(disposed, 1);
+  assert.equal(headNodes.length, 0, '卸载时移除壳层样式表');
+  assert.equal('__dshGlanceSetPaused' in context.window, false);
+  assert.equal(rootAttrs.has('data-dsh-glance-paused'), false);
+  assert.equal(rootAttrs.has('data-dsh-glance-fullpanel'), false);
 });
