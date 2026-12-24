@@ -55,12 +55,14 @@ fn write_to_tool(program: &str, arguments: &[&str], text: &str) -> bool {
     child.wait().is_ok_and(|status| status.success())
 }
 
-/// 写入系统剪贴板：Wayland/X11 工具优先，失败时回退为 OSC 52 终端序列。
+/// 写入系统剪贴板：按当前显示会话优先使用 Wayland / X11 工具，不可用或失败时回退为 OSC 52。
 pub fn write_text(text: &str) -> ClipboardWrite {
-    if write_to_tool("wl-copy", &[], text) {
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty());
+    let x11 = std::env::var_os("DISPLAY").is_some_and(|value| !value.is_empty());
+    if wayland && write_to_tool("wl-copy", &[], text) {
         return ClipboardWrite::System;
     }
-    if write_to_tool("xclip", &["-selection", "clipboard"], text) {
+    if x11 && write_to_tool("xclip", &["-selection", "clipboard"], text) {
         return ClipboardWrite::System;
     }
     ClipboardWrite::Osc52(osc52_sequence(text))

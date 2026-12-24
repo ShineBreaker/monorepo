@@ -4,12 +4,19 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const IGNORED: [&str; 6] = [".git", "target", "node_modules", ".venv", "dist", "build"];
 const CACHE_LIMIT: usize = 20_000;
+const CACHE_TTL: Duration = Duration::from_secs(15);
 
-fn cache() -> &'static Mutex<HashMap<PathBuf, Vec<String>>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Vec<String>>>> = OnceLock::new();
+struct CachedScan {
+    scanned_at: Instant,
+    files: Vec<String>,
+}
+
+fn cache() -> &'static Mutex<HashMap<PathBuf, CachedScan>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedScan>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -52,17 +59,30 @@ fn collect(root: &Path, directory: &Path, out: &mut Vec<String>) {
 /// 同一目录的完整结果会被缓存，避免实时文件引用过滤反复遍历磁盘。
 pub fn scan_workspace_files(root: &Path, max_files: usize) -> Vec<String> {
     let key = root.to_path_buf();
+    let now = Instant::now();
     let mut guard = match cache().lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
     };
-    let files = guard.entry(key).or_insert_with(|| {
+    let fresh = guard
+        .get(&key)
+        .is_some_and(|entry| now.duration_since(entry.scanned_at) < CACHE_TTL);
+    if !fresh {
         let mut out = Vec::new();
         collect(root, root, &mut out);
         out.sort();
-        out
-    });
-    files.iter().take(max_files).cloned().collect()
+        guard.insert(
+            key.clone(),
+            CachedScan {
+                scanned_at: now,
+                files: out,
+            },
+        );
+    }
+    guard
+        .get(&key)
+        .map(|entry| entry.files.iter().take(max_files).cloned().collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

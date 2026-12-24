@@ -202,16 +202,44 @@ fn external_editor() -> String {
         .unwrap_or_else(|| "vi".to_owned())
 }
 
+fn write_private_editor_file(initial: &str) -> std::io::Result<PathBuf> {
+    use std::io::Write as _;
+    let directory = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let path = directory.join(format!(
+        "dsh-glance-prompt-{}-{stamp}.md",
+        std::process::id()
+    ));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path)?;
+    if let Err(error) = file.write_all(initial.as_bytes()) {
+        let _ = std::fs::remove_file(&path);
+        return Err(error);
+    }
+    Ok(path)
+}
+
 fn run_external_editor(
     session: &mut terminal::TerminalSession<terminal::RealTerminalBackend>,
     app: &mut App,
     initial: String,
 ) -> Result<(), ()> {
-    let path = std::env::temp_dir().join(format!("dsh-glance-prompt-{}.md", std::process::id()));
-    if std::fs::write(&path, &initial).is_err() {
+    let Ok(path) = write_private_editor_file(&initial) else {
         app.set_toast(crate::i18n::t("tui.toast.editor_failed"));
         return Ok(());
-    }
+    };
     let editor = external_editor();
     let mut parts = editor.split_whitespace();
     let program = parts.next().unwrap_or("vi");
