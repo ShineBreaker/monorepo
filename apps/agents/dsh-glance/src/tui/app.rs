@@ -287,6 +287,7 @@ pub struct App {
     pub next_request_id: u64,
     pub epoch: u64,
     pub quit: Option<QuitReason>,
+    ctrl_c_cancel_requested: bool,
     pub redactor: SecretRedactor,
     pub osc_enabled: bool,
     pub config_missing: bool,
@@ -347,6 +348,7 @@ impl App {
             next_request_id: 0,
             epoch: 0,
             quit: None,
+            ctrl_c_cancel_requested: false,
             redactor,
             osc_enabled: init.osc_enabled,
             config_missing: init.config_missing,
@@ -1214,6 +1216,7 @@ impl App {
         self.scroll.follow = true;
         self.scroll.scroll_back = 0;
         self.scroll.new_content = false;
+        self.ctrl_c_cancel_requested = false;
         self.osc.begin_round();
         self.pending_commands.push(BridgeCommand::SendMessage {
             request_id,
@@ -1275,12 +1278,17 @@ impl App {
     }
 
     fn scroll_up(&mut self, lines: usize) {
-        self.scroll.follow = false;
+        if self.scroll.max_scroll == 0 {
+            return;
+        }
         self.scroll.scroll_back = self
             .scroll
             .scroll_back
             .saturating_add(lines)
             .min(self.scroll.max_scroll);
+        if self.scroll.scroll_back > 0 {
+            self.scroll.follow = false;
+        }
     }
 
     fn scroll_down(&mut self, lines: usize) {
@@ -1289,6 +1297,7 @@ impl App {
         }
         self.scroll.scroll_back = self.scroll.scroll_back.saturating_sub(lines);
         if self.scroll.scroll_back == 0 {
+            self.scroll.follow = true;
             self.scroll.new_content = false;
         }
     }
@@ -1585,6 +1594,9 @@ impl App {
 
     pub fn on_native_event(&mut self, event: NativeEvent) {
         self.native.on_event(event);
+        if !self.native.running {
+            self.ctrl_c_cancel_requested = false;
+        }
         self.sync_osc();
     }
 
@@ -1611,11 +1623,12 @@ impl App {
     }
 
     fn native_scroll_down(&mut self, lines: usize) {
-        if self.native.scroll.scroll_back == 0 {
+        if self.native.scroll.follow && self.native.scroll.scroll_back == 0 {
             return;
         }
         self.native.scroll.scroll_back = self.native.scroll.scroll_back.saturating_sub(lines);
         if self.native.scroll.scroll_back == 0 {
+            self.native.scroll.follow = true;
             self.native.scroll.new_content = false;
         }
     }
@@ -1686,6 +1699,81 @@ impl App {
         self.native.modal = Some(NativeModal::ModelPicker { selected });
     }
 
+    /// 工作区斜杠命令：本地 UI 命令优先，其余 DSH 命令经 `commands/execute` 执行；
+    /// 未知的 `/...` 当作普通消息输入（避免把绝对路径误判成命令）。
+    fn dispatch_workspace_command(&mut self) -> bool {
+        let raw = self.native.input.value().trim().to_owned();
+        let Some((name, arguments)) = parse_slash_command(&raw) else {
+            return false;
+        };
+        match name {
+            "resume" => {
+                self.native.input.clear();
+                self.open_native_session_picker();
+                true
+            }
+            "new" => {
+                self.native.input.clear();
+                self.ctrl_c_cancel_requested = false;
+                self.native.start_new_session();
+                true
+            }
+            "model" => {
+                self.native.input.clear();
+                self.open_native_model_picker();
+                true
+            }
+            "open" => {
+                self.native.input.clear();
+                let path = arguments.trim();
+                if path.is_empty() {
+                    self.open_native_directory_modal();
+                } else {
+                    let expanded = super::native::expand_home(path);
+                    let resolved = if expanded.is_absolute() {
+                        expanded
+                    } else {
+                        self.native.active_dir.join(expanded)
+                    };
+                    self.native
+                        .request_open_directory(super::native::normalize_directory(&resolved));
+                }
+                true
+            }
+            "help" => {
+                self.native.input.clear();
+                self.help_open = true;
+                self.help_scroll = 0;
+                self.help_max_scroll = 0;
+                true
+            }
+            "quit" => {
+                self.native.input.clear();
+                if self.native.running {
+                    self.native.notice = Some(i18n::t("tui.notice.quit_blocked"));
+                } else {
+                    self.quit = Some(QuitReason::Normal);
+                }
+                true
+            }
+            _ => {
+                if self.native.has_command(name) {
+                    self.native.input.clear();
+                    self.native.execute_command(raw);
+                    true
+                } else if self.native.current_session.is_some()
+                    && !self.native.commands_loaded_for_current()
+                {
+                    self.native.ensure_commands_loaded();
+                    self.native.notice = Some(i18n::t("tui.notice.commands_loading"));
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
     fn handle_help_key(&mut self, key: KeyEvent) {
         if key.code == KeyCode::Esc || key.code == KeyCode::F(1) {
             self.help_open = false;
@@ -1722,6 +1810,7 @@ impl App {
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let input_width = self.prompt_input_width();
+        self.native.maybe_prepare_commands();
         if control && key.code == KeyCode::Char('q') {
             if self.native.modal.is_none() && !self.native.running {
                 self.quit = Some(QuitReason::Normal);
@@ -1755,6 +1844,7 @@ impl App {
             return;
         }
         if (control && key.code == KeyCode::Char('r')) || key.code == KeyCode::F(5) {
+            self.native.invalidate_commands();
             if matches!(
                 self.native.connection,
                 NativeConnection::Failed(_) | NativeConnection::Connecting { .. }
@@ -1768,6 +1858,7 @@ impl App {
                     .pending_commands
                     .push(NativeCommand::RefreshSessions);
             }
+            self.native.maybe_prepare_commands();
             return;
         }
         if control && key.code == KeyCode::Char('l') {
@@ -1810,7 +1901,8 @@ impl App {
             KeyCode::Enter => {
                 if shift || control || alt {
                     self.native.input.handle_key(&key, input_width);
-                } else {
+                } else if !self.dispatch_workspace_command() {
+                    self.ctrl_c_cancel_requested = false;
                     self.native.submit_prompt();
                 }
             }
@@ -1818,6 +1910,7 @@ impl App {
                 self.native.input.handle_key(&key, input_width);
             }
         }
+        self.native.maybe_prepare_commands();
     }
 
     fn handle_native_modal_key(&mut self, key: KeyEvent) {
@@ -2021,6 +2114,7 @@ impl App {
         match mouse.kind {
             MouseEventKind::ScrollUp => self.on_mouse_wheel(mouse.column, mouse.row, -3),
             MouseEventKind::ScrollDown => self.on_mouse_wheel(mouse.column, mouse.row, 3),
+            MouseEventKind::Down(MouseButton::Middle) => self.paste_from_clipboard(),
             MouseEventKind::Down(MouseButton::Left) => self.click_at(mouse.column, mouse.row),
             _ => {}
         }
@@ -2482,13 +2576,57 @@ impl App {
         }
     }
 
+    fn handle_ctrl_c(&mut self) {
+        let active = match self.mode {
+            ChatMode::Workspace => self.native.running,
+            ChatMode::Bot => self.active_run.is_some(),
+        };
+        if active && !self.ctrl_c_cancel_requested {
+            match self.mode {
+                ChatMode::Workspace => {
+                    self.native.request_cancel();
+                    self.native.notice = Some(i18n::t("tui.notice.ctrl_c_stop"));
+                }
+                ChatMode::Bot => {
+                    self.cancel_run();
+                    self.set_notice_message(i18n::t("tui.notice.ctrl_c_stop"));
+                }
+            }
+            let still_active = match self.mode {
+                ChatMode::Workspace => self.native.running,
+                ChatMode::Bot => self.active_run.is_some(),
+            };
+            self.ctrl_c_cancel_requested = still_active;
+            return;
+        }
+        self.quit = Some(QuitReason::Interrupted);
+    }
+
+    /// Ctrl+V / 中键：读取系统剪贴板并复用 bracketed paste 的输入分发。
+    pub fn paste_from_clipboard(&mut self) {
+        if self.help_open {
+            return;
+        }
+        if let Some(text) = super::clipboard::read_clipboard() {
+            self.on_paste(text);
+        }
+    }
+
     pub fn on_key(&mut self, key: KeyEvent) {
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return;
         }
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && key.code == KeyCode::Char('v') {
+            if key.kind == KeyEventKind::Press {
+                self.paste_from_clipboard();
+            }
+            return;
+        }
         if control && key.code == KeyCode::Char('c') {
-            self.quit = Some(QuitReason::Interrupted);
+            if key.kind == KeyEventKind::Press {
+                self.handle_ctrl_c();
+            }
             return;
         }
         if control && (key.code == KeyCode::Char('t') || key.code == KeyCode::Char('m')) {
@@ -2539,7 +2677,8 @@ impl App {
             }
             match self.native.modal.as_mut() {
                 Some(NativeModal::OpenDirectory { input, error }) => {
-                    let cleaned = sanitize_single_line(&text);
+                    let normalized = super::clipboard::normalize_pasted_text(&text);
+                    let cleaned = sanitize_single_line(&normalized);
                     if !cleaned.is_empty() {
                         input.insert_text(&cleaned);
                         *error = None;
@@ -2558,7 +2697,8 @@ impl App {
                         .map(|question| question.options.len())
                         .unwrap_or(0);
                     if *selected >= option_count {
-                        let cleaned = sanitize_single_line(&text);
+                        let normalized = super::clipboard::normalize_pasted_text(&text);
+                        let cleaned = sanitize_single_line(&normalized);
                         if !cleaned.is_empty() {
                             custom
                                 .get_or_insert_with(InputState::new)
@@ -2570,18 +2710,21 @@ impl App {
                 Some(_) => return,
                 None => {}
             }
-            let cleaned = sanitize_display_text(&text);
+            let normalized = super::clipboard::normalize_pasted_text(&text);
+            let cleaned = sanitize_display_text(&normalized);
             if cleaned.is_empty() {
                 return;
             }
             self.native.input.insert_text(&cleaned);
+            self.native.maybe_prepare_commands();
             return;
         }
         if matches!(self.connection, ConnectionState::ConfigError(_)) {
             return;
         }
         if let Some(modal) = self.modal.as_mut() {
-            let cleaned = sanitize_single_line(&text);
+            let normalized = super::clipboard::normalize_pasted_text(&text);
+            let cleaned = sanitize_single_line(&normalized);
             if cleaned.is_empty() {
                 return;
             }
@@ -2598,7 +2741,8 @@ impl App {
         if self.help_open {
             return;
         }
-        let cleaned = sanitize_display_text(&text);
+        let normalized = super::clipboard::normalize_pasted_text(&text);
+        let cleaned = sanitize_display_text(&normalized);
         if cleaned.is_empty() {
             return;
         }
@@ -2607,11 +2751,19 @@ impl App {
 
     pub fn on_resize(&mut self) {
         self.scroll.scroll_back = self.scroll.scroll_back.min(self.scroll.max_scroll);
+        if self.scroll.scroll_back == 0 {
+            self.scroll.follow = true;
+            self.scroll.new_content = false;
+        }
         self.native.scroll.scroll_back = self
             .native
             .scroll
             .scroll_back
             .min(self.native.scroll.max_scroll);
+        if self.native.scroll.scroll_back == 0 {
+            self.native.scroll.follow = true;
+            self.native.scroll.new_content = false;
+        }
         self.help_scroll = self.help_scroll.min(self.help_max_scroll);
     }
 
@@ -3690,6 +3842,22 @@ fn closed_question_text(value: Option<&serde_json::Value>) -> String {
             combined
         }
     }
+}
+
+/// 解析工作区斜杠命令：`/name rest`，name 必须是 DSH 命令名语法（小写字母/数字/-/_）。
+fn parse_slash_command(input: &str) -> Option<(&str, &str)> {
+    let trimmed = input.trim();
+    let rest = trimmed.strip_prefix('/')?;
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let name = &rest[..end];
+    if name.is_empty()
+        || !name.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_'
+        })
+    {
+        return None;
+    }
+    Some((name, rest[end..].trim_start()))
 }
 
 /// 展示文本安全清理：统一换行、去掉 C0/DEL/C1/ESC、Tab 变 4 空格，并限制行数/字节数。
@@ -5437,6 +5605,12 @@ mod tests {
             .as_ref()
             .is_some_and(|run| run.respond_submitting));
         app.on_key(ctrl('c'));
+        assert!(app.take_quit().is_none());
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.cancel_requested));
+        app.on_key(ctrl('c'));
         assert_eq!(app.take_quit(), Some(QuitReason::Interrupted));
 
         // 409 stale action 清理 pending/modal 并恢复流。
@@ -6547,5 +6721,80 @@ mod tests {
         app.on_key(ctrl('n'));
         assert!(app.native.current_session.is_none());
         assert!(app.native.timeline.is_empty());
+    }
+
+    #[test]
+    fn workspace_slash_resume_and_dsh_commands_work() {
+        let mut app = ready_app();
+        app.enable_workspace_mode(PathBuf::from("/tmp/project"), false, None);
+        app.on_native_event(NativeEvent::Connection {
+            phase: NativeConnectPhase::Connected,
+            base_url: None,
+        });
+        app.on_paste("/resume".to_owned());
+        app.on_key(plain(KeyCode::Enter));
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::SessionPicker { .. })
+        ));
+        assert_eq!(app.native.input.value(), "");
+        app.on_key(plain(KeyCode::Esc));
+        assert!(app.native.modal.is_none());
+
+        app.native.current_session = Some("s-1".to_owned());
+        app.on_paste("/compact".to_owned());
+        let list_request = match app.native.drain_commands().pop().expect("list commands") {
+            NativeCommand::ListCommands {
+                request_id,
+                session_id,
+            } => {
+                assert_eq!(session_id, "s-1");
+                request_id
+            }
+            other => panic!("unexpected {other:?}"),
+        };
+        app.on_native_event(NativeEvent::CommandsLoaded {
+            request_id: list_request,
+            session_id: "s-1".to_owned(),
+            result: Ok(serde_json::json!([
+                {"name": "compact", "description": "Compress older conversation history"}
+            ])),
+        });
+        app.on_key(plain(KeyCode::Enter));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::ExecuteCommand { session_id, line, .. })
+                if session_id == "s-1" && line == "/compact"
+        ));
+        assert_eq!(app.native.input.value(), "");
+
+        app.on_paste("/tmp/a path/file.txt".to_owned());
+        app.on_key(plain(KeyCode::Enter));
+        assert!(matches!(
+            app.native.drain_commands().pop(),
+            Some(NativeCommand::Prompt { session_id, text, .. })
+                if session_id == "s-1" && text == "/tmp/a path/file.txt"
+        ));
+    }
+
+    #[test]
+    fn workspace_ctrl_c_cancels_first_and_quits_on_second() {
+        let mut app = ready_app();
+        app.enable_workspace_mode(PathBuf::from("/tmp/project"), false, None);
+        app.on_native_event(NativeEvent::Connection {
+            phase: NativeConnectPhase::Connected,
+            base_url: None,
+        });
+        app.native.current_session = Some("s-1".to_owned());
+        app.native.running = true;
+        app.on_key(ctrl('c'));
+        assert!(app.take_quit().is_none());
+        assert!(app
+            .native
+            .drain_commands()
+            .iter()
+            .any(|command| matches!(command, NativeCommand::CancelSession { .. })));
+        app.on_key(ctrl('c'));
+        assert_eq!(app.take_quit(), Some(QuitReason::Interrupted));
     }
 }

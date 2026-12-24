@@ -428,6 +428,43 @@ impl SessionInfo {
     }
 }
 
+/// DSH `commands/list` 返回的用户命令描述符。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeCommandInfo {
+    pub name: String,
+    pub description: String,
+    pub input_hint: Option<String>,
+}
+
+impl NativeCommandInfo {
+    pub fn parse_list(value: &Value) -> Vec<Self> {
+        value
+            .as_array()
+            .map(|items| items.iter().filter_map(Self::from_value).collect())
+            .unwrap_or_default()
+    }
+
+    fn from_value(value: &Value) -> Option<Self> {
+        let name = value.get("name").and_then(Value::as_str)?.trim().to_owned();
+        if name.is_empty() {
+            return None;
+        }
+        Some(Self {
+            name,
+            description: value
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            input_hint: value
+                .pointer("/input/hint")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .filter(|hint| !hint.is_empty()),
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct QuestionOption {
     pub label: String,
@@ -517,6 +554,15 @@ pub enum NativeCommand {
         before_seq: u64,
         max_messages: u32,
     },
+    ListCommands {
+        request_id: u64,
+        session_id: String,
+    },
+    ExecuteCommand {
+        request_id: u64,
+        session_id: String,
+        line: String,
+    },
     AnswerEvents {
         request_id: u64,
         client_id: String,
@@ -578,6 +624,16 @@ pub enum NativeEvent {
         session_id: String,
         result: Result<Value, UiError>,
     },
+    CommandsLoaded {
+        request_id: u64,
+        session_id: String,
+        result: Result<Value, UiError>,
+    },
+    CommandFinished {
+        request_id: u64,
+        session_id: String,
+        result: Result<Value, UiError>,
+    },
     OperationSettled {
         request_id: u64,
         result: Result<Value, UiError>,
@@ -608,6 +664,11 @@ pub struct NativeState {
     pub oldest_seq: Option<u64>,
     pub running: bool,
     pub input: MultilineInput,
+    pub commands: Vec<NativeCommandInfo>,
+    pub commands_session: Option<String>,
+    pub commands_loading: bool,
+    commands_request_id: Option<u64>,
+    pending_command: Option<u64>,
     pub scroll: ScrollState,
     pub modal: Option<NativeModal>,
     pub queued_modals: Vec<NativeModal>,
@@ -651,6 +712,11 @@ impl NativeState {
             oldest_seq: None,
             running: false,
             input: MultilineInput::new(),
+            commands: Vec::new(),
+            commands_session: None,
+            commands_loading: false,
+            commands_request_id: None,
+            pending_command: None,
             scroll: default_scroll(),
             modal: None,
             queued_modals: Vec::new(),
@@ -675,6 +741,100 @@ impl NativeState {
 
     pub fn drain_commands(&mut self) -> Vec<NativeCommand> {
         std::mem::take(&mut self.pending_commands)
+    }
+
+    /// 输入以 `/` 开头时按需向 DSH 拉取当前会话的命令描述符。
+    pub fn maybe_prepare_commands(&mut self) {
+        if self.input.value().trim_start().starts_with('/') {
+            self.ensure_commands_loaded();
+        }
+    }
+
+    pub fn commands_loaded_for_current(&self) -> bool {
+        self.current_session.is_some() && self.commands_session == self.current_session
+    }
+
+    pub fn ensure_commands_loaded(&mut self) {
+        let Some(session_id) = self.current_session.clone() else {
+            return;
+        };
+        if self.commands_loaded_for_current() || self.commands_loading {
+            return;
+        }
+        let request_id = self.alloc_request_id();
+        self.commands_loading = true;
+        self.commands_request_id = Some(request_id);
+        self.pending_commands.push(NativeCommand::ListCommands {
+            request_id,
+            session_id,
+        });
+    }
+
+    pub fn invalidate_commands(&mut self) {
+        self.commands.clear();
+        self.commands_session = None;
+        self.commands_loading = false;
+        self.commands_request_id = None;
+    }
+
+    pub fn has_command(&self, name: &str) -> bool {
+        self.commands.iter().any(|command| command.name == name)
+    }
+
+    pub fn execute_command(&mut self, line: String) {
+        let Some(session_id) = self.current_session.clone() else {
+            self.notice = Some(i18n::t("tui.native.not_connected"));
+            return;
+        };
+        let request_id = self.alloc_request_id();
+        self.pending_command = Some(request_id);
+        self.notice = None;
+        self.pending_commands.push(NativeCommand::ExecuteCommand {
+            request_id,
+            session_id,
+            line,
+        });
+    }
+
+    fn reset_commands(&mut self) {
+        self.invalidate_commands();
+        self.pending_command = None;
+    }
+
+    fn apply_command_result(
+        &mut self,
+        request_id: u64,
+        session_id: &str,
+        result: Result<Value, UiError>,
+    ) {
+        if self.pending_command != Some(request_id)
+            || self.current_session.as_deref() != Some(session_id)
+        {
+            return;
+        }
+        self.pending_command = None;
+        match result {
+            Ok(Value::Null) => self.notice = Some(i18n::t("tui.command.unknown")),
+            Ok(value) => {
+                let outcome = value.get("result");
+                let kind = outcome
+                    .and_then(|outcome| outcome.get("kind"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("error");
+                let text = super::app::sanitize_single_line(
+                    outcome
+                        .and_then(|outcome| outcome.get("text"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                );
+                if !text.is_empty() {
+                    self.notice = Some(text);
+                } else if kind == "error" {
+                    self.notice = Some(i18n::t("tui.command.failed"));
+                }
+            }
+            Err(error) => self.notice = Some(error.render_title(i18n::active())),
+        }
     }
 
     fn alloc_entry_id(&mut self) -> EntryId {
@@ -835,6 +995,7 @@ impl NativeState {
         self.streaming_attempts.clear();
         self.streaming_thinking.clear();
         self.input.clear();
+        self.reset_commands();
         self.scroll = default_scroll();
         self.error = None;
         self.notice = None;
@@ -863,6 +1024,7 @@ impl NativeState {
         self.streaming_attempts.clear();
         self.streaming_thinking.clear();
         self.input.clear();
+        self.reset_commands();
         self.scroll = default_scroll();
         self.error = None;
         self.notice = None;
@@ -1242,6 +1404,7 @@ impl NativeState {
                     self.timeline_loading = false;
                     self.show_home = false;
                     if first {
+                        self.reset_commands();
                         self.pending_commands
                             .push(NativeCommand::OpenFollow { session_id });
                     }
@@ -1299,6 +1462,32 @@ impl NativeState {
                     }
                 }
             }
+            NativeEvent::CommandsLoaded {
+                request_id,
+                session_id,
+                result,
+            } => {
+                if self.commands_request_id != Some(request_id)
+                    || self.current_session.as_deref() != Some(session_id.as_str())
+                {
+                    return;
+                }
+                self.commands_loading = false;
+                self.commands_request_id = None;
+                self.commands_session = Some(session_id);
+                match result {
+                    Ok(value) => self.commands = NativeCommandInfo::parse_list(&value),
+                    Err(error) => {
+                        self.commands.clear();
+                        self.notice = Some(error.render_title(i18n::active()));
+                    }
+                }
+            }
+            NativeEvent::CommandFinished {
+                request_id,
+                session_id,
+                result,
+            } => self.apply_command_result(request_id, &session_id, result),
             NativeEvent::OperationSettled { request_id, result } => {
                 if let Err(error) = result {
                     let _ = request_id;
@@ -2991,5 +3180,78 @@ mod tests {
             state.drain_commands().pop(),
             Some(NativeCommand::CancelSession { session_id, .. }) if session_id == "s-1"
         ));
+    }
+
+    #[test]
+    fn command_descriptors_load_once_and_execute_applies_result_notice() {
+        let mut state = NativeState::new(PathBuf::from("/tmp/proj"), false);
+        state.current_session = Some("s-1".to_owned());
+        state.input.set_value("/");
+        state.maybe_prepare_commands();
+        let list_request = match state.drain_commands().pop().expect("list commands") {
+            NativeCommand::ListCommands {
+                request_id,
+                session_id,
+            } => {
+                assert_eq!(session_id, "s-1");
+                request_id
+            }
+            other => panic!("unexpected {other:?}"),
+        };
+        state.on_event(NativeEvent::CommandsLoaded {
+            request_id: list_request,
+            session_id: "s-1".to_owned(),
+            result: Ok(json!([
+                {"name": "compact", "description": "Compress"},
+                {"name": "goal", "description": "Set goal", "input": {"hint": "objective"}}
+            ])),
+        });
+        assert!(state.commands_loaded_for_current());
+        assert!(state.has_command("compact"));
+        assert_eq!(state.commands[1].input_hint.as_deref(), Some("objective"));
+        state.input.set_value("/compact");
+        state.maybe_prepare_commands();
+        assert!(
+            state.drain_commands().is_empty(),
+            "already loaded for this session"
+        );
+        state.execute_command("/compact".to_owned());
+        let execute_request = match state.drain_commands().pop().expect("execute command") {
+            NativeCommand::ExecuteCommand {
+                request_id,
+                session_id,
+                line,
+            } => {
+                assert_eq!(session_id, "s-1");
+                assert_eq!(line, "/compact");
+                request_id
+            }
+            other => panic!("unexpected {other:?}"),
+        };
+        state.on_event(NativeEvent::CommandFinished {
+            request_id: execute_request,
+            session_id: "s-1".to_owned(),
+            result: Ok(json!({
+                "commandId": "cmd-1",
+                "result": {"kind": "success", "text": "  done \n ok "}
+            })),
+        });
+        assert_eq!(state.notice.as_deref(), Some("done ok"));
+        state.on_event(NativeEvent::CommandFinished {
+            request_id: execute_request,
+            session_id: "s-1".to_owned(),
+            result: Ok(json!({
+                "commandId": "cmd-2",
+                "result": {"kind": "error", "text": "no"}
+            })),
+        });
+        assert_eq!(
+            state.notice.as_deref(),
+            Some("done ok"),
+            "stale result ignored"
+        );
+        state.start_new_session();
+        assert!(state.commands.is_empty());
+        assert!(!state.commands_loaded_for_current());
     }
 }

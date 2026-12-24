@@ -146,6 +146,7 @@ struct Layout {
     overlay_sidebar: Rect,
     overlay_scrim: Rect,
     conversation: Rect,
+    status: Rect,
     prompt: Rect,
     footer: Rect,
 }
@@ -227,17 +228,25 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
     }
     .max(1)
     .min(available.max(1));
-    let conversation_height = available.saturating_sub(prompt_height);
+    let status_height =
+        u16::from(available >= prompt_height.saturating_add(3) && content_width > 0);
+    let conversation_height = available.saturating_sub(prompt_height.saturating_add(status_height));
     let conversation = Rect::new(content_x, area.y, content_width, conversation_height);
-    let prompt = Rect::new(
+    let status = Rect::new(
         content_x,
         area.y + conversation_height,
+        content_width,
+        status_height,
+    );
+    let prompt = Rect::new(
+        content_x,
+        area.y + conversation_height + status_height,
         content_width,
         prompt_height,
     );
     let footer = Rect::new(
         content_x,
-        area.y + conversation_height + prompt_height,
+        area.y + conversation_height + status_height + prompt_height,
         content_width,
         footer_height,
     );
@@ -267,6 +276,7 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
         overlay_sidebar,
         overlay_scrim,
         conversation,
+        status,
         prompt,
         footer,
     }
@@ -302,6 +312,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     if !layout.conversation.is_empty() {
         draw_conversation(frame, layout.conversation, app, &look);
+    }
+    if !layout.status.is_empty() {
+        draw_composer_status(frame, layout.status, app, &look);
     }
     if !layout.prompt.is_empty() {
         draw_prompt(frame, layout.prompt, app, &look);
@@ -1032,14 +1045,7 @@ fn entry_lines(
                 };
                 spans.push(Span::styled(name, Style::default().fg(palette.accent)));
                 spans.push(Span::styled(" · ".to_owned(), muted_style));
-                if entry.streaming {
-                    spans.push(Span::styled(
-                        i18n::t("tui.chat.generating"),
-                        Style::default().fg(palette.warning),
-                    ));
-                } else {
-                    spans.push(Span::styled(meta_provider.to_owned(), muted_style));
-                }
+                spans.push(Span::styled(meta_provider.to_owned(), muted_style));
                 rendered.push(Line::from(clip_spans(spans, width as usize)));
             }
         }
@@ -1068,6 +1074,10 @@ fn draw_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
     let total_lines = paragraph.line_count(width);
     let old_max_scroll = app.scroll.max_scroll;
     let max_scroll = total_lines.saturating_sub(view_height);
+    if app.scroll.scroll_back == 0 {
+        app.scroll.follow = true;
+        app.scroll.new_content = false;
+    }
     if !app.scroll.follow && max_scroll > old_max_scroll {
         // 内容增长（底部追加或顶部前置历史）时保持当前视口锚点，避免 offset 随 max_scroll 漂移。
         app.scroll.scroll_back = app
@@ -1078,6 +1088,10 @@ fn draw_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
     app.scroll.max_scroll = max_scroll;
     app.scroll.viewport_lines = view_height.max(1);
     app.scroll.scroll_back = app.scroll.scroll_back.min(max_scroll);
+    if app.scroll.scroll_back == 0 {
+        app.scroll.follow = true;
+        app.scroll.new_content = false;
+    }
     let offset = if app.scroll.follow {
         max_scroll
     } else {
@@ -1446,6 +1460,122 @@ fn draw_prompt_box(
     }
 }
 
+fn workspace_slash_prefix(app: &App) -> Option<String> {
+    let trimmed = app.native.input.value().trim();
+    let rest = trimmed.strip_prefix('/')?;
+    if rest.chars().any(|character| character.is_whitespace()) {
+        return None;
+    }
+    if !rest.chars().all(|character| {
+        character.is_ascii_lowercase()
+            || character.is_ascii_digit()
+            || character == '-'
+            || character == '_'
+    }) {
+        return None;
+    }
+    Some(rest.to_owned())
+}
+
+fn slash_command_candidates(app: &App, query: &str) -> Vec<(String, String)> {
+    let mut rows: Vec<(String, String)> = Vec::new();
+    for (name, description) in [
+        ("resume", i18n::t("tui.command.resume")),
+        ("new", i18n::t("tui.command.new")),
+        ("model", i18n::t("tui.command.model")),
+        ("open", i18n::t("tui.command.open")),
+        ("help", i18n::t("tui.command.help")),
+        ("quit", i18n::t("tui.command.quit")),
+    ] {
+        if name.starts_with(query) {
+            rows.push((name.to_owned(), description));
+        }
+    }
+    for command in &app.native.commands {
+        if command.name.starts_with(query) && !rows.iter().any(|(name, _)| name == &command.name) {
+            rows.push((
+                command.name.clone(),
+                display_field(app, &command.description),
+            ));
+        }
+    }
+    rows
+}
+
+fn composer_status_line(app: &App, look: &Look, width: u16) -> Option<Line<'static>> {
+    if width == 0 {
+        return None;
+    }
+    let palette = &look.palette;
+    let style = |fg| Style::default().fg(fg).bg(palette.background);
+    let generating = match app.mode {
+        ChatMode::Workspace => app.native.running,
+        ChatMode::Bot => app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.phase != super::app::RunPhase::Interrupted),
+    };
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    if generating {
+        let name = match app.mode {
+            ChatMode::Workspace => Some(app.native.current_model_label()),
+            ChatMode::Bot => app
+                .selected_bot()
+                .map(|row| display_field(app, &row.display_name))
+                .filter(|name| !name.is_empty()),
+        };
+        if let Some(name) = name {
+            spans.push(Span::styled(
+                truncate_to_width(&name, width as usize),
+                style(palette.accent),
+            ));
+            spans.push(Span::styled(" · ".to_owned(), style(palette.text_muted)));
+        }
+        spans.push(Span::styled(
+            i18n::t("tui.chat.generating"),
+            style(palette.warning),
+        ));
+        return Some(Line::from(clip_spans(spans, width as usize)));
+    }
+    if app.mode != ChatMode::Workspace {
+        return None;
+    }
+    let query = workspace_slash_prefix(app)?;
+    let candidates = slash_command_candidates(app, &query);
+    if candidates.is_empty() {
+        return None;
+    }
+    for (index, (name, description)) in candidates.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::styled(
+                "  ".to_owned(),
+                Style::default().bg(palette.background),
+            ));
+        }
+        spans.push(Span::styled(format!("/{name}"), style(palette.accent)));
+        if !description.is_empty() {
+            spans.push(Span::styled(
+                format!(" {description}"),
+                style(palette.text_muted),
+            ));
+        }
+    }
+    Some(Line::from(clip_spans(spans, width as usize)))
+}
+
+fn draw_composer_status(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let Some(line) = composer_status_line(app, look, area.width) else {
+        return;
+    };
+    frame.render_widget(
+        Paragraph::new(line).style(Style::default().bg(look.palette.background)),
+        area,
+    );
+}
+
 fn footer_hint(app: &App) -> String {
     if app.modal.is_some() {
         return i18n::t("tui.hint.modal");
@@ -1671,6 +1801,9 @@ fn draw_workspace(frame: &mut Frame, app: &mut App, look: &Look) {
         if !layout.conversation.is_empty() {
             draw_native_conversation(frame, layout.conversation, app, look);
         }
+        if !layout.status.is_empty() {
+            draw_composer_status(frame, layout.status, app, look);
+        }
         if !layout.prompt.is_empty() {
             let disabled = if app.native.timeline_loading {
                 Some(i18n::t("tui.native.loading_session"))
@@ -1867,6 +2000,14 @@ fn draw_native_home(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
         home_width,
         prompt_height.min(footer_y.saturating_sub(prompt_top)),
     );
+    if prompt_rect.y > area.y + logo_height {
+        draw_composer_status(
+            frame,
+            Rect::new(prompt_rect.x, prompt_rect.y - 1, prompt_rect.width, 1),
+            app,
+            look,
+        );
+    }
     if prompt_rect.height >= 5 {
         let placeholder = i18n::t("tui.input.home_placeholder");
         draw_prompt_box(frame, prompt_rect, app, look, &placeholder, None);
@@ -2609,16 +2750,11 @@ fn native_meta_entry_lines(
             }
         }
         NativeEntryMeta::Thinking => {
-            let detail = if entry.streaming {
-                Some(i18n::t("tui.chat.generating"))
-            } else {
-                None
-            };
             lines.push(native_summary_line(
                 &indent,
                 expanded,
                 i18n::t("tui.native.thinking"),
-                detail,
+                None,
                 false,
                 look,
                 width,
@@ -2797,6 +2933,10 @@ fn draw_native_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: 
     let total_lines = paragraph.line_count(width);
     let old_max_scroll = app.native.scroll.max_scroll;
     let max_scroll = total_lines.saturating_sub(view_height);
+    if app.native.scroll.scroll_back == 0 {
+        app.native.scroll.follow = true;
+        app.native.scroll.new_content = false;
+    }
     if !app.native.scroll.follow && max_scroll > old_max_scroll {
         app.native.scroll.scroll_back = app
             .native
@@ -2807,6 +2947,10 @@ fn draw_native_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: 
     app.native.scroll.max_scroll = max_scroll;
     app.native.scroll.viewport_lines = view_height.max(1);
     app.native.scroll.scroll_back = app.native.scroll.scroll_back.min(max_scroll);
+    if app.native.scroll.scroll_back == 0 {
+        app.native.scroll.follow = true;
+        app.native.scroll.new_content = false;
+    }
     let offset = if app.native.scroll.follow {
         max_scroll
     } else {
@@ -3747,6 +3891,7 @@ fn help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
     ];
     for text in [
         i18n::t("tui.help.key_enter"),
+        i18n::t("tui.help.key_paste"),
         i18n::t("tui.help.key_tab"),
         i18n::t("tui.help.key_ctrl_x"),
         i18n::t("tui.help.key_ctrl_r"),
@@ -3830,6 +3975,7 @@ fn native_help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
     for text in [
         i18n::t("tui.help.key_mode"),
         i18n::t("tui.help.key_enter"),
+        i18n::t("tui.help.key_paste"),
         i18n::t("tui.help.key_native_new"),
         i18n::t("tui.help.key_native_sessions"),
         i18n::t("tui.help.key_native_models"),
@@ -3846,6 +3992,28 @@ fn native_help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
     ] {
         lines.push(key_hint_line(text, look));
     }
+    let commands: Vec<String> = app
+        .native
+        .commands
+        .iter()
+        .map(|command| format!("/{}", command.name))
+        .collect();
+    let command_list = if commands.is_empty() {
+        i18n::t("tui.help.commands_remote_empty")
+    } else {
+        let joined = commands.join(" ");
+        i18n::t_args("tui.help.commands_remote", &[("commands", joined.as_str())])
+    };
+    lines.push(Line::default());
+    lines.push(Line::from(Span::styled(
+        i18n::t("tui.help.section_commands"),
+        section_style,
+    )));
+    lines.push(key_hint_line(i18n::t("tui.help.commands_local"), look));
+    lines.push(Line::from(Span::styled(
+        command_list,
+        Style::default().fg(palette.text_muted),
+    )));
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
         i18n::t("tui.help.section_connection"),
@@ -4539,8 +4707,9 @@ mod tests {
         assert_eq!(layout.sidebar, ratatui::layout::Rect::new(0, 0, 24, 45));
         assert_eq!(
             layout.conversation,
-            ratatui::layout::Rect::new(26, 0, 142, 38)
+            ratatui::layout::Rect::new(26, 0, 142, 37)
         );
+        assert_eq!(layout.status, ratatui::layout::Rect::new(26, 37, 142, 1));
         assert_eq!(layout.prompt, ratatui::layout::Rect::new(26, 38, 142, 5));
         assert_eq!(layout.footer, ratatui::layout::Rect::new(26, 43, 142, 1));
         let palette = super::Look::new(&app).palette;
@@ -5373,9 +5542,10 @@ mod tests {
         assert_eq!(non_empty.len(), 1);
         let streaming = non_empty[0].clone();
         assert!(
-            streaming.contains(&i18n::t("tui.chat.generating")),
+            streaming.contains(&i18n::t("tui.chat.meta_provider")),
             "{streaming:?}"
         );
+        assert!(!streaming.contains(&i18n::t("tui.chat.generating")));
     }
 
     #[test]
@@ -5864,5 +6034,83 @@ mod tests {
         let row = find_action(&app, |action| matches!(action, ClickAction::BotSelect(1)));
         click_region(&mut app, row);
         assert_eq!(app.selected_bot, Some(1));
+    }
+
+    #[test]
+    fn generating_status_is_pinned_above_prompt_and_slash_hints_show() {
+        let mut app = native_app("/tmp/project");
+        app.native.show_home = false;
+        app.native.current_session = Some("s-2".to_owned());
+        app.native.running = true;
+        app.native.timeline.push(ChatEntry {
+            id: 900,
+            role: ChatRole::Assistant,
+            text: "partial answer".to_owned(),
+            source: EntrySource::LiveStream,
+            streaming: true,
+            time: None,
+            seq: None,
+            history_key: None,
+        });
+        let screen = render_to_string(&mut app, 80, 24);
+        let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 80, 24), &app);
+        assert_eq!(layout.status.y + 1, layout.prompt.y);
+        let status_line = screen
+            .lines()
+            .nth(layout.status.y as usize)
+            .unwrap_or_default();
+        assert!(
+            status_line.contains(&i18n::t("tui.chat.generating")),
+            "{status_line:?}"
+        );
+        assert!(status_line.contains("Model M"), "{status_line:?}");
+
+        app.native.running = false;
+        app.native.timeline.clear();
+        app.native.show_home = true;
+        app.native.current_session = None;
+        app.on_paste("/".to_owned());
+        let screen = render_to_string(&mut app, 80, 24);
+        assert!(screen.contains("/resume"), "{screen}");
+        assert!(screen.contains(&i18n::t("tui.command.resume")));
+    }
+
+    #[test]
+    fn scroll_down_to_bottom_reengages_follow_for_new_content() {
+        let mut app = native_app("/tmp/project");
+        app.native.show_home = false;
+        app.native.current_session = Some("s-2".to_owned());
+        app.native.timeline = (0..20)
+            .map(|index| ChatEntry {
+                id: index + 1,
+                role: ChatRole::User,
+                text: format!("anchor {index}"),
+                source: EntrySource::History,
+                streaming: false,
+                time: None,
+                seq: Some(index),
+                history_key: None,
+            })
+            .collect();
+        let _ = render_to_string(&mut app, 40, 12);
+        assert!(app.native.scroll.max_scroll > 2);
+        app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
+        assert!(!app.native.scroll.follow);
+        for _ in 0..50 {
+            app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        }
+        assert!(app.native.scroll.follow);
+        app.native.timeline.push(ChatEntry {
+            id: 901,
+            role: ChatRole::User,
+            text: "NEWEST LINE".to_owned(),
+            source: EntrySource::LiveUser,
+            streaming: false,
+            time: None,
+            seq: None,
+            history_key: None,
+        });
+        let screen = render_to_string(&mut app, 40, 12);
+        assert!(screen.contains("NEWEST LINE"), "{screen}");
     }
 }

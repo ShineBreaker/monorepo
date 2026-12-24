@@ -10,6 +10,23 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ### Added
 
+- TUI clipboard paste: `Ctrl+V` and middle-click read the system clipboard
+  (`wl-paste` with Wayland priority, `xclip` fallback) with a 750 ms timeout;
+  `text/uri-list`, quoted, and escaped existing paths normalize to local
+  paths, clipboard images (png/jpeg/webp/gif) are saved to a 0600 temporary
+  file and their path is inserted into the prompt, and bracketed paste text
+  keeps its newlines.
+- TUI slash commands (workspace): `/resume` opens the session picker to pick
+  and restore a session, alongside `/new`, `/model`, `/open [DIR]`, `/help`,
+  and `/quit`; active sessions lazily load DSH descriptors via
+  `commands/list` and run matching commands through `commands/execute` with
+  result notices, while unknown `/...` input (including absolute paths) stays
+  a normal prompt. Matching commands and descriptions appear in the fixed
+  line above the prompt.
+- TUI fixed status line above the prompt: shows the current model/bot with
+  `Generating…` while a run is active, or slash-command hints when the prompt
+  starts with `/`; the per-message and collapsed-thinking generating labels
+  move here.
 - TUI workspace mode (default for `dsh-glance --tui [DIR]`): opens the
   current directory (or an explicit directory with `~`/relative expansion and
   exit-code-2 validation) as a workspace over the native DSH client with an
@@ -135,6 +152,12 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ### Fixed
 
+- TUI Ctrl+C now stops an active generation on the first press in both modes
+  and exits with code 130 on the next press (or when idle), instead of
+  quitting immediately and leaving the server run alive.
+- TUI transcript auto-follow: returning to the bottom through wheel/arrow/
+  PageDown/Ctrl+End, a resize clamp, or a short list previously disabled by
+  Up re-engages follow so newly streamed rows stay visible.
 - TUI layout/docs: Help text and both READMEs/SPEC/GUIDE/CONFIGURATION/
   ARCHITECTURE now describe the opencode-aligned chat layout, multiline
   input and `Ctrl+B` sidebar behavior; sidebar headers truncate long status

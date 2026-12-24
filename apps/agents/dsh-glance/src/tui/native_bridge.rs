@@ -387,6 +387,44 @@ async fn handle_command(
                 })
                 .await;
         }
+        NativeCommand::ListCommands {
+            request_id,
+            session_id,
+        } => {
+            let result = client
+                .rpc::<Value>("commands/list", json!({ "agentId": session_id }))
+                .await;
+            let _ = events
+                .send(NativeEvent::CommandsLoaded {
+                    request_id,
+                    session_id,
+                    result: result.map_err(|error| map_connect_error(&error, redactor)),
+                })
+                .await;
+        }
+        NativeCommand::ExecuteCommand {
+            request_id,
+            session_id,
+            line,
+        } => {
+            let result = client
+                .rpc::<Value>(
+                    "commands/execute",
+                    json!({
+                        "agentId": session_id,
+                        "line": line,
+                        "submittedAttachments": []
+                    }),
+                )
+                .await;
+            let _ = events
+                .send(NativeEvent::CommandFinished {
+                    request_id,
+                    session_id,
+                    result: result.map_err(|error| map_connect_error(&error, redactor)),
+                })
+                .await;
+        }
         NativeCommand::AnswerEvents {
             request_id,
             client_id,
