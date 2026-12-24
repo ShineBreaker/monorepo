@@ -331,25 +331,36 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
         applyPaused();
 
         const FULL_PANEL_SELECTOR = "[data-shortcut-modal='settings'],.bt-settings";
+        const resolveFullPanelHost = node => {
+          if (!node) return null;
+          if (typeof node.matches === 'function' && node.matches("[data-shortcut-modal='settings']")) {
+            if (typeof node.closest === 'function') {
+              const overlay = node.closest('[role="presentation"]');
+              if (overlay) return overlay;
+            }
+            return node.parentElement || node;
+          }
+          return node;
+        };
         const syncFullPanel = () => {
           if (!root || typeof document.querySelectorAll !== 'function') return;
-          const hosts = document.querySelectorAll(FULL_PANEL_SELECTOR);
-          let active = 0;
-          for (let index = 0; index < hosts.length; index += 1) {
-            const host = hosts[index];
+          const panels = document.querySelectorAll(FULL_PANEL_SELECTOR);
+          const activeHosts = new Set();
+          for (let index = 0; index < panels.length; index += 1) {
+            const host = resolveFullPanelHost(panels[index]);
             if (host && typeof host.setAttribute === 'function') {
               host.setAttribute('data-dsh-glance-fullpanel-host', '1');
-              active += 1;
+              activeHosts.add(host);
             }
           }
           const marked = document.querySelectorAll('[data-dsh-glance-fullpanel-host="1"]');
           for (let index = 0; index < marked.length; index += 1) {
             const host = marked[index];
-            if (typeof host.matches === 'function' && !host.matches(FULL_PANEL_SELECTOR)) {
+            if (!activeHosts.has(host) && typeof host.removeAttribute === 'function') {
               host.removeAttribute('data-dsh-glance-fullpanel-host');
             }
           }
-          if (active > 0) root.setAttribute('data-dsh-glance-fullpanel', '1');
+          if (activeHosts.size > 0) root.setAttribute('data-dsh-glance-fullpanel', '1');
           else root.removeAttribute('data-dsh-glance-fullpanel');
         };
         let observer = null;

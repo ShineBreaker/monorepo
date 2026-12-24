@@ -752,10 +752,18 @@ impl BigBangPopup {
                             glib::Propagation::Stop
                         }
                         gtk4::gdk::Key::a | gtk4::gdk::Key::A if ctrl => {
+                            if popup.preview.has_focus() && !popup.preview.text().is_empty() {
+                                return glib::Propagation::Proceed;
+                            }
                             popup.select_all();
                             glib::Propagation::Stop
                         }
                         gtk4::gdk::Key::c | gtk4::gdk::Key::C if ctrl => {
+                            if popup.preview.has_focus()
+                                && popup.preview.selection_bounds().is_some()
+                            {
+                                return glib::Propagation::Proceed;
+                            }
                             popup.copy_selected();
                             glib::Propagation::Stop
                         }
@@ -821,7 +829,11 @@ impl BigBangPopup {
         self.window.set_margin(Edge::Top, at.1);
         self.window.set_keyboard_mode(KeyboardMode::OnDemand);
         self.window.present();
-        self.preview.grab_focus();
+        if let Some(first_button) = self.buttons.borrow().first() {
+            first_button.grab_focus();
+        } else {
+            self.preview.grab_focus();
+        }
     }
 
     /// 收起弹窗并恢复不抢键盘的模式。
@@ -851,18 +863,32 @@ impl BigBangPopup {
             button.add_css_class("dsh-chip-token");
             button.set_child(Some(&label));
             button.set_tooltip_text(Some(&block));
+            // 仅在 Capture 阶段记录 Shift 键态而不抢占手势，真正触发走 Button::connect_clicked，
+            // 这样鼠标单击、Shift 连选以及键盘 Space/Enter 都能稳定工作。
+            let shift_held = Rc::new(Cell::new(false));
             let gesture = gtk4::GestureClick::new();
             gesture.set_button(1);
-            let weak = Rc::downgrade(self);
-            gesture.connect_released(move |gesture, _, _, _| {
-                let shift = gesture
-                    .current_event_state()
-                    .contains(gtk4::gdk::ModifierType::SHIFT_MASK);
-                if let Some(popup) = weak.upgrade() {
-                    popup.click_token(index, shift);
-                }
-            });
+            gesture.set_propagation_phase(PropagationPhase::Capture);
+            {
+                let shift_held = Rc::clone(&shift_held);
+                gesture.connect_pressed(move |gesture, _, _, _| {
+                    shift_held.set(
+                        gesture
+                            .current_event_state()
+                            .contains(gtk4::gdk::ModifierType::SHIFT_MASK),
+                    );
+                });
+            }
             button.add_controller(gesture);
+            {
+                let weak = Rc::downgrade(self);
+                button.connect_clicked(move |_| {
+                    let shift = shift_held.replace(false);
+                    if let Some(popup) = weak.upgrade() {
+                        popup.click_token(index, shift);
+                    }
+                });
+            }
             self.flow.insert(&button, -1);
             self.buttons.borrow_mut().push(button);
         }

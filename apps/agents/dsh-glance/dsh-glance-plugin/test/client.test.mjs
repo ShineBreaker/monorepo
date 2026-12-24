@@ -1469,7 +1469,9 @@ test('原生壳层模式注册 dsh-glance:shell 令牌、托管样式表、暂�
     querySelectorAll(selector) {
       if (selector.includes('data-shortcut-modal')) return hosts;
       if (selector.includes('fullpanel-host')) {
-        return hosts.filter(host => host.attrs.has('data-dsh-glance-fullpanel-host'));
+        return hosts
+          .map(node => (typeof node.closest === 'function' ? node.closest('[role="presentation"]') : null) || node)
+          .filter(host => host.attrs.has('data-dsh-glance-fullpanel-host'));
       }
       return [];
     },
@@ -1542,22 +1544,33 @@ test('原生壳层模式注册 dsh-glance:shell 令牌、托管样式表、暂�
   for (const fn of [...(listeners.get('visibilitychange') || [])]) fn();
   assert.equal(rootAttrs.get('data-dsh-glance-paused'), undefined);
 
-  const host = {
+  const overlay = {
     nodeType: 1,
-    attrs: new Map(),
+    attrs: new Map([['role', 'presentation']]),
     setAttribute(name, value) { this.attrs.set(name, value); },
     removeAttribute(name) { this.attrs.delete(name); },
     hasAttribute(name) { return this.attrs.has(name); },
+    matches(selector) { return selector.includes('presentation'); },
+    querySelector(selector) { return selector.includes('data-shortcut-modal') ? host : null; },
+  };
+  const host = {
+    nodeType: 1,
+    parentElement: overlay,
+    attrs: new Map([['data-shortcut-modal', 'settings']]),
+    setAttribute(name, value) { this.attrs.set(name, value); },
+    removeAttribute(name) { this.attrs.delete(name); },
+    hasAttribute(name) { return this.attrs.has(name); },
+    closest(selector) { return selector.includes('presentation') ? overlay : null; },
     matches(selector) { return selector.includes('data-shortcut-modal'); },
   };
   hosts.push(host);
-  observerCallback([{ addedNodes: [host], removedNodes: [] }]);
+  observerCallback([{ addedNodes: [overlay], removedNodes: [] }]);
   assert.equal(rootAttrs.get('data-dsh-glance-fullpanel'), '1');
-  assert.equal(host.attrs.get('data-dsh-glance-fullpanel-host'), '1');
+  assert.equal(overlay.attrs.get('data-dsh-glance-fullpanel-host'), '1');
   hosts.splice(hosts.indexOf(host), 1);
-  observerCallback([{ addedNodes: [], removedNodes: [host] }]);
+  observerCallback([{ addedNodes: [], removedNodes: [overlay] }]);
   assert.equal(rootAttrs.get('data-dsh-glance-fullpanel'), undefined);
-  assert.equal(host.attrs.has('data-dsh-glance-fullpanel-host'), false);
+  assert.equal(overlay.attrs.has('data-dsh-glance-fullpanel-host'), false);
 
   for (const cleanup of cleanups) {
     if (typeof cleanup === 'function') cleanup();

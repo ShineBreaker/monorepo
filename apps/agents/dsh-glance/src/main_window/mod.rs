@@ -347,29 +347,39 @@ impl MainWindow {
                 });
             }
             {
-                let keys = EventControllerKey::new();
-                keys.set_propagation_phase(PropagationPhase::Capture);
-                keys.connect_key_pressed({
+                let esc = EventControllerKey::new();
+                esc.set_propagation_phase(PropagationPhase::Capture);
+                esc.connect_key_pressed({
                     let this = Weak::clone(this);
-                    move |_, key, _, state| {
-                        let Some(main) = this.upgrade() else {
-                            return glib::Propagation::Proceed;
-                        };
-                        match key {
-                            gdk::Key::Escape => {
+                    move |_, key, _, _| {
+                        if key == gdk::Key::Escape {
+                            if let Some(main) = this.upgrade() {
                                 main.close_find();
-                                glib::Propagation::Stop
                             }
-                            gdk::Key::Return | gdk::Key::KP_Enter => {
-                                let forward = !state.contains(gdk::ModifierType::SHIFT_MASK);
-                                main.find_step(forward);
-                                glib::Propagation::Stop
-                            }
-                            _ => glib::Propagation::Proceed,
+                            return glib::Propagation::Stop;
                         }
+                        glib::Propagation::Proceed
                     }
                 });
-                find.entry.add_controller(keys);
+                find.entry.add_controller(esc);
+
+                // Enter 放在 Bubble 阶段，确保中文 IME 选词回车先由 GtkIMContext 消费。
+                let enter = EventControllerKey::new();
+                enter.set_propagation_phase(PropagationPhase::Bubble);
+                enter.connect_key_pressed({
+                    let this = Weak::clone(this);
+                    move |_, key, _, state| {
+                        if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
+                            if let Some(main) = this.upgrade() {
+                                let forward = !state.contains(gdk::ModifierType::SHIFT_MASK);
+                                main.find_step(forward);
+                            }
+                            return glib::Propagation::Stop;
+                        }
+                        glib::Propagation::Proceed
+                    }
+                });
+                find.entry.add_controller(enter);
             }
             Self {
                 window,

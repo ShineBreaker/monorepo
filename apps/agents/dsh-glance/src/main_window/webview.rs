@@ -104,7 +104,9 @@ html[data-dsh-glance-fullpanel="1"] div[class$="_frame"] {
 [data-dsh-glance-fullpanel-host="1"] > [class$="_mask"] {
   background: transparent !important;
 }
-[data-dsh-glance-fullpanel-host="1"] > [class$="_panel"] {
+[data-dsh-glance-fullpanel-host="1"] > [class$="_panel"],
+[data-shortcut-modal="settings"],
+.bt-settings {
   width: 100% !important;
   max-width: 100% !important;
   height: 100% !important;
@@ -112,7 +114,9 @@ html[data-dsh-glance-fullpanel="1"] div[class$="_frame"] {
   box-shadow: none !important;
   background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--base01, #f9fafb)) __LIGHT__%, color-mix(in srgb, var(--dsw-alias-bg-base, var(--base00, #ffffff)) __LIGHT__%, transparent) __LIGHT_REST__%) !important;
 }
-body[data-ds-dark-theme] [data-dsh-glance-fullpanel-host="1"] > [class$="_panel"] {
+body[data-ds-dark-theme] [data-dsh-glance-fullpanel-host="1"] > [class$="_panel"],
+body[data-ds-dark-theme] [data-shortcut-modal="settings"],
+body[data-ds-dark-theme] .bt-settings {
   background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--base01, #1b1b1c)) __DARK__%, color-mix(in srgb, var(--dsw-alias-bg-base, var(--base00, #151517)) __DARK__%, transparent) __DARK_REST__%) !important;
 }
 
@@ -142,7 +146,13 @@ fn transparent_css(opacity: f64) -> String {
 /// 壳层握手脚本（文档开始加载时注入）：告诉 DSH 官方插件当前有原生壳层及其透明度/
 /// 透明 CSS 状态，插件据此启用自己的壳层优化；普通浏览器访问 dsh web 时这些标记不存在。
 pub(super) fn shell_marker_script(opacity: f64, transparent: bool) -> String {
-    let opacity = serde_json::to_string(&opacity).expect("an f64 always encodes as JSON");
+    let safe_opacity = if opacity.is_finite() {
+        opacity.clamp(0.1, 1.0)
+    } else {
+        0.9
+    };
+    // 保留简洁数值字符串（如 0.9 / 0.85），避免无意义的尾部 0。
+    let opacity = format!("{safe_opacity}");
     let transparent = if transparent { "true" } else { "false" };
     format!(
         "document.documentElement.dataset.dshGlanceShell='1'; \
@@ -193,14 +203,22 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
   const EDGE = 12;
   const FULL_PANEL_OFFICIAL = "[data-shortcut-modal='settings'], .bt-settings";
   const FULL_PANEL = `${FULL_PANEL_OFFICIAL}, div[role="presentation"]`;
-  const isFullPanelHost = element => {
-    if (!(element instanceof Element)) return false;
-    if (element.matches(FULL_PANEL_OFFICIAL)) return true;
-    return (
+  const resolveFullPanelHost = element => {
+    if (!(element instanceof Element)) return null;
+    if (element.matches("[data-shortcut-modal='settings']")) {
+      const overlay = typeof element.closest === 'function' ? element.closest('[role="presentation"]') : null;
+      return overlay || element.parentElement || element;
+    }
+    if (element.matches('.bt-settings')) return element;
+    if (
       element.matches('div[role="presentation"]') &&
-      element.querySelector('[class$="_panel"]') !== null &&
-      element.querySelector('[class$="_nav"]') !== null
-    );
+      ((element.querySelector("[data-shortcut-modal='settings']") !== null) ||
+        (element.querySelector('[class$="_panel"]') !== null &&
+          element.querySelector('[class$="_nav"]') !== null))
+    ) {
+      return element;
+    }
+    return null;
   };
   const syncFullPanel = records => {
     const touchesFullPanel = node => {
@@ -231,19 +249,19 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
     }
     if (!touched) return;
     const candidates = document.querySelectorAll(FULL_PANEL);
-    let active = 0;
+    const activeHosts = new Set();
     for (let index = 0; index < candidates.length; index += 1) {
-      const candidate = candidates[index];
-      if (!isFullPanelHost(candidate)) continue;
-      candidate.setAttribute('data-dsh-glance-fullpanel-host', '1');
-      active += 1;
+      const host = resolveFullPanelHost(candidates[index]);
+      if (!host) continue;
+      host.setAttribute('data-dsh-glance-fullpanel-host', '1');
+      activeHosts.add(host);
     }
     const marked = document.querySelectorAll('[data-dsh-glance-fullpanel-host="1"]');
     for (let index = 0; index < marked.length; index += 1) {
       const host = marked[index];
-      if (!isFullPanelHost(host)) host.removeAttribute('data-dsh-glance-fullpanel-host');
+      if (!activeHosts.has(host)) host.removeAttribute('data-dsh-glance-fullpanel-host');
     }
-    if (active > 0) document.documentElement.setAttribute('data-dsh-glance-fullpanel', '1');
+    if (activeHosts.size > 0) document.documentElement.setAttribute('data-dsh-glance-fullpanel', '1');
     else document.documentElement.removeAttribute('data-dsh-glance-fullpanel');
   };
   const managed = new Set();
@@ -1091,7 +1109,9 @@ mod tests {
         assert!(sheet.contains("visibility: hidden !important;"));
         assert!(sheet.contains(r#"[data-dsh-glance-fullpanel-host="1"] > [class$="_mask"] {"#));
         assert!(sheet.contains("background: transparent !important;"));
-        assert!(sheet.contains(r#"[data-dsh-glance-fullpanel-host="1"] > [class$="_panel"] {"#));
+        assert!(sheet.contains(r#"[data-dsh-glance-fullpanel-host="1"] > [class$="_panel"],"#));
+        assert!(sheet.contains(r#"[data-shortcut-modal="settings"],"#));
+        assert!(sheet.contains(".bt-settings {"));
         for needle in [
             "width: 100% !important;",
             "max-width: 100% !important;",

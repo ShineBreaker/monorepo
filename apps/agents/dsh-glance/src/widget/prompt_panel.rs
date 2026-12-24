@@ -896,14 +896,32 @@ impl PromptPanel {
         }
     }
 
-    /// 点击 One Step 动作胶囊：立刻组合清晰指令并直发当前路由。
+    /// 点击 One Step 动作胶囊：有草稿或附件时立刻组合清晰指令直发；
+    /// 两者都为空时自动抓取当前选区/剪贴板内容直发，绝不把孤零零的动词发给 Agent。
     fn run_step(&self, action: StepAction) {
         if self.pending.get() {
             return;
         }
         let label = action.action_label();
-        let prompt = compose_step_prompt(&label, &self.text());
+        let draft = self.text();
         let paths = self.paths.borrow().clone();
+        if draft.trim().is_empty() && paths.is_empty() {
+            let weak = self.weak.clone();
+            big_bang::read_selection(move |selected| {
+                let Some(panel) = weak.upgrade() else {
+                    return;
+                };
+                if selected.trim().is_empty() {
+                    panel.set_status(&i18n::t("wt.bigbang.empty"), false);
+                    panel.focus_input();
+                    return;
+                }
+                let prompt = compose_step_prompt(&label, &selected);
+                let _ = panel.submit_message(prompt, Vec::new());
+            });
+            return;
+        }
+        let prompt = compose_step_prompt(&label, &draft);
         let _ = self.submit_message(prompt, paths);
     }
 
