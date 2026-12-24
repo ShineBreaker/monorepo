@@ -13,6 +13,39 @@ use std::path::{Path, PathBuf};
 
 pub type EntryId = u64;
 const NATIVE_ENTRY_BASE: EntryId = 1_000_000_000;
+
+/// 原生工作区会话中可折叠条目的展示元数据（系统提示、上下文注入、思考、工具调用、代码编辑等）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeDiff {
+    pub path: String,
+    pub old_text: Option<String>,
+    pub new_text: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeEntryMeta {
+    ContextInjection {
+        label: String,
+    },
+    SystemPrompt,
+    Thinking,
+    ToolCall {
+        call_id: String,
+        name: String,
+        arguments: String,
+        result: Option<String>,
+        is_error: bool,
+    },
+    CodeEdit {
+        call_id: String,
+        diffs: Vec<NativeDiff>,
+    },
+    ToolResult {
+        call_id: String,
+        name: String,
+        is_error: bool,
+    },
+}
 const OLDER_PAGE_MESSAGES: u32 = 80;
 
 fn default_scroll() -> ScrollState {
@@ -568,6 +601,8 @@ pub struct NativeState {
     pub current_session: Option<String>,
     pub session_title: String,
     pub timeline: Vec<ChatEntry>,
+    pub entry_meta: HashMap<EntryId, NativeEntryMeta>,
+    pub expanded_entries: HashSet<EntryId>,
     pub timeline_loading: bool,
     pub has_older: bool,
     pub oldest_seq: Option<u64>,
@@ -588,6 +623,8 @@ pub struct NativeState {
     next_request_id: u64,
     seen_seqs: HashSet<u64>,
     streaming_attempts: HashMap<String, EntryId>,
+    streaming_thinking: HashMap<String, EntryId>,
+    tool_calls: HashMap<String, EntryId>,
     ask_workspace_on_load: bool,
     pub show_home: bool,
 }
@@ -607,6 +644,8 @@ impl NativeState {
             current_session: None,
             session_title: String::new(),
             timeline: Vec::new(),
+            entry_meta: HashMap::new(),
+            expanded_entries: HashSet::new(),
             timeline_loading: false,
             has_older: false,
             oldest_seq: None,
@@ -627,6 +666,8 @@ impl NativeState {
             next_request_id: 1,
             seen_seqs: HashSet::new(),
             streaming_attempts: HashMap::new(),
+            streaming_thinking: HashMap::new(),
+            tool_calls: HashMap::new(),
             ask_workspace_on_load,
             show_home: true,
         }
@@ -645,6 +686,58 @@ impl NativeState {
         let id = self.next_request_id;
         self.next_request_id = self.next_request_id.wrapping_add(1);
         id
+    }
+
+    fn clear_entry_state(&mut self) {
+        self.entry_meta.clear();
+        self.expanded_entries.clear();
+        self.tool_calls.clear();
+    }
+
+    fn clear_streaming_state(&mut self) {
+        self.streaming_attempts.clear();
+        self.streaming_thinking.clear();
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "native entry constructor mirrors ChatEntry fields plus optional metadata"
+    )]
+    fn push_native_entry(
+        &mut self,
+        role: ChatRole,
+        text: String,
+        source: EntrySource,
+        streaming: bool,
+        time: Option<Value>,
+        seq: Option<u64>,
+        meta: Option<NativeEntryMeta>,
+    ) -> EntryId {
+        let id = self.alloc_entry_id();
+        self.timeline.push(ChatEntry {
+            id,
+            role,
+            text,
+            source,
+            streaming,
+            time,
+            seq,
+            history_key: None,
+        });
+        if let Some(meta) = meta {
+            self.entry_meta.insert(id, meta);
+        }
+        id
+    }
+
+    /// 鼠标点击折叠/展开工作区时间线中的原生条目；未知条目忽略。
+    pub fn toggle_entry_expanded(&mut self, id: EntryId) {
+        if !self.entry_meta.contains_key(&id) {
+            return;
+        }
+        if !self.expanded_entries.remove(&id) {
+            self.expanded_entries.insert(id);
+        }
     }
 
     pub fn current_model_label(&self) -> String {
@@ -733,12 +826,14 @@ impl NativeState {
         self.current_session = None;
         self.session_title.clear();
         self.timeline.clear();
+        self.clear_entry_state();
         self.timeline_loading = false;
         self.has_older = false;
         self.oldest_seq = None;
         self.running = false;
         self.seen_seqs.clear();
         self.streaming_attempts.clear();
+        self.streaming_thinking.clear();
         self.input.clear();
         self.scroll = default_scroll();
         self.error = None;
@@ -759,12 +854,14 @@ impl NativeState {
         self.current_session = Some(session.id.clone());
         self.session_title = session.title.clone();
         self.timeline.clear();
+        self.clear_entry_state();
         self.timeline_loading = true;
         self.has_older = false;
         self.oldest_seq = None;
         self.running = session.running;
         self.seen_seqs.clear();
         self.streaming_attempts.clear();
+        self.streaming_thinking.clear();
         self.input.clear();
         self.scroll = default_scroll();
         self.error = None;
@@ -949,8 +1046,10 @@ impl NativeState {
         if let Some(session_id) = self.current_session.clone() {
             self.timeline_loading = true;
             self.timeline.clear();
+            self.clear_entry_state();
             self.seen_seqs.clear();
             self.streaming_attempts.clear();
+            self.streaming_thinking.clear();
             self.has_older = false;
             self.oldest_seq = None;
             self.pending_commands
@@ -1343,8 +1442,10 @@ impl NativeState {
         match kind {
             "snapshot" => {
                 self.timeline.clear();
+                self.clear_entry_state();
                 self.seen_seqs.clear();
                 self.streaming_attempts.clear();
+                self.streaming_thinking.clear();
                 self.oldest_seq = None;
                 if let Some(header_id) = frame.pointer("/header/id").and_then(Value::as_str) {
                     if header_id != session_id {
@@ -1423,18 +1524,30 @@ impl NativeState {
         let Some(attempt_id) = attempt.get("attemptId").and_then(Value::as_str) else {
             return;
         };
+        let reasoning = stream_reasoning(attempt.get("stream"));
+        if !reasoning.is_empty() {
+            let thinking_id = self.push_native_entry(
+                ChatRole::System,
+                reasoning,
+                EntrySource::LiveStream,
+                true,
+                None,
+                None,
+                Some(NativeEntryMeta::Thinking),
+            );
+            self.streaming_thinking
+                .insert(attempt_id.to_owned(), thinking_id);
+        }
         let text = stream_text(attempt.get("stream"));
-        let entry_id = self.alloc_entry_id();
-        self.timeline.push(ChatEntry {
-            id: entry_id,
-            role: ChatRole::Assistant,
+        let entry_id = self.push_native_entry(
+            ChatRole::Assistant,
             text,
-            source: EntrySource::LiveStream,
-            streaming: true,
-            time: None,
-            seq: None,
-            history_key: None,
-        });
+            EntrySource::LiveStream,
+            true,
+            None,
+            None,
+            None,
+        );
         self.streaming_attempts
             .insert(attempt_id.to_owned(), entry_id);
         self.running = true;
@@ -1452,24 +1565,19 @@ impl NativeState {
             .to_owned();
         match kind {
             "start" => {
-                let entry_id = self.alloc_entry_id();
-                self.timeline.push(ChatEntry {
-                    id: entry_id,
-                    role: ChatRole::Assistant,
-                    text: String::new(),
-                    source: EntrySource::LiveStream,
-                    streaming: true,
-                    time: None,
-                    seq: None,
-                    history_key: None,
-                });
+                let entry_id = self.push_native_entry(
+                    ChatRole::Assistant,
+                    String::new(),
+                    EntrySource::LiveStream,
+                    true,
+                    None,
+                    None,
+                    None,
+                );
                 self.streaming_attempts.insert(attempt_id, entry_id);
                 self.running = true;
             }
             "chunk" => {
-                let Some(entry_id) = self.streaming_attempts.get(&attempt_id).copied() else {
-                    return;
-                };
                 let Some(chunk) = frame.get("chunk") else {
                     return;
                 };
@@ -1477,23 +1585,52 @@ impl NativeState {
                     .get("type")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                let text = match chunk_type {
-                    "text-delta" => chunk.get("text").and_then(Value::as_str),
-                    "block-end" => chunk
-                        .pointer("/block/text")
-                        .and_then(Value::as_str)
-                        .filter(|_| false),
-                    _ => None,
-                };
-                if let Some(text) = text {
-                    if let Some(entry) = self.timeline.iter_mut().find(|entry| entry.id == entry_id)
-                    {
-                        entry.text.push_str(text);
+                match chunk_type {
+                    "text-delta" => {
+                        let Some(text) = chunk.get("text").and_then(Value::as_str) else {
+                            return;
+                        };
+                        if let Some(entry_id) = self.streaming_attempts.get(&attempt_id).copied() {
+                            if let Some(entry) =
+                                self.timeline.iter_mut().find(|entry| entry.id == entry_id)
+                            {
+                                entry.text.push_str(text);
+                            }
+                        }
                     }
+                    "reasoning-delta" => {
+                        let Some(text) = chunk.get("text").and_then(Value::as_str) else {
+                            return;
+                        };
+                        let entry_id = if let Some(entry_id) =
+                            self.streaming_thinking.get(&attempt_id).copied()
+                        {
+                            entry_id
+                        } else {
+                            let entry_id = self.push_native_entry(
+                                ChatRole::System,
+                                String::new(),
+                                EntrySource::LiveStream,
+                                true,
+                                None,
+                                None,
+                                Some(NativeEntryMeta::Thinking),
+                            );
+                            self.streaming_thinking.insert(attempt_id.clone(), entry_id);
+                            entry_id
+                        };
+                        if let Some(entry) =
+                            self.timeline.iter_mut().find(|entry| entry.id == entry_id)
+                        {
+                            entry.text.push_str(text);
+                        }
+                    }
+                    _ => {}
                 }
             }
             "end" => {
                 self.streaming_attempts.remove(&attempt_id);
+                self.streaming_thinking.remove(&attempt_id);
                 let abandoned = frame
                     .pointer("/outcome/kind")
                     .and_then(Value::as_str)
@@ -1520,116 +1657,283 @@ impl NativeState {
         }
         let data = event.get("data").unwrap_or(&Value::Null);
         let time = event.get("time").cloned();
+        let source = if live {
+            EntrySource::LiveStream
+        } else {
+            EntrySource::History
+        };
         match kind {
             "user/message" => {
                 let text = content_text(data.get("content"));
                 if text.trim().is_empty() {
                     return;
                 }
-                if let Some(entry) = self.timeline.iter_mut().find(|entry| {
-                    entry.role == ChatRole::User
-                        && entry.source == EntrySource::LiveUser
-                        && entry.seq.is_none()
-                        && entry.text == text
-                }) {
-                    entry.seq = seq;
+                let source_kind = data
+                    .pointer("/source/kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("user");
+                if source_kind == "user" {
+                    if let Some(entry) = self.timeline.iter_mut().find(|entry| {
+                        entry.role == ChatRole::User
+                            && entry.source == EntrySource::LiveUser
+                            && entry.seq.is_none()
+                            && entry.text == text
+                    }) {
+                        entry.seq = seq;
+                    } else {
+                        self.push_native_entry(
+                            ChatRole::User,
+                            text,
+                            if live {
+                                EntrySource::LiveUser
+                            } else {
+                                EntrySource::History
+                            },
+                            false,
+                            time,
+                            seq,
+                            None,
+                        );
+                    }
                 } else {
-                    let id = self.alloc_entry_id();
-                    self.timeline.push(ChatEntry {
-                        id,
-                        role: ChatRole::User,
+                    self.push_native_entry(
+                        ChatRole::System,
                         text,
-                        source: if live {
-                            EntrySource::LiveUser
-                        } else {
-                            EntrySource::History
-                        },
-                        streaming: false,
+                        source,
+                        false,
                         time,
                         seq,
-                        history_key: None,
-                    });
+                        Some(NativeEntryMeta::ContextInjection {
+                            label: source_kind.to_owned(),
+                        }),
+                    );
                 }
             }
-            "assistant/message" => {
+            "system/message" => {
                 let text = content_text(data.pointer("/message/content"));
+                if text.trim().is_empty() {
+                    return;
+                }
+                self.push_native_entry(
+                    ChatRole::System,
+                    text,
+                    source,
+                    false,
+                    time,
+                    seq,
+                    Some(NativeEntryMeta::SystemPrompt),
+                );
+            }
+            "assistant/message" => {
                 self.timeline.retain(|entry| !entry.streaming);
-                self.streaming_attempts.clear();
-                if !text.trim().is_empty() {
-                    let id = self.alloc_entry_id();
-                    self.timeline.push(ChatEntry {
-                        id,
-                        role: ChatRole::Assistant,
-                        text,
-                        source: if live {
-                            EntrySource::LiveStream
-                        } else {
-                            EntrySource::History
-                        },
-                        streaming: false,
-                        time,
-                        seq,
-                        history_key: None,
-                    });
+                self.clear_streaming_state();
+                let mut parts: Vec<(bool, String)> = Vec::new();
+                if let Some(blocks) = data.pointer("/message/content").and_then(Value::as_array) {
+                    for block in blocks {
+                        let block_type = block
+                            .get("type")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        let thinking = match block_type {
+                            "reasoning" => true,
+                            "text" => false,
+                            _ => continue,
+                        };
+                        let Some(text) = block.get("text").and_then(Value::as_str) else {
+                            continue;
+                        };
+                        if text.is_empty() {
+                            continue;
+                        }
+                        if let Some((last_thinking, last_text)) = parts.last_mut() {
+                            if *last_thinking == thinking {
+                                last_text.push_str(text);
+                                continue;
+                            }
+                        }
+                        parts.push((thinking, text.to_owned()));
+                    }
+                }
+                if parts.is_empty() {
+                    let text = content_text(data.pointer("/message/content"));
+                    if !text.trim().is_empty() {
+                        parts.push((false, text));
+                    }
+                }
+                for (thinking, text) in parts {
+                    if thinking {
+                        self.push_native_entry(
+                            ChatRole::System,
+                            text,
+                            source,
+                            false,
+                            time.clone(),
+                            seq,
+                            Some(NativeEntryMeta::Thinking),
+                        );
+                    } else {
+                        self.push_native_entry(
+                            ChatRole::Assistant,
+                            text,
+                            source,
+                            false,
+                            time.clone(),
+                            seq,
+                            None,
+                        );
+                    }
                 }
             }
             "assistant/attempt" => {
                 self.timeline.retain(|entry| !entry.streaming);
-                self.streaming_attempts.clear();
+                self.clear_streaming_state();
             }
             "tool/call" => {
-                let name = data.get("name").and_then(Value::as_str).unwrap_or_default();
-                let arguments = data.get("arguments").and_then(Value::as_str).unwrap_or("");
-                let snippet = truncate_display(arguments.trim(), 120);
-                let text = if snippet.is_empty() {
-                    i18n::t_args("tui.native.tool_call", &[("name", name)])
-                } else {
-                    i18n::t_args(
-                        "tui.native.tool_call_detail",
-                        &[("name", name), ("detail", snippet.as_str())],
-                    )
-                };
-                let id = self.alloc_entry_id();
-                self.timeline.push(ChatEntry {
-                    id,
-                    role: ChatRole::System,
-                    text,
-                    source: EntrySource::System,
-                    streaming: false,
+                let name = data
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let arguments = data
+                    .get("arguments")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let call_id = data
+                    .get("callId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let id = self.push_native_entry(
+                    ChatRole::System,
+                    arguments.clone(),
+                    EntrySource::System,
+                    false,
                     time,
                     seq,
-                    history_key: None,
-                });
+                    Some(NativeEntryMeta::ToolCall {
+                        call_id: call_id.clone(),
+                        name,
+                        arguments,
+                        result: None,
+                        is_error: false,
+                    }),
+                );
+                if !call_id.is_empty() {
+                    self.tool_calls.insert(call_id, id);
+                }
             }
             "tool/result" => {
-                let text = content_text(data.pointer("/message/content"));
-                let cleaned = truncate_display(text.trim(), 240);
-                if !cleaned.is_empty() {
-                    let id = self.alloc_entry_id();
-                    self.timeline.push(ChatEntry {
-                        id,
-                        role: if data
-                            .pointer("/message/isError")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false)
+                let call_id = data
+                    .pointer("/message/toolCallId")
+                    .and_then(Value::as_str)
+                    .or_else(|| {
+                        data.pointer("/message/source/callId")
+                            .and_then(Value::as_str)
+                    })
+                    .or_else(|| data.get("callId").and_then(Value::as_str))
+                    .unwrap_or_default()
+                    .to_owned();
+                let is_error = data
+                    .pointer("/message/isError")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let mut result_text = content_text(data.pointer("/message/content"));
+                if result_text.trim().is_empty() {
+                    if let Some(reason) = data.pointer("/error/reason").and_then(Value::as_str) {
+                        result_text = reason.to_owned();
+                    }
+                }
+                let mut diffs = parse_diffs(data.get("meta"));
+                let entry_id = self
+                    .tool_calls
+                    .get(&call_id)
+                    .copied()
+                    .filter(|id| self.timeline.iter().any(|entry| entry.id == *id));
+                let existing_meta = entry_id.and_then(|id| self.entry_meta.get(&id).cloned());
+                let (name, arguments) = match &existing_meta {
+                    Some(NativeEntryMeta::ToolCall {
+                        name, arguments, ..
+                    }) => (name.clone(), arguments.clone()),
+                    _ => (String::new(), String::new()),
+                };
+                if diffs.is_empty() && !is_error {
+                    if let Some(synthesized) = synthesize_edit_diffs(&name, &arguments) {
+                        diffs = synthesized;
+                    }
+                }
+                if let Some(entry_id) = entry_id {
+                    if !diffs.is_empty() {
+                        self.entry_meta
+                            .insert(entry_id, NativeEntryMeta::CodeEdit { call_id, diffs });
+                        if let Some(entry) =
+                            self.timeline.iter_mut().find(|entry| entry.id == entry_id)
                         {
+                            entry.text = result_text;
+                            entry.role = if is_error {
+                                ChatRole::Error
+                            } else {
+                                ChatRole::System
+                            };
+                            entry.source = EntrySource::System;
+                        }
+                    } else if let Some(NativeEntryMeta::ToolCall {
+                        call_id: existing_call,
+                        name,
+                        arguments,
+                        ..
+                    }) = existing_meta
+                    {
+                        let result = if result_text.trim().is_empty() {
+                            None
+                        } else {
+                            Some(result_text)
+                        };
+                        self.entry_meta.insert(
+                            entry_id,
+                            NativeEntryMeta::ToolCall {
+                                call_id: existing_call,
+                                name,
+                                arguments,
+                                result,
+                                is_error,
+                            },
+                        );
+                    }
+                } else if !diffs.is_empty() {
+                    self.push_native_entry(
+                        ChatRole::System,
+                        result_text,
+                        EntrySource::System,
+                        false,
+                        time,
+                        seq,
+                        Some(NativeEntryMeta::CodeEdit { call_id, diffs }),
+                    );
+                } else {
+                    self.push_native_entry(
+                        if is_error {
                             ChatRole::Error
                         } else {
                             ChatRole::System
                         },
-                        text: cleaned,
-                        source: EntrySource::System,
-                        streaming: false,
+                        result_text,
+                        EntrySource::System,
+                        false,
                         time,
                         seq,
-                        history_key: None,
-                    });
+                        Some(NativeEntryMeta::ToolResult {
+                            call_id,
+                            name,
+                            is_error,
+                        }),
+                    );
                 }
             }
             "turn/end" => {
                 self.running = false;
                 self.timeline.retain(|entry| !entry.streaming);
-                self.streaming_attempts.clear();
+                self.clear_streaming_state();
             }
             _ => {}
         }
@@ -1660,8 +1964,11 @@ impl NativeState {
             return;
         }
         let saved_timeline = std::mem::take(&mut self.timeline);
+        let saved_meta = std::mem::take(&mut self.entry_meta);
+        let saved_expanded = std::mem::take(&mut self.expanded_entries);
         let saved_seen = std::mem::take(&mut self.seen_seqs);
         let saved_attempts = std::mem::take(&mut self.streaming_attempts);
+        let saved_thinking = std::mem::take(&mut self.streaming_thinking);
         for event in records {
             if let Some(seq) = event.get("seq").and_then(Value::as_u64) {
                 self.seen_seqs.insert(seq);
@@ -1669,12 +1976,15 @@ impl NativeState {
             self.apply_session_event(&event, false);
         }
         let older_timeline = std::mem::take(&mut self.timeline);
+        self.entry_meta.extend(saved_meta);
+        self.expanded_entries = saved_expanded;
         self.timeline = older_timeline;
         self.timeline.extend(saved_timeline);
         self.seen_seqs = saved_seen;
         for (key, value) in saved_attempts {
             self.streaming_attempts.insert(key, value);
         }
+        self.streaming_thinking = saved_thinking;
     }
 
     pub fn modal_model_choices(&self) -> Vec<ModelChoice> {
@@ -2011,6 +2321,104 @@ fn localized_text(map: &serde_json::Map<String, Value>) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn parse_diffs(meta: Option<&Value>) -> Vec<NativeDiff> {
+    let Some(items) = meta
+        .and_then(|value| value.get("diffs"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut diffs = Vec::new();
+    for item in items {
+        let Some(path) = item.get("path").and_then(Value::as_str) else {
+            continue;
+        };
+        let old_text = match item.get("oldText") {
+            Some(Value::Null) | None => None,
+            Some(Value::String(text)) => Some(text.clone()),
+            _ => continue,
+        };
+        let new_text = match item.get("newText") {
+            Some(Value::Null) | None => None,
+            Some(Value::String(text)) => Some(text.clone()),
+            _ => continue,
+        };
+        if old_text.is_none() && new_text.is_none() {
+            continue;
+        }
+        diffs.push(NativeDiff {
+            path: path.to_owned(),
+            old_text,
+            new_text,
+        });
+    }
+    diffs
+}
+
+fn synthesize_edit_diffs(name: &str, arguments: &str) -> Option<Vec<NativeDiff>> {
+    let parsed: Value = serde_json::from_str(arguments).ok()?;
+    let path = ["file_path", "filePath", "path"]
+        .iter()
+        .find_map(|key| parsed.get(*key).and_then(Value::as_str))
+        .unwrap_or_default()
+        .to_owned();
+    match name {
+        "write" => {
+            let content = parsed.get("content").and_then(Value::as_str)?;
+            Some(vec![NativeDiff {
+                path,
+                old_text: None,
+                new_text: Some(content.to_owned()),
+            }])
+        }
+        "edit" => {
+            let old = parsed
+                .get("old_string")
+                .or_else(|| parsed.get("oldString"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let new = parsed
+                .get("new_string")
+                .or_else(|| parsed.get("newString"))
+                .and_then(Value::as_str)?;
+            Some(vec![NativeDiff {
+                path,
+                old_text: old,
+                new_text: Some(new.to_owned()),
+            }])
+        }
+        _ => None,
+    }
+}
+
+fn stream_reasoning(stream: Option<&Value>) -> String {
+    let mut output = String::new();
+    if let Some(records) = stream.and_then(Value::as_array) {
+        for record in records {
+            match record.get("type").and_then(Value::as_str) {
+                Some("reasoning-chunks") => {
+                    if let Some(texts) = record.get("texts").and_then(Value::as_array) {
+                        for text in texts.iter().filter_map(Value::as_str) {
+                            output.push_str(text);
+                        }
+                    }
+                }
+                Some("chunk") => {
+                    if let Some(chunk) = record.get("chunk") {
+                        if chunk.get("type").and_then(Value::as_str) == Some("reasoning-delta") {
+                            if let Some(text) = chunk.get("text").and_then(Value::as_str) {
+                                output.push_str(text);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    output
+}
+
 fn content_text(content: Option<&Value>) -> String {
     let Some(blocks) = content.and_then(Value::as_array) else {
         return String::new();
@@ -2056,16 +2464,6 @@ fn stream_text(stream: Option<&Value>) -> String {
         }
     }
     output
-}
-
-fn truncate_display(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
-        text.to_owned()
-    } else {
-        let mut result: String = text.chars().take(max_chars).collect();
-        result.push('…');
-        result
-    }
 }
 
 pub fn normalize_directory(path: &Path) -> PathBuf {
@@ -2244,6 +2642,143 @@ mod tests {
             .timeline
             .iter()
             .any(|entry| entry.streaming && entry.text == "正在处理"));
+    }
+
+    #[test]
+    fn snapshot_classifies_context_thinking_tools_and_code_edits() {
+        use super::{NativeDiff, NativeEntryMeta};
+        let mut state = NativeState::new(PathBuf::from("/tmp/project"), false);
+        state.current_session = Some("s-1".to_owned());
+        state.on_follow_frame(
+            "s-1",
+            &json!({
+                "type": "snapshot",
+                "header": {"version": 4, "id": "s-1", "createdAt": 1, "cwd": "/tmp/project", "isSeeded": false},
+                "cursor": 8,
+                "records": [
+                    {"type": "event", "event": {"type": "system/message", "seq": 1, "time": 1, "data": {"turn": 1, "step": 1, "message": {"role": "system", "content": [{"type": "text", "text": "SYS-PROMPT"}], "source": {"kind": "system-prompt"}}}}},
+                    {"type": "event", "event": {"type": "user/message", "seq": 2, "time": 2, "data": {"id": "u1", "role": "user", "content": [{"type": "text", "text": "人类提问"}], "source": {"kind": "user"}}}},
+                    {"type": "event", "event": {"type": "user/message", "seq": 3, "time": 3, "data": {"id": "c1", "role": "user", "content": [{"type": "text", "text": "CTX-BODY"}], "source": {"kind": "runtime-context", "form": "snapshot"}}}},
+                    {"type": "event", "event": {"type": "assistant/message", "seq": 4, "time": 4, "data": {"turn": 1, "step": 1, "message": {"role": "assistant", "content": [{"type": "reasoning", "text": "THINK-BODY"}, {"type": "text", "text": "AGENT REPLY"}, {"type": "tool-call", "id": "tc1", "name": "bash", "arguments": "{}"}]}, "stream": []}}},
+                    {"type": "event", "event": {"type": "tool/call", "seq": 5, "time": 5, "data": {"turn": 1, "step": 1, "callId": "tc1", "name": "bash", "arguments": "{\"command\":\"ls\",\"description\":\"List files\"}"}}},
+                    {"type": "event", "event": {"type": "tool/result", "seq": 6, "time": 6, "data": {"message": {"role": "tool", "toolCallId": "tc1", "content": [{"type": "text", "text": "RESULT-TEXT"}]}, "meta": {"cwd": "/tmp"}}}},
+                    {"type": "event", "event": {"type": "tool/call", "seq": 7, "time": 7, "data": {"turn": 1, "step": 1, "callId": "tc2", "name": "edit", "arguments": "{\"file_path\":\"src/lib.rs\",\"old_string\":\"old\",\"new_string\":\"new\"}"}}},
+                    {"type": "event", "event": {"type": "tool/result", "seq": 8, "time": 8, "data": {"message": {"role": "tool", "toolCallId": "tc2", "content": [{"type": "text", "text": "Updated src/lib.rs"}]}, "meta": {"path": "src/lib.rs", "diffs": [{"path": "src/lib.rs", "oldText": "a\nold\nb", "newText": "a\nnew\nb"}]}}}},
+                    {"type": "event", "event": {"type": "tool/call", "seq": 9, "time": 9, "data": {"turn": 1, "step": 1, "callId": "tc3", "name": "edit", "arguments": "{\"file_path\":\"fallback.rs\",\"old_string\":\"x\",\"new_string\":\"y\"}"}}},
+                    {"type": "event", "event": {"type": "tool/result", "seq": 10, "time": 10, "data": {"message": {"role": "tool", "toolCallId": "tc3", "content": [{"type": "text", "text": "ok"}]}}}}
+                ],
+                "hasMore": false,
+                "projections": {"asOfSeq": 10, "values": {"title": "折叠"}}
+            }),
+        );
+        assert_eq!(state.timeline.len(), 8, "{:#?}", state.timeline);
+        assert_eq!(state.timeline[1].role, ChatRole::User);
+        assert_eq!(state.timeline[1].text, "人类提问");
+        assert_eq!(
+            state.entry_meta.get(&state.timeline[0].id),
+            Some(&NativeEntryMeta::SystemPrompt)
+        );
+        assert_eq!(
+            state.entry_meta.get(&state.timeline[2].id),
+            Some(&NativeEntryMeta::ContextInjection {
+                label: "runtime-context".to_owned()
+            })
+        );
+        assert_eq!(
+            state.entry_meta.get(&state.timeline[3].id),
+            Some(&NativeEntryMeta::Thinking)
+        );
+        assert_eq!(state.timeline[4].role, ChatRole::Assistant);
+        assert_eq!(state.timeline[4].text, "AGENT REPLY");
+        match state.entry_meta.get(&state.timeline[5].id) {
+            Some(NativeEntryMeta::ToolCall {
+                name,
+                result,
+                is_error,
+                ..
+            }) => {
+                assert_eq!(name, "bash");
+                assert_eq!(result.as_deref(), Some("RESULT-TEXT"));
+                assert!(!is_error);
+            }
+            other => panic!("expected merged tool call, got {other:?}"),
+        }
+        match state.entry_meta.get(&state.timeline[6].id) {
+            Some(NativeEntryMeta::CodeEdit { diffs, .. }) => {
+                assert_eq!(
+                    diffs,
+                    &vec![NativeDiff {
+                        path: "src/lib.rs".to_owned(),
+                        old_text: Some("a\nold\nb".to_owned()),
+                        new_text: Some("a\nnew\nb".to_owned()),
+                    }]
+                );
+            }
+            other => panic!("expected code edit, got {other:?}"),
+        }
+        match state.entry_meta.get(&state.timeline[7].id) {
+            Some(NativeEntryMeta::CodeEdit { diffs, .. }) => {
+                assert_eq!(
+                    diffs,
+                    &vec![NativeDiff {
+                        path: "fallback.rs".to_owned(),
+                        old_text: Some("x".to_owned()),
+                        new_text: Some("y".to_owned()),
+                    }]
+                );
+            }
+            other => panic!("expected synthesized code edit, got {other:?}"),
+        }
+        let id = state.timeline[0].id;
+        state.toggle_entry_expanded(id);
+        assert!(state.expanded_entries.contains(&id));
+        state.toggle_entry_expanded(id);
+        assert!(!state.expanded_entries.contains(&id));
+    }
+
+    #[test]
+    fn streaming_reasoning_chunks_create_collapsed_thinking_entry() {
+        use super::NativeEntryMeta;
+        let mut state = NativeState::new(PathBuf::from("/tmp/project"), false);
+        state.current_session = Some("s-1".to_owned());
+        state.on_follow_frame(
+            "s-1",
+            &json!({"type": "assistant-stream", "frame": {"type": "start", "attemptId": "a1", "revision": 1, "startedAfterSeq": 0, "turn": 1, "step": 1}}),
+        );
+        for (index, (chunk_type, text)) in [
+            ("reasoning-delta", "推理"),
+            ("reasoning-delta", "中"),
+            ("text-delta", "回复"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            state.on_follow_frame(
+                "s-1",
+                &json!({
+                    "type": "assistant-stream",
+                    "frame": {
+                        "type": "chunk",
+                        "attemptId": "a1",
+                        "revision": 1,
+                        "index": index,
+                        "time": 1,
+                        "chunk": {"type": chunk_type, "index": 0, "text": text}
+                    }
+                }),
+            );
+        }
+        let thinking = state
+            .timeline
+            .iter()
+            .find(|entry| state.entry_meta.get(&entry.id) == Some(&NativeEntryMeta::Thinking))
+            .expect("thinking entry");
+        assert_eq!(thinking.text, "推理中");
+        assert!(thinking.streaming);
+        assert!(state
+            .timeline
+            .iter()
+            .any(|entry| entry.role == ChatRole::Assistant && entry.text == "回复"));
     }
 
     #[test]

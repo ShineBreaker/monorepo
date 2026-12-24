@@ -34,6 +34,7 @@ pub enum ClickAction {
     NativeNewSession,
     NativeWorkspace(String),
     NativeSession(String),
+    NativeToggleEntry(EntryId),
     OpenDirectory,
     OpenModelPicker,
     OpenSessionPicker,
@@ -1486,7 +1487,7 @@ impl App {
                 .max(1);
             return usize::from(home_width.saturating_sub(5)).max(1);
         }
-        let sidebar = if self.sidebar_docked() { 42 } else { 0 };
+        let sidebar = self.sidebar_width();
         let pane = usize::from(self.viewport.0.saturating_sub(sidebar));
         let margin = if pane < 20 {
             0
@@ -1507,11 +1508,33 @@ impl App {
     }
 
     pub fn sidebar_docked(&self) -> bool {
-        self.is_wide_terminal() && !self.sidebar_hidden
+        if self.sidebar_hidden {
+            return false;
+        }
+        match self.mode {
+            ChatMode::Workspace => self.is_wide_terminal(),
+            // Bot 页保留旧版左侧机器人侧栏：48 列起按宽度响应式停靠，Ctrl+B 可隐藏/恢复。
+            ChatMode::Bot => self.viewport.0 >= 48,
+        }
+    }
+
+    pub fn sidebar_width(&self) -> u16 {
+        if !self.sidebar_docked() {
+            return 0;
+        }
+        match self.mode {
+            ChatMode::Workspace => 42.min(self.viewport.0),
+            ChatMode::Bot => match self.viewport.0 {
+                48..=59 => 16,
+                60..=71 => 20,
+                _ => 24,
+            }
+            .min(self.viewport.0),
+        }
     }
 
     pub fn sidebar_overlay_open(&self) -> bool {
-        !self.is_wide_terminal() && self.sidebar_overlay
+        self.mode == ChatMode::Workspace && !self.is_wide_terminal() && self.sidebar_overlay
     }
 
     pub fn set_viewport(&mut self, width: u16, height: u16) {
@@ -1522,10 +1545,18 @@ impl App {
     }
 
     fn toggle_sidebar(&mut self) {
-        if self.is_wide_terminal() {
-            self.sidebar_hidden = !self.sidebar_hidden;
-        } else {
-            self.sidebar_overlay = !self.sidebar_overlay;
+        match self.mode {
+            ChatMode::Workspace => {
+                if self.is_wide_terminal() {
+                    self.sidebar_hidden = !self.sidebar_hidden;
+                } else {
+                    self.sidebar_overlay = !self.sidebar_overlay;
+                }
+            }
+            ChatMode::Bot => {
+                self.sidebar_hidden = !self.sidebar_hidden;
+                self.sidebar_overlay = false;
+            }
         }
     }
 
@@ -2108,6 +2139,14 @@ impl App {
             }
             ClickAction::NativeSession(id) => {
                 self.native.open_session(&id);
+            }
+            ClickAction::NativeToggleEntry(id) => {
+                if self.mode == ChatMode::Workspace
+                    && self.native.modal.is_none()
+                    && !self.help_open
+                {
+                    self.native.toggle_entry_expanded(id);
+                }
             }
             ClickAction::OpenDirectory => self.open_native_directory_modal(),
             ClickAction::OpenModelPicker => self.open_native_model_picker(),
@@ -6279,16 +6318,26 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_b_toggles_docked_sidebar_on_wide_and_overlay_on_narrow() {
+    fn ctrl_b_toggles_bot_left_sidebar_and_workspace_overlay() {
         let mut app = ready_app();
         app.set_viewport(170, 45);
         assert!(app.sidebar_docked());
+        assert_eq!(app.sidebar_width(), 24);
         app.on_key(ctrl('b'));
         assert!(app.sidebar_hidden);
         assert!(!app.sidebar_docked());
         app.on_key(ctrl('b'));
         assert!(!app.sidebar_hidden);
         assert!(app.sidebar_docked());
+        app.set_viewport(80, 24);
+        assert!(app.sidebar_docked());
+        assert_eq!(app.sidebar_width(), 24);
+        app.on_key(ctrl('b'));
+        assert!(app.sidebar_hidden);
+        assert!(!app.sidebar_docked());
+        app.sidebar_hidden = false;
+
+        app.enable_workspace_mode(std::path::PathBuf::from("/tmp/project"), false, None);
         app.set_viewport(80, 24);
         assert!(!app.sidebar_docked());
         app.on_key(ctrl('b'));

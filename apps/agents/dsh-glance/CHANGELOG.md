@@ -13,16 +13,35 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 - TUI workspace mode (default for `dsh-glance --tui [DIR]`): opens the
   current directory (or an explicit directory with `~`/relative expansion and
   exit-code-2 validation) as a workspace over the native DSH client with an
-  opencode-aligned home screen (no top bar, character logo, 75-column centered
-  prompt, directory/footer hints, bottom-right version), direct conversation
+  opencode-layout home screen (no top bar, 75-column centered prompt,
+  directory/footer hints, bottom-right version, own six-line ASCII-art logo,
+  bottom-left Chat/Bot toggle), direct conversation
   flow, `models/catalog` model picker (`Ctrl+G`), new session (`Ctrl+N`) and
   session restore (`Ctrl+S`/sidebar via `session/follow`), workspace grouping
   with an **Unclassified** group, `workspace/create` confirmation when opening
   an unregistered directory (declining keeps the session unclassified),
   `$events` approvals/questions through `$events/result`, cancel/reload/refresh
-  controls, and clickable footer/meta mode buttons. Workspace mode reads DSH
+  controls, clickable footer mode chips, a collapsed transcript (system
+  prompts, context injections, thinking, tool calls/results in low-contrast
+  one-line rows; agent replies visible; code edits preview at most five diff
+  lines with LCS +/- coloring), and click-to-expand/collapse on every folded
+  row and code-edit card. Workspace mode reads DSH
   credentials read-only (no new cookie persisted) and does not block startup
   when DS-Bot binding fails; Bot mode shows a mode-switchable config error.
+- TUI home branding and mode switch placement: replaced the
+  opencode-reminiscent wordmark with dsh-glance's own six-line ASCII-art
+  `dsh-glance` logo in accent color; moved the home mode switch to a two-segment
+  `Chat / Bot` toggle at the bottom-left (`x=2`, `height-2`) aligned with the
+  bottom-right version number (same row, two-column insets), removed the
+  redundant prompt-meta mode-switch hit region and home `Ctrl+T Bot` footer
+  hint, and kept the clickable footer mode chip in session/Bot views.
+- TUI transcript folding (workspace mode): parse real DSH events into
+  `NativeEntryMeta` kinds (system prompt, context injection, thinking, merged
+  tool call/result, code edit diff); collapse system/context/thinking/tool rows
+  by default in faint/muted text and keep agent replies visible; preview code
+  edits to at most five diff lines; click any collapsible row or code-edit
+  card to toggle expansion. Reasoning streaming (`reasoning-delta`) and DSH
+  `meta.diffs` / write-edit argument fallbacks are handled.
 - TUI mouse support in both modes: wheel scrolling (conversation/sidebar/help/
   pickers), clicking sidebar bots/workspaces/sessions/New session, mode/model
   buttons, multiline prompt caret placement, modal choices/buttons, and
@@ -34,11 +53,10 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
   clickable footer/meta buttons.
 
 - TUI (Bot mode): opencode-aligned main chat interface in the existing lightweight
-  ratatui renderer — no top status bar; 2-column chat margins; a 42-column
-  right sidebar docked above 120 columns (raised surface, selected bot
-  name/status, `Bots` section, two-line bot rows, connection/endpoint footer)
-  with `Ctrl+B` dock hide/show and a narrow-terminal right overlay over a
-  scrim; a `┃`/`╹▀` bordered prompt box on `raised.high` with top padding,
+  ratatui renderer — no top status bar; 2-column chat margins; the earlier
+  left bot sidebar restored (16/20/24 columns from 48/60/72 columns, raised
+  surface, selected bot name/status, `Bots` section, two-line bot rows,
+  connection/endpoint footer) with `Ctrl+B` show/hide; a `┃`/`╹▀` bordered prompt box on `raised.high` with top padding,
   growing multiline textarea (`max(H/3, 6)` rows), meta row
   (`bot · status  DS-Bot`) and a muted placeholder; a one-line footer with
   connection info left and opencode-style key hints (bright keys, muted
