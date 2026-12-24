@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
 
 const TOOL_TIMEOUT: Duration = Duration::from_millis(750);
+const WRITE_TIMEOUT: Duration = Duration::from_millis(1500);
 const MAX_CLIPBOARD_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +53,20 @@ fn write_to_tool(program: &str, arguments: &[&str], text: &str) -> bool {
         return false;
     }
     drop(stdin);
-    child.wait().is_ok_and(|status| status.success())
+    let deadline = Instant::now() + WRITE_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(None) | Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
 }
 
 /// 写入系统剪贴板：按当前显示会话优先使用 Wayland / X11 工具，不可用或失败时回退为 OSC 52。
@@ -329,7 +343,8 @@ fn run_tool(program: &str, arguments: &[&str]) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_pasted_text, osc52_sequence, quoted_existing_path};
+    use super::{normalize_pasted_text, osc52_sequence, quoted_existing_path, write_to_tool};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn file_uri_lists_become_paths_and_plain_text_is_untouched() {
@@ -365,5 +380,12 @@ mod tests {
         assert!(sequence.starts_with("\x1b]52;c;"));
         assert!(sequence.ends_with("\x1b\\"));
         assert!(sequence.contains("aGVsbG8="));
+    }
+
+    #[test]
+    fn write_to_tool_times_out_and_kills_hanging_process() {
+        let started = Instant::now();
+        assert!(!write_to_tool("sh", &["-c", "exec sleep 10"], "x"));
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

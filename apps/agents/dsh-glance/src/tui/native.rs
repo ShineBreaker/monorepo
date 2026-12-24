@@ -548,6 +548,7 @@ pub enum NativeModal {
     Approval {
         client_id: String,
         event_id: String,
+        session_id: String,
         tool_name: String,
         reason: Option<String>,
         selected: NativeApprovalChoice,
@@ -756,6 +757,7 @@ pub struct NativeState {
     pub session_title: String,
     pub timeline: Vec<ChatEntry>,
     pub entry_meta: HashMap<EntryId, NativeEntryMeta>,
+    pub meta_revisions: HashMap<EntryId, u64>,
     pub expanded_entries: HashSet<EntryId>,
     pub timeline_loading: bool,
     pub has_older: bool,
@@ -776,10 +778,12 @@ pub struct NativeState {
     pub events_client_id: Option<String>,
     pub pending_commands: Vec<NativeCommand>,
     pending_prompts: Vec<PendingPrompt>,
+    pending_cancel_request: Option<u64>,
     pub reasoning_effort: Option<String>,
     pub receipt: Option<String>,
     pub run_started_at: Option<Instant>,
-    always_allowed_tools: HashSet<String>,
+    always_allowed_tools: HashSet<(String, String)>,
+    redactor: SecretRedactor,
     pending_open_session: Option<String>,
     pending_workspace_create: Option<(u64, PathBuf)>,
     pending_model_request: Option<(u64, ModelChoice)>,
@@ -794,7 +798,7 @@ pub struct NativeState {
 }
 
 impl NativeState {
-    pub fn new(active_dir: PathBuf, ask_workspace_on_load: bool) -> Self {
+    pub fn new(active_dir: PathBuf, ask_workspace_on_load: bool, redactor: SecretRedactor) -> Self {
         let active_dir = normalize_directory(&active_dir);
         Self {
             connection: NativeConnection::Connecting { attempt: 0 },
@@ -809,6 +813,7 @@ impl NativeState {
             session_title: String::new(),
             timeline: Vec::new(),
             entry_meta: HashMap::new(),
+            meta_revisions: HashMap::new(),
             expanded_entries: HashSet::new(),
             timeline_loading: false,
             has_older: false,
@@ -829,10 +834,12 @@ impl NativeState {
             events_client_id: None,
             pending_commands: Vec::new(),
             pending_prompts: Vec::new(),
+            pending_cancel_request: None,
             reasoning_effort: None,
             receipt: None,
             run_started_at: None,
             always_allowed_tools: HashSet::new(),
+            redactor,
             pending_open_session: None,
             pending_workspace_create: None,
             pending_model_request: None,
@@ -930,10 +937,12 @@ impl NativeState {
                     .and_then(Value::as_str)
                     .unwrap_or("error");
                 let text = super::app::sanitize_single_line(
-                    outcome
-                        .and_then(|outcome| outcome.get("text"))
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
+                    &self.redactor.redact(
+                        outcome
+                            .and_then(|outcome| outcome.get("text"))
+                            .and_then(Value::as_str)
+                            .unwrap_or_default(),
+                    ),
                 );
                 if !text.is_empty() {
                     self.notice = Some(text);
@@ -958,8 +967,24 @@ impl NativeState {
 
     fn clear_entry_state(&mut self) {
         self.entry_meta.clear();
+        self.meta_revisions.clear();
         self.expanded_entries.clear();
         self.tool_calls.clear();
+    }
+
+    pub(crate) fn set_entry_meta(&mut self, id: EntryId, meta: NativeEntryMeta) {
+        self.entry_meta.insert(id, meta);
+        let next = self
+            .meta_revisions
+            .get(&id)
+            .copied()
+            .unwrap_or(0)
+            .wrapping_add(1);
+        self.meta_revisions.insert(id, next);
+    }
+
+    pub(crate) fn meta_revision(&self, id: EntryId) -> u64 {
+        self.meta_revisions.get(&id).copied().unwrap_or(0)
     }
 
     fn clear_streaming_state(&mut self) {
@@ -991,9 +1016,10 @@ impl NativeState {
             time,
             seq,
             history_key: None,
+            revision: 1,
         });
         if let Some(meta) = meta {
-            self.entry_meta.insert(id, meta);
+            self.set_entry_meta(id, meta);
         }
         id
     }
@@ -1101,6 +1127,8 @@ impl NativeState {
         self.running = false;
         self.run_started_at = None;
         self.pending_prompts.clear();
+        self.pending_cancel_request = None;
+        self.always_allowed_tools.clear();
         self.seen_seqs.clear();
         self.streaming_attempts.clear();
         self.streaming_thinking.clear();
@@ -1133,6 +1161,8 @@ impl NativeState {
         self.running = session.running;
         self.run_started_at = session.running.then(Instant::now);
         self.pending_prompts.clear();
+        self.pending_cancel_request = None;
+        self.always_allowed_tools.clear();
         self.pending_open_session = None;
         self.seen_seqs.clear();
         self.streaming_attempts.clear();
@@ -1401,11 +1431,11 @@ impl NativeState {
             ..
         }) = self.modal.as_mut()
         {
-            *loading = !query.is_empty();
+            results.clear();
+            *selected = 0;
             *slot = Some(request_id);
+            *loading = !query.is_empty();
             if query.is_empty() {
-                results.clear();
-                *selected = 0;
                 return;
             }
         }
@@ -1475,6 +1505,7 @@ impl NativeState {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         self.show_home = false;
         if !self.running {
@@ -1533,10 +1564,19 @@ impl NativeState {
             return;
         }
         let request_id = self.alloc_request_id();
+        self.pending_cancel_request = Some(request_id);
         self.pending_commands.push(NativeCommand::CancelSession {
             request_id,
             session_id,
         });
+    }
+
+    fn clear_stale_cancel_notice(&mut self) {
+        if let Some(notice) = &self.notice {
+            if notice == &i18n::t("tui.notice.ctrl_c_stop") {
+                self.notice = None;
+            }
+        }
     }
 
     pub fn request_older_page(&mut self) {
@@ -1736,15 +1776,14 @@ impl NativeState {
                     let pending = self.pending_prompts.remove(index);
                     self.timeline
                         .retain(|entry| entry.id != pending.user_entry_id);
-                    if self.current_session.is_none() {
-                        if self.timeline.is_empty() {
-                            self.show_home = true;
-                        }
-                        if self.pending_prompts.is_empty() {
-                            self.running = false;
-                            self.run_started_at = None;
-                            self.timeline_loading = false;
-                        }
+                    if self.current_session.is_none() && self.timeline.is_empty() {
+                        self.show_home = true;
+                    }
+                    if self.pending_prompts.is_empty() && self.streaming_attempts.is_empty() {
+                        self.running = false;
+                        self.run_started_at = None;
+                        self.timeline_loading = false;
+                        self.clear_stale_cancel_notice();
                     }
                     self.append_error_entry(&error);
                 }
@@ -1947,7 +1986,7 @@ impl NativeState {
                 );
                 if current {
                     let hits = match (&result, &self.sessions) {
-                        (Ok(value), sessions) => parse_search_hits(value, sessions),
+                        (Ok(value), sessions) => parse_search_hits(value, sessions, &self.redactor),
                         (Err(_), _) => Vec::new(),
                     };
                     if let Some(NativeModal::GlobalSearch {
@@ -1968,21 +2007,34 @@ impl NativeState {
                 }
             }
             NativeEvent::OperationSettled { request_id, result } => {
+                if self.pending_cancel_request == Some(request_id) {
+                    self.pending_cancel_request = None;
+                    if result.is_ok() && self.pending_prompts.is_empty() {
+                        self.running = false;
+                        self.run_started_at = None;
+                        self.timeline_loading = false;
+                        self.clear_stale_cancel_notice();
+                    }
+                }
                 if let Err(error) = result {
                     let _ = request_id;
                     self.append_error_entry(&error);
                 }
             }
         }
+        if !self.running {
+            self.clear_stale_cancel_notice();
+        }
     }
 
     fn append_error_entry(&mut self, error: &UiError) {
         let locale = i18n::active();
         let mut text = error.render_title(locale);
-        if let Some(detail) = error.render_detail(locale, &SecretRedactor::none()) {
+        if let Some(detail) = error.render_detail(locale, &self.redactor) {
             text.push_str(": ");
             text.push_str(&detail);
         }
+        let text = super::app::sanitize_display_text(&text);
         let id = self.alloc_entry_id();
         self.timeline.push(ChatEntry {
             id,
@@ -1993,6 +2045,7 @@ impl NativeState {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
     }
 
@@ -2026,6 +2079,12 @@ impl NativeState {
                             .and_then(Value::as_str)
                             .unwrap_or_default()
                             .to_owned();
+                        let session_id = frame
+                            .get("agentId")
+                            .or_else(|| request.get("sessionId"))
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned();
                         let reason = request
                             .get("reason")
                             .and_then(Value::as_str)
@@ -2036,7 +2095,14 @@ impl NativeState {
                                     .and_then(Value::as_object)
                                     .and_then(localized_text)
                             });
-                        if self.always_allowed_tools.contains(&tool_name) {
+                        if self
+                            .current_session
+                            .as_deref()
+                            .is_some_and(|current| current == session_id.as_str())
+                            && self
+                                .always_allowed_tools
+                                .contains(&(session_id.clone(), tool_name.clone()))
+                        {
                             let request_id = self.alloc_request_id();
                             self.pending_commands.push(NativeCommand::AnswerEvents {
                                 request_id,
@@ -2052,6 +2118,7 @@ impl NativeState {
                             self.open_modal(NativeModal::Approval {
                                 client_id,
                                 event_id,
+                                session_id,
                                 tool_name,
                                 reason,
                                 selected: NativeApprovalChoice::AllowOnce,
@@ -2288,6 +2355,7 @@ impl NativeState {
                                 self.timeline.iter_mut().find(|entry| entry.id == entry_id)
                             {
                                 entry.text.push_str(text);
+                                entry.bump_revision();
                             }
                         }
                     }
@@ -2316,6 +2384,7 @@ impl NativeState {
                             self.timeline.iter_mut().find(|entry| entry.id == entry_id)
                         {
                             entry.text.push_str(text);
+                            entry.bump_revision();
                         }
                     }
                     _ => {}
@@ -2331,6 +2400,7 @@ impl NativeState {
                 if abandoned {
                     self.timeline.retain(|entry| !entry.streaming);
                     self.running = false;
+                    self.clear_stale_cancel_notice();
                 }
             }
             _ => {}
@@ -2557,8 +2627,7 @@ impl NativeState {
                 }
                 if let Some(entry_id) = entry_id {
                     if !diffs.is_empty() {
-                        self.entry_meta
-                            .insert(entry_id, NativeEntryMeta::CodeEdit { call_id, diffs });
+                        self.set_entry_meta(entry_id, NativeEntryMeta::CodeEdit { call_id, diffs });
                         if let Some(entry) =
                             self.timeline.iter_mut().find(|entry| entry.id == entry_id)
                         {
@@ -2569,6 +2638,7 @@ impl NativeState {
                                 ChatRole::System
                             };
                             entry.source = EntrySource::System;
+                            entry.bump_revision();
                         }
                     } else if let Some(NativeEntryMeta::ToolCall {
                         call_id: existing_call,
@@ -2582,7 +2652,7 @@ impl NativeState {
                         } else {
                             Some(result_text)
                         };
-                        self.entry_meta.insert(
+                        self.set_entry_meta(
                             entry_id,
                             NativeEntryMeta::ToolCall {
                                 call_id: existing_call,
@@ -2627,6 +2697,7 @@ impl NativeState {
                 self.running = false;
                 self.timeline.retain(|entry| !entry.streaming);
                 self.clear_streaming_state();
+                self.clear_stale_cancel_notice();
             }
             _ => {}
         }
@@ -2658,6 +2729,7 @@ impl NativeState {
         }
         let saved_timeline = std::mem::take(&mut self.timeline);
         let saved_meta = std::mem::take(&mut self.entry_meta);
+        let saved_meta_revisions = std::mem::take(&mut self.meta_revisions);
         let saved_expanded = std::mem::take(&mut self.expanded_entries);
         let saved_seen = std::mem::take(&mut self.seen_seqs);
         let saved_attempts = std::mem::take(&mut self.streaming_attempts);
@@ -2670,6 +2742,7 @@ impl NativeState {
         }
         let older_timeline = std::mem::take(&mut self.timeline);
         self.entry_meta.extend(saved_meta);
+        self.meta_revisions.extend(saved_meta_revisions);
         self.expanded_entries = saved_expanded;
         self.timeline = older_timeline;
         self.timeline.extend(saved_timeline);
@@ -2777,6 +2850,7 @@ impl NativeState {
         let Some(NativeModal::Approval {
             client_id,
             event_id,
+            session_id,
             tool_name,
             ..
         }) = self.modal.take()
@@ -2788,8 +2862,12 @@ impl NativeState {
             NativeApprovalChoice::Reject => "rejected",
             NativeApprovalChoice::AllowOnce | NativeApprovalChoice::AllowAlways => "allowed-once",
         };
-        if choice == NativeApprovalChoice::AllowAlways && !tool_name.trim().is_empty() {
-            self.always_allowed_tools.insert(tool_name.clone());
+        if choice == NativeApprovalChoice::AllowAlways
+            && !tool_name.trim().is_empty()
+            && !session_id.trim().is_empty()
+        {
+            self.always_allowed_tools
+                .insert((session_id, tool_name.clone()));
             self.receipt = Some(i18n::t_args(
                 "tui.toast.always_allowed",
                 &[("tool", tool_name.as_str())],
@@ -2920,7 +2998,11 @@ impl NativeState {
     }
 }
 
-fn parse_search_hits(value: &Value, sessions: &[SessionInfo]) -> Vec<SearchHit> {
+fn parse_search_hits(
+    value: &Value,
+    sessions: &[SessionInfo],
+    redactor: &SecretRedactor,
+) -> Vec<SearchHit> {
     value
         .get("items")
         .and_then(Value::as_array)
@@ -2938,10 +3020,14 @@ fn parse_search_hits(value: &Value, sessions: &[SessionInfo]) -> Vec<SearchHit> 
                         .find(|session| session.id == session_id)
                         .map(|session| session.title.clone())
                         .unwrap_or_else(|| i18n::t("tui.native.untitled_session"));
+                    let session_title =
+                        super::app::sanitize_single_line(&redactor.redact(&session_title));
                     let snippet = super::app::sanitize_single_line(
-                        item.get("snippet")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default(),
+                        &redactor.redact(
+                            item.get("snippet")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default(),
+                        ),
                     );
                     Some(SearchHit {
                         session_id,
@@ -3310,7 +3396,8 @@ mod tests {
 
     #[test]
     fn catalog_and_sessions_parse_and_group_by_workspace_and_unclassified() {
-        let mut state = NativeState::new(PathBuf::from("/tmp/project"), false);
+        let mut state =
+            NativeState::new(PathBuf::from("/tmp/project"), false, SecretRedactor::none());
         state.on_event(NativeEvent::Connection {
             phase: NativeConnectPhase::Connected,
             base_url: Some("http://127.0.0.1:3080".to_owned()),
@@ -3345,7 +3432,11 @@ mod tests {
 
     #[test]
     fn explicit_directory_asks_to_add_and_decline_moves_to_unclassified() {
-        let mut state = NativeState::new(PathBuf::from("/tmp/new-place"), true);
+        let mut state = NativeState::new(
+            PathBuf::from("/tmp/new-place"),
+            true,
+            SecretRedactor::none(),
+        );
         state.workspaces.apply(&workspace_frame());
         state.workspaces.loaded = true;
         state.sync_workspace_binding();
@@ -3361,7 +3452,8 @@ mod tests {
 
     #[test]
     fn follow_snapshot_builds_timeline_and_stream_chunks_append_text() {
-        let mut state = NativeState::new(PathBuf::from("/tmp/project"), false);
+        let mut state =
+            NativeState::new(PathBuf::from("/tmp/project"), false, SecretRedactor::none());
         state.current_session = Some("s-1".to_owned());
         state.on_follow_frame(
             "s-1",
@@ -3411,7 +3503,8 @@ mod tests {
     #[test]
     fn snapshot_classifies_context_thinking_tools_and_code_edits() {
         use super::{NativeDiff, NativeEntryMeta};
-        let mut state = NativeState::new(PathBuf::from("/tmp/project"), false);
+        let mut state =
+            NativeState::new(PathBuf::from("/tmp/project"), false, SecretRedactor::none());
         state.current_session = Some("s-1".to_owned());
         state.on_follow_frame(
             "s-1",
@@ -3503,7 +3596,8 @@ mod tests {
     #[test]
     fn streaming_reasoning_chunks_create_collapsed_thinking_entry() {
         use super::NativeEntryMeta;
-        let mut state = NativeState::new(PathBuf::from("/tmp/project"), false);
+        let mut state =
+            NativeState::new(PathBuf::from("/tmp/project"), false, SecretRedactor::none());
         state.current_session = Some("s-1".to_owned());
         state.on_follow_frame(
             "s-1",
@@ -3547,7 +3641,8 @@ mod tests {
 
     #[test]
     fn approvals_and_questions_flow_to_answer_events() {
-        let mut state = NativeState::new(PathBuf::from("/tmp/project"), false);
+        let mut state =
+            NativeState::new(PathBuf::from("/tmp/project"), false, SecretRedactor::none());
         state.on_events_frame(&json!({"type": "ready", "clientId": "client-1", "host": {}}));
         state.on_events_frame(&json!({
             "type": "waterfall",
@@ -3602,7 +3697,7 @@ mod tests {
 
     #[test]
     fn prompt_from_home_creates_session_and_optimistic_user_entry() {
-        let mut state = NativeState::new(PathBuf::from("/tmp/proj"), false);
+        let mut state = NativeState::new(PathBuf::from("/tmp/proj"), false, SecretRedactor::none());
         state.on_event(NativeEvent::Connection {
             phase: NativeConnectPhase::Connected,
             base_url: Some("http://127.0.0.1:3080".to_owned()),
@@ -3652,7 +3747,11 @@ mod tests {
 
     #[test]
     fn workspace_creation_activates_workspace_and_failure_reopens_confirm() {
-        let mut state = NativeState::new(PathBuf::from("/tmp/new-project"), true);
+        let mut state = NativeState::new(
+            PathBuf::from("/tmp/new-project"),
+            true,
+            SecretRedactor::none(),
+        );
         state.workspaces.apply(&workspace_frame());
         state.workspaces.loaded = true;
         state.sync_workspace_binding();
@@ -3683,7 +3782,7 @@ mod tests {
 
     #[test]
     fn open_session_sets_follow_epoch_state_and_model_from_snapshot() {
-        let mut state = NativeState::new(PathBuf::from("/tmp/proj"), false);
+        let mut state = NativeState::new(PathBuf::from("/tmp/proj"), false, SecretRedactor::none());
         state.on_event(NativeEvent::Catalog {
             result: Ok(json!({
                 "default": {"provider": "p", "model": "m"},
@@ -3726,7 +3825,7 @@ mod tests {
 
     #[test]
     fn select_model_with_session_queues_rpc_and_cancel_queues_cancel() {
-        let mut state = NativeState::new(PathBuf::from("/tmp/proj"), false);
+        let mut state = NativeState::new(PathBuf::from("/tmp/proj"), false, SecretRedactor::none());
         state.on_event(NativeEvent::Connection {
             phase: NativeConnectPhase::Connected,
             base_url: None,
@@ -3759,7 +3858,7 @@ mod tests {
 
     #[test]
     fn command_descriptors_load_once_and_execute_applies_result_notice() {
-        let mut state = NativeState::new(PathBuf::from("/tmp/proj"), false);
+        let mut state = NativeState::new(PathBuf::from("/tmp/proj"), false, SecretRedactor::none());
         state.current_session = Some("s-1".to_owned());
         state.input.set_value("/");
         state.maybe_prepare_commands();
@@ -3831,7 +3930,8 @@ mod tests {
     }
     #[test]
     fn session_actions_and_effort_update_state_and_emit_commands() {
-        let mut state = NativeState::new(PathBuf::from("/tmp/project"), false);
+        let mut state =
+            NativeState::new(PathBuf::from("/tmp/project"), false, SecretRedactor::none());
         state.current_session = Some("s-1".to_owned());
         state.session_title = "旧标题".to_owned();
         state.sessions.push(SessionInfo {
@@ -3921,5 +4021,39 @@ mod tests {
         });
         assert_eq!(state.current_session.as_deref(), Some("s-fork"));
         assert!(state.take_receipt().is_some());
+    }
+
+    #[test]
+    fn append_error_entry_and_search_hits_redact_tokens_and_controls() {
+        let redactor = SecretRedactor::new(Some("unit-secret".to_owned()));
+        let mut state = NativeState::new(PathBuf::from("/tmp"), false, redactor.clone());
+        state.append_error_entry(&UiError::Network(
+            "boom unit-secret dsb_live_secret_token \u{1b}[31m".to_owned(),
+        ));
+        let entry = state.timeline.last().expect("error entry");
+        assert!(!entry.text.contains("unit-secret"));
+        assert!(!entry.text.contains("dsb_live_secret_token"));
+        assert!(!entry.text.contains('\u{1b}'));
+        let sessions = vec![SessionInfo {
+            id: "s-1".to_owned(),
+            title: "标题 unit-secret \u{7}".to_owned(),
+            cwd: None,
+            updated_at: 0,
+            running: false,
+            blank: false,
+            origin: None,
+            model: None,
+        }];
+        let hits = parse_search_hits(
+            &json!({"items": [{"sessionId": "s-1", "snippet": "片段 dsb_live_secret_token unit-secret \u{7}"}]}),
+            &sessions,
+            &redactor,
+        );
+        assert_eq!(hits.len(), 1);
+        assert!(!hits[0].session_title.contains("unit-secret"));
+        assert!(!hits[0].session_title.contains('\u{7}'));
+        assert!(!hits[0].snippet.contains("unit-secret"));
+        assert!(!hits[0].snippet.contains("dsb_live_secret_token"));
+        assert!(!hits[0].snippet.contains('\u{7}'));
     }
 }

@@ -23,6 +23,7 @@ use crossterm::event::{
 };
 use ratatui::layout::Rect;
 use std::collections::{HashMap, HashSet};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -137,6 +138,14 @@ pub struct ChatEntry {
     pub seq: Option<u64>,
     /// 历史页生成时定型的去重键（含 part 作用域、seq、角色、清理后文本、time 与页内序号）；非历史条目为 None。
     pub(crate) history_key: Option<HistoryKey>,
+    /// 单调递增的渲染修订号：创建、追加与最终替换文本时递增，渲染缓存键不再哈希全文。
+    pub revision: u64,
+}
+
+impl ChatEntry {
+    pub fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -273,6 +282,7 @@ pub struct CompletionState {
     pub kind: CompletionKind,
     pub selected: usize,
     key: String,
+    rows: Vec<PickerRow>,
 }
 
 #[derive(Clone, Debug)]
@@ -407,6 +417,7 @@ impl App {
     pub fn new(init: AppInit) -> Self {
         let config_error = init.config_error;
         let redactor = init.redactor;
+        let native_redactor = redactor.clone();
         let endpoint_display = init
             .endpoint_display
             .map(|endpoint| sanitize_endpoint_display(&redactor, &endpoint));
@@ -451,7 +462,7 @@ impl App {
             sidebar_hidden: false,
             sidebar_overlay: false,
             mode: ChatMode::Bot,
-            native: NativeState::new(PathBuf::from("."), false),
+            native: NativeState::new(PathBuf::from("."), false, native_redactor),
             hit_regions: Vec::new(),
             sidebar_rect: Rect::default(),
             command_palette: None,
@@ -577,6 +588,18 @@ impl App {
         }
     }
 
+    fn completion_fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.native.active_dir.hash(&mut hasher);
+        for command in &self.native.commands {
+            command.name.hash(&mut hasher);
+            command.description.hash(&mut hasher);
+            command.input_hint.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     pub fn sync_completion(&mut self) {
         if self.in_config_error()
             || self.command_palette.is_some()
@@ -587,17 +610,18 @@ impl App {
             return;
         }
         let (value, cursor) = self.active_input_parts();
+        let fingerprint = self.completion_fingerprint();
         let slash = value
             .strip_prefix('/')
             .filter(|rest| !rest.chars().any(char::is_whitespace));
         let (kind, key) = if let Some(rest) = slash {
-            (CompletionKind::Slash, format!("slash:{rest}"))
+            (CompletionKind::Slash, format!("slash:{rest}:{fingerprint}"))
         } else if self.mode == ChatMode::Workspace {
             match Self::file_mention_at(&value, cursor) {
                 Some(mention) => (
                     CompletionKind::File,
                     format!(
-                        "file:{}:{}:{}",
+                        "file:{}:{}:{}:{fingerprint}",
                         mention.start, mention.query, mention.suffix
                     ),
                 ),
@@ -617,25 +641,36 @@ impl App {
             return;
         }
         self.completion_dismissed = None;
-        let keep_selection = self
-            .completion
-            .as_ref()
-            .filter(|state| state.kind == kind && state.key == key)
-            .map(|state| state.selected)
-            .unwrap_or(0);
+        let previous = self.completion.take();
+        let (keep_selection, cached_rows) = match previous {
+            Some(state) if state.kind == kind && state.key == key => {
+                (state.selected, Some(state.rows))
+            }
+            _ => (0, None),
+        };
+        let rows = cached_rows.unwrap_or_else(|| self.completion_rows_for(kind, &value, cursor));
         self.completion = Some(CompletionState {
             kind,
             selected: keep_selection,
             key,
+            rows,
         });
     }
 
     pub fn completion_rows(&self) -> Vec<PickerRow> {
-        let Some(state) = &self.completion else {
-            return Vec::new();
-        };
-        let (value, cursor) = self.active_input_parts();
-        match state.kind {
+        self.completion
+            .as_ref()
+            .map(|state| state.rows.clone())
+            .unwrap_or_default()
+    }
+
+    fn completion_rows_for(
+        &self,
+        kind: CompletionKind,
+        value: &str,
+        cursor: usize,
+    ) -> Vec<PickerRow> {
+        match kind {
             CompletionKind::Slash => {
                 let query = value.strip_prefix('/').unwrap_or("");
                 let mut scored: Vec<(i32, usize, PickerRow)> = BuiltinCommand::ALL
@@ -661,7 +696,8 @@ impl App {
                         .enumerate()
                         .filter(|(_, command)| BuiltinCommand::from_name(&command.name).is_none())
                         .filter_map(|(index, command)| {
-                            let description = sanitize_single_line(&command.description);
+                            let description =
+                                sanitize_single_line(&self.redactor.redact(&command.description));
                             let score = fuzzy_match(query, &command.name)
                                 .map(|score| score + 15)
                                 .or_else(|| fuzzy_match(query, &description))?;
@@ -669,9 +705,18 @@ impl App {
                                 score,
                                 index,
                                 PickerRow {
-                                    label: format!("/{}", command.name),
+                                    label: format!(
+                                        "/{}",
+                                        sanitize_single_line(&self.redactor.redact(&command.name))
+                                    ),
                                     detail: description,
-                                    badge: command.input_hint.clone().unwrap_or_default(),
+                                    badge: command
+                                        .input_hint
+                                        .as_deref()
+                                        .map(|hint| {
+                                            sanitize_single_line(&self.redactor.redact(hint))
+                                        })
+                                        .unwrap_or_default(),
                                     value: command.name.clone(),
                                     command: None,
                                 },
@@ -686,31 +731,31 @@ impl App {
                 rows
             }
             CompletionKind::File => {
-                let Some(mention) = Self::file_mention_at(&value, cursor) else {
+                let Some(mention) = Self::file_mention_at(value, cursor) else {
                     return Vec::new();
                 };
                 let files = scan_workspace_files(&self.native.active_dir, 5000);
-                let mut scored: Vec<(i32, String)> = files
-                    .into_iter()
+                let mut scored: Vec<(i32, &str)> = files
+                    .iter()
                     .filter_map(|path| {
                         let score = if mention.query.is_empty() {
                             Some(0)
                         } else {
-                            fuzzy_match(&mention.query, &path)
+                            fuzzy_match(&mention.query, path)
                         }?;
-                        Some((score, path))
+                        Some((score, path.as_str()))
                     })
                     .collect();
                 scored
-                    .sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+                    .sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(right.1)));
                 scored
                     .into_iter()
                     .take(50)
                     .map(|(_, path)| PickerRow {
-                        label: path.clone(),
+                        label: path.to_owned(),
                         detail: String::new(),
                         badge: String::new(),
-                        value: path,
+                        value: path.to_owned(),
                         command: None,
                     })
                     .collect()
@@ -779,44 +824,40 @@ impl App {
     }
 
     pub fn handle_completion_key(&mut self, key: &KeyEvent) -> bool {
-        let Some(state) = self.completion.clone() else {
-            return false;
+        let (state_key, selected_state, count) = match self.completion.as_ref() {
+            Some(state) => (state.key.clone(), state.selected, state.rows.len()),
+            None => return false,
         };
-        let rows = self.completion_rows();
-        let count = rows.len();
         match key.code {
             KeyCode::Esc => {
-                self.completion_dismissed = Some(state.key.clone());
+                self.completion_dismissed = Some(state_key);
                 self.completion = None;
                 true
             }
+            KeyCode::Up if count == 0 => false,
             KeyCode::Up => {
-                if count > 0 {
-                    let selected = if state.selected == 0 {
-                        count - 1
-                    } else {
-                        (state.selected - 1).min(count - 1)
-                    };
-                    if let Some(slot) = self.completion.as_mut() {
-                        slot.selected = selected;
-                    }
+                let selected = if selected_state == 0 {
+                    count - 1
+                } else {
+                    (selected_state - 1).min(count - 1)
+                };
+                if let Some(slot) = self.completion.as_mut() {
+                    slot.selected = selected;
                 }
                 true
             }
+            KeyCode::Down if count == 0 => false,
             KeyCode::Down => {
-                if count > 0 {
-                    let selected = (state.selected + 1) % count;
-                    if let Some(slot) = self.completion.as_mut() {
-                        slot.selected = selected;
-                    }
+                let selected = (selected_state + 1) % count;
+                if let Some(slot) = self.completion.as_mut() {
+                    slot.selected = selected;
                 }
                 true
             }
+            KeyCode::Tab if count == 0 => false,
             KeyCode::Tab => {
-                let selected = state.selected.min(count.saturating_sub(1));
-                if count > 0 {
-                    self.apply_completion(selected, false);
-                }
+                let selected = selected_state.min(count.saturating_sub(1));
+                self.apply_completion(selected, false);
                 true
             }
             KeyCode::Enter
@@ -824,7 +865,7 @@ impl App {
                     KeyModifiers::SHIFT | KeyModifiers::CONTROL | KeyModifiers::ALT,
                 ) =>
             {
-                let selected = state.selected.min(count.saturating_sub(1));
+                let selected = selected_state.min(count.saturating_sub(1));
                 if count > 0 {
                     self.apply_completion(selected, true);
                     true
@@ -1188,7 +1229,7 @@ impl App {
                     entry.role == ChatRole::Assistant && !entry.text.trim().is_empty()
                 }),
             }?;
-        Some(sanitize_display_text(&entry.text))
+        Some(sanitize_display_text(&self.redactor.redact(&entry.text)))
     }
 
     fn copy_last_assistant(&mut self) {
@@ -1214,7 +1255,8 @@ impl App {
             }
             _ => i18n::t("tui.export.title"),
         };
-        let mut content = format!("# {}\n\n", sanitize_single_line(&title));
+        let title = sanitize_single_line(&self.redactor.redact(&title));
+        let mut content = format!("# {title}\n\n");
         let entries: Vec<&ChatEntry> = match self.mode {
             ChatMode::Workspace => self.native.timeline.iter().collect(),
             ChatMode::Bot => self.conversation.timeline.iter().collect(),
@@ -1227,7 +1269,8 @@ impl App {
                 ChatRole::System => i18n::t("tui.chat.role_system"),
                 ChatRole::Error => i18n::t("tui.chat.role_error"),
             };
-            content.push_str(&format!("## {}\n\n{}\n\n", role, entry.text.trim()));
+            let text = sanitize_display_text(&self.redactor.redact(&entry.text));
+            content.push_str(&format!("## {role}\n\n{}\n\n", text.trim()));
         }
         let directory = match self.mode {
             ChatMode::Workspace => self.native.active_dir.clone(),
@@ -1237,16 +1280,42 @@ impl App {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_millis())
             .unwrap_or_default();
-        let path = directory.join(format!("dsh-glance-export-{millis}.md"));
-        match std::fs::write(&path, content) {
-            Ok(()) => {
+        let pid = std::process::id();
+        let mut exported = None;
+        for attempt in 0u32..4 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or_default()
+                .wrapping_add(attempt as u128);
+            let path = directory.join(format!("dsh-glance-export-{millis}-{pid}-{nanos}.md"));
+            let opened = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path);
+            match opened {
+                Ok(mut file) => {
+                    if std::io::Write::write_all(&mut file, content.as_bytes()).is_ok() {
+                        exported = Some(path);
+                    }
+                    break;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && attempt < 3 => {
+                    continue;
+                }
+                Err(_) => break,
+            }
+        }
+        match exported {
+            Some(path) => {
                 let display = path.display().to_string();
                 self.set_toast(i18n::t_args(
                     "tui.toast.exported",
                     &[("path", display.as_str())],
                 ));
             }
-            Err(_) => self.set_toast(i18n::t("tui.toast.export_failed")),
+            None => self.set_toast(i18n::t("tui.toast.export_failed")),
         }
     }
 
@@ -1401,13 +1470,13 @@ impl App {
                 .native
                 .current_session
                 .as_deref()
-                .map(sanitize_single_line);
+                .map(|id| sanitize_single_line(&self.redactor.redact(id)));
             let title_source = if !self.native.session_title.trim().is_empty() {
                 self.native.session_title.clone()
             } else {
                 self.native.active_dir_display()
             };
-            let bot_title = Some(sanitize_single_line(&title_source));
+            let bot_title = Some(sanitize_single_line(&self.redactor.redact(&title_source)));
             let pending = match &self.native.modal {
                 Some(NativeModal::Approval {
                     tool_name, reason, ..
@@ -1456,7 +1525,7 @@ impl App {
         }
         let (bot_key, bot_title) = match self.selected_bot() {
             Some(row) => (
-                Some(sanitize_single_line(&row.summary.id)),
+                Some(sanitize_single_line(&self.redactor.redact(&row.summary.id))),
                 Some(display_title_for_row(row, &self.redactor)),
             ),
             None => (None, None),
@@ -1605,6 +1674,7 @@ impl App {
             time,
             seq,
             history_key: None,
+            revision: 1,
         });
         self.note_content_activity();
         id
@@ -1626,7 +1696,10 @@ impl App {
     fn mark_assistant_streaming(&mut self, streaming: bool) {
         if let Some(id) = self.active_run.as_ref().map(|run| run.assistant_entry_id) {
             if let Some(entry) = self.find_entry_mut(id) {
-                entry.streaming = streaming;
+                if entry.streaming != streaming {
+                    entry.streaming = streaming;
+                    entry.bump_revision();
+                }
             }
         }
     }
@@ -1656,10 +1729,15 @@ impl App {
                 } else {
                     current
                 };
-                if !final_text.is_empty() {
+                let mut changed = entry.streaming;
+                if !final_text.is_empty() && entry.text != final_text {
                     entry.text = final_text;
+                    changed = true;
                 }
                 entry.streaming = false;
+                if changed {
+                    entry.bump_revision();
+                }
             }
         }
         self.active_run = None;
@@ -2056,6 +2134,7 @@ impl App {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         self.conversation.timeline.push(ChatEntry {
             id: assistant_entry_id,
@@ -2066,6 +2145,7 @@ impl App {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         self.active_run = Some(ActiveRun {
             request_id,
@@ -2452,7 +2532,8 @@ impl App {
         start_error: Option<UiError>,
     ) {
         self.mode = ChatMode::Workspace;
-        let mut native = NativeState::new(initial_dir, ask_workspace_on_load);
+        let mut native =
+            NativeState::new(initial_dir, ask_workspace_on_load, self.redactor.clone());
         if let Some(error) = start_error {
             native.connection = NativeConnection::Failed(error);
         }
@@ -2479,6 +2560,7 @@ impl App {
             self.ctrl_c_cancel_requested = false;
         }
         self.sync_osc();
+        self.sync_completion();
     }
 
     pub fn toggle_mode(&mut self) {
@@ -2487,6 +2569,7 @@ impl App {
             ChatMode::Bot => ChatMode::Workspace,
         };
         self.sync_osc();
+        self.sync_completion();
     }
 
     fn native_scroll_up(&mut self, lines: usize) {
@@ -2939,7 +3022,7 @@ impl App {
             NativeModal::GlobalSearch {
                 mut query,
                 mut selected,
-                results,
+                mut results,
                 mut loading,
                 mut request_id,
             } => match key.code {
@@ -2988,12 +3071,13 @@ impl App {
                         let _ = query.handle_key(&key);
                     }
                     let changed = query.value() != previous;
+                    let next_query = query.value().trim().to_owned();
                     if changed {
                         selected = 0;
-                        loading = true;
+                        results.clear();
+                        loading = !next_query.is_empty();
                         request_id = None;
                     }
-                    let next_query = query.value().trim().to_owned();
                     self.native.modal = Some(NativeModal::GlobalSearch {
                         query,
                         selected,
@@ -3001,22 +3085,8 @@ impl App {
                         loading,
                         request_id,
                     });
-                    if changed {
-                        if next_query.is_empty() {
-                            if let Some(NativeModal::GlobalSearch {
-                                results,
-                                loading,
-                                request_id,
-                                ..
-                            }) = self.native.modal.as_mut()
-                            {
-                                results.clear();
-                                *loading = false;
-                                *request_id = None;
-                            }
-                        } else {
-                            self.native.run_search(next_query);
-                        }
+                    if changed && !next_query.is_empty() {
+                        self.native.run_search(next_query);
                     }
                 }
             },
@@ -4414,6 +4484,7 @@ impl App {
             time: draft.time,
             seq: draft.seq,
             history_key: Some(draft.key),
+            revision: 1,
         }
     }
 
@@ -4678,6 +4749,7 @@ impl App {
                         if let Some(entry) = self.find_entry_mut(id) {
                             entry.text.push_str(&cleaned);
                             entry.streaming = true;
+                            entry.bump_revision();
                         }
                         self.note_content_activity();
                     }
@@ -4931,7 +5003,7 @@ fn display_title_for_row(row: &BotRow, redactor: &SecretRedactor) -> String {
 }
 
 /// 端点在 UI/帮助层展示前去掉 userinfo 并脱敏，防止把 URL 中的凭据原样写进页脚/侧栏。
-fn sanitize_endpoint_display(redactor: &SecretRedactor, endpoint: &str) -> String {
+pub(crate) fn sanitize_endpoint_display(redactor: &SecretRedactor, endpoint: &str) -> String {
     let stripped = match url::Url::parse(endpoint) {
         Ok(mut parsed) => {
             let _ = parsed.set_username("");
@@ -5857,6 +5929,7 @@ mod tests {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         app.on_key(plain(KeyCode::Tab));
         assert_eq!(app.selected_bot_id(), Some("bot-b"));
@@ -8283,6 +8356,7 @@ mod tests {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         app.native.entry_meta.insert(42, NativeEntryMeta::Thinking);
         app.on_key(ctrl('p'));
@@ -8605,6 +8679,7 @@ mod tests {
             time: None,
             seq: None,
             history_key: None,
+            revision: 1,
         });
         app.on_key(ctrl('x'));
         app.on_key(plain(KeyCode::Char('x')));
@@ -8632,5 +8707,230 @@ mod tests {
         assert!(app.tick(future));
         assert!(app.toast.is_none());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prompt_failed_existing_session_clears_running_and_allows_quit() {
+        let mut app = workspace_ready("/tmp/project");
+        app.native.input.set_value("重试");
+        app.native.submit_prompt();
+        let request_id = match app.native.drain_commands().pop() {
+            Some(NativeCommand::Prompt { request_id, .. }) => request_id,
+            other => panic!("unexpected {other:?}"),
+        };
+        assert!(app.native.running);
+        app.native.timeline_loading = true;
+        app.on_native_event(NativeEvent::PromptFailed {
+            request_id,
+            error: UiError::Network("boom unit-secret dsb_live_secret_token".to_owned()),
+        });
+        assert!(!app.native.running);
+        assert!(app.native.run_started_at.is_none());
+        assert!(!app.native.timeline_loading);
+        let error_entry = app.native.timeline.last().expect("error entry");
+        assert!(!error_entry.text.contains("unit-secret"));
+        assert!(!error_entry.text.contains("dsb_live_secret_token"));
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('q')));
+        assert_eq!(app.take_quit(), Some(QuitReason::Normal));
+    }
+
+    #[test]
+    fn always_allowed_approval_is_scoped_to_session() {
+        let mut app = workspace_ready("/tmp/project");
+        app.on_native_event(NativeEvent::EventsFrame {
+            frame: json!({"type": "ready", "clientId": "client-1", "host": {}}),
+        });
+        let approval = |agent: &str, event_id: &str| {
+            json!({
+                "type": "waterfall",
+                "event": "approval/request",
+                "eventId": event_id,
+                "agentId": agent,
+                "request": {"toolName": "Bash", "reason": "需要联网"}
+            })
+        };
+        app.on_native_event(NativeEvent::EventsFrame {
+            frame: approval("s-1", "ev-1"),
+        });
+        app.on_key(plain(KeyCode::Char('a')));
+        assert!(app.native.drain_commands().iter().any(|command| matches!(
+            command,
+            NativeCommand::AnswerEvents { outcome, .. }
+                if outcome == &json!({"kind": "result", "value": "allowed-once"})
+        )));
+        app.on_native_event(NativeEvent::EventsFrame {
+            frame: approval("s-2", "ev-2"),
+        });
+        assert!(
+            matches!(app.native.modal, Some(NativeModal::Approval { .. })),
+            "another session's approval must not be auto-allowed"
+        );
+        app.on_key(plain(KeyCode::Esc));
+        app.native.open_session("s-2");
+        app.native.open_session("s-1");
+        app.native.timeline_loading = false;
+        app.on_native_event(NativeEvent::EventsFrame {
+            frame: approval("s-1", "ev-3"),
+        });
+        assert!(
+            matches!(app.native.modal, Some(NativeModal::Approval { .. })),
+            "session switch clears always-allowed tools"
+        );
+    }
+
+    #[test]
+    fn copy_export_and_osc_redact_tokens_and_controls() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = temp_dir("redact-export");
+        let mut app = workspace_ready(&root.to_string_lossy());
+        app.native.timeline.push(ChatEntry {
+            id: 50,
+            role: ChatRole::Assistant,
+            text: "正文 unit-secret dsb_live_secret_token \u{1b}[31m\u{7}".to_owned(),
+            source: EntrySource::LiveStream,
+            streaming: false,
+            time: None,
+            seq: None,
+            history_key: None,
+            revision: 1,
+        });
+        let copied = app.last_assistant_text().expect("assistant text");
+        assert!(!copied.contains("unit-secret"));
+        assert!(!copied.contains("dsb_live_secret_token"));
+        assert!(!copied.contains('\u{1b}'));
+        assert!(!copied.contains('\u{7}'));
+
+        app.native.session_title = "标题 unit-secret \u{7}".to_owned();
+        app.sync_osc();
+        let sequences = app.drain_osc();
+        let title_sequence = sequences
+            .iter()
+            .find(|sequence| sequence.contains("title="))
+            .expect("title osc");
+        let decoded = osc_decoded(title_sequence, "title");
+        assert!(!decoded.contains("unit-secret"));
+        assert!(!decoded.contains('\u{7}'));
+
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('x')));
+        let exported: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md"))
+            .collect();
+        assert_eq!(exported.len(), 1);
+        let path = exported[0].path();
+        let name = path.file_name().unwrap().to_string_lossy();
+        assert!(name.contains(&std::process::id().to_string()));
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("正文"));
+        assert!(!content.contains("unit-secret"));
+        assert!(!content.contains("dsb_live_secret_token"));
+        assert!(!content.contains('\u{1b}'));
+        assert!(!content.contains('\u{7}'));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn global_search_clears_results_on_edit_and_ignores_stale_request_ids() {
+        let mut app = workspace_ready("/tmp/project");
+        app.on_key(ctrl('x'));
+        app.on_key(plain(KeyCode::Char('s')));
+        assert!(matches!(
+            app.native.modal,
+            Some(NativeModal::GlobalSearch { .. })
+        ));
+        app.on_key(plain(KeyCode::Char('a')));
+        let request_a = match app.native.drain_commands().pop() {
+            Some(NativeCommand::SearchSessions { request_id, .. }) => request_id,
+            other => panic!("unexpected {other:?}"),
+        };
+        app.on_key(plain(KeyCode::Char('b')));
+        let request_b = match app.native.drain_commands().pop() {
+            Some(NativeCommand::SearchSessions { request_id, .. }) => request_id,
+            other => panic!("unexpected {other:?}"),
+        };
+        let response = |request_id: u64, snippet: &str| NativeEvent::SessionsSearched {
+            request_id,
+            query: "ab".to_owned(),
+            result: Ok(json!({"items": [{"sessionId": "s-1", "snippet": snippet}]})),
+        };
+        app.on_native_event(response(request_a, "stale"));
+        match &app.native.modal {
+            Some(NativeModal::GlobalSearch {
+                results, loading, ..
+            }) => {
+                assert!(results.is_empty());
+                assert!(*loading);
+            }
+            _ => panic!("expected global search modal"),
+        }
+        app.on_native_event(response(request_b, "latest"));
+        match &app.native.modal {
+            Some(NativeModal::GlobalSearch {
+                results, loading, ..
+            }) => {
+                assert_eq!(results.len(), 1);
+                assert_eq!(results[0].snippet, "latest");
+                assert!(!*loading);
+            }
+            _ => panic!("expected global search modal"),
+        }
+        app.on_key(plain(KeyCode::Char('c')));
+        match &app.native.modal {
+            Some(NativeModal::GlobalSearch { results, .. }) => {
+                assert!(
+                    results.is_empty(),
+                    "editing query clears old results immediately"
+                );
+            }
+            _ => panic!("expected global search modal"),
+        };
+        let request_c = match app.native.drain_commands().pop() {
+            Some(NativeCommand::SearchSessions { request_id, .. }) => request_id,
+            other => panic!("unexpected {other:?}"),
+        };
+        app.on_native_event(response(request_b, "stale-again"));
+        match &app.native.modal {
+            Some(NativeModal::GlobalSearch { results, .. }) => assert!(results.is_empty()),
+            _ => panic!("expected global search modal"),
+        }
+        app.on_native_event(response(request_c, "third"));
+        match &app.native.modal {
+            Some(NativeModal::GlobalSearch { results, .. }) => {
+                assert_eq!(results.len(), 1);
+                assert_eq!(results[0].snippet, "third");
+            }
+            _ => panic!("expected global search modal"),
+        }
+    }
+
+    #[test]
+    fn completion_cache_reuses_rows_and_empty_list_passes_keys_through() {
+        let mut app = workspace_ready("/tmp/project");
+        app.native.input.set_value("/");
+        app.sync_completion();
+        let state = app.completion.as_ref().expect("completion");
+        assert!(state.rows.len() > 1);
+        let row_count = state.rows.len();
+        app.completion.as_mut().unwrap().selected = 1;
+        app.sync_completion();
+        assert_eq!(app.completion.as_ref().unwrap().selected, 1);
+        assert_eq!(app.completion.as_ref().unwrap().rows.len(), row_count);
+
+        app.native.input.set_value("/zzzzzzzz");
+        app.sync_completion();
+        assert!(app.completion.is_some());
+        assert!(app.completion_rows().is_empty());
+        let cached_rows = app.completion.as_ref().unwrap().rows.clone();
+        app.sync_completion();
+        assert_eq!(app.completion.as_ref().unwrap().rows, cached_rows);
+        assert!(!app.handle_completion_key(&key(KeyCode::Up, KeyModifiers::NONE)));
+        assert!(!app.handle_completion_key(&key(KeyCode::Down, KeyModifiers::NONE)));
+        assert!(!app.handle_completion_key(&key(KeyCode::Tab, KeyModifiers::NONE)));
+        assert!(app.completion.is_some());
     }
 }

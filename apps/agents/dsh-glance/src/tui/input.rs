@@ -75,10 +75,17 @@ impl InputState {
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return false;
         }
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('z') {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control
+            && key.modifiers.contains(KeyModifiers::SHIFT)
+            && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z'))
+        {
+            return self.redo();
+        }
+        if control && key.code == KeyCode::Char('z') {
             return self.undo();
         }
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('y') {
+        if control && key.code == KeyCode::Char('y') {
             return self.redo();
         }
         let Some(request) = key_to_input_request(key) else {
@@ -619,6 +626,12 @@ impl MultilineInput {
                 let cursor = self.cursor;
                 self.delete_range(cursor, end)
             }
+            (KeyCode::Char('z') | KeyCode::Char('Z'), modifiers)
+                if modifiers.contains(KeyModifiers::CONTROL)
+                    && modifiers.contains(KeyModifiers::SHIFT) =>
+            {
+                self.redo()
+            }
             (KeyCode::Char('z'), KeyModifiers::CONTROL) => self.undo(),
             (KeyCode::Char('y'), KeyModifiers::CONTROL) => self.redo(),
             _ => false,
@@ -1015,6 +1028,16 @@ mod tests {
         assert_eq!(input.value(), "a");
         assert!(input.handle_key(&key_with(KeyCode::Char('y'), KeyModifiers::CONTROL), 20));
         assert_eq!(input.value(), "ab");
+        assert!(input.handle_key(&key_with(KeyCode::Char('z'), KeyModifiers::CONTROL), 20));
+        assert_eq!(input.value(), "a");
+        assert!(input.handle_key(
+            &key_with(
+                KeyCode::Char('z'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            ),
+            20,
+        ));
+        assert_eq!(input.value(), "ab");
 
         let mut input = MultilineInput::new();
         input.push_history("first prompt");
@@ -1040,6 +1063,13 @@ mod tests {
         assert!(input.handle_key(&key_with(KeyCode::Char('z'), KeyModifiers::CONTROL)));
         assert_eq!(input.value(), "h");
         assert!(input.handle_key(&key_with(KeyCode::Char('y'), KeyModifiers::CONTROL)));
+        assert_eq!(input.value(), "hi");
+        assert!(input.handle_key(&key_with(KeyCode::Char('z'), KeyModifiers::CONTROL)));
+        assert_eq!(input.value(), "h");
+        assert!(input.handle_key(&key_with(
+            KeyCode::Char('z'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        )));
         assert_eq!(input.value(), "hi");
         assert_eq!(
             key_to_input_request(&key_with(KeyCode::Left, KeyModifiers::CONTROL)),
