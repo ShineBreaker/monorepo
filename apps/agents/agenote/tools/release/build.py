@@ -20,11 +20,13 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -47,6 +49,14 @@ TOOLS = {
     "agenote": "uv",
     "dsh-agenote": "npm",
 }
+
+CLI_BINARY_PLATFORMS = (
+    "linux-x64",
+    "linux-arm64",
+    "darwin-x64",
+    "darwin-arm64",
+    "win32-x64",
+)
 
 
 def die(msg: str) -> None:
@@ -243,16 +253,138 @@ def _add_tree_to_tar(tf: tarfile.TarFile, src: Path, arcname: str, mtime: int) -
             _add_to_tar(tf, child, sub, mtime)
 
 
+def _npm_package(name: str, version: str, description: str, files: list[str], directory: str, **extra) -> dict:
+    package = {
+        "name": name,
+        "version": version,
+        "description": description,
+        "license": "SEE LICENSE IN LICENSE",
+        "repository": {
+            "type": "git",
+            "url": "git+https://github.com/ShineBreaker/monorepo.git",
+            "directory": directory,
+        },
+        "files": files,
+    }
+    package.update(extra)
+    return package
+
+
+def _npm_pack_stage(pkg: str, out: Path, package: dict, entries: list[tuple[Path, str]]) -> Path:
+    """把组件文件树放进临时 staging 目录，生成 package.json 并 `npm pack`。"""
+    _need(pkg, "npm")
+    with tempfile.TemporaryDirectory(prefix=f"agenote-npm-{pkg}-") as tmp:
+        stage = Path(tmp) / "pkg"
+        stage.mkdir()
+        for src, rel in entries:
+            dst = stage / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.is_dir():
+                shutil.copytree(src, dst)
+            else:
+                shutil.copy2(src, dst)
+            if rel.startswith("bin/") and dst.is_file():
+                dst.chmod(0o755)
+        (stage / "package.json").write_text(
+            json.dumps(package, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        res = subprocess.run(
+            ["npm", "pack", "--pack-destination", str(out)],
+            cwd=stage, check=True, capture_output=True, text=True,
+        )
+        packed = [line.strip() for line in res.stdout.splitlines() if line.strip().endswith(".tgz")]
+        if not packed:
+            die(f"npm pack 未产出 tgz：{res.stdout}\n{res.stderr}")
+        return out / Path(packed[-1]).name
+
+
 def _run(cmd: list[str], cwd: Path) -> None:
     subprocess.run(cmd, cwd=cwd, check=True)
 
 
 def build_agenote(pkg: str, version: str, out: Path, mtime: int) -> list[Path]:
-    """PyPI：wheel + sdist。由 uv build 产出，直接可 twine upload。"""
+    """PyPI wheel + sdist，外加 npm 启动器包（运行时拉平台二进制）。"""
     _need("agenote", "uv")
+    _need("agenote", "npm")
     src = REPO_ROOT / "packages" / "agenote"
     _run(["uv", "build", "--out-dir", str(out)], cwd=src)
-    return _artifacts(out)
+    artifacts = _artifacts(out)
+
+    package = _npm_package(
+        "@shinebreaker/agenote",
+        version,
+        "跨 Agent 经验平台 CLI — 知识卡片、记忆、策展与工作流蒸馏",
+        ["bin/launcher.js", "bin/agenote.js", "bin/agenote-cli.js", "bin/orgfmt.js", "README.md", "LICENSE"],
+        "apps/agents/agenote/packages/agenote",
+        bin={
+            "agenote": "./bin/agenote.js",
+            "agenote-cli": "./bin/agenote-cli.js",
+            "orgfmt": "./bin/orgfmt.js",
+        },
+        engines={"node": ">=18"},
+    )
+    npm_src = src / "npm"
+    entries = [(npm_src / name, f"bin/{name}") for name in ("launcher.js", "agenote.js", "agenote-cli.js", "orgfmt.js")]
+    entries += [(src / "README.md", "README.md"), (src / "LICENSE", "LICENSE")]
+    tgz = _npm_pack_stage(pkg, out, package, entries)
+    return [*artifacts, tgz]
+
+
+def build_agenote_binary(version: str, out: Path, platform: str) -> Path:
+    """用 PyInstaller 构建单文件 CLI 二进制；`--binary-platform` 在发布矩阵里调用。"""
+    _need("agenote", "uv")
+    if platform not in CLI_BINARY_PLATFORMS:
+        die(f"未知平台 {platform}；可选：{', '.join(CLI_BINARY_PLATFORMS)}")
+    src = REPO_ROOT / "packages" / "agenote"
+    entry_code = (
+        "import os, sys\n"
+        "entry = os.environ.get('AGENOTE_NPM_ENTRY', 'agenote')\n"
+        "if entry == 'agenote-cli':\n"
+        "    from agenote.shim import main\n"
+        "elif entry == 'orgfmt':\n"
+        "    from agenote.orgfmt_cli import main\n"
+        "else:\n"
+        "    from agenote.cli import main\n"
+        "if __name__ == '__main__':\n"
+        "    main()\n"
+    )
+    with tempfile.TemporaryDirectory(prefix=f"agenote-bin-{platform}-") as tmp:
+        tmp_path = Path(tmp)
+        entry_file = tmp_path / "entry.py"
+        entry_file.write_text(entry_code, encoding="utf-8")
+        res = subprocess.run(
+            [
+                "uv", "run", "--with", "pyinstaller", "pyinstaller",
+                "--noconfirm", "--clean", "--onefile", "--name", "agenote",
+                "--distpath", str(tmp_path / "dist"),
+                "--workpath", str(tmp_path / "build"),
+                "--specpath", str(tmp_path),
+                "--collect-all", "agenote",
+                "--collect-all", "rjieba",
+                "--copy-metadata", "agenote",
+                str(entry_file),
+            ],
+            cwd=src, capture_output=True, text=True,
+        )
+        if res.returncode != 0:
+            die(f"PyInstaller 构建 {platform} 失败：\n{res.stdout}\n{res.stderr}")
+        exe_name = "agenote.exe" if platform.startswith("win32-") else "agenote"
+        built = tmp_path / "dist" / exe_name
+        if not built.is_file():
+            die(f"PyInstaller 未产出 {exe_name}：\n{res.stdout}\n{res.stderr}")
+
+        for entry_name, args in (("agenote", ["--version"]), ("agenote-cli", ["--help"]), ("orgfmt", ["--help"])):
+            env = dict(os.environ, AGENOTE_NPM_ENTRY=entry_name)
+            smoke = subprocess.run([str(built), *args], env=env, capture_output=True, text=True)
+            if smoke.returncode != 0 or (entry_name == "agenote" and version not in smoke.stdout):
+                die(f"{platform} 二进制冒烟失败（{entry_name}）：\n{smoke.stdout}\n{smoke.stderr}")
+
+        out.mkdir(parents=True, exist_ok=True)
+        suffix = ".exe" if platform.startswith("win32-") else ""
+        target = out / f"agenote-{version}-{platform}{suffix}"
+        shutil.copy2(built, target)
+        target.chmod(0o755)
+        return target
 
 
 def build_agenote_el(pkg: str, version: str, out: Path, mtime: int) -> list[Path]:
@@ -369,7 +501,68 @@ def build_agenote_pi(pkg: str, version: str, out: Path, mtime: int) -> list[Path
     with archive.open("wb") as fh:
         with gzip.GzipFile(filename="", fileobj=fh, mode="wb", mtime=0) as gz:
             gz.write(raw.getvalue())
-    return [*legacy, archive]
+
+    package = json.loads((src / "package.json").read_text(encoding="utf-8"))
+    entries: list[tuple[Path, str]] = [(src / "extensions", "extensions")]
+    for skill in ("agenote-base", "agenote-review", "agenote-curator"):
+        entries.append((skills_src / skill, f"skills/{skill}"))
+    for rel in ("CHANGELOG.md", "LICENSE", "README.md", "README.zh.md"):
+        entries.append((src / rel, rel))
+    tgz = _npm_pack_stage(pkg, out, package, entries)
+    return [*legacy, archive, tgz]
+
+
+def build_agenote_skills(pkg: str, version: str, out: Path, mtime: int) -> list[Path]:
+    """skills 包：GitHub Release tarball + npm 包（skills/<name>/SKILL.md，按 skills-npm 约定）。"""
+    archive = build_tarball(pkg, version, out, mtime)
+    src = REPO_ROOT / "packages" / pkg
+    package = _npm_package(
+        "@shinebreaker/agenote-skills",
+        version,
+        "agenote 的 agent skills：base / curator / review。安装后用 npx skills sync 生成各宿主链接。",
+        ["skills", "README.md", "README.zh.md", "LICENSE", "CHANGELOG.md"],
+        "apps/agents/agenote/packages/agenote-skills",
+        keywords=["agent-skills", "agenote"],
+    )
+    entries: list[tuple[Path, str]] = [
+        (src / skill, f"skills/{skill}")
+        for skill in ("agenote-base", "agenote-review", "agenote-curator")
+    ]
+    for rel in ("README.md", "README.zh.md", "LICENSE", "CHANGELOG.md"):
+        entries.append((src / rel, rel))
+    tgz = _npm_pack_stage(pkg, out, package, entries)
+    return [*archive, tgz]
+
+
+def build_agenote_hooks(pkg: str, version: str, out: Path, mtime: int) -> list[Path]:
+    """hooks 包：Release tarball + npm 插件包（Claude npm plugin source 与三宿主共用文件树）。"""
+    archive = build_tarball(pkg, version, out, mtime)
+    src = REPO_ROOT / "packages" / pkg
+    manifest = json.loads((src / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    package = _npm_package(
+        "@shinebreaker/agenote-hooks",
+        version,
+        str(manifest.get("description", "agenote 的 Claude Code / Codex / ZCode 共用插件")),
+        [
+            ".claude-plugin",
+            ".codex-plugin",
+            ".zcode-plugin",
+            "hooks",
+            "commands",
+            "README.md",
+            "LICENSE",
+            "CHANGELOG.md",
+        ],
+        "apps/agents/agenote/packages/agenote-hooks",
+        keywords=["claude-code-plugin", "codex-plugin", "zcode-plugin", "agenote"],
+    )
+    entries: list[tuple[Path, str]] = [
+        (src / rel, rel)
+        for rel in (".claude-plugin", ".codex-plugin", ".zcode-plugin", "hooks", "commands", "README.md", "LICENSE", "CHANGELOG.md")
+        if (src / rel).exists()
+    ]
+    tgz = _npm_pack_stage(pkg, out, package, entries)
+    return [*archive, tgz]
 
 
 def build_agenote_cindy(pkg: str, version: str, out: Path, mtime: int) -> list[Path]:
@@ -415,9 +608,9 @@ BUILDERS = {
     "dsh-agenote": build_dsh_agenote,
     "agenote-pi": build_agenote_pi,
     "agenote-hermes": build_tarball,
-    "agenote-skills": build_tarball,
+    "agenote-skills": build_agenote_skills,
     "agenote-cindy": build_agenote_cindy,
-    "agenote-hooks": build_tarball,
+    "agenote-hooks": build_agenote_hooks,
 }
 
 
@@ -435,6 +628,7 @@ def main() -> int:
     ap.add_argument("--tag", help="形如 <component>-v<version>；给定时校验与包内版本一致")
     ap.add_argument("--list", action="store_true", help="列出全部组件及其版本")
     ap.add_argument("--notes-only", action="store_true", help="只产出 release_notes.md")
+    ap.add_argument("--binary-platform", choices=CLI_BINARY_PLATFORMS, help="为 agenote CLI 构建平台二进制")
     args = ap.parse_args()
 
     if args.list:
@@ -456,6 +650,14 @@ def main() -> int:
         print(f"✓ {pkg} {version} 发布说明已写出")
         return 0
 
+    if args.binary_platform:
+        if pkg != "agenote":
+            ap.error("--binary-platform 只支持 agenote")
+        out = _clean_dist("agenote-binary")
+        binary = build_agenote_binary(version, out, args.binary_platform)
+        print(f"✓ agenote {version} {args.binary_platform} 二进制：")
+        print(f"    {binary.relative_to(REPO_ROOT)}  ({binary.stat().st_size} bytes)")
+        return 0
     out = _clean_dist(pkg)
     artifacts = BUILDERS[pkg](pkg, version, out, _deterministic_mtime(args.tag))
     _write_checksums(out, artifacts)

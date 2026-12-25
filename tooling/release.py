@@ -329,10 +329,17 @@ def _update_agenote(name: str, version: str, path: Path) -> dict[Path, str]:
             data = json.loads(_read(marketplace))
             changed = False
             for entry in data.get("plugins", []):
-                source = str(entry.get("source", ""))
-                if source.endswith("packages/agenote-hooks") or entry.get("name") == hooks_manifest.get("name"):
+                source = entry.get("source", "")
+                if isinstance(source, dict):
+                    matches = source.get("source") == "npm" and source.get("package") == "@shinebreaker/agenote-hooks"
+                else:
+                    matches = str(source).endswith("packages/agenote-hooks")
+                if matches or entry.get("name") == hooks_manifest.get("name"):
                     if entry.get("version") != version:
                         entry["version"] = version
+                        changed = True
+                    if isinstance(source, dict) and source.get("source") == "npm" and source.get("version") != version:
+                        source["version"] = version
                         changed = True
             if changed:
                 put(marketplace, json.dumps(data, ensure_ascii=False, indent=2) + "\n")

@@ -717,13 +717,11 @@ def installed_version(det: Detected, env: dict) -> str | None:
             pj = (det.root or home / ".local/share/dsh") / "profiles" / profile / "package.json"
             if pj.exists():
                 deps = json.loads(pj.read_text()).get("dependencies", {})
-                v = deps.get("dsh-agenote")
+                v = deps.get("@shinebreaker/dsh-agenote") or deps.get("dsh-agenote")
                 if not v:
                     return None
-                if v[0].isdigit():
-                    return v
-                # Release URL 形态：…/releases/download/<tag>/dsh-agenote-<ver>.tgz
-                m = re.search(r"/dsh-agenote-(\d[^/]*)\.tgz", v)
+                # 版本号、semver 范围或 Release URL 里的版本
+                m = re.search(r"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)", str(v))
                 return m.group(1) if m else None
             return None
         if h.channel == "cindy":

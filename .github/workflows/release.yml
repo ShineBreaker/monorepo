@@ -94,6 +94,50 @@ jobs:
           path: apps/agents/agenote/dist/${{ steps.sel.outputs.component }}/
           retention-days: 7
 
+  agenote-cli-binaries:
+    needs: [route, agenote-build]
+    if: needs.route.outputs.profile == 'agenote' && needs.agenote-build.outputs.component == 'agenote'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+          - platform: linux-arm64
+            os: ubuntu-24.04-arm
+          - platform: darwin-x64
+            os: macos-15-intel
+          - platform: darwin-arm64
+            os: macos-latest
+          - platform: win32-x64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/agents/agenote
+    env:
+      TAG: ${{ needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.route.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Build CLI binary for ${{ matrix.platform }}
+        run: python tools/release/build.py --component agenote --tag "${{ env.TAG }}" --binary-platform "${{ matrix.platform }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agenote-bin-${{ matrix.platform }}
+          path: apps/agents/agenote/dist/agenote-binary/*
+          retention-days: 7
+
+
   agenote-pypi:
     needs: [route, agenote-build]
     if: needs.route.outputs.profile == 'agenote' && needs.agenote-build.outputs.component == 'agenote'
@@ -113,8 +157,8 @@ jobs:
           packages-dir: dist/
 
   agenote-npm:
-    needs: [route, agenote-build]
-    if: needs.route.outputs.profile == 'agenote' && needs.agenote-build.outputs.component == 'dsh-agenote'
+    needs: [route, agenote-build, agenote-cli-binaries, agenote-github-release]
+    if: always() && needs.route.result == 'success' && needs.agenote-build.result == 'success' && needs.agenote-github-release.result == 'success' && needs.route.outputs.profile == 'agenote' && contains(fromJSON('["agenote","dsh-agenote","agenote-pi","agenote-skills","agenote-hooks"]'), needs.agenote-build.outputs.component) && (needs.agenote-build.outputs.component != 'agenote' || needs.agenote-cli-binaries.result == 'success')
     runs-on: ubuntu-latest
     environment: npm
     permissions:
@@ -142,11 +186,17 @@ jobs:
       - name: Unpack npm tarball so provenance resolves package repository
         run: mkdir -p pkg && tar xzf dist/*.tgz -C pkg --strip-components=1
       - name: Publish npm package with provenance
-        run: cd pkg && npm publish --provenance --access public --ignore-scripts
+        env:
+          # 仅用于尚无 Trusted Publisher 的新包首版；删除 secret 后自动回落 OIDC。
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then unset NODE_AUTH_TOKEN; fi
+          cd pkg && npm publish --provenance --access public --ignore-scripts
 
   agenote-github-release:
-    needs: [route, agenote-build]
-    if: needs.route.outputs.profile == 'agenote'
+    needs: [route, agenote-build, agenote-cli-binaries]
+    if: always() && needs.route.result == 'success' && needs.agenote-build.result == 'success' && needs.route.outputs.profile == 'agenote' && (needs.agenote-build.outputs.component != 'agenote' || needs.agenote-cli-binaries.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -166,6 +216,19 @@ jobs:
         with:
           name: agenote-dist-${{ needs.agenote-build.outputs.component }}
           path: dist
+      - uses: actions/download-artifact@v7
+        if: needs.agenote-build.outputs.component == 'agenote'
+        with:
+          pattern: agenote-bin-*
+          path: dist
+          merge-multiple: true
+      - name: Refresh checksums with CLI binaries
+        if: needs.agenote-build.outputs.component == 'agenote'
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name release_notes.md -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.tmp
+          mv SHA256SUMS.tmp SHA256SUMS
       - name: Cut monorepo-layout source archive
         run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/source-archive.sh" "$TAG" apps/agents/agenote
       - name: Create or update GitHub Release assets

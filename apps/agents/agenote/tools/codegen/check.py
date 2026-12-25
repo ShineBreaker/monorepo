@@ -168,8 +168,9 @@ def check_no_rogue_copies() -> None:
 def check_marketplace_version() -> None:
     """monorepo 仓库根的 .claude-plugin/marketplace.json 是 claude / codex / zcode 三宿主共用的市场。
 
-    条目 `version` 是宿主判断「有没有新版」的依据，必须与插件三份 manifest 一致；
-    条目 `name` 必须等于 manifest `name`（claude 文档：不等则按 manifest 名装不上）。
+    条目 `version` 与 npm source 的 `version` 都是宿主判断「有没有新版」的依据，
+    必须与插件三份 manifest 一致；条目 `name` 必须等于 manifest `name`
+    （claude 文档：不等则按 manifest 名装不上）。
     """
     # 清单在 monorepo 根（本目录向上三层）；源码包里没有它，跳过
     monorepo_root = REPO_ROOT.parents[2]
@@ -177,11 +178,15 @@ def check_marketplace_version() -> None:
     pkg = REPO_ROOT / "packages" / "agenote-hooks"
     if not mkt_path.exists() or not pkg.exists():
         return
-    source = "./" + pkg.relative_to(monorepo_root).as_posix()
+    npm_package = "@shinebreaker/agenote-hooks"
     mkt = json.loads(mkt_path.read_text())
-    entries = [p for p in mkt.get("plugins", []) if p.get("source") == source]
+    entries = []
+    for p in mkt.get("plugins", []):
+        source = p.get("source")
+        if isinstance(source, dict) and source.get("source") == "npm" and source.get("package") == npm_package:
+            entries.append(p)
     if len(entries) != 1:
-        fail(f"marketplace.json 应恰好有一条 source={source} 的条目，实际 {len(entries)} 条")
+        fail(f"marketplace.json 应恰好有一条 npm source package={npm_package} 的条目，实际 {len(entries)} 条")
         return
     entry = entries[0]
     versions = {}
@@ -203,6 +208,12 @@ def check_marketplace_version() -> None:
     if canonical and str(entry.get("version")) != canonical:
         fail(
             f"marketplace.json 条目 version={entry.get('version')!r} 与 "
+            f".claude-plugin/plugin.json version={canonical!r} 不等"
+        )
+    source = entry.get("source")
+    if canonical and isinstance(source, dict) and str(source.get("version")) != canonical:
+        fail(
+            f"marketplace.json source.version={source.get('version')!r} 与 "
             f".claude-plugin/plugin.json version={canonical!r} 不等"
         )
 

@@ -42,7 +42,7 @@ spec-ci:
 
 adapters-ci:
     for file in packages/agenote-hooks/hooks/*.mjs; do node --check "$file"; done
-    for file in packages/dsh-agenote/*.js; do temp_file="/tmp/dsh-$(basename "${file%.js}").mjs"; cp "$file" "$temp_file"; node --check "$temp_file"; done
+    for file in packages/dsh-agenote/*.js packages/agenote/npm/*.js; do temp_file="/tmp/dsh-$(basename "${file%.js}").mjs"; cp "$file" "$temp_file"; node --check "$temp_file"; done
     python3 -m py_compile packages/agenote-hermes/__init__.py
     for file in packages/agenote/injectors/lib.sh packages/agenote/injectors/claude/*.sh packages/agenote/injectors/codex/*.sh; do bash -n "$file"; done
 
