@@ -8,6 +8,17 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-26
+
+### Fixed
+
+- Clear the conversation root's opaque background on DSH 0.4.0-alpha.1: DSH now
+  wraps the conversation root in a `display: contents` `data-slot="main.conversation"`
+  wrapper between `_mainPanel` and the conversation `_root`, so the old direct-child
+  selectors stopped matching and the chat pane stayed solid instead of showing the
+  main window's frosted glass; add a slot-marked selector while keeping the DSH 0.3
+  selectors.
+
 ## [1.3.0] - 2026-12-25
 
 ### Added
@@ -340,7 +351,8 @@ is identical to 1.0.0.
   tag-driven GitHub Release pipeline.
 - GNU Guix package definition, desktop entry, icons and reproducible manifest.
 
-[Unreleased]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.3.0...HEAD
+[Unreleased]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.3.1...HEAD
+[1.3.1]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.3.0...dsh-glance-v1.3.1
 [1.3.0]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.2.0...dsh-glance-v1.3.0
 [1.2.0]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.1.0...dsh-glance-v1.2.0
 [1.1.0]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.0.1...dsh-glance-v1.1.0
