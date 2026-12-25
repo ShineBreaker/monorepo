@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
 发布到 npm 后可走 Pi 原生安装：`pi install npm:@agenote/pi@<版本>`。
 
 ---
