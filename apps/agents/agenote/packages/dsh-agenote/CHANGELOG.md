@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
 npm 包改名为 `@agenote/dsh`，旧的无 scope `dsh-agenote` 已弃用；DSH 安装命令为 `dsh plugin --profile <p> add @agenote/dsh@<版本>`。
 
 ---
