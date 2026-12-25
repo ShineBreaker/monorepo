@@ -4,6 +4,16 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本管理遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+dream 的中文分词改用 jieba-rs 绑定的 `rjieba`，依赖锁与安装说明同步更新。
+
+---
+
+### Changed
+
+- **dream 中文分词改用 `rjieba`**：依赖由 `jieba` 换成 `rjieba`（jieba-rs 的 Python 绑定），同步 `pyproject.toml`、`uv.lock` 与安装说明；`rjieba` 不可用时仍回退到 2-gram 兜底分词器。（84c7900）
+
 ## [0.2.8] - 2026-12-19
 
 源码并入 `ShineBreaker/monorepo` 后的首个版本，命令行行为与 0.2.7 相同。
