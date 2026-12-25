@@ -216,8 +216,13 @@ fn horizontal_margin(width: u16) -> u16 {
 }
 
 fn compute_layout(area: Rect, app: &App) -> Layout {
-    // 完整填满终端全部行高，让页脚与侧栏紧贴最底行，不浪费底部空白行。
+    // 完整填满终端全部行高；页脚占最底整行（左右统一为页面底色，既免截断又让终端边缘延展色不露白边），
+    // 停靠侧栏落在页脚上方，与主对话区齐底。
     let total_height = area.height;
+    let footer_margin = horizontal_margin(area.width);
+    let footer_width = area.width.saturating_sub(footer_margin.saturating_mul(2));
+    let footer_height = u16::from(total_height >= 7 && footer_width > 0);
+    let available = total_height.saturating_sub(footer_height);
     let (sidebar, pane_x, pane_width, overlay_open) = match app.mode {
         ChatMode::Workspace => {
             let sidebar_docked = app.sidebar_docked() && area.width > 120;
@@ -228,9 +233,9 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
             };
             let pane_width = area.width.saturating_sub(sidebar_width);
             let sidebar = if sidebar_docked {
-                Rect::new(area.x + pane_width, area.y, sidebar_width, total_height)
+                Rect::new(area.x + pane_width, area.y, sidebar_width, available)
             } else {
-                Rect::new(area.x, area.y, 0, area.height)
+                Rect::new(area.x, area.y, 0, available)
             };
             let overlay_open = app.sidebar_overlay_open() && !sidebar_docked && area.width > 0;
             (sidebar, area.x, pane_width, overlay_open)
@@ -242,7 +247,7 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
             } else {
                 0
             };
-            let sidebar = Rect::new(area.x, area.y, sidebar_width, total_height);
+            let sidebar = Rect::new(area.x, area.y, sidebar_width, available);
             let pane_x = area.x + sidebar_width;
             let pane_width = area.width.saturating_sub(sidebar_width);
             let overlay_open = app.sidebar_overlay_open() && !sidebar_docked && area.width > 0;
@@ -252,8 +257,6 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
     let margin = horizontal_margin(pane_width);
     let content_x = pane_x + margin;
     let content_width = pane_width.saturating_sub(margin.saturating_mul(2));
-    let footer_height = u16::from(total_height >= 7 && content_width > 0);
-    let available = total_height.saturating_sub(footer_height);
     let padding: u16 = if pane_width < 44 { 1 } else { 2 };
     let text_width = content_width
         .saturating_sub(1)
@@ -291,9 +294,9 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
         prompt_height,
     );
     let footer = Rect::new(
-        content_x,
-        area.y + conversation_height + status_height + prompt_height,
-        content_width,
+        area.x + footer_margin,
+        area.y + available,
+        footer_width,
         footer_height,
     );
     let (overlay_sidebar, overlay_scrim) = if overlay_open {
@@ -354,6 +357,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.hit_regions.clear();
     app.sidebar_rect = Rect::default();
     let look = Look::new(app);
+    app.sync_terminal_background(look.palette.background);
     if app.mode == ChatMode::Workspace {
         draw_workspace(frame, app, &look);
         if !app.in_config_error() {
@@ -903,7 +907,10 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     let header_height = u16::try_from(header.len())
         .unwrap_or(u16::MAX)
         .min(inner.height);
-    let footer_height = u16::from(inner.height >= header_height.saturating_add(3));
+    // 停靠态下最底行已有全宽页脚展示连接状态，侧栏内部不再重复画截断的地址；浮层抽屉保留底行。
+    let show_sidebar_footer = area.height >= frame.area().height;
+    let footer_height =
+        u16::from(show_sidebar_footer && inner.height >= header_height.saturating_add(3));
     let list_height = inner.height.saturating_sub(header_height + footer_height);
     let header_rect = Rect::new(inner.x, inner.y, inner.width, header_height);
     frame.render_widget(
@@ -5406,25 +5413,28 @@ mod tests {
         let mut app = app_with_bots("Bot A");
         let buffer = render_buffer(&mut app, 170, 45);
         let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 170, 45), &app);
-        assert_eq!(layout.sidebar, ratatui::layout::Rect::new(0, 0, 24, 45));
+        assert_eq!(layout.sidebar, ratatui::layout::Rect::new(0, 0, 24, 44));
         assert_eq!(
             layout.conversation,
             ratatui::layout::Rect::new(26, 0, 142, 38)
         );
         assert_eq!(layout.status, ratatui::layout::Rect::new(26, 38, 142, 1));
         assert_eq!(layout.prompt, ratatui::layout::Rect::new(26, 39, 142, 5));
-        assert_eq!(layout.footer, ratatui::layout::Rect::new(26, 44, 142, 1));
+        assert_eq!(layout.footer, ratatui::layout::Rect::new(2, 44, 166, 1));
         let palette = super::Look::new(&app).palette;
         assert_eq!(cell(&buffer, 0, 0).bg, palette.surface);
         assert_eq!(cell(&buffer, 24, 20).bg, palette.background);
         assert_ne!(palette.surface, palette.background);
+        // 最底行左右边缘均为页面底色，让 Ghostty 等终端的边缘延展色不因侧栏切色露白边。
+        assert_eq!(cell(&buffer, 0, 44).bg, palette.background);
+        assert_eq!(cell(&buffer, 169, 44).bg, palette.background);
         // 提示框：左边框列用页面底色、正文表面用 raised.high、底边用 ╹▀。
         assert_eq!(cell(&buffer, 26, 40).bg, palette.background);
         assert_eq!(cell(&buffer, 26, 40).fg, palette.accent);
         assert_eq!(cell(&buffer, 28, 40).bg, palette.surface_high);
         assert_eq!(cell(&buffer, 27, 43).symbol(), "▀");
         assert_eq!(cell(&buffer, 27, 43).fg, palette.surface_high);
-        assert_eq!(cell(&buffer, 26, 44).bg, palette.surface_high);
+        assert_eq!(cell(&buffer, 2, 44).bg, palette.surface_high);
         // 侧栏整块只有 raised 与 raised.high 两种背景，绝无 Reset。
         for (x, y, current) in visible_cells(&buffer, layout.sidebar) {
             let bg = current.bg;

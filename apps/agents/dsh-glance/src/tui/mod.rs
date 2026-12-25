@@ -251,6 +251,7 @@ fn run_external_editor(
     let edited = std::fs::read_to_string(&path).ok();
     let _ = std::fs::remove_file(&path);
     session.resume().map_err(|_| ())?;
+    app.reset_terminal_bg_cache();
     match (status, edited) {
         (Ok(status), Some(text)) if status.success() => {
             let cleaned = text

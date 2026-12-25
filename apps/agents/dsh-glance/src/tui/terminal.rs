@@ -11,6 +11,7 @@ pub trait TerminalRestore {
     fn disable_bracketed_paste(&mut self);
     fn disable_mouse_capture(&mut self);
     fn pop_keyboard_enhancement(&mut self);
+    fn reset_background_color(&mut self);
     fn leave_alternate_screen(&mut self);
     fn show_cursor(&mut self);
     fn flush(&mut self);
@@ -22,6 +23,7 @@ pub fn restore_terminal_commands(restorer: &mut impl TerminalRestore) {
     restorer.disable_bracketed_paste();
     restorer.disable_mouse_capture();
     restorer.pop_keyboard_enhancement();
+    restorer.reset_background_color();
     restorer.leave_alternate_screen();
     restorer.show_cursor();
     restorer.flush();
@@ -44,6 +46,11 @@ impl TerminalRestore for ProcessTerminalRestorer {
 
     fn pop_keyboard_enhancement(&mut self) {
         let _ = crossterm::execute!(io::stdout(), crossterm::event::PopKeyboardEnhancementFlags);
+    }
+
+    fn reset_background_color(&mut self) {
+        // OSC 111：恢复终端原本的默认背景色，与进入/切主题时发的 OSC 11 成对。
+        let _ = io::stdout().write_all(b"\x1b]111\x1b\\");
     }
 
     fn leave_alternate_screen(&mut self) {
@@ -321,6 +328,10 @@ mod tests {
             self.log.push("pop_keyboard_enhancement");
         }
 
+        fn reset_background_color(&mut self) {
+            self.log.push("reset_background_color");
+        }
+
         fn leave_alternate_screen(&mut self) {
             self.log.push("leave_alternate_screen");
         }
@@ -365,6 +376,7 @@ mod tests {
                 "disable_bracketed_paste",
                 "disable_mouse_capture",
                 "pop_keyboard_enhancement",
+                "reset_background_color",
                 "leave_alternate_screen",
                 "show_cursor",
                 "flush"
@@ -400,6 +412,7 @@ mod tests {
                 "disable_bracketed_paste",
                 "disable_mouse_capture",
                 "pop_keyboard_enhancement",
+                "reset_background_color",
                 "leave_alternate_screen",
                 "show_cursor",
                 "flush"
@@ -425,13 +438,14 @@ mod tests {
                 "disable_bracketed_paste",
                 "disable_mouse_capture",
                 "pop_keyboard_enhancement",
+                "reset_background_color",
                 "leave_alternate_screen",
                 "show_cursor",
                 "flush"
             ]
         );
         drop(session);
-        assert_eq!(log.entries().len(), 8);
+        assert_eq!(log.entries().len(), 9);
     }
 
     #[test]
@@ -454,6 +468,7 @@ mod tests {
                 "disable_bracketed_paste",
                 "disable_mouse_capture",
                 "pop_keyboard_enhancement",
+                "reset_background_color",
                 "leave_alternate_screen",
                 "show_cursor",
                 "flush"

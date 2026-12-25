@@ -405,6 +405,8 @@ pub struct App {
     last_escape: Option<Instant>,
     external_editor_requested: bool,
     pub pending_terminal_osc: Vec<String>,
+    /// 最近一次同步给终端的 OSC 11 背景 RGB；变化时才重发，退出或挂起时由 OSC 111 复原。
+    last_terminal_bg: Option<(u8, u8, u8)>,
     deferred_selection: Option<DeferredSelection>,
 }
 
@@ -476,6 +478,7 @@ impl App {
             last_escape: None,
             external_editor_requested: false,
             pending_terminal_osc: Vec::new(),
+            last_terminal_bg: None,
             deferred_selection: None,
         };
         if config_error.is_some() {
@@ -505,6 +508,28 @@ impl App {
 
     pub fn drain_terminal_osc(&mut self) -> Vec<String> {
         std::mem::take(&mut self.pending_terminal_osc)
+    }
+
+    /// 同步终端窗口原生背景色（OSC 11），让终端格网外的不足一行/一列余白与 TUI 底色一致，
+    /// 避免浅色主题终端在侧栏展开或分屏时底部露出白色留白条。`NO_COLOR` 下不发颜色序列。
+    pub fn sync_terminal_background(&mut self, bg: ratatui::style::Color) {
+        if self.no_color {
+            return;
+        }
+        let ratatui::style::Color::Rgb(r, g, b) = bg else {
+            return;
+        };
+        if self.last_terminal_bg == Some((r, g, b)) {
+            return;
+        }
+        self.last_terminal_bg = Some((r, g, b));
+        self.pending_terminal_osc
+            .push(format!("\x1b]11;#{r:02x}{g:02x}{b:02x}\x1b\\"));
+    }
+
+    /// 外部编辑器返回并恢复终端后强制重新同步一次 OSC 11 背景色。
+    pub fn reset_terminal_bg_cache(&mut self) {
+        self.last_terminal_bg = None;
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
@@ -8944,5 +8969,33 @@ mod tests {
         assert!(!app.handle_completion_key(&key(KeyCode::Down, KeyModifiers::NONE)));
         assert!(!app.handle_completion_key(&key(KeyCode::Tab, KeyModifiers::NONE)));
         assert!(app.completion.is_some());
+    }
+
+    #[test]
+    fn sync_terminal_background_emits_osc11_only_on_change_and_respects_no_color() {
+        let mut app = workspace_ready("/tmp/project");
+        app.drain_terminal_osc();
+        app.sync_terminal_background(ratatui::style::Color::Rgb(8, 8, 8));
+        assert_eq!(app.drain_terminal_osc(), vec!["\x1b]11;#080808\x1b\\"]);
+
+        // 相同底色去重不重复发射
+        app.sync_terminal_background(ratatui::style::Color::Rgb(8, 8, 8));
+        assert!(app.drain_terminal_osc().is_empty());
+
+        // 切换到浅色主题时发射新底色
+        app.sync_terminal_background(ratatui::style::Color::Rgb(250, 250, 250));
+        assert_eq!(app.drain_terminal_osc(), vec!["\x1b]11;#fafafa\x1b\\"]);
+
+        // 外部编辑器返回清空缓存后应重新同步
+        app.reset_terminal_bg_cache();
+        app.sync_terminal_background(ratatui::style::Color::Rgb(250, 250, 250));
+        assert_eq!(app.drain_terminal_osc(), vec!["\x1b]11;#fafafa\x1b\\"]);
+
+        // NO_COLOR 模式下不发 OSC 11
+        let mut plain = workspace_ready("/tmp/project");
+        plain.drain_terminal_osc();
+        plain.no_color = true;
+        plain.sync_terminal_background(ratatui::style::Color::Rgb(8, 8, 8));
+        assert!(plain.drain_terminal_osc().is_empty());
     }
 }
