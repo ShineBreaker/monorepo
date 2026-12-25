@@ -145,7 +145,7 @@ jobs:
           components: rustfmt, clippy
       - name: Cache Rust build dependencies
         if: matrix.profile == 'rust-desktop' || matrix.profile == 'rust-audio'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/cache

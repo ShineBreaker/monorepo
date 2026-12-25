@@ -412,7 +412,7 @@ jobs:
             libibus-1.0-5 libproxy1v5 libcap2 libseccomp2 \
             file squashfs-tools curl ca-certificates
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/cache
