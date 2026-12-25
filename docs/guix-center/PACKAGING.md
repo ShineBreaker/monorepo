@@ -108,7 +108,7 @@ pkexec /run/current-system/profile/bin/guix-center-helper --help
 2. 该文件加进 `modules/jeans.scm` 的 `%public-modules`，否则 `guix package -L modules -A` 与 `blue gen-docs` 看不到。
 3. `blue gen-docs` 重生 `docs/packages.md`，与包定义同一次提交。
 4. 在配置仓库把 `guix-center` 加进 `%system` 的包集合，再 `blue rebuild`。Home 包清单不行：策略只从系统 profile 收集。
-5. 升版本：改 `mygo.json` 的 `version`（频道包同步版本），必要时重算 `%go-modules` 的 sha256。
+5. 升版本：改 `mygo.json` 的 `version`（频道包同步版本）；`go.mod` 构建闭包依赖变化时同步改 `%go-modules` 的模块版本与 zip sha256，并跑 `guix build -L modules guix-center`。
 
 ## GitHub Release
 

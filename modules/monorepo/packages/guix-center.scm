@@ -51,16 +51,16 @@
 ;;; $GOPATH/src 下；是真实文件而不是 union 的符号链接，mygo 的 go:embed 读得到。
 ;;; go.mod 里其余 indirect 模块只出现在模块图里，不参与编译，不必下载。
 (define %go-modules
-  '(("github.com/egoist/mygo" "v1.0.0-beta.11"
-     "1b6w01pcqk2g8y88mz18p0yqyg7vgx3pbjdwyh6nr75dim7nsbqy")
-    ("github.com/ebitengine/purego" "v0.11.1"
-     "09hg2zq7fzwh1zdpc3jvv2r949dfvfp9d502a30x6zvmcwvh057k")
+  '(("github.com/egoist/mygo" "v1.0.0-beta.16"
+     "1k1s253zpxrs5k8r4rdrryx3jbrgap4qvia1pmk26rv8977vkcsx")
+    ("github.com/ebitengine/purego" "v0.11.3"
+     "1hkpbxwxf62xy24dwi0plrff3gql31xz1wj81fdb4qn68qr46jvr")
     ("github.com/go-text/typesetting" "v0.3.5"
      "1fmlzlsv7nvzvcw0v9iclvpgbfq46rkhcz0iff8dyayghv8976ys")
-    ("golang.org/x/image" "v0.46.0"
-     "0bm8rp7ph49w3d9j3ixsnwa0a35zfikaiiqs9p5cjg2kqcbrli8h")
-    ("golang.org/x/text" "v0.43.0"
-     "0qrqw6s9q1msjhmidq3mfw1aalp94wqx6f6n5y4y9qpn53v32ldp")))
+    ("golang.org/x/image" "v0.49.0"
+     "1h2cx0gm0kqv7wkh23w88f2gyiick8wba8k2k9hs8wr9i07azfyw")
+    ("golang.org/x/text" "v0.45.0"
+     "1811hl0gn9a8h1sfc9wyky3pavzn27fzb7gc805j5ixa5hfcg3sl")))
 
 ;;; 一个 Go 模块的 origin：proxy.golang.org 的模块 zip，顶层目录是 <模块>@<版本>。
 (define (go-module-origin path version hash)
@@ -98,7 +98,11 @@
                         (substitute* file
                           (("#!/bin/sh") (string-append "#!" sh))))
                       (list (string-append src "cli/e2e_test.go")
+                            (string-append src "internal/app/channel_parallel_test.go")
                             (string-append src "internal/deploy/runner_test.go")
+                            (string-append src "internal/deploy/tree_test.go")
+                            (string-append src "internal/plugin/env_test.go")
+                            (string-append src "internal/plugin/plugin_test.go")
                             (string-append src "internal/priv/session_test.go")
                             (string-append src "internal/testenv/testenv.go"))))))
       (add-before 'build 'unpack-go-modules

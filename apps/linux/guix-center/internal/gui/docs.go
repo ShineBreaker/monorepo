@@ -344,11 +344,12 @@ func (s *Shell) docMarkdownOptions(inDrawer bool) *markdown.Options {
 			return s.docs.current.Anchor
 		},
 		AnchorBlock: findDocAnchorBlock,
-		OnLink: func(raw string) {
+		OnLink: func(raw string) bool {
 			if strings.HasPrefix(raw, "info://") {
 				s.handleInfoURL(raw, inDrawer)
-				return
+				return true
 			}
+			return false
 		},
 		CodeLink: func(code string) (string, bool) {
 			return s.resolveInlineCodeLink(code)

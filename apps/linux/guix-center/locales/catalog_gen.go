@@ -37,7 +37,7 @@ func In(locale string) Messages { return Messages{locale} }
 // ActionAdd says "添加"
 // in the language the app shows.
 func ActionAdd() string {
-	return i18n.Say(func(l string) string { return In(l).ActionAdd() })
+	return Catalog.Say("actionAdd", nil)
 }
 
 // ActionAdd says "添加"
@@ -49,7 +49,7 @@ func (msgs Messages) ActionAdd() string {
 // ActionApply says "应用更改"
 // in the language the app shows.
 func ActionApply() string {
-	return i18n.Say(func(l string) string { return In(l).ActionApply() })
+	return Catalog.Say("actionApply", nil)
 }
 
 // ActionApply says "应用更改"
@@ -61,7 +61,7 @@ func (msgs Messages) ActionApply() string {
 // ActionApplyHome says "仅应用 Home"
 // in the language the app shows.
 func ActionApplyHome() string {
-	return i18n.Say(func(l string) string { return In(l).ActionApplyHome() })
+	return Catalog.Say("actionApplyHome", nil)
 }
 
 // ActionApplyHome says "仅应用 Home"
@@ -73,7 +73,7 @@ func (msgs Messages) ActionApplyHome() string {
 // ActionBrowse says "浏览…"
 // in the language the app shows.
 func ActionBrowse() string {
-	return i18n.Say(func(l string) string { return In(l).ActionBrowse() })
+	return Catalog.Say("actionBrowse", nil)
 }
 
 // ActionBrowse says "浏览…"
@@ -85,7 +85,7 @@ func (msgs Messages) ActionBrowse() string {
 // ActionCancel says "取消"
 // in the language the app shows.
 func ActionCancel() string {
-	return i18n.Say(func(l string) string { return In(l).ActionCancel() })
+	return Catalog.Say("actionCancel", nil)
 }
 
 // ActionCancel says "取消"
@@ -97,7 +97,7 @@ func (msgs Messages) ActionCancel() string {
 // ActionCommit says "保存到 Git"
 // in the language the app shows.
 func ActionCommit() string {
-	return i18n.Say(func(l string) string { return In(l).ActionCommit() })
+	return Catalog.Say("actionCommit", nil)
 }
 
 // ActionCommit says "保存到 Git"
@@ -109,7 +109,7 @@ func (msgs Messages) ActionCommit() string {
 // ActionCompare says "对比"
 // in the language the app shows.
 func ActionCompare() string {
-	return i18n.Say(func(l string) string { return In(l).ActionCompare() })
+	return Catalog.Say("actionCompare", nil)
 }
 
 // ActionCompare says "对比"
@@ -123,7 +123,7 @@ func (msgs Messages) ActionCompare() string {
 //
 // 服务条目的展开配置按钮
 func ActionConfigure() string {
-	return i18n.Say(func(l string) string { return In(l).ActionConfigure() })
+	return Catalog.Say("actionConfigure", nil)
 }
 
 // ActionConfigure says "配置"
@@ -137,7 +137,7 @@ func (msgs Messages) ActionConfigure() string {
 // ActionCreateAndOpen says "创建并打开"
 // in the language the app shows.
 func ActionCreateAndOpen() string {
-	return i18n.Say(func(l string) string { return In(l).ActionCreateAndOpen() })
+	return Catalog.Say("actionCreateAndOpen", nil)
 }
 
 // ActionCreateAndOpen says "创建并打开"
@@ -151,7 +151,7 @@ func (msgs Messages) ActionCreateAndOpen() string {
 //
 // 包条目的展开详情按钮
 func ActionDetails() string {
-	return i18n.Say(func(l string) string { return In(l).ActionDetails() })
+	return Catalog.Say("actionDetails", nil)
 }
 
 // ActionDetails says "详情"
@@ -165,7 +165,7 @@ func (msgs Messages) ActionDetails() string {
 // ActionDiscard says "丢弃更改"
 // in the language the app shows.
 func ActionDiscard() string {
-	return i18n.Say(func(l string) string { return In(l).ActionDiscard() })
+	return Catalog.Say("actionDiscard", nil)
 }
 
 // ActionDiscard says "丢弃更改"
@@ -179,7 +179,7 @@ func (msgs Messages) ActionDiscard() string {
 //
 // 不可解析配置的片段编辑按钮
 func ActionEditSnippet() string {
-	return i18n.Say(func(l string) string { return In(l).ActionEditSnippet() })
+	return Catalog.Say("actionEditSnippet", nil)
 }
 
 // ActionEditSnippet says "编辑片段"
@@ -193,7 +193,7 @@ func (msgs Messages) ActionEditSnippet() string {
 // ActionGC says "清理存储（GC）"
 // in the language the app shows.
 func ActionGC() string {
-	return i18n.Say(func(l string) string { return In(l).ActionGC() })
+	return Catalog.Say("actionGC", nil)
 }
 
 // ActionGC says "清理存储（GC）"
@@ -205,7 +205,7 @@ func (msgs Messages) ActionGC() string {
 // ActionLocateUpdate says "更新 locate 索引"
 // in the language the app shows.
 func ActionLocateUpdate() string {
-	return i18n.Say(func(l string) string { return In(l).ActionLocateUpdate() })
+	return Catalog.Say("actionLocateUpdate", nil)
 }
 
 // ActionLocateUpdate says "更新 locate 索引"
@@ -217,7 +217,7 @@ func (msgs Messages) ActionLocateUpdate() string {
 // ActionLockChannels says "锁定当前频道"
 // in the language the app shows.
 func ActionLockChannels() string {
-	return i18n.Say(func(l string) string { return In(l).ActionLockChannels() })
+	return Catalog.Say("actionLockChannels", nil)
 }
 
 // ActionLockChannels says "锁定当前频道"
@@ -229,7 +229,7 @@ func (msgs Messages) ActionLockChannels() string {
 // ActionOpenFile says "查看文件"
 // in the language the app shows.
 func ActionOpenFile() string {
-	return i18n.Say(func(l string) string { return In(l).ActionOpenFile() })
+	return Catalog.Say("actionOpenFile", nil)
 }
 
 // ActionOpenFile says "查看文件"
@@ -241,7 +241,7 @@ func (msgs Messages) ActionOpenFile() string {
 // ActionOpenRepo says "打开"
 // in the language the app shows.
 func ActionOpenRepo() string {
-	return i18n.Say(func(l string) string { return In(l).ActionOpenRepo() })
+	return Catalog.Say("actionOpenRepo", nil)
 }
 
 // ActionOpenRepo says "打开"
@@ -253,7 +253,7 @@ func (msgs Messages) ActionOpenRepo() string {
 // ActionOpenThis says "打开"
 // in the language the app shows.
 func ActionOpenThis() string {
-	return i18n.Say(func(l string) string { return In(l).ActionOpenThis() })
+	return Catalog.Say("actionOpenThis", nil)
 }
 
 // ActionOpenThis says "打开"
@@ -265,7 +265,7 @@ func (msgs Messages) ActionOpenThis() string {
 // ActionPrune says "删除旧世代"
 // in the language the app shows.
 func ActionPrune() string {
-	return i18n.Say(func(l string) string { return In(l).ActionPrune() })
+	return Catalog.Say("actionPrune", nil)
 }
 
 // ActionPrune says "删除旧世代"
@@ -277,7 +277,7 @@ func (msgs Messages) ActionPrune() string {
 // ActionPull says "更新频道"
 // in the language the app shows.
 func ActionPull() string {
-	return i18n.Say(func(l string) string { return In(l).ActionPull() })
+	return Catalog.Say("actionPull", nil)
 }
 
 // ActionPull says "更新频道"
@@ -289,7 +289,7 @@ func (msgs Messages) ActionPull() string {
 // ActionRefresh says "刷新"
 // in the language the app shows.
 func ActionRefresh() string {
-	return i18n.Say(func(l string) string { return In(l).ActionRefresh() })
+	return Catalog.Say("actionRefresh", nil)
 }
 
 // ActionRefresh says "刷新"
@@ -301,7 +301,7 @@ func (msgs Messages) ActionRefresh() string {
 // ActionRefreshCache says "刷新缓存"
 // in the language the app shows.
 func ActionRefreshCache() string {
-	return i18n.Say(func(l string) string { return In(l).ActionRefreshCache() })
+	return Catalog.Say("actionRefreshCache", nil)
 }
 
 // ActionRefreshCache says "刷新缓存"
@@ -313,7 +313,7 @@ func (msgs Messages) ActionRefreshCache() string {
 // ActionRemove says "移除"
 // in the language the app shows.
 func ActionRemove() string {
-	return i18n.Say(func(l string) string { return In(l).ActionRemove() })
+	return Catalog.Say("actionRemove", nil)
 }
 
 // ActionRemove says "移除"
@@ -325,7 +325,7 @@ func (msgs Messages) ActionRemove() string {
 // ActionRestore says "恢复"
 // in the language the app shows.
 func ActionRestore() string {
-	return i18n.Say(func(l string) string { return In(l).ActionRestore() })
+	return Catalog.Say("actionRestore", nil)
 }
 
 // ActionRestore says "恢复"
@@ -337,7 +337,7 @@ func (msgs Messages) ActionRestore() string {
 // ActionRollback says "回滚到此代"
 // in the language the app shows.
 func ActionRollback() string {
-	return i18n.Say(func(l string) string { return In(l).ActionRollback() })
+	return Catalog.Say("actionRollback", nil)
 }
 
 // ActionRollback says "回滚到此代"
@@ -349,7 +349,7 @@ func (msgs Messages) ActionRollback() string {
 // ActionSearch says "搜索"
 // in the language the app shows.
 func ActionSearch() string {
-	return i18n.Say(func(l string) string { return In(l).ActionSearch() })
+	return Catalog.Say("actionSearch", nil)
 }
 
 // ActionSearch says "搜索"
@@ -363,7 +363,7 @@ func (msgs Messages) ActionSearch() string {
 //
 // 代码片段对话框的应用按钮
 func ActionSnippetApply() string {
-	return i18n.Say(func(l string) string { return In(l).ActionSnippetApply() })
+	return Catalog.Say("actionSnippetApply", nil)
 }
 
 // ActionSnippetApply says "应用"
@@ -377,7 +377,7 @@ func (msgs Messages) ActionSnippetApply() string {
 // ActionFormat says "格式化"
 // in the language the app shows.
 func ActionFormat() string {
-	return i18n.Say(func(l string) string { return In(l).ActionFormat() })
+	return Catalog.Say("actionFormat", nil)
 }
 
 // ActionFormat says "格式化"
@@ -389,7 +389,7 @@ func (msgs Messages) ActionFormat() string {
 // FormatSkipped says "部分文件解析失败已跳过：{names}"
 // in the language the app shows.
 func FormatSkipped(names string) string {
-	return i18n.Say(func(l string) string { return In(l).FormatSkipped(names) })
+	return Catalog.Say("formatSkipped", map[string]any{"names": names})
 }
 
 // FormatSkipped says "部分文件解析失败已跳过：{names}"
@@ -401,7 +401,7 @@ func (msgs Messages) FormatSkipped(names string) string {
 // SectionFormat says "代码格式化"
 // in the language the app shows.
 func SectionFormat() string {
-	return i18n.Say(func(l string) string { return In(l).SectionFormat() })
+	return Catalog.Say("sectionFormat", nil)
 }
 
 // SectionFormat says "代码格式化"
@@ -413,7 +413,7 @@ func (msgs Messages) SectionFormat() string {
 // FormatHint says "按 Guix 语法重排缩进，内容不变。"
 // in the language the app shows.
 func FormatHint() string {
-	return i18n.Say(func(l string) string { return In(l).FormatHint() })
+	return Catalog.Say("formatHint", nil)
 }
 
 // FormatHint says "按 Guix 语法重排缩进，内容不变。"
@@ -425,7 +425,7 @@ func (msgs Messages) FormatHint() string {
 // ActionFormatAll says "格式化所有文件"
 // in the language the app shows.
 func ActionFormatAll() string {
-	return i18n.Say(func(l string) string { return In(l).ActionFormatAll() })
+	return Catalog.Say("actionFormatAll", nil)
 }
 
 // ActionFormatAll says "格式化所有文件"
@@ -437,7 +437,7 @@ func (msgs Messages) ActionFormatAll() string {
 // FieldAutoFormat says "应用前自动格式化"
 // in the language the app shows.
 func FieldAutoFormat() string {
-	return i18n.Say(func(l string) string { return In(l).FieldAutoFormat() })
+	return Catalog.Say("fieldAutoFormat", nil)
 }
 
 // FieldAutoFormat says "应用前自动格式化"
@@ -449,7 +449,7 @@ func (msgs Messages) FieldAutoFormat() string {
 // FieldAutoFormatHint says "代码片段应用前自动排版"
 // in the language the app shows.
 func FieldAutoFormatHint() string {
-	return i18n.Say(func(l string) string { return In(l).FieldAutoFormatHint() })
+	return Catalog.Say("fieldAutoFormatHint", nil)
 }
 
 // FieldAutoFormatHint says "代码片段应用前自动排版"
@@ -461,7 +461,7 @@ func (msgs Messages) FieldAutoFormatHint() string {
 // FormatAllTitle says "格式化所有文件？"
 // in the language the app shows.
 func FormatAllTitle() string {
-	return i18n.Say(func(l string) string { return In(l).FormatAllTitle() })
+	return Catalog.Say("formatAllTitle", nil)
 }
 
 // FormatAllTitle says "格式化所有文件？"
@@ -473,7 +473,7 @@ func (msgs Messages) FormatAllTitle() string {
 // FormatAllMessage says "…"
 // in the language the app shows.
 func FormatAllMessage() string {
-	return i18n.Say(func(l string) string { return In(l).FormatAllMessage() })
+	return Catalog.Say("formatAllMessage", nil)
 }
 
 // FormatAllMessage says "…"
@@ -485,7 +485,7 @@ func (msgs Messages) FormatAllMessage() string {
 // FormatAllConfirm says "格式化"
 // in the language the app shows.
 func FormatAllConfirm() string {
-	return i18n.Say(func(l string) string { return In(l).FormatAllConfirm() })
+	return Catalog.Say("formatAllConfirm", nil)
 }
 
 // FormatAllConfirm says "格式化"
@@ -497,7 +497,7 @@ func (msgs Messages) FormatAllConfirm() string {
 // RenameTitle says "将 {old} 改名为 {new}？"
 // in the language the app shows.
 func RenameTitle(old string, new string) string {
-	return i18n.Say(func(l string) string { return In(l).RenameTitle(old, new) })
+	return Catalog.Say("renameTitle", map[string]any{"old": old, "new": new})
 }
 
 // RenameTitle says "将 {old} 改名为 {new}？"
@@ -509,7 +509,7 @@ func (msgs Messages) RenameTitle(old string, new string) string {
 // RenameMessage says "改名会同步重写仓库中所有引用这个 define …"
 // in the language the app shows.
 func RenameMessage() string {
-	return i18n.Say(func(l string) string { return In(l).RenameMessage() })
+	return Catalog.Say("renameMessage", nil)
 }
 
 // RenameMessage says "改名会同步重写仓库中所有引用这个 define …"
@@ -521,7 +521,7 @@ func (msgs Messages) RenameMessage() string {
 // RenameConfirm says "同步改名"
 // in the language the app shows.
 func RenameConfirm() string {
-	return i18n.Say(func(l string) string { return In(l).RenameConfirm() })
+	return Catalog.Say("renameConfirm", nil)
 }
 
 // RenameConfirm says "同步改名"
@@ -535,7 +535,7 @@ func (msgs Messages) RenameConfirm() string {
 //
 // 查看集合的 define 原文
 func ActionViewSnippet() string {
-	return i18n.Say(func(l string) string { return In(l).ActionViewSnippet() })
+	return Catalog.Say("actionViewSnippet", nil)
 }
 
 // ActionViewSnippet says "代码片段"
@@ -549,7 +549,7 @@ func (msgs Messages) ActionViewSnippet() string {
 // AddService says "添加服务"
 // in the language the app shows.
 func AddService() string {
-	return i18n.Say(func(l string) string { return In(l).AddService() })
+	return Catalog.Say("addService", nil)
 }
 
 // AddService says "添加服务"
@@ -561,7 +561,7 @@ func (msgs Messages) AddService() string {
 // AddServiceHint says "搜索本地频道里的服务，添加时同时导入服务模块。"
 // in the language the app shows.
 func AddServiceHint() string {
-	return i18n.Say(func(l string) string { return In(l).AddServiceHint() })
+	return Catalog.Say("addServiceHint", nil)
 }
 
 // AddServiceHint says "搜索本地频道里的服务，添加时同时导入服务模块。"
@@ -575,7 +575,7 @@ func (msgs Messages) AddServiceHint() string {
 //
 // 键值表里不可行内编辑的嵌套列表或引用值
 func AlistValueNested() string {
-	return i18n.Say(func(l string) string { return In(l).AlistValueNested() })
+	return Catalog.Say("alistValueNested", nil)
 }
 
 // AlistValueNested says "嵌套值"
@@ -591,7 +591,7 @@ func (msgs Messages) AlistValueNested() string {
 //
 // 不可编辑锚点的占位标签
 func AnchorReadonly() string {
-	return i18n.Say(func(l string) string { return In(l).AnchorReadonly() })
+	return Catalog.Say("anchorReadonly", nil)
 }
 
 // AnchorReadonly says "引用部分"
@@ -607,7 +607,7 @@ func (msgs Messages) AnchorReadonly() string {
 //
 // 窗口标题与应用名
 func AppName() string {
-	return i18n.Say(func(l string) string { return In(l).AppName() })
+	return Catalog.Say("appName", nil)
 }
 
 // AppName says "Guix Center"
@@ -621,7 +621,7 @@ func (msgs Messages) AppName() string {
 // AppearanceName says "{id, select, system {跟随系统} light {浅色} dark {深色} other {{id}}}"
 // in the language the app shows.
 func AppearanceName(id string) string {
-	return i18n.Say(func(l string) string { return In(l).AppearanceName(id) })
+	return Catalog.Say("appearanceName", map[string]any{"id": id})
 }
 
 // AppearanceName says "{id, select, system {跟随系统} light {浅色} dark {深色} other {{id}}}"
@@ -633,7 +633,7 @@ func (msgs Messages) AppearanceName(id string) string {
 // ApplyHint says "{n, plural, =0 {配置与当前代相同} other {# 处更改将应用到系统}}"
 // in the language the app shows.
 func ApplyHint(n int) string {
-	return i18n.Say(func(l string) string { return In(l).ApplyHint(n) })
+	return Catalog.Say("applyHint", map[string]any{"n": n})
 }
 
 // ApplyHint says "{n, plural, =0 {配置与当前代相同} other {# 处更改将应用到系统}}"
@@ -647,7 +647,7 @@ func (msgs Messages) ApplyHint(n int) string {
 //
 // 装配残余视图说明
 func AssemblyResidualDoc() string {
-	return i18n.Say(func(l string) string { return In(l).AssemblyResidualDoc() })
+	return Catalog.Say("assemblyResidualDoc", nil)
 }
 
 // AssemblyResidualDoc says "这些条目没有自己的集合 define，仍随环境生效。"
@@ -663,7 +663,7 @@ func (msgs Messages) AssemblyResidualDoc() string {
 //
 // 装配残余视图中没有自己集合 define 的服务标题
 func AssemblyResidualTitle() string {
-	return i18n.Say(func(l string) string { return In(l).AssemblyResidualTitle() })
+	return Catalog.Say("assemblyResidualTitle", nil)
 }
 
 // AssemblyResidualTitle says "未归类的服务"
@@ -677,7 +677,7 @@ func (msgs Messages) AssemblyResidualTitle() string {
 // BatchClassifyGo says "移动"
 // in the language the app shows.
 func BatchClassifyGo() string {
-	return i18n.Say(func(l string) string { return In(l).BatchClassifyGo() })
+	return Catalog.Say("batchClassifyGo", nil)
 }
 
 // BatchClassifyGo says "移动"
@@ -689,7 +689,7 @@ func (msgs Messages) BatchClassifyGo() string {
 // BatchClassifyLabel says "聚类到："
 // in the language the app shows.
 func BatchClassifyLabel() string {
-	return i18n.Say(func(l string) string { return In(l).BatchClassifyLabel() })
+	return Catalog.Say("batchClassifyLabel", nil)
 }
 
 // BatchClassifyLabel says "聚类到："
@@ -701,7 +701,7 @@ func (msgs Messages) BatchClassifyLabel() string {
 // BatchClassifyNew says "新建领域…"
 // in the language the app shows.
 func BatchClassifyNew() string {
-	return i18n.Say(func(l string) string { return In(l).BatchClassifyNew() })
+	return Catalog.Say("batchClassifyNew", nil)
 }
 
 // BatchClassifyNew says "新建领域…"
@@ -713,7 +713,7 @@ func (msgs Messages) BatchClassifyNew() string {
 // BatchClassifyPrompt says "%system-audio-services"
 // in the language the app shows.
 func BatchClassifyPrompt() string {
-	return i18n.Say(func(l string) string { return In(l).BatchClassifyPrompt() })
+	return Catalog.Say("batchClassifyPrompt", nil)
 }
 
 // BatchClassifyPrompt says "%system-audio-services"
@@ -727,7 +727,7 @@ func (msgs Messages) BatchClassifyPrompt() string {
 //
 // 批量条里打开说明书登记对话框的按钮
 func BatchRegister() string {
-	return i18n.Say(func(l string) string { return In(l).BatchRegister() })
+	return Catalog.Say("batchRegister", nil)
 }
 
 // BatchRegister says "登记到说明书"
@@ -743,7 +743,7 @@ func (msgs Messages) BatchRegister() string {
 //
 // 选中条目都属于已登记集合时的错误
 func BatchRegisterEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).BatchRegisterEmpty() })
+	return Catalog.Say("batchRegisterEmpty", nil)
 }
 
 // BatchRegisterEmpty says "选中的条目都属于已登记的集合。"
@@ -759,7 +759,7 @@ func (msgs Messages) BatchRegisterEmpty() string {
 //
 // 批量条登记行的引导文案
 func BatchRegisterHint() string {
-	return i18n.Say(func(l string) string { return In(l).BatchRegisterHint() })
+	return Catalog.Say("batchRegisterHint", nil)
 }
 
 // BatchRegisterHint says "把选中条目所在集合登记到说明书："
@@ -775,7 +775,7 @@ func (msgs Messages) BatchRegisterHint() string {
 //
 // 未选说明书时的错误
 func BatchRegisterPickModule() string {
-	return i18n.Say(func(l string) string { return In(l).BatchRegisterPickModule() })
+	return Catalog.Say("batchRegisterPickModule", nil)
 }
 
 // BatchRegisterPickModule says "先选择目标说明书。"
@@ -789,7 +789,7 @@ func (msgs Messages) BatchRegisterPickModule() string {
 // BatchRemove says "移除 {count} 项"
 // in the language the app shows.
 func BatchRemove(count string) string {
-	return i18n.Say(func(l string) string { return In(l).BatchRemove(count) })
+	return Catalog.Say("batchRemove", map[string]any{"count": count})
 }
 
 // BatchRemove says "移除 {count} 项"
@@ -801,7 +801,7 @@ func (msgs Messages) BatchRemove(count string) string {
 // BatchSelectedHint says "已选 {count} 项"
 // in the language the app shows.
 func BatchSelectedHint(count string) string {
-	return i18n.Say(func(l string) string { return In(l).BatchSelectedHint(count) })
+	return Catalog.Say("batchSelectedHint", map[string]any{"count": count})
 }
 
 // BatchSelectedHint says "已选 {count} 项"
@@ -813,7 +813,7 @@ func (msgs Messages) BatchSelectedHint(count string) string {
 // BrowseRepoTitle says "选择配置仓库目录"
 // in the language the app shows.
 func BrowseRepoTitle() string {
-	return i18n.Say(func(l string) string { return In(l).BrowseRepoTitle() })
+	return Catalog.Say("browseRepoTitle", nil)
 }
 
 // BrowseRepoTitle says "选择配置仓库目录"
@@ -825,7 +825,7 @@ func (msgs Messages) BrowseRepoTitle() string {
 // CatalogAdded says "已在配置中"
 // in the language the app shows.
 func CatalogAdded() string {
-	return i18n.Say(func(l string) string { return In(l).CatalogAdded() })
+	return Catalog.Say("catalogAdded", nil)
 }
 
 // CatalogAdded says "已在配置中"
@@ -839,7 +839,7 @@ func (msgs Messages) CatalogAdded() string {
 //
 // 目录结果已装在本机的标记
 func CatalogInstalled() string {
-	return i18n.Say(func(l string) string { return In(l).CatalogInstalled() })
+	return Catalog.Say("catalogInstalled", nil)
 }
 
 // CatalogInstalled says "已安装"
@@ -853,7 +853,7 @@ func (msgs Messages) CatalogInstalled() string {
 // ChannelLockedIn says "锁定于 {commit}"
 // in the language the app shows.
 func ChannelLockedIn(commit string) string {
-	return i18n.Say(func(l string) string { return In(l).ChannelLockedIn(commit) })
+	return Catalog.Say("channelLockedIn", map[string]any{"commit": commit})
 }
 
 // ChannelLockedIn says "锁定于 {commit}"
@@ -865,7 +865,7 @@ func (msgs Messages) ChannelLockedIn(commit string) string {
 // DiscoverChannels says "查找频道"
 // in the language the app shows.
 func DiscoverChannels() string {
-	return i18n.Say(func(l string) string { return In(l).DiscoverChannels() })
+	return Catalog.Say("discoverChannels", nil)
 }
 
 // DiscoverChannels says "查找频道"
@@ -877,7 +877,7 @@ func (msgs Messages) DiscoverChannels() string {
 // ChannelSearchEmpty says "没有匹配的频道。"
 // in the language the app shows.
 func ChannelSearchEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ChannelSearchEmpty() })
+	return Catalog.Say("channelSearchEmpty", nil)
 }
 
 // ChannelSearchEmpty says "没有匹配的频道。"
@@ -889,7 +889,7 @@ func (msgs Messages) ChannelSearchEmpty() string {
 // ChannelUndeclaredHint says "未在 channels.scm 声明，不能单独更新"
 // in the language the app shows.
 func ChannelUndeclaredHint() string {
-	return i18n.Say(func(l string) string { return In(l).ChannelUndeclaredHint() })
+	return Catalog.Say("channelUndeclaredHint", nil)
 }
 
 // ChannelUndeclaredHint says "未在 channels.scm 声明，不能单独更新"
@@ -901,7 +901,7 @@ func (msgs Messages) ChannelUndeclaredHint() string {
 // ChannelUndeclaredRemoveHint says "未在 channels.scm 声明，没有可删除的频道条目"
 // in the language the app shows.
 func ChannelUndeclaredRemoveHint() string {
-	return i18n.Say(func(l string) string { return In(l).ChannelUndeclaredRemoveHint() })
+	return Catalog.Say("channelUndeclaredRemoveHint", nil)
 }
 
 // ChannelUndeclaredRemoveHint says "未在 channels.scm 声明，没有可删除的频道条目"
@@ -913,7 +913,7 @@ func (msgs Messages) ChannelUndeclaredRemoveHint() string {
 // ChannelsHint says "锁定后每次构建使用同一版本。"
 // in the language the app shows.
 func ChannelsHint() string {
-	return i18n.Say(func(l string) string { return In(l).ChannelsHint() })
+	return Catalog.Say("channelsHint", nil)
 }
 
 // ChannelsHint says "锁定后每次构建使用同一版本。"
@@ -925,7 +925,7 @@ func (msgs Messages) ChannelsHint() string {
 // RefreshCacheBuildingHint says "频道索引正在重建，完成后可再次刷新"
 // in the language the app shows.
 func RefreshCacheBuildingHint() string {
-	return i18n.Say(func(l string) string { return In(l).RefreshCacheBuildingHint() })
+	return Catalog.Say("refreshCacheBuildingHint", nil)
 }
 
 // RefreshCacheBuildingHint says "频道索引正在重建，完成后可再次刷新"
@@ -937,7 +937,7 @@ func (msgs Messages) RefreshCacheBuildingHint() string {
 // ActionOnlineSearch says "联网搜索"
 // in the language the app shows.
 func ActionOnlineSearch() string {
-	return i18n.Say(func(l string) string { return In(l).ActionOnlineSearch() })
+	return Catalog.Say("actionOnlineSearch", nil)
 }
 
 // ActionOnlineSearch says "联网搜索"
@@ -949,7 +949,7 @@ func (msgs Messages) ActionOnlineSearch() string {
 // CatalogOnline says "在线"
 // in the language the app shows.
 func CatalogOnline() string {
-	return i18n.Say(func(l string) string { return In(l).CatalogOnline() })
+	return Catalog.Say("catalogOnline", nil)
 }
 
 // CatalogOnline says "在线"
@@ -961,7 +961,7 @@ func (msgs Messages) CatalogOnline() string {
 // NotInConfig says "{name} 不在配置中"
 // in the language the app shows.
 func NotInConfig(name string) string {
-	return i18n.Say(func(l string) string { return In(l).NotInConfig(name) })
+	return Catalog.Say("notInConfig", map[string]any{"name": name})
 }
 
 // NotInConfig says "{name} 不在配置中"
@@ -973,7 +973,7 @@ func (msgs Messages) NotInConfig(name string) string {
 // RemoveConfirmMessage says "将从配置中移除 {count} 项：{items}"
 // in the language the app shows.
 func RemoveConfirmMessage(count string, items string) string {
-	return i18n.Say(func(l string) string { return In(l).RemoveConfirmMessage(count, items) })
+	return Catalog.Say("removeConfirmMessage", map[string]any{"count": count, "items": items})
 }
 
 // RemoveConfirmMessage says "将从配置中移除 {count} 项：{items}"
@@ -985,7 +985,7 @@ func (msgs Messages) RemoveConfirmMessage(count string, items string) string {
 // ChannelRemoveConfirmMessage says "将从频道文件移除频道声明：{name}"
 // in the language the app shows.
 func ChannelRemoveConfirmMessage(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ChannelRemoveConfirmMessage(name) })
+	return Catalog.Say("channelRemoveConfirmMessage", map[string]any{"name": name})
 }
 
 // ChannelRemoveConfirmMessage says "将从频道文件移除频道声明：{name}"
@@ -997,7 +997,7 @@ func (msgs Messages) ChannelRemoveConfirmMessage(name string) string {
 // RemoveConfirmTitle says "确认移除"
 // in the language the app shows.
 func RemoveConfirmTitle() string {
-	return i18n.Say(func(l string) string { return In(l).RemoveConfirmTitle() })
+	return Catalog.Say("removeConfirmTitle", nil)
 }
 
 // RemoveConfirmTitle says "确认移除"
@@ -1009,7 +1009,7 @@ func (msgs Messages) RemoveConfirmTitle() string {
 // SubscribeConfirmMessage says "包 {name} 来自频道 {channel}，本机还没有订阅这个频道。同意将先写入频道声明再添加包。"
 // in the language the app shows.
 func SubscribeConfirmMessage(channel string, name string) string {
-	return i18n.Say(func(l string) string { return In(l).SubscribeConfirmMessage(channel, name) })
+	return Catalog.Say("subscribeConfirmMessage", map[string]any{"channel": channel, "name": name})
 }
 
 // SubscribeConfirmMessage says "包 {name} 来自频道 {channel}，本机还没有订阅这个频道。同意将先写入频道声明再添加包。"
@@ -1021,7 +1021,7 @@ func (msgs Messages) SubscribeConfirmMessage(channel string, name string) string
 // SubscribeConfirmTitle says "订阅频道 {channel}"
 // in the language the app shows.
 func SubscribeConfirmTitle(channel string) string {
-	return i18n.Say(func(l string) string { return In(l).SubscribeConfirmTitle(channel) })
+	return Catalog.Say("subscribeConfirmTitle", map[string]any{"channel": channel})
 }
 
 // SubscribeConfirmTitle says "订阅频道 {channel}"
@@ -1033,7 +1033,7 @@ func (msgs Messages) SubscribeConfirmTitle(channel string) string {
 // OnlineSearchError says "联网搜索失败：{error}"
 // in the language the app shows.
 func OnlineSearchError(error string) string {
-	return i18n.Say(func(l string) string { return In(l).OnlineSearchError(error) })
+	return Catalog.Say("onlineSearchError", map[string]any{"error": error})
 }
 
 // OnlineSearchError says "联网搜索失败：{error}"
@@ -1045,7 +1045,7 @@ func (msgs Messages) OnlineSearchError(error string) string {
 // ColActions says "操作"
 // in the language the app shows.
 func ColActions() string {
-	return i18n.Say(func(l string) string { return In(l).ColActions() })
+	return Catalog.Say("colActions", nil)
 }
 
 // ColActions says "操作"
@@ -1057,7 +1057,7 @@ func (msgs Messages) ColActions() string {
 // ColBranch says "分支"
 // in the language the app shows.
 func ColBranch() string {
-	return i18n.Say(func(l string) string { return In(l).ColBranch() })
+	return Catalog.Say("colBranch", nil)
 }
 
 // ColBranch says "分支"
@@ -1069,7 +1069,7 @@ func (msgs Messages) ColBranch() string {
 // ColChannels says "频道"
 // in the language the app shows.
 func ColChannels() string {
-	return i18n.Say(func(l string) string { return In(l).ColChannels() })
+	return Catalog.Say("colChannels", nil)
 }
 
 // ColChannels says "频道"
@@ -1081,7 +1081,7 @@ func (msgs Messages) ColChannels() string {
 // ColLocked says "锁定"
 // in the language the app shows.
 func ColLocked() string {
-	return i18n.Say(func(l string) string { return In(l).ColLocked() })
+	return Catalog.Say("colLocked", nil)
 }
 
 // ColLocked says "锁定"
@@ -1093,7 +1093,7 @@ func (msgs Messages) ColLocked() string {
 // ColCommit says "提交"
 // in the language the app shows.
 func ColCommit() string {
-	return i18n.Say(func(l string) string { return In(l).ColCommit() })
+	return Catalog.Say("colCommit", nil)
 }
 
 // ColCommit says "提交"
@@ -1105,7 +1105,7 @@ func (msgs Messages) ColCommit() string {
 // ColFile says "文件"
 // in the language the app shows.
 func ColFile() string {
-	return i18n.Say(func(l string) string { return In(l).ColFile() })
+	return Catalog.Say("colFile", nil)
 }
 
 // ColFile says "文件"
@@ -1117,7 +1117,7 @@ func (msgs Messages) ColFile() string {
 // ColLabel says "标签"
 // in the language the app shows.
 func ColLabel() string {
-	return i18n.Say(func(l string) string { return In(l).ColLabel() })
+	return Catalog.Say("colLabel", nil)
 }
 
 // ColLabel says "标签"
@@ -1129,7 +1129,7 @@ func (msgs Messages) ColLabel() string {
 // ColLicense says "许可"
 // in the language the app shows.
 func ColLicense() string {
-	return i18n.Say(func(l string) string { return In(l).ColLicense() })
+	return Catalog.Say("colLicense", nil)
 }
 
 // ColLicense says "许可"
@@ -1141,7 +1141,7 @@ func (msgs Messages) ColLicense() string {
 // ColName says "名称"
 // in the language the app shows.
 func ColName() string {
-	return i18n.Say(func(l string) string { return In(l).ColName() })
+	return Catalog.Say("colName", nil)
 }
 
 // ColName says "名称"
@@ -1153,7 +1153,7 @@ func (msgs Messages) ColName() string {
 // ColNumber says "代号"
 // in the language the app shows.
 func ColNumber() string {
-	return i18n.Say(func(l string) string { return In(l).ColNumber() })
+	return Catalog.Say("colNumber", nil)
 }
 
 // ColNumber says "代号"
@@ -1165,7 +1165,7 @@ func (msgs Messages) ColNumber() string {
 // ColTime says "时间"
 // in the language the app shows.
 func ColTime() string {
-	return i18n.Say(func(l string) string { return In(l).ColTime() })
+	return Catalog.Say("colTime", nil)
 }
 
 // ColTime says "时间"
@@ -1177,7 +1177,7 @@ func (msgs Messages) ColTime() string {
 // ColUrl says "地址"
 // in the language the app shows.
 func ColUrl() string {
-	return i18n.Say(func(l string) string { return In(l).ColUrl() })
+	return Catalog.Say("colUrl", nil)
 }
 
 // ColUrl says "地址"
@@ -1189,7 +1189,7 @@ func (msgs Messages) ColUrl() string {
 // ColVersion says "版本"
 // in the language the app shows.
 func ColVersion() string {
-	return i18n.Say(func(l string) string { return In(l).ColVersion() })
+	return Catalog.Say("colVersion", nil)
 }
 
 // ColVersion says "版本"
@@ -1201,7 +1201,7 @@ func (msgs Messages) ColVersion() string {
 // CollectionEmpty says "这个集合是空的。"
 // in the language the app shows.
 func CollectionEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).CollectionEmpty() })
+	return Catalog.Say("collectionEmpty", nil)
 }
 
 // CollectionEmpty says "这个集合是空的。"
@@ -1213,7 +1213,7 @@ func (msgs Messages) CollectionEmpty() string {
 // ConfigDiffHint says "当前打包结果与系统当前代的 configuration.scm 之间的差异。"
 // in the language the app shows.
 func ConfigDiffHint() string {
-	return i18n.Say(func(l string) string { return In(l).ConfigDiffHint() })
+	return Catalog.Say("configDiffHint", nil)
 }
 
 // ConfigDiffHint says "当前打包结果与系统当前代的 configuration.scm 之间的差异。"
@@ -1225,7 +1225,7 @@ func (msgs Messages) ConfigDiffHint() string {
 // DocAddHint says "添加说明（双击）"
 // in the language the app shows.
 func DocAddHint() string {
-	return i18n.Say(func(l string) string { return In(l).DocAddHint() })
+	return Catalog.Say("docAddHint", nil)
 }
 
 // DocAddHint says "添加说明（双击）"
@@ -1237,7 +1237,7 @@ func (msgs Messages) DocAddHint() string {
 // DocBodyPlaceholder says "正文（双击编辑）"
 // in the language the app shows.
 func DocBodyPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).DocBodyPlaceholder() })
+	return Catalog.Say("docBodyPlaceholder", nil)
 }
 
 // DocBodyPlaceholder says "正文（双击编辑）"
@@ -1249,7 +1249,7 @@ func (msgs Messages) DocBodyPlaceholder() string {
 // DocTitlePlaceholder says "标题（双击编辑）"
 // in the language the app shows.
 func DocTitlePlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).DocTitlePlaceholder() })
+	return Catalog.Say("docTitlePlaceholder", nil)
 }
 
 // DocTitlePlaceholder says "标题（双击编辑）"
@@ -1261,7 +1261,7 @@ func (msgs Messages) DocTitlePlaceholder() string {
 // GuixRevisionDiffers says "Guix 提交与频道锁不同"
 // in the language the app shows.
 func GuixRevisionDiffers() string {
-	return i18n.Say(func(l string) string { return In(l).GuixRevisionDiffers() })
+	return Catalog.Say("guixRevisionDiffers", nil)
 }
 
 // GuixRevisionDiffers says "Guix 提交与频道锁不同"
@@ -1273,7 +1273,7 @@ func (msgs Messages) GuixRevisionDiffers() string {
 // ItemDocTitle says "条目注释"
 // in the language the app shows.
 func ItemDocTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ItemDocTitle() })
+	return Catalog.Say("itemDocTitle", nil)
 }
 
 // ItemDocTitle says "条目注释"
@@ -1285,7 +1285,7 @@ func (msgs Messages) ItemDocTitle() string {
 // ActionSort says "排序"
 // in the language the app shows.
 func ActionSort() string {
-	return i18n.Say(func(l string) string { return In(l).ActionSort() })
+	return Catalog.Say("actionSort", nil)
 }
 
 // ActionSort says "排序"
@@ -1297,7 +1297,7 @@ func (msgs Messages) ActionSort() string {
 // SortByNameAsc says "按名称（A → Z）"
 // in the language the app shows.
 func SortByNameAsc() string {
-	return i18n.Say(func(l string) string { return In(l).SortByNameAsc() })
+	return Catalog.Say("sortByNameAsc", nil)
 }
 
 // SortByNameAsc says "按名称（A → Z）"
@@ -1309,7 +1309,7 @@ func (msgs Messages) SortByNameAsc() string {
 // SortByNameDesc says "按名称（Z → A）"
 // in the language the app shows.
 func SortByNameDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SortByNameDesc() })
+	return Catalog.Say("sortByNameDesc", nil)
 }
 
 // SortByNameDesc says "按名称（Z → A）"
@@ -1321,7 +1321,7 @@ func (msgs Messages) SortByNameDesc() string {
 // SortByTimeAsc says "按引入时间（先旧后新）"
 // in the language the app shows.
 func SortByTimeAsc() string {
-	return i18n.Say(func(l string) string { return In(l).SortByTimeAsc() })
+	return Catalog.Say("sortByTimeAsc", nil)
 }
 
 // SortByTimeAsc says "按引入时间（先旧后新）"
@@ -1333,7 +1333,7 @@ func (msgs Messages) SortByTimeAsc() string {
 // SortByTimeDesc says "按引入时间（先新后旧）"
 // in the language the app shows.
 func SortByTimeDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SortByTimeDesc() })
+	return Catalog.Say("sortByTimeDesc", nil)
 }
 
 // SortByTimeDesc says "按引入时间（先新后旧）"
@@ -1345,7 +1345,7 @@ func (msgs Messages) SortByTimeDesc() string {
 // HintCtrlEnterCommit says "Ctrl+Enter 提交，Enter 换行"
 // in the language the app shows.
 func HintCtrlEnterCommit() string {
-	return i18n.Say(func(l string) string { return In(l).HintCtrlEnterCommit() })
+	return Catalog.Say("hintCtrlEnterCommit", nil)
 }
 
 // HintCtrlEnterCommit says "Ctrl+Enter 提交，Enter 换行"
@@ -1359,7 +1359,7 @@ func (msgs Messages) HintCtrlEnterCommit() string {
 //
 // 已归入领域页的条目标注
 func DomainClassified(domain string) string {
-	return i18n.Say(func(l string) string { return In(l).DomainClassified(domain) })
+	return Catalog.Say("domainClassified", map[string]any{"domain": domain})
 }
 
 // DomainClassified says "已在{domain}"
@@ -1375,7 +1375,7 @@ func (msgs Messages) DomainClassified(domain string) string {
 //
 // 多选动作：移到桌面领域
 func DomainClassifyDesktop() string {
-	return i18n.Say(func(l string) string { return In(l).DomainClassifyDesktop() })
+	return Catalog.Say("domainClassifyDesktop", nil)
 }
 
 // DomainClassifyDesktop says "分类到桌面"
@@ -1391,7 +1391,7 @@ func (msgs Messages) DomainClassifyDesktop() string {
 //
 // 多选动作：移到网络领域
 func DomainClassifyNetwork() string {
-	return i18n.Say(func(l string) string { return In(l).DomainClassifyNetwork() })
+	return Catalog.Say("domainClassifyNetwork", nil)
 }
 
 // DomainClassifyNetwork says "分类到网络"
@@ -1405,7 +1405,7 @@ func (msgs Messages) DomainClassifyNetwork() string {
 // DomainFoldOpen says "在{group}页编辑"
 // in the language the app shows.
 func DomainFoldOpen(group string) string {
-	return i18n.Say(func(l string) string { return In(l).DomainFoldOpen(group) })
+	return Catalog.Say("domainFoldOpen", map[string]any{"group": group})
 }
 
 // DomainFoldOpen says "在{group}页编辑"
@@ -1417,7 +1417,7 @@ func (msgs Messages) DomainFoldOpen(group string) string {
 // DomainFoldTitle says "已在领域页安家的条目（{count} 条）"
 // in the language the app shows.
 func DomainFoldTitle(count string) string {
-	return i18n.Say(func(l string) string { return In(l).DomainFoldTitle(count) })
+	return Catalog.Say("domainFoldTitle", map[string]any{"count": count})
 }
 
 // DomainFoldTitle says "已在领域页安家的条目（{count} 条）"
@@ -1431,7 +1431,7 @@ func (msgs Messages) DomainFoldTitle(count string) string {
 //
 // 服务总览进入多选分类模式
 func DomainSelect() string {
-	return i18n.Say(func(l string) string { return In(l).DomainSelect() })
+	return Catalog.Say("domainSelect", nil)
 }
 
 // DomainSelect says "选择"
@@ -1447,7 +1447,7 @@ func (msgs Messages) DomainSelect() string {
 //
 // 未选择任何服务时的提示
 func DomainSelectEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).DomainSelectEmpty() })
+	return Catalog.Say("domainSelectEmpty", nil)
 }
 
 // DomainSelectEmpty says "还没有勾选服务"
@@ -1463,7 +1463,7 @@ func (msgs Messages) DomainSelectEmpty() string {
 //
 // 移动服务的错误前缀
 func DomainSelectError() string {
-	return i18n.Say(func(l string) string { return In(l).DomainSelectError() })
+	return Catalog.Say("domainSelectError", nil)
 }
 
 // DomainSelectError says "分类失败："
@@ -1479,7 +1479,7 @@ func (msgs Messages) DomainSelectError() string {
 //
 // 多选分类模式的说明
 func DomainSelectHint() string {
-	return i18n.Say(func(l string) string { return In(l).DomainSelectHint() })
+	return Catalog.Say("domainSelectHint", nil)
 }
 
 // DomainSelectHint says "勾选服务后选择要分类到的领域"
@@ -1495,7 +1495,7 @@ func (msgs Messages) DomainSelectHint() string {
 //
 // 没有可移动 define 的服务条目
 func DomainSelectUnmovable() string {
-	return i18n.Say(func(l string) string { return In(l).DomainSelectUnmovable() })
+	return Catalog.Say("domainSelectUnmovable", nil)
 }
 
 // DomainSelectUnmovable says "无 define 来源"
@@ -1511,7 +1511,7 @@ func (msgs Messages) DomainSelectUnmovable() string {
 //
 // 存在阻塞 stow 的文件
 func DotfilesConflict() string {
-	return i18n.Say(func(l string) string { return In(l).DotfilesConflict() })
+	return Catalog.Say("dotfilesConflict", nil)
 }
 
 // DotfilesConflict says "有冲突"
@@ -1527,7 +1527,7 @@ func (msgs Messages) DotfilesConflict() string {
 //
 // stow 这个包
 func DotfilesDeploy() string {
-	return i18n.Say(func(l string) string { return In(l).DotfilesDeploy() })
+	return Catalog.Say("dotfilesDeploy", nil)
 }
 
 // DotfilesDeploy says "部署"
@@ -1543,7 +1543,7 @@ func (msgs Messages) DotfilesDeploy() string {
 //
 // 全部链接就位
 func DotfilesDeployed() string {
-	return i18n.Say(func(l string) string { return In(l).DotfilesDeployed() })
+	return Catalog.Say("dotfilesDeployed", nil)
 }
 
 // DotfilesDeployed says "已部署"
@@ -1559,7 +1559,7 @@ func (msgs Messages) DotfilesDeployed() string {
 //
 // 空状态标题
 func DotfilesEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).DotfilesEmpty() })
+	return Catalog.Say("dotfilesEmpty", nil)
 }
 
 // DotfilesEmpty says "没有 dotfiles 仓库"
@@ -1575,7 +1575,7 @@ func (msgs Messages) DotfilesEmpty() string {
 //
 // 空状态提示
 func DotfilesEmptyHint() string {
-	return i18n.Say(func(l string) string { return In(l).DotfilesEmptyHint() })
+	return Catalog.Say("dotfilesEmptyHint", nil)
 }
 
 // DotfilesEmptyHint says "配置仓库里没有 dotfiles/mutable 目录"
@@ -1591,7 +1591,7 @@ func (msgs Messages) DotfilesEmptyHint() string {
 //
 // dotfiles 板块说明
 func DotfilesHint() string {
-	return i18n.Say(func(l string) string { return In(l).DotfilesHint() })
+	return Catalog.Say("dotfilesHint", nil)
 }
 
 // DotfilesHint says "stow 包与家目录的链接状态"
@@ -1607,7 +1607,7 @@ func (msgs Messages) DotfilesHint() string {
 //
 // 包的元信息，links/files/missing 是数字
 func DotfilesMeta(links string, files string, missing string) string {
-	return i18n.Say(func(l string) string { return In(l).DotfilesMeta(links, files, missing) })
+	return Catalog.Say("dotfilesMeta", map[string]any{"links": links, "files": files, "missing": missing})
 }
 
 // DotfilesMeta says "{links} 条链接 · {files} 个文件 · {missing} 缺失"
@@ -1623,7 +1623,7 @@ func (msgs Messages) DotfilesMeta(links string, files string, missing string) st
 //
 // 没有链接
 func DotfilesNotDeployed() string {
-	return i18n.Say(func(l string) string { return In(l).DotfilesNotDeployed() })
+	return Catalog.Say("dotfilesNotDeployed", nil)
 }
 
 // DotfilesNotDeployed says "未部署"
@@ -1639,7 +1639,7 @@ func (msgs Messages) DotfilesNotDeployed() string {
 //
 // 部分链接就位
 func DotfilesPartial() string {
-	return i18n.Say(func(l string) string { return In(l).DotfilesPartial() })
+	return Catalog.Say("dotfilesPartial", nil)
 }
 
 // DotfilesPartial says "部分部署"
@@ -1655,7 +1655,7 @@ func (msgs Messages) DotfilesPartial() string {
 //
 // unstow 这个包
 func DotfilesUndeploy() string {
-	return i18n.Say(func(l string) string { return In(l).DotfilesUndeploy() })
+	return Catalog.Say("dotfilesUndeploy", nil)
 }
 
 // DotfilesUndeploy says "撤出"
@@ -1669,7 +1669,7 @@ func (msgs Messages) DotfilesUndeploy() string {
 // EditHistoryError says "读取编辑历史失败"
 // in the language the app shows.
 func EditHistoryError() string {
-	return i18n.Say(func(l string) string { return In(l).EditHistoryError() })
+	return Catalog.Say("editHistoryError", nil)
 }
 
 // EditHistoryError says "读取编辑历史失败"
@@ -1681,7 +1681,7 @@ func (msgs Messages) EditHistoryError() string {
 // EditHistoryHint says "每次修改自动留档"
 // in the language the app shows.
 func EditHistoryHint() string {
-	return i18n.Say(func(l string) string { return In(l).EditHistoryHint() })
+	return Catalog.Say("editHistoryHint", nil)
 }
 
 // EditHistoryHint says "每次修改自动留档"
@@ -1693,7 +1693,7 @@ func (msgs Messages) EditHistoryHint() string {
 // ElevationName says "{id, select, auto {自动} polkit {仅 polkit} password {仅密码框} other {{id}}}"
 // in the language the app shows.
 func ElevationName(id string) string {
-	return i18n.Say(func(l string) string { return In(l).ElevationName(id) })
+	return Catalog.Say("elevationName", map[string]any{"id": id})
 }
 
 // ElevationName says "{id, select, auto {自动} polkit {仅 polkit} password {仅密码框} other {{id}}}"
@@ -1705,7 +1705,7 @@ func (msgs Messages) ElevationName(id string) string {
 // FieldAppearance says "显示模式"
 // in the language the app shows.
 func FieldAppearance() string {
-	return i18n.Say(func(l string) string { return In(l).FieldAppearance() })
+	return Catalog.Say("fieldAppearance", nil)
 }
 
 // FieldAppearance says "显示模式"
@@ -1717,7 +1717,7 @@ func (msgs Messages) FieldAppearance() string {
 // FieldAppearanceHint says ""
 // in the language the app shows.
 func FieldAppearanceHint() string {
-	return i18n.Say(func(l string) string { return In(l).FieldAppearanceHint() })
+	return Catalog.Say("fieldAppearanceHint", nil)
 }
 
 // FieldAppearanceHint says ""
@@ -1729,7 +1729,7 @@ func (msgs Messages) FieldAppearanceHint() string {
 // FieldBuildFlags says "预构建的附加参数"
 // in the language the app shows.
 func FieldBuildFlags() string {
-	return i18n.Say(func(l string) string { return In(l).FieldBuildFlags() })
+	return Catalog.Say("fieldBuildFlags", nil)
 }
 
 // FieldBuildFlags says "预构建的附加参数"
@@ -1741,7 +1741,7 @@ func (msgs Messages) FieldBuildFlags() string {
 // FieldBuildFlagsHint says "guix system build；留空使用默认旗标"
 // in the language the app shows.
 func FieldBuildFlagsHint() string {
-	return i18n.Say(func(l string) string { return In(l).FieldBuildFlagsHint() })
+	return Catalog.Say("fieldBuildFlagsHint", nil)
 }
 
 // FieldBuildFlagsHint says "guix system build；留空使用默认旗标"
@@ -1753,7 +1753,7 @@ func (msgs Messages) FieldBuildFlagsHint() string {
 // FieldCollectionRefHint says "这一字段的值引用一份集合，编辑在集合自己的板块进行。"
 // in the language the app shows.
 func FieldCollectionRefHint() string {
-	return i18n.Say(func(l string) string { return In(l).FieldCollectionRefHint() })
+	return Catalog.Say("fieldCollectionRefHint", nil)
 }
 
 // FieldCollectionRefHint says "这一字段的值引用一份集合，编辑在集合自己的板块进行。"
@@ -1765,7 +1765,7 @@ func (msgs Messages) FieldCollectionRefHint() string {
 // FieldCollectionRefOpen says "打开所在板块"
 // in the language the app shows.
 func FieldCollectionRefOpen() string {
-	return i18n.Say(func(l string) string { return In(l).FieldCollectionRefOpen() })
+	return Catalog.Say("fieldCollectionRefOpen", nil)
 }
 
 // FieldCollectionRefOpen says "打开所在板块"
@@ -1779,7 +1779,7 @@ func (msgs Messages) FieldCollectionRefOpen() string {
 //
 // 字段值是 schema 默认值而非配置的标记
 func FieldDefault() string {
-	return i18n.Say(func(l string) string { return In(l).FieldDefault() })
+	return Catalog.Say("fieldDefault", nil)
 }
 
 // FieldDefault says "默认"
@@ -1793,7 +1793,7 @@ func (msgs Messages) FieldDefault() string {
 // FieldElevation says "方式"
 // in the language the app shows.
 func FieldElevation() string {
-	return i18n.Say(func(l string) string { return In(l).FieldElevation() })
+	return Catalog.Say("fieldElevation", nil)
 }
 
 // FieldElevation says "方式"
@@ -1805,7 +1805,7 @@ func (msgs Messages) FieldElevation() string {
 // FieldHomeFlags says "重建 Home 的附加参数"
 // in the language the app shows.
 func FieldHomeFlags() string {
-	return i18n.Say(func(l string) string { return In(l).FieldHomeFlags() })
+	return Catalog.Say("fieldHomeFlags", nil)
 }
 
 // FieldHomeFlags says "重建 Home 的附加参数"
@@ -1817,7 +1817,7 @@ func (msgs Messages) FieldHomeFlags() string {
 // FieldHomeFlagsHint says "guix home reconfigure；留空使用默认旗标"
 // in the language the app shows.
 func FieldHomeFlagsHint() string {
-	return i18n.Say(func(l string) string { return In(l).FieldHomeFlagsHint() })
+	return Catalog.Say("fieldHomeFlagsHint", nil)
 }
 
 // FieldHomeFlagsHint says "guix home reconfigure；留空使用默认旗标"
@@ -1829,7 +1829,7 @@ func (msgs Messages) FieldHomeFlagsHint() string {
 // FieldKeepGenerations says "保留世代数"
 // in the language the app shows.
 func FieldKeepGenerations() string {
-	return i18n.Say(func(l string) string { return In(l).FieldKeepGenerations() })
+	return Catalog.Say("fieldKeepGenerations", nil)
 }
 
 // FieldKeepGenerations says "保留世代数"
@@ -1841,7 +1841,7 @@ func (msgs Messages) FieldKeepGenerations() string {
 // FieldKeepGenerationsHint says "0 为不自动清理"
 // in the language the app shows.
 func FieldKeepGenerationsHint() string {
-	return i18n.Say(func(l string) string { return In(l).FieldKeepGenerationsHint() })
+	return Catalog.Say("fieldKeepGenerationsHint", nil)
 }
 
 // FieldKeepGenerationsHint says "0 为不自动清理"
@@ -1853,7 +1853,7 @@ func (msgs Messages) FieldKeepGenerationsHint() string {
 // FieldNetworkRetries says "网络重试次数"
 // in the language the app shows.
 func FieldNetworkRetries() string {
-	return i18n.Say(func(l string) string { return In(l).FieldNetworkRetries() })
+	return Catalog.Say("fieldNetworkRetries", nil)
 }
 
 // FieldNetworkRetries says "网络重试次数"
@@ -1865,7 +1865,7 @@ func (msgs Messages) FieldNetworkRetries() string {
 // FieldNetworkRetriesHint says "0 为不重试"
 // in the language the app shows.
 func FieldNetworkRetriesHint() string {
-	return i18n.Say(func(l string) string { return In(l).FieldNetworkRetriesHint() })
+	return Catalog.Say("fieldNetworkRetriesHint", nil)
 }
 
 // FieldNetworkRetriesHint says "0 为不重试"
@@ -1877,7 +1877,7 @@ func (msgs Messages) FieldNetworkRetriesHint() string {
 // FieldLandingNoAsk says "添加时不询问"
 // in the language the app shows.
 func FieldLandingNoAsk() string {
-	return i18n.Say(func(l string) string { return In(l).FieldLandingNoAsk() })
+	return Catalog.Say("fieldLandingNoAsk", nil)
 }
 
 // FieldLandingNoAsk says "添加时不询问"
@@ -1889,7 +1889,7 @@ func (msgs Messages) FieldLandingNoAsk() string {
 // FieldLandingNoAskHint says "直接使用建议集合"
 // in the language the app shows.
 func FieldLandingNoAskHint() string {
-	return i18n.Say(func(l string) string { return In(l).FieldLandingNoAskHint() })
+	return Catalog.Say("fieldLandingNoAskHint", nil)
 }
 
 // FieldLandingNoAskHint says "直接使用建议集合"
@@ -1901,7 +1901,7 @@ func (msgs Messages) FieldLandingNoAskHint() string {
 // FieldLanguage says "界面语言"
 // in the language the app shows.
 func FieldLanguage() string {
-	return i18n.Say(func(l string) string { return In(l).FieldLanguage() })
+	return Catalog.Say("fieldLanguage", nil)
 }
 
 // FieldLanguage says "界面语言"
@@ -1915,7 +1915,7 @@ func (msgs Messages) FieldLanguage() string {
 //
 // 机器引用字段的徽标
 func FieldMachineRef() string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineRef() })
+	return Catalog.Say("fieldMachineRef", nil)
 }
 
 // FieldMachineRef says "机器档案"
@@ -1931,7 +1931,7 @@ func (msgs Messages) FieldMachineRef() string {
 //
 // 机器引用字段缺键但有默认值的提示
 func FieldMachineRefDefault(default_ string) string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineRefDefault(default_) })
+	return Catalog.Say("fieldMachineRefDefault", map[string]any{"default": default_})
 }
 
 // FieldMachineRefDefault says "档案未设置，默认值 {default}"
@@ -1947,7 +1947,7 @@ func (msgs Messages) FieldMachineRefDefault(default_ string) string {
 //
 // 机器引用字段的编辑说明
 func FieldMachineRefHint(file string) string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineRefHint(file) })
+	return Catalog.Say("fieldMachineRefHint", map[string]any{"file": file})
 }
 
 // FieldMachineRefHint says "编辑写回 {file}，引用本身不动，所有消费点跟着档案变"
@@ -1963,7 +1963,7 @@ func (msgs Messages) FieldMachineRefHint(file string) string {
 //
 // 机器引用字段的列表值占位
 func FieldMachineRefList(n int) string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineRefList(n) })
+	return Catalog.Say("fieldMachineRefList", map[string]any{"n": n})
 }
 
 // FieldMachineRefList says "{n, plural, other {# 项列表}}"
@@ -1979,7 +1979,7 @@ func (msgs Messages) FieldMachineRefList(n int) string {
 //
 // 机器引用字段的列表值只读说明
 func FieldMachineRefListSource() string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineRefListSource() })
+	return Catalog.Say("fieldMachineRefListSource", nil)
 }
 
 // FieldMachineRefListSource says "列表值在机器档案源码里编辑"
@@ -1995,7 +1995,7 @@ func (msgs Messages) FieldMachineRefListSource() string {
 //
 // 机器引用字段缺必填键的提示
 func FieldMachineRefMissing(key string) string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineRefMissing(key) })
+	return Catalog.Say("fieldMachineRefMissing", map[string]any{"key": key})
 }
 
 // FieldMachineRefMissing says "档案缺少键 {key}，先补键再编辑"
@@ -2011,7 +2011,7 @@ func (msgs Messages) FieldMachineRefMissing(key string) string {
 //
 // 机器引用字段跳转机器板块的按钮
 func FieldMachineRefOpen() string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineRefOpen() })
+	return Catalog.Say("fieldMachineRefOpen", nil)
 }
 
 // FieldMachineRefOpen says "打开机器板块"
@@ -2027,7 +2027,7 @@ func (msgs Messages) FieldMachineRefOpen() string {
 //
 // 机器引用字段缺键且无默认值的提示
 func FieldMachineRefUnset() string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineRefUnset() })
+	return Catalog.Say("fieldMachineRefUnset", nil)
 }
 
 // FieldMachineRefUnset says "档案未设置"
@@ -2043,7 +2043,7 @@ func (msgs Messages) FieldMachineRefUnset() string {
 //
 // 复合值内部引用的机器档案键只读标注
 func FieldMachineRefsComposite(keys string) string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineRefsComposite(keys) })
+	return Catalog.Say("fieldMachineRefsComposite", map[string]any{"keys": keys})
 }
 
 // FieldMachineRefsComposite says "引用机器键：{keys}"
@@ -2059,7 +2059,7 @@ func (msgs Messages) FieldMachineRefsComposite(keys string) string {
 //
 // 字段默认值是引用或计算的标记
 func FieldOpaque() string {
-	return i18n.Say(func(l string) string { return In(l).FieldOpaque() })
+	return Catalog.Say("fieldOpaque", nil)
 }
 
 // FieldOpaque says "引用"
@@ -2073,7 +2073,7 @@ func (msgs Messages) FieldOpaque() string {
 // FieldProxy says "网络代理"
 // in the language the app shows.
 func FieldProxy() string {
-	return i18n.Say(func(l string) string { return In(l).FieldProxy() })
+	return Catalog.Say("fieldProxy", nil)
 }
 
 // FieldProxy says "网络代理"
@@ -2085,7 +2085,7 @@ func (msgs Messages) FieldProxy() string {
 // FieldProxyHint says "如 http://127.0.0.1:7890；留空跟随环境变量"
 // in the language the app shows.
 func FieldProxyHint() string {
-	return i18n.Say(func(l string) string { return In(l).FieldProxyHint() })
+	return Catalog.Say("fieldProxyHint", nil)
 }
 
 // FieldProxyHint says "如 http://127.0.0.1:7890；留空跟随环境变量"
@@ -2097,7 +2097,7 @@ func (msgs Messages) FieldProxyHint() string {
 // FieldRepoPath says "路径"
 // in the language the app shows.
 func FieldRepoPath() string {
-	return i18n.Say(func(l string) string { return In(l).FieldRepoPath() })
+	return Catalog.Say("fieldRepoPath", nil)
 }
 
 // FieldRepoPath says "路径"
@@ -2109,7 +2109,7 @@ func (msgs Messages) FieldRepoPath() string {
 // FieldStringList says "{value}"
 // in the language the app shows.
 func FieldStringList(value string) string {
-	return i18n.Say(func(l string) string { return In(l).FieldStringList(value) })
+	return Catalog.Say("fieldStringList", map[string]any{"value": value})
 }
 
 // FieldStringList says "{value}"
@@ -2121,7 +2121,7 @@ func (msgs Messages) FieldStringList(value string) string {
 // FieldSystemFlags says "reconfigure 额外参数"
 // in the language the app shows.
 func FieldSystemFlags() string {
-	return i18n.Say(func(l string) string { return In(l).FieldSystemFlags() })
+	return Catalog.Say("fieldSystemFlags", nil)
 }
 
 // FieldSystemFlags says "reconfigure 额外参数"
@@ -2133,7 +2133,7 @@ func (msgs Messages) FieldSystemFlags() string {
 // FieldSystemFlagsHint says "guix system reconfigure；留空使用默认旗标"
 // in the language the app shows.
 func FieldSystemFlagsHint() string {
-	return i18n.Say(func(l string) string { return In(l).FieldSystemFlagsHint() })
+	return Catalog.Say("fieldSystemFlagsHint", nil)
 }
 
 // FieldSystemFlagsHint says "guix system reconfigure；留空使用默认旗标"
@@ -2145,7 +2145,7 @@ func (msgs Messages) FieldSystemFlagsHint() string {
 // FieldValue says "{value}"
 // in the language the app shows.
 func FieldValue(value string) string {
-	return i18n.Say(func(l string) string { return In(l).FieldValue(value) })
+	return Catalog.Say("fieldValue", map[string]any{"value": value})
 }
 
 // FieldValue says "{value}"
@@ -2159,7 +2159,7 @@ func (msgs Messages) FieldValue(value string) string {
 //
 // 文件映射编辑器底部的添加按钮
 func FileMapAdd() string {
-	return i18n.Say(func(l string) string { return In(l).FileMapAdd() })
+	return Catalog.Say("fileMapAdd", nil)
 }
 
 // FileMapAdd says "添加映射"
@@ -2175,7 +2175,7 @@ func (msgs Messages) FileMapAdd() string {
 //
 // file-systems 集合的添加记录按钮
 func FileSystemAdd() string {
-	return i18n.Say(func(l string) string { return In(l).FileSystemAdd() })
+	return Catalog.Say("fileSystemAdd", nil)
 }
 
 // FileSystemAdd says "添加记录"
@@ -2191,7 +2191,7 @@ func (msgs Messages) FileSystemAdd() string {
 //
 // 文件系统记录的设备
 func FileSystemDevice() string {
-	return i18n.Say(func(l string) string { return In(l).FileSystemDevice() })
+	return Catalog.Say("fileSystemDevice", nil)
 }
 
 // FileSystemDevice says "设备"
@@ -2207,7 +2207,7 @@ func (msgs Messages) FileSystemDevice() string {
 //
 // 文件系统记录由 map 模板展开，字段只读
 func FileSystemMapped() string {
-	return i18n.Say(func(l string) string { return In(l).FileSystemMapped() })
+	return Catalog.Say("fileSystemMapped", nil)
 }
 
 // FileSystemMapped says "由 map 展开，只读"
@@ -2223,7 +2223,7 @@ func (msgs Messages) FileSystemMapped() string {
 //
 // 文件系统记录的挂载选项
 func FileSystemOptions() string {
-	return i18n.Say(func(l string) string { return In(l).FileSystemOptions() })
+	return Catalog.Say("fileSystemOptions", nil)
 }
 
 // FileSystemOptions says "选项"
@@ -2237,7 +2237,7 @@ func (msgs Messages) FileSystemOptions() string {
 // FirstRunCreate says "创建新仓库"
 // in the language the app shows.
 func FirstRunCreate() string {
-	return i18n.Say(func(l string) string { return In(l).FirstRunCreate() })
+	return Catalog.Say("firstRunCreate", nil)
 }
 
 // FirstRunCreate says "创建新仓库"
@@ -2249,7 +2249,7 @@ func (msgs Messages) FirstRunCreate() string {
 // FirstRunCreateHint says "生成最小 config.scm 并初始化 Git"
 // in the language the app shows.
 func FirstRunCreateHint() string {
-	return i18n.Say(func(l string) string { return In(l).FirstRunCreateHint() })
+	return Catalog.Say("firstRunCreateHint", nil)
 }
 
 // FirstRunCreateHint says "生成最小 config.scm 并初始化 Git"
@@ -2261,7 +2261,7 @@ func (msgs Messages) FirstRunCreateHint() string {
 // FirstRunHint says "打开已有配置仓库，或创建新仓库。"
 // in the language the app shows.
 func FirstRunHint() string {
-	return i18n.Say(func(l string) string { return In(l).FirstRunHint() })
+	return Catalog.Say("firstRunHint", nil)
 }
 
 // FirstRunHint says "打开已有配置仓库，或创建新仓库。"
@@ -2273,7 +2273,7 @@ func (msgs Messages) FirstRunHint() string {
 // FirstRunOpen says "打开已有仓库"
 // in the language the app shows.
 func FirstRunOpen() string {
-	return i18n.Say(func(l string) string { return In(l).FirstRunOpen() })
+	return Catalog.Say("firstRunOpen", nil)
 }
 
 // FirstRunOpen says "打开已有仓库"
@@ -2285,7 +2285,7 @@ func (msgs Messages) FirstRunOpen() string {
 // FirstRunOpenHint says "选择包含 config.scm 的目录"
 // in the language the app shows.
 func FirstRunOpenHint() string {
-	return i18n.Say(func(l string) string { return In(l).FirstRunOpenHint() })
+	return Catalog.Say("firstRunOpenHint", nil)
 }
 
 // FirstRunOpenHint says "选择包含 config.scm 的目录"
@@ -2297,7 +2297,7 @@ func (msgs Messages) FirstRunOpenHint() string {
 // FirstRunTitle says "开始"
 // in the language the app shows.
 func FirstRunTitle() string {
-	return i18n.Say(func(l string) string { return In(l).FirstRunTitle() })
+	return Catalog.Say("firstRunTitle", nil)
 }
 
 // FirstRunTitle says "开始"
@@ -2311,7 +2311,7 @@ func (msgs Messages) FirstRunTitle() string {
 //
 // forkexec argv 的添加参数输入占位
 func ForkexecArgAdd() string {
-	return i18n.Say(func(l string) string { return In(l).ForkexecArgAdd() })
+	return Catalog.Say("forkexecArgAdd", nil)
 }
 
 // ForkexecArgAdd says "添加参数…"
@@ -2327,7 +2327,7 @@ func (msgs Messages) ForkexecArgAdd() string {
 //
 // 启动参数编辑的克制提示
 func ForkexecArgvHint() string {
-	return i18n.Say(func(l string) string { return In(l).ForkexecArgvHint() })
+	return Catalog.Say("forkexecArgvHint", nil)
 }
 
 // ForkexecArgvHint says "启动参数改动在下次部署后生效。"
@@ -2343,7 +2343,7 @@ func (msgs Messages) ForkexecArgvHint() string {
 //
 // forkexec start 的程序行
 func ForkexecProgram() string {
-	return i18n.Say(func(l string) string { return In(l).ForkexecProgram() })
+	return Catalog.Say("forkexecProgram", nil)
 }
 
 // ForkexecProgram says "启动程序"
@@ -2357,7 +2357,7 @@ func (msgs Messages) ForkexecProgram() string {
 // GenCurrent says "当前"
 // in the language the app shows.
 func GenCurrent() string {
-	return i18n.Say(func(l string) string { return In(l).GenCurrent() })
+	return Catalog.Say("genCurrent", nil)
 }
 
 // GenCurrent says "当前"
@@ -2369,7 +2369,7 @@ func (msgs Messages) GenCurrent() string {
 // GetApps says "获取应用"
 // in the language the app shows.
 func GetApps() string {
-	return i18n.Say(func(l string) string { return In(l).GetApps() })
+	return Catalog.Say("getApps", nil)
 }
 
 // GetApps says "获取应用"
@@ -2381,7 +2381,7 @@ func (msgs Messages) GetApps() string {
 // GetAppsEmpty says "输入名称或关键词，比如 ripgrep、字体、终端。"
 // in the language the app shows.
 func GetAppsEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).GetAppsEmpty() })
+	return Catalog.Say("getAppsEmpty", nil)
 }
 
 // GetAppsEmpty says "输入名称或关键词，比如 ripgrep、字体、终端。"
@@ -2393,7 +2393,7 @@ func (msgs Messages) GetAppsEmpty() string {
 // GetAppsHint says "搜索本地频道里的软件包，点击添加即可写入配置。"
 // in the language the app shows.
 func GetAppsHint() string {
-	return i18n.Say(func(l string) string { return In(l).GetAppsHint() })
+	return Catalog.Say("getAppsHint", nil)
 }
 
 // GetAppsHint says "搜索本地频道里的软件包，点击添加即可写入配置。"
@@ -2405,7 +2405,7 @@ func (msgs Messages) GetAppsHint() string {
 // GitIndexDiff says "暂存区差异"
 // in the language the app shows.
 func GitIndexDiff() string {
-	return i18n.Say(func(l string) string { return In(l).GitIndexDiff() })
+	return Catalog.Say("gitIndexDiff", nil)
 }
 
 // GitIndexDiff says "暂存区差异"
@@ -2417,7 +2417,7 @@ func (msgs Messages) GitIndexDiff() string {
 // GitWorktreeDiff says "工作树差异"
 // in the language the app shows.
 func GitWorktreeDiff() string {
-	return i18n.Say(func(l string) string { return In(l).GitWorktreeDiff() })
+	return Catalog.Say("gitWorktreeDiff", nil)
 }
 
 // GitWorktreeDiff says "工作树差异"
@@ -2429,7 +2429,7 @@ func (msgs Messages) GitWorktreeDiff() string {
 // GitStage says "暂存"
 // in the language the app shows.
 func GitStage() string {
-	return i18n.Say(func(l string) string { return In(l).GitStage() })
+	return Catalog.Say("gitStage", nil)
 }
 
 // GitStage says "暂存"
@@ -2441,7 +2441,7 @@ func (msgs Messages) GitStage() string {
 // GitUnstage says "取消暂存"
 // in the language the app shows.
 func GitUnstage() string {
-	return i18n.Say(func(l string) string { return In(l).GitUnstage() })
+	return Catalog.Say("gitUnstage", nil)
 }
 
 // GitUnstage says "取消暂存"
@@ -2453,7 +2453,7 @@ func (msgs Messages) GitUnstage() string {
 // GitClose says "关闭"
 // in the language the app shows.
 func GitClose() string {
-	return i18n.Say(func(l string) string { return In(l).GitClose() })
+	return Catalog.Say("gitClose", nil)
 }
 
 // GitClose says "关闭"
@@ -2465,7 +2465,7 @@ func (msgs Messages) GitClose() string {
 // GitDiffLoading says "正在读取改动…"
 // in the language the app shows.
 func GitDiffLoading() string {
-	return i18n.Say(func(l string) string { return In(l).GitDiffLoading() })
+	return Catalog.Say("gitDiffLoading", nil)
 }
 
 // GitDiffLoading says "正在读取改动…"
@@ -2477,7 +2477,7 @@ func (msgs Messages) GitDiffLoading() string {
 // SourceLoading says "正在读取原文…"
 // in the language the app shows.
 func SourceLoading() string {
-	return i18n.Say(func(l string) string { return In(l).SourceLoading() })
+	return Catalog.Say("sourceLoading", nil)
 }
 
 // SourceLoading says "正在读取原文…"
@@ -2489,7 +2489,7 @@ func (msgs Messages) SourceLoading() string {
 // GitDiscardConfirm says "从暂存区恢复"
 // in the language the app shows.
 func GitDiscardConfirm() string {
-	return i18n.Say(func(l string) string { return In(l).GitDiscardConfirm() })
+	return Catalog.Say("gitDiscardConfirm", nil)
 }
 
 // GitDiscardConfirm says "从暂存区恢复"
@@ -2501,7 +2501,7 @@ func (msgs Messages) GitDiscardConfirm() string {
 // GitDiscardMessage says "从 Git 暂存区恢复 {path}？这会丢弃该文件未暂存的改动。"
 // in the language the app shows.
 func GitDiscardMessage(path string) string {
-	return i18n.Say(func(l string) string { return In(l).GitDiscardMessage(path) })
+	return Catalog.Say("gitDiscardMessage", map[string]any{"path": path})
 }
 
 // GitDiscardMessage says "从 Git 暂存区恢复 {path}？这会丢弃该文件未暂存的改动。"
@@ -2513,7 +2513,7 @@ func (msgs Messages) GitDiscardMessage(path string) string {
 // GitClean says "工作区是干净的。"
 // in the language the app shows.
 func GitClean() string {
-	return i18n.Say(func(l string) string { return In(l).GitClean() })
+	return Catalog.Say("gitClean", nil)
 }
 
 // GitClean says "工作区是干净的。"
@@ -2525,7 +2525,7 @@ func (msgs Messages) GitClean() string {
 // GitHint says "配置仓库里的改动。提交只是保存版本，不会应用到系统。"
 // in the language the app shows.
 func GitHint() string {
-	return i18n.Say(func(l string) string { return In(l).GitHint() })
+	return Catalog.Say("gitHint", nil)
 }
 
 // GitHint says "配置仓库里的改动。提交只是保存版本，不会应用到系统。"
@@ -2539,7 +2539,7 @@ func (msgs Messages) GitHint() string {
 //
 // 非 git 仓库提示框的确认按钮
 func GitInitConfirm() string {
-	return i18n.Say(func(l string) string { return In(l).GitInitConfirm() })
+	return Catalog.Say("gitInitConfirm", nil)
 }
 
 // GitInitConfirm says "初始化 git 仓库"
@@ -2555,7 +2555,7 @@ func (msgs Messages) GitInitConfirm() string {
 //
 // 非 git 仓库提示框的取消按钮
 func GitInitLater() string {
-	return i18n.Say(func(l string) string { return In(l).GitInitLater() })
+	return Catalog.Say("gitInitLater", nil)
 }
 
 // GitInitLater says "暂不"
@@ -2571,7 +2571,7 @@ func (msgs Messages) GitInitLater() string {
 //
 // 非 git 仓库提示框的正文
 func GitInitMessage() string {
-	return i18n.Say(func(l string) string { return In(l).GitInitMessage() })
+	return Catalog.Say("gitInitMessage", nil)
 }
 
 // GitInitMessage says "这个配置目录还不是 git 仓库。编辑可以照常用，但改动历史、撤销和恢复依赖 git …"
@@ -2587,7 +2587,7 @@ func (msgs Messages) GitInitMessage() string {
 //
 // 非 git 仓库提示框的标题
 func GitInitTitle() string {
-	return i18n.Say(func(l string) string { return In(l).GitInitTitle() })
+	return Catalog.Say("gitInitTitle", nil)
 }
 
 // GitInitTitle says "启用改动历史？"
@@ -2601,7 +2601,7 @@ func (msgs Messages) GitInitTitle() string {
 // GitStaged says "已暂存"
 // in the language the app shows.
 func GitStaged() string {
-	return i18n.Say(func(l string) string { return In(l).GitStaged() })
+	return Catalog.Say("gitStaged", nil)
 }
 
 // GitStaged says "已暂存"
@@ -2613,7 +2613,7 @@ func (msgs Messages) GitStaged() string {
 // GitUnstaged says "未暂存"
 // in the language the app shows.
 func GitUnstaged() string {
-	return i18n.Say(func(l string) string { return In(l).GitUnstaged() })
+	return Catalog.Say("gitUnstaged", nil)
 }
 
 // GitUnstaged says "未暂存"
@@ -2625,7 +2625,7 @@ func (msgs Messages) GitUnstaged() string {
 // GitStageAll says "暂存全部"
 // in the language the app shows.
 func GitStageAll() string {
-	return i18n.Say(func(l string) string { return In(l).GitStageAll() })
+	return Catalog.Say("gitStageAll", nil)
 }
 
 // GitStageAll says "暂存全部"
@@ -2637,7 +2637,7 @@ func (msgs Messages) GitStageAll() string {
 // GitUnstageAll says "取消全部暂存"
 // in the language the app shows.
 func GitUnstageAll() string {
-	return i18n.Say(func(l string) string { return In(l).GitUnstageAll() })
+	return Catalog.Say("gitUnstageAll", nil)
 }
 
 // GitUnstageAll says "取消全部暂存"
@@ -2649,7 +2649,7 @@ func (msgs Messages) GitUnstageAll() string {
 // GitStashPush says "储藏"
 // in the language the app shows.
 func GitStashPush() string {
-	return i18n.Say(func(l string) string { return In(l).GitStashPush() })
+	return Catalog.Say("gitStashPush", nil)
 }
 
 // GitStashPush says "储藏"
@@ -2661,7 +2661,7 @@ func (msgs Messages) GitStashPush() string {
 // GitStashPop says "弹出储藏"
 // in the language the app shows.
 func GitStashPop() string {
-	return i18n.Say(func(l string) string { return In(l).GitStashPop() })
+	return Catalog.Say("gitStashPop", nil)
 }
 
 // GitStashPop says "弹出储藏"
@@ -2673,7 +2673,7 @@ func (msgs Messages) GitStashPop() string {
 // GitStashCount says "储藏 {n} 条"
 // in the language the app shows.
 func GitStashCount(n string) string {
-	return i18n.Say(func(l string) string { return In(l).GitStashCount(n) })
+	return Catalog.Say("gitStashCount", map[string]any{"n": n})
 }
 
 // GitStashCount says "储藏 {n} 条"
@@ -2685,7 +2685,7 @@ func (msgs Messages) GitStashCount(n string) string {
 // GitNoDiff says "两侧内容一致。"
 // in the language the app shows.
 func GitNoDiff() string {
-	return i18n.Say(func(l string) string { return In(l).GitNoDiff() })
+	return Catalog.Say("gitNoDiff", nil)
 }
 
 // GitNoDiff says "两侧内容一致。"
@@ -2697,7 +2697,7 @@ func (msgs Messages) GitNoDiff() string {
 // GitCommitTitle says "提交到 Git"
 // in the language the app shows.
 func GitCommitTitle() string {
-	return i18n.Say(func(l string) string { return In(l).GitCommitTitle() })
+	return Catalog.Say("gitCommitTitle", nil)
 }
 
 // GitCommitTitle says "提交到 Git"
@@ -2709,7 +2709,7 @@ func (msgs Messages) GitCommitTitle() string {
 // GitCommitHint says "提交信息（必填）"
 // in the language the app shows.
 func GitCommitHint() string {
-	return i18n.Say(func(l string) string { return In(l).GitCommitHint() })
+	return Catalog.Say("gitCommitHint", nil)
 }
 
 // GitCommitHint says "提交信息（必填）"
@@ -2721,7 +2721,7 @@ func (msgs Messages) GitCommitHint() string {
 // GitUntracked says "未跟踪"
 // in the language the app shows.
 func GitUntracked() string {
-	return i18n.Say(func(l string) string { return In(l).GitUntracked() })
+	return Catalog.Say("gitUntracked", nil)
 }
 
 // GitUntracked says "未跟踪"
@@ -2733,7 +2733,7 @@ func (msgs Messages) GitUntracked() string {
 // HistoryHint says "选 1 代回滚，选 2 代对比"
 // in the language the app shows.
 func HistoryHint() string {
-	return i18n.Say(func(l string) string { return In(l).HistoryHint() })
+	return Catalog.Say("historyHint", nil)
 }
 
 // HistoryHint says "选 1 代回滚，选 2 代对比"
@@ -2745,7 +2745,7 @@ func (msgs Messages) HistoryHint() string {
 // HomeGeneration says "Home 第 {n} 代"
 // in the language the app shows.
 func HomeGeneration(n int) string {
-	return i18n.Say(func(l string) string { return In(l).HomeGeneration(n) })
+	return Catalog.Say("homeGeneration", map[string]any{"n": n})
 }
 
 // HomeGeneration says "Home 第 {n} 代"
@@ -2757,7 +2757,7 @@ func (msgs Messages) HomeGeneration(n int) string {
 // HoursAgo says "{n} 小时前"
 // in the language the app shows.
 func HoursAgo(n int) string {
-	return i18n.Say(func(l string) string { return In(l).HoursAgo(n) })
+	return Catalog.Say("hoursAgo", map[string]any{"n": n})
 }
 
 // HoursAgo says "{n} 小时前"
@@ -2771,7 +2771,7 @@ func (msgs Messages) HoursAgo(n int) string {
 //
 // 问题位置
 func IssueLocation(file string, line string) string {
-	return i18n.Say(func(l string) string { return In(l).IssueLocation(file, line) })
+	return Catalog.Say("issueLocation", map[string]any{"file": file, "line": line})
 }
 
 // IssueLocation says "{file}:{line}"
@@ -2787,7 +2787,7 @@ func (msgs Messages) IssueLocation(file string, line string) string {
 //
 // 仓库问题卡片标题
 func IssuesTitle(count string) string {
-	return i18n.Say(func(l string) string { return In(l).IssuesTitle(count) })
+	return Catalog.Say("issuesTitle", map[string]any{"count": count})
 }
 
 // IssuesTitle says "发现 {count} 个问题"
@@ -2801,7 +2801,7 @@ func (msgs Messages) IssuesTitle(count string) string {
 // ItemDisabled says "已停用"
 // in the language the app shows.
 func ItemDisabled() string {
-	return i18n.Say(func(l string) string { return In(l).ItemDisabled() })
+	return Catalog.Say("itemDisabled", nil)
 }
 
 // ItemDisabled says "已停用"
@@ -2813,7 +2813,7 @@ func (msgs Messages) ItemDisabled() string {
 // JobBuildFailed says "构建失败"
 // in the language the app shows.
 func JobBuildFailed() string {
-	return i18n.Say(func(l string) string { return In(l).JobBuildFailed() })
+	return Catalog.Say("jobBuildFailed", nil)
 }
 
 // JobBuildFailed says "构建失败"
@@ -2825,7 +2825,7 @@ func (msgs Messages) JobBuildFailed() string {
 // JobBuildLogAt says "构建日志：{path}"
 // in the language the app shows.
 func JobBuildLogAt(path string) string {
-	return i18n.Say(func(l string) string { return In(l).JobBuildLogAt(path) })
+	return Catalog.Say("jobBuildLogAt", map[string]any{"path": path})
 }
 
 // JobBuildLogAt says "构建日志：{path}"
@@ -2837,7 +2837,7 @@ func (msgs Messages) JobBuildLogAt(path string) string {
 // JobBuildLogMissing says "构建日志：未找到"
 // in the language the app shows.
 func JobBuildLogMissing() string {
-	return i18n.Say(func(l string) string { return In(l).JobBuildLogMissing() })
+	return Catalog.Say("jobBuildLogMissing", nil)
 }
 
 // JobBuildLogMissing says "构建日志：未找到"
@@ -2849,7 +2849,7 @@ func (msgs Messages) JobBuildLogMissing() string {
 // JobCancelled says "已取消"
 // in the language the app shows.
 func JobCancelled() string {
-	return i18n.Say(func(l string) string { return In(l).JobCancelled() })
+	return Catalog.Say("jobCancelled", nil)
 }
 
 // JobCancelled says "已取消"
@@ -2861,7 +2861,7 @@ func (msgs Messages) JobCancelled() string {
 // JobCopyFailed says "复制失败"
 // in the language the app shows.
 func JobCopyFailed() string {
-	return i18n.Say(func(l string) string { return In(l).JobCopyFailed() })
+	return Catalog.Say("jobCopyFailed", nil)
 }
 
 // JobCopyFailed says "复制失败"
@@ -2873,7 +2873,7 @@ func (msgs Messages) JobCopyFailed() string {
 // JobCopyLog says "复制日志路径"
 // in the language the app shows.
 func JobCopyLog() string {
-	return i18n.Say(func(l string) string { return In(l).JobCopyLog() })
+	return Catalog.Say("jobCopyLog", nil)
 }
 
 // JobCopyLog says "复制日志路径"
@@ -2885,7 +2885,7 @@ func (msgs Messages) JobCopyLog() string {
 // JobDone says "完成"
 // in the language the app shows.
 func JobDone() string {
-	return i18n.Say(func(l string) string { return In(l).JobDone() })
+	return Catalog.Say("jobDone", nil)
 }
 
 // JobDone says "完成"
@@ -2897,7 +2897,7 @@ func (msgs Messages) JobDone() string {
 // JobFailed says "失败"
 // in the language the app shows.
 func JobFailed() string {
-	return i18n.Say(func(l string) string { return In(l).JobFailed() })
+	return Catalog.Say("jobFailed", nil)
 }
 
 // JobFailed says "失败"
@@ -2909,7 +2909,7 @@ func (msgs Messages) JobFailed() string {
 // JobFullLogAt says "完整输出：{path}"
 // in the language the app shows.
 func JobFullLogAt(path string) string {
-	return i18n.Say(func(l string) string { return In(l).JobFullLogAt(path) })
+	return Catalog.Say("jobFullLogAt", map[string]any{"path": path})
 }
 
 // JobFullLogAt says "完整输出：{path}"
@@ -2921,7 +2921,7 @@ func (msgs Messages) JobFullLogAt(path string) string {
 // JobHide says "收起输出"
 // in the language the app shows.
 func JobHide() string {
-	return i18n.Say(func(l string) string { return In(l).JobHide() })
+	return Catalog.Say("jobHide", nil)
 }
 
 // JobHide says "收起输出"
@@ -2933,7 +2933,7 @@ func (msgs Messages) JobHide() string {
 // JobLogCopied says "已复制日志路径"
 // in the language the app shows.
 func JobLogCopied() string {
-	return i18n.Say(func(l string) string { return In(l).JobLogCopied() })
+	return Catalog.Say("jobLogCopied", nil)
 }
 
 // JobLogCopied says "已复制日志路径"
@@ -2945,7 +2945,7 @@ func (msgs Messages) JobLogCopied() string {
 // JobPreparing says "正在准备…"
 // in the language the app shows.
 func JobPreparing() string {
-	return i18n.Say(func(l string) string { return In(l).JobPreparing() })
+	return Catalog.Say("jobPreparing", nil)
 }
 
 // JobPreparing says "正在准备…"
@@ -2957,7 +2957,7 @@ func (msgs Messages) JobPreparing() string {
 // JobRunning says "运行中"
 // in the language the app shows.
 func JobRunning() string {
-	return i18n.Say(func(l string) string { return In(l).JobRunning() })
+	return Catalog.Say("jobRunning", nil)
 }
 
 // JobRunning says "运行中"
@@ -2969,7 +2969,7 @@ func (msgs Messages) JobRunning() string {
 // JobShow says "展开输出"
 // in the language the app shows.
 func JobShow() string {
-	return i18n.Say(func(l string) string { return In(l).JobShow() })
+	return Catalog.Say("jobShow", nil)
 }
 
 // JobShow says "展开输出"
@@ -2981,7 +2981,7 @@ func (msgs Messages) JobShow() string {
 // JustNow says "刚刚"
 // in the language the app shows.
 func JustNow() string {
-	return i18n.Say(func(l string) string { return In(l).JustNow() })
+	return Catalog.Say("justNow", nil)
 }
 
 // JustNow says "刚刚"
@@ -2993,7 +2993,7 @@ func (msgs Messages) JustNow() string {
 // KindName says "{id, select, packages {包集合} services {服务集合} strings {字符串清单} alist {键值表} users {用户} …"
 // in the language the app shows.
 func KindName(id string) string {
-	return i18n.Say(func(l string) string { return In(l).KindName(id) })
+	return Catalog.Say("kindName", map[string]any{"id": id})
 }
 
 // KindName says "{id, select, packages {包集合} services {服务集合} strings {字符串清单} alist {键值表} users {用户} …"
@@ -3005,7 +3005,7 @@ func (msgs Messages) KindName(id string) string {
 // LandingCreate says "新建集合 · {name}"
 // in the language the app shows.
 func LandingCreate(name string) string {
-	return i18n.Say(func(l string) string { return In(l).LandingCreate(name) })
+	return Catalog.Say("landingCreate", map[string]any{"name": name})
 }
 
 // LandingCreate says "新建集合 · {name}"
@@ -3017,7 +3017,7 @@ func (msgs Messages) LandingCreate(name string) string {
 // NoLanding says "这项结果没有可用的目标集合。"
 // in the language the app shows.
 func NoLanding() string {
-	return i18n.Say(func(l string) string { return In(l).NoLanding() })
+	return Catalog.Say("noLanding", nil)
 }
 
 // NoLanding says "这项结果没有可用的目标集合。"
@@ -3031,7 +3031,7 @@ func (msgs Messages) NoLanding() string {
 //
 // 落点对话框说明
 func LandingHint(name string) string {
-	return i18n.Say(func(l string) string { return In(l).LandingHint(name) })
+	return Catalog.Say("landingHint", map[string]any{"name": name})
 }
 
 // LandingHint says "把 {name} 加到哪个集合？"
@@ -3047,7 +3047,7 @@ func (msgs Messages) LandingHint(name string) string {
 //
 // 添加软件或服务时的落点对话框标题
 func LandingTitle() string {
-	return i18n.Say(func(l string) string { return In(l).LandingTitle() })
+	return Catalog.Say("landingTitle", nil)
 }
 
 // LandingTitle says "选择落点"
@@ -3061,7 +3061,7 @@ func (msgs Messages) LandingTitle() string {
 // LayerName says "{id, select, system {系统} home {Home} other {{id}}}"
 // in the language the app shows.
 func LayerName(id string) string {
-	return i18n.Say(func(l string) string { return In(l).LayerName(id) })
+	return Catalog.Say("layerName", map[string]any{"id": id})
 }
 
 // LayerName says "{id, select, system {系统} home {Home} other {{id}}}"
@@ -3075,7 +3075,7 @@ func (msgs Messages) LayerName(id string) string {
 //
 // 列表编辑器的输入框占位
 func ListAddPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ListAddPlaceholder() })
+	return Catalog.Say("listAddPlaceholder", nil)
 }
 
 // ListAddPlaceholder says "添加一项…"
@@ -3091,7 +3091,7 @@ func (msgs Messages) ListAddPlaceholder() string {
 //
 // 空列表字段的占位显示
 func ListEmptyValue() string {
-	return i18n.Say(func(l string) string { return In(l).ListEmptyValue() })
+	return Catalog.Say("listEmptyValue", nil)
 }
 
 // ListEmptyValue says "（空）"
@@ -3107,7 +3107,7 @@ func (msgs Messages) ListEmptyValue() string {
 //
 // 集合里由机器档案提供的列表切片
 func MachineSliceProvided(n int) string {
-	return i18n.Say(func(l string) string { return In(l).MachineSliceProvided(n) })
+	return Catalog.Say("machineSliceProvided", map[string]any{"n": n})
 }
 
 // MachineSliceProvided says "{n, plural, other {机器档案提供 # 项}}"
@@ -3123,7 +3123,7 @@ func (msgs Messages) MachineSliceProvided(n int) string {
 //
 // 包元数据
 func MetaBuildSystem() string {
-	return i18n.Say(func(l string) string { return In(l).MetaBuildSystem() })
+	return Catalog.Say("metaBuildSystem", nil)
 }
 
 // MetaBuildSystem says "构建系统"
@@ -3139,7 +3139,7 @@ func (msgs Messages) MetaBuildSystem() string {
 //
 // 包元数据
 func MetaDescription() string {
-	return i18n.Say(func(l string) string { return In(l).MetaDescription() })
+	return Catalog.Say("metaDescription", nil)
 }
 
 // MetaDescription says "描述"
@@ -3155,7 +3155,7 @@ func (msgs Messages) MetaDescription() string {
 //
 // 包元数据
 func MetaHomePage() string {
-	return i18n.Say(func(l string) string { return In(l).MetaHomePage() })
+	return Catalog.Say("metaHomePage", nil)
 }
 
 // MetaHomePage says "主页"
@@ -3171,7 +3171,7 @@ func (msgs Messages) MetaHomePage() string {
 //
 // 包元数据
 func MetaInputs() string {
-	return i18n.Say(func(l string) string { return In(l).MetaInputs() })
+	return Catalog.Say("metaInputs", nil)
 }
 
 // MetaInputs says "依赖"
@@ -3187,7 +3187,7 @@ func (msgs Messages) MetaInputs() string {
 //
 // 包元数据
 func MetaLicense() string {
-	return i18n.Say(func(l string) string { return In(l).MetaLicense() })
+	return Catalog.Say("metaLicense", nil)
 }
 
 // MetaLicense says "许可证"
@@ -3203,7 +3203,7 @@ func (msgs Messages) MetaLicense() string {
 //
 // 包元数据
 func MetaLocation() string {
-	return i18n.Say(func(l string) string { return In(l).MetaLocation() })
+	return Catalog.Say("metaLocation", nil)
 }
 
 // MetaLocation says "位置"
@@ -3219,7 +3219,7 @@ func (msgs Messages) MetaLocation() string {
 //
 // 依赖折叠展开按钮
 func MetaMoreInputs(count string) string {
-	return i18n.Say(func(l string) string { return In(l).MetaMoreInputs(count) })
+	return Catalog.Say("metaMoreInputs", map[string]any{"count": count})
 }
 
 // MetaMoreInputs says "还有 {count} 个…"
@@ -3235,7 +3235,7 @@ func (msgs Messages) MetaMoreInputs(count string) string {
 //
 // 包元数据
 func MetaSynopsis() string {
-	return i18n.Say(func(l string) string { return In(l).MetaSynopsis() })
+	return Catalog.Say("metaSynopsis", nil)
 }
 
 // MetaSynopsis says "简介"
@@ -3249,7 +3249,7 @@ func (msgs Messages) MetaSynopsis() string {
 // MinutesAgo says "{n} 分钟前"
 // in the language the app shows.
 func MinutesAgo(n int) string {
-	return i18n.Say(func(l string) string { return In(l).MinutesAgo(n) })
+	return Catalog.Say("minutesAgo", map[string]any{"n": n})
 }
 
 // MinutesAgo says "{n} 分钟前"
@@ -3261,7 +3261,7 @@ func (msgs Messages) MinutesAgo(n int) string {
 // ModifyBase says "基准："
 // in the language the app shows.
 func ModifyBase() string {
-	return i18n.Say(func(l string) string { return In(l).ModifyBase() })
+	return Catalog.Say("modifyBase", nil)
 }
 
 // ModifyBase says "基准："
@@ -3273,7 +3273,7 @@ func (msgs Messages) ModifyBase() string {
 // ModifyDeleted says "已删除"
 // in the language the app shows.
 func ModifyDeleted() string {
-	return i18n.Say(func(l string) string { return In(l).ModifyDeleted() })
+	return Catalog.Say("modifyDeleted", nil)
 }
 
 // ModifyDeleted says "已删除"
@@ -3285,7 +3285,7 @@ func (msgs Messages) ModifyDeleted() string {
 // ModifyImplicitEmpty says "隐式枚举不可用：仓库没有 channel.lock，或本地没有匹配的频道 checkout…"
 // in the language the app shows.
 func ModifyImplicitEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ModifyImplicitEmpty() })
+	return Catalog.Say("modifyImplicitEmpty", nil)
 }
 
 // ModifyImplicitEmpty says "隐式枚举不可用：仓库没有 channel.lock，或本地没有匹配的频道 checkout…"
@@ -3297,7 +3297,7 @@ func (msgs Messages) ModifyImplicitEmpty() string {
 // ModifyImplicitTitle says "频道隐式默认服务（只读，来自频道快照），{n, plural, other {# 项}}"
 // in the language the app shows.
 func ModifyImplicitTitle(n int) string {
-	return i18n.Say(func(l string) string { return In(l).ModifyImplicitTitle(n) })
+	return Catalog.Say("modifyImplicitTitle", map[string]any{"n": n})
 }
 
 // ModifyImplicitTitle says "频道隐式默认服务（只读，来自频道快照），{n, plural, other {# 项}}"
@@ -3309,7 +3309,7 @@ func (msgs Messages) ModifyImplicitTitle(n int) string {
 // ModifyReplaced says "配置已替换"
 // in the language the app shows.
 func ModifyReplaced() string {
-	return i18n.Say(func(l string) string { return In(l).ModifyReplaced() })
+	return Catalog.Say("modifyReplaced", nil)
 }
 
 // ModifyReplaced says "配置已替换"
@@ -3321,7 +3321,7 @@ func (msgs Messages) ModifyReplaced() string {
 // ModifyRestore says "恢复"
 // in the language the app shows.
 func ModifyRestore() string {
-	return i18n.Say(func(l string) string { return In(l).ModifyRestore() })
+	return Catalog.Say("modifyRestore", nil)
 }
 
 // ModifyRestore says "恢复"
@@ -3333,7 +3333,7 @@ func (msgs Messages) ModifyRestore() string {
 // NavConfig says "配置"
 // in the language the app shows.
 func NavConfig() string {
-	return i18n.Say(func(l string) string { return In(l).NavConfig() })
+	return Catalog.Say("navConfig", nil)
 }
 
 // NavConfig says "配置"
@@ -3345,7 +3345,7 @@ func (msgs Messages) NavConfig() string {
 // NavDeploy says "部署"
 // in the language the app shows.
 func NavDeploy() string {
-	return i18n.Say(func(l string) string { return In(l).NavDeploy() })
+	return Catalog.Say("navDeploy", nil)
 }
 
 // NavDeploy says "部署"
@@ -3357,7 +3357,7 @@ func (msgs Messages) NavDeploy() string {
 // NavDesktop says "桌面"
 // in the language the app shows.
 func NavDesktop() string {
-	return i18n.Say(func(l string) string { return In(l).NavDesktop() })
+	return Catalog.Say("navDesktop", nil)
 }
 
 // NavDesktop says "桌面"
@@ -3371,7 +3371,7 @@ func (msgs Messages) NavDesktop() string {
 //
 // 侧栏 dotfiles 板块
 func NavDotfiles() string {
-	return i18n.Say(func(l string) string { return In(l).NavDotfiles() })
+	return Catalog.Say("navDotfiles", nil)
 }
 
 // NavDotfiles says "Dotfiles"
@@ -3385,7 +3385,7 @@ func (msgs Messages) NavDotfiles() string {
 // NavFiles says "文件"
 // in the language the app shows.
 func NavFiles() string {
-	return i18n.Say(func(l string) string { return In(l).NavFiles() })
+	return Catalog.Say("navFiles", nil)
 }
 
 // NavFiles says "文件"
@@ -3397,7 +3397,7 @@ func (msgs Messages) NavFiles() string {
 // NavNetwork says "网络"
 // in the language the app shows.
 func NavNetwork() string {
-	return i18n.Say(func(l string) string { return In(l).NavNetwork() })
+	return Catalog.Say("navNetwork", nil)
 }
 
 // NavNetwork says "网络"
@@ -3409,7 +3409,7 @@ func (msgs Messages) NavNetwork() string {
 // NavServices says "服务"
 // in the language the app shows.
 func NavServices() string {
-	return i18n.Say(func(l string) string { return In(l).NavServices() })
+	return Catalog.Say("navServices", nil)
 }
 
 // NavServices says "服务"
@@ -3421,7 +3421,7 @@ func (msgs Messages) NavServices() string {
 // NavSettings says "设置"
 // in the language the app shows.
 func NavSettings() string {
-	return i18n.Say(func(l string) string { return In(l).NavSettings() })
+	return Catalog.Say("navSettings", nil)
 }
 
 // NavSettings says "设置"
@@ -3433,7 +3433,7 @@ func (msgs Messages) NavSettings() string {
 // NavSoftware says "软件"
 // in the language the app shows.
 func NavSoftware() string {
-	return i18n.Say(func(l string) string { return In(l).NavSoftware() })
+	return Catalog.Say("navSoftware", nil)
 }
 
 // NavSoftware says "软件"
@@ -3445,7 +3445,7 @@ func (msgs Messages) NavSoftware() string {
 // NavSystem says "系统"
 // in the language the app shows.
 func NavSystem() string {
-	return i18n.Say(func(l string) string { return In(l).NavSystem() })
+	return Catalog.Say("navSystem", nil)
 }
 
 // NavSystem says "系统"
@@ -3457,7 +3457,7 @@ func (msgs Messages) NavSystem() string {
 // NoChannels says "没有频道文件。"
 // in the language the app shows.
 func NoChannels() string {
-	return i18n.Say(func(l string) string { return In(l).NoChannels() })
+	return Catalog.Say("noChannels", nil)
 }
 
 // NoChannels says "没有频道文件。"
@@ -3469,7 +3469,7 @@ func (msgs Messages) NoChannels() string {
 // NoChannelsHint says "在配置仓库里放一个 channels.scm，或从在线目录添加频道。"
 // in the language the app shows.
 func NoChannelsHint() string {
-	return i18n.Say(func(l string) string { return In(l).NoChannelsHint() })
+	return Catalog.Say("noChannelsHint", nil)
 }
 
 // NoChannelsHint says "在配置仓库里放一个 channels.scm，或从在线目录添加频道。"
@@ -3481,7 +3481,7 @@ func (msgs Messages) NoChannelsHint() string {
 // NoCollections says "没有识别出包集合。配置里需要有 (specifications->packages '(...)) …"
 // in the language the app shows.
 func NoCollections() string {
-	return i18n.Say(func(l string) string { return In(l).NoCollections() })
+	return Catalog.Say("noCollections", nil)
 }
 
 // NoCollections says "没有识别出包集合。配置里需要有 (specifications->packages '(...)) …"
@@ -3493,7 +3493,7 @@ func (msgs Messages) NoCollections() string {
 // NoEditHistory says "还没有编辑历史"
 // in the language the app shows.
 func NoEditHistory() string {
-	return i18n.Say(func(l string) string { return In(l).NoEditHistory() })
+	return Catalog.Say("noEditHistory", nil)
 }
 
 // NoEditHistory says "还没有编辑历史"
@@ -3505,7 +3505,7 @@ func (msgs Messages) NoEditHistory() string {
 // NoEditHistoryHint says "第一次修改配置后，这里会留下记录"
 // in the language the app shows.
 func NoEditHistoryHint() string {
-	return i18n.Say(func(l string) string { return In(l).NoEditHistoryHint() })
+	return Catalog.Say("noEditHistoryHint", nil)
 }
 
 // NoEditHistoryHint says "第一次修改配置后，这里会留下记录"
@@ -3517,7 +3517,7 @@ func (msgs Messages) NoEditHistoryHint() string {
 // NoFields says "这一组没有可编辑的字段。"
 // in the language the app shows.
 func NoFields() string {
-	return i18n.Say(func(l string) string { return In(l).NoFields() })
+	return Catalog.Say("noFields", nil)
 }
 
 // NoFields says "这一组没有可编辑的字段。"
@@ -3529,7 +3529,7 @@ func (msgs Messages) NoFields() string {
 // NoFieldsHint says "字段来自配置里 operating-system 与服务配置的字面量，或说明书的声明。"
 // in the language the app shows.
 func NoFieldsHint() string {
-	return i18n.Say(func(l string) string { return In(l).NoFieldsHint() })
+	return Catalog.Say("noFieldsHint", nil)
 }
 
 // NoFieldsHint says "字段来自配置里 operating-system 与服务配置的字面量，或说明书的声明。"
@@ -3541,7 +3541,7 @@ func (msgs Messages) NoFieldsHint() string {
 // NoGenerations says "没有读到世代。"
 // in the language the app shows.
 func NoGenerations() string {
-	return i18n.Say(func(l string) string { return In(l).NoGenerations() })
+	return Catalog.Say("noGenerations", nil)
 }
 
 // NoGenerations says "没有读到世代。"
@@ -3553,7 +3553,7 @@ func (msgs Messages) NoGenerations() string {
 // NoJobs says "还没有运行过作业。"
 // in the language the app shows.
 func NoJobs() string {
-	return i18n.Say(func(l string) string { return In(l).NoJobs() })
+	return Catalog.Say("noJobs", nil)
 }
 
 // NoJobs says "还没有运行过作业。"
@@ -3567,7 +3567,7 @@ func (msgs Messages) NoJobs() string {
 //
 // 包详情无数据提示
 func PackageNoInfo() string {
-	return i18n.Say(func(l string) string { return In(l).PackageNoInfo() })
+	return Catalog.Say("packageNoInfo", nil)
 }
 
 // PackageNoInfo says "本地索引还没有这个包的信息；索引构建后显示。"
@@ -3583,7 +3583,7 @@ func (msgs Messages) PackageNoInfo() string {
 //
 // 包集合里引用仓库 define 的包变量徽标
 func PackageVarRef() string {
-	return i18n.Say(func(l string) string { return In(l).PackageVarRef() })
+	return Catalog.Say("packageVarRef", nil)
 }
 
 // PackageVarRef says "定制包变量"
@@ -3599,7 +3599,7 @@ func (msgs Messages) PackageVarRef() string {
 //
 // 包变量条目的副标题
 func PackageVarRefHint() string {
-	return i18n.Say(func(l string) string { return In(l).PackageVarRefHint() })
+	return Catalog.Say("packageVarRefHint", nil)
 }
 
 // PackageVarRefHint says "仓库内定义的包变量，详情查看它的代码。"
@@ -3613,7 +3613,7 @@ func (msgs Messages) PackageVarRefHint() string {
 // PageNotFound says "没有这一页。"
 // in the language the app shows.
 func PageNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).PageNotFound() })
+	return Catalog.Say("pageNotFound", nil)
 }
 
 // PageNotFound says "没有这一页。"
@@ -3625,7 +3625,7 @@ func (msgs Messages) PageNotFound() string {
 // PageNotImplemented says "这一页还在建设中。"
 // in the language the app shows.
 func PageNotImplemented() string {
-	return i18n.Say(func(l string) string { return In(l).PageNotImplemented() })
+	return Catalog.Say("pageNotImplemented", nil)
 }
 
 // PageNotImplemented says "这一页还在建设中。"
@@ -3639,7 +3639,7 @@ func (msgs Messages) PageNotImplemented() string {
 //
 // 密码框取消按钮
 func PasswordCancel() string {
-	return i18n.Say(func(l string) string { return In(l).PasswordCancel() })
+	return Catalog.Say("passwordCancel", nil)
 }
 
 // PasswordCancel says "取消"
@@ -3655,7 +3655,7 @@ func (msgs Messages) PasswordCancel() string {
 //
 // 密码框确认按钮
 func PasswordConfirm() string {
-	return i18n.Say(func(l string) string { return In(l).PasswordConfirm() })
+	return Catalog.Say("passwordConfirm", nil)
 }
 
 // PasswordConfirm says "执行"
@@ -3671,7 +3671,7 @@ func (msgs Messages) PasswordConfirm() string {
 //
 // 密码输入占位
 func PasswordPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).PasswordPlaceholder() })
+	return Catalog.Say("passwordPlaceholder", nil)
 }
 
 // PasswordPlaceholder says "输入密码（不会显示）"
@@ -3687,7 +3687,7 @@ func (msgs Messages) PasswordPlaceholder() string {
 //
 // 密码框说明
 func PasswordReason() string {
-	return i18n.Say(func(l string) string { return In(l).PasswordReason() })
+	return Catalog.Say("passwordReason", nil)
 }
 
 // PasswordReason says "polkit 不可用，改用密码。将执行的命令："
@@ -3703,7 +3703,7 @@ func (msgs Messages) PasswordReason() string {
 //
 // 密码框标题
 func PasswordTitle() string {
-	return i18n.Say(func(l string) string { return In(l).PasswordTitle() })
+	return Catalog.Say("passwordTitle", nil)
 }
 
 // PasswordTitle says "需要管理员密码"
@@ -3719,7 +3719,7 @@ func (msgs Messages) PasswordTitle() string {
 //
 // 密码错误提示
 func PasswordWrong() string {
-	return i18n.Say(func(l string) string { return In(l).PasswordWrong() })
+	return Catalog.Say("passwordWrong", nil)
 }
 
 // PasswordWrong says "密码错误或权限不足，请重试"
@@ -3733,7 +3733,7 @@ func (msgs Messages) PasswordWrong() string {
 // PendingCount says "{n, plural, other {# 处待应用}}"
 // in the language the app shows.
 func PendingCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).PendingCount(n) })
+	return Catalog.Say("pendingCount", map[string]any{"n": n})
 }
 
 // PendingCount says "{n, plural, other {# 处待应用}}"
@@ -3745,7 +3745,7 @@ func (msgs Messages) PendingCount(n int) string {
 // PendingExplain says "…"
 // in the language the app shows.
 func PendingExplain() string {
-	return i18n.Say(func(l string) string { return In(l).PendingExplain() })
+	return Catalog.Say("pendingExplain", nil)
 }
 
 // PendingExplain says "…"
@@ -3759,7 +3759,7 @@ func (msgs Messages) PendingExplain() string {
 //
 // 插件页的空状态标题
 func PluginEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).PluginEmpty() })
+	return Catalog.Say("pluginEmpty", nil)
 }
 
 // PluginEmpty says "插件没有报告任何内容"
@@ -3775,7 +3775,7 @@ func (msgs Messages) PluginEmpty() string {
 //
 // 插件页空状态说明
 func PluginEmptyHint() string {
-	return i18n.Say(func(l string) string { return In(l).PluginEmptyHint() })
+	return Catalog.Say("pluginEmptyHint", nil)
 }
 
 // PluginEmptyHint says "scan 正常但 sections 为空，检查插件输出"
@@ -3791,7 +3791,7 @@ func (msgs Messages) PluginEmptyHint() string {
 //
 // 插件页失败时的重试按钮
 func PluginRescan() string {
-	return i18n.Say(func(l string) string { return In(l).PluginRescan() })
+	return Catalog.Say("pluginRescan", nil)
 }
 
 // PluginRescan says "重新扫描"
@@ -3807,7 +3807,7 @@ func (msgs Messages) PluginRescan() string {
 //
 // 插件页的失败标题
 func PluginScanFailed() string {
-	return i18n.Say(func(l string) string { return In(l).PluginScanFailed() })
+	return Catalog.Say("pluginScanFailed", nil)
 }
 
 // PluginScanFailed says "插件 scan 失败"
@@ -3821,7 +3821,7 @@ func (msgs Messages) PluginScanFailed() string {
 // PruneHint says "删除早于 N 天的世代并清理 store；重建系统前会按“保留世代数”自动修剪。"
 // in the language the app shows.
 func PruneHint() string {
-	return i18n.Say(func(l string) string { return In(l).PruneHint() })
+	return Catalog.Say("pruneHint", nil)
 }
 
 // PruneHint says "删除早于 N 天的世代并清理 store；重建系统前会按“保留世代数”自动修剪。"
@@ -3835,7 +3835,7 @@ func (msgs Messages) PruneHint() string {
 //
 // 登记对话框里不设领域的选项
 func RegisterDomainNone() string {
-	return i18n.Say(func(l string) string { return In(l).RegisterDomainNone() })
+	return Catalog.Say("registerDomainNone", nil)
 }
 
 // RegisterDomainNone says "不设领域"
@@ -3851,7 +3851,7 @@ func (msgs Messages) RegisterDomainNone() string {
 //
 // 副本集合模板字段标题
 func ReplicaTemplate() string {
-	return i18n.Say(func(l string) string { return In(l).ReplicaTemplate() })
+	return Catalog.Say("replicaTemplate", nil)
 }
 
 // ReplicaTemplate says "共享模板"
@@ -3867,7 +3867,7 @@ func (msgs Messages) ReplicaTemplate() string {
 //
 // 副本集合实例标题
 func ReplicaTitle(var_ string) string {
-	return i18n.Say(func(l string) string { return In(l).ReplicaTitle(var_) })
+	return Catalog.Say("replicaTitle", map[string]any{"var": var_})
 }
 
 // ReplicaTitle says "实例（按 {var} 循环生成）"
@@ -3881,7 +3881,7 @@ func (msgs Messages) ReplicaTitle(var_ string) string {
 // RepoState says "{n, plural, =0 {无未提交更改} other {# 个文件未提交}}"
 // in the language the app shows.
 func RepoState(n int) string {
-	return i18n.Say(func(l string) string { return In(l).RepoState(n) })
+	return Catalog.Say("repoState", map[string]any{"n": n})
 }
 
 // RepoState says "{n, plural, =0 {无未提交更改} other {# 个文件未提交}}"
@@ -3893,7 +3893,7 @@ func (msgs Messages) RepoState(n int) string {
 // RestoreConfirm says "恢复"
 // in the language the app shows.
 func RestoreConfirm() string {
-	return i18n.Say(func(l string) string { return In(l).RestoreConfirm() })
+	return Catalog.Say("restoreConfirm", nil)
 }
 
 // RestoreConfirm says "恢复"
@@ -3905,7 +3905,7 @@ func (msgs Messages) RestoreConfirm() string {
 // RestoreMessage says "配置文件将回到这一版的样子。恢复本身也会留档，随时可以再恢复回来。"
 // in the language the app shows.
 func RestoreMessage() string {
-	return i18n.Say(func(l string) string { return In(l).RestoreMessage() })
+	return Catalog.Say("restoreMessage", nil)
 }
 
 // RestoreMessage says "配置文件将回到这一版的样子。恢复本身也会留档，随时可以再恢复回来。"
@@ -3917,7 +3917,7 @@ func (msgs Messages) RestoreMessage() string {
 // RestoreTitle says "恢复到此版本"
 // in the language the app shows.
 func RestoreTitle() string {
-	return i18n.Say(func(l string) string { return In(l).RestoreTitle() })
+	return Catalog.Say("restoreTitle", nil)
 }
 
 // RestoreTitle says "恢复到此版本"
@@ -3931,7 +3931,7 @@ func (msgs Messages) RestoreTitle() string {
 //
 // 回滚确认按钮
 func RollbackConfirm() string {
-	return i18n.Say(func(l string) string { return In(l).RollbackConfirm() })
+	return Catalog.Say("rollbackConfirm", nil)
 }
 
 // RollbackConfirm says "回滚"
@@ -3947,7 +3947,7 @@ func (msgs Messages) RollbackConfirm() string {
 //
 // 回滚确认框说明
 func RollbackMessage() string {
-	return i18n.Say(func(l string) string { return In(l).RollbackMessage() })
+	return Catalog.Say("rollbackMessage", nil)
 }
 
 // RollbackMessage says "系统会回到这一代的配置与软件集。可以随时再回滚回来。"
@@ -3963,7 +3963,7 @@ func (msgs Messages) RollbackMessage() string {
 //
 // 回滚确认框标题
 func RollbackTitle(number string) string {
-	return i18n.Say(func(l string) string { return In(l).RollbackTitle(number) })
+	return Catalog.Say("rollbackTitle", map[string]any{"number": number})
 }
 
 // RollbackTitle says "回滚到第 {number} 代？"
@@ -3977,7 +3977,7 @@ func (msgs Messages) RollbackTitle(number string) string {
 // SectionAbout says "关于"
 // in the language the app shows.
 func SectionAbout() string {
-	return i18n.Say(func(l string) string { return In(l).SectionAbout() })
+	return Catalog.Say("sectionAbout", nil)
 }
 
 // SectionAbout says "关于"
@@ -3989,7 +3989,7 @@ func (msgs Messages) SectionAbout() string {
 // SectionAppearance says "外观"
 // in the language the app shows.
 func SectionAppearance() string {
-	return i18n.Say(func(l string) string { return In(l).SectionAppearance() })
+	return Catalog.Say("sectionAppearance", nil)
 }
 
 // SectionAppearance says "外观"
@@ -4001,7 +4001,7 @@ func (msgs Messages) SectionAppearance() string {
 // SectionAppearanceHint says "显示模式与主题"
 // in the language the app shows.
 func SectionAppearanceHint() string {
-	return i18n.Say(func(l string) string { return In(l).SectionAppearanceHint() })
+	return Catalog.Say("sectionAppearanceHint", nil)
 }
 
 // SectionAppearanceHint says "显示模式与主题"
@@ -4013,7 +4013,7 @@ func (msgs Messages) SectionAppearanceHint() string {
 // SectionCollections says "集合"
 // in the language the app shows.
 func SectionCollections() string {
-	return i18n.Say(func(l string) string { return In(l).SectionCollections() })
+	return Catalog.Say("sectionCollections", nil)
 }
 
 // SectionCollections says "集合"
@@ -4025,7 +4025,7 @@ func (msgs Messages) SectionCollections() string {
 // SectionConfigDiff says "配置差异"
 // in the language the app shows.
 func SectionConfigDiff() string {
-	return i18n.Say(func(l string) string { return In(l).SectionConfigDiff() })
+	return Catalog.Say("sectionConfigDiff", nil)
 }
 
 // SectionConfigDiff says "配置差异"
@@ -4037,7 +4037,7 @@ func (msgs Messages) SectionConfigDiff() string {
 // SectionEditHistory says "编辑历史"
 // in the language the app shows.
 func SectionEditHistory() string {
-	return i18n.Say(func(l string) string { return In(l).SectionEditHistory() })
+	return Catalog.Say("sectionEditHistory", nil)
 }
 
 // SectionEditHistory says "编辑历史"
@@ -4049,7 +4049,7 @@ func (msgs Messages) SectionEditHistory() string {
 // SectionElevation says "提权"
 // in the language the app shows.
 func SectionElevation() string {
-	return i18n.Say(func(l string) string { return In(l).SectionElevation() })
+	return Catalog.Say("sectionElevation", nil)
 }
 
 // SectionElevation says "提权"
@@ -4061,7 +4061,7 @@ func (msgs Messages) SectionElevation() string {
 // SectionElevationHint says "重建系统、回滚、删除世代、GC 需要管理员权限。"
 // in the language the app shows.
 func SectionElevationHint() string {
-	return i18n.Say(func(l string) string { return In(l).SectionElevationHint() })
+	return Catalog.Say("sectionElevationHint", nil)
 }
 
 // SectionElevationHint says "重建系统、回滚、删除世代、GC 需要管理员权限。"
@@ -4073,7 +4073,7 @@ func (msgs Messages) SectionElevationHint() string {
 // SectionGenerations says "世代与索引"
 // in the language the app shows.
 func SectionGenerations() string {
-	return i18n.Say(func(l string) string { return In(l).SectionGenerations() })
+	return Catalog.Say("sectionGenerations", nil)
 }
 
 // SectionGenerations says "世代与索引"
@@ -4085,7 +4085,7 @@ func (msgs Messages) SectionGenerations() string {
 // SectionGitChanges says "改动"
 // in the language the app shows.
 func SectionGitChanges() string {
-	return i18n.Say(func(l string) string { return In(l).SectionGitChanges() })
+	return Catalog.Say("sectionGitChanges", nil)
 }
 
 // SectionGitChanges says "改动"
@@ -4097,7 +4097,7 @@ func (msgs Messages) SectionGitChanges() string {
 // SemCollapse says "收起细节"
 // in the language the app shows.
 func SemCollapse() string {
-	return i18n.Say(func(l string) string { return In(l).SemCollapse() })
+	return Catalog.Say("semCollapse", nil)
 }
 
 // SemCollapse says "收起细节"
@@ -4109,7 +4109,7 @@ func (msgs Messages) SemCollapse() string {
 // SemExpand says "展开细节"
 // in the language the app shows.
 func SemExpand() string {
-	return i18n.Say(func(l string) string { return In(l).SemExpand() })
+	return Catalog.Say("semExpand", nil)
 }
 
 // SemExpand says "展开细节"
@@ -4121,7 +4121,7 @@ func (msgs Messages) SemExpand() string {
 // SemKindService says "服务"
 // in the language the app shows.
 func SemKindService() string {
-	return i18n.Say(func(l string) string { return In(l).SemKindService() })
+	return Catalog.Say("semKindService", nil)
 }
 
 // SemKindService says "服务"
@@ -4133,7 +4133,7 @@ func (msgs Messages) SemKindService() string {
 // SemKindPackage says "软件包"
 // in the language the app shows.
 func SemKindPackage() string {
-	return i18n.Say(func(l string) string { return In(l).SemKindPackage() })
+	return Catalog.Say("semKindPackage", nil)
 }
 
 // SemKindPackage says "软件包"
@@ -4145,7 +4145,7 @@ func (msgs Messages) SemKindPackage() string {
 // SemKindImport says "导入"
 // in the language the app shows.
 func SemKindImport() string {
-	return i18n.Say(func(l string) string { return In(l).SemKindImport() })
+	return Catalog.Say("semKindImport", nil)
 }
 
 // SemKindImport says "导入"
@@ -4157,7 +4157,7 @@ func (msgs Messages) SemKindImport() string {
 // SemKindConfig says "配置"
 // in the language the app shows.
 func SemKindConfig() string {
-	return i18n.Say(func(l string) string { return In(l).SemKindConfig() })
+	return Catalog.Say("semKindConfig", nil)
 }
 
 // SemKindConfig says "配置"
@@ -4169,7 +4169,7 @@ func (msgs Messages) SemKindConfig() string {
 // SemMore says "还有 {n} 项"
 // in the language the app shows.
 func SemMore(n string) string {
-	return i18n.Say(func(l string) string { return In(l).SemMore(n) })
+	return Catalog.Say("semMore", map[string]any{"n": n})
 }
 
 // SemMore says "还有 {n} 项"
@@ -4181,7 +4181,7 @@ func (msgs Messages) SemMore(n string) string {
 // SemNoChanges says "配置结构没有变化：格式微调或文本相同。"
 // in the language the app shows.
 func SemNoChanges() string {
-	return i18n.Say(func(l string) string { return In(l).SemNoChanges() })
+	return Catalog.Say("semNoChanges", nil)
 }
 
 // SemNoChanges says "配置结构没有变化：格式微调或文本相同。"
@@ -4193,7 +4193,7 @@ func (msgs Messages) SemNoChanges() string {
 // ApplyHomeEmbedded says "Home …"
 // in the language the app shows.
 func ApplyHomeEmbedded() string {
-	return i18n.Say(func(l string) string { return In(l).ApplyHomeEmbedded() })
+	return Catalog.Say("applyHomeEmbedded", nil)
 }
 
 // ApplyHomeEmbedded says "Home …"
@@ -4205,7 +4205,7 @@ func (msgs Messages) ApplyHomeEmbedded() string {
 // ApplyConfirmMessage says "将把以下变更写入系统。"
 // in the language the app shows.
 func ApplyConfirmMessage() string {
-	return i18n.Say(func(l string) string { return In(l).ApplyConfirmMessage() })
+	return Catalog.Say("applyConfirmMessage", nil)
 }
 
 // ApplyConfirmMessage says "将把以下变更写入系统。"
@@ -4217,7 +4217,7 @@ func (msgs Messages) ApplyConfirmMessage() string {
 // SectionGit says "保存到 Git"
 // in the language the app shows.
 func SectionGit() string {
-	return i18n.Say(func(l string) string { return In(l).SectionGit() })
+	return Catalog.Say("sectionGit", nil)
 }
 
 // SectionGit says "保存到 Git"
@@ -4229,7 +4229,7 @@ func (msgs Messages) SectionGit() string {
 // SectionLanguage says "语言"
 // in the language the app shows.
 func SectionLanguage() string {
-	return i18n.Say(func(l string) string { return In(l).SectionLanguage() })
+	return Catalog.Say("sectionLanguage", nil)
 }
 
 // SectionLanguage says "语言"
@@ -4241,7 +4241,7 @@ func (msgs Messages) SectionLanguage() string {
 // SectionPipeline says "部署管线"
 // in the language the app shows.
 func SectionPipeline() string {
-	return i18n.Say(func(l string) string { return In(l).SectionPipeline() })
+	return Catalog.Say("sectionPipeline", nil)
 }
 
 // SectionPipeline says "部署管线"
@@ -4253,7 +4253,7 @@ func (msgs Messages) SectionPipeline() string {
 // SectionPipelineHint says "重建系统时的附加选项。"
 // in the language the app shows.
 func SectionPipelineHint() string {
-	return i18n.Say(func(l string) string { return In(l).SectionPipelineHint() })
+	return Catalog.Say("sectionPipelineHint", nil)
 }
 
 // SectionPipelineHint says "重建系统时的附加选项。"
@@ -4265,7 +4265,7 @@ func (msgs Messages) SectionPipelineHint() string {
 // SectionRecentJobs says "最近作业"
 // in the language the app shows.
 func SectionRecentJobs() string {
-	return i18n.Say(func(l string) string { return In(l).SectionRecentJobs() })
+	return Catalog.Say("sectionRecentJobs", nil)
 }
 
 // SectionRecentJobs says "最近作业"
@@ -4277,7 +4277,7 @@ func (msgs Messages) SectionRecentJobs() string {
 // SectionRepo says "配置仓库"
 // in the language the app shows.
 func SectionRepo() string {
-	return i18n.Say(func(l string) string { return In(l).SectionRepo() })
+	return Catalog.Say("sectionRepo", nil)
 }
 
 // SectionRepo says "配置仓库"
@@ -4289,7 +4289,7 @@ func (msgs Messages) SectionRepo() string {
 // SectionRepoHint says "包含 config.scm 的目录。"
 // in the language the app shows.
 func SectionRepoHint() string {
-	return i18n.Say(func(l string) string { return In(l).SectionRepoHint() })
+	return Catalog.Say("sectionRepoHint", nil)
 }
 
 // SectionRepoHint says "包含 config.scm 的目录。"
@@ -4301,7 +4301,7 @@ func (msgs Messages) SectionRepoHint() string {
 // SectionStore says "存储"
 // in the language the app shows.
 func SectionStore() string {
-	return i18n.Say(func(l string) string { return In(l).SectionStore() })
+	return Catalog.Say("sectionStore", nil)
 }
 
 // SectionStore says "存储"
@@ -4313,7 +4313,7 @@ func (msgs Messages) SectionStore() string {
 // ComputedServiceSource says "计算得到的服务表达式 · {file} 第 {line} 行"
 // in the language the app shows.
 func ComputedServiceSource(file string, line int) string {
-	return i18n.Say(func(l string) string { return In(l).ComputedServiceSource(file, line) })
+	return Catalog.Say("computedServiceSource", map[string]any{"file": file, "line": line})
 }
 
 // ComputedServiceSource says "计算得到的服务表达式 · {file} 第 {line} 行"
@@ -4327,7 +4327,7 @@ func (msgs Messages) ComputedServiceSource(file string, line int) string {
 //
 // 服务配置无法解析时的说明
 func ServiceConfigUnparsed() string {
-	return i18n.Say(func(l string) string { return In(l).ServiceConfigUnparsed() })
+	return Catalog.Say("serviceConfigUnparsed", nil)
 }
 
 // ServiceConfigUnparsed says "无法解析配置结构，可直接编辑片段。"
@@ -4343,7 +4343,7 @@ func (msgs Messages) ServiceConfigUnparsed() string {
 //
 // 裸服务条目的说明
 func ServiceDefaultsHint() string {
-	return i18n.Say(func(l string) string { return In(l).ServiceDefaultsHint() })
+	return Catalog.Say("serviceDefaultsHint", nil)
 }
 
 // ServiceDefaultsHint says "使用默认值运行"
@@ -4357,7 +4357,7 @@ func (msgs Messages) ServiceDefaultsHint() string {
 // ServiceNeedsConfig says "需要配置"
 // in the language the app shows.
 func ServiceNeedsConfig() string {
-	return i18n.Say(func(l string) string { return In(l).ServiceNeedsConfig() })
+	return Catalog.Say("serviceNeedsConfig", nil)
 }
 
 // ServiceNeedsConfig says "需要配置"
@@ -4371,7 +4371,7 @@ func (msgs Messages) ServiceNeedsConfig() string {
 //
 // 服务 schema 缺失时的说明
 func ServiceSchemaMissing() string {
-	return i18n.Say(func(l string) string { return In(l).ServiceSchemaMissing() })
+	return Catalog.Say("serviceSchemaMissing", nil)
 }
 
 // ServiceSchemaMissing says "频道索引缺少该服务的字段 schema"
@@ -4387,7 +4387,7 @@ func (msgs Messages) ServiceSchemaMissing() string {
 //
 // 字段级片段对话框的说明
 func SnippetFieldHint() string {
-	return i18n.Say(func(l string) string { return In(l).SnippetFieldHint() })
+	return Catalog.Say("snippetFieldHint", nil)
 }
 
 // SnippetFieldHint says "仅限单个同类型标量表达式"
@@ -4403,7 +4403,7 @@ func (msgs Messages) SnippetFieldHint() string {
 //
 // 代码片段对话框的说明
 func SnippetHint() string {
-	return i18n.Say(func(l string) string { return In(l).SnippetHint() })
+	return Catalog.Say("snippetHint", nil)
 }
 
 // SnippetHint says "编辑完整 define；修改名称将弹出引用同步确认"
@@ -4419,7 +4419,7 @@ func (msgs Messages) SnippetHint() string {
 //
 // 片段校验失败的前缀
 func SnippetInvalid() string {
-	return i18n.Say(func(l string) string { return In(l).SnippetInvalid() })
+	return Catalog.Say("snippetInvalid", nil)
 }
 
 // SnippetInvalid says "片段未写入"
@@ -4435,7 +4435,7 @@ func (msgs Messages) SnippetInvalid() string {
 //
 // 代码片段无法应用时的提示
 func SnippetNoSource() string {
-	return i18n.Say(func(l string) string { return In(l).SnippetNoSource() })
+	return Catalog.Say("snippetNoSource", nil)
 }
 
 // SnippetNoSource says "写入通道未接上（程序缺陷，非环境问题）。"
@@ -4449,7 +4449,7 @@ func (msgs Messages) SnippetNoSource() string {
 // StatusNoRepo says "尚未打开配置仓库"
 // in the language the app shows.
 func StatusNoRepo() string {
-	return i18n.Say(func(l string) string { return In(l).StatusNoRepo() })
+	return Catalog.Say("statusNoRepo", nil)
 }
 
 // StatusNoRepo says "尚未打开配置仓库"
@@ -4461,7 +4461,7 @@ func (msgs Messages) StatusNoRepo() string {
 // StatusUpToDate says "已是最新"
 // in the language the app shows.
 func StatusUpToDate() string {
-	return i18n.Say(func(l string) string { return In(l).StatusUpToDate() })
+	return Catalog.Say("statusUpToDate", nil)
 }
 
 // StatusUpToDate says "已是最新"
@@ -4473,7 +4473,7 @@ func (msgs Messages) StatusUpToDate() string {
 // StoreFree says "剩余空间"
 // in the language the app shows.
 func StoreFree() string {
-	return i18n.Say(func(l string) string { return In(l).StoreFree() })
+	return Catalog.Say("storeFree", nil)
 }
 
 // StoreFree says "剩余空间"
@@ -4485,7 +4485,7 @@ func (msgs Messages) StoreFree() string {
 // SystemGeneration says "系统 第 {n} 代"
 // in the language the app shows.
 func SystemGeneration(n int) string {
-	return i18n.Say(func(l string) string { return In(l).SystemGeneration(n) })
+	return Catalog.Say("systemGeneration", map[string]any{"n": n})
 }
 
 // SystemGeneration says "系统 第 {n} 代"
@@ -4497,7 +4497,7 @@ func (msgs Messages) SystemGeneration(n int) string {
 // TabChannels says "频道"
 // in the language the app shows.
 func TabChannels() string {
-	return i18n.Say(func(l string) string { return In(l).TabChannels() })
+	return Catalog.Say("tabChannels", nil)
 }
 
 // TabChannels says "频道"
@@ -4509,7 +4509,7 @@ func (msgs Messages) TabChannels() string {
 // TabHistory says "历史"
 // in the language the app shows.
 func TabHistory() string {
-	return i18n.Say(func(l string) string { return In(l).TabHistory() })
+	return Catalog.Say("tabHistory", nil)
 }
 
 // TabHistory says "历史"
@@ -4521,7 +4521,7 @@ func (msgs Messages) TabHistory() string {
 // TabMaintenance says "维护"
 // in the language the app shows.
 func TabMaintenance() string {
-	return i18n.Say(func(l string) string { return In(l).TabMaintenance() })
+	return Catalog.Say("tabMaintenance", nil)
 }
 
 // TabMaintenance says "维护"
@@ -4533,7 +4533,7 @@ func (msgs Messages) TabMaintenance() string {
 // TabName says "{id, select, current {当前} history {历史} channels {频道} maintenance {维护} other {{id}}}"
 // in the language the app shows.
 func TabName(id string) string {
-	return i18n.Say(func(l string) string { return In(l).TabName(id) })
+	return Catalog.Say("tabName", map[string]any{"id": id})
 }
 
 // TabName says "{id, select, current {当前} history {历史} channels {频道} maintenance {维护} other {{id}}}"
@@ -4545,7 +4545,7 @@ func (msgs Messages) TabName(id string) string {
 // TileChannels says "频道"
 // in the language the app shows.
 func TileChannels() string {
-	return i18n.Say(func(l string) string { return In(l).TileChannels() })
+	return Catalog.Say("tileChannels", nil)
 }
 
 // TileChannels says "频道"
@@ -4557,7 +4557,7 @@ func (msgs Messages) TileChannels() string {
 // TileElevation says "提权方式"
 // in the language the app shows.
 func TileElevation() string {
-	return i18n.Say(func(l string) string { return In(l).TileElevation() })
+	return Catalog.Say("tileElevation", nil)
 }
 
 // TileElevation says "提权方式"
@@ -4569,7 +4569,7 @@ func (msgs Messages) TileElevation() string {
 // TileElevationNote says "polkit / 密码"
 // in the language the app shows.
 func TileElevationNote() string {
-	return i18n.Say(func(l string) string { return In(l).TileElevationNote() })
+	return Catalog.Say("tileElevationNote", nil)
 }
 
 // TileElevationNote says "polkit / 密码"
@@ -4581,7 +4581,7 @@ func (msgs Messages) TileElevationNote() string {
 // TileRepo says "配置仓库"
 // in the language the app shows.
 func TileRepo() string {
-	return i18n.Say(func(l string) string { return In(l).TileRepo() })
+	return Catalog.Say("tileRepo", nil)
 }
 
 // TileRepo says "配置仓库"
@@ -4593,7 +4593,7 @@ func (msgs Messages) TileRepo() string {
 // TileStore says "存储空间"
 // in the language the app shows.
 func TileStore() string {
-	return i18n.Say(func(l string) string { return In(l).TileStore() })
+	return Catalog.Say("tileStore", nil)
 }
 
 // TileStore says "存储空间"
@@ -4605,7 +4605,7 @@ func (msgs Messages) TileStore() string {
 // TileStoreNote says "/gnu/store 剩余"
 // in the language the app shows.
 func TileStoreNote() string {
-	return i18n.Say(func(l string) string { return In(l).TileStoreNote() })
+	return Catalog.Say("tileStoreNote", nil)
 }
 
 // TileStoreNote says "/gnu/store 剩余"
@@ -4617,7 +4617,7 @@ func (msgs Messages) TileStoreNote() string {
 // UncommittedCount says "{n, plural, other {# 个文件未提交}}"
 // in the language the app shows.
 func UncommittedCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).UncommittedCount(n) })
+	return Catalog.Say("uncommittedCount", map[string]any{"n": n})
 }
 
 // UncommittedCount says "{n, plural, other {# 个文件未提交}}"
@@ -4631,7 +4631,7 @@ func (msgs Messages) UncommittedCount(n int) string {
 //
 // 写入按钮
 func WriteNow() string {
-	return i18n.Say(func(l string) string { return In(l).WriteNow() })
+	return Catalog.Say("writeNow", nil)
 }
 
 // WriteNow says "写入"
