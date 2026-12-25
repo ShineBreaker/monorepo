@@ -108,7 +108,7 @@
   "tui.help.footer": "按 Esc 或 F1 关闭帮助；↑/↓、PgUp/PgDn 滚动",
   "tui.help.intro": "dsh-glance 终端界面：工作区模式连原生 DSH，Bot 模式走 DS-Bot API。",
   "tui.help.key_ctrl_a": "Ctrl+A：重新打开待处理的审批或提问",
-  "tui.help.key_ctrl_b": "Ctrl+B：显示/隐藏侧栏（工作区右侧或浮层；Bot 左侧）",
+  "tui.help.key_ctrl_b": "Ctrl+B：切换侧栏（工作区右侧 / Bot 左侧；≤120 列为浮层抽屉）",
   "tui.help.key_ctrl_c": "Ctrl+C：运行中首次停止当前生成，再按一次退出（130）",
   "tui.help.key_ctrl_l": "Ctrl+L：重载当前会话历史（无活跃 run 时）",
   "tui.help.key_ctrl_p": "Ctrl+P：打开命令面板，实时模糊过滤全部命令",

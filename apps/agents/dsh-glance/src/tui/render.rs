@@ -216,12 +216,8 @@ fn horizontal_margin(width: u16) -> u16 {
 }
 
 fn compute_layout(area: Rect, app: &App) -> Layout {
-    // opencode 的根视图末行留白 1 行（终端最底行不落字）；会话与提示框据此上移一行。
-    let total_height = if area.height >= 2 {
-        area.height - 1
-    } else {
-        area.height
-    };
+    // 完整填满终端全部行高，让页脚与侧栏紧贴最底行，不浪费底部空白行。
+    let total_height = area.height;
     let (sidebar, pane_x, pane_width, overlay_open) = match app.mode {
         ChatMode::Workspace => {
             let sidebar_docked = app.sidebar_docked() && area.width > 120;
@@ -240,21 +236,17 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
             (sidebar, area.x, pane_width, overlay_open)
         }
         ChatMode::Bot => {
-            let sidebar_width = if app.sidebar_docked() {
-                match area.width {
-                    0..=47 => 0,
-                    48..=59 => 16,
-                    60..=71 => 20,
-                    _ => 24,
-                }
-                .min(area.width)
+            let sidebar_docked = app.sidebar_docked() && area.width > 120;
+            let sidebar_width = if sidebar_docked {
+                24.min(area.width)
             } else {
                 0
             };
             let sidebar = Rect::new(area.x, area.y, sidebar_width, total_height);
             let pane_x = area.x + sidebar_width;
             let pane_width = area.width.saturating_sub(sidebar_width);
-            (sidebar, pane_x, pane_width, false)
+            let overlay_open = app.sidebar_overlay_open() && !sidebar_docked && area.width > 0;
+            (sidebar, pane_x, pane_width, overlay_open)
         }
     };
     let margin = horizontal_margin(pane_width);
@@ -304,26 +296,43 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
         content_width,
         footer_height,
     );
-    let overlay_width = if overlay_open { 42.min(area.width) } else { 0 };
-    let overlay_sidebar = if overlay_open {
-        Rect::new(
-            area.x + area.width - overlay_width,
-            area.y,
-            overlay_width,
-            area.height,
-        )
+    let (overlay_sidebar, overlay_scrim) = if overlay_open {
+        match app.mode {
+            ChatMode::Workspace => {
+                let overlay_width = 42.min(area.width);
+                (
+                    Rect::new(
+                        area.x + area.width - overlay_width,
+                        area.y,
+                        overlay_width,
+                        area.height,
+                    ),
+                    Rect::new(
+                        area.x,
+                        area.y,
+                        area.width.saturating_sub(overlay_width),
+                        area.height,
+                    ),
+                )
+            }
+            ChatMode::Bot => {
+                let overlay_width = 24.min(area.width);
+                (
+                    Rect::new(area.x, area.y, overlay_width, area.height),
+                    Rect::new(
+                        area.x + overlay_width,
+                        area.y,
+                        area.width.saturating_sub(overlay_width),
+                        area.height,
+                    ),
+                )
+            }
+        }
     } else {
-        Rect::new(area.x, area.y, 0, area.height)
-    };
-    let overlay_scrim = if overlay_open {
-        Rect::new(
-            area.x,
-            area.y,
-            area.width.saturating_sub(overlay_width),
-            area.height,
+        (
+            Rect::new(area.x, area.y, 0, area.height),
+            Rect::new(area.x, area.y, 0, area.height),
         )
-    } else {
-        Rect::new(area.x, area.y, 0, area.height)
     };
     Layout {
         sidebar,
@@ -2421,8 +2430,8 @@ fn draw_native_home(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
             );
         }
     }
-    if area.height >= 2 {
-        let bottom_y = area.y + area.height - 2;
+    if area.height >= 1 {
+        let bottom_y = area.y + area.height - 1;
         let version = env!("CARGO_PKG_VERSION");
         let version_width = display_width(version) as u16;
         let show_version = area.width > version_width + 2;
@@ -4894,19 +4903,19 @@ mod tests {
     fn renders_chat_surface_with_prompt_and_footer_at_80x24() {
         let mut app = app_with_bots("Bot A");
         let screen = render_to_string(&mut app, 80, 24);
-        // Bot 页保留旧版左侧机器人侧栏（48 列起显示），80 列下仍停靠、连接信息在页脚/侧栏。
+        // ≤120 列终端下 Bot 模式默认全宽显示（无停靠侧栏），连接信息与 bot 状态在页脚与提示框呈现。
         assert!(screen.contains(&i18n::t("tui.conn.connected")));
         assert!(screen.contains("http://127.0.0.1:17830"));
         assert!(screen.contains("Bot A"));
         assert!(screen.contains("你好"));
         assert!(screen.contains(&i18n::t("tui.input.placeholder")));
-        assert!(screen.contains(&i18n::t("tui.bots.main_tag")));
+        assert!(!screen.contains(&i18n::t("tui.bots.main_tag")));
         assert!(screen.contains('┃'));
         assert!(screen.contains('╹'));
         assert!(screen.contains('▀'));
         assert!(!screen.contains(&i18n::t("tui.chat.role_user")));
 
-        // 宽终端仍停靠左侧 24 列侧栏，显示机器人列表与 [主] 标签。
+        // 宽终端（>120 列）停靠左侧 24 列侧栏，显示机器人列表与 [主] 标签。
         let screen = render_to_string(&mut app, 170, 45);
         assert!(screen.contains(&i18n::t("tui.bots.main_tag")));
         assert!(screen.contains(&i18n::t("tui.state.working")));
@@ -5315,25 +5324,25 @@ mod tests {
         let mut app = app_with_bots("Bot A");
         let buffer = render_buffer(&mut app, 170, 45);
         let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 170, 45), &app);
-        assert_eq!(layout.sidebar, ratatui::layout::Rect::new(0, 0, 24, 44));
+        assert_eq!(layout.sidebar, ratatui::layout::Rect::new(0, 0, 24, 45));
         assert_eq!(
             layout.conversation,
-            ratatui::layout::Rect::new(26, 0, 142, 37)
+            ratatui::layout::Rect::new(26, 0, 142, 38)
         );
-        assert_eq!(layout.status, ratatui::layout::Rect::new(26, 37, 142, 1));
-        assert_eq!(layout.prompt, ratatui::layout::Rect::new(26, 38, 142, 5));
-        assert_eq!(layout.footer, ratatui::layout::Rect::new(26, 43, 142, 1));
+        assert_eq!(layout.status, ratatui::layout::Rect::new(26, 38, 142, 1));
+        assert_eq!(layout.prompt, ratatui::layout::Rect::new(26, 39, 142, 5));
+        assert_eq!(layout.footer, ratatui::layout::Rect::new(26, 44, 142, 1));
         let palette = super::Look::new(&app).palette;
         assert_eq!(cell(&buffer, 0, 0).bg, palette.surface);
         assert_eq!(cell(&buffer, 24, 20).bg, palette.background);
         assert_ne!(palette.surface, palette.background);
         // 提示框：左边框列用页面底色、正文表面用 raised.high、底边用 ╹▀。
-        assert_eq!(cell(&buffer, 26, 39).bg, palette.background);
-        assert_eq!(cell(&buffer, 26, 39).fg, palette.accent);
-        assert_eq!(cell(&buffer, 28, 39).bg, palette.surface_high);
-        assert_eq!(cell(&buffer, 27, 42).symbol(), "▀");
-        assert_eq!(cell(&buffer, 27, 42).fg, palette.surface_high);
-        assert_eq!(cell(&buffer, 26, 43).bg, palette.surface_high);
+        assert_eq!(cell(&buffer, 26, 40).bg, palette.background);
+        assert_eq!(cell(&buffer, 26, 40).fg, palette.accent);
+        assert_eq!(cell(&buffer, 28, 40).bg, palette.surface_high);
+        assert_eq!(cell(&buffer, 27, 43).symbol(), "▀");
+        assert_eq!(cell(&buffer, 27, 43).fg, palette.surface_high);
+        assert_eq!(cell(&buffer, 26, 44).bg, palette.surface_high);
         // 侧栏整块只有 raised 与 raised.high 两种背景，绝无 Reset。
         for (x, y, current) in visible_cells(&buffer, layout.sidebar) {
             let bg = current.bg;
@@ -5792,20 +5801,20 @@ mod tests {
         let mut app = app_with_bots("Bot A");
         app.sidebar_hidden = true;
         let palette = super::Look::new(&app).palette;
-        // 80×24：conversation 17 行 + prompt 5 行（y=17..21）+ footer 1 行 + 末行留白。
+        // 80×24：conversation 17 行 + status 1 行 + prompt 5 行（y=18..22）+ footer 1 行（y=23 填满末行）。
         let buffer = render_buffer(&mut app, 80, 24);
-        let border = cell(&buffer, 2, 17);
+        let border = cell(&buffer, 2, 18);
         assert_eq!(border.symbol(), "┃");
         assert_eq!(border.fg, palette.accent);
         assert_eq!(border.bg, palette.background);
-        assert_eq!(cell(&buffer, 4, 17).bg, palette.surface_high);
-        let placeholder = cell(&buffer, 5, 18);
+        assert_eq!(cell(&buffer, 4, 18).bg, palette.surface_high);
+        let placeholder = cell(&buffer, 5, 19);
         assert_eq!(placeholder.fg, palette.text_muted);
         assert_eq!(placeholder.bg, palette.surface_high);
 
         app.connection = ConnectionState::Failed(UiError::Config(ConfigProblem::Invalid));
         let buffer = render_buffer(&mut app, 80, 24);
-        let hint = cell(&buffer, 5, 18);
+        let hint = cell(&buffer, 5, 19);
         assert_eq!(hint.fg, palette.warning);
         assert_eq!(hint.bg, palette.surface_high);
     }
@@ -6094,19 +6103,19 @@ mod tests {
         let buffer = render_buffer(&mut app, 80, 24);
         let palette = super::Look::new(&app).palette;
         let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 80, 24), &app);
-        // 两行输入使提示框从 5 行长到 6 行，会话区相应缩一行；最底行留白。
-        assert_eq!(layout.prompt, ratatui::layout::Rect::new(2, 16, 76, 6));
-        assert_eq!(layout.footer, ratatui::layout::Rect::new(2, 22, 76, 1));
-        assert_eq!(cell(&buffer, 2, 16).symbol(), "┃");
-        assert_eq!(cell(&buffer, 2, 20).symbol(), "┃");
-        assert_eq!(cell(&buffer, 2, 21).symbol(), "╹");
-        assert_eq!(cell(&buffer, 3, 21).symbol(), "▀");
-        assert_eq!(cell(&buffer, 5, 17).symbol(), "第");
-        assert_eq!(cell(&buffer, 5, 17).fg, palette.text_bright);
-        assert_eq!(cell(&buffer, 5, 17).bg, palette.surface_high);
+        // 两行输入使提示框从 5 行长到 6 行，会话区相应缩一行，页脚紧贴最底行（y=23）。
+        assert_eq!(layout.prompt, ratatui::layout::Rect::new(2, 17, 76, 6));
+        assert_eq!(layout.footer, ratatui::layout::Rect::new(2, 23, 76, 1));
+        assert_eq!(cell(&buffer, 2, 17).symbol(), "┃");
+        assert_eq!(cell(&buffer, 2, 21).symbol(), "┃");
+        assert_eq!(cell(&buffer, 2, 22).symbol(), "╹");
+        assert_eq!(cell(&buffer, 3, 22).symbol(), "▀");
         assert_eq!(cell(&buffer, 5, 18).symbol(), "第");
-        assert_eq!(cell(&buffer, 5, 20).symbol(), "B");
-        assert_eq!(cell(&buffer, 5, 20).fg, palette.accent);
+        assert_eq!(cell(&buffer, 5, 18).fg, palette.text_bright);
+        assert_eq!(cell(&buffer, 5, 18).bg, palette.surface_high);
+        assert_eq!(cell(&buffer, 5, 19).symbol(), "第");
+        assert_eq!(cell(&buffer, 5, 21).symbol(), "B");
+        assert_eq!(cell(&buffer, 5, 21).fg, palette.accent);
     }
 
     #[test]
@@ -6183,6 +6192,25 @@ mod tests {
         assert_eq!(cell(&buffer, 0, 20).bg, palette.background);
         let screen = render_to_string(&mut app, 170, 45);
         assert!(!screen.contains(&i18n::t("tui.bots.main_tag")));
+    }
+
+    #[test]
+    fn bot_narrow_defaults_fullscreen_and_ctrl_b_opens_left_overlay() {
+        let mut app = app_with_bots("Bot A");
+        let _ = render_to_string(&mut app, 100, 30);
+        let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 100, 30), &app);
+        assert_eq!(layout.sidebar.width, 0, "≤120 cols defaults to full width");
+        assert_eq!(layout.conversation.width, 96);
+        let palette = super::Look::new(&app).palette;
+        app.on_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
+        assert!(app.sidebar_overlay_open());
+        let buffer = render_buffer(&mut app, 100, 30);
+        assert_eq!(cell(&buffer, 4, 10).bg, palette.surface);
+        assert_eq!(cell(&buffer, 60, 10).bg, palette.scrim);
+        app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(!app.sidebar_overlay_open());
+        let buffer = render_buffer(&mut app, 100, 30);
+        assert_eq!(cell(&buffer, 4, 10).bg, palette.background);
     }
 
     #[test]
@@ -6297,12 +6325,12 @@ mod tests {
         let mode_rect = find_action(&app, |action| matches!(action, ClickAction::SwitchMode));
         assert_eq!(
             mode_rect,
-            ratatui::layout::Rect::new(2, 38, toggle_width, 1)
+            ratatui::layout::Rect::new(2, 39, toggle_width, 1)
         );
-        assert_eq!(cell(&buffer, 2, 38).bg, palette.surface_high);
+        assert_eq!(cell(&buffer, 2, 39).bg, palette.surface_high);
         let version = env!("CARGO_PKG_VERSION");
         let version_x = 120 - super::display_width(version) as u16 - 2;
-        assert_eq!(cell(&buffer, version_x, 38).symbol(), "1");
+        assert_eq!(cell(&buffer, version_x, 39).symbol(), "1");
     }
 
     #[test]

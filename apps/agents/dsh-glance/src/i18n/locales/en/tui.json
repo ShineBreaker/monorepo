@@ -108,7 +108,7 @@
   "tui.help.footer": "Press Esc or F1 to close help; ↑/↓ or PgUp/PgDn to scroll",
   "tui.help.intro": "dsh-glance TUI: Workspace uses native DSH; Bot uses DS-Bot API.",
   "tui.help.key_ctrl_a": "Ctrl+A: reopen a pending approval or question",
-  "tui.help.key_ctrl_b": "Ctrl+B: Workspace right sidebar/overlay; Bot left sidebar",
+  "tui.help.key_ctrl_b": "Ctrl+B: toggle sidebar (Workspace right / Bot left; overlay on ≤120 cols)",
   "tui.help.key_ctrl_c": "Ctrl+C: stop the active generation first; press again to quit (130)",
   "tui.help.key_ctrl_l": "Ctrl+L: reload the current session's history (when no run is active)",
   "tui.help.key_ctrl_p": "Ctrl+P: open the command palette and fuzzy-filter all commands",

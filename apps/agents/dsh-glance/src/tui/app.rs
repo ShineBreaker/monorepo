@@ -2472,14 +2472,7 @@ impl App {
     }
 
     pub fn sidebar_docked(&self) -> bool {
-        if self.sidebar_hidden {
-            return false;
-        }
-        match self.mode {
-            ChatMode::Workspace => self.is_wide_terminal(),
-            // Bot 页保留旧版左侧机器人侧栏：48 列起按宽度响应式停靠，Ctrl+B 可隐藏/恢复。
-            ChatMode::Bot => self.viewport.0 >= 48,
-        }
+        !self.sidebar_hidden && self.is_wide_terminal()
     }
 
     pub fn sidebar_width(&self) -> u16 {
@@ -2488,17 +2481,12 @@ impl App {
         }
         match self.mode {
             ChatMode::Workspace => 42.min(self.viewport.0),
-            ChatMode::Bot => match self.viewport.0 {
-                48..=59 => 16,
-                60..=71 => 20,
-                _ => 24,
-            }
-            .min(self.viewport.0),
+            ChatMode::Bot => 24.min(self.viewport.0),
         }
     }
 
     pub fn sidebar_overlay_open(&self) -> bool {
-        self.mode == ChatMode::Workspace && !self.is_wide_terminal() && self.sidebar_overlay
+        !self.is_wide_terminal() && self.sidebar_overlay
     }
 
     pub fn set_viewport(&mut self, width: u16, height: u16) {
@@ -2509,18 +2497,10 @@ impl App {
     }
 
     fn toggle_sidebar(&mut self) {
-        match self.mode {
-            ChatMode::Workspace => {
-                if self.is_wide_terminal() {
-                    self.sidebar_hidden = !self.sidebar_hidden;
-                } else {
-                    self.sidebar_overlay = !self.sidebar_overlay;
-                }
-            }
-            ChatMode::Bot => {
-                self.sidebar_hidden = !self.sidebar_hidden;
-                self.sidebar_overlay = false;
-            }
+        if self.is_wide_terminal() {
+            self.sidebar_hidden = !self.sidebar_hidden;
+        } else {
+            self.sidebar_overlay = !self.sidebar_overlay;
         }
     }
 
@@ -2568,6 +2548,7 @@ impl App {
             ChatMode::Workspace => ChatMode::Bot,
             ChatMode::Bot => ChatMode::Workspace,
         };
+        self.sidebar_overlay = false;
         self.sync_osc();
         self.sync_completion();
     }
@@ -3461,8 +3442,11 @@ impl App {
             ClickAction::BotSelect(index) => {
                 if self.active_run.is_some() {
                     self.set_notice_message(i18n::t("tui.notice.run_active"));
-                } else if index < self.bots.len() && self.selected_bot != Some(index) {
-                    self.change_selected_bot(Some(index));
+                } else if index < self.bots.len() {
+                    if self.selected_bot != Some(index) {
+                        self.change_selected_bot(Some(index));
+                    }
+                    self.sidebar_overlay = false;
                 }
             }
             ClickAction::NativeNewSession => {
@@ -4050,7 +4034,7 @@ impl App {
         }
         let overlay_open = match self.mode {
             ChatMode::Workspace => self.native.modal.is_some() || self.sidebar_overlay_open(),
-            ChatMode::Bot => self.modal.is_some(),
+            ChatMode::Bot => self.modal.is_some() || self.sidebar_overlay_open(),
         };
         let inline_pin_modal = self.mode == ChatMode::Workspace
             && matches!(&self.native.modal, Some(NativeModal::SessionPicker { .. }));
@@ -8004,13 +7988,16 @@ mod tests {
         app.on_key(ctrl('b'));
         assert!(!app.sidebar_hidden);
         assert!(app.sidebar_docked());
+        // ≤120 列终端下 Bot 模式默认全宽显示，Ctrl+B 呼出左侧抽屉浮层，Esc 收起。
         app.set_viewport(80, 24);
-        assert!(app.sidebar_docked());
-        assert_eq!(app.sidebar_width(), 24);
-        app.on_key(ctrl('b'));
-        assert!(app.sidebar_hidden);
         assert!(!app.sidebar_docked());
-        app.sidebar_hidden = false;
+        assert_eq!(app.sidebar_width(), 0);
+        app.on_key(ctrl('b'));
+        assert!(app.sidebar_overlay);
+        assert!(app.sidebar_overlay_open());
+        app.on_key(plain(KeyCode::Esc));
+        assert!(!app.sidebar_overlay);
+        assert!(!app.sidebar_overlay_open());
 
         app.enable_workspace_mode(std::path::PathBuf::from("/tmp/project"), false, None);
         app.set_viewport(80, 24);
