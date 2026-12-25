@@ -136,12 +136,13 @@ jobs:
         with:
           node-version: "22"
           registry-url: https://registry.npmjs.org
+      # Trusted publishing（OIDC）要求 npm CLI >= 11.5.1；Node 22 自带 npm 10.x。
+      - name: Upgrade npm for trusted publishing
+        run: npm install -g npm@^11.5.1
       - name: Unpack npm tarball so provenance resolves package repository
         run: mkdir -p pkg && tar xzf dist/*.tgz -C pkg --strip-components=1
       - name: Publish npm package with provenance
         run: cd pkg && npm publish --provenance --access public --ignore-scripts
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   agenote-github-release:
     needs: [route, agenote-build]
