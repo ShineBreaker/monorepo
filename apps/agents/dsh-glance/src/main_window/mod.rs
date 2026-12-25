@@ -162,22 +162,34 @@ impl FindBar {
         widget.set_valign(Align::Start);
         widget.set_visible(false);
 
+        let search_icon = crate::icons::widget(crate::icons::Icon::Search, 14);
+        search_icon.add_css_class("dsh-popup-muted");
         let entry = Entry::new();
         entry.add_css_class("dsh-find-entry");
         entry.set_placeholder_text(Some(&i18n::t("mw.find.placeholder")));
         entry.set_tooltip_text(Some(&i18n::t("mw.find.placeholder")));
         let count = Label::new(None);
         count.add_css_class("dsh-find-count");
-        let previous = Button::with_label(&i18n::t("mw.find.previous_symbol"));
-        previous.add_css_class("dsh-btn-icon");
-        previous.set_tooltip_text(Some(&i18n::t("mw.find.previous")));
-        let next = Button::with_label(&i18n::t("mw.find.next_symbol"));
-        next.add_css_class("dsh-btn-icon");
-        next.set_tooltip_text(Some(&i18n::t("mw.find.next")));
-        let close = Button::with_label(&i18n::t("mw.find.close_symbol"));
-        close.add_css_class("dsh-btn-icon");
-        close.set_tooltip_text(Some(&i18n::t("mw.find.close")));
+        let previous = crate::icons::icon_button(
+            crate::icons::Icon::ChevronUp,
+            15,
+            &i18n::t("mw.find.previous"),
+            "dsh-btn-icon",
+        );
+        let next = crate::icons::icon_button(
+            crate::icons::Icon::ChevronDown,
+            15,
+            &i18n::t("mw.find.next"),
+            "dsh-btn-icon",
+        );
+        let close = crate::icons::icon_button(
+            crate::icons::Icon::Close,
+            14,
+            &i18n::t("mw.find.close"),
+            "dsh-btn-icon",
+        );
 
+        widget.append(&search_icon);
         widget.append(&entry);
         widget.append(&count);
         widget.append(&previous);
@@ -1129,28 +1141,32 @@ fn style(config: &MainWindowConfig) -> String {
     format!(
         "window.dsh-main {{ background-color: transparent; {blur} }}
         .dsh-page-scrim {{ background-color: alpha(#ffffff, 0.86); }}
-        .dsh-page-scrim {{ color: #1f2329; }}
-        .dsh-status-card {{ background-color: #ffffff; color: #181b20; \
-            border: 1px solid alpha(#0f172a, 0.12); \
-            border-radius: 14px; padding: 28px 36px; }}
+        .dsh-page-scrim {{ color: #161920; }}
+        .dsh-status-card {{ background-color: #ffffff; color: #161920; \
+            border: none; box-shadow: none; \
+            border-radius: 16px; padding: 28px 36px; }}
         .dsh-status-card button {{ margin-top: 8px; }}
+        .dsh-status-card entry {{ background-image: none; background-color: #f2f4f8; \
+            color: #161920; border: none; box-shadow: none; outline: none; \
+            border-radius: 10px; min-height: 36px; padding: 4px 12px; }}
+        .dsh-status-card entry:focus-within {{ background-color: #ebeff7; }}
         .dsh-onboard-card {{ padding: 26px 34px 22px 34px; }}
         .dsh-onboard-title {{ margin-bottom: 2px; }}
         .dsh-onboard-status {{ font-weight: 600; }}
         .dsh-plugin-name {{ font-weight: 700; }}
         .dsh-onboard-error {{ color: #dc2626; }}
-        .dsh-link-button {{ padding: 2px 6px; }}
-        .dsh-status-bar {{ background-color: #ffffff; color: #181b20; \
-            border: 1px solid alpha(#0f172a, 0.12); \
-            border-radius: 14px; padding: 4px 14px; margin-top: 10px; }}
+        .dsh-link-button {{ padding: 2px 8px; }}
+        .dsh-status-bar {{ background-color: #ffffff; color: #161920; \
+            border: none; box-shadow: none; \
+            border-radius: 999px; padding: 5px 14px; margin-top: 10px; }}
         @media (prefers-color-scheme: dark) {{
             .dsh-page-scrim {{ background-color: alpha(#151517, 0.50); }}
-            .dsh-page-scrim {{ color: #ececf1; }}
-            .dsh-status-card {{ background-color: #1c1e24; color: #f0f2f5; \
-                border-color: alpha(#ffffff, 0.11); }}
+            .dsh-page-scrim {{ color: #f1f3f7; }}
+            .dsh-status-card {{ background-color: #1b1e25; color: #f1f3f7; }}
+            .dsh-status-card entry {{ background-color: #252933; color: #f1f3f7; }}
+            .dsh-status-card entry:focus-within {{ background-color: #2b303d; }}
             .dsh-onboard-error {{ color: #f87171; }}
-            .dsh-status-bar {{ background-color: #1c1e24; color: #f0f2f5; \
-                border-color: alpha(#ffffff, 0.11); }}
+            .dsh-status-bar {{ background-color: #1b1e25; color: #f1f3f7; }}
         }}"
     )
 }
@@ -1458,27 +1474,28 @@ mod tests {
             css.contains(".dsh-page-scrim { background-color: alpha(#ffffff, 0.86); }"),
             "{css}"
         );
-        assert!(css.contains(".dsh-page-scrim { color: #1f2329; }"), "{css}");
+        assert!(css.contains(".dsh-page-scrim { color: #161920; }"), "{css}");
         assert!(
             css.contains(".dsh-page-scrim { background-color: alpha(#151517, 0.50); }"),
             "{css}"
         );
-        assert!(css.contains(".dsh-page-scrim { color: #ececf1; }"), "{css}");
+        assert!(css.contains(".dsh-page-scrim { color: #f1f3f7; }"), "{css}");
     }
 
     #[test]
-    fn status_surfaces_use_solid_tokens_and_a_fourteen_pixel_radius() {
+    fn status_surfaces_use_borderless_solid_tokens() {
         let css = super::style(&Config::default().main_window);
         for needle in [
-            ".dsh-status-card { background-color: #ffffff;",
-            "border: 1px solid alpha(#0f172a, 0.12);",
-            "border-radius: 14px;",
-            ".dsh-status-bar { background-color: #ffffff;",
-            ".dsh-status-card { background-color: #1c1e24; color: #f0f2f5;",
-            "border-color: alpha(#ffffff, 0.11);",
+            ".dsh-status-card { background-color: #ffffff; color: #161920;",
+            "border: none; box-shadow: none;",
+            "border-radius: 16px;",
+            ".dsh-status-bar { background-color: #ffffff; color: #161920;",
+            ".dsh-status-card { background-color: #1b1e25; color: #f1f3f7; }",
+            ".dsh-status-card entry {",
         ] {
             assert!(css.contains(needle), "missing {needle}: {css}");
         }
+        assert!(!css.contains("1px solid"), "must stay borderless: {css}");
         for old in [
             "alpha(#ffffff, 0.88)",
             "alpha(#1c1c24, 0.82)",

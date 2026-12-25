@@ -2,7 +2,8 @@
 //!
 //! 所有弹窗与原生浮层（快捷输入 / One Step、大爆炸 Big Bang、会话提醒条 Toast、
 //! 桌宠气泡、右键 PopoverMenu、关于浮卡、主窗口状态/引导/查找条）共用同一套
-//! 明暗双模高对比度实心表面令牌、圆角、边框、按钮层级与焦点环。
+//! 明暗双模高对比度**无边框实心表面分层**令牌（依靠色阶、留白、圆角与矢量图标区分层级，
+//! 不使用任何线框组件），并保持明暗双模 WCAG 2.2 AA 对比度与清晰的键盘焦点环。
 
 use gtk4::prelude::*;
 use std::cell::OnceCell;
@@ -13,9 +14,9 @@ use std::cell::OnceCell;
 struct SurfaceTokens {
     surface: &'static str,
     surface_subtle: &'static str,
+    surface_focus: &'static str,
     surface_hover: &'static str,
-    border: &'static str,
-    border_strong: &'static str,
+    divider: &'static str,
     ink: &'static str,
     ink_secondary: &'static str,
     ink_muted: &'static str,
@@ -23,7 +24,7 @@ struct SurfaceTokens {
     accent_hover: &'static str,
     accent_ink: &'static str,
     accent_soft: &'static str,
-    accent_border: &'static str,
+    accent_soft_hover: &'static str,
     on_accent: &'static str,
     success: &'static str,
     warning: &'static str,
@@ -32,18 +33,18 @@ struct SurfaceTokens {
 
 const LIGHT: SurfaceTokens = SurfaceTokens {
     surface: "#ffffff",
-    surface_subtle: "#f3f5f8",
-    surface_hover: "#e8ecf2",
-    border: "alpha(#0f172a, 0.12)",
-    border_strong: "alpha(#0f172a, 0.22)",
-    ink: "#181b20",
-    ink_secondary: "#4b5260",
-    ink_muted: "#57606e",
+    surface_subtle: "#f2f4f8",
+    surface_focus: "#ebeff7",
+    surface_hover: "#e5e9f2",
+    divider: "alpha(#0f172a, 0.08)",
+    ink: "#161920",
+    ink_secondary: "#4b5262",
+    ink_muted: "#576070",
     accent: "#1d4ed8",
     accent_hover: "#1e40af",
     accent_ink: "#1d4ed8",
     accent_soft: "alpha(#1d4ed8, 0.10)",
-    accent_border: "alpha(#1d4ed8, 0.36)",
+    accent_soft_hover: "alpha(#1d4ed8, 0.16)",
     on_accent: "#ffffff",
     success: "#15803d",
     warning: "#b45309",
@@ -51,19 +52,19 @@ const LIGHT: SurfaceTokens = SurfaceTokens {
 };
 
 const DARK: SurfaceTokens = SurfaceTokens {
-    surface: "#1c1e24",
-    surface_subtle: "#252831",
-    surface_hover: "#2e323d",
-    border: "alpha(#ffffff, 0.12)",
-    border_strong: "alpha(#ffffff, 0.22)",
-    ink: "#f0f2f5",
-    ink_secondary: "#b8bfcb",
+    surface: "#1b1e25",
+    surface_subtle: "#252933",
+    surface_focus: "#2b303d",
+    surface_hover: "#313746",
+    divider: "alpha(#ffffff, 0.09)",
+    ink: "#f1f3f7",
+    ink_secondary: "#b8bfcc",
     ink_muted: "#959eab",
     accent: "#2563eb",
     accent_hover: "#1d4ed8",
     accent_ink: "#93c5fd",
     accent_soft: "alpha(#3b82f6, 0.18)",
-    accent_border: "alpha(#60a5fa, 0.48)",
+    accent_soft_hover: "alpha(#3b82f6, 0.28)",
     on_accent: "#ffffff",
     success: "#34d399",
     warning: "#f59e0b",
@@ -80,11 +81,12 @@ fn themed_rules(t: SurfaceTokens) -> String {
 .dsh-about-card {{
     background-color: {surface};
     color: {ink};
-    border: 1px solid {border};
+    border: none;
+    box-shadow: none;
 }}
 .dsh-prompt-card.drag-over,
 .dsh-bigbang-card.drag-over {{
-    border-color: {accent};
+    background-color: {surface_focus};
 }}
 .dsh-popup-title {{ color: {ink}; }}
 .dsh-popup-subtitle,
@@ -95,6 +97,8 @@ button.dsh-prompt-send,
 .dsh-btn-primary,
 .dsh-prompt-send {{
     background-image: none;
+    border: none;
+    box-shadow: none;
     background-color: {accent};
     color: {on_accent};
 }}
@@ -111,6 +115,8 @@ button.dsh-prompt-send:disabled,
 .dsh-btn-primary:disabled,
 .dsh-prompt-send:disabled {{
     background-image: none;
+    border: none;
+    box-shadow: none;
     background-color: {surface_subtle};
     color: {ink_muted};
 }}
@@ -121,7 +127,8 @@ button.dsh-prompt-new-chat,
 .dsh-prompt-open,
 .dsh-prompt-new-chat {{
     background-image: none;
-    border-color: {border_strong};
+    border: none;
+    box-shadow: none;
     background-color: {surface_subtle};
     color: {ink};
 }}
@@ -137,6 +144,8 @@ button.dsh-prompt-new-chat:hover:not(:disabled),
 button.dsh-btn-ghost,
 .dsh-btn-ghost {{
     background-image: none;
+    border: none;
+    box-shadow: none;
     background-color: transparent;
     color: {ink_secondary};
 }}
@@ -153,15 +162,31 @@ button.dsh-toast-close,
 .dsh-prompt-close,
 .dsh-toast-close {{
     background-image: none;
+    border: none;
+    box-shadow: none;
     background-color: transparent;
     color: {ink_secondary};
 }}
-button.dsh-btn-icon:hover,
-button.dsh-prompt-close:hover,
-button.dsh-toast-close:hover,
-.dsh-btn-icon:hover,
-.dsh-prompt-close:hover,
-.dsh-toast-close:hover {{
+button.dsh-btn-icon:hover:not(:disabled),
+button.dsh-prompt-close:hover:not(:disabled),
+button.dsh-toast-close:hover:not(:disabled),
+.dsh-btn-icon:hover:not(:disabled),
+.dsh-prompt-close:hover:not(:disabled),
+.dsh-toast-close:hover:not(:disabled) {{
+    background-image: none;
+    background-color: {surface_hover};
+    color: {ink};
+}}
+button.dsh-btn-icon-tonal,
+.dsh-btn-icon-tonal {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {ink_secondary};
+}}
+button.dsh-btn-icon-tonal:hover:not(:disabled),
+.dsh-btn-icon-tonal:hover:not(:disabled) {{
     background-image: none;
     background-color: {surface_hover};
     color: {ink};
@@ -183,7 +208,8 @@ button.dsh-prompt-chip,
 .dsh-chip,
 .dsh-prompt-chip {{
     background-image: none;
-    border-color: {border};
+    border: none;
+    box-shadow: none;
     background-color: {surface_subtle};
     color: {ink};
 }}
@@ -193,26 +219,26 @@ button.dsh-prompt-chip:hover,
 .dsh-prompt-chip:hover {{
     background-image: none;
     background-color: {surface_hover};
-    border-color: {border_strong};
 }}
 button.dsh-chip-action,
 .dsh-chip-action {{
     background-image: none;
-    border-color: {accent_border};
-    background-color: {accent_soft};
-    color: {accent_ink};
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {ink};
 }}
 button.dsh-chip-action:hover:not(:disabled),
 .dsh-chip-action:hover:not(:disabled) {{
     background-image: none;
-    background-color: {accent};
-    color: {on_accent};
-    border-color: {accent};
+    background-color: {accent_soft_hover};
+    color: {accent_ink};
 }}
 button.dsh-chip-token,
 .dsh-chip-token {{
     background-image: none;
-    border-color: {border};
+    border: none;
+    box-shadow: none;
     background-color: {surface_subtle};
     color: {ink};
 }}
@@ -220,33 +246,46 @@ button.dsh-chip-token:hover,
 .dsh-chip-token:hover {{
     background-image: none;
     background-color: {surface_hover};
-    border-color: {border_strong};
 }}
 button.dsh-chip-token.is-selected,
 .dsh-chip-token.is-selected {{
     background-image: none;
-    background-color: {accent_soft};
-    border-color: {accent};
-    color: {accent_ink};
+    border: none;
+    background-color: {accent};
+    color: {on_accent};
+}}
+button.dsh-chip-token.is-selected:hover,
+.dsh-chip-token.is-selected:hover {{
+    background-image: none;
+    background-color: {accent_hover};
+    color: {on_accent};
 }}
 .dsh-route-pill {{
+    border: none;
+    box-shadow: none;
     background-color: {surface_subtle};
-    border-color: {border};
     color: {ink_secondary};
 }}
 .dsh-route-pill.is-bot {{
+    border: none;
     background-color: {accent_soft};
-    border-color: {accent_border};
     color: {accent_ink};
 }}
 .dsh-segmented {{
+    border: none;
+    box-shadow: none;
     background-color: {surface_subtle};
-    border-color: {border};
 }}
 .dsh-segmented button {{
     background-image: none;
+    border: none;
+    box-shadow: none;
     background-color: transparent;
     color: {ink_secondary};
+}}
+.dsh-segmented button:hover {{
+    background-image: none;
+    color: {ink};
 }}
 .dsh-segmented button.is-active {{
     background-image: none;
@@ -254,24 +293,40 @@ button.dsh-chip-token.is-selected,
     color: {ink};
 }}
 .dsh-prompt-text {{
-    border-color: {border};
+    border: none;
+    box-shadow: none;
+    outline: none;
     background-color: {surface_subtle};
 }}
 .dsh-prompt-text:focus-within {{
-    border-color: {accent};
-    outline: 2px solid {accent_border};
-    outline-offset: 1px;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    background-color: {surface_focus};
 }}
 .dsh-prompt-input,
-.dsh-prompt-input text {{ color: {ink}; }}
+.dsh-prompt-input text {{
+    color: {ink};
+    caret-color: {accent};
+}}
 .dsh-prompt-status {{ color: {ink_secondary}; }}
 .dsh-prompt-status.dsh-prompt-error {{ color: {error}; }}
+entry.dsh-bigbang-preview,
 .dsh-bigbang-preview {{
-    border-color: {border};
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    outline: none;
     background-color: {surface_subtle};
     color: {ink};
+    caret-color: {accent};
 }}
-.dsh-bigbang-preview:focus {{ border-color: {accent}; }}
+entry.dsh-bigbang-preview:focus-within,
+.dsh-bigbang-preview:focus-within {{
+    border: none;
+    box-shadow: none;
+    background-color: {surface_focus};
+}}
 .dsh-toast-accent {{ background-color: {accent}; }}
 .dsh-toast-accent.is-needs-input {{ background-color: {warning}; }}
 .dsh-toast-accent.is-error {{ background-color: {error}; }}
@@ -280,19 +335,21 @@ button.dsh-chip-token.is-selected,
 .dsh-toast-title {{ color: {ink}; }}
 .dsh-toast-status {{ color: {ink_secondary}; }}
 .dsh-toast-badge {{
+    border: none;
     background-color: {surface_subtle};
-    border-color: {border};
     color: {ink_secondary};
 }}
 .dsh-pet-bubble {{
     background-color: {surface};
     color: {ink};
-    border: 1px solid {border};
+    border: none;
+    box-shadow: none;
 }}
 popover.dsh-popover > contents {{
     background-color: {surface};
     color: {ink};
-    border: 1px solid {border};
+    border: none;
+    box-shadow: none;
 }}
 popover.dsh-popover modelbutton {{ color: {ink}; }}
 popover.dsh-popover modelbutton:hover,
@@ -300,25 +357,36 @@ popover.dsh-popover modelbutton:selected {{
     background-color: {surface_hover};
     color: {ink};
 }}
-popover.dsh-popover separator {{ background-color: {border}; }}
+popover.dsh-popover separator {{ background-color: {divider}; }}
 .dsh-find-bar {{
     background-color: {surface};
     color: {ink};
-    border: 1px solid {border};
+    border: none;
+    box-shadow: none;
 }}
+entry.dsh-find-entry,
 .dsh-find-entry {{
-    border-color: {border};
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    outline: none;
     background-color: {surface_subtle};
     color: {ink};
+    caret-color: {accent};
 }}
-.dsh-find-entry:focus {{ border-color: {accent}; }}
+entry.dsh-find-entry:focus-within,
+.dsh-find-entry:focus-within {{
+    border: none;
+    box-shadow: none;
+    background-color: {surface_focus};
+}}
 .dsh-find-count {{ color: {ink_muted}; }}
 "#,
         surface = t.surface,
         surface_subtle = t.surface_subtle,
+        surface_focus = t.surface_focus,
         surface_hover = t.surface_hover,
-        border = t.border,
-        border_strong = t.border_strong,
+        divider = t.divider,
         ink = t.ink,
         ink_secondary = t.ink_secondary,
         ink_muted = t.ink_muted,
@@ -326,7 +394,7 @@ popover.dsh-popover separator {{ background-color: {border}; }}
         accent_hover = t.accent_hover,
         accent_ink = t.accent_ink,
         accent_soft = t.accent_soft,
-        accent_border = t.accent_border,
+        accent_soft_hover = t.accent_soft_hover,
         on_accent = t.on_accent,
         success = t.success,
         warning = t.warning,
@@ -349,8 +417,9 @@ window.dsh-about-window {
 .dsh-toast-card,
 .dsh-bigbang-card,
 .dsh-about-card {
-    border-radius: 14px;
-    padding: 12px;
+    border-radius: 16px;
+    padding: 14px;
+    border: none;
     box-shadow: none;
 }
 .dsh-popup-title { font-size: 14px; font-weight: 600; }
@@ -359,32 +428,39 @@ window.dsh-about-window {
 .dsh-popup-hint { font-size: 12px; }
 .dsh-btn-primary,
 .dsh-prompt-send {
-    min-height: 32px;
+    min-height: 34px;
     padding: 4px 14px;
     border: none;
-    border-radius: 8px;
+    border-radius: 10px;
     font-size: 13px;
     font-weight: 600;
     box-shadow: none;
-    transition: background-color 120ms ease;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+.dsh-btn-primary.dsh-btn-circle,
+.dsh-prompt-send.dsh-btn-circle {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 10px;
 }
 .dsh-btn-secondary,
 .dsh-prompt-open,
 .dsh-prompt-new-chat {
     min-height: 32px;
-    padding: 4px 10px;
-    border: 1px solid transparent;
-    border-radius: 8px;
+    padding: 4px 12px;
+    border: none;
+    border-radius: 10px;
     font-size: 12px;
     font-weight: 500;
     box-shadow: none;
-    transition: background-color 120ms ease, border-color 120ms ease;
+    transition: background-color 120ms ease, color 120ms ease;
 }
 .dsh-btn-ghost {
     min-height: 30px;
-    padding: 4px 8px;
-    border: 1px solid transparent;
-    border-radius: 8px;
+    padding: 4px 10px;
+    border: none;
+    border-radius: 9px;
     background-color: transparent;
     font-size: 12px;
     font-weight: 500;
@@ -392,67 +468,66 @@ window.dsh-about-window {
     transition: background-color 120ms ease, color 120ms ease;
 }
 .dsh-btn-icon,
+.dsh-btn-icon-tonal,
 .dsh-prompt-close,
 .dsh-toast-close {
-    min-width: 28px;
-    min-height: 28px;
-    padding: 0 6px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
     border: none;
-    border-radius: 8px;
-    background-color: transparent;
-    font-size: 15px;
-    font-weight: 600;
+    border-radius: 9px;
     box-shadow: none;
     transition: background-color 120ms ease, color 120ms ease;
 }
 .dsh-chip,
 .dsh-prompt-chip {
-    min-height: 26px;
+    min-height: 28px;
     padding: 2px 10px;
     border-radius: 999px;
-    border: 1px solid transparent;
+    border: none;
     font-size: 12px;
     box-shadow: none;
-    transition: background-color 120ms ease, border-color 120ms ease;
+    transition: background-color 120ms ease;
 }
 .dsh-chip-action {
-    min-height: 26px;
-    padding: 2px 10px;
+    min-height: 28px;
+    padding: 2px 11px;
     border-radius: 999px;
-    border: 1px solid transparent;
+    border: none;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     box-shadow: none;
-    transition: background-color 120ms ease, border-color 120ms ease;
+    transition: background-color 120ms ease, color 120ms ease;
 }
 .dsh-chip-token {
-    min-height: 28px;
-    padding: 3px 10px;
-    border-radius: 8px;
-    border: 1px solid transparent;
+    min-height: 30px;
+    padding: 4px 11px;
+    border-radius: 9px;
+    border: none;
     font-size: 13px;
     font-weight: 400;
     box-shadow: none;
-    transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease;
+    transition: background-color 100ms ease, color 100ms ease;
 }
 .dsh-chip-token.is-selected { font-weight: 600; }
 .dsh-route-pill {
-    padding: 2px 8px;
+    min-height: 26px;
+    padding: 2px 10px;
     border-radius: 999px;
-    border: 1px solid transparent;
+    border: none;
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 600;
 }
 .dsh-segmented {
-    border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 2px;
+    border: none;
+    border-radius: 10px;
+    padding: 3px;
 }
 .dsh-segmented button {
     min-height: 24px;
-    padding: 2px 10px;
+    padding: 2px 11px;
     border: none;
-    border-radius: 6px;
+    border-radius: 7px;
     background-color: transparent;
     font-size: 12px;
     font-weight: 500;
@@ -460,9 +535,10 @@ window.dsh-about-window {
 }
 .dsh-segmented button.is-active { font-weight: 600; }
 .dsh-prompt-text {
-    border: 1px solid transparent;
-    border-radius: 10px;
-    padding: 6px 8px;
+    border: none;
+    border-radius: 12px;
+    padding: 10px 12px;
+    transition: background-color 120ms ease;
 }
 .dsh-prompt-input,
 .dsh-prompt-input text {
@@ -471,49 +547,52 @@ window.dsh-about-window {
 }
 .dsh-prompt-status { font-size: 12px; }
 .dsh-bigbang-preview {
-    min-height: 34px;
-    padding: 4px 10px;
-    border: 1px solid transparent;
-    border-radius: 8px;
+    min-height: 36px;
+    padding: 4px 12px;
+    border: none;
+    border-radius: 10px;
     font-size: 13px;
+    transition: background-color 120ms ease;
 }
-.dsh-toast-card { padding: 10px 12px; border-radius: 14px; }
+.dsh-toast-card { padding: 11px 13px; border-radius: 16px; }
 .dsh-toast-accent { min-width: 4px; border-radius: 999px; }
 .dsh-toast-title { font-weight: 600; font-size: 13px; }
 .dsh-toast-status { font-size: 12px; }
 .dsh-toast-badge {
-    padding: 1px 6px;
+    padding: 1px 7px;
     border-radius: 999px;
-    border: 1px solid transparent;
+    border: none;
     font-size: 12px;
     font-weight: 600;
 }
-.dsh-pet-bubble { border-radius: 12px; box-shadow: none; }
+.dsh-pet-bubble { border-radius: 14px; border: none; box-shadow: none; }
 popover.dsh-popover > contents {
-    border-radius: 12px;
+    border-radius: 14px;
     padding: 6px;
+    border: none;
     box-shadow: none;
 }
 popover.dsh-popover modelbutton {
-    min-height: 30px;
+    min-height: 32px;
     padding: 4px 12px;
-    border-radius: 8px;
+    border-radius: 9px;
     font-size: 13px;
     transition: background-color 100ms ease;
 }
-popover.dsh-popover separator { margin: 4px 6px; }
+popover.dsh-popover separator { margin: 4px 8px; }
 .dsh-find-bar {
-    border-radius: 12px;
-    padding: 6px 10px;
+    border-radius: 14px;
+    padding: 6px 8px;
     margin: 12px 16px 0 0;
 }
 .dsh-find-entry {
     min-width: 200px;
-    min-height: 28px;
-    padding: 2px 8px;
-    border: 1px solid transparent;
-    border-radius: 8px;
+    min-height: 30px;
+    padding: 2px 10px;
+    border: none;
+    border-radius: 9px;
     font-size: 13px;
+    transition: background-color 120ms ease;
 }
 .dsh-find-count { font-size: 12px; min-width: 44px; }
 "#;
@@ -631,6 +710,7 @@ mod tests {
             let soft_on_surface = blend(soft_rgb, surface, soft_alpha);
             for (pair, ratio) in [
                 ("ink/surface", contrast(parse_hex(t.ink), surface)),
+                ("ink/subtle", contrast(parse_hex(t.ink), subtle)),
                 (
                     "ink_secondary/surface",
                     contrast(parse_hex(t.ink_secondary), surface),
@@ -653,7 +733,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_popup_stylesheet_defines_unified_light_and_dark_surfaces() {
+    fn shared_popup_stylesheet_defines_borderless_tonal_surfaces() {
         let css = shared_css();
         for needle in [
             "@media (prefers-color-scheme: dark)",
@@ -673,6 +753,10 @@ mod tests {
                 "missing shared CSS token/rule: {needle}"
             );
         }
+        assert!(
+            !css.contains("1px solid"),
+            "borderless tonal design must not use 1px wireframe outlines"
+        );
     }
 
     #[test]

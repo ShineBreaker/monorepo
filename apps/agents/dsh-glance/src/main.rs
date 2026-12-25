@@ -6,6 +6,7 @@ pub mod ds_bot;
 pub mod dsh_client;
 pub mod file_watch;
 pub mod i18n;
+pub mod icons;
 pub mod logging;
 pub mod main_window;
 pub mod onboarding;

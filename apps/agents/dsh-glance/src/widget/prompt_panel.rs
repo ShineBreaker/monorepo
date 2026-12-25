@@ -4,6 +4,7 @@ use super::big_bang::{self, BigBangHost, ClipboardContent};
 use super::drag;
 use super::Actions;
 use crate::i18n;
+use crate::icons::{self, Icon};
 use gtk4::prelude::*;
 use gtk4::{
     Align, Box, Button, EventControllerKey, Label, Orientation, PolicyType, PropagationPhase,
@@ -18,7 +19,7 @@ use std::rc::{Rc, Weak};
 const NAMESPACE: &str = "dsh-glance-prompt";
 
 /// 面板窗口的逻辑尺寸；定位计算与窗口默认尺寸共用。
-pub(super) const SIZE: (i32, i32) = (420, 244);
+pub(super) const SIZE: (i32, i32) = (416, 232);
 
 /// 面板与徽章之间留的空隙。
 const GAP: i32 = 8;
@@ -301,6 +302,18 @@ impl StepAction {
             Self::Polish => i18n::t("wt.prompt.step_polish"),
         }
     }
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::AnalyzeImage => Icon::Image,
+            Self::ExtractText => Icon::ExtractText,
+            Self::Summarize | Self::SummarizePoints => Icon::Summarize,
+            Self::CodeReview => Icon::Code,
+            Self::Explain | Self::ExplainDetail => Icon::Explain,
+            Self::Translate => Icon::Translate,
+            Self::Polish => Icon::Polish,
+        }
+    }
 }
 
 const IMAGE_ACTIONS: [StepAction; 3] = [
@@ -364,9 +377,11 @@ pub(super) struct PromptPanel {
     buffer: gtk4::TextBuffer,
     path_strip: ScrolledWindow,
     paths_box: Box,
-    route_pill: Label,
+    route_pill: Box,
+    route_icon_box: Box,
+    route_label: Label,
     send: Button,
-    /// 「新建对话」按钮；绑定 DS-Bot 时整颗隐藏。
+    /// 「新建对话」图标按钮；绑定 DS-Bot 时整颗隐藏。
     new_chat: Button,
     /// 发送中/发送失败的提示；空字符串时隐藏。
     status: Label,
@@ -411,7 +426,7 @@ impl PromptPanel {
         window.set_keyboard_mode(KeyboardMode::None);
         window.set_exclusive_zone(0);
 
-        let card = Box::new(Orientation::Vertical, 8);
+        let card = Box::new(Orientation::Vertical, 10);
         card.add_css_class("dsh-prompt-card");
 
         let paths_box = Box::new(Orientation::Horizontal, 6);
@@ -424,18 +439,31 @@ impl PromptPanel {
         path_strip.set_child(Some(&paths_box));
         path_strip.set_visible(false);
 
-        let route_pill = Label::new(Some(&i18n::t("wt.prompt.route_dsh_session")));
+        let route_pill = Box::new(Orientation::Horizontal, 5);
         route_pill.add_css_class("dsh-route-pill");
         route_pill.set_valign(Align::Center);
+        let route_icon_box = Box::new(Orientation::Horizontal, 0);
+        route_icon_box.set_valign(Align::Center);
+        route_icon_box.append(&icons::widget(Icon::Session, 13));
+        let route_label = Label::new(Some(&i18n::t("wt.prompt.route_dsh_session")));
+        route_pill.append(&route_icon_box);
+        route_pill.append(&route_label);
 
-        let big_bang = Button::with_label(&i18n::t("wt.prompt.big_bang"));
-        big_bang.add_css_class("dsh-btn-secondary");
+        let big_bang = icons::icon_button(
+            Icon::BigBang,
+            16,
+            &i18n::t("wt.prompt.big_bang"),
+            "dsh-btn-icon",
+        );
         big_bang.set_valign(Align::Center);
 
-        let close = Button::with_label("×");
-        close.add_css_class("dsh-btn-icon");
+        let close = icons::icon_button(
+            Icon::Close,
+            15,
+            &i18n::t("wt.prompt.close_tooltip"),
+            "dsh-btn-icon",
+        );
         close.set_valign(Align::Center);
-        close.set_tooltip_text(Some(&i18n::t("wt.prompt.close_tooltip")));
 
         let text_view = TextView::new();
         text_view.add_css_class("dsh-prompt-input");
@@ -445,7 +473,7 @@ impl PromptPanel {
         let text_scroller = ScrolledWindow::new();
         text_scroller.add_css_class("dsh-prompt-text");
         text_scroller.set_policy(PolicyType::Never, PolicyType::Automatic);
-        text_scroller.set_min_content_height(64);
+        text_scroller.set_min_content_height(72);
         text_scroller.set_vexpand(true);
         text_scroller.set_child(Some(&text_view));
 
@@ -459,31 +487,48 @@ impl PromptPanel {
         status.set_wrap(true);
         status.set_visible(false);
 
-        let clipboard = Button::with_label(&i18n::t("wt.prompt.read_clipboard"));
-        clipboard.add_css_class("dsh-btn-ghost");
+        let clipboard = icons::icon_button(
+            Icon::Clipboard,
+            16,
+            &i18n::t("wt.prompt.read_clipboard"),
+            "dsh-btn-icon",
+        );
         clipboard.set_halign(Align::Start);
-        let open = Button::with_label(&i18n::t("wt.prompt.open_in_main"));
-        open.add_css_class("dsh-btn-secondary");
-        open.set_halign(Align::Start);
-        let new_chat = Button::with_label(&i18n::t("wt.prompt.new_chat"));
-        new_chat.add_css_class("dsh-btn-secondary");
+        let new_chat = icons::icon_button(
+            Icon::NewChat,
+            16,
+            &i18n::t("wt.prompt.new_chat"),
+            "dsh-btn-icon",
+        );
         new_chat.set_halign(Align::Start);
         // 绑定 DS-Bot 时会话全由它管理，不再提供「新建对话」。
         new_chat.set_visible(!(actions.ds_bot_bound)());
-        let send = Button::with_label(&i18n::t("wt.prompt.send"));
-        send.add_css_class("dsh-btn-primary");
+        let open = icons::icon_button(
+            Icon::OpenWindow,
+            16,
+            &i18n::t("wt.prompt.open_in_main"),
+            "dsh-btn-icon",
+        );
+        open.set_halign(Align::Start);
+        let send = icons::icon_button(
+            Icon::Send,
+            16,
+            &i18n::t("wt.prompt.send"),
+            "dsh-btn-primary",
+        );
+        send.add_css_class("dsh-btn-circle");
         send.set_halign(Align::End);
         send.set_sensitive(false);
-        let actions_row = Box::new(Orientation::Horizontal, 8);
+        let actions_row = Box::new(Orientation::Horizontal, 4);
         let actions_spacer = Box::new(Orientation::Horizontal, 0);
         actions_spacer.set_hexpand(true);
         actions_row.append(&clipboard);
-        actions_row.append(&open);
         actions_row.append(&new_chat);
+        actions_row.append(&open);
         actions_row.append(&actions_spacer);
         actions_row.append(&send);
 
-        let header = Box::new(Orientation::Horizontal, 8);
+        let header = Box::new(Orientation::Horizontal, 4);
         header.append(&route_pill);
         let spacer = Box::new(Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
@@ -491,7 +536,7 @@ impl PromptPanel {
         header.append(&big_bang);
         header.append(&close);
         card.append(&header);
-        // 附件路径条独占一整行，避免在 420px 宽的头排里被压扁成 `/t…`。
+        // 附件路径条独占一整行，避免在头排里被压扁。
         card.append(&path_strip);
         card.append(&text_scroller);
         card.append(&one_step_box);
@@ -686,6 +731,8 @@ impl PromptPanel {
                 path_strip,
                 paths_box,
                 route_pill,
+                route_icon_box,
+                route_label,
                 send,
                 new_chat,
                 status,
@@ -715,13 +762,21 @@ impl PromptPanel {
         // 每次展开都按当前配置刷新：设置页热重载后无需重建面板，按钮状态立刻跟着变。
         let bound = (self.actions.ds_bot_bound)();
         self.new_chat.set_visible(!bound);
+        while let Some(child) = self.route_icon_box.first_child() {
+            self.route_icon_box.remove(&child);
+        }
         if bound {
-            self.route_pill
-                .set_label(&i18n::t("wt.prompt.route_ds_bot"));
+            let text = i18n::t("wt.prompt.route_ds_bot");
+            self.route_icon_box.append(&icons::widget(Icon::Bot, 13));
+            self.route_label.set_label(&text);
+            self.route_pill.set_tooltip_text(Some(&text));
             self.route_pill.add_css_class("is-bot");
         } else {
-            self.route_pill
-                .set_label(&i18n::t("wt.prompt.route_dsh_session"));
+            let text = i18n::t("wt.prompt.route_dsh_session");
+            self.route_icon_box
+                .append(&icons::widget(Icon::Session, 13));
+            self.route_label.set_label(&text);
+            self.route_pill.set_tooltip_text(Some(&text));
             self.route_pill.remove_css_class("is-bot");
         }
         let hint = i18n::t("wt.prompt.new_chat_done");
@@ -790,14 +845,26 @@ impl PromptPanel {
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
                 .unwrap_or_else(|| path.display().to_string());
-            let chip_text = i18n::t_args("wt.prompt.path_chip", &[("path", display.as_str())]);
-            let label = Label::new(Some(&chip_text));
+            let chip_accessible =
+                i18n::t_args("wt.prompt.path_chip", &[("path", display.as_str())]);
+            let chip_content = Box::new(Orientation::Horizontal, 5);
+            chip_content.set_valign(Align::Center);
+            let kind_icon = if is_image_path(path) {
+                Icon::Image
+            } else {
+                Icon::File
+            };
+            chip_content.append(&icons::widget(kind_icon, 13));
+            let label = Label::new(Some(&display));
             label.set_max_width_chars(CHIP_CHARS);
             label.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
+            chip_content.append(&label);
+            chip_content.append(&icons::widget(Icon::Close, 10));
             let chip = Button::new();
             chip.add_css_class("dsh-chip");
-            chip.set_child(Some(&label));
+            chip.set_child(Some(&chip_content));
             chip.set_tooltip_text(Some(&path.display().to_string()));
+            chip.update_property(&[gtk4::accessible::Property::Label(&chip_accessible)]);
             let clicked_path = path.clone();
             let weak = self.weak.clone();
             chip.connect_clicked(move |_| {
@@ -811,15 +878,16 @@ impl PromptPanel {
         self.refresh_one_step_actions();
     }
 
-    /// 重建上下文 One Step 动作胶囊条（图片 / 其他文件 / 纯文本）。
+    /// 重建上下文 One Step 动作胶囊条（图片 / 其他文件 / 纯文本）：保留清晰动作文字并配矢量图标。
     fn refresh_one_step_actions(&self) {
         while let Some(child) = self.one_step_box.first_child() {
             self.one_step_box.remove(&child);
         }
         let actions = actions_for(&self.paths.borrow());
         for action in actions.iter().copied() {
-            let button = Button::with_label(&action.action_label());
-            button.add_css_class("dsh-chip-action");
+            let label = action.action_label();
+            let button = icons::pill_button(action.icon(), &label, "dsh-chip-action");
+            button.set_tooltip_text(Some(&label));
             let weak = self.weak.clone();
             button.connect_clicked(move |_| {
                 if let Some(panel) = weak.upgrade() {
@@ -1183,11 +1251,11 @@ mod tests {
     #[test]
     fn the_panel_opens_below_the_badge_and_flips_above_when_there_is_no_room() {
         let panel = SIZE;
-        assert_eq!(place((500, 300), 52, (1000, 800), panel), (316, 360));
-        assert_eq!(place((500, 700), 52, (1000, 800), panel), (316, 448));
+        assert_eq!(place((500, 300), 52, (1000, 800), panel), (318, 360));
+        assert_eq!(place((500, 700), 52, (1000, 800), panel), (318, 460));
         // 水平居中会被屏幕边缘钳住。
         assert_eq!(place((10, 300), 52, (1000, 800), panel), (0, 360));
-        assert_eq!(place((900, 300), 52, (1000, 800), panel), (580, 360));
+        assert_eq!(place((900, 300), 52, (1000, 800), panel), (584, 360));
         // 屏幕比面板还小：钳到左上角，不出现负数。
         assert_eq!(place((0, 0), 52, (100, 100), panel), (0, 0));
     }

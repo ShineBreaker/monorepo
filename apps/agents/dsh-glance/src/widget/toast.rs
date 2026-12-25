@@ -3,8 +3,9 @@
 use super::Actions;
 use crate::dsh_client::SessionEvent;
 use crate::i18n;
+use crate::icons::{self, Icon};
 use gtk4::prelude::*;
-use gtk4::{Align, Box, Button, EventControllerMotion, Label, Orientation, Window};
+use gtk4::{Align, Box, EventControllerMotion, Label, Orientation, Window};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -341,10 +342,13 @@ impl Toast {
         text_box.append(&title_row);
         text_box.append(&status);
 
-        let close = Button::with_label("×");
-        close.add_css_class("dsh-toast-close");
+        let close = icons::icon_button(
+            Icon::Close,
+            14,
+            &i18n::t("wt.toast.close_tooltip"),
+            "dsh-toast-close",
+        );
         close.set_valign(Align::Center);
-        close.set_tooltip_text(Some(&i18n::t("wt.toast.close_tooltip")));
         card.append(&accent);
         card.append(&text_box);
         card.append(&close);

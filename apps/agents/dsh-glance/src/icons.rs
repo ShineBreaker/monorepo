@@ -1,0 +1,371 @@
+//! 零外部图标主题依赖的 Cairo 矢量图标绘制器。
+//!
+//! 所有图标在归一化 `16 × 16` 坐标系中用等宽圆角笔触绘制，绘制时实时读取组件当前 CSS
+//! `color`（自动跟随浅/深色主题、悬停、禁用与主按钮反白），在任意 DPI 与精简 Guix/Wayland
+//! 环境中均保持锐利、绝不出现缺失图标占位符。
+
+use gtk4::cairo::{Context, LineCap, LineJoin};
+use gtk4::prelude::*;
+use gtk4::{Align, Box as GtkBox, Button, DrawingArea, Label, Orientation};
+use std::f64::consts::PI;
+
+/// 统一的语义矢量图标集。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Icon {
+    Bot,
+    Session,
+    BigBang,
+    Close,
+    Clipboard,
+    NewChat,
+    OpenWindow,
+    Send,
+    SelectAll,
+    Clear,
+    Copy,
+    AskAgent,
+    Summarize,
+    Translate,
+    Explain,
+    Polish,
+    Code,
+    Image,
+    ExtractText,
+    File,
+    ChevronUp,
+    ChevronDown,
+    Search,
+}
+
+/// 构造一枚按 `size`（逻辑像素）渲染的矢量图标，自动跟随父控件当前 CSS 文字色。
+pub fn widget(icon: Icon, size: i32) -> DrawingArea {
+    let area = DrawingArea::new();
+    area.set_content_width(size);
+    area.set_content_height(size);
+    area.set_halign(Align::Center);
+    area.set_valign(Align::Center);
+    area.set_can_target(false);
+    area.set_draw_func(move |area, cr, width, height| {
+        let color = area.color();
+        cr.set_source_rgba(
+            f64::from(color.red()),
+            f64::from(color.green()),
+            f64::from(color.blue()),
+            f64::from(color.alpha()),
+        );
+        let side = f64::from(width.min(height)).max(1.0);
+        let dx = (f64::from(width) - side) * 0.5;
+        let dy = (f64::from(height) - side) * 0.5;
+        cr.translate(dx, dy);
+        cr.scale(side / 16.0, side / 16.0);
+        cr.set_line_width(1.6);
+        cr.set_line_cap(LineCap::Round);
+        cr.set_line_join(LineJoin::Round);
+        paint(cr, icon);
+    });
+    area
+}
+
+/// 构造纯图标按钮，完整动作说明放在 tooltip 与无障碍名称中。
+pub fn icon_button(icon: Icon, size: i32, tooltip: &str, css_class: &str) -> Button {
+    let button = Button::new();
+    button.add_css_class(css_class);
+    button.set_child(Some(&widget(icon, size)));
+    button.set_tooltip_text(Some(tooltip));
+    button.update_property(&[gtk4::accessible::Property::Label(tooltip)]);
+    button
+}
+
+/// 构造「图标 + 精简短文字」的无边框胶囊按钮（用于翻译/总结/解释/润色等业务动作）。
+pub fn pill_button(icon: Icon, label: &str, css_class: &str) -> Button {
+    let content = GtkBox::new(Orientation::Horizontal, 5);
+    content.set_halign(Align::Center);
+    content.set_valign(Align::Center);
+    content.append(&widget(icon, 13));
+    let text = Label::new(Some(label));
+    content.append(&text);
+    let button = Button::new();
+    button.add_css_class(css_class);
+    button.set_child(Some(&content));
+    button
+}
+
+fn rounded_rect(cr: &Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    let r = r.min(w * 0.5).min(h * 0.5);
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -PI * 0.5, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, PI * 0.5);
+    cr.arc(x + r, y + h - r, r, PI * 0.5, PI);
+    cr.arc(x + r, y + r, r, PI, PI * 1.5);
+    cr.close_path();
+}
+
+fn paint(cr: &Context, icon: Icon) {
+    match icon {
+        Icon::Bot => {
+            rounded_rect(cr, 2.5, 5.0, 11.0, 8.5, 2.4);
+            let _ = cr.stroke();
+            cr.move_to(8.0, 2.2);
+            cr.line_to(8.0, 5.0);
+            let _ = cr.stroke();
+            cr.arc(6.0, 9.2, 0.9, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+            cr.arc(10.0, 9.2, 0.9, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+        }
+        Icon::Session => {
+            rounded_rect(cr, 2.2, 2.5, 11.6, 8.6, 2.4);
+            let _ = cr.stroke();
+            cr.move_to(5.2, 11.1);
+            cr.line_to(3.6, 13.6);
+            cr.line_to(7.8, 11.1);
+            let _ = cr.stroke();
+        }
+        Icon::BigBang => {
+            // 居中主星芒（锤子大爆炸炸裂意象）+ 右上/左下微星点
+            cr.move_to(7.5, 1.8);
+            cr.curve_to(7.8, 5.8, 9.2, 7.2, 13.2, 7.5);
+            cr.curve_to(9.2, 7.8, 7.8, 9.2, 7.5, 13.2);
+            cr.curve_to(7.2, 9.2, 5.8, 7.8, 1.8, 7.5);
+            cr.curve_to(5.8, 7.2, 7.2, 5.8, 7.5, 1.8);
+            cr.close_path();
+            let _ = cr.stroke();
+            cr.move_to(12.6, 11.2);
+            cr.line_to(12.6, 14.2);
+            cr.move_to(11.1, 12.7);
+            cr.line_to(14.1, 12.7);
+            let _ = cr.stroke();
+        }
+        Icon::Close => {
+            cr.move_to(4.2, 4.2);
+            cr.line_to(11.8, 11.8);
+            cr.move_to(11.8, 4.2);
+            cr.line_to(4.2, 11.8);
+            let _ = cr.stroke();
+        }
+        Icon::Clipboard => {
+            rounded_rect(cr, 5.3, 1.8, 5.4, 2.6, 0.9);
+            let _ = cr.stroke();
+            cr.move_to(5.2, 3.2);
+            cr.line_to(3.8, 3.2);
+            cr.curve_to(3.1, 3.2, 2.7, 3.6, 2.7, 4.3);
+            cr.line_to(2.7, 13.0);
+            cr.curve_to(2.7, 13.7, 3.1, 14.1, 3.8, 14.1);
+            cr.line_to(12.2, 14.1);
+            cr.curve_to(12.9, 14.1, 13.3, 13.7, 13.3, 13.0);
+            cr.line_to(13.3, 4.3);
+            cr.curve_to(13.3, 3.6, 12.9, 3.2, 12.2, 3.2);
+            cr.line_to(10.8, 3.2);
+            let _ = cr.stroke();
+        }
+        Icon::NewChat => {
+            cr.move_to(8.0, 2.7);
+            cr.line_to(4.2, 2.7);
+            cr.curve_to(3.2, 2.7, 2.5, 3.4, 2.5, 4.4);
+            cr.line_to(2.5, 11.8);
+            cr.curve_to(2.5, 12.8, 3.2, 13.5, 4.2, 13.5);
+            cr.line_to(11.6, 13.5);
+            cr.curve_to(12.6, 13.5, 13.3, 12.8, 13.3, 11.8);
+            cr.line_to(13.3, 8.0);
+            let _ = cr.stroke();
+            cr.move_to(11.8, 2.2);
+            cr.line_to(11.8, 6.2);
+            cr.move_to(9.8, 4.2);
+            cr.line_to(13.8, 4.2);
+            let _ = cr.stroke();
+        }
+        Icon::OpenWindow => {
+            cr.move_to(8.0, 2.7);
+            cr.line_to(4.2, 2.7);
+            cr.curve_to(3.2, 2.7, 2.5, 3.4, 2.5, 4.4);
+            cr.line_to(2.5, 11.8);
+            cr.curve_to(2.5, 12.8, 3.2, 13.5, 4.2, 13.5);
+            cr.line_to(11.6, 13.5);
+            cr.curve_to(12.6, 13.5, 13.3, 12.8, 13.3, 11.8);
+            cr.line_to(13.3, 8.0);
+            let _ = cr.stroke();
+            cr.move_to(10.0, 2.6);
+            cr.line_to(13.4, 2.6);
+            cr.line_to(13.4, 6.0);
+            let _ = cr.stroke();
+            cr.move_to(7.5, 8.5);
+            cr.line_to(13.2, 2.8);
+            let _ = cr.stroke();
+        }
+        Icon::Send => {
+            cr.set_line_width(1.9);
+            cr.move_to(8.0, 12.6);
+            cr.line_to(8.0, 3.4);
+            let _ = cr.stroke();
+            cr.move_to(4.3, 7.0);
+            cr.line_to(8.0, 3.3);
+            cr.line_to(11.7, 7.0);
+            let _ = cr.stroke();
+        }
+        Icon::SelectAll => {
+            cr.move_to(2.5, 8.6);
+            cr.line_to(5.4, 11.5);
+            cr.line_to(11.2, 4.6);
+            let _ = cr.stroke();
+            cr.move_to(7.8, 11.5);
+            cr.line_to(13.6, 4.6);
+            let _ = cr.stroke();
+        }
+        Icon::Clear => {
+            cr.arc(8.0, 8.0, 5.5, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            cr.move_to(4.4, 4.4);
+            cr.line_to(11.6, 11.6);
+            let _ = cr.stroke();
+        }
+        Icon::Copy => {
+            rounded_rect(cr, 5.5, 5.5, 8.0, 8.2, 1.6);
+            let _ = cr.stroke();
+            cr.move_to(5.5, 10.6);
+            cr.line_to(3.8, 10.6);
+            cr.curve_to(3.0, 10.6, 2.5, 10.1, 2.5, 9.3);
+            cr.line_to(2.5, 3.8);
+            cr.curve_to(2.5, 3.0, 3.0, 2.5, 3.8, 2.5);
+            cr.line_to(9.3, 2.5);
+            cr.curve_to(10.1, 2.5, 10.6, 3.0, 10.6, 3.8);
+            cr.line_to(10.6, 5.5);
+            let _ = cr.stroke();
+        }
+        Icon::AskAgent => {
+            rounded_rect(cr, 2.2, 2.6, 11.6, 8.6, 2.4);
+            let _ = cr.stroke();
+            cr.move_to(5.2, 11.2);
+            cr.line_to(3.6, 13.7);
+            cr.line_to(7.8, 11.2);
+            let _ = cr.stroke();
+            cr.move_to(5.6, 6.9);
+            cr.line_to(10.4, 6.9);
+            cr.move_to(8.5, 5.0);
+            cr.line_to(10.5, 6.9);
+            cr.line_to(8.5, 8.8);
+            let _ = cr.stroke();
+        }
+        Icon::Summarize => {
+            cr.move_to(2.6, 4.2);
+            cr.line_to(13.4, 4.2);
+            cr.move_to(2.6, 8.0);
+            cr.line_to(12.2, 8.0);
+            cr.move_to(2.6, 11.8);
+            cr.line_to(8.6, 11.8);
+            let _ = cr.stroke();
+        }
+        Icon::Translate => {
+            cr.arc(8.0, 8.0, 5.6, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            cr.move_to(2.6, 8.0);
+            cr.line_to(13.4, 8.0);
+            let _ = cr.stroke();
+            cr.save().ok();
+            cr.translate(8.0, 8.0);
+            cr.scale(0.5, 1.0);
+            cr.arc(0.0, 0.0, 5.6, 0.0, 2.0 * PI);
+            cr.restore().ok();
+            let _ = cr.stroke();
+        }
+        Icon::Explain => {
+            cr.arc(8.0, 6.6, 3.9, 0.78 * PI, 2.22 * PI);
+            cr.line_to(9.8, 11.2);
+            cr.line_to(6.2, 11.2);
+            cr.close_path();
+            let _ = cr.stroke();
+            cr.move_to(6.4, 13.4);
+            cr.line_to(9.6, 13.4);
+            let _ = cr.stroke();
+        }
+        Icon::Polish => {
+            cr.move_to(3.0, 13.0);
+            cr.line_to(10.8, 5.2);
+            let _ = cr.stroke();
+            cr.move_to(11.8, 2.2);
+            cr.line_to(11.8, 5.2);
+            cr.move_to(10.3, 3.7);
+            cr.line_to(13.3, 3.7);
+            cr.move_to(5.0, 3.4);
+            cr.line_to(5.0, 5.4);
+            cr.move_to(4.0, 4.4);
+            cr.line_to(6.0, 4.4);
+            let _ = cr.stroke();
+        }
+        Icon::Code => {
+            cr.move_to(5.6, 4.6);
+            cr.line_to(2.4, 8.0);
+            cr.line_to(5.6, 11.4);
+            cr.move_to(10.4, 4.6);
+            cr.line_to(13.6, 8.0);
+            cr.line_to(10.4, 11.4);
+            let _ = cr.stroke();
+        }
+        Icon::Image => {
+            rounded_rect(cr, 2.2, 2.8, 11.6, 10.4, 2.0);
+            let _ = cr.stroke();
+            cr.arc(5.6, 6.0, 1.0, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+            cr.move_to(2.8, 11.4);
+            cr.line_to(6.6, 8.0);
+            cr.line_to(9.4, 10.5);
+            cr.line_to(11.2, 9.0);
+            cr.line_to(13.4, 11.2);
+            let _ = cr.stroke();
+        }
+        Icon::ExtractText => {
+            cr.move_to(2.4, 5.2);
+            cr.line_to(2.4, 3.2);
+            cr.line_to(5.2, 3.2);
+            cr.move_to(10.8, 3.2);
+            cr.line_to(13.6, 3.2);
+            cr.line_to(13.6, 5.2);
+            cr.move_to(2.4, 10.8);
+            cr.line_to(2.4, 12.8);
+            cr.line_to(5.2, 12.8);
+            cr.move_to(10.8, 12.8);
+            cr.line_to(13.6, 12.8);
+            cr.line_to(13.6, 10.8);
+            cr.move_to(5.2, 6.8);
+            cr.line_to(10.8, 6.8);
+            cr.move_to(5.2, 9.6);
+            cr.line_to(9.2, 9.6);
+            let _ = cr.stroke();
+        }
+        Icon::File => {
+            cr.move_to(4.2, 2.4);
+            cr.line_to(9.4, 2.4);
+            cr.line_to(12.2, 5.2);
+            cr.line_to(12.2, 12.8);
+            cr.curve_to(12.2, 13.4, 11.8, 13.7, 11.2, 13.7);
+            cr.line_to(4.8, 13.7);
+            cr.curve_to(4.2, 13.7, 3.8, 13.4, 3.8, 12.8);
+            cr.line_to(3.8, 3.4);
+            cr.curve_to(3.8, 2.8, 4.0, 2.4, 4.2, 2.4);
+            cr.close_path();
+            let _ = cr.stroke();
+            cr.move_to(9.2, 2.6);
+            cr.line_to(9.2, 5.4);
+            cr.line_to(12.0, 5.4);
+            let _ = cr.stroke();
+        }
+        Icon::ChevronUp => {
+            cr.move_to(3.8, 10.0);
+            cr.line_to(8.0, 5.6);
+            cr.line_to(12.2, 10.0);
+            let _ = cr.stroke();
+        }
+        Icon::ChevronDown => {
+            cr.move_to(3.8, 6.0);
+            cr.line_to(8.0, 10.4);
+            cr.line_to(12.2, 6.0);
+            let _ = cr.stroke();
+        }
+        Icon::Search => {
+            cr.arc(7.1, 7.1, 4.3, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            cr.move_to(10.4, 10.4);
+            cr.line_to(13.4, 13.4);
+            let _ = cr.stroke();
+        }
+    }
+}

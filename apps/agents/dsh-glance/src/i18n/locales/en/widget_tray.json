@@ -46,7 +46,7 @@
   "wt.bigbang.select_all": "Select all",
   "wt.bigbang.clear": "Clear",
   "wt.bigbang.close_tooltip": "Close",
-  "wt.bigbang.preview_placeholder": "Pick blocks, or edit the text directly",
+  "wt.bigbang.preview_placeholder": "Click or drag across blocks, or edit directly",
   "wt.bigbang.copy": "Copy",
   "wt.bigbang.copied": "Copied",
   "wt.bigbang.ask_agent": "Ask agent",

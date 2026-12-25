@@ -6,10 +6,13 @@
 use super::prompt_panel::{display_screen_size, place_rect};
 use super::Actions;
 use crate::i18n;
+use crate::icons::{self, Icon};
 use gtk4::gio::prelude::*;
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Button, Entry, EventControllerKey, Label, Orientation};
-use gtk4::{PolicyType, PropagationPhase, ScrolledWindow, Window};
+use gtk4::{
+    Align, Box as GtkBox, Button, Entry, EventControllerKey, EventSequenceState, GestureDrag,
+    Label, Orientation, PickFlags, PolicyType, PropagationPhase, ScrolledWindow, Window,
+};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -44,6 +47,15 @@ impl BigBangAction {
             Self::Explain => i18n::t("wt.bigbang.action_explain"),
             Self::Summarize => i18n::t("wt.bigbang.action_summarize"),
             Self::Polish => i18n::t("wt.bigbang.action_polish"),
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::Translate => Icon::Translate,
+            Self::Explain => Icon::Explain,
+            Self::Summarize => Icon::Summarize,
+            Self::Polish => Icon::Polish,
         }
     }
 }
@@ -309,7 +321,7 @@ pub fn join_tokens(tokens: &[String]) -> String {
     out
 }
 
-/// Shift+单击：把上次点击到本次点击的闭区间统一设为 `selected`，支持反向区间与越界钳制。
+/// Shift+单击或划选：把 `[from, to]` 闭区间统一设为 `selected`，支持反向区间与越界钳制。
 pub fn toggle_range(selection: &mut [bool], from: usize, to: usize, selected: bool) {
     if selection.is_empty() {
         return;
@@ -322,6 +334,179 @@ pub fn toggle_range(selection: &mut [bool], from: usize, to: usize, selected: bo
     let high = high.min(last);
     for slot in &mut selection[low..=high] {
         *slot = selected;
+    }
+}
+
+/// 词块在容器坐标系中的几何矩形，用于按住划选的命中与行带贴附计算。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TokenRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl TokenRect {
+    fn right(self) -> f64 {
+        self.x + self.width
+    }
+
+    fn bottom(self) -> f64 {
+        self.y + self.height
+    }
+
+    fn contains(self, x: f64, y: f64) -> bool {
+        x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
+    }
+
+    fn vertical_distance(self, y: f64) -> f64 {
+        if y < self.y {
+            self.y - y
+        } else if y > self.bottom() {
+            y - self.bottom()
+        } else {
+            0.0
+        }
+    }
+
+    fn horizontal_distance(self, x: f64) -> f64 {
+        if x < self.x {
+            self.x - x
+        } else if x > self.right() {
+            x - self.right()
+        } else {
+            0.0
+        }
+    }
+}
+
+/// 精确命中：仅当指针直接落在某个词块矩形内才返回索引，避免滚动条或空白处误触发划选。
+fn hit_test_direct(rects: &[TokenRect], x: f64, y: f64) -> Option<usize> {
+    rects.iter().position(|rect| rect.contains(x, y))
+}
+
+/// 划选命中（类 iOS 图库 / 锤子大爆炸）：
+/// - 直接命中词块时返回该词块；
+/// - 滑到顶行上方钳制到首个词块，滑到底行下方钳制到末个词块；
+/// - 落在行间距、词块缝隙或短行右侧空白时，自动贴附到最近视觉行及其对应词块，保证拖动顺滑无卡顿。
+fn hit_test_sweep(rects: &[TokenRect], x: f64, y: f64) -> Option<usize> {
+    if rects.is_empty() {
+        return None;
+    }
+    if let Some(hit) = hit_test_direct(rects, x, y) {
+        return Some(hit);
+    }
+    let first_top = rects
+        .iter()
+        .map(|rect| rect.y)
+        .fold(f64::INFINITY, f64::min);
+    let last_bottom = rects
+        .iter()
+        .map(|rect| rect.bottom())
+        .fold(f64::NEG_INFINITY, f64::max);
+    if y < first_top {
+        return Some(0);
+    }
+    if y > last_bottom {
+        return Some(rects.len() - 1);
+    }
+
+    let min_vdist = rects
+        .iter()
+        .map(|rect| rect.vertical_distance(y))
+        .fold(f64::INFINITY, f64::min);
+    let row_indices: Vec<usize> = rects
+        .iter()
+        .enumerate()
+        .filter(|(_, rect)| rect.vertical_distance(y) <= min_vdist + 1.0)
+        .map(|(index, _)| index)
+        .collect();
+    if row_indices.is_empty() {
+        return None;
+    }
+
+    // 同一行内词块按从左到右排列：越过最左/最右时自然贴附该行首/尾词块。
+    let first_in_row = row_indices[0];
+    let last_in_row = row_indices[row_indices.len() - 1];
+    if x <= rects[first_in_row].x {
+        return Some(first_in_row);
+    }
+    if x >= rects[last_in_row].right() {
+        return Some(last_in_row);
+    }
+    row_indices.into_iter().min_by(|&a, &b| {
+        let ra = rects[a];
+        let rb = rects[b];
+        let da = ra.horizontal_distance(x);
+        let db = rb.horizontal_distance(x);
+        da.total_cmp(&db).then_with(|| {
+            let ca = (x - (ra.x + ra.width * 0.5)).abs();
+            let cb = (x - (rb.x + rb.width * 0.5)).abs();
+            ca.total_cmp(&cb)
+        })
+    })
+}
+
+/// 一次按住划选会话的不可变基准快照：每次滑动都基于拖动前快照重算 `[anchor..=end]`，
+/// 因此往回拖动时超出新范围的词块会自动还原为拖动前的原始勾选态（同 iOS 图库多选）。
+#[derive(Clone, Debug)]
+struct DragSelection {
+    base_selected: Vec<bool>,
+    anchor: usize,
+    target_value: bool,
+    current_end: usize,
+    start_scroller_x: f64,
+    start_scroller_y: f64,
+    last_scroller_x: f64,
+    last_scroller_y: f64,
+}
+
+impl DragSelection {
+    fn begin(
+        selected: &[bool],
+        anchor: usize,
+        initial_end: usize,
+        target_value: bool,
+        sx: f64,
+        sy: f64,
+    ) -> Self {
+        Self {
+            base_selected: selected.to_vec(),
+            anchor,
+            target_value,
+            current_end: initial_end,
+            start_scroller_x: sx,
+            start_scroller_y: sy,
+            last_scroller_x: sx,
+            last_scroller_y: sy,
+        }
+    }
+
+    fn compute_selection(&self, end: usize) -> Vec<bool> {
+        let mut next = self.base_selected.clone();
+        toggle_range(&mut next, self.anchor, end, self.target_value);
+        next
+    }
+}
+
+/// 划选靠近滚动视口上下边缘时触发自动滚动的感应带高度（逻辑像素）与单帧基准步长。
+const AUTO_SCROLL_EDGE: f64 = 28.0;
+const AUTO_SCROLL_BASE_STEP: f64 = 8.0;
+const AUTO_SCROLL_INTERVAL: Duration = Duration::from_millis(16);
+
+fn auto_scroll_delta(pointer_y: f64, viewport_height: f64) -> f64 {
+    if viewport_height <= AUTO_SCROLL_EDGE * 2.0 {
+        return 0.0;
+    }
+    if pointer_y < AUTO_SCROLL_EDGE {
+        let depth = ((AUTO_SCROLL_EDGE - pointer_y) / AUTO_SCROLL_EDGE).clamp(0.15, 2.5);
+        -(depth * AUTO_SCROLL_BASE_STEP)
+    } else if pointer_y > viewport_height - AUTO_SCROLL_EDGE {
+        let depth = ((pointer_y - (viewport_height - AUTO_SCROLL_EDGE)) / AUTO_SCROLL_EDGE)
+            .clamp(0.15, 2.5);
+        depth * AUTO_SCROLL_BASE_STEP
+    } else {
+        0.0
     }
 }
 
@@ -578,9 +763,10 @@ struct State {
     last_clicked: Option<usize>,
 }
 
-/// 大爆炸弹窗本体：模式切换、词块选择、预览编辑、复制与 Agent 动作条。
+/// 大爆炸弹窗本体：模式切换、词块点选与按住划选、预览编辑、复制与 Agent 动作条。
 pub(crate) struct BigBangPopup {
     window: Window,
+    scroller: ScrolledWindow,
     tokens_box: GtkBox,
     preview: Entry,
     status: Label,
@@ -588,6 +774,8 @@ pub(crate) struct BigBangPopup {
     sentences_button: Button,
     buttons: RefCell<Vec<Button>>,
     state: RefCell<State>,
+    drag: RefCell<Option<DragSelection>>,
+    auto_scroll: RefCell<Option<glib::SourceId>>,
     actions: Actions,
     ask_agent: Rc<dyn Fn(String)>,
     generating: Cell<bool>,
@@ -614,12 +802,12 @@ impl BigBangPopup {
         window.set_keyboard_mode(KeyboardMode::None);
         window.set_exclusive_zone(0);
 
-        let card = GtkBox::new(Orientation::Vertical, 8);
+        let card = GtkBox::new(Orientation::Vertical, 10);
         card.add_css_class("dsh-bigbang-card");
 
-        let title = Label::new(Some(&i18n::t("wt.bigbang.title")));
-        title.add_css_class("dsh-popup-title");
-        title.set_xalign(0.0);
+        let title_icon = icons::widget(Icon::BigBang, 16);
+        title_icon.set_can_target(true);
+        title_icon.set_tooltip_text(Some(&i18n::t("wt.bigbang.title")));
         let segmented = GtkBox::new(Orientation::Horizontal, 2);
         segmented.add_css_class("dsh-segmented");
         let words_button = Button::with_label(&i18n::t("wt.bigbang.mode_words"));
@@ -628,19 +816,30 @@ impl BigBangPopup {
         segmented.append(&words_button);
         segmented.append(&sentences_button);
 
-        let header = GtkBox::new(Orientation::Horizontal, 8);
-        header.append(&title);
+        let header = GtkBox::new(Orientation::Horizontal, 6);
+        header.append(&title_icon);
         header.append(&segmented);
         let header_spacer = GtkBox::new(Orientation::Horizontal, 0);
         header_spacer.set_hexpand(true);
         header.append(&header_spacer);
-        let select_all = Button::with_label(&i18n::t("wt.bigbang.select_all"));
-        select_all.add_css_class("dsh-btn-ghost");
-        let clear = Button::with_label(&i18n::t("wt.bigbang.clear"));
-        clear.add_css_class("dsh-btn-ghost");
-        let close = Button::with_label("×");
-        close.add_css_class("dsh-btn-icon");
-        close.set_tooltip_text(Some(&i18n::t("wt.bigbang.close_tooltip")));
+        let select_all = icons::icon_button(
+            Icon::SelectAll,
+            16,
+            &i18n::t("wt.bigbang.select_all"),
+            "dsh-btn-icon",
+        );
+        let clear = icons::icon_button(
+            Icon::Clear,
+            15,
+            &i18n::t("wt.bigbang.clear"),
+            "dsh-btn-icon",
+        );
+        let close = icons::icon_button(
+            Icon::Close,
+            15,
+            &i18n::t("wt.bigbang.close_tooltip"),
+            "dsh-btn-icon",
+        );
         header.append(&select_all);
         header.append(&clear);
         header.append(&close);
@@ -666,22 +865,50 @@ impl BigBangPopup {
         status.set_xalign(0.0);
         status.set_visible(false);
 
-        let copy = Button::with_label(&i18n::t("wt.bigbang.copy"));
-        copy.add_css_class("dsh-btn-ghost");
-        let ask_agent_button = Button::with_label(&i18n::t("wt.bigbang.ask_agent"));
-        ask_agent_button.add_css_class("dsh-btn-ghost");
+        let copy = icons::icon_button(Icon::Copy, 15, &i18n::t("wt.bigbang.copy"), "dsh-btn-icon");
+        let ask_agent_button = icons::icon_button(
+            Icon::AskAgent,
+            16,
+            &i18n::t("wt.bigbang.ask_agent"),
+            "dsh-btn-icon",
+        );
         let bottom = GtkBox::new(Orientation::Horizontal, 6);
         bottom.append(&copy);
         bottom.append(&ask_agent_button);
         let bottom_spacer = GtkBox::new(Orientation::Horizontal, 0);
         bottom_spacer.set_hexpand(true);
         bottom.append(&bottom_spacer);
-        let translate = Button::with_label(&i18n::t("wt.bigbang.action_translate"));
-        let explain = Button::with_label(&i18n::t("wt.bigbang.action_explain"));
-        let summarize = Button::with_label(&i18n::t("wt.bigbang.action_summarize"));
-        let polish = Button::with_label(&i18n::t("wt.bigbang.action_polish"));
-        for action_button in [&translate, &explain, &summarize, &polish] {
-            action_button.add_css_class("dsh-chip-action");
+        let translate_label = BigBangAction::Translate.label();
+        let explain_label = BigBangAction::Explain.label();
+        let summarize_label = BigBangAction::Summarize.label();
+        let polish_label = BigBangAction::Polish.label();
+        let translate = icons::pill_button(
+            BigBangAction::Translate.icon(),
+            &translate_label,
+            "dsh-chip-action",
+        );
+        let explain = icons::pill_button(
+            BigBangAction::Explain.icon(),
+            &explain_label,
+            "dsh-chip-action",
+        );
+        let summarize = icons::pill_button(
+            BigBangAction::Summarize.icon(),
+            &summarize_label,
+            "dsh-chip-action",
+        );
+        let polish = icons::pill_button(
+            BigBangAction::Polish.icon(),
+            &polish_label,
+            "dsh-chip-action",
+        );
+        for (action_button, tip) in [
+            (&translate, translate_label),
+            (&explain, explain_label),
+            (&summarize, summarize_label),
+            (&polish, polish_label),
+        ] {
+            action_button.set_tooltip_text(Some(&tip));
             bottom.append(action_button);
         }
 
@@ -807,6 +1034,56 @@ impl BigBangPopup {
                 window.add_controller(keys);
             }
             {
+                // 在静止的 ScrolledWindow 视口上以 Capture 阶段接管左键拖动：
+                // 仅当按下点直接落在词块内时才 claim，滚动条与空白处点击照常放行；
+                // 拖动过程中即使指针移出词块或进入边缘自动滚动区也能连续划选。
+                let drag = GestureDrag::new();
+                drag.set_button(1);
+                drag.set_propagation_phase(PropagationPhase::Capture);
+                {
+                    let weak = weak.clone();
+                    drag.connect_drag_begin(move |gesture, start_x, start_y| {
+                        let Some(popup) = weak.upgrade() else {
+                            return;
+                        };
+                        let shift = gesture
+                            .current_event_state()
+                            .contains(gtk4::gdk::ModifierType::SHIFT_MASK);
+                        if popup.begin_drag(start_x, start_y, shift) {
+                            gesture.set_state(EventSequenceState::Claimed);
+                        } else {
+                            gesture.set_state(EventSequenceState::Denied);
+                        }
+                    });
+                }
+                {
+                    let weak = weak.clone();
+                    drag.connect_drag_update(move |_, offset_x, offset_y| {
+                        if let Some(popup) = weak.upgrade() {
+                            popup.update_drag_offset(offset_x, offset_y);
+                        }
+                    });
+                }
+                {
+                    let weak = weak.clone();
+                    drag.connect_drag_end(move |_, offset_x, offset_y| {
+                        if let Some(popup) = weak.upgrade() {
+                            popup.update_drag_offset(offset_x, offset_y);
+                            popup.finish_drag();
+                        }
+                    });
+                }
+                {
+                    let weak = weak.clone();
+                    drag.connect_cancel(move |_, _| {
+                        if let Some(popup) = weak.upgrade() {
+                            popup.finish_drag();
+                        }
+                    });
+                }
+                scroller.add_controller(drag);
+            }
+            {
                 let weak = weak.clone();
                 window.connect_notify_local(Some("is-active"), move |window, _| {
                     if window.is_active() {
@@ -821,6 +1098,7 @@ impl BigBangPopup {
             }
             Self {
                 window,
+                scroller,
                 tokens_box,
                 preview,
                 status,
@@ -834,6 +1112,8 @@ impl BigBangPopup {
                     selected: Vec::new(),
                     last_clicked: None,
                 }),
+                drag: RefCell::new(None),
+                auto_scroll: RefCell::new(None),
                 actions,
                 ask_agent,
                 generating: Cell::new(false),
@@ -847,6 +1127,7 @@ impl BigBangPopup {
 
     /// 展开弹窗并载入文本；每次展开都从分词模式、未选中状态开始。
     pub(super) fn show_at(self: &Rc<Self>, text: &str, at: (i32, i32)) {
+        self.cancel_drag();
         {
             let mut state = self.state.borrow_mut();
             state.mode = SegmentMode::Words;
@@ -872,6 +1153,7 @@ impl BigBangPopup {
 
     /// 收起弹窗并恢复不抢键盘的模式。
     pub(super) fn hide(&self) {
+        self.cancel_drag();
         self.window.set_visible(false);
         self.window.set_keyboard_mode(KeyboardMode::None);
     }
@@ -931,29 +1213,13 @@ impl BigBangPopup {
             }
             button.set_child(Some(&label));
 
-            // 仅在 Capture 阶段记录 Shift 键态而不抢占手势，真正触发走 Button::connect_clicked，
-            // 这样鼠标单击、Shift 连选以及键盘 Space/Enter 都能稳定工作。
-            let shift_held = Rc::new(Cell::new(false));
-            let gesture = gtk4::GestureClick::new();
-            gesture.set_button(1);
-            gesture.set_propagation_phase(PropagationPhase::Capture);
-            {
-                let shift_held = Rc::clone(&shift_held);
-                gesture.connect_pressed(move |gesture, _, _, _| {
-                    shift_held.set(
-                        gesture
-                            .current_event_state()
-                            .contains(gtk4::gdk::ModifierType::SHIFT_MASK),
-                    );
-                });
-            }
-            button.add_controller(gesture);
+            // 鼠标点选与按住划选由 ScrolledWindow 上的 Capture GestureDrag 统一处理；
+            // Button::connect_clicked 保留给键盘焦点（Space / Enter）和辅助功能触发。
             {
                 let weak = Rc::downgrade(self);
                 button.connect_clicked(move |_| {
-                    let shift = shift_held.replace(false);
                     if let Some(popup) = weak.upgrade() {
-                        popup.click_token(index, shift);
+                        popup.click_token(index, false);
                     }
                 });
             }
@@ -1028,6 +1294,7 @@ impl BigBangPopup {
     }
 
     fn set_mode(self: &Rc<Self>, mode: SegmentMode) {
+        self.cancel_drag();
         {
             let mut state = self.state.borrow_mut();
             if state.mode == mode {
@@ -1041,6 +1308,174 @@ impl BigBangPopup {
         self.rebuild_tokens();
         self.sync_mode_buttons();
         self.refresh_preview();
+    }
+
+    fn token_rects(&self) -> Vec<TokenRect> {
+        self.buttons
+            .borrow()
+            .iter()
+            .map(|button| {
+                button
+                    .compute_bounds(&self.tokens_box)
+                    .map(|rect| TokenRect {
+                        x: f64::from(rect.x()),
+                        y: f64::from(rect.y()),
+                        width: f64::from(rect.width()),
+                        height: f64::from(rect.height()),
+                    })
+                    .unwrap_or(TokenRect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 0.0,
+                        height: 0.0,
+                    })
+            })
+            .collect()
+    }
+
+    fn scroller_point_to_tokens(&self, sx: f64, sy: f64) -> Option<(f64, f64)> {
+        let point = self.scroller.compute_point(
+            &self.tokens_box,
+            &gtk4::graphene::Point::new(sx as f32, sy as f32),
+        )?;
+        Some((f64::from(point.x()), f64::from(point.y())))
+    }
+
+    fn pointer_hits_tokens_tree(&self, sx: f64, sy: f64) -> bool {
+        let Some(picked) = self.scroller.pick(sx, sy, PickFlags::DEFAULT) else {
+            return false;
+        };
+        picked == *self.tokens_box.upcast_ref::<gtk4::Widget>()
+            || picked.is_ancestor(&self.tokens_box)
+    }
+
+    fn begin_drag(self: &Rc<Self>, sx: f64, sy: f64, shift: bool) -> bool {
+        if !self.pointer_hits_tokens_tree(sx, sy) {
+            return false;
+        }
+        let Some((tx, ty)) = self.scroller_point_to_tokens(sx, sy) else {
+            return false;
+        };
+        let rects = self.token_rects();
+        let Some(hit) = hit_test_direct(&rects, tx, ty) else {
+            return false;
+        };
+        let (drag_session, next_selected) = {
+            let state = self.state.borrow();
+            if hit >= state.selected.len() {
+                return false;
+            }
+            let target_value = !state.selected[hit];
+            let anchor = if shift {
+                state.last_clicked.unwrap_or(hit)
+            } else {
+                hit
+            };
+            let session = DragSelection::begin(&state.selected, anchor, hit, target_value, sx, sy);
+            let next_selected = session.compute_selection(hit);
+            (session, next_selected)
+        };
+        self.state.borrow_mut().selected = next_selected;
+        *self.drag.borrow_mut() = Some(drag_session);
+        self.ensure_auto_scroll_timer();
+        self.sync_token_classes();
+        self.refresh_preview();
+        if let Some(button) = self.buttons.borrow().get(hit) {
+            button.grab_focus();
+        }
+        true
+    }
+
+    fn update_drag_offset(self: &Rc<Self>, offset_x: f64, offset_y: f64) {
+        let coords = {
+            let mut drag = self.drag.borrow_mut();
+            let Some(session) = drag.as_mut() else {
+                return;
+            };
+            session.last_scroller_x = session.start_scroller_x + offset_x;
+            session.last_scroller_y = session.start_scroller_y + offset_y;
+            (session.last_scroller_x, session.last_scroller_y)
+        };
+        self.update_drag_at(coords.0, coords.1);
+    }
+
+    fn update_drag_at(&self, sx: f64, sy: f64) {
+        if self.drag.borrow().is_none() {
+            return;
+        }
+        let Some((tx, ty)) = self.scroller_point_to_tokens(sx, sy) else {
+            return;
+        };
+        let rects = self.token_rects();
+        let Some(end) = hit_test_sweep(&rects, tx, ty) else {
+            return;
+        };
+        let next_selected = {
+            let mut drag = self.drag.borrow_mut();
+            let Some(session) = drag.as_mut() else {
+                return;
+            };
+            if session.current_end == end {
+                return;
+            }
+            session.current_end = end;
+            session.compute_selection(end)
+        };
+        self.state.borrow_mut().selected = next_selected;
+        self.sync_token_classes();
+        self.refresh_preview();
+    }
+
+    fn ensure_auto_scroll_timer(self: &Rc<Self>) {
+        if self.auto_scroll.borrow().is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let id = glib::timeout_add_local(AUTO_SCROLL_INTERVAL, move || {
+            let Some(popup) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let pos = popup
+                .drag
+                .borrow()
+                .as_ref()
+                .map(|session| (session.last_scroller_x, session.last_scroller_y));
+            let Some((sx, sy)) = pos else {
+                *popup.auto_scroll.borrow_mut() = None;
+                return glib::ControlFlow::Break;
+            };
+            let viewport_height = f64::from(popup.scroller.height());
+            let delta = auto_scroll_delta(sy, viewport_height);
+            if delta.abs() > f64::EPSILON {
+                let vadj = popup.scroller.vadjustment();
+                let max_val = (vadj.upper() - vadj.page_size()).max(vadj.lower());
+                let next = (vadj.value() + delta).clamp(vadj.lower(), max_val);
+                if (next - vadj.value()).abs() > 0.01 {
+                    vadj.set_value(next);
+                }
+                popup.update_drag_at(sx, sy);
+            }
+            glib::ControlFlow::Continue
+        });
+        *self.auto_scroll.borrow_mut() = Some(id);
+    }
+
+    fn stop_auto_scroll_timer(&self) {
+        if let Some(id) = self.auto_scroll.borrow_mut().take() {
+            id.remove();
+        }
+    }
+
+    fn finish_drag(&self) {
+        self.stop_auto_scroll_timer();
+        if let Some(session) = self.drag.borrow_mut().take() {
+            self.state.borrow_mut().last_clicked = Some(session.current_end);
+        }
+    }
+
+    fn cancel_drag(&self) {
+        self.stop_auto_scroll_timer();
+        *self.drag.borrow_mut() = None;
     }
 
     fn click_token(self: &Rc<Self>, index: usize, shift: bool) {
@@ -1066,6 +1501,7 @@ impl BigBangPopup {
     }
 
     fn select_all(self: &Rc<Self>) {
+        self.cancel_drag();
         {
             let mut state = self.state.borrow_mut();
             state.selected.fill(true);
@@ -1076,6 +1512,7 @@ impl BigBangPopup {
     }
 
     fn clear_selection(self: &Rc<Self>) {
+        self.cancel_drag();
         {
             let mut state = self.state.borrow_mut();
             state.selected.fill(false);
@@ -1143,6 +1580,7 @@ impl BigBangPopup {
 
 impl Drop for BigBangPopup {
     fn drop(&mut self) {
+        self.stop_auto_scroll_timer();
         self.window.destroy();
     }
 }
@@ -1150,7 +1588,8 @@ impl Drop for BigBangPopup {
 #[cfg(test)]
 mod tests {
     use super::{
-        join_tokens, segment_sentences, segment_text, segment_words, toggle_range, SegmentMode,
+        auto_scroll_delta, hit_test_direct, hit_test_sweep, join_tokens, segment_sentences,
+        segment_text, segment_words, toggle_range, DragSelection, SegmentMode, TokenRect,
     };
 
     #[test]
@@ -1247,5 +1686,94 @@ mod tests {
         toggle_range(&mut selection, 3, 99, true);
         assert_eq!(selection, [false, true, false, true, true]);
         toggle_range(&mut [], 0, 1, true);
+    }
+
+    fn sample_two_row_rects() -> Vec<TokenRect> {
+        vec![
+            TokenRect {
+                x: 0.0,
+                y: 0.0,
+                width: 60.0,
+                height: 28.0,
+            },
+            TokenRect {
+                x: 66.0,
+                y: 0.0,
+                width: 64.0,
+                height: 28.0,
+            },
+            TokenRect {
+                x: 136.0,
+                y: 0.0,
+                width: 70.0,
+                height: 28.0,
+            },
+            TokenRect {
+                x: 0.0,
+                y: 34.0,
+                width: 80.0,
+                height: 28.0,
+            },
+            TokenRect {
+                x: 86.0,
+                y: 34.0,
+                width: 64.0,
+                height: 28.0,
+            },
+        ]
+    }
+
+    #[test]
+    fn hit_test_direct_ignores_gaps_and_margins_while_sweep_snaps_cleanly() {
+        let rects = sample_two_row_rects();
+        // 直接命中只接受词块内部，空白与间隙不触发划选起手。
+        assert_eq!(hit_test_direct(&rects, 10.0, 10.0), Some(0));
+        assert_eq!(hit_test_direct(&rects, 63.0, 10.0), None);
+        assert_eq!(hit_test_direct(&rects, 250.0, 48.0), None);
+        assert_eq!(hit_test_direct(&rects, 40.0, 31.0), None);
+
+        // 划选命中支持短行右侧、行间隙与顶底越界钳制。
+        assert_eq!(hit_test_sweep(&rects, 300.0, 12.0), Some(2));
+        assert_eq!(hit_test_sweep(&rects, 300.0, 48.0), Some(4));
+        assert_eq!(hit_test_sweep(&rects, -10.0, 48.0), Some(3));
+        assert_eq!(hit_test_sweep(&rects, 40.0, 29.0), Some(0));
+        assert_eq!(hit_test_sweep(&rects, 40.0, 33.0), Some(3));
+        assert_eq!(hit_test_sweep(&rects, 40.0, -15.0), Some(0));
+        assert_eq!(hit_test_sweep(&rects, 40.0, 180.0), Some(4));
+        assert_eq!(hit_test_sweep(&[], 10.0, 10.0), None);
+    }
+
+    #[test]
+    fn drag_selection_sweeps_backtracks_and_deselects_like_ios_photos() {
+        // 初始已选中 #0 和 #4，从 #1 开始向下拖选到 #3 再回拉到 #2：
+        // 越过的 #3 应干净还原回 false，且原本选中的 #0 和 #4 不受破坏。
+        let initial = [true, false, false, false, true];
+        let drag = DragSelection::begin(&initial, 1, 1, true, 0.0, 0.0);
+        assert_eq!(drag.compute_selection(3), [true, true, true, true, true]);
+        assert_eq!(drag.compute_selection(2), [true, true, true, false, true]);
+        // 反向拖过 #0 也同样生效。
+        assert_eq!(drag.compute_selection(0), [true, true, false, false, true]);
+
+        // 从已选中的 #3 开始向上拖到 #1：进入取消勾选模式，回拉到 #2 时 #1 恢复原始 true。
+        let all_on = [true, true, true, true, false];
+        let deselect = DragSelection::begin(&all_on, 3, 3, false, 0.0, 0.0);
+        assert_eq!(
+            deselect.compute_selection(1),
+            [true, false, false, false, false]
+        );
+        assert_eq!(
+            deselect.compute_selection(2),
+            [true, true, false, false, false]
+        );
+    }
+
+    #[test]
+    fn auto_scroll_delta_triggers_only_near_top_and_bottom_edges() {
+        assert_eq!(auto_scroll_delta(90.0, 180.0), 0.0);
+        assert!(auto_scroll_delta(10.0, 180.0) < 0.0);
+        assert!(auto_scroll_delta(-20.0, 180.0) < auto_scroll_delta(10.0, 180.0));
+        assert!(auto_scroll_delta(170.0, 180.0) > 0.0);
+        assert!(auto_scroll_delta(220.0, 180.0) > auto_scroll_delta(170.0, 180.0));
+        assert_eq!(auto_scroll_delta(10.0, 40.0), 0.0);
     }
 }

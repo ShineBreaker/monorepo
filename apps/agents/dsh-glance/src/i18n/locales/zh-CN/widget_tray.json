@@ -46,7 +46,7 @@
   "wt.bigbang.select_all": "全选",
   "wt.bigbang.clear": "清空",
   "wt.bigbang.close_tooltip": "关闭",
-  "wt.bigbang.preview_placeholder": "选择词块，或直接编辑文本",
+  "wt.bigbang.preview_placeholder": "点选或按住拖选词块，或直接编辑文本",
   "wt.bigbang.copy": "复制",
   "wt.bigbang.copied": "已复制",
   "wt.bigbang.ask_agent": "问 Agent",

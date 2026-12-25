@@ -1838,9 +1838,12 @@ impl PetInstance {
         title_label.add_css_class("dsh-popup-title");
         title_label.set_xalign(0.0);
         title_label.set_hexpand(true);
-        let close = gtk4::Button::with_label("×");
-        close.add_css_class("dsh-btn-icon");
-        close.set_tooltip_text(Some(&i18n::t("pa.about.close")));
+        let close = crate::icons::icon_button(
+            crate::icons::Icon::Close,
+            14,
+            &i18n::t("pa.about.close"),
+            "dsh-btn-icon",
+        );
         header.append(&title_label);
         header.append(&close);
         let body = gtk4::Label::new(Some(&text));
