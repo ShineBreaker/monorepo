@@ -53,6 +53,36 @@ use std::time::{Duration, Instant};
 /// 合成器里认出桌宠窗口的名字；niri 的 layer 规则可按它匹配。
 const NAMESPACE: &str = "dsh-glance-pet";
 
+/// 原生桌宠气泡底边探入 16:9 画布顶部的比例（640×360 画布下约 y = 32px）。
+/// 上游 `0.108`（y ≈ 69px）在无外边距 GTK 气泡下会压住角色头顶呆毛与头饰（`HIT_BOX.1 = 50`），
+/// 上移到 `0.050` 留出干净呼吸间隙，同时避免远离角色。
+const BUBBLE_OVERLAP_RATIO: f64 = 0.050;
+
+fn bubble_strip_bottom(layout: &PetLayout) -> i32 {
+    (layout.body_offset.1 + layout.body_size.0 * BUBBLE_OVERLAP_RATIO)
+        .round()
+        .max(1.0) as i32
+}
+
+/// 提醒条锚点：在主实例 body 之上预留气泡上移后的净空，并在气泡已显示时包住其顶边，
+/// 防止提醒条与对话气泡重叠，同时保留底边用于贴屏顶时下翻到脚下。
+fn toast_anchor_for(
+    body: (i32, i32, i32, i32),
+    bubble: Option<(i32, i32, i32, i32)>,
+) -> (i32, i32, i32, i32) {
+    let reserve = (f64::from(body.2)
+        * (pet_font::BUBBLE_OVERLAP_RATIO - BUBBLE_OVERLAP_RATIO).max(0.0))
+    .round() as i32;
+    let mut top = body.1 - reserve;
+    if let Some((_, by, _, bh)) = bubble {
+        if bh > 0 {
+            top = top.min(by);
+        }
+    }
+    let bottom = body.1 + body.3;
+    (body.0, top, body.2, (bottom - top).max(1))
+}
+
 static NEXT_BUBBLE_CLASS: AtomicU64 = AtomicU64::new(0);
 
 /// 主线程取帧的轮询间隔（约 60–83Hz，足够 24fps 动画）。
@@ -804,10 +834,7 @@ impl PetInstance {
 
     fn position_bubble_strip(&self, layout: &PetLayout) {
         let strip_w = layout.body_size.0.round().max(1.0) as i32;
-        let strip_bottom = (layout.body_offset.1
-            + layout.body_size.0 * pet_font::BUBBLE_OVERLAP_RATIO)
-            .round()
-            .max(1.0) as i32;
+        let strip_bottom = bubble_strip_bottom(layout);
         self.bubble_strip.set_size_request(strip_w, strip_bottom);
         self.bubble_strip
             .set_margin_start(layout.body_offset.0.round() as i32);
@@ -2864,6 +2891,22 @@ impl PetWorld {
         )
     }
 
+    /// 主实例的提醒条锚点：计入上移后的对话气泡净空，避免提醒条压住气泡。
+    fn primary_toast_anchor_rect(&self) -> (i32, i32, i32, i32) {
+        let instances = self.instances.borrow();
+        let Some(instance) = instances.first() else {
+            return (0, 0, 1, 1);
+        };
+        let layout = instance.layout.borrow();
+        let body = (
+            layout.body_box.0.round() as i32,
+            layout.body_box.1.round() as i32,
+            layout.body_size.0.round().max(1.0) as i32,
+            layout.body_size.1.round().max(1.0) as i32,
+        );
+        toast_anchor_for(body, instance.bubble_rect.get())
+    }
+
     fn save_position(&self, pet_id: &str, x: f64, y: f64) {
         let Some(path) = self.config_path.borrow().clone() else {
             log::warn!("pet[{pet_id}]: cannot persist position: configuration path unavailable");
@@ -2909,7 +2952,7 @@ impl PetWorld {
         let weak = Rc::downgrade(self);
         let anchor = Rc::new(move || {
             weak.upgrade()
-                .map_or((0, 0, 1, 1), |world| world.primary_body_rect())
+                .map_or((0, 0, 1, 1), |world| world.primary_toast_anchor_rect())
         });
         let host = crate::widget::ToastHost::new(&self.application, self.actions.clone(), anchor);
         *self.toast_host.borrow_mut() = Some(Rc::clone(&host));
@@ -3493,6 +3536,27 @@ mod tests {
     #[test]
     fn hit_box_scales_to_the_462_window() {
         assert_eq!(scaled_hit_box(), (144, 36, 174, 206));
+    }
+
+    #[test]
+    fn bubble_strip_clears_pet_head_and_toast_anchor_avoids_bubble() {
+        let layout = layout_for(462.0, (1200.0, 700.0), (1920, 1080));
+        let bottom = super::bubble_strip_bottom(&layout);
+        // 气泡底边必须高于角色命中框顶边（头饰/呆毛之上），留出净空不遮挡贴图。
+        assert!(
+            f64::from(bottom) < layout.hit_rect.y - 10.0,
+            "bubble bottom {bottom} should sit cleanly above hit_rect top {}",
+            layout.hit_rect.y
+        );
+        // 提醒条锚点：气泡未显时预留上移净空、气泡已显时包住更高顶边，且保留底边不变。
+        let body = (1200, 700, 462, 260);
+        let without_bubble = super::toast_anchor_for(body, None);
+        assert_eq!(without_bubble.0, body.0);
+        assert!(without_bubble.1 < body.1);
+        assert_eq!(without_bubble.1 + without_bubble.3, body.1 + body.3);
+        let with_tall_bubble = super::toast_anchor_for(body, Some((1300, 610, 200, 110)));
+        assert_eq!(with_tall_bubble.1, 610);
+        assert_eq!(with_tall_bubble.1 + with_tall_bubble.3, body.1 + body.3);
     }
 
     #[test]
