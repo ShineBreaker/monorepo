@@ -126,7 +126,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-uv@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: false
       - name: Build CLI binary for ${{ matrix.platform }}
@@ -150,11 +150,13 @@ jobs:
         with:
           name: agenote-dist-${{ needs.agenote-build.outputs.component }}
           path: dist
-      - name: Remove non-package metadata before PyPI upload
-        run: rm -f dist/SHA256SUMS dist/release_notes.md
+      - name: Prepare PyPI distributions
+        run: |
+          mkdir -p pypi-dist
+          mv dist/*.whl dist/*.tar.gz pypi-dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: dist/
+          packages-dir: pypi-dist/
 
   agenote-npm:
     needs: [route, agenote-build, agenote-cli-binaries, agenote-github-release]
