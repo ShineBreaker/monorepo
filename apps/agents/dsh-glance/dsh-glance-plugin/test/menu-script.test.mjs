@@ -155,22 +155,42 @@ test('滚动或窗口变化后按锚点的新位置重摆，浮层撤下后不�
 
 test('官方设置浮层挂载时标记全屏属性，卸载后清除', () => {
   class SettingElement {
-    constructor(attrs = {}, classes = []) {
+    constructor(attrs = {}, classes = [], parent = null) {
       this._attrs = new Map(Object.entries(attrs));
       this._classes = new Set(classes);
+      this.parentElement = parent;
+      this._children = [];
+      if (parent) parent._children.push(this);
     }
     hasAttribute(name) { return this._attrs.has(name); }
     setAttribute(name, value) { this._attrs.set(name, String(value)); }
     removeAttribute(name) { this._attrs.delete(name); }
     getAttribute(name) { return this._attrs.get(name) ?? null; }
+    closest(selector) {
+      let cur = this;
+      while (cur) {
+        if (cur.matches(selector)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
     matches(selector) {
       if (selector.includes('data-shortcut-modal') && this._attrs.has('data-shortcut-modal')) return true;
+      if (selector.includes('.bt-ui-dialog-mask') && this._classes.has('bt-ui-dialog-mask')) return true;
       return selector.includes('.bt-settings') && this._classes.has('bt-settings');
     }
-    querySelector() { return null; }
+    querySelector(selector) {
+      for (const child of this._children) {
+        if (child.matches(selector)) return child;
+        const found = child.querySelector(selector);
+        if (found) return found;
+      }
+      return null;
+    }
   }
   const root = new SettingElement();
   const activeHosts = [];
+  const markedHosts = new Set();
   let onMutations = null;
   vm.runInNewContext(match[1], {
     Element: SettingElement,
@@ -191,7 +211,7 @@ test('官方设置浮层挂载时标记全屏属性，卸载后清除', () => {
       querySelectorAll(selector) {
         if (selector.includes('data-shortcut-modal')) return activeHosts;
         if (selector.includes('fullpanel-host')) {
-          return activeHosts.filter(host => host.hasAttribute('data-dsh-glance-fullpanel-host'));
+          return [...markedHosts].filter(host => host.hasAttribute('data-dsh-glance-fullpanel-host'));
         }
         return [];
       },
@@ -199,17 +219,21 @@ test('官方设置浮层挂载时标记全屏属性，卸载后清除', () => {
     window: { innerHeight: 768, addEventListener() {} },
   });
   assert.equal(typeof onMutations, 'function');
-  for (const host of [
-    new SettingElement({ 'data-shortcut-modal': 'settings' }),
-    new SettingElement({}, ['bt-settings']),
+  const botMask = new SettingElement({}, ['bt-ui-dialog-mask']);
+  const botSettings = new SettingElement({}, ['bt-settings'], botMask);
+  for (const [host, expectedContainer] of [
+    [new SettingElement({ 'data-shortcut-modal': 'settings' }), null],
+    [botSettings, botMask],
   ]) {
+    const container = expectedContainer ?? host;
+    markedHosts.add(container);
     activeHosts.push(host);
-    onMutations([{ addedNodes: [host], removedNodes: [] }]);
+    onMutations([{ addedNodes: [container], removedNodes: [] }]);
     assert.equal(root.getAttribute('data-dsh-glance-fullpanel'), '1');
-    assert.equal(host.getAttribute('data-dsh-glance-fullpanel-host'), '1');
+    assert.equal(container.getAttribute('data-dsh-glance-fullpanel-host'), '1');
     activeHosts.splice(activeHosts.indexOf(host), 1);
-    onMutations([{ addedNodes: [], removedNodes: [host] }]);
+    onMutations([{ addedNodes: [], removedNodes: [container] }]);
     assert.equal(root.getAttribute('data-dsh-glance-fullpanel'), null);
-    assert.equal(host.getAttribute('data-dsh-glance-fullpanel-host'), null);
+    assert.equal(container.getAttribute('data-dsh-glance-fullpanel-host'), null);
   }
 });

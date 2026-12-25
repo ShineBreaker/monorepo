@@ -98,11 +98,18 @@ body[data-ds-dark-theme] div[class$="_sidebarCol"] {
   background-color: transparent !important;
 }
 
-html[data-dsh-glance-fullpanel="1"] div[class$="_frame"] {
+html[data-dsh-glance-fullpanel="1"] div[class$="_frame"],
+html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host="1"]):not(.bt-ui-dialog-mask):not(.bt-menu):not(.bt-hover-tip):not(.bt-toast):not(.bt-toasts):not([role="menu"]):not([role="listbox"]):not([role="tooltip"]):not([role="dialog"]):not([role="alertdialog"]):not([role="presentation"]):not([role="status"]):not([role="alert"]):not([data-floating-ui-portal]):not(script):not(style) {
   visibility: hidden !important;
+  opacity: 0 !important;
+  content-visibility: hidden !important;
+  pointer-events: none !important;
 }
 [data-dsh-glance-fullpanel-host="1"] {
   padding: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 [data-dsh-glance-fullpanel-host="1"] > [class$="_mask"] {
   background: transparent !important;
@@ -110,6 +117,8 @@ html[data-dsh-glance-fullpanel="1"] div[class$="_frame"] {
 [data-dsh-glance-fullpanel-host="1"] > [class$="_panel"],
 [data-shortcut-modal="settings"],
 .bt-settings {
+  --bt-set-w: 100vw !important;
+  --bt-set-h: 100vh !important;
   box-sizing: border-box !important;
   margin: 0 !important;
   top: 0 !important;
@@ -121,9 +130,31 @@ html[data-dsh-glance-fullpanel="1"] div[class$="_frame"] {
   max-width: 100% !important;
   height: 100% !important;
   max-height: 100% !important;
+  border-width: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
   background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #f9fafb))) __LIGHT__%, transparent) !important;
+}
+.bt-settings-main {
+  flex: 1 1 0% !important;
+  align-self: stretch !important;
+  width: auto !important;
+  max-width: none !important;
+  height: auto !important;
+  max-height: none !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+}
+.bt-settings-usage[data-off] {
+  width: calc(100% - var(--bt-set-nav-w, 212px)) !important;
+  height: 100% !important;
+}
+.bt-settings-page > * {
+  max-width: none !important;
+}
+.bt-settings-rail,
+.bt-settings-nav {
+  background: transparent !important;
 }
 body[data-ds-dark-theme] [data-dsh-glance-fullpanel-host="1"] > [class$="_panel"],
 body[data-ds-dark-theme] [data-shortcut-modal="settings"],
@@ -192,6 +223,13 @@ const WEBKIT_COMPAT_CSS: &str = r#":root, body {
 [role="menuitem"] [class$="_itemLabel"] {
   overflow: visible !important;
   text-overflow: clip !important;
+}
+html[data-dsh-glance-fullpanel="1"] div[class$="_frame"],
+html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host="1"]):not(.bt-ui-dialog-mask):not(.bt-menu):not(.bt-hover-tip):not(.bt-toast):not(.bt-toasts):not([role="menu"]):not([role="listbox"]):not([role="tooltip"]):not([role="dialog"]):not([role="alertdialog"]):not([role="presentation"]):not([role="status"]):not([role="alert"]):not([data-floating-ui-portal]):not(script):not(style) {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  content-visibility: hidden !important;
+  pointer-events: none !important;
 }"#;
 
 /// WebKitGTK 2.50.3 的 CSS 锚点定位缺陷修正（脚本）。DSH 的菜单浮层 portal 到 `<body>`、
@@ -227,12 +265,14 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
   };
   const resolveFullPanelHost = element => {
     if (!(element instanceof Element) || !isElementVisible(element)) return null;
-    if (element.matches("[data-shortcut-modal='settings']")) {
-      const overlay = typeof element.closest === 'function' ? element.closest('[role="presentation"]') : null;
+    if (element.matches("[data-shortcut-modal='settings']") || element.matches('.bt-settings')) {
+      const overlay =
+        typeof element.closest === 'function'
+          ? element.closest('[role="presentation"],.bt-ui-dialog-mask')
+          : null;
       const host = overlay || element.parentElement || element;
       return isElementVisible(host) ? host : null;
     }
-    if (element.matches('.bt-settings')) return element;
     if (
       element.matches('div[role="presentation"]') &&
       ((element.querySelector("[data-shortcut-modal='settings']") !== null) ||
@@ -1259,8 +1299,13 @@ mod tests {
     #[test]
     fn the_fullpanel_overlay_reuses_the_translucent_shell_backdrop() {
         let sheet = super::transparent_css(0.9);
-        assert!(sheet.contains(r#"html[data-dsh-glance-fullpanel="1"] div[class$="_frame"] {"#));
+        assert!(sheet.contains(r#"html[data-dsh-glance-fullpanel="1"] div[class$="_frame"],"#));
+        assert!(sheet.contains(
+            r#"html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host="1"])"#
+        ));
         assert!(sheet.contains("visibility: hidden !important;"));
+        assert!(sheet.contains("opacity: 0 !important;"));
+        assert!(sheet.contains("content-visibility: hidden !important;"));
         assert!(sheet.contains(r#"[data-dsh-glance-fullpanel-host="1"] {"#));
         assert!(sheet.contains("padding: 0 !important;"));
         assert!(sheet.contains(r#"[data-dsh-glance-fullpanel-host="1"] > [class$="_mask"] {"#));
@@ -1329,6 +1374,10 @@ mod tests {
         let sheet = super::transparent_css(0.9);
         assert!(sheet.contains("var(--base01, #f9fafb)"));
         assert!(sheet.contains("var(--base01, #1b1b1c)"));
+        assert!(sheet.contains("--bt-set-w: 100vw !important;"));
+        assert!(sheet.contains("--bt-set-h: 100vh !important;"));
+        assert!(sheet.contains(".bt-settings-main"));
+        assert!(sheet.contains(".bt-settings-page > *"));
         // 外部链接失败日志脱敏：去掉 userinfo、query token 与 fragment。
         assert_eq!(
             super::redact_uri_for_log("https://user:pass@example.com:8443/cb?token=secret#frag"),
@@ -1365,6 +1414,8 @@ mod tests {
         assert!(sheet.contains(":root, body {"));
         assert!(sheet.contains("--dsw-menu-backdrop-filter: none !important;"));
         assert!(sheet.contains("--dsw-mask-blur: none !important;"));
+        assert!(sheet.contains("content-visibility: hidden !important;"));
+        assert!(sheet.contains(":not(.bt-ui-dialog-mask)"));
     }
 
     /// 菜单定位脚本只认 DSH 的 data-* 约定，不写死带哈希的类名；定位仍写成 anchor()，

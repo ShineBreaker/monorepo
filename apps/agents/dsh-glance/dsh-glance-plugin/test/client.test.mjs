@@ -1526,6 +1526,11 @@ test('原生壳层模式注册 dsh-glance:shell 令牌、托管样式表、暂�
     'DropZone',
     'backdrop-filter:none!important',
     'animation-play-state:paused!important',
+    'content-visibility:hidden!important',
+    '--bt-set-w:100vw!important',
+    '--bt-set-h:100vh!important',
+    '.bt-settings-main',
+    '.bt-settings-page>*',
   ]) {
     assert.ok(style.textContent.includes(needle), `壳层样式缺少：${needle}`);
   }
@@ -1571,6 +1576,34 @@ test('原生壳层模式注册 dsh-glance:shell 令牌、托管样式表、暂�
   observerCallback([{ addedNodes: [], removedNodes: [overlay] }]);
   assert.equal(rootAttrs.get('data-dsh-glance-fullpanel'), undefined);
   assert.equal(overlay.attrs.has('data-dsh-glance-fullpanel-host'), false);
+
+  const botMask = {
+    nodeType: 1,
+    attrs: new Map([['class', 'bt-ui-dialog-mask']]),
+    setAttribute(name, value) { this.attrs.set(name, value); },
+    removeAttribute(name) { this.attrs.delete(name); },
+    hasAttribute(name) { return this.attrs.has(name); },
+    matches(selector) { return selector.includes('.bt-ui-dialog-mask'); },
+    querySelector(selector) { return selector.includes('.bt-settings') ? botHost : null; },
+  };
+  const botHost = {
+    nodeType: 1,
+    parentElement: botMask,
+    attrs: new Map([['class', 'bt-settings']]),
+    setAttribute(name, value) { this.attrs.set(name, value); },
+    removeAttribute(name) { this.attrs.delete(name); },
+    hasAttribute(name) { return this.attrs.has(name); },
+    closest(selector) { return selector.includes('.bt-ui-dialog-mask') ? botMask : null; },
+    matches(selector) { return selector.includes('.bt-settings'); },
+  };
+  hosts.push(botHost);
+  observerCallback([{ addedNodes: [botMask], removedNodes: [] }]);
+  assert.equal(rootAttrs.get('data-dsh-glance-fullpanel'), '1');
+  assert.equal(botMask.attrs.get('data-dsh-glance-fullpanel-host'), '1');
+  hosts.splice(hosts.indexOf(botHost), 1);
+  observerCallback([{ addedNodes: [], removedNodes: [botMask] }]);
+  assert.equal(rootAttrs.get('data-dsh-glance-fullpanel'), undefined);
+  assert.equal(botMask.attrs.has('data-dsh-glance-fullpanel-host'), false);
 
   for (const cleanup of cleanups) {
     if (typeof cleanup === 'function') cleanup();
