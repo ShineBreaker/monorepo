@@ -6,13 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-npm 包改名为 `@shinebreaker/dsh-agenote`，旧的无 scope `dsh-agenote` 已弃用；DSH 安装命令为 `dsh plugin --profile <p> add @shinebreaker/dsh-agenote@<版本>`。
+npm 包改名为 `@agenote/dsh`，旧的无 scope `dsh-agenote` 已弃用；DSH 安装命令为 `dsh plugin --profile <p> add @agenote/dsh@<版本>`。
 
 ---
 
 ### Changed
 
-- **npm 包改名为 `@shinebreaker/dsh-agenote`**：统一到 `@shinebreaker` scope；旧包停在 0.1.3 并标记 deprecate。
+- **npm 包改名为 `@agenote/dsh`**：统一到 `@agenote` scope；旧包停在 0.1.3 并标记 deprecate。
 - **npm 发布走统一入口**：由 `release.yml` 的 `agenote-npm` job 发布，首版用临时 `NPM_TOKEN`，之后切 Trusted Publisher（OIDC）。
 
 ## [0.2.1] - 2026-12-23

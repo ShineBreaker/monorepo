@@ -10,7 +10,7 @@
       "name": "agenote",
       "source": {
         "source": "npm",
-        "package": "@shinebreaker/agenote-hooks",
+        "package": "@agenote/hooks",
         "version": "0.1.0"
       },
       "description": "把 agenote 经验库接进 Claude Code / Codex / ZCode：会话开始注入使用规则与记忆简报、每轮按需召回、任务真正做完时提醒 agent 留痕，外加 /agenote:summarize|curate|health。",

@@ -6,14 +6,14 @@
 
 ## [Unreleased]
 
-发布 npm 包 `@shinebreaker/agenote-hooks` 并恢复仓库根 marketplace：Claude Code / Codex 通过 npm 插件源安装，三宿主共用同一目录。
+发布 npm 包 `@agenote/hooks` 并恢复仓库根 marketplace：Claude Code / Codex 通过 npm 插件源安装，三宿主共用同一目录。
 
 ---
 
 ### Added
 
-- **npm 包 `@shinebreaker/agenote-hooks`**：npm tarball 保留 `.claude-plugin` / `.codex-plugin` / `.zcode-plugin` 三份 manifest、hooks 与 commands。
-- **恢复仓库根 `.claude-plugin/marketplace.json`**：条目改为 npm 插件源 `@shinebreaker/agenote-hooks@<版本>`，版本随组件发版同步。
+- **npm 包 `@agenote/hooks`**：npm tarball 保留 `.claude-plugin` / `.codex-plugin` / `.zcode-plugin` 三份 manifest、hooks 与 commands。
+- **恢复仓库根 `.claude-plugin/marketplace.json`**：条目改为 npm 插件源 `@agenote/hooks@<版本>`，版本随组件发版同步。
 
 ## [0.1.0] - 2026-12-03
 

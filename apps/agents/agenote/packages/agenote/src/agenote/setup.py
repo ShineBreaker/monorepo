@@ -717,7 +717,7 @@ def installed_version(det: Detected, env: dict) -> str | None:
             pj = (det.root or home / ".local/share/dsh") / "profiles" / profile / "package.json"
             if pj.exists():
                 deps = json.loads(pj.read_text()).get("dependencies", {})
-                v = deps.get("@shinebreaker/dsh-agenote") or deps.get("dsh-agenote")
+                v = deps.get("@agenote/dsh") or deps.get("dsh-agenote")
                 if not v:
                     return None
                 # 版本号、semver 范围或 Release URL 里的版本

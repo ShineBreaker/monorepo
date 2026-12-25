@@ -51,11 +51,11 @@ skills 随 agenote monorepo 以 `agenote-skills-v<版本>` tag 发布 GitHub Rel
 ### npm 安装（skills-npm 约定）
 
 ```bash
-npm install @shinebreaker/agenote-skills
+npm install @agenote/skills
 npx skills sync
 ```
 
-包内按 `skills/` 目录约定放 `skills/agenote-{base,review,curator}/SKILL.md`；`npx skills sync` 在检测到的各宿主 skill 目录建立链接。也可以把 `@shinebreaker/agenote-skills` 作为项目依赖写入 `package.json` 后跑同一条命令。
+包内按 `skills/` 目录约定放 `skills/agenote-{base,review,curator}/SKILL.md`；`npx skills sync` 在检测到的各宿主 skill 目录建立链接。也可以把 `@agenote/skills` 作为项目依赖写入 `package.json` 后跑同一条命令。
 
 ### 手动安装（无 npm / 钉版本）
 

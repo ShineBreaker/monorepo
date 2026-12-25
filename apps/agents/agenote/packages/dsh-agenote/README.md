@@ -43,7 +43,7 @@ DeepSeek Harness（DSH）的 [agenote](https://github.com/ShineBreaker/monorepo/
 
 ```bash
 # 从 npm 安装（推荐；DSH 会解包并自动激活）
-dsh plugin --profile <profile> add @shinebreaker/dsh-agenote@<version>
+dsh plugin --profile <profile> add @agenote/dsh@<version>
 
 # 本地开发：在本仓库目录下，通过 DSH 的 plugin_manager 安装（推荐）
 # 或在会话中让 agent 执行：plugin_manager install_bundle <本目录绝对路径>

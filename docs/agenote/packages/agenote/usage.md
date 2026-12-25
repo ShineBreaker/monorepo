@@ -40,10 +40,10 @@ pip install --user git+https://github.com/ShineBreaker/monorepo.git#subdirectory
 
 ```bash
 # 全局安装（提供 agenote / agenote-cli / orgfmt）
-npm install -g @shinebreaker/agenote
+npm install -g @agenote/cli
 
 # 或免安装直接运行
-npx @shinebreaker/agenote init
+npx @agenote/cli init
 ```
 
 npm 包是平台二进制启动器：首次执行会从 GitHub Release 的 `agenote-v<版本>` 下载对应平台的独立二进制（linux-x64 / linux-arm64 / darwin-x64 / darwin-arm64 / win32-x64），按 `SHA256SUMS` 校验后缓存到 `~/.cache/agenote/npm/<版本>/`，之后离线可用。

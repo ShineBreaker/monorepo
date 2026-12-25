@@ -34,7 +34,7 @@ Stop 是三个宿主里最可靠的锚点，因为**宿主自己保证了它只�
 
 ## 装三个宿主
 
-三宿主共用一个 marketplace（monorepo 仓库根的 `.claude-plugin/marketplace.json`）；条目 `source` 指向 npm 包 `@shinebreaker/agenote-hooks`（Claude Code 与 Codex 均支持 npm 插件源）：
+三宿主共用一个 marketplace（monorepo 仓库根的 `.claude-plugin/marketplace.json`）；条目 `source` 指向 npm 包 `@agenote/hooks`（Claude Code 与 Codex 均支持 npm 插件源）：
 
 ```bash
 # Claude Code

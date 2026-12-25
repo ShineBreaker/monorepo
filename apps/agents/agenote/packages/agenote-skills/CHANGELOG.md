@@ -6,13 +6,13 @@
 
 ## [Unreleased]
 
-按 skills-npm 约定提供 npm 包：安装 `@shinebreaker/agenote-skills` 后运行 `npx skills sync`。
+按 skills-npm 约定提供 npm 包：安装 `@agenote/skills` 后运行 `npx skills sync`。
 
 ---
 
 ### Added
 
-- **npm 包 `@shinebreaker/agenote-skills`**：包内 `skills/agenote-{base,review,curator}/SKILL.md` 与 `files` 白名单，按 `skills` CLI / skills-npm 的 `skills/` 目录约定分发。
+- **npm 包 `@agenote/skills`**：包内 `skills/agenote-{base,review,curator}/SKILL.md` 与 `files` 白名单，按 `skills` CLI / skills-npm 的 `skills/` 目录约定分发。
 
 ## [0.2.2] - 2026-12-03
 

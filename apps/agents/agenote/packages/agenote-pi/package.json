@@ -1,5 +1,5 @@
 {
-  "name": "@shinebreaker/agenote-pi",
+  "name": "@agenote/pi",
   "version": "0.2.0",
   "description": "agenote 经验库的 Pi 扩展：每轮注入记忆简报、会话安静且任务完成时提醒 agent 做经验留痕；随包携带 agenote-base / review / curator 三个 skill。",
   "license": "SEE LICENSE IN LICENSE",

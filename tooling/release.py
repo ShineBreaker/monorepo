@@ -331,7 +331,7 @@ def _update_agenote(name: str, version: str, path: Path) -> dict[Path, str]:
             for entry in data.get("plugins", []):
                 source = entry.get("source", "")
                 if isinstance(source, dict):
-                    matches = source.get("source") == "npm" and source.get("package") == "@shinebreaker/agenote-hooks"
+                    matches = source.get("source") == "npm" and source.get("package") == "@agenote/hooks"
                 else:
                     matches = str(source).endswith("packages/agenote-hooks")
                 if matches or entry.get("name") == hooks_manifest.get("name"):

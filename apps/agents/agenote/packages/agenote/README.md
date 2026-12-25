@@ -73,7 +73,7 @@ The knowledge base itself is a set of org files, and a Python CLI handles cards,
 uv tool install git+https://github.com/ShineBreaker/monorepo.git#subdirectory=apps/agents/agenote/packages/agenote
 
 # 或：npm 跨平台二进制（无需 Python/uv）
-npm install -g @shinebreaker/agenote
+npm install -g @agenote/cli
 
 agenote init                    # set up the knowledge base, default ~/Documents/Org
 

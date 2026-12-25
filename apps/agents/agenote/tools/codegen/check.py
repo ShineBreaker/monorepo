@@ -178,7 +178,7 @@ def check_marketplace_version() -> None:
     pkg = REPO_ROOT / "packages" / "agenote-hooks"
     if not mkt_path.exists() or not pkg.exists():
         return
-    npm_package = "@shinebreaker/agenote-hooks"
+    npm_package = "@agenote/hooks"
     mkt = json.loads(mkt_path.read_text())
     entries = []
     for p in mkt.get("plugins", []):

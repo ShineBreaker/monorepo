@@ -73,7 +73,7 @@ zcode、Claude Code、Codex、oh-my-pi、opencode、Hermes 各有一个插件或
 uv tool install git+https://github.com/ShineBreaker/monorepo.git#subdirectory=apps/agents/agenote/packages/agenote
 
 # 或：npm 跨平台二进制（无需 Python/uv）
-npm install -g @shinebreaker/agenote
+npm install -g @agenote/cli
 
 agenote init                    # 初始化知识库，默认 ~/Documents/Org
 

@@ -311,7 +311,7 @@ def build_agenote(pkg: str, version: str, out: Path, mtime: int) -> list[Path]:
     artifacts = _artifacts(out)
 
     package = _npm_package(
-        "@shinebreaker/agenote",
+        "@agenote/cli",
         version,
         "跨 Agent 经验平台 CLI — 知识卡片、记忆、策展与工作流蒸馏",
         ["bin/launcher.js", "bin/agenote.js", "bin/agenote-cli.js", "bin/orgfmt.js", "README.md", "LICENSE"],
@@ -517,7 +517,7 @@ def build_agenote_skills(pkg: str, version: str, out: Path, mtime: int) -> list[
     archive = build_tarball(pkg, version, out, mtime)
     src = REPO_ROOT / "packages" / pkg
     package = _npm_package(
-        "@shinebreaker/agenote-skills",
+        "@agenote/skills",
         version,
         "agenote 的 agent skills：base / curator / review。安装后用 npx skills sync 生成各宿主链接。",
         ["skills", "README.md", "README.zh.md", "LICENSE", "CHANGELOG.md"],
@@ -540,7 +540,7 @@ def build_agenote_hooks(pkg: str, version: str, out: Path, mtime: int) -> list[P
     src = REPO_ROOT / "packages" / pkg
     manifest = json.loads((src / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
     package = _npm_package(
-        "@shinebreaker/agenote-hooks",
+        "@agenote/hooks",
         version,
         str(manifest.get("description", "agenote 的 Claude Code / Codex / ZCode 共用插件")),
         [

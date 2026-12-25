@@ -6,13 +6,13 @@
 
 ## [Unreleased]
 
-提供 npm 分发入口：`npm install -g @shinebreaker/agenote` 与 `npx @shinebreaker/agenote` 会按平台下载独立二进制并校验 SHA256，无需预装 Python/uv；一次提供 `agenote`、`agenote-cli`、`orgfmt` 三个命令。
+提供 npm 分发入口：`npm install -g @agenote/cli` 与 `npx @agenote/cli` 会按平台下载独立二进制并校验 SHA256，无需预装 Python/uv；一次提供 `agenote`、`agenote-cli`、`orgfmt` 三个命令。
 
 ---
 
 ### Added
 
-- **npm 包 `@shinebreaker/agenote`**：发布平台独立二进制（linux-x64 / linux-arm64 / darwin-x64 / darwin-arm64 / win32-x64），npm 主包提供 Node 启动器与 bin 映射，首跑从 `agenote-v<版本>` GitHub Release 拉二进制并校验 `SHA256SUMS`。
+- **npm 包 `@agenote/cli`**：发布平台独立二进制（linux-x64 / linux-arm64 / darwin-x64 / darwin-arm64 / win32-x64），npm 主包提供 Node 启动器与 bin 映射，首跑从 `agenote-v<版本>` GitHub Release 拉二进制并校验 `SHA256SUMS`。
 
 ## [0.2.9] - 2026-12-25
 

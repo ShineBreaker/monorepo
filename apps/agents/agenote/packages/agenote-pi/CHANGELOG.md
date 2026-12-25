@@ -6,13 +6,13 @@
 
 ## [Unreleased]
 
-发布到 npm 后可走 Pi 原生安装：`pi install npm:@shinebreaker/agenote-pi@<版本>`。
+发布到 npm 后可走 Pi 原生安装：`pi install npm:@agenote/pi@<版本>`。
 
 ---
 
 ### Added
 
-- **npm 包 `@shinebreaker/agenote-pi`**：npm tarball 含 `package.json`、`extensions/` 与三个随包 skill；`repository` 指向 monorepo，补 `files` 白名单。
+- **npm 包 `@agenote/pi`**：npm tarball 含 `package.json`、`extensions/` 与三个随包 skill；`repository` 指向 monorepo，补 `files` 白名单。
 
 ## [0.2.0] - 2026-12-03
 
