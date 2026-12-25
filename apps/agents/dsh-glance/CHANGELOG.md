@@ -10,6 +10,28 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ### Added
 
+- Big Bang quick-prompt popup (`dsh-glance --big-bang` or middle-click):
+  splits clipboard text into clickable word/sentence chips (Chinese
+  segmentation backed by `jieba-rs`), supports click dispatch and
+  press-drag sweep across ranges, and uses the unified borderless
+  icon-first popup stylesheet.
+- Unified popup styling: a DESIGN.md-derived popup stylesheet in
+  `src/style.rs` shared by tray menus, prompt panel, Big Bang and toast
+  popups, with consistent radii, spacing, light/dark contrast and
+  borderless icon-first rows.
+- TUI command palette (`Ctrl+P`) and `Ctrl+X` leader chords, interactive `/`
+  slash-command and `@` file-mention popups, global session search, session
+  rename/fork/archive/pin, reasoning-effort and theme switching, multi-select
+  questions, copy/export actions, and a docked 42-column Workspace sidebar
+  above 120 columns (drawer below). Bot mode shows a default 24-column
+  sidebar at ≥48 columns (drawer below) with clickable expand/collapse
+  buttons (`Ctrl+B`, `Ctrl+X b`, `/sidebar`).
+- TUI input/editing additions: `Ctrl+W` word operations, undo/redo
+  (`Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z`), prompt history at scroll edges and
+  `Ctrl+X e` to edit the prompt in `$EDITOR`.
+- Main window and shell performance: adopt Cordis shell optimizations in the
+  built-in DSH plugin client and native WebView bridge, covered by plugin
+  regression tests.
 - TUI clipboard paste: `Ctrl+V` and middle-click read the system clipboard
   (`wl-paste` with Wayland priority, `xclip` fallback) with a 750 ms timeout;
   `text/uri-list`, quoted, and escaped existing paths normalize to local
@@ -111,13 +133,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
   (no GTK/WebKit/UI-layer imports).
 - TUI Markdown rendering for every message (user/assistant/system/error,
   history and streaming) via `tui-markdown 0.3.15` with syntect code
-  highlighting, palette-driven styles, and conversation-width tables.
-- TUI Mermaid diagrams in `mermaid` fenced code blocks (`flowchart`,
-  `sequence`, `state`, `timeline`, `gitGraph`, `gantt`): a standalone
-  `src/tui/mermaid/` module ported from anomalyco/opencode's
-  `packages/cli-rs/crates/mermaid` (MIT, license kept in that directory),
-  with local `Rgba` instead of the opencode plugin ABI. Invalid syntax falls
-  back to the code block and incomplete streaming input never panics.
+  highlighting, palette-driven styles, and conversation-width tables;
+  fenced `mermaid` blocks render as syntax-highlighted code.
 - TUI rendering cache and redraw throttling: per-entry rendered lines keyed
   by text, streaming flag, width, theme mode and `NO_COLOR`, so only the
   streaming entry re-renders while it changes; the event loop redraws only
@@ -126,6 +143,13 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ### Changed
 
+- TUI rebuilt to the final opencode-style layout: per-entry revision-keyed
+  render cache with viewport slicing, palette/theme toggle, leader hints
+  and completion status in the fixed status row, and assistant Markdown
+  rendered for every visible message.
+- Desktop pet physics: raised drag and throw thresholds so ordinary drags
+  and tiny slings no longer trigger stray throws; Big Bang and popup
+  surfaces became borderless and icon-first, with full-bleed host polish.
 - TUI palette and rendering: the semantic dark/light palettes now mirror
   opencode's `opencode` theme tokens (page `#080808` / `raised.base` /
   `raised.high` / `raised.max`, border, accent and semantic colors, plus a
@@ -145,13 +169,22 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 - Single-instance routing applies to the desktop daemon and existing CLI
   flags; `--tui` must be the sole first argument and runs as a separate
   foreground terminal mode.
-- Docs: document the terminal UI contract, Markdown/Mermaid rendering (with
-  its MIT provenance), DS-Bot API mapping, OSC 7501, configuration/environment
+- Docs: document the terminal UI contract, Markdown rendering, DS-Bot API mapping, OSC 7501,
+  configuration/environment
   behavior and limitations in SPEC, CONFIGURATION, GUIDE, ARCHITECTURE and both
   READMEs.
 
 ### Fixed
 
+- TUI sidebar opening no longer leaves white padding at the bottom of the
+  terminal; Bot and Workspace views fill the full terminal width and rows.
+- DS-Bot `group_relay` turns no longer raise false completion notifications.
+- Desktop pet speech bubble is drawn above the sprite head instead of being
+  clipped behind it.
+- GUI/popup QA defects fixed, including IME Enter preedit handling and
+  full-bleed DS-Bot settings without background bleed-through; TUI QA
+  security/performance/UX findings addressed and the TUI editor, clipboard
+  and file guards hardened (unused crates pruned).
 - TUI Ctrl+C now stops an active generation on the first press in both modes
   and exits with code 130 on the next press (or when idle), instead of
   quitting immediately and leaving the server run alive.
@@ -305,7 +338,8 @@ is identical to 1.0.0.
   tag-driven GitHub Release pipeline.
 - GNU Guix package definition, desktop entry, icons and reproducible manifest.
 
-[Unreleased]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.2.0...HEAD
+[Unreleased]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.3.0...HEAD
+[1.3.0]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.2.0...dsh-glance-v1.3.0
 [1.2.0]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.1.0...dsh-glance-v1.2.0
 [1.1.0]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.0.1...dsh-glance-v1.1.0
 [1.0.1]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.0.0...dsh-glance-v1.0.1
