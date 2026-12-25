@@ -8,6 +8,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-25
+
 ### Added
 
 - Big Bang quick-prompt popup (`dsh-glance --big-bang` or middle-click):
