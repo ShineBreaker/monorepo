@@ -1,0 +1,86 @@
+name: Dependabot Auto Merge
+
+# 分类在 pull_request_target（对 Dependabot PR 有写 token）；合并等 Monorepo CI
+# 在测试过的同一 commit 上成功后由 workflow_run 执行，不 checkout PR 代码。
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_run:
+    workflows: ["Monorepo CI"]
+    types: [completed]
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.workflow_run.id }}
+  cancel-in-progress: true
+
+jobs:
+  classify:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.repository == 'ShineBreaker/monorepo'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Update auto-merge label
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          DIRECTORY: ${{ steps.metadata.outputs.directory }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+        run: |
+          # guix-center 的 %go-modules 版本与哈希需随 go.mod 手工同步到 Guix 包定义，
+          # 这类 PR 留待人工合并。
+          if [ "$DIRECTORY" = "/apps/linux/guix-center" ]; then
+            gh pr edit "$PR_URL" --remove-label automerge 2>/dev/null || true
+            exit 0
+          fi
+          case "$UPDATE_TYPE" in
+            version-update:semver-patch|version-update:semver-minor)
+              gh label create automerge --color 0e8a16 --description "Dependabot patch/minor auto-merge after Monorepo CI" --force >/dev/null 2>&1 || true
+              gh pr edit "$PR_URL" --add-label automerge
+              ;;
+            *)
+              gh pr edit "$PR_URL" --remove-label automerge 2>/dev/null || true
+              ;;
+          esac
+
+  merge:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.repository == 'ShineBreaker/monorepo'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge verified Dependabot pull requests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          prs=$(python3 -c 'import json, os; event = json.load(open(os.environ["GITHUB_EVENT_PATH"])); print(" ".join(str(pr["number"]) for pr in event["workflow_run"].get("pull_requests", [])))')
+          for pr in $prs; do
+            read -r author state head labelled < <(gh api "repos/$REPO/pulls/$pr" \
+              --jq '[.user.login, .state, .head.sha, (.labels | map(.name) | index("automerge") != null)] | @tsv')
+            if [ "$author" != "dependabot[bot]" ] || [ "$state" != "open" ] || [ "$head" != "$RUN_HEAD" ] || [ "$labelled" != "true" ]; then
+              echo "skip PR #$pr (author=$author state=$state head=$head labelled=$labelled)"
+              continue
+            fi
+            gh pr merge "$pr" --repo "$REPO" --merge --match-head-commit "$RUN_HEAD"
+          done
