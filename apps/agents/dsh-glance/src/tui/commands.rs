@@ -22,6 +22,7 @@ pub enum BuiltinCommand {
     Editor,
     Details,
     Open,
+    Sidebar,
     Theme,
     Mode,
     Help,
@@ -38,7 +39,7 @@ pub struct PickerRow {
 }
 
 impl BuiltinCommand {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::New,
         Self::Clear,
         Self::Sessions,
@@ -56,6 +57,7 @@ impl BuiltinCommand {
         Self::Editor,
         Self::Details,
         Self::Open,
+        Self::Sidebar,
         Self::Theme,
         Self::Mode,
         Self::Help,
@@ -81,6 +83,7 @@ impl BuiltinCommand {
             Self::Editor => "editor",
             Self::Details => "details",
             Self::Open => "open",
+            Self::Sidebar => "sidebar",
             Self::Theme => "theme",
             Self::Mode => "mode",
             Self::Help => "help",
@@ -111,6 +114,7 @@ impl BuiltinCommand {
             Self::Editor => i18n::t("tui.command.editor"),
             Self::Details => i18n::t("tui.command.details"),
             Self::Open => i18n::t("tui.command.open"),
+            Self::Sidebar => i18n::t("tui.command.sidebar"),
             Self::Theme => i18n::t("tui.command.theme"),
             Self::Mode => i18n::t("tui.command.mode"),
             Self::Help => i18n::t("tui.command.help"),
@@ -137,6 +141,7 @@ impl BuiltinCommand {
             Self::Editor => "Ctrl+X e",
             Self::Details => "Ctrl+X d",
             Self::Open => "Ctrl+O",
+            Self::Sidebar => "Ctrl+B",
             Self::Theme => "/theme",
             Self::Mode => "Ctrl+T",
             Self::Help => "F1",

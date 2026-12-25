@@ -39,6 +39,7 @@ pub enum ChatMode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClickAction {
     SwitchMode,
+    ToggleSidebar,
     BotSelect(usize),
     NativeNewSession,
     NativeWorkspace(String),
@@ -980,14 +981,10 @@ impl App {
             'c' => Some((BuiltinCommand::Copy, None)),
             'x' => Some((BuiltinCommand::Export, None)),
             'e' => Some((BuiltinCommand::Editor, None)),
-            'b' => None,
+            'b' => Some((BuiltinCommand::Sidebar, None)),
             'q' => Some((BuiltinCommand::Quit, None)),
             _ => None,
         };
-        if character == 'b' {
-            self.toggle_sidebar();
-            return;
-        }
         if let Some((command, argument)) = command {
             self.execute_builtin(command, argument);
         }
@@ -1125,6 +1122,13 @@ impl App {
                 } else {
                     self.set_toast(i18n::t("tui.notice.workspace_only"));
                 }
+            }
+            BuiltinCommand::Sidebar => {
+                match self.mode {
+                    ChatMode::Workspace => self.native.input.clear(),
+                    ChatMode::Bot => self.input.clear(),
+                }
+                self.toggle_sidebar();
             }
             BuiltinCommand::Theme => {
                 let setting = match argument {
@@ -2471,8 +2475,17 @@ impl App {
         self.viewport.0 > 120
     }
 
+    /// 当前模式是否满足侧栏停靠宽度：工作区沿用 >120 列停靠右侧栏，
+    /// Bot 模式默认显示左侧机器人栏（≥48 列停靠，极窄终端退回浮层抽屉）。
+    pub fn can_dock_sidebar(&self) -> bool {
+        match self.mode {
+            ChatMode::Workspace => self.viewport.0 > 120,
+            ChatMode::Bot => self.viewport.0 >= 48,
+        }
+    }
+
     pub fn sidebar_docked(&self) -> bool {
-        !self.sidebar_hidden && self.is_wide_terminal()
+        !self.sidebar_hidden && self.can_dock_sidebar()
     }
 
     pub fn sidebar_width(&self) -> u16 {
@@ -2486,18 +2499,22 @@ impl App {
     }
 
     pub fn sidebar_overlay_open(&self) -> bool {
-        !self.is_wide_terminal() && self.sidebar_overlay
+        !self.can_dock_sidebar() && self.sidebar_overlay
+    }
+
+    pub fn sidebar_visible(&self) -> bool {
+        self.sidebar_docked() || self.sidebar_overlay_open()
     }
 
     pub fn set_viewport(&mut self, width: u16, height: u16) {
         self.viewport = (width, height);
-        if self.is_wide_terminal() {
+        if self.can_dock_sidebar() {
             self.sidebar_overlay = false;
         }
     }
 
     fn toggle_sidebar(&mut self) {
-        if self.is_wide_terminal() {
+        if self.can_dock_sidebar() {
             self.sidebar_hidden = !self.sidebar_hidden;
         } else {
             self.sidebar_overlay = !self.sidebar_overlay;
@@ -3439,6 +3456,7 @@ impl App {
         let _ = y;
         match action {
             ClickAction::SwitchMode => self.toggle_mode(),
+            ClickAction::ToggleSidebar => self.toggle_sidebar(),
             ClickAction::BotSelect(index) => {
                 if self.active_run.is_some() {
                     self.set_notice_message(i18n::t("tui.notice.run_active"));
@@ -7979,17 +7997,24 @@ mod tests {
     #[test]
     fn ctrl_b_toggles_bot_left_sidebar_and_workspace_overlay() {
         let mut app = ready_app();
-        app.set_viewport(170, 45);
+        // Bot 模式 ≥48 列默认显示左侧栏，Ctrl+B / Ctrl+X b / /sidebar 均可收缩与展开。
+        app.set_viewport(100, 30);
         assert!(app.sidebar_docked());
         assert_eq!(app.sidebar_width(), 24);
         app.on_key(ctrl('b'));
         assert!(app.sidebar_hidden);
         assert!(!app.sidebar_docked());
+        assert_eq!(app.sidebar_width(), 0);
         app.on_key(ctrl('b'));
         assert!(!app.sidebar_hidden);
         assert!(app.sidebar_docked());
-        // ≤120 列终端下 Bot 模式默认全宽显示，Ctrl+B 呼出左侧抽屉浮层，Esc 收起。
-        app.set_viewport(80, 24);
+        app.execute_builtin(BuiltinCommand::Sidebar, None);
+        assert!(app.sidebar_hidden);
+        app.perform_click(ClickAction::ToggleSidebar, 0, 0);
+        assert!(!app.sidebar_hidden);
+
+        // 极窄终端（<48 列）下 Bot 侧栏退回左侧浮层抽屉，Ctrl+B 呼出、Esc 收起。
+        app.set_viewport(40, 24);
         assert!(!app.sidebar_docked());
         assert_eq!(app.sidebar_width(), 0);
         app.on_key(ctrl('b'));

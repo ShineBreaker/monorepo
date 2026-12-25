@@ -236,7 +236,7 @@ fn compute_layout(area: Rect, app: &App) -> Layout {
             (sidebar, area.x, pane_width, overlay_open)
         }
         ChatMode::Bot => {
-            let sidebar_docked = app.sidebar_docked() && area.width > 120;
+            let sidebar_docked = app.sidebar_docked() && area.width >= 48;
             let sidebar_width = if sidebar_docked {
                 24.min(area.width)
             } else {
@@ -869,11 +869,17 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
         return;
     }
     let width = inner.width as usize;
+    let show_collapse_btn = width >= 6;
+    let title_budget = if show_collapse_btn {
+        width.saturating_sub(3)
+    } else {
+        width
+    };
     let mut header: Vec<Line<'static>> = Vec::new();
     match app.selected_bot() {
         Some(row) => {
             header.push(Line::from(Span::styled(
-                truncate_to_width_ellipsis(&display_field(app, &row.display_name), width),
+                truncate_to_width_ellipsis(&display_field(app, &row.display_name), title_budget),
                 Style::default()
                     .fg(palette.text_bright)
                     .add_modifier(Modifier::BOLD),
@@ -885,7 +891,7 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
             )));
         }
         None => header.push(Line::from(Span::styled(
-            i18n::t("tui.status.no_bot"),
+            truncate_to_width_ellipsis(&i18n::t("tui.status.no_bot"), title_budget),
             Style::default().fg(palette.text_muted),
         ))),
     }
@@ -904,6 +910,20 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
         Paragraph::new(Text::from(header)).style(Style::default().bg(palette.surface)),
         header_rect,
     );
+    if show_collapse_btn && header_height >= 1 {
+        let collapse_rect = Rect::new(inner.x + inner.width.saturating_sub(3), inner.y, 3, 1);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                " ◂ ",
+                Style::default()
+                    .fg(palette.text_muted)
+                    .bg(palette.surface_high),
+            )))
+            .style(Style::default().bg(palette.surface_high)),
+            collapse_rect,
+        );
+        register_hit(app, collapse_rect, ClickAction::ToggleSidebar);
+    }
     if list_height > 0 {
         let list_rect = Rect::new(inner.x, inner.y + header_height, inner.width, list_height);
         if app.bots.is_empty() {
@@ -2070,11 +2090,72 @@ fn draw_footer_bar(
             action: ClickAction::SwitchMode,
         });
     }
-    let used_chip = chip_width.saturating_add(2).min(area.width as usize);
+    let mut used_left = chip_width;
+    if app.mode == ChatMode::Bot && used_left.saturating_add(1) < area.width as usize {
+        let expanded = app.sidebar_visible();
+        let toggle_label = if expanded {
+            i18n::t("tui.sidebar.collapse")
+        } else {
+            i18n::t("tui.sidebar.expand")
+        };
+        let mut toggle_text = String::new();
+        toggle_text.push(' ');
+        toggle_text.push_str(&toggle_label);
+        toggle_text.push(' ');
+        let avail = (area.width as usize).saturating_sub(used_left + 1);
+        let toggle_width = display_width(&toggle_text).min(avail);
+        if toggle_width > 0 {
+            let toggle_rect = Rect::new(
+                area.x + used_left as u16 + 1,
+                area.y,
+                toggle_width as u16,
+                1,
+            );
+            let toggle_style = if expanded {
+                Style::default()
+                    .fg(palette.text_muted)
+                    .bg(palette.surface_high)
+            } else {
+                Style::default()
+                    .fg(palette.accent)
+                    .bg(palette.surface_high)
+                    .add_modifier(Modifier::BOLD)
+            };
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    truncate_to_width(&toggle_text, toggle_width),
+                    toggle_style,
+                )))
+                .style(bg_style),
+                toggle_rect,
+            );
+            register_hit(app, toggle_rect, ClickAction::ToggleSidebar);
+            used_left = used_left.saturating_add(1 + toggle_width);
+        }
+    }
+    let used_chip = used_left.saturating_add(2).min(area.width as usize);
     let remaining = area.width as usize - used_chip;
-    let left_budget = display_width(left).min(remaining.saturating_sub(2));
-    let right_budget = remaining.saturating_sub(left_budget.saturating_add(2));
-    let right_spans = clip_spans_ellipsis(hint_spans(hint, palette), right_budget);
+    let desired_left = display_width(left);
+    let right_all = hint_spans(hint, palette);
+    let desired_right: usize = right_all.iter().map(Span::width).sum();
+    let (left_budget, right_budget) = if desired_left + desired_right + 2 <= remaining {
+        (desired_left, desired_right)
+    } else if desired_right > 0 && remaining >= 50 {
+        // 较宽底栏上左侧若为超长错误/路径，保留至少 24 列给右侧快捷键提示（如 Ctrl+R / F1 / Ctrl+B）。
+        let right_min = desired_right.min(24);
+        let left_cap = desired_left.min(remaining.saturating_sub(right_min.saturating_add(2)));
+        (
+            left_cap,
+            remaining.saturating_sub(left_cap.saturating_add(2)),
+        )
+    } else {
+        let left_cap = desired_left.min(remaining.saturating_sub(2));
+        (
+            left_cap,
+            remaining.saturating_sub(left_cap.saturating_add(2)),
+        )
+    };
+    let right_spans = clip_spans_ellipsis(right_all, right_budget);
     let right_width: usize = right_spans.iter().map(Span::width).sum();
     if left_budget > 0 {
         let left_text = truncate_to_width_ellipsis(left, left_budget);
@@ -4903,23 +4984,24 @@ mod tests {
     fn renders_chat_surface_with_prompt_and_footer_at_80x24() {
         let mut app = app_with_bots("Bot A");
         let screen = render_to_string(&mut app, 80, 24);
-        // ≤120 列终端下 Bot 模式默认全宽显示（无停靠侧栏），连接信息与 bot 状态在页脚与提示框呈现。
+        // Bot 模式在 ≥48 列默认显示左侧 24 列侧栏，并带有可点击的展开/收起按钮。
         assert!(screen.contains(&i18n::t("tui.conn.connected")));
         assert!(screen.contains("http://127.0.0.1:17830"));
         assert!(screen.contains("Bot A"));
         assert!(screen.contains("你好"));
         assert!(screen.contains(&i18n::t("tui.input.placeholder")));
-        assert!(!screen.contains(&i18n::t("tui.bots.main_tag")));
+        assert!(screen.contains(&i18n::t("tui.bots.main_tag")));
+        assert!(screen.contains(&i18n::t("tui.sidebar.collapse")));
         assert!(screen.contains('┃'));
         assert!(screen.contains('╹'));
         assert!(screen.contains('▀'));
         assert!(!screen.contains(&i18n::t("tui.chat.role_user")));
 
-        // 宽终端（>120 列）停靠左侧 24 列侧栏，显示机器人列表与 [主] 标签。
-        let screen = render_to_string(&mut app, 170, 45);
-        assert!(screen.contains(&i18n::t("tui.bots.main_tag")));
-        assert!(screen.contains(&i18n::t("tui.state.working")));
-        assert!(screen.contains("http://127.0.0.1:17830"));
+        // 收起侧栏后页脚按钮切换为「展开」提示，会话区占满全宽。
+        app.sidebar_hidden = true;
+        let collapsed = render_to_string(&mut app, 80, 24);
+        assert!(!collapsed.contains(&i18n::t("tui.bots.main_tag")));
+        assert!(collapsed.contains(&i18n::t("tui.sidebar.expand")));
     }
 
     #[test]
@@ -6195,22 +6277,64 @@ mod tests {
     }
 
     #[test]
-    fn bot_narrow_defaults_fullscreen_and_ctrl_b_opens_left_overlay() {
+    fn bot_sidebar_toggle_button_and_narrow_overlay_work() {
+        // 常规宽度（100×30）下默认显示左侧栏，点击侧栏顶部/页脚按钮即可收缩和展开。
         let mut app = app_with_bots("Bot A");
         let _ = render_to_string(&mut app, 100, 30);
         let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 100, 30), &app);
-        assert_eq!(layout.sidebar.width, 0, "≤120 cols defaults to full width");
-        assert_eq!(layout.conversation.width, 96);
+        assert_eq!(layout.sidebar.width, 24);
+        let toggle_regions: Vec<_> = app
+            .hit_regions
+            .iter()
+            .filter(|region| region.action == ClickAction::ToggleSidebar)
+            .map(|region| region.rect)
+            .collect();
+        assert_eq!(
+            toggle_regions.len(),
+            2,
+            "sidebar header + footer toggle buttons must both be registered"
+        );
+        // 点击页脚收起按钮 -> 隐藏侧栏占满全宽。
+        let footer_btn = toggle_regions[1];
+        app.on_mouse(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: footer_btn.x,
+            row: footer_btn.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(app.sidebar_hidden);
+        let _ = render_to_string(&mut app, 100, 30);
+        let collapsed_layout =
+            super::compute_layout(ratatui::layout::Rect::new(0, 0, 100, 30), &app);
+        assert_eq!(collapsed_layout.sidebar.width, 0);
+        assert_eq!(collapsed_layout.conversation.width, 96);
+        // 再次点击页脚展开按钮 -> 恢复左侧栏。
+        let expand_btn = app
+            .hit_regions
+            .iter()
+            .find(|region| region.action == ClickAction::ToggleSidebar)
+            .expect("expand button")
+            .rect;
+        app.on_mouse(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: expand_btn.x,
+            row: expand_btn.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(!app.sidebar_hidden);
+
+        // 极窄终端（<48 列）退回浮层抽屉，Ctrl+B 呼出、Esc 关闭。
+        let _ = render_to_string(&mut app, 40, 24);
+        let narrow = super::compute_layout(ratatui::layout::Rect::new(0, 0, 40, 24), &app);
+        assert_eq!(narrow.sidebar.width, 0);
         let palette = super::Look::new(&app).palette;
         app.on_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
         assert!(app.sidebar_overlay_open());
-        let buffer = render_buffer(&mut app, 100, 30);
+        let buffer = render_buffer(&mut app, 40, 24);
         assert_eq!(cell(&buffer, 4, 10).bg, palette.surface);
-        assert_eq!(cell(&buffer, 60, 10).bg, palette.scrim);
+        assert_eq!(cell(&buffer, 30, 10).bg, palette.scrim);
         app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         assert!(!app.sidebar_overlay_open());
-        let buffer = render_buffer(&mut app, 100, 30);
-        assert_eq!(cell(&buffer, 4, 10).bg, palette.background);
     }
 
     #[test]
