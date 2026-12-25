@@ -13,6 +13,8 @@ pub const TASK_TEXT_MAX: usize = 40;
 pub const GOAL_UPDATE_TOOL: &str = "update_goal";
 /// 等待用户选择题答复的工具名：归为等待确认而非普通工作。
 pub const USER_QUESTION_TOOL: &str = "ask_user_question";
+/// DS-Bot 群聊中继会话的内部转发工具名：只把群消息派发给成员 bot，不代表真实任务完成。
+pub const GROUP_RELAY_TOOL: &str = "group_relay";
 
 /// 六档工作状态（索引对应 `animations.events.workStatus` 数组，不可在中间插档）。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -95,6 +97,194 @@ pub struct TurnContext {
     pub goal_round: bool,
     /// 本轮是否调用过 `update_goal` 收尾。
     pub closing: Option<Closing>,
+    /// 本轮是否为 DS-Bot 群聊中继转发轮（仅调用 `group_relay` 或其 PTC 包装，非真实回答完成）。
+    pub group_relay: bool,
+}
+
+fn is_valid_relay_arg_obj(inner: &str) -> bool {
+    let inner = inner.trim();
+    if inner.is_empty() {
+        return true;
+    }
+    let Some(rest) = inner.strip_prefix("roundId:") else {
+        return false;
+    };
+    let rest = rest.trim();
+    let Some(quoted) = rest.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
+        return false;
+    };
+    !quoted.is_empty()
+        && quoted
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+}
+
+fn is_relay_dual_contract_tail(tail: &str) -> bool {
+    const EXPECTED: [&str; 10] = [
+        "if",
+        "(typeof",
+        "inspect",
+        "===",
+        "'function')",
+        "{",
+        "inspect(r);",
+        "return",
+        "}",
+        "return",
+    ];
+    let tokens: Vec<&str> = tail.split_whitespace().collect();
+    tokens.len() == EXPECTED.len() + 1
+        && tokens[..EXPECTED.len()] == EXPECTED
+        && tokens[EXPECTED.len()] == "r"
+}
+
+fn is_group_relay_run_code(code: &str) -> bool {
+    let Some((prefix, rest)) = code.trim().split_once("tools.group_relay({") else {
+        return false;
+    };
+    let Some((inner, after_call)) = rest.split_once("})") else {
+        return false;
+    };
+    if !is_valid_relay_arg_obj(inner) {
+        return false;
+    }
+    let prefix_tokens: Vec<&str> = prefix.split_whitespace().collect();
+    let after = after_call.trim();
+    if after.is_empty() {
+        return prefix_tokens == ["await"] || prefix_tokens == ["return", "await"];
+    }
+    let Some(tail) = after.strip_prefix(';') else {
+        return false;
+    };
+    if prefix_tokens == ["const", "r", "=", "await"] {
+        return is_relay_dual_contract_tail(tail);
+    }
+    if prefix_tokens
+        == [
+            "await", "(async", "()", "=>", "{", "const", "r", "=", "await",
+        ]
+    {
+        return tail
+            .trim()
+            .strip_suffix("})()")
+            .is_some_and(is_relay_dual_contract_tail);
+    }
+    false
+}
+
+/// 判断一条 `tool/call` 事件（或 `assistant/message` 中的 `tool-call` 块）是否为 DS-Bot 群聊中继调用。
+/// 精确匹配直调 `group_relay` 及 DS-Bot 合成的 `run_code` PTC 包装，避免误伤普通脚本。
+pub fn is_group_relay_tool_call(data: &Value) -> bool {
+    let Some(name) = data.get("name").and_then(Value::as_str) else {
+        return false;
+    };
+    if name == GROUP_RELAY_TOOL {
+        return true;
+    }
+    if name != "run_code" {
+        return false;
+    }
+    let raw_args = data.get("arguments").or_else(|| data.get("input"));
+    let parsed_owned;
+    let args_obj = match raw_args {
+        Some(Value::Object(map)) => map,
+        Some(Value::String(text)) => {
+            let Ok(Value::Object(map)) = serde_json::from_str::<Value>(text) else {
+                return false;
+            };
+            parsed_owned = map;
+            &parsed_owned
+        }
+        _ => return false,
+    };
+    args_obj
+        .get("code")
+        .and_then(Value::as_str)
+        .is_some_and(is_group_relay_run_code)
+}
+
+/// 判断一条 `user/message` 是否为成员 bot 回帖到群聊中继会话的内部消息（`kind=bot, form=relay, role=post`）。
+/// 成员 bot 自身收到的群任务是 `role=room`，不会被误判。
+pub fn is_group_relay_post_message(data: &Value) -> bool {
+    let Some(source) = data.get("source") else {
+        return false;
+    };
+    source.get("kind").and_then(Value::as_str) == Some("bot")
+        && source.get("form").and_then(Value::as_str) == Some("relay")
+        && source.get("role").and_then(Value::as_str) == Some("post")
+}
+
+/// 根据 `session/events` 返回的末尾记录判断刚刚结束的回合是否为 DS-Bot 群聊中继回合。
+/// 仅在最后回合出现 `group_relay`（或 `role=post` 群回帖）且无其它真实工具调用时返回 `true`。
+pub fn is_group_relay_turn_records(records: &[Value]) -> bool {
+    if records.is_empty() {
+        return false;
+    }
+    fn event_of(record: &Value) -> &Value {
+        record.get("event").unwrap_or(record)
+    }
+    fn type_of(record: &Value) -> Option<&str> {
+        event_of(record).get("type").and_then(Value::as_str)
+    }
+
+    let start = records
+        .iter()
+        .rposition(|record| type_of(record) == Some("turn/start"))
+        .unwrap_or_else(|| {
+            // 若分页窗口内未包含 turn/start，则截取最后一个非末尾 turn/end 之后的事件。
+            let search_end = records
+                .iter()
+                .rposition(|record| type_of(record) != Some("turn/end"))
+                .map_or(0, |index| index + 1);
+            records[..search_end]
+                .iter()
+                .rposition(|record| type_of(record) == Some("turn/end"))
+                .map_or(0, |index| index + 1)
+        });
+
+    let mut saw_relay_tool = false;
+    let mut saw_relay_post = false;
+    let mut saw_other_tool = false;
+
+    for record in &records[start..] {
+        let ev = event_of(record);
+        let Some(event_type) = ev.get("type").and_then(Value::as_str) else {
+            continue;
+        };
+        let data = ev.get("data").unwrap_or(&Value::Null);
+        match event_type {
+            "tool/call" => {
+                if is_group_relay_tool_call(data) {
+                    saw_relay_tool = true;
+                } else {
+                    saw_other_tool = true;
+                }
+            }
+            "assistant/message" => {
+                if let Some(blocks) = data
+                    .get("message")
+                    .and_then(|msg| msg.get("content"))
+                    .and_then(Value::as_array)
+                {
+                    for block in blocks {
+                        if block.get("type").and_then(Value::as_str) == Some("tool-call") {
+                            if is_group_relay_tool_call(block) {
+                                saw_relay_tool = true;
+                            } else {
+                                saw_other_tool = true;
+                            }
+                        }
+                    }
+                }
+            }
+            "user/message" if is_group_relay_post_message(data) => {
+                saw_relay_post = true;
+            }
+            _ => {}
+        }
+    }
+
+    (saw_relay_tool || saw_relay_post) && !saw_other_tool
 }
 
 /// 解析 `update_goal` 的 arguments（JSON 字符串）→ 收尾动作；非法 JSON/非收尾动作返回 `None`。
@@ -150,7 +340,13 @@ pub fn reduce_work_status(
                 .and_then(Value::as_str)
                 .unwrap_or("");
             match kind {
-                "completed" => Some(completed_state(turn)),
+                "completed" => {
+                    if turn.is_some_and(|context| context.group_relay) {
+                        None
+                    } else {
+                        Some(completed_state(turn))
+                    }
+                }
                 "error" | "max-tokens" | "timeout" => Some(WorkState::Error),
                 // aborted / blocked / interrupted / forked / 未知：结束并清理会话
                 _ => None,
@@ -471,6 +667,7 @@ mod tests {
             completed_state(Some(&TurnContext {
                 goal_round: true,
                 closing: None,
+                ..TurnContext::default()
             })),
             WorkState::Result
         );
@@ -478,6 +675,7 @@ mod tests {
             completed_state(Some(&TurnContext {
                 goal_round: true,
                 closing: Some(Closing::Complete),
+                ..TurnContext::default()
             })),
             WorkState::Success
         );
@@ -485,6 +683,7 @@ mod tests {
             completed_state(Some(&TurnContext {
                 goal_round: true,
                 closing: Some(Closing::Blocked),
+                ..TurnContext::default()
             })),
             WorkState::Error
         );
@@ -547,6 +746,7 @@ mod tests {
         let goal_mid = TurnContext {
             goal_round: true,
             closing: None,
+            ..TurnContext::default()
         };
         assert_eq!(
             reduce_work_status("turn/end", &end("completed"), Some(&goal_mid)),
@@ -555,10 +755,23 @@ mod tests {
         let goal_complete = TurnContext {
             goal_round: true,
             closing: Some(Closing::Complete),
+            ..TurnContext::default()
         };
         assert_eq!(
             reduce_work_status("turn/end", &end("completed"), Some(&goal_complete)),
             Some(WorkState::Success)
+        );
+        let relay_turn = TurnContext {
+            group_relay: true,
+            ..TurnContext::default()
+        };
+        assert_eq!(
+            reduce_work_status("turn/end", &end("completed"), Some(&relay_turn)),
+            None
+        );
+        assert_eq!(
+            reduce_work_status("turn/end", &end("error"), Some(&relay_turn)),
+            Some(WorkState::Error)
         );
         assert_eq!(
             reduce_work_status("turn/start", &json!({}), Some(&goal_mid)),
@@ -568,6 +781,76 @@ mod tests {
             reduce_work_status("tool/result", &json!({}), Some(&goal_mid)),
             Some(WorkState::Result)
         );
+    }
+
+    #[test]
+    fn detects_group_relay_tool_calls_and_turn_records_without_false_positives() {
+        // 直调 group_relay
+        assert!(is_group_relay_tool_call(&json!({
+            "name": "group_relay",
+            "arguments": "{\"roundId\":\"1798166410810-2cfe698d\"}"
+        })));
+        // PTC run_code 合成包装（function-body / IIFE / legacy）
+        assert!(is_group_relay_tool_call(&json!({
+            "name": "run_code",
+            "arguments": json!({
+                "code": "const r = await tools.group_relay({ roundId: \"1798166410810-2cfe698d\" }); if (typeof inspect === 'function') { inspect(r); return } return r"
+            }).to_string()
+        })));
+        assert!(is_group_relay_tool_call(&json!({
+            "name": "run_code",
+            "arguments": {
+                "code": "await (async () => { const r = await tools.group_relay({ roundId: \"1798166410810-2cfe698d\" }); if (typeof inspect === 'function') { inspect(r); return } return r })()"
+            }
+        })));
+        assert!(is_group_relay_tool_call(&json!({
+            "name": "run_code",
+            "arguments": { "code": "return await tools.group_relay({})" }
+        })));
+        // 普通 run_code 只是提到 group_relay 字样不得误判
+        assert!(!is_group_relay_tool_call(&json!({
+            "name": "run_code",
+            "arguments": { "code": "console.log('group_relay')" }
+        })));
+        assert!(!is_group_relay_tool_call(
+            &json!({ "name": "read_group_chat" })
+        ));
+
+        // 成员 bot 回帖到群中继会话（role=post）vs 成员 bot 自身收到的群任务（role=room）
+        assert!(is_group_relay_post_message(&json!({
+            "source": { "kind": "bot", "form": "relay", "role": "post" }
+        })));
+        assert!(!is_group_relay_post_message(&json!({
+            "source": { "kind": "bot", "form": "relay", "role": "room" }
+        })));
+
+        // 群中继完整回合记录 → true
+        assert!(is_group_relay_turn_records(&[
+            json!({ "type": "event", "event": { "seq": 251, "type": "turn/start", "data": {} } }),
+            json!({ "type": "event", "event": { "seq": 254, "type": "user/message", "data": { "source": { "kind": "user" } } } }),
+            json!({ "type": "event", "event": { "seq": 256, "type": "tool/call", "data": { "name": "group_relay", "arguments": "{\"roundId\":\"abc-1\"}" } } }),
+            json!({ "type": "event", "event": { "seq": 257, "type": "tool/result", "data": {} } }),
+            json!({ "type": "event", "event": { "seq": 259, "type": "turn/end", "data": { "reason": { "kind": "completed" } } } }),
+        ]));
+
+        // 成员 bot 真实工作回合 → false
+        assert!(!is_group_relay_turn_records(&[
+            json!({ "type": "event", "event": { "seq": 10, "type": "turn/start", "data": {} } }),
+            json!({ "type": "event", "event": { "seq": 11, "type": "user/message", "data": { "source": { "kind": "bot", "form": "relay", "role": "room" } } } }),
+            json!({ "type": "event", "event": { "seq": 12, "type": "tool/call", "data": { "name": "bash", "arguments": "{}" } } }),
+            json!({ "type": "event", "event": { "seq": 13, "type": "tool/result", "data": {} } }),
+            json!({ "type": "event", "event": { "seq": 14, "type": "turn/end", "data": { "reason": { "kind": "completed" } } } }),
+        ]));
+
+        // 仅看最后一轮：前面有 group_relay、最后是普通工具调用时不得误判
+        assert!(!is_group_relay_turn_records(&[
+            json!({ "type": "event", "event": { "seq": 1, "type": "turn/start", "data": {} } }),
+            json!({ "type": "event", "event": { "seq": 2, "type": "tool/call", "data": { "name": "group_relay" } } }),
+            json!({ "type": "event", "event": { "seq": 3, "type": "turn/end", "data": { "reason": { "kind": "completed" } } } }),
+            json!({ "type": "event", "event": { "seq": 4, "type": "turn/start", "data": {} } }),
+            json!({ "type": "event", "event": { "seq": 5, "type": "tool/call", "data": { "name": "read" } } }),
+            json!({ "type": "event", "event": { "seq": 6, "type": "turn/end", "data": { "reason": { "kind": "completed" } } } }),
+        ]));
     }
 
     #[test]

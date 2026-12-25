@@ -739,6 +739,10 @@ impl DshClient {
             .collect();
         let mut observed: HashSet<String> = HashSet::new();
         let mut pending_ready: HashMap<String, tokio::time::Instant> = HashMap::new();
+        // 已确认为 DS-Bot 群聊中继（仅跑 group_relay）的会话：抑制假「已完成」提醒与状态闪动。
+        let mut group_relay_sessions: HashSet<String> = HashSet::new();
+        // 已向 UI 发送过 Working 且尚未收尾的会话；抑制其首轮 Done 时改发 Removed 清回空闲。
+        let mut working_reported: HashSet<String> = HashSet::new();
         let mut mode = if work.is_some() {
             WorkMode::Observe
         } else {
@@ -778,6 +782,9 @@ impl DshClient {
             })
             .collect();
         for event in tracker.seed(&summaries) {
+            if matches!(&event, SessionEvent::Working { .. }) {
+                working_reported.insert(event.session_id().to_owned());
+            }
             if events.send(event).await.is_err() {
                 return Ok(());
             }
@@ -814,14 +821,89 @@ impl DshClient {
                                 }
                                 let removed_session = removed_session_id(&events_frame);
                                 for event in tracker.ingest(&events_frame) {
-                                    let event = self.with_fresh_title(event).await;
                                     let session_id = event.session_id().to_owned();
+                                    let event = match event {
+                                        SessionEvent::Working { .. } => {
+                                            if matches!(mode, WorkMode::Observe)
+                                                && work.is_some()
+                                                && !open_observe(
+                                                    &session_id,
+                                                    &mut routes,
+                                                    &mut observed,
+                                                    &mut pending_ready,
+                                                    &commands,
+                                                    observe_ready_timeout,
+                                                )
+                                                .await
+                                            {
+                                                return Err(ConnectError::Disconnected);
+                                            }
+                                            if group_relay_sessions.contains(&session_id) {
+                                                continue;
+                                            }
+                                            working_reported.insert(session_id.clone());
+                                            event
+                                        }
+                                        SessionEvent::Done { .. } => {
+                                            let is_relay = if group_relay_sessions
+                                                .contains(&session_id)
+                                            {
+                                                true
+                                            } else if self
+                                                .last_turn_was_group_relay(&session_id)
+                                                .await
+                                            {
+                                                group_relay_sessions.insert(session_id.clone());
+                                                true
+                                            } else {
+                                                false
+                                            };
+                                            if is_relay {
+                                                log::debug!(
+                                                    "suppressing DS-Bot group relay completion for {session_id}"
+                                                );
+                                                // 若首轮 observe 流晚到错过了 tool/call(group_relay) 但收到了 turn/end，
+                                                // 立即通知桌宠状态机清掉待判定的 1.5s 完成闸，避免误触发庆祝。
+                                                if matches!(mode, WorkMode::Observe) {
+                                                    if let Some(work_sender) = work {
+                                                        if work_sender
+                                                            .send(WorkStreamMsg::Closed {
+                                                                session_id: session_id.clone(),
+                                                                error: None,
+                                                            })
+                                                            .await
+                                                            .is_err()
+                                                        {
+                                                            return Ok(());
+                                                        }
+                                                    }
+                                                }
+                                                if working_reported.remove(&session_id) {
+                                                    SessionEvent::Removed {
+                                                        session_id: session_id.clone(),
+                                                    }
+                                                } else {
+                                                    continue;
+                                                }
+                                            } else {
+                                                working_reported.remove(&session_id);
+                                                self.with_fresh_title(event).await
+                                            }
+                                        }
+                                        SessionEvent::Error { .. }
+                                        | SessionEvent::Removed { .. } => {
+                                            working_reported.remove(&session_id);
+                                            self.with_fresh_title(event).await
+                                        }
+                                        SessionEvent::NeedsInput { .. } => {
+                                            self.with_fresh_title(event).await
+                                        }
+                                    };
                                     if matches!(mode, WorkMode::Observe)
                                         && work.is_some()
                                         && matches!(
                                             &event,
-                                            SessionEvent::Working { .. }
-                                                | SessionEvent::NeedsInput { .. }
+                                            SessionEvent::NeedsInput { .. }
                                                 | SessionEvent::Error { .. }
                                         )
                                         && !open_observe(
@@ -868,6 +950,8 @@ impl DshClient {
                                     )
                                     .await;
                                     session_meta.remove(&session_id);
+                                    group_relay_sessions.remove(&session_id);
+                                    working_reported.remove(&session_id);
                                     if notify_closed {
                                         if let Some(work_sender) = work {
                                             if work_sender
@@ -942,6 +1026,22 @@ impl DshClient {
                                 } else {
                                     match parsed {
                                         Some(ObserveFrame::Event(event)) => {
+                                            if event.event_type == "tool/call" {
+                                                if crate::pet::status::is_group_relay_tool_call(
+                                                    &event.data,
+                                                ) {
+                                                    group_relay_sessions
+                                                        .insert(session_id.clone());
+                                                } else {
+                                                    group_relay_sessions.remove(&session_id);
+                                                }
+                                            } else if event.event_type == "user/message"
+                                                && crate::pet::status::is_group_relay_post_message(
+                                                    &event.data,
+                                                )
+                                            {
+                                                group_relay_sessions.insert(session_id.clone());
+                                            }
                                             let meta = meta_for(&session_meta, &session_id);
                                             let work_event = WorkEvent {
                                                 session_id,
@@ -1101,6 +1201,31 @@ impl DshClient {
         match self.session_title(&session_id).await {
             Ok(Some(title)) => event.with_title(title),
             _ => event,
+        }
+    }
+
+    /// 查询该会话刚刚结束的回合是否为 DS-Bot 群聊中继回合（`group_relay`）；
+    /// 接口缺失或读取失败一律按 `false` 放行，兼容旧版 DSH。
+    async fn last_turn_was_group_relay(&self, session_id: &str) -> bool {
+        #[derive(Deserialize)]
+        struct EventsPage {
+            #[serde(default)]
+            records: Vec<Value>,
+        }
+        let page: Result<EventsPage, _> = self
+            .rpc(
+                "session/events",
+                json!({
+                    "request": {
+                        "address": { "kind": "session", "sessionId": session_id },
+                        "maxMessages": 6,
+                    }
+                }),
+            )
+            .await;
+        match page {
+            Ok(page) => crate::pet::status::is_group_relay_turn_records(&page.records),
+            Err(_) => false,
         }
     }
 
@@ -2219,6 +2344,7 @@ mod tests {
         calls: Mutex<Vec<(String, Value)>>,
         frames: AsyncMutex<UnboundedReceiver<MockPush>>,
         sessions: Mutex<Vec<Value>>,
+        session_events: Mutex<std::collections::HashMap<String, Vec<Value>>>,
         projections_delay: Mutex<Duration>,
         proxy_login_cookie: std::sync::atomic::AtomicBool,
         pongs: AtomicUsize,
@@ -2350,6 +2476,14 @@ mod tests {
             *self.state.sessions.lock().unwrap() = sessions;
         }
 
+        fn set_session_events(&self, session_id: &str, records: Vec<Value>) {
+            self.state
+                .session_events
+                .lock()
+                .unwrap()
+                .insert(session_id.to_owned(), records);
+        }
+
         fn set_projections_delay(&self, delay: Duration) {
             *self.state.projections_delay.lock().unwrap() = delay;
         }
@@ -2375,6 +2509,7 @@ mod tests {
             calls: Mutex::new(Vec::new()),
             frames: AsyncMutex::new(receiver),
             sessions: Mutex::new(Vec::new()),
+            session_events: Mutex::new(std::collections::HashMap::new()),
             projections_delay: Mutex::new(Duration::ZERO),
             proxy_login_cookie: std::sync::atomic::AtomicBool::new(false),
             pongs: AtomicUsize::new(0),
@@ -2705,6 +2840,19 @@ mod tests {
                     "ok": true,
                     "value": { "kind": "sequenced", "asOfSeq": 3, "values": { "title": "最新标题" } },
                 }))
+            }
+            "session/events" => {
+                let sid = envelope["payload"]["args"]["request"]["address"]["sessionId"]
+                    .as_str()
+                    .unwrap_or("");
+                let records = state.session_events.lock().unwrap().get(sid).cloned();
+                match records {
+                    Some(records) => reply(json!({
+                        "ok": true,
+                        "value": { "cursor": records.len(), "records": records, "hasMore": false },
+                    })),
+                    None => http_response(404, "Not Found", &[], "not found"),
+                }
             }
             "session/prompt" => reply(json!({ "ok": true, "value": { "accepted": true } })),
             _ => http_response(404, "Not Found", &[], "not found"),
@@ -4883,5 +5031,92 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn subscribe_suppresses_ds_bot_group_relay_done_and_cancels_pet_settle() {
+        let mock = spawn_mock().await;
+        mock.set_session_events(
+            "session-room-systemg",
+            vec![
+                json!({ "type": "event", "event": { "seq": 1, "type": "turn/start", "data": {} } }),
+                json!({ "type": "event", "event": { "seq": 2, "type": "user/message", "data": { "source": { "kind": "user" } } } }),
+                json!({ "type": "event", "event": { "seq": 3, "type": "tool/call", "data": { "name": "group_relay", "arguments": "{\"roundId\":\"r1\"}" } } }),
+                json!({ "type": "event", "event": { "seq": 4, "type": "tool/result", "data": {} } }),
+                json!({ "type": "event", "event": { "seq": 5, "type": "turn/end", "data": { "reason": { "kind": "completed" } } } }),
+            ],
+        );
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let client = connect_to(&mock, dir.paths()).await.unwrap();
+        let (sender, receiver) = async_channel::unbounded();
+        let (work_tx, work_rx) = async_channel::unbounded();
+        let task = tokio::spawn({
+            let client = client.clone();
+            async move { client.subscribe_with_work(&sender, Some(&work_tx)).await }
+        });
+
+        // 模拟群中继在 15ms 内极速跑完（observe 流尚未就绪前状态已切回 false）：
+        mock.push(json!({
+            "type": "emit",
+            "event": "api-session/added",
+            "args": [{ "sessionId": "session-room-systemg", "running": false, "projections": { "values": { "title": "SystemG" } } }],
+        }));
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-room-systemg", true] }));
+        assert_eq!(
+            next_event(&receiver).await,
+            Some(SessionEvent::Working {
+                session_id: "session-room-systemg".into(),
+                title: Some("SystemG".into()),
+            })
+        );
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-room-systemg", false] }));
+        // 首次发现为群聊中继：把先前的 Working 静默清回空闲（Removed），绝不发 Done。
+        assert_eq!(
+            next_event(&receiver).await,
+            Some(SessionEvent::Removed {
+                session_id: "session-room-systemg".into(),
+            })
+        );
+        // 同时给桌宠状态机发 Closed，清掉竞态下可能已排队的 1.5s 完成闸。
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), work_rx.recv())
+                .await
+                .unwrap()
+                .ok(),
+            Some(WorkStreamMsg::Closed {
+                session_id: "session-room-systemg".into(),
+                error: None,
+            })
+        );
+
+        // 同一群第二条消息：已知是群中继会话，既不闪 Working 也不发 Done；紧接着普通成员 bot 仍正常报告 Done。
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-room-systemg", true] }));
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-room-systemg", false] }));
+        mock.push(json!({
+            "type": "emit",
+            "event": "api-session/added",
+            "args": [{ "sessionId": "session-member-1", "running": true, "projections": { "values": { "title": "瑞树 · SystemG" } } }],
+        }));
+        assert_eq!(
+            next_event(&receiver).await,
+            Some(SessionEvent::Working {
+                session_id: "session-member-1".into(),
+                title: Some("瑞树 · SystemG".into()),
+            })
+        );
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-member-1", false] }));
+        assert_eq!(
+            next_event(&receiver).await,
+            Some(SessionEvent::Done {
+                session_id: "session-member-1".into(),
+                title: Some("最新标题".into()),
+            })
+        );
+
+        drop(receiver);
+        drop(work_rx);
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-member-1", true] }));
+        let _ = task.await.unwrap();
     }
 }

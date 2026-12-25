@@ -6,8 +6,9 @@
 //! `WatchInput::Tick` 推进，便于注入合成时间测试。
 
 use super::status::{
-    current_task_from_todo, goal_update_action, reduce_work_status, TurnContext, WorkState,
-    WorkStatusSnapshot, WorkStatusStore, GOAL_UPDATE_TOOL, TASK_TEXT_MAX,
+    current_task_from_todo, goal_update_action, is_group_relay_post_message,
+    is_group_relay_tool_call, reduce_work_status, TurnContext, WorkState, WorkStatusSnapshot,
+    WorkStatusStore, GOAL_UPDATE_TOOL, GROUP_RELAY_TOOL, TASK_TEXT_MAX,
 };
 use crate::dsh_client::{FallbackUpdate, SessionMeta, WorkEvent};
 use crate::i18n::{t, t_args};
@@ -243,13 +244,14 @@ fn tool_call_id_of(data: &Value) -> Option<String> {
 
 // ---- 最小工具详情（完整文案表按规格 D20 可推迟；账本测试不依赖文案表） ----
 
-const SILENT_TOOLS: [&str; 6] = [
+const SILENT_TOOLS: [&str; 7] = [
     "todo_write",
     "ask_user_question",
     "create_goal",
     "get_goal",
     "update_goal",
     "exit_plan_mode",
+    GROUP_RELAY_TOOL,
 ];
 const MAX_ARGS_CHARS: usize = 64 * 1024;
 const TARGET_DISPLAY_MAX: usize = 20;
@@ -507,6 +509,9 @@ pub struct WorkStatusMachine {
     fallback_seq: u64,
     saw_user_message: BTreeSet<String>,
     silent_sessions: BTreeSet<String>,
+    /// 已确认为 DS-Bot 群聊中继的会话：后续中继轮不再闪现 thinking/working 或庆祝完成；
+    /// 若出现真实非中继工具调用则自动移出。
+    relay_sessions: BTreeSet<String>,
     // 工具详情生成器：测试可注入 detail 字符串或未来替换文案表；None 用内置最小实现。
     tool_detail_provider: Option<ToolDetailProvider>,
     // completion-settle dispose 语义：禁用后续完成判定。
@@ -539,6 +544,7 @@ impl WorkStatusMachine {
             fallback_seq: 0,
             saw_user_message: BTreeSet::new(),
             silent_sessions: BTreeSet::new(),
+            relay_sessions: BTreeSet::new(),
             tool_detail_provider: None,
             settle_disposed: false,
             epoch: None,
@@ -664,6 +670,7 @@ impl WorkStatusMachine {
         self.fallback_seq = 0;
         self.saw_user_message.clear();
         self.silent_sessions.clear();
+        self.relay_sessions.clear();
     }
 
     fn handle_work(
@@ -720,6 +727,16 @@ impl WorkStatusMachine {
             return;
         }
         if event_type == "user/message" {
+            if is_group_relay_post_message(&event.data) || self.relay_sessions.contains(&session_id)
+            {
+                self.relay_sessions.insert(session_id.clone());
+                self.turn_flags
+                    .entry(session_id.clone())
+                    .or_default()
+                    .group_relay = true;
+                self.awaiting_first_user.remove(&session_id);
+                return;
+            }
             let kind = event
                 .data
                 .get("source")
@@ -742,8 +759,14 @@ impl WorkStatusMachine {
             return;
         }
         if event_type == "turn/start" {
-            self.turn_flags
-                .insert(session_id.clone(), TurnContext::default());
+            let group_relay = self.relay_sessions.contains(&session_id);
+            self.turn_flags.insert(
+                session_id.clone(),
+                TurnContext {
+                    group_relay,
+                    ..TurnContext::default()
+                },
+            );
             self.awaiting_first_user.insert(session_id.clone());
             self.store.set_task(&session_id, None, now_ms);
             self.last_todo.remove(&session_id);
@@ -751,20 +774,46 @@ impl WorkStatusMachine {
             self.publish(now, outputs);
             return;
         }
-        if event_type == "tool/call"
-            && event.data.get("name").and_then(Value::as_str) == Some(GOAL_UPDATE_TOOL)
-        {
-            let args = event
-                .data
-                .get("arguments")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            if let Some(action) = goal_update_action(args) {
-                self.turn_flags
-                    .entry(session_id.clone())
-                    .or_default()
-                    .closing = Some(action);
+        if event_type == "tool/call" {
+            if is_group_relay_tool_call(&event.data) {
+                self.relay_sessions.insert(session_id.clone());
+                // 撤回本轮首条用户消息触发的短暂 thinking，并保留本轮 group_relay 标记抑制后续 tool/result 与 turn/end completed。
+                self.reset_session(&session_id, now, now_ms, outputs);
+                self.turn_flags.insert(
+                    session_id,
+                    TurnContext {
+                        group_relay: true,
+                        ..TurnContext::default()
+                    },
+                );
+                return;
             }
+            // 出现真实非中继工具：自动纠正会话标记，避免误抑正常会话。
+            self.relay_sessions.remove(&session_id);
+            if let Some(flags) = self.turn_flags.get_mut(&session_id) {
+                flags.group_relay = false;
+            }
+            if event.data.get("name").and_then(Value::as_str) == Some(GOAL_UPDATE_TOOL) {
+                let args = event
+                    .data
+                    .get("arguments")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if let Some(action) = goal_update_action(args) {
+                    self.turn_flags
+                        .entry(session_id.clone())
+                        .or_default()
+                        .closing = Some(action);
+                }
+            }
+        }
+        if event_type == "tool/result"
+            && self
+                .turn_flags
+                .get(&session_id)
+                .is_some_and(|flags| flags.group_relay)
+        {
+            return;
         }
         let mut next =
             match reduce_work_status(event_type, &event.data, self.turn_flags.get(&session_id)) {
@@ -3364,6 +3413,153 @@ mod tests {
         assert_eq!(
             publishes(&outputs).last().unwrap().state,
             Some(WorkState::Success)
+        );
+    }
+
+    #[test]
+    fn group_relay_turn_does_not_celebrate_success_while_member_bot_does() {
+        let base = Instant::now();
+        let mut machine = test_machine(false);
+        // 第 1 轮：用户在群聊 SystemG 发消息，房间会话调用 group_relay 后立即 completed。
+        feed_work(
+            &mut machine,
+            "room-1",
+            "turn/start",
+            1,
+            json!({}),
+            at(base, 0),
+        );
+        feed_work(
+            &mut machine,
+            "room-1",
+            "user/message",
+            2,
+            json!({ "source": { "kind": "user" } }),
+            at(base, 1),
+        );
+        let relay_out = feed_work(
+            &mut machine,
+            "room-1",
+            "tool/call",
+            3,
+            json!({ "name": "group_relay", "arguments": "{\"roundId\":\"r1\"}" }),
+            at(base, 5),
+        );
+        assert_eq!(publishes(&relay_out).last().unwrap().state, None);
+        let res_out = feed_work(
+            &mut machine,
+            "room-1",
+            "tool/result",
+            4,
+            json!({}),
+            at(base, 8),
+        );
+        assert!(publishes(&res_out).is_empty());
+        feed_work(
+            &mut machine,
+            "room-1",
+            "turn/end",
+            5,
+            json!({ "reason": { "kind": "completed" } }),
+            at(base, 10),
+        );
+        // 等满 1.5s 完成闸也不得庆祝 Success。
+        let settled = machine.poll(at(base, 2000), &NoActivityProbe);
+        assert!(publishes(&settled).is_empty());
+        assert_eq!(machine.snapshot().state, None);
+
+        // 第 2 轮（已知群中继会话）：再发消息甚至不闪现 Thinking。
+        feed_work(
+            &mut machine,
+            "room-1",
+            "turn/start",
+            6,
+            json!({}),
+            at(base, 3000),
+        );
+        let user2 = feed_work(
+            &mut machine,
+            "room-1",
+            "user/message",
+            7,
+            json!({ "source": { "kind": "user" } }),
+            at(base, 3001),
+        );
+        assert!(publishes(&user2).is_empty());
+        assert_eq!(machine.snapshot().state, None);
+
+        // 成员 bot 真实工作回合（role=room + bash）仍正常触发 Working 与 Success。
+        feed_work(
+            &mut machine,
+            "member-1",
+            "turn/start",
+            1,
+            json!({}),
+            at(base, 3100),
+        );
+        feed_work(
+            &mut machine,
+            "member-1",
+            "user/message",
+            2,
+            json!({ "source": { "kind": "bot", "form": "relay", "role": "room" } }),
+            at(base, 3101),
+        );
+        feed_work(
+            &mut machine,
+            "member-1",
+            "tool/call",
+            3,
+            json!({ "name": "bash", "arguments": "{}" }),
+            at(base, 3105),
+        );
+        assert_eq!(machine.snapshot().state, Some(WorkState::Working));
+        feed_work(
+            &mut machine,
+            "member-1",
+            "turn/end",
+            4,
+            json!({ "reason": { "kind": "completed" } }),
+            at(base, 4000),
+        );
+        let member_done = machine.poll(at(base, 5600), &NoActivityProbe);
+        assert_eq!(
+            publishes(&member_done).last().unwrap().state,
+            Some(WorkState::Success)
+        );
+    }
+
+    #[test]
+    fn group_relay_turn_still_surfaces_real_errors() {
+        let base = Instant::now();
+        let mut machine = test_machine(false);
+        feed_work(
+            &mut machine,
+            "room-1",
+            "turn/start",
+            1,
+            json!({}),
+            at(base, 0),
+        );
+        feed_work(
+            &mut machine,
+            "room-1",
+            "tool/call",
+            2,
+            json!({ "name": "group_relay" }),
+            at(base, 5),
+        );
+        let err = feed_work(
+            &mut machine,
+            "room-1",
+            "turn/end",
+            3,
+            json!({ "reason": { "kind": "error" } }),
+            at(base, 10),
+        );
+        assert_eq!(
+            publishes(&err).last().unwrap().state,
+            Some(WorkState::Error)
         );
     }
 }
