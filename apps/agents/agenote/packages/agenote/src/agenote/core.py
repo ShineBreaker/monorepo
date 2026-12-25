@@ -406,6 +406,13 @@ def _os_error_message(exc: OSError) -> str:
     return f"操作失败（{type(exc).__name__} {code}）{where}"
 
 
+def configure_stdio() -> None:
+    """统一标准输出/错误为 UTF-8，避免 Windows 管道下中文帮助触发编码错误。"""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def safe_error_message(exc: BaseException) -> str:
     """只向公共边界暴露受控错误或异常类型，不转发内部异常正文。"""
     if isinstance(exc, PublicError):

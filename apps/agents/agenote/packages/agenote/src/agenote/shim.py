@@ -18,7 +18,7 @@ pi 的 ExtensionAPI 不提供 MCP 调用接口，TS 插件只能 execSync 外部
 import argparse
 import sys
 
-from agenote.core import agenote_context, safe_error_message
+from agenote.core import agenote_context, configure_stdio, safe_error_message
 from agenote.context import HOSTS, cmd_context
 from agenote.inject import cmd_inject
 from agenote.health import cmd_health
@@ -26,6 +26,7 @@ from agenote.safeio import kb_lock
 
 
 def main() -> None:
+    configure_stdio()
     try:
         _main()
     except SystemExit as exc:

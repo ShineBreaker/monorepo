@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+Windows 平台 CLI 入口统一 UTF-8 标准流，修复 `--help` 在非 UTF-8 代码页下报错。
+
+---
+
+### Fixed
+
+- **Windows CLI 入口编码**：`agenote` / `agenote-cli` / `orgfmt` 启动时把 stdout/stderr reconfigure 为 UTF-8（`errors="replace"`）；修复 `build.py` 读取 UTF-8 文件未显式指定编码的问题。
+
 ## [0.3.0] - 2026-12-25
 
 提供 npm 分发入口：`npm install -g @agenote/cli` 与 `npx @agenote/cli` 会按平台下载独立二进制并校验 SHA256，无需预装 Python/uv；一次提供 `agenote`、`agenote-cli`、`orgfmt` 三个命令。

@@ -42,6 +42,7 @@ from agenote.core import (
     ensure_dirs,
     default_context,
     agenote_context,
+    configure_stdio,
     safe_error_message,
 )
 from agenote.index import (
@@ -825,6 +826,7 @@ def _read_only_kb_invocation(args: argparse.Namespace) -> bool:
 
 
 def main() -> None:
+    configure_stdio()
     try:
         _main()
     except SystemExit as exc:

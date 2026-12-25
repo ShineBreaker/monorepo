@@ -19,10 +19,11 @@ import os
 import sys
 
 from agenote.orgfmt import format_file
-from agenote.core import safe_error_message
+from agenote.core import configure_stdio, safe_error_message
 
 
 def main() -> None:
+    configure_stdio()
     try:
         _main()
     except SystemExit as exc:
