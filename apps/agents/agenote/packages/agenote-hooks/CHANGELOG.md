@@ -4,6 +4,17 @@
 
 本组件是 [agenote](https://github.com/ShineBreaker/agenote) monorepo 的组成部分（布局与发布约定见 [ADR 0005](../../../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)），由 `<component>-v<version>` 形式的 tag 触发发布。
 
+## [Unreleased]
+
+发布 npm 包 `@shinebreaker/agenote-hooks` 并恢复仓库根 marketplace：Claude Code / Codex 通过 npm 插件源安装，三宿主共用同一目录。
+
+---
+
+### Added
+
+- **npm 包 `@shinebreaker/agenote-hooks`**：npm tarball 保留 `.claude-plugin` / `.codex-plugin` / `.zcode-plugin` 三份 manifest、hooks 与 commands。
+- **恢复仓库根 `.claude-plugin/marketplace.json`**：条目改为 npm 插件源 `@shinebreaker/agenote-hooks@<版本>`，版本随组件发版同步。
+
 ## [0.1.0] - 2026-12-03
 
 Claude Code、Codex、ZCode 第一次有了原生的 agenote 插件：一个目录三份 manifest，从仓库根的 marketplace 一条命令装上。它比 pi / dsh 更懂「任务真的做完了」——Claude Code 和 Codex 的 `Stop` 事件由宿主保证只在正常结束时触发，用户打断、API 报错都不走这条路。

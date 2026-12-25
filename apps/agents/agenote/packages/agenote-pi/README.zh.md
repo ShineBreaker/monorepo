@@ -43,7 +43,7 @@ agenote-pi 位于 [agenote monorepo](https://github.com/ShineBreaker/monorepo/tr
 
 日常部署由 Guix-configs dotfiles 托管：`agenote.lock` 钉住发布 tag （`agenote-pi-v<版本>`），`sync-agenote.sh` 拉取对应 GitHub Release 的 tar.gz、校验 sha256 后把扩展软链进 omp 扩展目录。机制详见 [Agenote ADR 0005](../../../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)。
 
-没有 dotfiles 时，优先走 Pi 原生安装：从对应 GitHub Release 下载 `agenote-pi-<版本>-package.tar.gz`（解包根即 package 根），然后 `pi install <解包目录>`；或直接 `agenote setup`，它会代你完成下载、校验与调用。老形态的 `agenote-pi-<版本>.tar.gz`（顶层是 `agenote-pi/`、无 `package.json`）仅供 dotfiles 的 sync 脚本使用，需要手动把 `extensions/index.ts` 链到 `~/.config/omp/extensions/agenote-hooks/index.ts`。
+没有 dotfiles 时，优先走 Pi 原生 npm 安装：`pi install npm:@shinebreaker/agenote-pi@<版本>`（`pi update --extensions` 接管更新），或直接 `agenote setup` 代你安装。没有 npm 时也可以从对应 GitHub Release 下载 `agenote-pi-<版本>-package.tar.gz`（解包根即 package 根），然后 `pi install <解包目录>`。老形态的 `agenote-pi-<版本>.tar.gz`（顶层是 `agenote-pi/`、无 `package.json`）仅供 dotfiles 的 sync 脚本使用，需要手动把 `extensions/index.ts` 链到 `~/.config/omp/extensions/agenote-hooks/index.ts`。
 
 开发则 clone monorepo——omp 直接加载 `packages/agenote-pi/extensions/index.ts` 源码。
 

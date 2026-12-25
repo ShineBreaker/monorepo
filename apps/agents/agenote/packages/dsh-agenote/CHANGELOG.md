@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+npm 包改名为 `@shinebreaker/dsh-agenote`，旧的无 scope `dsh-agenote` 已弃用；DSH 安装命令为 `dsh plugin --profile <p> add @shinebreaker/dsh-agenote@<版本>`。
+
+---
+
+### Changed
+
+- **npm 包改名为 `@shinebreaker/dsh-agenote`**：统一到 `@shinebreaker` scope；旧包停在 0.1.3 并标记 deprecate。
+- **npm 发布走统一入口**：由 `release.yml` 的 `agenote-npm` job 发布，首版用临时 `NPM_TOKEN`，之后切 Trusted Publisher（OIDC）。
+
 ## [0.2.1] - 2026-12-23
 
 适配 dsh 0.3.0 cohort：插件不再因兼容区间不匹配被整行跳过，健康度摘要、记忆注入与完成信号恢复生效。

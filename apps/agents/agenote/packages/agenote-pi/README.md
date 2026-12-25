@@ -43,7 +43,7 @@ agenote-pi lives at `packages/agenote-pi` in the [agenote monorepo](https://gith
 
 Deployment is managed by the Guix-configs dotfiles: `agenote.lock` pins a release tag (`agenote-pi-v<version>`), and `sync-agenote.sh` fetches the matching GitHub Release tarball, verifies its sha256, and symlinks the extension into the omp extension directory. See [Agenote ADR 0005](../../../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md) for the mechanism.
 
-Without the dotfiles, prefer Pi's native install: download `agenote-pi-<version>-package.tar.gz` from the matching GitHub Release (its top level is the package root) and run `pi install <unpacked-dir>` — or just run `agenote setup`, which downloads, verifies, and calls it for you. The legacy `agenote-pi-<version>.tar.gz` (top level `agenote-pi/`, no `package.json`) only serves the dotfiles sync script; with it you link `extensions/index.ts` to `~/.config/omp/extensions/agenote-hooks/index.ts` by hand.
+Without the dotfiles, prefer Pi's native install from npm: `pi install npm:@shinebreaker/agenote-pi@<version>` (`pi update --extensions` updates it), or run `agenote setup`, which handles the install for you. Without npm, download `agenote-pi-<version>-package.tar.gz` from the matching GitHub Release (its top level is the package root) and run `pi install <unpacked-dir>`. The legacy `agenote-pi-<version>.tar.gz` (top level `agenote-pi/`, no `package.json`) only serves the dotfiles sync script; with it you link `extensions/index.ts` to `~/.config/omp/extensions/agenote-hooks/index.ts` by hand.
 
 For development, clone the monorepo — omp loads the TypeScript source at `packages/agenote-pi/extensions/index.ts` directly.
 

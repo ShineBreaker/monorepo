@@ -72,6 +72,9 @@ zcode、Claude Code、Codex、oh-my-pi、opencode、Hermes 各有一个插件或
 ```bash
 uv tool install git+https://github.com/ShineBreaker/monorepo.git#subdirectory=apps/agents/agenote/packages/agenote
 
+# 或：npm 跨平台二进制（无需 Python/uv）
+npm install -g @shinebreaker/agenote
+
 agenote init                    # 初始化知识库，默认 ~/Documents/Org
 
 agenote add --title "并发写入测试" --category testing --tech Python

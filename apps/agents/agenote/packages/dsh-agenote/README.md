@@ -42,11 +42,14 @@ DeepSeek Harness（DSH）的 [agenote](https://github.com/ShineBreaker/monorepo/
 ## 安装
 
 ```bash
-# 在本仓库目录下，通过 DSH 的 plugin_manager 安装（推荐）
+# 从 npm 安装（推荐；DSH 会解包并自动激活）
+dsh plugin --profile <profile> add @shinebreaker/dsh-agenote@<version>
+
+# 本地开发：在本仓库目录下，通过 DSH 的 plugin_manager 安装（推荐）
 # 或在会话中让 agent 执行：plugin_manager install_bundle <本目录绝对路径>
 ```
 
-安装会在当前 profile 的 `package.json` 里以 `link:` 方式登记依赖，并把 `dsh-agenote` 追加进 `dsh.profile.bundles`。
+最快路径是从 npm 安装。本地 `link:` 方式则会在当前 profile 的 `package.json` 里登记依赖，并把 `dsh-agenote` 追加进 `dsh.profile.bundles`。
 
 profile 为 `patchReload: live` 时（web profile 默认如此），新 bundle 会**热挂载到已存在的会话**，无需重启即可生效——实测：安装后同一会话的下一轮就出现了 `agent/created` 注入的健康度摘要。
 

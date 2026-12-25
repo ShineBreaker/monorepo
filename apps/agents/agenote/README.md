@@ -48,14 +48,14 @@ monorepo，9 个组件共用一套语义真相源，各自独立发版（[ADR 00
 
 | 组件 | 是什么 | 发布渠道 |
 | --- | --- | --- |
-| [`packages/agenote`](packages/agenote) | Python CLI，**唯一实现层**：卡片状态机、双域搜索、注入简报 | PyPI `agenote` |
+| [`packages/agenote`](packages/agenote) | Python CLI，**唯一实现层**：卡片状态机、双域搜索、注入简报 | PyPI `agenote` / npm `@shinebreaker/agenote`（可执行入口） |
 | [`packages/agenote-el`](packages/agenote-el) | Emacs 插件，纯 CLI 适配层 | ELPA tar |
-| [`packages/agenote-hooks`](packages/agenote-hooks) | **Claude Code / Codex / ZCode 共用插件**（三份 manifest + 共用 hooks；`Stop` 事件由宿主保证只在正常结束触发） | marketplace（monorepo 仓库根 `.claude-plugin/`） |
+| [`packages/agenote-hooks`](packages/agenote-hooks) | **Claude Code / Codex / ZCode 共用插件**（三份 manifest + 共用 hooks；`Stop` 事件由宿主保证只在正常结束触发） | npm `@shinebreaker/agenote-hooks` + marketplace（monorepo 仓库根 `.claude-plugin/`） |
 | [`packages/agenote-cindy`](packages/agenote-cindy) | Cindy ghost 插件 | `.cindy` zip |
-| [`packages/agenote-pi`](packages/agenote-pi) | Pi 扩展，标准 Pi package（随包带三个 skill） | `pi install` / Release tar.gz |
+| [`packages/agenote-pi`](packages/agenote-pi) | Pi 扩展，标准 Pi package（随包带三个 skill） | npm `@shinebreaker/agenote-pi` / Release tar.gz |
 | [`packages/agenote-hermes`](packages/agenote-hermes) | hermes Python 插件 | Release tar.gz |
-| [`packages/dsh-agenote`](packages/dsh-agenote) | DSH cordis bundle（npm） | npm `dsh-agenote` |
-| [`packages/agenote-skills`](packages/agenote-skills) | 3 个 agent skill（base / curator / review），行为规范的载体 | Release tar.gz |
+| [`packages/dsh-agenote`](packages/dsh-agenote) | DSH cordis bundle（npm） | npm `@shinebreaker/dsh-agenote` |
+| [`packages/agenote-skills`](packages/agenote-skills) | 3 个 agent skill（base / curator / review），行为规范的载体 | npm `@shinebreaker/agenote-skills`（`skills/` 目录，配 `npx skills sync`） / Release tar.gz |
 
 ## 文档
 

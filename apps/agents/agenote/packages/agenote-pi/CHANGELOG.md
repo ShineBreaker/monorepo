@@ -4,6 +4,16 @@
 
 本组件是 [agenote](https://github.com/ShineBreaker/agenote) monorepo 的组成部分（布局与发布约定见 [ADR 0005](../../../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)），由 `<component>-v<version>` 形式的 tag 触发发布。
 
+## [Unreleased]
+
+发布到 npm 后可走 Pi 原生安装：`pi install npm:@shinebreaker/agenote-pi@<版本>`。
+
+---
+
+### Added
+
+- **npm 包 `@shinebreaker/agenote-pi`**：npm tarball 含 `package.json`、`extensions/` 与三个随包 skill；`repository` 指向 monorepo，补 `files` 白名单。
+
 ## [0.2.0] - 2026-12-03
 
 现在是标准的 Pi package：`pi install` 一步装好扩展和三个 agenote skill，更新交给 `pi update --extensions`。完成信号的触发收紧为「任务真的做完」——被打断、没干活、在等你拍板的轮次都不再打扰。

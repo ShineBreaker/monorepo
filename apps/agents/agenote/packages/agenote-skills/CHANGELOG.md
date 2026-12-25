@@ -4,6 +4,16 @@
 
 本组件是 [agenote](https://github.com/ShineBreaker/agenote) monorepo 的组成部分（布局与发布约定见 [ADR 0005](../../../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)），由 `<component>-v<version>` 形式的 tag 触发发布。
 
+## [Unreleased]
+
+按 skills-npm 约定提供 npm 包：安装 `@shinebreaker/agenote-skills` 后运行 `npx skills sync`。
+
+---
+
+### Added
+
+- **npm 包 `@shinebreaker/agenote-skills`**：包内 `skills/agenote-{base,review,curator}/SKILL.md` 与 `files` 白名单，按 `skills` CLI / skills-npm 的 `skills/` 目录约定分发。
+
 ## [0.2.2] - 2026-12-03
 
 `triggers.md` 的机制说明不再写死分钟数，改为引用 `spec/injection.toml`；空闲阈值 4.5 分钟的理由（prompt cache TTL）也写在那里。

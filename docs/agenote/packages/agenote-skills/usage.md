@@ -48,7 +48,16 @@ skills 随 agenote monorepo 以 `agenote-skills-v<版本>` tag 发布 GitHub Rel
 
 部署机制见 [agenote AGENTS.md](../../../../apps/agents/agenote/AGENTS.md) 与 [ADR 0005](../../adr/0005-monorepo-unify-seven-components.md)。
 
-### 手动安装
+### npm 安装（skills-npm 约定）
+
+```bash
+npm install @shinebreaker/agenote-skills
+npx skills sync
+```
+
+包内按 `skills/` 目录约定放 `skills/agenote-{base,review,curator}/SKILL.md`；`npx skills sync` 在检测到的各宿主 skill 目录建立链接。也可以把 `@shinebreaker/agenote-skills` 作为项目依赖写入 `package.json` 后跑同一条命令。
+
+### 手动安装（无 npm / 钉版本）
 
 没有 dotfiles 时，从对应 tag 的 GitHub Release 下载 `agenote-skills-<版本>.tar.gz`，把 `agenote-base`、`agenote-curator`、`agenote-review` 三个目录放进 agent 框架扫描的 skills 目录（如 `~/.config/agents/skills/`）。
 

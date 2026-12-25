@@ -36,10 +36,10 @@ DeepSeek Harness（DSH）的 agenote 集成插件：Cordis bundle，纯 ESM、�
 
 ## 发布
 
-发布流程（版本号、CHANGELOG、tag、推送自查）由 monorepo 统一规定，见根 [CODING_STANDARDS.md §发版](../../../../../docs/agenote/CODING_STANDARDS.md#发版)。**tag 前缀即包名**，本包用 `dsh-agenote-vX.Y.Z`；渠道是 **npm + GitHub Release**（`.github/workflows/release.yml` 的 `publish-npm` job 跑 `npm publish dist/*.tgz`），版本声明在 `package.json`。
+发布流程（版本号、CHANGELOG、tag、推送自查）由 monorepo 统一规定，见根 [CODING_STANDARDS.md §发版](../../../../../docs/agenote/CODING_STANDARDS.md#发版)。**tag 前缀即包名**，本包用 `dsh-agenote-vX.Y.Z`；npm 包名为 `@shinebreaker/dsh-agenote`（旧无 scope 的 `dsh-agenote` 已弃用），渠道是 **npm + GitHub Release**（`.github/workflows/release.yml` 的 `agenote-npm` job 解包 `dist/*.tgz` 后执行 `cd pkg && npm publish --provenance --access public --ignore-scripts`），版本声明在 `package.json`。
 
 本包独有的三条约束：
 
-- **新增源文件必须登记进 `package.json` 的 `files`。** npm tarball 只含那 8 个条目，没登记的文件不会随包发布——`build.py` 的打包产物直接来自这份列表。
+- **新增源文件必须登记进 `package.json` 的 `files`。** npm tarball 只含这份白名单里的条目，没登记的文件不会随包发布——`build.py` 的打包产物直接来自这份列表。
 - **推送前按「验证」第 6 步冷启动一遍**（新 manifest 也要过：确认无 `failed to import`、无 `incompatible-version`、行未 disabled）。运行中进程持有旧模块图，冷启动才是判据。
 - **DSH 出新 cohort 时必须同步抬 `peerDependencies["@deepseek-ai/dsh"]` 与 `dsh.engines.dsh` 下限，两条保持一致**。0.1.7-rc.1 起安装前与启动时按该范围强制校验（`evaluatePluginCompatibility`，可在本地 app-boot 实测）：不声明则跳过检查（现状安全但无保护），声明了不匹配则安装抛 `incompatible-version`、启动整行 disabled，豁免需 `dsh plugin allow-version`。peer 是兼容性声明不是 import，不触犯禁 import 硬禁令；profile 侧 `autoInstallPeers: false` 保证它不会被平铺成第二份核心包。

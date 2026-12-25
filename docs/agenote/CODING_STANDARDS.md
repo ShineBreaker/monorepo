@@ -40,8 +40,8 @@ cd packages/agenote && AGENOTE_CONTRACT_UPDATE=1 uv run pytest tests/test_contra
 
 五个插件（zcode / hermes / pi / dsh / cindy）职责**仅限**「事件触发 + 注入通道 + 命令快捷入口」。行为规范由 `agenote-skills` 定义，知识库逻辑由 CLI 实现——两者都不在插件里重复。**每个宿主应实现哪些功能、哪些项豁免、验证入口在哪，以 [`docs/agenote/PLUGIN_CAPABILITIES.md`](PLUGIN_CAPABILITIES.md) 为准**：改插件前先对照该表，改完同步矩阵。两处需联动修改时放进同一次 monorepo 提交，这是合仓的主要收益。
 
-- **`agenote-pi`**：单文件 TypeScript，位于 `extensions/index.ts`，同时是标准 Pi package（`package.json` 的 `pi` 键声明 `extensions/` 与 `skills/`；skills 在发版时从 `agenote-skills` 打进 `-package.tar.gz`，源码树不复制）。omp 运行时自动扫描加载，无需构建、无需在 `config.yml` 注册；`ExtensionAPI` 是全局类型无需 import。只读 CLI 查询走 `agenote-cli` shim。触发锚点是 `agent_settled`（带 `aborted`），不是 `agent_end`。
-- **`agenote-hooks`**：claude / codex / zcode 三宿主共用，一个目录三份 manifest（`.claude-plugin` / `.codex-plugin` / `.zcode-plugin`），hooks 脚本本体共用，宿主名由各 `hooks/hooks.<host>.json` 的 `command` 里 `AGENOTE_HOST=<host>` 传入。**三份 manifest 版本与 monorepo 仓库根 `.claude-plugin/marketplace.json` 条目版本必须一致**（`tools/codegen/check.py` 守着），条目 `name` 必须等于 manifest `name`（claude 按条目名安装）。Stop 的三道门槛（本轮有工具 / 非提问收尾 / `stop_hook_active=false`）在 `stop.mjs`，快路径在 `prompt-submit.mjs`，两者共用 `turn-<host>-<sid>.json` 里的工具计数——**Stop 不清零，下一条用户消息到达时 `prompt-inject.mjs` 才清**，快路径要靠这份证据。改完跑 `claude plugin validate packages/agenote-hooks --strict` 与 `claude plugin validate .`（仓库根即市场）。
+- **`agenote-pi`**：单文件 TypeScript，位于 `extensions/index.ts`，同时是标准 Pi package（`package.json` 的 `pi` 键声明 `extensions/` 与 `skills/`；skills 在发版时从 `agenote-skills` 打进 `-package.tar.gz` 与 npm 包 `@shinebreaker/agenote-pi`，源码树不复制）。omp 运行时自动扫描加载，无需构建、无需在 `config.yml` 注册；`ExtensionAPI` 是全局类型无需 import。只读 CLI 查询走 `agenote-cli` shim。触发锚点是 `agent_settled`（带 `aborted`），不是 `agent_end`。
+- **`agenote-hooks`**：claude / codex / zcode 三宿主共用，一个目录三份 manifest（`.claude-plugin` / `.codex-plugin` / `.zcode-plugin`），hooks 脚本本体共用，宿主名由各 `hooks/hooks.<host>.json` 的 `command` 里 `AGENOTE_HOST=<host>` 传入。**三份 manifest 版本、仓库根 `.claude-plugin/marketplace.json` 条目的 `version` 与 npm source 的 `version` 必须一致**（`tools/codegen/check.py` 守着），条目 `name` 必须等于 manifest `name`（claude 按条目名安装），marketplace 的 npm source package 必须是 `@shinebreaker/agenote-hooks`。Stop 的三道门槛（本轮有工具 / 非提问收尾 / `stop_hook_active=false`）在 `stop.mjs`，快路径在 `prompt-submit.mjs`，两者共用 `turn-<host>-<sid>.json` 里的工具计数——**Stop 不清零，下一条用户消息到达时 `prompt-inject.mjs` 才清**，快路径要靠这份证据。改完跑 `claude plugin validate packages/agenote-hooks --strict` 与 `claude plugin validate .`（仓库根即市场）。
 - **`agenote-cindy`**：Cindy ghost 插件（`.cindy` = zip）。两层代码分工固定：`main.js` 是**浏览器沙箱电子脑**（无 Node、无文件系统、无网络直连），只做事件分发与协议封装；所有 CLI 调用在 `node/worker.cjs` 里执行，并带 `AGENOTE_AGENT=cindy`。宿主用 `--no-extensions` 启动内置 Pi，所以 omp 扩展（`agenote-pi`）在这条路上不可用。注入走资料节点 `will-compose-context` （2 秒裁决窗口，超时 fail-open）：只往 wire 消息附材料，不动显示与落库的原话。**不要用 `will-user-message` 改写**——用户气泡是纯文本 `whitespace-pre-wrap`，任何注入都会原样显示（0.1.0/0.2.0 两版都在这上面栽过）。资料节点只问选中了本插件的任务，所以简报/召回要逐任务勾选；完成信号走 `message` / `turn` 旁听，全局生效。发布产物由 Cindy 宿主工具 `ghost_forge_pack` 打包，版本号在 `ghost.json`。详细接口与实测结论见该包 `README.md`。
 - **`dsh-agenote`**：本包自带 [`packages/dsh-agenote/AGENTS.md`](../../apps/agents/agenote/packages/dsh-agenote/AGENTS.md)，**以那份为准**——它写了 `runKb` 收敛、投递二分、状态二分等更细的规则，以及本包独有的冷启动验证与 peer cohort 约束。本节只留一条跨包禁令：**不 import `@deepseek-ai/*`**（`link:` 部署下解析不到 `$DSH_HOME/profiles/node_modules`）；需要上游纯函数就在 `lib.js` 复刻并注明出处。配置默认值单一真相源是导出的 `Config` schema，`apply()` 不做二次默认值或静默降级。
 - **追加型注入器**（zcode / claude / codex / hermes）只做协议适配；三件套（指纹去重、recall 门槛、单会话累计预算）与状态文件由 `agenote inject` 单一实现——改行为改 CLI，不要在插件里补一份。
@@ -86,12 +86,19 @@ python3 tools/codegen/check.py              # 校验 JSON 正则 / Markdown 散�
 
 **tag 前缀即包名**：一个提交可携带多个 tag，每个 tag 只触发自己那条链路，组件版本互不牵制。新发版一律 `<组件名>-v<version>`。
 
-| 组件                                               | 渠道                  | 版本声明位置                                                          |
-| -------------------------------------------------- | --------------------- | --------------------------------------------------------------------- |
-| `agenote`                                          | PyPI + GitHub Release | `packages/agenote/pyproject.toml`                                     |
-| `agenote-el`                                       | ELPA tar + Release    | `packages/agenote-el/agenote-pkg.el` 的 `define-package`              |
-| `dsh-agenote`                                      | npm + Release         | `packages/dsh-agenote/package.json`                                   |
-| `agenote-pi` / `agenote-hermes` / `agenote-skills` | tar.gz + Release      | 各包 `VERSION` 文件                                                   |
+| 组件                                               | 渠道                                                       | 版本声明位置                                                          |
+| -------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| `agenote`                                          | PyPI + npm `@shinebreaker/agenote` + Release | `packages/agenote/pyproject.toml`                                     |
+| `agenote-el`                                       | ELPA tar + Release                           | `packages/agenote-el/agenote-pkg.el` 的 `define-package`              |
+| `dsh-agenote`                                      | npm `@shinebreaker/dsh-agenote` + Release    | `packages/dsh-agenote/package.json`                                   |
+| `agenote-pi`                                       | npm `@shinebreaker/agenote-pi` + Release     | `packages/agenote-pi/package.json`                                     |
+| `agenote-hermes`                                   | Release tar.gz                               | `packages/agenote-hermes/VERSION`                                      |
+| `agenote-skills`                                   | npm `@shinebreaker/agenote-skills` + Release  | `packages/agenote-skills/VERSION`                                      |
+| `agenote-cindy`                                    | `.cindy` zip + Release                       | `packages/agenote-cindy/ghost.json`                                    |
+| `agenote-hooks`                                    | npm `@shinebreaker/agenote-hooks` + marketplace + Release | 三份 `plugin.json` manifest + 仓库根 `.claude-plugin/marketplace.json` |
+
+所有 npm 包统一使用 `@shinebreaker/` scope，版本仍按组件各自独立。旧的无 scope 包 `dsh-agenote` 已弃用并指向 `@shinebreaker/dsh-agenote`。
+npm 首版发布前没有包页，无法提前配置 Trusted Publisher：先在仓库 `npm` environment 配置临时 `NPM_TOKEN`（granular token，勾 Bypass 2FA）；首版发布后逐包在包页登记 Trusted Publisher（GitHub Actions：`ShineBreaker` / `monorepo` / workflow `release.yml` / environment `npm`），全部登记完删掉该 secret，workflow 会自动回落到 OIDC。
 
 流程：
 
@@ -130,6 +137,7 @@ GitHub Release 的正文就是该版本 CHANGELOG 段落——`build.py` 的 `re
 - **tag 漏推**：`release.yml` 认 `on: push: tags`，漏推时远端无 tag 事件、workflow 根本不跑，而本地 tag / commit / CHANGELOG 一切正常。该坑已连续复发多次。
 - **一次 push 超过 3 个 tag**：GitHub 官方限制，超过时不产生任何 push 事件、workflow 全部不触发（tag 本身推成功了）。多组件发版分批推（每批 ≤3），或逐个推。已中招时 **无需动 tag**，用 workflow_dispatch 回填：`gh workflow run release.yml -f tag=<pkg>-v<ver>`。
 - **PyPI Trusted Publisher**：外部 PyPI 项目配置中的 workflow 文件名必须是 `release.yml`（仓库 `ShineBreaker/monorepo`）；将旧 `agenote-release.yml` 合并后，仓库代码不会自动迁移 PyPI 侧配置。首次部署此变更前需在 PyPI 更新该设置，否则 OIDC 发布会被拒。
+- **npm Trusted Publisher**：每个 npm 包要单独在包页登记，workflow 文件名必须是 `release.yml`、environment 名 `npm`；`NPM_TOKEN` 只用于新包首版。`agenote` CLI 的 npm 包首次执行会从 `agenote-v<version>` GitHub Release 下载平台二进制（`agenote-<version>-<platform>`）并用 `SHA256SUMS` 校验，因此 GitHub Release 与 npm 包同版本必须同时可用。
 - **悬空 tag**：本地 tag 可能因 amend/rebase 残留指向悬空提交，`git branch -a --contains <tag>` 无输出即为悬空，删了重打。远端 tag 以 `git ls-remote --tags origin` 为准，不要只看本地 `git tag -l`。
 - **tag 已在远端但零 run（事件未投递）**：2026-12-03 实测。tag 推成功、`ls-remote` 查得到，但 `gh run list` 没有新 run；GitHub 的 events API 也查不到对应的 `PushEvent`。与「workflow 文件与 tag 同批推送导致首次注册丢事件」不同——这次 workflow 早已注册，**同一小时内前面几个 tag push 都正常**。判定方法：看 events API 有没有 PushEvent，没有就是 GitHub 侧没投递，**不是你的配置问题**，直接 `gh workflow run release.yml -f tag=<tag>` 回填即可。
 - **`publish-pypi` 失败但日志是空的**：`gh run view --log-failed` 可能返回零字节（日志滞后）。此时看 run 摘要里的 job 列表——若失败步是 `Run pypa/gh-action-pypi-publish`，最常见原因是**拉 `ghcr.io/pypa/gh-action-pypi-publish` 镜像时网络 EOF**，而不是 OIDC/trusted publishing 失效。判据：重跑一次通过即为瞬时网络问题。命名空间与 token 都没坏时不要去改 PyPI 侧配置。
