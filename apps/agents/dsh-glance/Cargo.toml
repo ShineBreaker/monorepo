@@ -15,28 +15,28 @@ blur-fallback = []
 cc = "1"
 
 [dependencies]
-gtk4 = { version = "0.10", features = ["v4_12", "v4_20"] }
-gdk4-wayland-sys = { version = "0.10", features = ["v4_18"] }
-gio = { version = "0.21", features = ["v2_80"] }
-glib = "0.21"
-gtk4-layer-shell = "0.7"
-gstreamer = "0.24"
-gstreamer-app = "0.24"
-webkit6 = "0.5"
+gtk4 = { version = "0.11", features = ["v4_12", "v4_20"] }
+gdk4-wayland-sys = { version = "0.11", features = ["v4_18"] }
+gio = { version = "0.22", features = ["v2_80"] }
+glib = "0.22"
+gtk4-layer-shell = "0.9"
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+webkit6 = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 semver = "1"
-toml = "0.8"
+toml = "1"
 url = { version = "2", features = ["serde"] }
 libc = "0.2"
 log = { version = "0.4", features = ["std"] }
 async-channel = "2"
-base64 = "0.22"
-sha2 = "0.10"
+base64 = "0.23"
+sha2 = "0.11"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "stream"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
-tokio-tungstenite = { version = "0.28", features = ["connect", "rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.30", features = ["connect", "rustls-tls-webpki-roots"] }
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
 crossterm = "0.29"
 tui-input = "0.15.6"

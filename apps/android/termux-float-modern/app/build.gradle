@@ -14,13 +14,13 @@ def emacsKeystorePath = localProperties.getProperty('emacs.keystore.path')
 def emacsKeystore = emacsKeystorePath ? file(emacsKeystorePath) : null
 def emacsKeystoreAlias = localProperties.getProperty('emacs.keystore.alias', 'emacs keystore')
 def emacsKeystorePassword = localProperties.getProperty('emacs.keystore.password', 'emacs1')
+def appVersionName = System.getenv("TERMUX_FLOAT_APP__BUILD__APP_VERSION_NAME") ?: ""
+def apkVersionTag = System.getenv("TERMUX_FLOAT_APP__BUILD__APK_VERSION_TAG") ?: ""
 
 android {
     namespace "com.termux.window"
 
     compileSdk project.properties.compileSdkVersion.toInteger()
-    def appVersionName = System.getenv("TERMUX_FLOAT_APP__BUILD__APP_VERSION_NAME") ?: ""
-    def apkVersionTag = System.getenv("TERMUX_FLOAT_APP__BUILD__APK_VERSION_TAG") ?: ""
 
     defaultConfig {
         applicationId "com.termux.window"
@@ -61,7 +61,7 @@ android {
         release {
             minifyEnabled true
             shrinkResources false // Reproducible builds
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig emacsKeystore != null ? signingConfigs.emacs : signingConfigs.debug
         }
 
@@ -79,25 +79,33 @@ android {
         targetCompatibility JavaVersion.VERSION_11
     }
 
-    applicationVariants.all { variant ->
-        variant.outputs.all { output ->
-            outputFileName = new File("termux-float-app_" +
-                    (apkVersionTag ? apkVersionTag : "v" + versionName + "+" + variant.buildType.name) + ".apk")
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            // Remove terminal-shared JNI libs added via termux-shared dependency
+            excludes.add("lib/*/liblocal-socket.so")
         }
     }
+}
 
-    packagingOptions {
-        // Remove terminal-shared JNI libs added via termux-shared dependency
-        exclude "lib/*/liblocal-socket.so"
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.each { output ->
+            def tag = apkVersionTag ?: "v${appVersionName ?: '0.21.0'}+${variant.buildType}"
+            output.outputFileName.set("termux-float-app_${tag}.apk")
+        }
     }
 }
 
 dependencies {
-    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:1.1.5"
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
 
     testImplementation "junit:junit:4.13.2"
 
-    implementation "androidx.annotation:annotation:1.9.1"
+    implementation "androidx.annotation:annotation:1.11.0"
 
     implementation "com.termux.termux-app:termux-shared:8aca6dbbf4"
     implementation "com.termux.termux-app:terminal-view:8aca6dbbf4"

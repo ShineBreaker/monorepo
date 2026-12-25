@@ -20,8 +20,9 @@ import javax.inject.Inject
  * 4. 初始化小部件刷新调度
  */
 @HiltAndroidApp
-class DakalaApplication : Application(), Configuration.Provider {
-
+class DakalaApplication :
+    Application(),
+    Configuration.Provider {
     companion object {
         private const val TAG = "DakalaApplication"
     }
@@ -30,9 +31,11 @@ class DakalaApplication : Application(), Configuration.Provider {
     lateinit var workerFactory: HiltWorkerFactory
 
     override val workManagerConfiguration: Configuration
-        get() = Configuration.Builder()
-            .setWorkerFactory(workerFactory)
-            .build()
+        get() =
+            Configuration
+                .Builder()
+                .setWorkerFactory(workerFactory)
+                .build()
 
     override fun onCreate() {
         super.onCreate()

@@ -11,7 +11,6 @@ package com.dakala.app.data.org
  * 不解析正文、抽屉、区块等其他元素。
  */
 object OrgParser {
-
     // 优先级：[#X] 后跟空白或行尾
     private val PRIORITY = Regex("^\\[#([A-Za-z])\\](?:[ \\t]+(.*))?$")
 
@@ -51,7 +50,11 @@ object OrgParser {
      *
      * @return null 如果该行不是标题行
      */
-    internal fun parseNote(lines: List<String>, index: Int, states: OrgTodoStates): OrgNote? {
+    internal fun parseNote(
+        lines: List<String>,
+        index: Int,
+        states: OrgTodoStates,
+    ): OrgNote? {
         val match = HEADLINE.matchEntire(lines[index].stripEol()) ?: return null
         val level = match.groupValues[1].length
         var rest = match.groupValues[2]
@@ -108,7 +111,7 @@ object OrgParser {
             tags = tags,
             scheduled = scheduled,
             deadline = deadline,
-            closed = closed
+            closed = closed,
         )
     }
 
@@ -141,7 +144,7 @@ object OrgParser {
 
         return OrgTodoStates(
             todoKeywords = todo.toList(),
-            doneKeywords = done.toList()
+            doneKeywords = done.toList(),
         )
     }
 
@@ -167,11 +170,11 @@ object OrgParser {
     /**
      * 解析关键字列表，剥离 `(x)` 快捷键标记，丢弃纯标记 token
      */
-    private fun parseKeywords(part: String): List<String> {
-        return part.split(Regex("[ \\t]+"))
+    private fun parseKeywords(part: String): List<String> =
+        part
+            .split(Regex("[ \\t]+"))
             .map { it.substringBefore('(') }
             .filter { it.isNotEmpty() }
-    }
 
     private fun parseTitle(lines: List<String>): String? {
         for (line in lines) {
@@ -183,6 +186,5 @@ object OrgParser {
         return null
     }
 
-    private fun splitTags(raw: String): List<String> =
-        raw.split(':').filter { it.isNotEmpty() }
+    private fun splitTags(raw: String): List<String> = raw.split(':').filter { it.isNotEmpty() }
 }

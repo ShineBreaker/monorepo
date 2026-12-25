@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class WidgetOpacityTest {
-
     @Test
     fun parse_returns_default_for_null_or_garbage() {
         assertEquals(WidgetOpacity.DEFAULT, WidgetOpacity.parse(null))

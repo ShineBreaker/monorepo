@@ -14,10 +14,10 @@ import com.dakala.app.data.org.NoteIdentity
 import com.dakala.app.data.org.OrgParser
 import com.dakala.app.data.org.OrgTodoFile
 import com.dakala.app.data.org.OrgWriter
-import java.io.FileNotFoundException
-import java.io.IOException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.FileNotFoundException
+import java.io.IOException
 
 /**
  * Org 待办文件仓库
@@ -31,7 +31,7 @@ import kotlinx.coroutines.sync.withLock
  */
 class OrgTodoRepository(
     private val context: Context,
-    private val appSettingDao: AppSettingDao
+    private val appSettingDao: AppSettingDao,
 ) {
     companion object {
         private const val TAG = "OrgTodoRepository"
@@ -46,13 +46,19 @@ class OrgTodoRepository(
      */
     sealed interface ReadResult {
         /** 解析成功 */
-        data class Success(val file: OrgTodoFile, val fileName: String?) : ReadResult
+        data class Success(
+            val file: OrgTodoFile,
+            val fileName: String?,
+        ) : ReadResult
 
         /** 尚未选择 org 文件 */
         data object NoFile : ReadResult
 
         /** 读取失败；permissionError=true 表示权限失效需重新选择文件 */
-        data class Error(val message: String, val permissionError: Boolean = false) : ReadResult
+        data class Error(
+            val message: String,
+            val permissionError: Boolean = false,
+        ) : ReadResult
     }
 
     // ==================== 文件选择 ====================
@@ -60,9 +66,7 @@ class OrgTodoRepository(
     /**
      * 获取已设置的 org 文件 URI
      */
-    suspend fun getOrgFileUri(): String? {
-        return appSettingDao.getSetting(AppSetting.KEY_ORG_FILE_URI)
-    }
+    suspend fun getOrgFileUri(): String? = appSettingDao.getSetting(AppSetting.KEY_ORG_FILE_URI)
 
     /**
      * 设置 org 文件 URI 并持久化访问权限
@@ -73,7 +77,7 @@ class OrgTodoRepository(
         try {
             context.contentResolver.takePersistableUriPermission(
                 uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
         } catch (e: SecurityException) {
             // 部分 provider 不支持持久授权，降级为临时权限
@@ -105,11 +109,12 @@ class OrgTodoRepository(
             if (sep > 0) {
                 val volume = docId.substring(0, sep)
                 val rest = docId.substring(sep + 1)
-                val volumeLabel = if (volume == "primary") {
-                    context.getString(R.string.storage_primary)
-                } else {
-                    volume
-                }
+                val volumeLabel =
+                    if (volume == "primary") {
+                        context.getString(R.string.storage_primary)
+                    } else {
+                        volume
+                    }
                 "$volumeLabel/$rest"
             } else {
                 docId
@@ -156,13 +161,17 @@ class OrgTodoRepository(
      * @throws IOException / SecurityException 读写失败时抛出
      */
     @Throws(IOException::class, SecurityException::class)
-    suspend fun toggleNoteAtLine(lineIndex: Int, expected: NoteIdentity? = null): Boolean {
+    suspend fun toggleNoteAtLine(
+        lineIndex: Int,
+        expected: NoteIdentity? = null,
+    ): Boolean {
         WRITE_LOCK.withLock {
             val uri = currentUri() ?: return false
             val content = readContent(uri)
             val states = OrgParser.parse(content).states
-            val newContent = OrgWriter.toggleNote(content, lineIndex, states, expected = expected)
-                ?: return false
+            val newContent =
+                OrgWriter.toggleNote(content, lineIndex, states, expected = expected)
+                    ?: return false
             writeContent(uri, newContent)
             Log.d(TAG, "切换待办状态: line=$lineIndex")
         }
@@ -199,15 +208,24 @@ class OrgTodoRepository(
         priority: String? = null,
         tags: List<String>? = null,
         scheduled: String? = null,
-        deadline: String? = null
+        deadline: String? = null,
     ): Boolean {
         WRITE_LOCK.withLock {
             val uri = currentUri() ?: return false
             val content = readContent(uri)
             val states = OrgParser.parse(content).states
-            val newContent = OrgWriter.updateNote(
-                content, lineIndex, title, state, priority, tags, scheduled, deadline, states
-            ) ?: return false
+            val newContent =
+                OrgWriter.updateNote(
+                    content,
+                    lineIndex,
+                    title,
+                    state,
+                    priority,
+                    tags,
+                    scheduled,
+                    deadline,
+                    states,
+                ) ?: return false
             writeContent(uri, newContent)
             Log.d(TAG, "更新待办: line=$lineIndex")
         }
@@ -235,43 +253,48 @@ class OrgTodoRepository(
 
     // ==================== 私有方法 ====================
 
-    private suspend fun currentUri(): Uri? {
-        return getOrgFileUri()?.let { runCatching { it.toUri() }.getOrNull() }
-    }
+    private suspend fun currentUri(): Uri? = getOrgFileUri()?.let { runCatching { it.toUri() }.getOrNull() }
 
     private fun readContent(uri: Uri): String {
-        val stream = context.contentResolver.openInputStream(uri)
-            ?: throw FileNotFoundException("无法打开文件: $uri")
+        val stream =
+            context.contentResolver.openInputStream(uri)
+                ?: throw FileNotFoundException("无法打开文件: $uri")
         return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }.removePrefix(BOM.toString())
     }
 
-    private fun writeContent(uri: Uri, content: String) {
+    private fun writeContent(
+        uri: Uri,
+        content: String,
+    ) {
         // "wt" 模式截断后写入；个别 provider 不支持时退回 "w"
-        val stream = try {
-            context.contentResolver.openOutputStream(uri, "wt")
-        } catch (e: FileNotFoundException) {
-            context.contentResolver.openOutputStream(uri, "w")
-        } ?: throw FileNotFoundException("无法写入文件: $uri")
+        val stream =
+            try {
+                context.contentResolver.openOutputStream(uri, "wt")
+            } catch (e: FileNotFoundException) {
+                context.contentResolver.openOutputStream(uri, "w")
+            } ?: throw FileNotFoundException("无法写入文件: $uri")
         stream.bufferedWriter(Charsets.UTF_8).use { it.write(content) }
     }
 
-    private fun queryDisplayName(uri: Uri): String? {
-        return try {
-            context.contentResolver.query(
-                uri,
-                arrayOf(OpenableColumns.DISPLAY_NAME),
-                null, null, null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index >= 0) cursor.getString(index) else null
-                } else {
-                    null
+    private fun queryDisplayName(uri: Uri): String? =
+        try {
+            context.contentResolver
+                .query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (index >= 0) cursor.getString(index) else null
+                    } else {
+                        null
+                    }
                 }
-            }
         } catch (e: Exception) {
             Log.w(TAG, "获取文件名失败", e)
             null
         }
-    }
 }

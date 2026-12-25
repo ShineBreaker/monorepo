@@ -5,16 +5,16 @@ import com.dakala.app.data.local.entity.CustomCheckItem
 
 /**
  * 应用监控状态UI模型
- * 
+ *
  * 用于在UI层展示应用的监控状态，包含今日使用情况。
- * 
+ *
  * @property appItem 原始应用数据
  * @property todayDurationSeconds 今日使用时长（秒）
  * @property isCompleted 今日是否已完成打卡目标
  */
 data class AppMonitorStatus(
     val appItem: AppItem,
-    val todayDurationSeconds: Int = 0
+    val todayDurationSeconds: Int = 0,
 ) {
     /**
      * 今日是否已打开过
@@ -50,11 +50,12 @@ data class AppMonitorStatus(
      * 完成进度（0-100）
      */
     val progress: Float
-        get() = if (appItem.durationThreshold > 0) {
-            (todayDurationSeconds.toFloat() / appItem.durationThreshold).coerceIn(0f, 1f)
-        } else {
-            1f
-        }
+        get() =
+            if (appItem.durationThreshold > 0) {
+                (todayDurationSeconds.toFloat() / appItem.durationThreshold).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
 
     companion object {
         /**
@@ -87,15 +88,14 @@ data class AppMonitorStatus(
  */
 fun appMonitorStatuses(
     apps: List<AppItem>,
-    durations: Map<String, Int>
-): List<AppMonitorStatus> {
-    return apps.map { appItem ->
+    durations: Map<String, Int>,
+): List<AppMonitorStatus> =
+    apps.map { appItem ->
         AppMonitorStatus(
             appItem = appItem,
-            todayDurationSeconds = durations[appItem.packageName] ?: 0
+            todayDurationSeconds = durations[appItem.packageName] ?: 0,
         )
     }
-}
 
 /**
  * 自定义打卡状态UI模型
@@ -107,7 +107,7 @@ fun appMonitorStatuses(
  */
 data class CustomCheckStatus(
     val item: CustomCheckItem,
-    val isCompleted: Boolean = false
+    val isCompleted: Boolean = false,
 )
 
 /**
@@ -122,7 +122,7 @@ data class CustomCheckStatus(
  */
 data class StatusGroup<T>(
     val incomplete: List<T> = emptyList(),
-    val completed: List<T> = emptyList()
+    val completed: List<T> = emptyList(),
 ) {
     /**
      * 是否有未完成的条目

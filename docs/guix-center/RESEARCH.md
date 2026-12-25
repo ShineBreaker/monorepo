@@ -7,7 +7,7 @@
 
 ## 1. MyGo 框架能力
 
-版本 `github.com/egoist/mygo` v1.0.0-beta.11。来源：模块缓存的 `README.md`、`docs/ui/migration.md` 与 `docs/*.md`。
+版本 `github.com/egoist/mygo` v1.0.0-beta.16。来源：模块缓存的 `README.md`、`docs/ui/migration.md` 与 `docs/*.md`。
 
 两种窗口形态，可在同一应用里混用：
 

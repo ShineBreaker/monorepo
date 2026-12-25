@@ -67,7 +67,6 @@ import dagger.hilt.android.AndroidEntryPoint
  */
 @AndroidEntryPoint
 class SettingsActivity : ComponentActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -78,7 +77,7 @@ class SettingsActivity : ComponentActivity() {
                     onBack = { finish() },
                     onNavigateToAppSelection = {
                         startActivity(Intent(this, AppSelectionActivity::class.java))
-                    }
+                    },
                 )
             }
         }
@@ -97,7 +96,7 @@ class SettingsActivity : ComponentActivity() {
 fun SettingsScreen(
     onBack: () -> Unit,
     onNavigateToAppSelection: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel()
+    viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val notificationTime by viewModel.notificationTime.collectAsStateWithLifecycle()
@@ -116,11 +115,12 @@ fun SettingsScreen(
     var showOpacityDialog by remember { mutableStateOf(false) }
 
     // Org 文件选择器
-    val openOrgLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let { viewModel.setOrgFile(it) }
-    }
+    val openOrgLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            uri?.let { viewModel.setOrgFile(it) }
+        }
 
     // 返回本页时刷新权限状态与设置值（可能在系统页里刚改过）
     LifecycleResumeEffect(Unit) {
@@ -137,21 +137,23 @@ fun SettingsScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = null
+                            contentDescription = null,
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ),
             )
-        }
+        },
     ) { paddingValues ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(vertical = 8.dp)
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+            contentPadding = PaddingValues(vertical = 8.dp),
         ) {
             // 打卡
             item {
@@ -162,7 +164,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Apps,
                     title = stringResource(R.string.settings_monitored_apps),
                     value = stringResource(R.string.settings_monitored_apps_value, monitoredAppCount),
-                    onClick = onNavigateToAppSelection
+                    onClick = onNavigateToAppSelection,
                 )
             }
             item {
@@ -170,7 +172,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Notifications,
                     title = stringResource(R.string.settings_notification_time),
                     value = notificationTime.format(),
-                    onClick = { showTimePicker = true }
+                    onClick = { showTimePicker = true },
                 )
             }
             item {
@@ -178,7 +180,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Timer,
                     title = stringResource(R.string.settings_default_duration),
                     value = AppMonitorStatus.formatDuration(defaultDurationThreshold),
-                    onClick = { showDurationDialog = true }
+                    onClick = { showDurationDialog = true },
                 )
             }
             item {
@@ -186,7 +188,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Schedule,
                     title = stringResource(R.string.settings_default_reset_time),
                     value = defaultResetTime.format(),
-                    onClick = { showResetDialog = true }
+                    onClick = { showResetDialog = true },
                 )
             }
 
@@ -199,7 +201,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Description,
                     title = stringResource(R.string.settings_org_file),
                     value = orgFilePath ?: stringResource(R.string.settings_org_file_none),
-                    onClick = { openOrgLauncher.launch(arrayOf("*/*")) }
+                    onClick = { openOrgLauncher.launch(arrayOf("*/*")) },
                 )
             }
 
@@ -212,7 +214,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Widgets,
                     title = stringResource(R.string.settings_widget_opacity),
                     value = stringResource(R.string.settings_widget_opacity_value, widgetOpacity.percent),
-                    onClick = { showOpacityDialog = true }
+                    onClick = { showOpacityDialog = true },
                 )
             }
             item {
@@ -220,14 +222,15 @@ fun SettingsScreen(
                     icon = Icons.Default.Checklist,
                     title = stringResource(R.string.settings_widget_todos),
                     checked = widgetTodoShowAll,
-                    valueText = stringResource(
-                        if (widgetTodoShowAll) {
-                            R.string.settings_widget_todos_all
-                        } else {
-                            R.string.settings_widget_todos_incomplete
-                        }
-                    ),
-                    onCheckedChange = { viewModel.setWidgetTodoShowAll(it) }
+                    valueText =
+                        stringResource(
+                            if (widgetTodoShowAll) {
+                                R.string.settings_widget_todos_all
+                            } else {
+                                R.string.settings_widget_todos_incomplete
+                            },
+                        ),
+                    onCheckedChange = { viewModel.setWidgetTodoShowAll(it) },
                 )
             }
 
@@ -239,16 +242,17 @@ fun SettingsScreen(
                 SettingsItem(
                     icon = Icons.Default.Security,
                     title = stringResource(R.string.settings_usage_permission),
-                    value = stringResource(
-                        if (hasUsagePermission) {
-                            R.string.settings_permission_granted
-                        } else {
-                            R.string.settings_permission_denied
-                        }
-                    ),
+                    value =
+                        stringResource(
+                            if (hasUsagePermission) {
+                                R.string.settings_permission_granted
+                            } else {
+                                R.string.settings_permission_denied
+                            },
+                        ),
                     onClick = {
                         context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                    }
+                    },
                 )
             }
         }
@@ -262,7 +266,7 @@ fun SettingsScreen(
             onTimeSelected = { h, m ->
                 viewModel.setNotificationTime(NotificationTime(h, m))
             },
-            onDismiss = { showTimePicker = false }
+            onDismiss = { showTimePicker = false },
         )
     }
 
@@ -276,7 +280,7 @@ fun SettingsScreen(
                 viewModel.setDefaultDurationThreshold(seconds)
                 showDurationDialog = false
             },
-            onDismiss = { showDurationDialog = false }
+            onDismiss = { showDurationDialog = false },
         )
     }
 
@@ -290,7 +294,7 @@ fun SettingsScreen(
                 minutes?.let { viewModel.setDefaultResetTime(DayResetTime.ofMinutes(it)) }
                 showResetDialog = false
             },
-            onDismiss = { showResetDialog = false }
+            onDismiss = { showResetDialog = false },
         )
     }
 
@@ -301,7 +305,7 @@ fun SettingsScreen(
             onConfirm = { percent ->
                 viewModel.setWidgetOpacity(WidgetOpacity(percent))
             },
-            onDismiss = { showOpacityDialog = false }
+            onDismiss = { showOpacityDialog = false },
         )
     }
 }

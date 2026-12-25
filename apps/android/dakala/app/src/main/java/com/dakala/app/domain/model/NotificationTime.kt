@@ -13,7 +13,7 @@ import java.util.Locale
  */
 data class NotificationTime(
     val hour: Int,
-    val minute: Int
+    val minute: Int,
 ) {
     /**
      * 序列化为设置表的存储格式（"HH:mm"）

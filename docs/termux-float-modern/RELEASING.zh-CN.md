@@ -81,10 +81,8 @@ emacs.keystore.path=/path/to/emacs.keystore
 
 本机踩过的坑，备查：
 
-- wrapper 指定的 Gradle 8.9 可能缺 AGP 缓存；用
-  `~/.guix-home/profile/bin/gradle` 加
-  `GRADLE_USER_HOME=/home/brokenshine/.local/share/gradle`。
+- wrapper 指定的 Gradle 9.9.4 首次运行会下载发行版，可用
+  `GRADLE_USER_HOME=/home/brokenshine/.local/share/gradle` 复用缓存。
 - `dl.google.com` 不通时用 init 脚本注入镜像
   （`-I /tmp/aliyun-mirror.init.gradle`，指 `maven.aliyun.com`）。
-- AGP 8.7 要 Build Tools 34；只装了 35+ 就在同一 init 脚本里设
-  `android.buildToolsVersion = '35.0.1'`。
+- AGP 9.5 默认使用 Build Tools 36.0.0；缺装时通过 Android SDK Manager 安装。

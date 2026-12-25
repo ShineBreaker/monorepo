@@ -6,7 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OrgParserTest {
-
     @Test
     fun `parse simple todo headline`() {
         val file = OrgParser.parse("* TODO 买东西\n")

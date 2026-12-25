@@ -77,7 +77,7 @@ app/src/main/java/com/dakala/app/
 
 | 类别     | 技术                         |
 | -------- | ---------------------------- |
-| 语言     | Kotlin 2.3.10                |
+| 语言     | Kotlin 2.5.0                 |
 | UI       | Jetpack Compose + Material 3 |
 | 架构     | MVVM + Clean Architecture    |
 | 依赖注入 | Hilt                         |

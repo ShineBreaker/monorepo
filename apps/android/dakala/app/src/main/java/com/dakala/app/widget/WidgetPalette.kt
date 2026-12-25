@@ -34,24 +34,26 @@ data class WidgetPalette(
     @field:ColorInt val secondary: Int,
     @field:ColorInt val accent: Int,
     @field:ColorInt val error: Int,
-    @field:ColorInt val success: Int
+    @field:ColorInt val success: Int,
 ) {
     companion object {
         /**
          * 浅色模式调色板；API 31+ 为动态取色，以下为静态配色
          */
-        fun light(context: Context): WidgetPalette = fromColorScheme(
-            if (supportsDynamicColor()) dynamicLightColorScheme(context) else LightColorScheme,
-            isDark = false
-        )
+        fun light(context: Context): WidgetPalette =
+            fromColorScheme(
+                if (supportsDynamicColor()) dynamicLightColorScheme(context) else LightColorScheme,
+                isDark = false,
+            )
 
         /**
          * 深色模式调色板；API 31+ 为动态取色，以下为静态配色
          */
-        fun dark(context: Context): WidgetPalette = fromColorScheme(
-            if (supportsDynamicColor()) dynamicDarkColorScheme(context) else DarkColorScheme,
-            isDark = true
-        )
+        fun dark(context: Context): WidgetPalette =
+            fromColorScheme(
+                if (supportsDynamicColor()) dynamicDarkColorScheme(context) else DarkColorScheme,
+                isDark = true,
+            )
 
         /**
          * 按当前系统明暗模式解析的调色板
@@ -59,8 +61,7 @@ data class WidgetPalette(
          * 用于 API 29/30 单份 RemoteViews 构建，以及 RemoteViewsService
          * 工厂为列表项取色（数据在宿主当前模式下重新拉取）。
          */
-        fun current(context: Context): WidgetPalette =
-            if (isNightMode(context)) dark(context) else light(context)
+        fun current(context: Context): WidgetPalette = if (isNightMode(context)) dark(context) else light(context)
 
         /**
          * 当前系统是否处于深色模式
@@ -70,26 +71,30 @@ data class WidgetPalette(
             return (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
 
-        private fun supportsDynamicColor(): Boolean =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        private fun supportsDynamicColor(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-        private fun fromColorScheme(scheme: ColorScheme, isDark: Boolean): WidgetPalette {
+        private fun fromColorScheme(
+            scheme: ColorScheme,
+            isDark: Boolean,
+        ): WidgetPalette {
             val onSurface = scheme.onSurface.toArgb()
             return WidgetPalette(
-                background = ColorUtils.blendARGB(
-                    scheme.surface.toArgb(),
-                    if (isDark) Color.BLACK else Color.WHITE,
-                    BG_SHIFT
-                ),
+                background =
+                    ColorUtils.blendARGB(
+                        scheme.surface.toArgb(),
+                        if (isDark) Color.BLACK else Color.WHITE,
+                        BG_SHIFT,
+                    ),
                 onSurface = onSurface,
-                secondary = ColorUtils.blendARGB(
-                    onSurface,
-                    scheme.onSurfaceVariant.toArgb(),
-                    SECONDARY_SHIFT
-                ),
+                secondary =
+                    ColorUtils.blendARGB(
+                        onSurface,
+                        scheme.onSurfaceVariant.toArgb(),
+                        SECONDARY_SHIFT,
+                    ),
                 accent = scheme.primary.toArgb(),
                 error = scheme.error.toArgb(),
-                success = if (isDark) SUCCESS_DARK else SUCCESS_LIGHT
+                success = if (isDark) SUCCESS_DARK else SUCCESS_LIGHT,
             )
         }
 

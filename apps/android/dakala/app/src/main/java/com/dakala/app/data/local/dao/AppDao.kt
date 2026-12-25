@@ -2,21 +2,20 @@ package com.dakala.app.data.local.dao
 
 import androidx.room.*
 import com.dakala.app.data.local.entity.AppItem
-import com.dakala.app.data.local.entity.UsageRecord
 import com.dakala.app.data.local.entity.AppSetting
 import com.dakala.app.data.local.entity.CustomCheckItem
 import com.dakala.app.data.local.entity.CustomCheckRecord
+import com.dakala.app.data.local.entity.UsageRecord
 import kotlinx.coroutines.flow.Flow
 
 /**
  * 应用监控项数据访问对象
- * 
+ *
  * 提供对app_items表的CRUD操作。
  * 使用Flow实现响应式数据更新，当数据变化时自动通知UI层。
  */
 @Dao
 interface AppItemDao {
-
     /**
      * 插入一个应用监控项
      * 如果已存在相同packageName的记录，则替换
@@ -47,13 +46,21 @@ interface AppItemDao {
      * 更新应用的时长阈值
      */
     @Query("UPDATE app_items SET durationThreshold = :threshold, updatedAt = :timestamp WHERE packageName = :packageName")
-    suspend fun updateDurationThreshold(packageName: String, threshold: Int, timestamp: Long = System.currentTimeMillis())
+    suspend fun updateDurationThreshold(
+        packageName: String,
+        threshold: Int,
+        timestamp: Long = System.currentTimeMillis(),
+    )
 
     /**
      * 更新应用的每日重置点（距零点分钟数）；null 表示恢复为跟随全局默认
      */
     @Query("UPDATE app_items SET resetTimeMinutes = :resetTimeMinutes, updatedAt = :timestamp WHERE packageName = :packageName")
-    suspend fun updateResetTime(packageName: String, resetTimeMinutes: Int?, timestamp: Long = System.currentTimeMillis())
+    suspend fun updateResetTime(
+        packageName: String,
+        resetTimeMinutes: Int?,
+        timestamp: Long = System.currentTimeMillis(),
+    )
 
     /**
      * 事务：以传入列表为准同步监控列表
@@ -81,12 +88,11 @@ interface AppItemDao {
 
 /**
  * 使用记录数据访问对象
- * 
+ *
  * 提供对usage_records表的CRUD操作。
  */
 @Dao
 interface UsageRecordDao {
-
     /**
      * 批量插入或更新使用记录
      */
@@ -96,12 +102,11 @@ interface UsageRecordDao {
 
 /**
  * 应用设置数据访问对象
- * 
+ *
  * 提供对app_settings表的CRUD操作。
  */
 @Dao
 interface AppSettingDao {
-
     /**
      * 插入或更新设置
      */
@@ -128,7 +133,6 @@ interface AppSettingDao {
  */
 @Dao
 interface CustomCheckItemDao {
-
     /**
      * 插入一个自定义打卡项
      */
@@ -167,7 +171,6 @@ interface CustomCheckItemDao {
  */
 @Dao
 interface CustomCheckRecordDao {
-
     /**
      * 插入或更新打卡记录
      */

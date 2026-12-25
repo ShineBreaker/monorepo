@@ -46,7 +46,6 @@ import kotlinx.coroutines.withContext
  */
 @AndroidEntryPoint
 class AppSelectionActivity : ComponentActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -54,7 +53,7 @@ class AppSelectionActivity : ComponentActivity() {
         setContent {
             DakalaTheme {
                 AppSelectionScreen(
-                    onBack = { finish() }
+                    onBack = { finish() },
                 )
             }
         }
@@ -71,7 +70,7 @@ class AppSelectionActivity : ComponentActivity() {
 @Composable
 fun AppSelectionScreen(
     onBack: () -> Unit,
-    viewModel: AppSelectionViewModel = hiltViewModel()
+    viewModel: AppSelectionViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val filteredApps by viewModel.filteredApps.collectAsStateWithLifecycle()
@@ -108,12 +107,13 @@ fun AppSelectionScreen(
                                 }) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
                                 }
-                            }
+                            },
                         )
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             } else {
                 // 正常模式
@@ -129,9 +129,10 @@ fun AppSelectionScreen(
                             Icon(Icons.Default.Search, "搜索")
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    )
+                    colors =
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                        ),
                 )
             }
         },
@@ -150,44 +151,46 @@ fun AppSelectionScreen(
                         icon = {
                             Icon(Icons.Default.Check, contentDescription = null)
                         },
-                        text = { Text("保存") }
+                        text = { Text("保存") },
                     )
-                }
+                },
             ) {
                 Text(
                     text = "已选择 ${selectedPackages.size} 个应用",
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 8.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp),
                 )
                 TextButton(onClick = { viewModel.deselectAll() }) {
                     Text("取消全选")
                 }
             }
         },
-        floatingActionButtonPosition = FabPosition.Center
+        floatingActionButtonPosition = FabPosition.Center,
     ) { paddingValues ->
         if (isLoading) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentAlignment = Alignment.Center
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
+                contentAlignment = Alignment.Center,
             ) {
                 LoadingIndicator()
             }
         } else {
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
                 // FAB 槽不占布局高度，底部留空让末行能滚出悬浮工具栏的遮挡区
-                contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)
+                contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
             ) {
                 items(filteredApps, key = { it.packageName }) { app ->
                     AppSelectionItem(
                         app = app,
                         isSelected = app.packageName in selectedPackages,
-                        onClick = { viewModel.toggleAppSelection(app.packageName) }
+                        onClick = { viewModel.toggleAppSelection(app.packageName) },
                     )
                 }
             }
@@ -206,27 +209,29 @@ fun AppSelectionScreen(
 fun AppSelectionItem(
     app: AppItem,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     val context = LocalContext.current
 
     // 应用图标：包管理器读取与位图转换放 IO 线程，避免滚动期间阻塞组合
     val appIcon by produceState<Bitmap?>(initialValue = null, app.packageName) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                drawableToBitmap(context.packageManager.getApplicationIcon(app.packageName))
-            } catch (e: Exception) {
-                null
+        value =
+            withContext(Dispatchers.IO) {
+                try {
+                    drawableToBitmap(context.packageManager.getApplicationIcon(app.packageName))
+                } catch (e: Exception) {
+                    null
+                }
             }
-        }
     }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         // 应用图标：固定占位，解码完成前不挤压布局
         Box(modifier = Modifier.size(40.dp)) {
@@ -234,7 +239,7 @@ fun AppSelectionItem(
                 Image(
                     bitmap = bitmap.asImageBitmap(),
                     contentDescription = app.appName,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
@@ -245,19 +250,19 @@ fun AppSelectionItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = app.appName,
-                style = MaterialTheme.typography.bodyLarge
+                style = MaterialTheme.typography.bodyLarge,
             )
             Text(
                 text = app.packageName,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
         // 选中状态（行整行可点，Checkbox 只做状态展示）
         Checkbox(
             checked = isSelected,
-            onCheckedChange = null
+            onCheckedChange = null,
         )
     }
 }

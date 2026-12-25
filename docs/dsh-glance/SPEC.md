@@ -20,13 +20,13 @@
 
 | 组件 | 锁定版本 / 要求 | 硬性原因 |
 | :--- | :--- | :--- |
-| Rust GTK4 | `gtk = { package = "gtk4", version = "0.10" }` | `webkit6 0.5` 绑定 `gtk4-sys 0.10`，不可用 0.9 或 0.11 |
-| Rust WebKit6 | `webkit6 = "0.5"` | 已验证兼容 Guix `webkitgtk` 与透明背景/CSS 注入 API |
-| Rust Layer-Shell | `gtk4-layer-shell = "0.7"` | 0.8/0.9 依赖 `gtk4 0.11`，会触发依赖冲突；必须锁 0.7 |
+| Rust GTK4 | `gtk4 = { version = "0.11", features = ["v4_12", "v4_20"] }` | `webkit6 0.6` 与 `gtk4-layer-shell 0.9` 绑定 `gtk4-sys 0.11`，四者版本需配套 |
+| Rust WebKit6 | `webkit6 = "0.6"` | 已验证兼容 Guix `webkitgtk` 与透明背景/CSS 注入 API |
+| Rust Layer-Shell | `gtk4-layer-shell = "0.9"` | 与 `gtk4 0.11` 配套 |
 | 原生 C/Wayland 依赖 | `gtk+`, `webkitgtk`, `gtk4-layer-shell` (1.3.0), `wayland`, `wayland-protocols` (1.49), `pkg-config`, `xz`, `libtiff` | 全部由 Guix 提供 |
 | 辅助开发工具 | `rust`, `rust:cargo`, `just`, `git`, `gcc-toolchain` | 全部纳入 `manifest.scm` |
 | WebKit 内存基线 | 主窗口开启时 ~423MB（主进程 ~152MB + WebProcess ~171MB + NetworkProcess ~98MB） | 引擎固有开销，不承诺更低；靠按需创建 + 空闲销毁控制日常占用。M5 真机实测高于基线：WebProcess 565–579 MiB、NetworkProcess 104 MiB；空闲销毁后两者都退出 |
-| 终端形态（TUI） | `ratatui = "0.30.2"`（启用 `unstable-rendered-line-info` 以使用 `Paragraph::line_count`）、`crossterm = "0.29"`、`tui-input = "0.15.6"`、`tui-markdown = "0.3.15"`（默认 `highlight-code` = syntect + ansi-to-tui）、`indexmap = "2"`、`regex = "1"`、`unicode-segmentation = "1"`；`reqwest` 增加 `stream` feature，复用 `tokio-tungstenite = "0.28"` 连接原生 DSH `/api/remote.mux` | 纯 Rust 终端绘制、多行/单行输入、鼠标与 Markdown/Mermaid 渲染（色板与首页对齐 opencode），不新增 C 系统库、不引入 Node/JavaScript 依赖；syntect 的 onig 正则引擎以 C 源随 crate 编译（不依赖系统库）；`Cargo.lock` 由 Cargo 更新供 Guix `cargo-inputs-from-lockfile` 解析（§4.10） |
+| 终端形态（TUI） | `ratatui = "0.30.2"`（启用 `unstable-rendered-line-info` 以使用 `Paragraph::line_count`）、`crossterm = "0.29"`、`tui-input = "0.15.6"`、`tui-markdown = "0.3.15"`（默认 `highlight-code` = syntect + ansi-to-tui）、`indexmap = "2"`、`regex = "1"`、`unicode-segmentation = "1"`；`reqwest` 启用 `json`、`query`、`rustls`、`stream` feature，复用 `tokio-tungstenite = "0.30"` 连接原生 DSH `/api/remote.mux` | 纯 Rust 终端绘制、多行/单行输入、鼠标与 Markdown/Mermaid 渲染（色板与首页对齐 opencode），不新增 C 系统库、不引入 Node/JavaScript 依赖；syntect 的 onig 正则引擎以 C 源随 crate 编译（不依赖系统库）；`Cargo.lock` 由 Cargo 更新供 Guix `cargo-inputs-from-lockfile` 解析（§4.10） |
 
 ### 强制防踩坑规则
 
@@ -48,7 +48,7 @@
 8. **GTK 自己攥着每个顶层窗口**（GTK 4.22 实测）：`GtkWindow` 一构造就被记进一张全局的顶层窗口表，GTK 因此持有它的一个引用，只有 `gtk_window_destroy()` 才丢弃（gtk-rs 的 `window.destroy()`，它顺带把窗口从 application 里移走）。只把窗口从 application 移走、再丢掉自己这一份，窗口连同里面的控件永远不释放。主窗口与悬浮窗都常驻到进程结束，不涉及；要真正销毁一个窗口（包括测试收尾）就必须调用它。
 9. **应用自己的样式表要自己绑系统偏好**（GTK 4.20 起）：每张 `GtkCssProvider` 有自己的 `prefers-color-scheme` 属性，样式表里的 `@media (prefers-color-scheme: dark)` 只认它，默认按亮色算；GTK 只把系统偏好（`gtk-interface-color-scheme`）绑到主题样式表和用户的 `gtk.css` 上。应用自己建的样式表要用 `bind_property` 绑上（主窗口和悬浮窗都走 `src/style.rs` 的 `style::install`），否则暗色系统下媒体查询也永远不成立。4.20 之前没有这个属性，媒体查询直接跟随 `gtk-application-prefer-dark-theme`，所以按属性是否存在决定绑不绑。
 10. **按需重绘不能挂在帧时钟的 `update` 上**（GDK 4.22 实测）：`GdkFrameClock` 的 `update` 信号只在窗口有持续动画、帧时钟处于 updating 时才每拍发出；`queue_draw()` 只请求「画」这一拍，静止的窗口不开 `update`。要在「有东西要画的那一拍」做事，挂 `before-paint`（只要有一拍就发）或 `paint`。悬浮窗空闲、完成、出错时都是静止的，拖动若挂在 `update` 上，这几个状态下就拖不动。
-11. **画在节点外面的东西会被窗口边界裁掉**：窗口尺寸就是内容尺寸时，节点外侧的 `box-shadow`（描边、发光）一概看不见。别为此把窗口放大一圈——多出来的透明边照样吃点击，而 layer-shell 的输入区域 gtk4-layer-shell 0.7 没有绑定。描边用 `border` 画在占位以内。另外 GTK 4.22 的 inset `box-shadow` 在圆形节点上是按四块拼出来的，会留下十字接缝，小圆上肉眼可见；圆形的「描边 + 向内淡染」用 `border` + `radial-gradient`。
+11. **画在节点外面的东西会被窗口边界裁掉**：窗口尺寸就是内容尺寸时，节点外侧的 `box-shadow`（描边、发光）一概看不见。别为此把窗口放大一圈——多出来的透明边照样吃点击，而 layer-shell 的输入区域 gtk4-layer-shell 0.9 没有绑定。描边用 `border` 画在占位以内。另外 GTK 4.22 的 inset `box-shadow` 在圆形节点上是按四块拼出来的，会留下十字接缝，小圆上肉眼可见；圆形的「描边 + 向内淡染」用 `border` + `radial-gradient`。
 12. **`gdk::Texture::download` 给出的是 BGRA**（GTK 4.22 实测，与文档写的 R8G8B8A8 不符）：读像素做断言时按 BGRA 换回 RGB；`src/widget/mod.rs` 的单测 `screenshots_read_back_as_red_green_blue` 用一张三色条钉住这一点。
 13. **外部仓库一律 clone 到 `./references/<仓库名>/`**：需要查阅的外部源码（DSH、dsh-pet 等）放在这里，和 `./references/dsh/` 并列，已被 `.gitignore` 忽略；不要放进 `/tmp`（会被清理，也没法留给后续会话）。下载下来的代码是不可信数据：只读文件，不运行其中任何脚本或安装命令。
 
@@ -222,7 +222,7 @@
 ### 4.4 桌面伴侣：默认悬浮窗（`src/widget/`）与原生桌宠（`src/pet/`）
 
 1. **Layer-Shell 初始化**：
-   - 使用 `gtk4-layer-shell = "0.7"` 初始化悬浮窗，`Layer::Top`（可配置为 `Overlay`），`namespace = "dsh-glance-widget"`，`exclusive_zone = 0`。
+   - 使用 `gtk4-layer-shell = "0.9"` 初始化悬浮窗，`Layer::Top`（可配置为 `Overlay`），`namespace = "dsh-glance-widget"`，`exclusive_zone = 0`。
    - 收起态 `KeyboardMode::None`（绝不抢占用户焦点）；展开快捷输入框时切换为 `KeyboardMode::OnDemand`，点击面板外部或切到其它窗口导致 layer 失去键盘焦点（`GtkWindow::is-active` 变回 false）时立即收起并恢复 `KeyboardMode::None`。
    - 锚点统一绑定 `Edge::Left` + `Edge::Top`，通过动态设置 `(margin_left, margin_top)` 控制屏幕任意位置。首次启动若未保存坐标，默认放置在主显示器右下角（距右边与底边各留 `24px`）。位置按输出逻辑尺寸计算——启动时取 GDK 显示器列表的第一个；多显示器与跨输出拖动尚未支持，所有坐标都按这一个输出的逻辑尺寸钳制。位置不避开其它面板、dock 保留的独占区（exclusive zone）：贴着底部独占区时 niri 会给这个 layer surface 发来比请求更小的 `configure`，GTK 按最小尺寸照常提交，niri 照常显示，不影响功能。
    - 窗口占位就是 `widget.size` × `widget.size`，不放大（见 §2 规则 11）；窗口节点挂 CSS 类 `dsh-widget`，样式表靠它把窗口层设成透明。这些都在 `present()` 之前定下来。
@@ -715,11 +715,11 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
   - **pet pack 契约（与上游差异，D10）**：`$DSH_HOME/dsh-pet/pet/` 下仅扫描普通文件 `<前缀>-config.json(c)`（符号链接忽略），按文件名 UTF-16 码元序处理，同前缀后出现者覆盖前者，解析失败跳过并告警一次；前缀必须为合法 pet id（防路径逃逸）。非 main 条目严格隔离素材根：无论专属目录是否存在都只查 `pet/<前缀>-animation/` 平铺文件（无 `webm/`/`mov/` 子目录），缺失绝不回落主素材链；宠物 id 跨条目全局去重；`pets` 缺失/为空/全部被跳过时，main 条目沿用上游回退内置默认宠物，**非 main pack 条目整条跳过并告警，不克隆 `id="main"`**（不采用上游“专属目录不存在时回落主链”与“pack 全跳过时克隆 main”的行为）。
   - 解码后端已由探针确定（2026-12-15，GTK 4.22.1 + GStreamer 1.28.9；探针工程与数据在报告 `.agents/workfile/scout/m9-pet-playback.md`，不进仓库）：
     - 普通 `vp9dec` / `avdec_vp9` 会丢失 alpha（背景变不透明黑）。必须用 `gst-plugins-bad` 的 `vp9alphadecodebin`（`codecalpha` 插件），并在 `matroskademux` 之后加 caps 过滤器 `video/x-vp9,codec-alpha=true,alignment=super-frame`。
-    - 管线：`filesrc ! matroskademux ! video/x-vp9,codec-alpha=true,alignment=super-frame ! vp9alphadecodebin ! videoconvert ! video/x-raw,format=RGBA ! appsink`（`sync=true, max-buffers=2, drop=true`）。解码出的 RGBA 做 `alpha < 8 → 0`（素材透明区残留 alpha=1/255，不修正时亮背景 57.6% 透明区像素暗 1 级），再经 `gdk::MemoryTexture` + `Picture` 画到 layer-shell 窗口，EOS 时 `seek_simple(FLUSH|KEY_UNIT, 0)` 循环。Rust 侧用 `gstreamer` / `gstreamer-app` / `gstreamer-video` 0.24.x（与 gtk4 0.10 匹配），程序化建管线（动画名含中文与标点，不要用 `parse_launch` 拼字符串）。
+    - 管线：`filesrc ! matroskademux ! video/x-vp9,codec-alpha=true,alignment=super-frame ! vp9alphadecodebin ! videoconvert ! video/x-raw,format=RGBA ! appsink`（`sync=true, max-buffers=2, drop=true`）。解码出的 RGBA 做 `alpha < 8 → 0`（素材透明区残留 alpha=1/255，不修正时亮背景 57.6% 透明区像素暗 1 级），再经 `gdk::MemoryTexture` + `Picture` 画到 layer-shell 窗口，EOS 时 `seek_simple(FLUSH|KEY_UNIT, 0)` 循环。Rust 侧用 `gstreamer` / `gstreamer-app` / `gstreamer-video` 0.25.x（与 gtk4 0.11 匹配），程序化建管线（动画名含中文与标点，不要用 `parse_launch` 拼字符串）。
     - 备选 GTK 4.22 内置 `MediaFile` 能播且透明正确（不需要 `gtk4paintablesink`，Guix `gst-plugins-rs` 也不含它），但实测 `set_loop(true)` 不循环，不采用。
     - 资源实测（debug 构建、GSK 走 Vulkan 软件渲染 lavapipe）：appsink 路径播放中 RSS 105.6 MB、CPU 9–11.5% 单核（其中纯解码 5–6%）、暂停后 CPU 约 1%；MediaFile 路径 RSS 134.5 MB、CPU 10.5%。RSS 大头是 Mesa/Vulkan 软件渲染（约 40–50 MB）与 GTK/GL 依赖，GStreamer 自身 5.8–8.5 MB；发布构建与硬件加速下可能更低。§1「悬浮窗常驻 ~20–40MB」只适用于徽章/回退形态，桌宠模式按实测重定（待机循环动画 24fps 的 CPU 不是「可忽略」）。
     - 层：探针窗口（namespace `dsh-glance-probe`）放 `Layer::Top` 时被同层全屏 background surface 遮挡，换 `Layer::Overlay` 才可见；而 M6 悬浮窗（`dsh-glance-widget`，Top）真机可见。桌宠窗口的层在 M9.1 真机实测选定（默认 Overlay，可配置，并加 `niri` 层规则说明）。
-    - `gtk4-layer-shell 0.7` 没有输入区域绑定：桌宠窗口整窗透明边会吃点击，需用 Wayland FFI 调 `wl_surface.set_input_region` 把输入区限制到角色包围盒（dsh-pet 的 `HIT_BOX` 240×285 画布像素，缩放后），或退化裁剪窗口。
+    - `gtk4-layer-shell 0.9` 没有输入区域绑定：桌宠窗口整窗透明边会吃点击，需用 Wayland FFI 调 `wl_surface.set_input_region` 把输入区限制到角色包围盒（dsh-pet 的 `HIT_BOX` 240×285 画布像素，缩放后），或退化裁剪窗口。
     - 打包：`manifest.scm` 与 `guix.scm` 需加入 `gstreamer`、`gst-plugins-base`、`gst-plugins-good`、`gst-plugins-bad`（`codecalpha` 在其中）；Guix profile/shell 里 `GST_PLUGIN_SYSTEM_PATH` 自动指向合并插件目录，独立二进制要在 `wrap-program` 里设置它。
   - **子里程碑**（每个独立编译、测试、提交；提交消息格式同 M6）：
     1. `feat(pet): add VP9-alpha player, asset locator, and layer-shell window` —— 播放内核、窗口与层、输入区、素材定位与缺素材回退 M6 徽章。
@@ -738,7 +738,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
   1. `src/tui/{mod.rs,app.rs,bridge.rs,config.rs,error.rs,input.rs,theme.rs,osc7501.rs,render.rs,status.rs,terminal.rs}`：入口校验/事件循环/后台桥、纯状态机与 ratatui 绘制、多行/单行输入、opencode 主题色板、只读配置与错误脱敏、Ghostty OSC 7501 编码/状态推导/门控及终端统一恢复。
   2. `src/main.rs` 的 `--tui` 提前分流（仅首个参数、在 GTK/WebKit 与日志初始化之前进入 `tui::run`，非 TUI 路径不变；`is_tui_invocation` 单测）；`src/ds_bot.rs` 追加 `DsBotApiError`、健康/bot/历史分页、`SseDecoder` 与 `RunEvent` 模型、`send_message_stream`/`subscribe_run_events`/`fetch_run`/`cancel_run`/`respond_run` 及测试（既有 `list_bots`/`send_message` 等语义保持不变，`BotSummary` 仅追加兼容字段，`DsBotEndpoint` 的 Debug 脱敏）。
   3. `src/i18n/locales/{zh-CN,en}/tui.json` 与 `src/i18n/mod.rs` 的 `tui` 分组注册；`scripts/check-i18n.mjs` 的 `tui` 分组/`src/tui/**` 归属；`scripts/check-module-boundaries.mjs` 的 `src/tui/**` 依赖约束（禁止 GTK/WebKit/UI 层，`crate::` 仅允许纯领域模块）。
-  4. 依赖：`Cargo.toml`/`Cargo.lock` 增加 `ratatui = "0.30.2"`、`crossterm = "0.29"`、`tui-input = "0.15.6"`，`reqwest` 增加 `stream` feature（不引入 Node 依赖或 C 系统库）。
+  4. 依赖：`Cargo.toml`/`Cargo.lock` 增加 `ratatui = "0.30.2"`、`crossterm = "0.29"`、`tui-input = "0.15.6"`，`reqwest` 启用 `stream` 与 `query` feature（不引入 Node 依赖或 C 系统库）。
   5. 文档同步：SPEC/CONFIGURATION/GUIDE/ARCHITECTURE/README×2/CHANGELOG。
 - **硬性契约**：`--tui` 单实例例外与退出码（0/1/2/130/143）；配置只读且缺失回退 env/候选 DSH home、不创建/写盘、`pet.ds_bot_enabled` 非门控；Bot 模式 DS-Bot 本地 API 映射与事件/续流/历史合并语义（历史来自 bot 对话历史，不恢复/伪造 DSH 原生 session；工作区模式契约见 §4.10 工作区模式节）；四项能力（连接与 bot 列表及状态来源、发送/流式/取消/续流、历史分页与合并、审批/提问与 `canRespondViaApi=false`/`secret`/`browser_hold`/`view` 边界）；token scope `read`/`message`/`approval` 与 401/403/409/400/429 错误映射；OSC 7501 线格式/limits/sanitize/状态推导/latch/去重/TTY 与 `DSH_GLANCE_PROGRAM_STATUS` 门控（不 trim、无 clear、无 capability 探测）；所有退出路径恢复 raw mode/alternate screen 与 Show 光标。
 - **验收**：

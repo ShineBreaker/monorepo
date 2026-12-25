@@ -4,7 +4,7 @@
 
 use std::io;
 
-use ratatui::backend::Backend;
+use ratatui::backend::{Backend, ClearType};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
 use ratatui::style::Color;
@@ -320,6 +320,8 @@ fn push_style(buf: &mut Vec<u8>, style: (Color, Color, u16)) {
 }
 
 impl Backend for BufferedBackend {
+    type Error = io::Error;
+
     fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
     where
         I: Iterator<Item = (u16, u16, &'a Cell)>,
@@ -354,6 +356,19 @@ impl Backend for BufferedBackend {
         // 整屏清空 + 回原点（full-redraw 模式用）
         self.buf.extend_from_slice(b"\x1b[2J\x1b[H");
         self.cursor = Some((0, 0));
+        self.last_style = None;
+        Ok(())
+    }
+
+    fn clear_region(&mut self, clear_type: ClearType) -> io::Result<()> {
+        match clear_type {
+            ClearType::All => return self.clear(),
+            ClearType::AfterCursor => self.buf.extend_from_slice(b"\x1b[0J"),
+            ClearType::BeforeCursor => self.buf.extend_from_slice(b"\x1b[1J"),
+            ClearType::CurrentLine => self.buf.extend_from_slice(b"\x1b[2K"),
+            ClearType::UntilNewLine => self.buf.extend_from_slice(b"\x1b[0K"),
+        }
+        self.cursor = None;
         self.last_style = None;
         Ok(())
     }

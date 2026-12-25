@@ -4,13 +4,12 @@
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use symphonia::core::audio::Signal;
-use symphonia::core::codecs::DecoderOptions;
+use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 /// 解码结果：交错立体声 f32 PCM，已重采样到目标采样率。
 #[derive(Debug, Clone)]
@@ -39,27 +38,35 @@ pub fn decode_file(path: &Path, target_rate: u32) -> Result<DecodedAudio> {
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
     }
-    let probed = symphonia::default::get_probe()
-        .format(
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &hint,
             mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
+            FormatOptions::default(),
+            MetadataOptions::default(),
         )
         .with_context(|| format!("无法识别音频格式: {}", path.display()))?;
-    let mut format = probed.format;
 
     let track = format
-        .default_track()
+        .default_track(TrackType::Audio)
         .ok_or_else(|| anyhow::anyhow!("音频无默认音轨"))?;
     let track_id = track.id;
-    let codec_params = track.codec_params.clone();
-    let src_rate = codec_params
+    let audio_params = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio())
+        .ok_or_else(|| anyhow::anyhow!("音频无可用解码参数"))?;
+    let src_rate = audio_params
         .sample_rate
         .ok_or_else(|| anyhow::anyhow!("音频采样率未知"))?;
+    let fallback_channels = audio_params
+        .channels
+        .as_ref()
+        .map(|c| c.count())
+        .filter(|&n| n > 0);
 
     let mut decoder = symphonia::default::get_codecs()
-        .make(&codec_params, &DecoderOptions::default())
+        .make_audio_decoder(audio_params, &AudioDecoderOptions::default())
         .map_err(|e| anyhow::anyhow!("创建解码器失败: {e}"))?;
 
     // 解码循环 → 平面转交错（以**首次实际解码声道数**为准，审查 should-fix：
@@ -68,30 +75,26 @@ pub fn decode_file(path: &Path, target_rate: u32) -> Result<DecodedAudio> {
     let mut actual_channels: Option<usize> = None;
     loop {
         let packet = match format.next_packet() {
-            Ok(p) => p,
+            Ok(Some(p)) => p,
+            Ok(None) => break,
             Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                 break
             }
             Err(e) => return Err(anyhow::anyhow!("读取音频包失败: {e}")),
         };
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
         match decoder.decode(&packet) {
             Ok(decoded) => {
-                let n_frames = decoded.frames();
-                let n_ch = decoded.spec().channels.count();
+                let n_ch = decoded.spec().channels().count();
                 if actual_channels.is_none() {
                     actual_channels = Some(n_ch);
                 }
-                // 统一转 f32：make_equivalent 只分配同规格空 buffer，需 convert 复制数据
-                let mut f32_buf = decoded.make_equivalent::<f32>();
-                decoded.convert(&mut f32_buf);
-                for i in 0..n_frames {
-                    for c in 0..n_ch {
-                        pcm.push(f32_buf.chan(c)[i]);
-                    }
-                }
+                // 0.6 直接输出交错 f32，省去平面缓冲的声明与逐声道拷贝。
+                let mut f32_buf: Vec<f32> = Vec::new();
+                decoded.copy_to_vec_interleaved(&mut f32_buf);
+                pcm.extend_from_slice(&f32_buf);
             }
             Err(SymphoniaError::DecodeError(_)) => continue, // 单包解码失败：跳过
             Err(e) => return Err(anyhow::anyhow!("解码失败: {e}")),
@@ -99,9 +102,7 @@ pub fn decode_file(path: &Path, target_rate: u32) -> Result<DecodedAudio> {
     }
 
     // 声道数优先取首次实际解码值；回退 codec_params（过滤 0，审查 MEDIUM：防除零）
-    let src_channels = actual_channels
-        .or_else(|| codec_params.channels.map(|c| c.count()).filter(|&n| n > 0))
-        .unwrap_or(2);
+    let src_channels = actual_channels.or(fallback_channels).unwrap_or(2);
     let src_frames = pcm.len() / src_channels;
     if src_frames == 0 {
         bail!("音频解码结果为空: {}", path.display());
@@ -133,57 +134,27 @@ pub fn decode_file(path: &Path, target_rate: u32) -> Result<DecodedAudio> {
     })
 }
 
-/// 交错 → 平面 → rubato FFT 重采样（O(n log n)，加载期一次完成）→ 交错。
+/// 交错 → rubato FFT 重采样（O(n log n)，加载期一次完成）→ 交错。
 /// FFT 预置比 Sinc 快 ~20 倍（269s 音频 debug 构建 < 3s），块间重叠消除接缝。
-#[allow(clippy::needless_range_loop)]
 fn resample_interleaved(
     pcm: &[f32],
     channels: usize,
     src_rate: u32,
     target_rate: u32,
 ) -> Result<Vec<f32>> {
-    use rubato::{FftFixedIn, Resampler};
+    use rubato::audioadapter_buffers::direct::InterleavedSlice;
+    use rubato::{Fft, FixedSync, Resampler};
 
-    let mut resampler =
-        FftFixedIn::<f32>::new(src_rate as usize, target_rate as usize, 4096, 1, channels)
-            .map_err(|e| anyhow::anyhow!("创建重采样器失败: {e}"))?;
-
-    // 平面化
     let src_frames = pcm.len() / channels;
-    let mut planes: Vec<Vec<f32>> = vec![Vec::with_capacity(src_frames); channels];
-    for f in 0..src_frames {
-        for c in 0..channels {
-            planes[c].push(pcm[f * channels + c]);
-        }
-    }
-
-    let ratio = target_rate as f64 / src_rate as f64;
-    let mut out: Vec<f32> = Vec::with_capacity((src_frames as f64 * ratio) as usize * channels);
-    let mut consumed = 0usize;
-    while consumed < src_frames {
-        let ifn = resampler.input_frames_next();
-        if ifn == 0 {
-            break; // 审查 should-fix：ifn==0 时继续会死循环（尾部已无输入需求）
-        }
-        if consumed + ifn > src_frames {
-            break; // 尾部不足一块：丢弃（< 1 块时长，可忽略）
-        }
-        let chunk: Vec<Vec<f32>> = planes
-            .iter()
-            .map(|p| p[consumed..consumed + ifn].to_vec())
-            .collect();
-        let out_chunk = resampler
-            .process(&chunk, None)
-            .map_err(|e| anyhow::anyhow!("重采样失败: {e}"))?;
-        let out_frames = out_chunk[0].len();
-        for f in 0..out_frames {
-            for c in 0..channels {
-                out.push(out_chunk[c][f]);
-            }
-        }
-        consumed += ifn;
-    }
-    Ok(out)
+    let input = InterleavedSlice::new(pcm, channels, src_frames)
+        .map_err(|e| anyhow::anyhow!("创建输入缓冲失败: {e}"))?;
+    let mut resampler =
+        Fft::<f32>::new(src_rate as usize, target_rate as usize, 4096, channels, FixedSync::Input)
+            .map_err(|e| anyhow::anyhow!("创建重采样器失败: {e}"))?;
+    let output = resampler
+        .process_all(&input, src_frames, None)
+        .map_err(|e| anyhow::anyhow!("重采样失败: {e}"))?;
+    Ok(output.take_data())
 }
 
 /// 规整为立体声交错：1 声道复制、>2 取前 2。

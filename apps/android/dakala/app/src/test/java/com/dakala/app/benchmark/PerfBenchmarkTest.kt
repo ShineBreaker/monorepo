@@ -7,13 +7,13 @@ import com.dakala.app.domain.model.appMonitorStatuses
 import com.dakala.app.domain.usecase.ForegroundEvent
 import com.dakala.app.domain.usecase.ForegroundEventKind
 import com.dakala.app.domain.usecase.foregroundSecondsByPackage
-import java.io.File
-import java.time.LocalDateTime
-import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.time.LocalDateTime
+import java.util.Random
 
 /**
  * 纯 JVM 性能基准（改进前后对比用）
@@ -36,7 +36,6 @@ import org.junit.Test
  *   「每个应用重复排序全部事件」参照实现，便于同环境对照
  */
 class PerfBenchmarkTest {
-
     /** 中间结果汇：累积每次动作的返回值，防止 JIT 死码消除把测量对象优化成空转 */
     @Volatile
     private var sink = 0
@@ -87,7 +86,10 @@ class PerfBenchmarkTest {
     // ---- 测量与结果落盘 ----
 
     /** 预热 [WARMUP] 次后测量 [MEASURE] 次，取中位数（纳秒）写入结果文件 */
-    private fun medianNanos(name: String, action: () -> Int) {
+    private fun medianNanos(
+        name: String,
+        action: () -> Int,
+    ) {
         repeat(WARMUP) { sink += action() }
         val samples = LongArray(MEASURE)
         for (i in samples.indices) {
@@ -101,34 +103,41 @@ class PerfBenchmarkTest {
 
     /** 生产路径：一次排序后批量聚合 */
     private fun aggregateBatchOnce(sample: UsageSample): Int {
-        val durations = sample.events.foregroundSecondsByPackage(
-            sample.apps.associate { it.packageName to sample.dayStart },
-            sample.dayEnd
-        )
+        val durations =
+            sample.events.foregroundSecondsByPackage(
+                sample.apps.associate { it.packageName to sample.dayStart },
+                sample.dayEnd,
+            )
         return statusChecksum(sample, durations)
     }
 
     /** 旧版参照：每个应用各自排序一遍完整事件流 */
     private fun aggregateLegacyOnce(sample: UsageSample): Int {
-        val durations = sample.apps.associate { app ->
-            app.packageName to sample.events.legacyForegroundSeconds(
-                app.packageName,
-                sample.dayStart,
-                sample.dayEnd
-            )
-        }
+        val durations =
+            sample.apps.associate { app ->
+                app.packageName to
+                    sample.events.legacyForegroundSeconds(
+                        app.packageName,
+                        sample.dayStart,
+                        sample.dayEnd,
+                    )
+            }
         return statusChecksum(sample, durations)
     }
 
-    private fun statusChecksum(sample: UsageSample, durations: Map<String, Int>): Int {
+    private fun statusChecksum(
+        sample: UsageSample,
+        durations: Map<String, Int>,
+    ): Int {
         val statuses = appMonitorStatuses(sample.apps, durations)
         var checksum = 0
         for (status in statuses) {
-            checksum += if (status.isCompleted) {
-                status.progress.toInt() + status.todayDurationFormatted.length
-            } else {
-                status.remainingSeconds + status.thresholdFormatted.length
-            }
+            checksum +=
+                if (status.isCompleted) {
+                    status.progress.toInt() + status.todayDurationFormatted.length
+                } else {
+                    status.remainingSeconds + status.thresholdFormatted.length
+                }
         }
         return checksum + statuses.count { !it.isCompleted }
     }
@@ -137,7 +146,7 @@ class PerfBenchmarkTest {
     private fun List<ForegroundEvent>.legacyForegroundSeconds(
         packageName: String,
         startTime: Long,
-        endTime: Long
+        endTime: Long,
     ): Int {
         var totalMillis = 0L
         var foregroundSince = -1L
@@ -184,9 +193,15 @@ class PerfBenchmarkTest {
     // ---- 固定输入构造 ----
 
     /** 固定种子生成的 org 待办文件样本；toggleLineIndex 指向中间一条未完成条目的标题行 */
-    private class OrgSample(val content: String, val toggleLineIndex: Int)
+    private class OrgSample(
+        val content: String,
+        val toggleLineIndex: Int,
+    )
 
-    private fun buildOrgSample(noteCount: Int, seed: Long): OrgSample {
+    private fun buildOrgSample(
+        noteCount: Int,
+        seed: Long,
+    ): OrgSample {
         val random = Random(seed)
         val states = arrayOf("TODO", "NEXT", "DONE", "CANCELLED")
         val priorities = arrayOf("A", "B", "C")
@@ -219,13 +234,13 @@ class PerfBenchmarkTest {
                 val hour = random.nextInt(24).toString().padStart(2, '0')
                 val parts = mutableListOf<String>()
                 if (random.nextInt(2) == 0) {
-                    parts.add("SCHEDULED: <2026-10-$day $weekday ${hour}:30>")
+                    parts.add("SCHEDULED: <2026-10-$day $weekday $hour:30>")
                 }
                 if (random.nextInt(2) == 0) {
-                    parts.add("DEADLINE: <2026-10-$day $weekday ${hour}:45>")
+                    parts.add("DEADLINE: <2026-10-$day $weekday $hour:45>")
                 }
                 if ((state == "DONE" || state == "CANCELLED") && random.nextInt(2) == 0) {
-                    parts.add("CLOSED: [2026-10-$day $weekday ${hour}:15]")
+                    parts.add("CLOSED: [2026-10-$day $weekday $hour:15]")
                 }
                 if (parts.isNotEmpty()) {
                     sb.append("  ").append(parts.joinToString(" ")).append('\n')
@@ -246,24 +261,28 @@ class PerfBenchmarkTest {
         val apps: List<AppItem>,
         val events: List<ForegroundEvent>,
         val dayStart: Long,
-        val dayEnd: Long
+        val dayEnd: Long,
     )
 
-    private fun buildUsageSample(appCount: Int, seed: Long): UsageSample {
+    private fun buildUsageSample(
+        appCount: Int,
+        seed: Long,
+    ): UsageSample {
         val random = Random(seed)
         val dayStart = 1_700_000_000_000L
         val dayEnd = dayStart + 18L * 3_600_000L
-        val apps = (0 until appCount).map { i ->
-            AppItem(
-                id = i + 1,
-                packageName = "com.bench.app$i",
-                appName = "基准应用$i",
-                isMonitored = true,
-                durationThreshold = 300 + random.nextInt(1500),
-                createdAt = 1_700_000_000_000L,
-                updatedAt = 1_700_000_000_000L
-            )
-        }
+        val apps =
+            (0 until appCount).map { i ->
+                AppItem(
+                    id = i + 1,
+                    packageName = "com.bench.app$i",
+                    appName = "基准应用$i",
+                    isMonitored = true,
+                    durationThreshold = 300 + random.nextInt(1500),
+                    createdAt = 1_700_000_000_000L,
+                    updatedAt = 1_700_000_000_000L,
+                )
+            }
         val packages = apps.map { it.packageName }
         val events = mutableListOf<ForegroundEvent>()
         for (app in apps) {
@@ -271,11 +290,12 @@ class PerfBenchmarkTest {
             // 十分之一换成别的包名
             repeat(4 + random.nextInt(4)) {
                 val pkg = if (random.nextInt(10) == 0) packages[random.nextInt(packages.size)] else app.packageName
-                val resumeAt = if (random.nextInt(3) > 0) {
-                    dayStart + random.nextInt(64_000_000)
-                } else {
-                    dayStart - 7_200_000L - random.nextInt(3_600_000)
-                }
+                val resumeAt =
+                    if (random.nextInt(3) > 0) {
+                        dayStart + random.nextInt(64_000_000)
+                    } else {
+                        dayStart - 7_200_000L - random.nextInt(3_600_000)
+                    }
                 val pauseAt = resumeAt + 60_000L + random.nextInt(600_000)
                 events.add(ForegroundEvent(pkg, "Main", resumeAt, ForegroundEventKind.RESUMED))
                 events.add(ForegroundEvent(pkg, "Main", pauseAt, ForegroundEventKind.PAUSED))
@@ -284,11 +304,12 @@ class PerfBenchmarkTest {
         // 无关包名的干扰事件
         repeat(appCount * 2) {
             val t = dayStart + random.nextInt(64_000_000)
-            val kind = if (random.nextInt(2) == 0) {
-                ForegroundEventKind.RESUMED
-            } else {
-                ForegroundEventKind.PAUSED
-            }
+            val kind =
+                if (random.nextInt(2) == 0) {
+                    ForegroundEventKind.RESUMED
+                } else {
+                    ForegroundEventKind.PAUSED
+                }
             events.add(ForegroundEvent("com.other.app${random.nextInt(1000)}", "Main", t, kind))
         }
         events.shuffle(random)
@@ -304,7 +325,10 @@ class PerfBenchmarkTest {
         private var cleared = false
 
         /** 追加一行 name=纳秒；每次运行的首个写入者先清空结果文件 */
-        private fun record(name: String, nanos: Long) {
+        private fun record(
+            name: String,
+            nanos: Long,
+        ) {
             val line = "$name=$nanos"
             // 同步打印到测试 stdout（JUnit 报告 system-out 可见），供直接解析输出的运行方式使用
             println(line)

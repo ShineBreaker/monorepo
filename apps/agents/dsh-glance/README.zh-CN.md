@@ -170,7 +170,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY dsh-glance --tui ~/Projects/demo # 询问是�
 - **共用渲染**：聊天输入为多行编辑器（`MultilineInput`），弹层输入保持单行；bracketed paste 在聊天输入中保留换行且不触发发送（file URI 与带引号/转义的已存在路径会规整为本地路径）；提示框上方固定状态行显示生成中的模型/bot 或前缀快捷键提示；时间线回到底部后恢复自动跟随。Bot 消息与工作区可见的用户/agent 条目使用 `tui-markdown 0.3.15` + syntect 渲染 Markdown，配合 O(1) 修订号缓存与视口切片保持高帧率与零空闲 CPU；工作区折叠的系统/思考/工具/代码编辑行使用低反差纯文本与 LCS 差异预览。色板对齐 opencode 的 `opencode` 暗/亮主题（`DSH_GLANCE_THEME`、`COLORFGBG` 或 `/theme` 切换；`NO_COLOR` 使用终端默认色）。全部界面文案支持 zh-CN/en。
 - **Ghostty OSC 7501**：仅在 stdout 为交互式 TTY 时以 `app=dsh-glance` 上报程序状态；状态 `idle`/`working`/`blocked`/`done`/`error`，blocked kind `permission`/`question`/`auth`，不做能力探测，不发送 `progress`，退出不发送 `state=clear`。`DSH_GLANCE_PROGRAM_STATUS` 大小写不敏感且不去首尾空白：未设置或精确空串开启；精确 `1`/`true`/`yes`/`on` 开启；其他值（含 `0`/`false`/`no`/`off` 与带空格）关闭。
 
-依赖：Rust `ratatui 0.30.2`、`crossterm 0.29`、`tui-input 0.15.6`、`tui-markdown 0.3.15`（含 `syntect`；暗色 `Base16OceanDark`、亮色 `Base16OceanLight`）、启用 `stream` feature 的 `reqwest`，以及用于原生 DSH mux 的 `tokio-tungstenite 0.28`——不新增 C 系统库、不引入 Node/JavaScript 运行时、不新增配置键。
+依赖：Rust `ratatui 0.30.2`、`crossterm 0.29`、`tui-input 0.15.6`、`tui-markdown 0.3.15`（含 `syntect`；暗色 `Base16OceanDark`、亮色 `Base16OceanLight`）、启用 `stream`、`query` feature 的 `reqwest`，以及用于原生 DSH mux 的 `tokio-tungstenite 0.30`——不新增 C 系统库、不引入 Node/JavaScript 运行时、不新增配置键。
 
 限制：工作区模式未覆盖 opencode 的全部路由/功能（不支持附件/图片上传或拖放（剪贴板图片仅把临时文件路径插入输入框，不直接上传）、自定义 agent、拖拽/双击/右键、亮暗切换以外的自定义主题与自定义模型 ID；仅应答 `approval/request` 与 `user-questions/request` waterfall）。Bot 模式同一时刻仅一个活跃 run（进行中不能发送或切换 bot，先取消）；提问为单选且自定义答案以服务端校验为准；其他 bot 只根据 `GET /v1/bots` 显示活动/空闲；不支持附件/图片上传、历史搜索/编辑/删除；429 只提示稍后重试且不显示延迟。不做配置热重载（`ui.language` 在重新打开时生效）。测试不发送真实 bot/DSH 流量；完整契约见 [SPEC §4.10](../../../docs/dsh-glance/SPEC.md)。
 

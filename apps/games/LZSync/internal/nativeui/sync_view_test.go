@@ -212,16 +212,19 @@ func TestSyncClientsSortedBadges(t *testing.T) {
 	}
 	// 副行：上游版本优先、否则磁盘版本 · files 体积；运行中追加「运行中」；健康原文进副行
 	hasExact(t, tt, "v2025 · 100MiB", "库不可读", "v51 · 2.0GiB · 运行中", "v42 · 1.5GiB")
-	// 健康徽标「!」的悬浮 = 原文
-	var tip bool
-	for _, x := range tt.AccessAll() {
-		if x.Description == "库不可读" {
-			tip = true
-		}
+	// 健康徽标「!」的悬浮 = 原文；文案与名称相同时 1.0 不再重复写 Description，改用悬浮
+	// 后从无障碍树的 RoleTooltip 节点读取。
+	badge, ok := tt.AccessByRole(ui.RoleImage, "库不可读")
+	if !ok {
+		t.Fatalf("找不到健康徽标：%v", tt.Texts())
 	}
-	if !tip {
+	tt.MoveTo(badge.Bounds.Center())
+	tt.Advance(time.Second)
+	if _, ok := tt.AccessByRole(ui.RoleTooltip, "库不可读"); !ok {
 		t.Errorf("健康徽标应带原文悬浮")
 	}
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
+	tt.Frame()
 	// 库卡：八个板块胶囊（四类带中枢计数）
 	for _, s := range []string{"谱面集", "收藏", "皮肤", "成绩", "键位", "规则集设置", "Mod 预设", "game.ini", "12", "0", "3", "40"} {
 		hasExact(t, tt, s)

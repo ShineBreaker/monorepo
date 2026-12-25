@@ -38,7 +38,7 @@ fun SettingsSectionHeader(title: String) {
         text = title,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 
@@ -57,7 +57,7 @@ fun SettingsItem(
     icon: ImageVector,
     title: String,
     value: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     ListItem(
         supportingContent = {
@@ -67,18 +67,18 @@ fun SettingsItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
         trailingContent = {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
         modifier = Modifier.clickable(onClick = onClick),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     ) {
         Text(title)
     }
@@ -102,7 +102,7 @@ fun SettingsSwitchItem(
     title: String,
     checked: Boolean,
     valueText: String,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
 ) {
     ListItem(
         supportingContent = {
@@ -112,14 +112,14 @@ fun SettingsSwitchItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
         trailingContent = {
             Switch(checked = checked, onCheckedChange = onCheckedChange)
         },
         modifier = Modifier.clickable { onCheckedChange(!checked) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     ) {
         Text(title)
     }
@@ -138,12 +138,13 @@ fun SettingsSwitchItem(
 fun WidgetOpacityDialog(
     currentPercent: Int,
     onConfirm: (percent: Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
-    val sliderState = rememberSliderState(
-        value = currentPercent.toFloat(),
-        trackRange = 10f..100f
-    )
+    val sliderState =
+        rememberSliderState(
+            value = currentPercent.toFloat(),
+            trackRange = 10f..100f,
+        )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -151,26 +152,27 @@ fun WidgetOpacityDialog(
         text = {
             Column {
                 Text(
-                    text = stringResource(
-                        R.string.settings_widget_opacity_value,
-                        sliderState.value.roundToInt()
-                    ),
+                    text =
+                        stringResource(
+                            R.string.settings_widget_opacity_value,
+                            sliderState.value.roundToInt(),
+                        ),
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Slider(state = sliderState, onValueChange = {})
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         "10%",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         "100%",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.End
+                        textAlign = TextAlign.End,
                     )
                 }
             }
@@ -180,7 +182,7 @@ fun WidgetOpacityDialog(
                 onClick = {
                     onConfirm(sliderState.value.roundToInt())
                     onDismiss()
-                }
+                },
             ) {
                 Text(stringResource(R.string.confirm))
             }
@@ -189,6 +191,6 @@ fun WidgetOpacityDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
-        }
+        },
     )
 }

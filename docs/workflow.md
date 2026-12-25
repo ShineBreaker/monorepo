@@ -72,6 +72,14 @@ just skills install [skill...]              # 按锁中 commit 还原内容
 
 `update` 按锁中的 `skillPath` 从上游对应 commit 取目录并整体替换本地 skill；project skill 不参与 update 与 `install`。`just skills check` 校验锁格式与内容哈希，已接入根 `just check`。不要用 `npx skills update` 改写项目级锁（会丢失 commit 字段）。
 
+## 依赖更新
+
+依赖由 Dependabot 自动维护，配置在 `.github/dependabot.yml`：覆盖 github-actions、gomod（guix-center、LZSync）、cargo（dsh-glance、termania）、bun（pi-ui）、npm（site、dsh-glance-plugin）、uv（agenote）与 gradle（三个 Android 项目）。GitHub Actions 每日检查，其余每周一检查；所有条目设 cooldown（Actions 3 天，其余 7 天），patch/minor 更新按生态合并成一个 PR，major 更新单独开 PR。
+
+`.github/workflows/dependabot-auto-merge.yml` 负责自动合并：`pull_request_target` 用 `dependabot/fetch-metadata` 读取更新类型，给 patch/minor 且不属于 `guix-center` 的 Dependabot PR 打 `automerge` 标签；`Monorepo CI` 在 PR 当前 commit 上成功完成后，`workflow_run` 再合并带标签的 PR。major 更新、CI 失败或未打标签的 PR 留给人工。`guix-center` 的 gomod PR 不自动合并：`modules/monorepo/packages/guix-center.scm` 的 `%go-modules` 版本与 zip 哈希须随 `go.mod` 构建闭包手工更新，并在合并前跑 `guix build -L modules guix-center`。
+
+自动化只更新清单与锁文件：Gradle Wrapper 版本在 `gradle-wrapper.properties`，`modules/` 里的固定哈希与版本需随依赖升级同步。`site` 用 `@astrojs/ts-content-mapper` 让 TypeScript 7 的 `tsc` 检查 `.astro`（`astro check` 不支持 TypeScript 7）。
+
 ## 验证状态
 
 交付报告分为已验证、未验证和受阻三态。已验证给出命令与关键输出，未验证给出未运行原因，受阻给出环境卡点和受影响范围。代码写入与部署生效分开表述。

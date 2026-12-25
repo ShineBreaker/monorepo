@@ -88,10 +88,8 @@ then `./gradlew assembleRelease` → `app/build/outputs/apk/release/`. Remove th
 
 Gotchas seen on this machine, in case they come back:
 
-- The Gradle wrapper (8.9) may not have the AGP cache; the system Gradle under
-  `~/.guix-home/profile/bin/gradle` works with
-  `GRADLE_USER_HOME=/home/brokenshine/.local/share/gradle`.
+- The Gradle wrapper (9.9.4) downloads its distribution on first run and may use
+  `GRADLE_USER_HOME=/home/brokenshine/.local/share/gradle` to reuse the cache.
 - If `dl.google.com` is unreachable, inject a mirror with an init script
   (e.g. `-I /tmp/aliyun-mirror.init.gradle` pointing at `maven.aliyun.com`).
-- AGP 8.7 asks for Build Tools 34; with only 35+ installed set
-  `android.buildToolsVersion = '35.0.1'` via the same init script.
+- AGP 9.5 uses Build Tools 36.0.0 by default; install it with the Android SDK if missing.
