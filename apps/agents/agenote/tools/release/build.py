@@ -73,7 +73,7 @@ def read_version(pkg: str) -> str:
 
     pyproject = d / "pyproject.toml"
     if pyproject.exists():
-        m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(), re.M)
+        m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.M)
         if m:
             return m.group(1)
 
@@ -85,7 +85,7 @@ def read_version(pkg: str) -> str:
     ):
         f = d / rel
         if f.exists():
-            return str(json.loads(f.read_text())[key])
+            return str(json.loads(f.read_text(encoding="utf-8"))[key])
 
     # Emacs：define-package 规范顺序 (NAME VERSION DOCSTRING ...)，
     # 第二个字符串即版本。旧文件曾把 docstring 放第二、版本放第三，
@@ -93,14 +93,14 @@ def read_version(pkg: str) -> str:
     pkg_el = d / "agenote-pkg.el"
     if pkg_el.exists():
         m = re.search(
-            r'\(define-package\s+"[^"]+"\s+"([^"]+)"', pkg_el.read_text()
+            r'\(define-package\s+"[^"]+"\s+"([^"]+)"', pkg_el.read_text(encoding="utf-8")
         )
         if m:
             return m.group(1)
 
     vfile = d / "VERSION"
     if vfile.exists():
-        return vfile.read_text().strip()
+        return vfile.read_text(encoding="utf-8").strip()
 
     die(f"{pkg} 找不到版本声明：需要 pyproject.toml / package.json / "
         f"plugin.json / agenote-pkg.el / VERSION 之一")
@@ -134,7 +134,7 @@ def check_manifest_versions(version: str) -> None:
         f = d / rel
         if not f.exists():
             die(f"agenote-hooks 缺 {rel}——三宿主各认自己的 manifest，缺一份就装不上")
-        got = str(json.loads(f.read_text()).get("version"))
+        got = str(json.loads(f.read_text(encoding="utf-8")).get("version"))
         if got != version:
             die(
                 f"agenote-hooks/{rel} 的 version 是 {got}，与 .claude-plugin/plugin.json "
@@ -195,7 +195,7 @@ def _write_checksums(out: Path, artifacts: list[Path]) -> None:
     变成可验证事实的手段，所以打包必须走 `_add_to_tar` 规范化元数据。
     """
     lines = [f"{hashlib.sha256(a.read_bytes()).hexdigest()}  {a.name}" for a in artifacts]
-    (out / "SHA256SUMS").write_text("\n".join(lines) + "\n")
+    (out / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _git(*args: str) -> str:
@@ -398,7 +398,7 @@ def build_agenote_el(pkg: str, version: str, out: Path, mtime: int) -> list[Path
     if not any(e.name == "agenote-pkg.el" for e in els):
         die("agenote-el 缺 agenote-pkg.el——ELPA 打包需要包声明文件")
     for e in els:
-        if ";; Version:" not in e.read_text():
+        if ";; Version:" not in e.read_text(encoding="utf-8"):
             die(f"agenote-el/{e.name} 缺 `;; Version:` 头，ELPA 会拒绝打包")
 
     top = f"agenote-{version}"

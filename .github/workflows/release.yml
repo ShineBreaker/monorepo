@@ -19,6 +19,7 @@ on:
 
 env:
   GIT_DEFAULT_HASH: sha256
+  PYTHONUTF8: "1"
 
 permissions:
   contents: read
@@ -157,6 +158,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: pypi-dist/
+          skip-existing: true
 
   agenote-npm:
     needs: [route, agenote-build, agenote-cli-binaries, agenote-github-release]
