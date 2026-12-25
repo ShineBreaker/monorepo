@@ -32,11 +32,11 @@ classifiers = [
     "Topic :: Utilities",
 ]
 # 硬依赖仅两个：
-# - jieba 中文分词（dream 子命令用于启发式候选发现）。纯 Python 包；找不到时
-#   dream 会回退到 2-gram 兜底分词器，但中文分词质量降级，故确保开箱即用。
+# - rjieba 中文分词（jieba-rs 的 Python 绑定，dream 子命令用于启发式候选发现）。
+#   找不到时 dream 会回退到 2-gram 兜底分词器，但中文分词质量降级，故确保开箱即用。
 # - tomli 仅 Python 3.10 需要（3.11+ 内置 tomllib），解析 config.toml 用。
 dependencies = [
-    "jieba",
+    "rjieba",
     "tomli>=2.0; python_version < '3.11'",
 ]
 

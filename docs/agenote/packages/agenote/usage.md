@@ -25,9 +25,6 @@ uv tool install git+https://github.com/ShineBreaker/monorepo.git#subdirectory=ap
 
 # 本地开发（editable，改源即生效）
 uv tool install --editable /path/to/agenote
-
-# 带 jieba 中文分词（dream 子命令用）
-uv tool install --with jieba git+https://github.com/ShineBreaker/monorepo.git#subdirectory=apps/agents/agenote/packages/agenote
 ```
 
 ### pip

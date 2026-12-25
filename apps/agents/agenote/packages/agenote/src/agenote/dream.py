@@ -20,8 +20,8 @@
    截断摘要（opencode/zcode 等 user 截 1000 字、assistant 截 2000 字、tool/patch 丢失），
    故每个候选带 source_trace 指针——agent 用 `agenote trace --id <source_trace>`
    回查原始 DB 的完整对话（含工具调用/推理/补丁），再做综合判断。
-5. **分词器：jieba 优先，2-gram 兜底**：jieba（若经 nix profile 自动发现可用）
-   对中文产出真实词边界（"配置文件/重新启动"），远胜 2-gram 滑窗；jieba 不可用时
+5. **分词器：jieba-rs 优先，2-gram 兜底**：jieba-rs（经 Python 绑定 `rjieba`）
+   对中文产出真实词边界（"配置文件/重新启动"），远胜 2-gram 滑窗；rjieba 不可用时
    回退到 2-gram + 胶水字过滤（仍能跑，但产出伪词边界噪声）。
 
 评分（_term_quality_score）：IDF × √df × 形态学权重，TF 作 tie-breaker。
@@ -66,40 +66,40 @@ from agenote.reconcile import (
 from agenote.safeio import atomic_write, kb_lock
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# jieba 分词（可选优化；缺失则回退到下方 2-gram 启发式）
+# jieba-rs 分词（经 Python 绑定 rjieba；缺失则回退到下方 2-gram 启发式）
 # ═══════════════════════════════════════════════════════════════════════════════
-# jieba 对中文分词质量远超 2-gram 滑窗（输出"配置文件/重新启动"而非"配置/置文/文件"）。
-# 它是 agenote 的硬依赖（pyproject [project] dependencies = ["jieba"]）：装 agenote
-# 时随解释器 site-packages 一起进，下方 `import jieba` 直接命中。正常安装下不会触发
-# 降级；仅在 jieba 损坏/被手动移除等异常时才回退到 _GLUE_CHARS + 2-gram 兜底分词器，
+# jieba-rs 对中文分词质量远超 2-gram 滑窗（输出"配置文件/重新启动"而非"配置/置文/文件"）。
+# 它是 agenote 的硬依赖（pyproject [project] dependencies = ["rjieba"]）：装 agenote
+# 时随解释器 site-packages 一起进，下方 `import rjieba` 直接命中。正常安装下不会触发
+# 降级；仅在 rjieba 损坏/被手动移除等异常时才回退到 _GLUE_CHARS + 2-gram 兜底分词器，
 # 并通过 warnings.warn 暴露降级原因（旧实现静默回退，用户不知道分词质量降级了）。
 
-_JIEBA_CACHE: object = False  # 三态：False=未尝试, None=不可用, module=已加载
+_RJIEBA_CACHE: object = False  # 三态：False=未尝试, None=不可用, module=已加载
 
 
-def _get_jieba():
-    """惰性加载 jieba，模块级缓存。
+def _get_rjieba():
+    """惰性加载 rjieba（jieba-rs 的 Python 绑定），模块级缓存。
 
-    返回 jieba 模块或 None（不可用时）。缓存结果避免每次 _tokenize 重复发现。
+    返回 rjieba 模块或 None（不可用时）。缓存结果避免每次 _tokenize 重复发现。
     首次加载失败时通过 warnings.warn 暴露原因（而非静默回退）——让用户知道
     当前走的是 2-gram 兜底分词器，中文分词质量降级了。
     """
-    global _JIEBA_CACHE
-    if _JIEBA_CACHE is not False:
-        return _JIEBA_CACHE if _JIEBA_CACHE is not None else None
+    global _RJIEBA_CACHE
+    if _RJIEBA_CACHE is not False:
+        return _RJIEBA_CACHE if _RJIEBA_CACHE is not None else None
 
-    # jieba 是硬依赖，正常安装下随 agenote 一起进 site-packages。直接 import；
-    # 仅在 jieba 损坏/被移除等异常时才降级。
+    # rjieba 是硬依赖，正常安装下随 agenote 一起进 site-packages。直接 import；
+    # 仅在 rjieba 损坏/被移除等异常时才降级。
     try:
-        import jieba
+        import rjieba
 
-        _JIEBA_CACHE = jieba
-        return jieba
+        _RJIEBA_CACHE = rjieba
+        return rjieba
     except ImportError:
-        _JIEBA_CACHE = None  # 标记不可用，后续直接短路
+        _RJIEBA_CACHE = None  # 标记不可用，后续直接短路
         warnings.warn(
-            "jieba 不可用，dream 回退到 2-gram 兜底分词器（中文分词质量降级）。"
-            "jieba 是 agenote 的硬依赖，请重新安装 agenote 以恢复。",
+            "rjieba 不可用，dream 回退到 2-gram 兜底分词器（中文分词质量降级）。"
+            "rjieba 是 agenote 的硬依赖，请重新安装 agenote 以恢复。",
             RuntimeWarning,
             stacklevel=2,
         )
@@ -137,7 +137,7 @@ _TF_CAP_PER_FACT = int(_config.get("dream", "tf_cap_per_fact"))
 # 大部分噪声——此表只清理那些评分仍放到前面的漏网虚词/对话套话。
 #
 # 注意：CJK 单字（如"问/题/方/法/代/码"）已从表中删除——_tokenize 两条路径都不产
-# 单字 token（jieba 路径 MIN_CJK_LEN=2 过滤，2-gram 路径产 2 字），单字停用词是死代码。
+# 单字 token（rjieba 路径 MIN_CJK_LEN=2 过滤，2-gram 路径产 2 字），单字停用词是死代码。
 # 2-gram 回退路径若产生跨边界伪词，由 _GLUE_CHARS 过滤，不靠此表。
 
 _STOPWORDS = frozenset("""
@@ -207,13 +207,13 @@ _DOMAIN_GENERIC = frozenset("""
     非常 一份 明白 我来 知识库
    """.split())
 
-# CJK 功能字（仅在 jieba 不可用、走 2-gram 回退路径时使用）：
+# CJK 功能字（仅在 rjieba 不可用、走 2-gram 回退路径时使用）：
 # 这些字几乎从不出现在真实词的内部，只作为词间"胶水"。2-gram 滑动窗跨词边界
 # 产生 我需/是一/的时/中的 这类伪词——它们总含一个胶水字。据此过滤：
 # 2-gram 任一字符是胶水字即丢弃（无需词典即可消除跨边界噪声）。
 # 经实测在干净 reconcile 数据上：跨边界伪词 100% 含胶水字，
 # 真词（配置/修复/检测/并行）无一含胶水字。
-# jieba 路径不需要这个（jieba.cut 直接产出真实词边界）。
+# rjieba 路径不需要这个（rjieba.cut 直接产出真实词边界）。
 _GLUE_CHARS = frozenset(
     "的了吗呢吧啊哦呀哇么我你他她它是在有和无或但也还就更都只又再已"
     "将把被让给向往对为以于由从到用着过"
@@ -294,15 +294,15 @@ _TOKEN_RE = re.compile(r"[\u4e00-\u9fff]+|[a-zA-Z_][a-zA-Z0-9_-]+")
 
 
 def _tokenize(text: str) -> list[str]:
-    """分词：jieba 优先（若可用），否则回退到 2-gram 启发式。
+    """分词：rjieba 优先（若可用），否则回退到 2-gram 启发式。
 
-    jieba 路径：对 CJK 段用 jieba.cut 得到真实词（"配置文件/重新启动"），
+    rjieba 路径：对 CJK 段用 rjieba.cut 得到真实词（"配置文件/重新启动"），
     单字功能词（"的/了/是"）经 _STOPWORDS + _DOMAIN_GENERIC + MIN_CJK_LEN 过滤。
     回退路径：CJK 段切 2-gram + 胶水字过滤（仍能跑，但产出伪词边界噪声）。
 
     ASCII 标识符两条路径一致（小写化 + 停用词 + 领域通用词 + MIN_TERM_LEN 长度过滤）。
     """
-    jieba = _get_jieba()
+    rjieba = _get_rjieba()
     tokens: list[str] = []
     for m in _TOKEN_RE.finditer(text):
         seg = m.group(0)
@@ -316,10 +316,10 @@ def _tokenize(text: str) -> list[str]:
                 tokens.append(low)
             continue
         # CJK 段
-        if jieba is not None:
-            # jieba.cut 输出真实词（"配置文件/重新启动"），单字功能词靠
+        if rjieba is not None:
+            # rjieba.cut 输出真实词（"配置文件/重新启动"），单字功能词靠
             # MIN_CJK_LEN + _STOPWORDS 过滤；中文真实词多为 2 字，故阈值低于 ASCII。
-            for word in jieba.cut(seg):
+            for word in rjieba.cut(seg):
                 if (
                     len(word) >= MIN_CJK_LEN
                     and word not in _STOPWORDS
