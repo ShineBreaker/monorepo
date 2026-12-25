@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
 提供 npm 分发入口：`npm install -g @agenote/cli` 与 `npx @agenote/cli` 会按平台下载独立二进制并校验 SHA256，无需预装 Python/uv；一次提供 `agenote`、`agenote-cli`、`orgfmt` 三个命令。
 
 ---
