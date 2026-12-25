@@ -1,7 +1,8 @@
 //! 大爆炸（Big Bang）弹窗：把一段文本拆成可挑选的词块或句子块，拼装后一键复制或直发 Agent。
 //!
-//! 分词器零依赖：识别 URL、文件路径、英文/代码标识符为完整词块，中文按虚词边界与 2–4 字自然块切分，
-//! 忽略纯空白与孤立标点；分句模式按中英文句末标点与换行切成语义句子块。
+//! 分词器采用混合策略：URL、文件路径与英文/代码标识符保持整块，连续中文交给 `jieba-rs`
+//! （惰性初始化，首次打开大爆炸时才加载词典，DAG + HMM 精准分词），忽略纯空白与孤立标点；
+//! 分句模式按中英文句末标点与换行切成语义句子块。
 
 use super::prompt_panel::{display_screen_size, place_rect};
 use super::Actions;
@@ -14,9 +15,11 @@ use gtk4::{
     Label, Orientation, PickFlags, PolicyType, PropagationPhase, ScrolledWindow, Window,
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
+use jieba_rs::Jieba;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// 合成器里认出大爆炸弹窗的 layer 名字。
@@ -60,29 +63,11 @@ impl BigBangAction {
     }
 }
 
-/// 中文切分时作为边界的虚词；遇到它们就结束当前词块（虚词留在前一块里）。
-fn is_function_char(c: char) -> bool {
-    matches!(
-        c as u32,
-        0x7684
-            | 0x4E86
-            | 0x5728
-            | 0x662F
-            | 0x548C
-            | 0x4E0E
-            | 0x6216
-            | 0x5C06
-            | 0x628A
-            | 0x88AB
-            | 0x5BF9
-            | 0x4E3A
-            | 0x7740
-            | 0x8FC7
-            | 0x5462
-            | 0x5417
-            | 0x554A
-            | 0x5427
-    )
+/// 全局惰性 `Jieba` 实例：不拖慢常驻进程/TUI/主窗口启动，首次呼出大爆炸分词时初始化并复用。
+static JIEBA: OnceLock<Jieba> = OnceLock::new();
+
+fn jieba() -> &'static Jieba {
+    JIEBA.get_or_init(Jieba::new)
 }
 
 fn is_han(c: char) -> bool {
@@ -113,89 +98,18 @@ fn trim_ascii_token(token: &str) -> &str {
     token.trim_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?'))
 }
 
-/// 把一个连续中文段按虚词切段，再把每段平衡切成 2–4 字的自然词块（不产生满屏单字，
-/// 且避免在「是否 / 因为 / 所以 / 可以」等高频双字词中间切开）。
+/// 连续中文段交给 `jieba-rs`（精确模式 + HMM 新词发现）切出语义词块。
 fn chinese_tokens(run: &str) -> Vec<String> {
-    let chars: Vec<char> = run.chars().collect();
-    let mut parts: Vec<Vec<char>> = Vec::new();
-    let mut current: Vec<char> = Vec::new();
-    for (idx, &c) in chars.iter().enumerate() {
-        let next = chars.get(idx + 1).copied();
-        let prev = idx.checked_sub(1).and_then(|i| chars.get(i).copied());
-        // 「是否」「因为」「所以」「可以」等常见固定双字词保持完整，不在首字后切开。
-        let keep_with_next = matches!(
-            (c as u32, next.map(|n| n as u32)),
-            (0x662F, Some(0x5426)) // 是否
-                | (0x4E3A, Some(0x4EC0 | 0x4E86 | 0x6B64)) // 什么/为了/为此
-                | (0x5728, Some(0x4E8E)) // 在于
-        ) || matches!(
-            (prev.map(|p| p as u32), c as u32),
-            (Some(0x56E0), 0x4E3A) // 因为
-                | (Some(0x6240), 0x4EE5) // 所以
-                | (Some(0x53EF), 0x4EE5) // 可以
-        );
-        // 若当前字是「是」且紧跟「否」，先把前面已积攒的词块结算掉，让「是否」另起一块。
-        if c as u32 == 0x662F && next.map(|n| n as u32) == Some(0x5426) && !current.is_empty() {
-            parts.push(std::mem::take(&mut current));
-        }
-        current.push(c);
-        if is_function_char(c) && !keep_with_next && !current.is_empty() {
-            parts.push(std::mem::take(&mut current));
-        }
-    }
-    if !current.is_empty() {
-        parts.push(current);
-    }
-    // 单字片段优先并入后一块，末尾的单字并入前一块，避免孤立单字按钮。
-    let mut merged: Vec<Vec<char>> = Vec::new();
-    let mut index = 0;
-    while index < parts.len() {
-        if parts[index].len() == 1 && index + 1 < parts.len() {
-            let mut joined = parts[index].clone();
-            joined.extend(parts[index + 1].iter().copied());
-            parts[index + 1] = joined;
-            index += 1;
-            continue;
-        }
-        if parts[index].len() == 1 {
-            if let Some(previous) = merged.last_mut() {
-                previous.extend(parts[index].iter().copied());
-                index += 1;
-                continue;
-            }
-        }
-        merged.push(std::mem::take(&mut parts[index]));
-        index += 1;
-    }
-    merged
-        .iter()
-        .flat_map(|chars| balanced_chunks(chars))
+    jieba()
+        .cut(run, true)
+        .into_iter()
+        .map(|token| token.word.trim())
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
         .collect()
 }
 
-/// 把一段字符尽量均匀地切成 2–4 字的块；长度不超过 4 时整段作为一块。
-fn balanced_chunks(chars: &[char]) -> Vec<String> {
-    let total = chars.len();
-    if total == 0 {
-        return Vec::new();
-    }
-    if total <= 4 {
-        return vec![chars.iter().collect()];
-    }
-    let count = total.div_ceil(4).min(total / 2).max(1);
-    let base = total / count;
-    let extra = total % count;
-    let mut out = Vec::with_capacity(count);
-    let mut at = 0;
-    for index in 0..count {
-        let length = base + usize::from(index < extra);
-        out.push(chars[at..at + length].iter().collect());
-        at += length;
-    }
-    out
-}
-
-/// 分词模式：URL/路径/英文标识符整块，中文按虚词边界与 2–4 字块切分，跳过空白与孤立标点。
+/// 分词模式：URL/路径/英文标识符整块保留，连续中文由 `jieba-rs` 语义切词，跳过空白与孤立标点。
 pub fn segment_words(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut tokens = Vec::new();
@@ -1613,18 +1527,22 @@ mod tests {
     }
 
     #[test]
-    fn chinese_splits_on_function_words_without_single_char_confetti() {
+    fn chinese_uses_jieba_semantic_word_boundaries() {
         let tokens = segment_words("我的文档，这是一个测试");
-        assert_eq!(tokens, ["我的", "文档", "这是", "一个测试"]);
-        for token in &tokens {
-            assert!(!(token.chars().count() == 1 && token.chars().all(super::is_han)));
+        assert_eq!(tokens.join(""), "我的文档这是一个测试");
+        assert!(tokens.contains(&"文档".to_owned()), "{tokens:?}");
+        assert!(tokens.contains(&"测试".to_owned()), "{tokens:?}");
+
+        let natural = segment_words("支持像图库一样按住滑动连续多选并自动取消");
+        assert_eq!(natural.join(""), "支持像图库一样按住滑动连续多选并自动取消");
+        for expected in [
+            "支持", "图库", "一样", "按住", "滑动", "连续", "自动", "取消",
+        ] {
+            assert!(
+                natural.contains(&expected.to_owned()),
+                "missing semantic word {expected}: {natural:?}"
+            );
         }
-        // 长中文段按 2–4 字块均匀切开，不切碎成单字。
-        let longer = segment_words("请帮我总结这份文档");
-        assert_eq!(longer.join(""), "请帮我总结这份文档");
-        assert!(longer
-            .iter()
-            .all(|token| (2..=4).contains(&token.chars().count())));
     }
 
     #[test]
