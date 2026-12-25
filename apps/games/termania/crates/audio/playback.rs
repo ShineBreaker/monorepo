@@ -24,7 +24,7 @@ impl Playback {
         let cfg = device
             .default_output_config()
             .context("获取默认输出配置失败")?;
-        Ok(cfg.sample_rate().0)
+        Ok(cfg.sample_rate())
     }
 
     /// 以 `audio`（已重采样到设备采样率）启动播放。
@@ -36,11 +36,11 @@ impl Playback {
         let sample_format = out_cfg.sample_format();
         let stream_cfg: cpal::StreamConfig = out_cfg.into();
 
-        if audio.sample_rate != stream_cfg.sample_rate.0 {
+        if audio.sample_rate != stream_cfg.sample_rate {
             anyhow::bail!(
                 "音频采样率 {} 与设备 {} 不一致（应先重采样）",
                 audio.sample_rate,
-                stream_cfg.sample_rate.0
+                stream_cfg.sample_rate
             );
         }
         if audio.channels != stream_cfg.channels as u16 {
@@ -51,7 +51,7 @@ impl Playback {
             );
         }
 
-        let clock = Arc::new(AudioClock::new(stream_cfg.sample_rate.0));
+        let clock = Arc::new(AudioClock::new(stream_cfg.sample_rate));
         let xruns = Arc::new(AtomicU64::new(0));
         let pos = Arc::new(AtomicUsize::new(0)); // 回调独占写
 
@@ -95,7 +95,7 @@ impl Playback {
         };
         stream.play().context("启动音频流失败")?;
         tracing::info!(
-            rate = stream_cfg.sample_rate.0,
+            rate = stream_cfg.sample_rate,
             channels = stream_cfg.channels,
             format = ?sample_format,
             "音频流已启动"
@@ -120,11 +120,11 @@ impl Playback {
         let sample_format = out_cfg.sample_format();
         let stream_cfg: cpal::StreamConfig = out_cfg.into();
 
-        if audio.sample_rate != stream_cfg.sample_rate.0 {
+        if audio.sample_rate != stream_cfg.sample_rate {
             anyhow::bail!(
                 "音频采样率 {} 与设备 {} 不一致（应先重采样）",
                 audio.sample_rate,
-                stream_cfg.sample_rate.0
+                stream_cfg.sample_rate
             );
         }
         if audio.channels != stream_cfg.channels as u16 {
@@ -135,7 +135,7 @@ impl Playback {
             );
         }
 
-        let clock = Arc::new(AudioClock::new(stream_cfg.sample_rate.0));
+        let clock = Arc::new(AudioClock::new(stream_cfg.sample_rate));
         let xruns = Arc::new(AtomicU64::new(0));
         let pos = Arc::new(AtomicUsize::new(0)); // 回调独占写
 
@@ -182,7 +182,7 @@ impl Playback {
         };
         stream.play().context("启动音频流失败")?;
         tracing::info!(
-            rate = stream_cfg.sample_rate.0,
+            rate = stream_cfg.sample_rate,
             channels = stream_cfg.channels,
             format = ?sample_format,
             "音频流已启动（含 hitsound 混音）"
@@ -227,7 +227,7 @@ fn build_stream<T>(
     volume: f32,
     pos: Arc<AtomicUsize>,
     clock: Arc<AudioClock>,
-    err_fn: impl FnMut(cpal::StreamError) + Send + 'static,
+    err_fn: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
@@ -235,7 +235,7 @@ where
     let channels = cfg.channels as usize;
     let stream = device
         .build_output_stream(
-            cfg,
+            *cfg,
             move |data: &mut [T], _| {
                 let frames = data.len() / channels;
                 let start = pos.load(Ordering::Relaxed);
@@ -276,7 +276,7 @@ fn build_stream_mixed<T>(
     volume: f32,
     pos: Arc<AtomicUsize>,
     clock: Arc<AudioClock>,
-    err_fn: impl FnMut(cpal::StreamError) + Send + 'static,
+    err_fn: impl FnMut(cpal::Error) + Send + 'static,
     mixer: Arc<std::sync::Mutex<super::mixer::Mixer>>,
 ) -> Result<cpal::Stream>
 where
@@ -287,7 +287,7 @@ where
     let mut frame_buf = vec![0.0f32; 8192 * 2];
     let stream = device
         .build_output_stream(
-            cfg,
+            *cfg,
             move |data: &mut [T], _| {
                 let frames = data.len() / channels;
                 let start = pos.load(Ordering::Relaxed);

@@ -717,7 +717,7 @@ extern "C" fn create_trampoline(
     unsafe {
         let origin = Rc::clone(&*(user_data as *const Rc<RefCell<Option<Url>>>));
         let view = from_glib_borrow::<_, WebView>(web_view);
-        let mut action: webkit6::NavigationAction = from_glib_none(navigation_action);
+        let action: webkit6::NavigationAction = from_glib_none(navigation_action);
         let clicked =
             action.is_user_gesture() || action.navigation_type() == NavigationType::LinkClicked;
         let uri = action
@@ -752,7 +752,7 @@ fn watch_navigation(view: &WebView, origin: &Rc<RefCell<Option<Url>>>) {
         let Some(navigation) = decision.downcast_ref::<NavigationPolicyDecision>() else {
             return false;
         };
-        let Some(mut action) = navigation.navigation_action() else {
+        let Some(action) = navigation.navigation_action() else {
             return false;
         };
         let is_new_window = decision_type == PolicyDecisionType::NewWindowAction;
