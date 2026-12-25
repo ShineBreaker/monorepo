@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-25
+
 按 skills-npm 约定提供 npm 包：安装 `@agenote/skills` 后运行 `npx skills sync`。
 
 ---
