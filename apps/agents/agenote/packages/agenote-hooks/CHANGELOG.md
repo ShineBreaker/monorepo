@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
 发布 npm 包 `@agenote/hooks` 并恢复仓库根 marketplace：Claude Code / Codex 通过 npm 插件源安装，三宿主共用同一目录。
 
 ---
