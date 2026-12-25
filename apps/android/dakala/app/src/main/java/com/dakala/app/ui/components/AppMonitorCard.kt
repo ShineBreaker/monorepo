@@ -53,7 +53,7 @@ fun AppMonitorCard(
     status: AppMonitorStatus,
     onAppClick: (String) -> Unit,
     onSettingsClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -64,40 +64,46 @@ fun AppMonitorCard(
     val displayIcon by produceState<Bitmap?>(
         initialValue = null,
         status.appItem.packageName,
-        isCompleted
+        isCompleted,
     ) {
-        value = withContext(Dispatchers.IO) {
-            val drawable = try {
-                context.packageManager.getApplicationIcon(status.appItem.packageName)
-            } catch (e: Exception) {
-                resources.getDrawable(android.R.drawable.sym_def_app_icon, null)
+        value =
+            withContext(Dispatchers.IO) {
+                val drawable =
+                    try {
+                        context.packageManager.getApplicationIcon(status.appItem.packageName)
+                    } catch (e: Exception) {
+                        resources.getDrawable(android.R.drawable.sym_def_app_icon, null)
+                    }
+                drawable?.let { drawableToBitmap(it) }?.let { bitmap ->
+                    if (isCompleted) toGrayscale(bitmap) else bitmap
+                }
             }
-            drawable?.let { drawableToBitmap(it) }?.let { bitmap ->
-                if (isCompleted) toGrayscale(bitmap) else bitmap
-            }
-        }
     }
 
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { onAppClick(status.appItem.packageName) },
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clickable { onAppClick(status.appItem.packageName) },
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isCompleted) {
-                DakalaColors.getCompletedBackground()
-            } else {
-                DakalaColors.getIncompleteBackground()
-            }
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor =
+                    if (isCompleted) {
+                        DakalaColors.getCompletedBackground()
+                    } else {
+                        DakalaColors.getIncompleteBackground()
+                    },
+            ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = null
+        border = null,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             // 应用图标：固定占位，解码完成前不挤压布局
             Box(modifier = Modifier.size(48.dp)) {
@@ -105,9 +111,10 @@ fun AppMonitorCard(
                     Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = status.appItem.appName,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(12.dp))
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(12.dp)),
                     )
                 }
             }
@@ -117,35 +124,37 @@ fun AppMonitorCard(
             // 应用信息
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center
+                verticalArrangement = Arrangement.Center,
             ) {
                 // 应用名称
                 Text(
                     text = status.appItem.appName,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
 
                 // 状态信息
                 Row(
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // 打开状态
                     Text(
-                        text = if (status.isOpenedToday) {
-                            stringResource(R.string.status_opened)
-                        } else {
-                            stringResource(R.string.status_not_opened)
-                        },
+                        text =
+                            if (status.isOpenedToday) {
+                                stringResource(R.string.status_opened)
+                            } else {
+                                stringResource(R.string.status_not_opened)
+                            },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (status.isOpenedToday) {
-                            DakalaColors.Success
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        }
+                        color =
+                            if (status.isOpenedToday) {
+                                DakalaColors.Success
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
                     )
 
                     Spacer(modifier = Modifier.width(8.dp))
@@ -153,7 +162,7 @@ fun AppMonitorCard(
                     Text(
                         text = "•",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     Spacer(modifier = Modifier.width(8.dp))
@@ -162,7 +171,7 @@ fun AppMonitorCard(
                     Text(
                         text = status.todayDurationFormatted,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
@@ -172,12 +181,13 @@ fun AppMonitorCard(
                 LinearWavyProgressIndicator(
                     progress = { status.progress },
                     modifier = Modifier.fillMaxWidth(),
-                    color = if (isCompleted) {
-                        DakalaColors.Success
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    color =
+                        if (isCompleted) {
+                            DakalaColors.Success
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -186,19 +196,19 @@ fun AppMonitorCard(
                 Text(
                     text = "目标: ${status.thresholdFormatted}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
             // 设置按钮
             IconButton(
                 onClick = { onSettingsClick(status.appItem.packageName) },
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Settings,
                     contentDescription = "设置时长",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -212,17 +222,19 @@ fun AppMonitorCard(
  * @return 灰度化的Bitmap
  */
 private fun toGrayscale(source: Bitmap): Bitmap {
-    val grayBitmap = Bitmap.createBitmap(
-        source.width,
-        source.height,
-        Bitmap.Config.ARGB_8888
-    )
+    val grayBitmap =
+        Bitmap.createBitmap(
+            source.width,
+            source.height,
+            Bitmap.Config.ARGB_8888,
+        )
 
     val canvas = Canvas(grayBitmap)
     val paint = Paint()
-    val colorMatrix = ColorMatrix().apply {
-        setSaturation(0f)
-    }
+    val colorMatrix =
+        ColorMatrix().apply {
+            setSaturation(0f)
+        }
     paint.colorFilter = ColorMatrixColorFilter(colorMatrix)
     canvas.drawBitmap(source, 0f, 0f, paint)
 
@@ -240,11 +252,12 @@ internal fun drawableToBitmap(drawable: Drawable): Bitmap {
         return drawable.bitmap
     }
 
-    val bitmap = Bitmap.createBitmap(
-        drawable.intrinsicWidth.coerceAtLeast(1),
-        drawable.intrinsicHeight.coerceAtLeast(1),
-        Bitmap.Config.ARGB_8888
-    )
+    val bitmap =
+        Bitmap.createBitmap(
+            drawable.intrinsicWidth.coerceAtLeast(1),
+            drawable.intrinsicHeight.coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888,
+        )
 
     val canvas = Canvas(bitmap)
     drawable.setBounds(0, 0, canvas.width, canvas.height)
@@ -264,26 +277,27 @@ internal fun drawableToBitmap(drawable: Drawable): Bitmap {
 @Composable
 fun EmptyState(
     message: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(32.dp),
-        contentAlignment = Alignment.Center
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(32.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 text = "📋",
-                style = MaterialTheme.typography.displayMedium
+                style = MaterialTheme.typography.displayMedium,
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -300,27 +314,28 @@ fun EmptyState(
 fun SectionHeader(
     title: String,
     count: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.primary,
         )
         Spacer(modifier = Modifier.width(8.dp))
         Badge(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ) {
             Text(
                 text = count.toString(),
-                style = MaterialTheme.typography.labelMedium
+                style = MaterialTheme.typography.labelMedium,
             )
         }
     }

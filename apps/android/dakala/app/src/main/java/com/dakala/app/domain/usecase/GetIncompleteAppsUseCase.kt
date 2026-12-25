@@ -26,16 +26,15 @@ import com.dakala.app.domain.model.appMonitorStatuses
 class GetIncompleteAppsUseCase(
     private val appItemDao: AppItemDao,
     private val appSettingDao: AppSettingDao,
-    private val usageStatsUseCase: UsageStatsUseCase
+    private val usageStatsUseCase: UsageStatsUseCase,
 ) {
-
     /**
      * 供无法注入的调用方（小部件、通知）使用
      */
     constructor(context: Context) : this(
         AppUsageDatabase.getInstance(context).appItemDao(),
         AppUsageDatabase.getInstance(context).appSettingDao(),
-        UsageStatsUseCase(context)
+        UsageStatsUseCase(context),
     )
 
     /**
@@ -47,16 +46,19 @@ class GetIncompleteAppsUseCase(
      */
     suspend operator fun invoke(): List<AppMonitorStatus> {
         val monitoredApps = appItemDao.getMonitoredApps()
-        val defaultReset = DayResetTime.parse(
-            appSettingDao.getSetting(AppSetting.KEY_DEFAULT_RESET_TIME)
-        ).minutesOfDay
+        val defaultReset =
+            DayResetTime
+                .parse(
+                    appSettingDao.getSetting(AppSetting.KEY_DEFAULT_RESET_TIME),
+                ).minutesOfDay
 
         // 批量查询各应用打卡周期内使用时长，避免每个应用各发一次全量扫描
-        val durations = usageStatsUseCase.getAppsUsageDuration(
-            monitoredApps.map {
-                AppUsageQuery(it.packageName, it.resetTimeMinutes ?: defaultReset)
-            }
-        )
+        val durations =
+            usageStatsUseCase.getAppsUsageDuration(
+                monitoredApps.map {
+                    AppUsageQuery(it.packageName, it.resetTimeMinutes ?: defaultReset)
+                },
+            )
 
         return appMonitorStatuses(monitoredApps, durations).filterNot { it.isCompleted }
     }

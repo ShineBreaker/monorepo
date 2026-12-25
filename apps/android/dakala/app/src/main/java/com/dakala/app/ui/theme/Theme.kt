@@ -15,9 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-/**
+/*
  * Material 3 Expressive 配色方案
- * 
+ *
  * 定义应用的颜色主题，遵循Material 3 Expressive设计语言。
  * 使用温暖、活泼的色调，强调视觉冲击力。
  */
@@ -70,62 +70,64 @@ private val CompletedBackground = Color(0xFFE8F5E9)
  *
  * internal：小部件（WidgetPalette）在 API 29/30 回退时取同一份静态色。
  */
-internal val LightColorScheme = lightColorScheme(
-    primary = Primary,
-    onPrimary = OnPrimary,
-    primaryContainer = PrimaryContainer,
-    onPrimaryContainer = OnPrimaryContainer,
-    secondary = Secondary,
-    onSecondary = OnSecondary,
-    secondaryContainer = SecondaryContainer,
-    onSecondaryContainer = OnSecondaryContainer,
-    tertiary = Tertiary,
-    onTertiary = OnTertiary,
-    tertiaryContainer = TertiaryContainer,
-    onTertiaryContainer = OnTertiaryContainer,
-    background = Background,
-    onBackground = OnBackground,
-    surface = Surface,
-    onSurface = OnSurface,
-    surfaceVariant = SurfaceVariant,
-    onSurfaceVariant = OnSurfaceVariant,
-    outline = Outline,
-    outlineVariant = OutlineVariant,
-    error = Error,
-    errorContainer = ErrorContainer,
-    onErrorContainer = OnErrorContainer
-)
+internal val LightColorScheme =
+    lightColorScheme(
+        primary = Primary,
+        onPrimary = OnPrimary,
+        primaryContainer = PrimaryContainer,
+        onPrimaryContainer = OnPrimaryContainer,
+        secondary = Secondary,
+        onSecondary = OnSecondary,
+        secondaryContainer = SecondaryContainer,
+        onSecondaryContainer = OnSecondaryContainer,
+        tertiary = Tertiary,
+        onTertiary = OnTertiary,
+        tertiaryContainer = TertiaryContainer,
+        onTertiaryContainer = OnTertiaryContainer,
+        background = Background,
+        onBackground = OnBackground,
+        surface = Surface,
+        onSurface = OnSurface,
+        surfaceVariant = SurfaceVariant,
+        onSurfaceVariant = OnSurfaceVariant,
+        outline = Outline,
+        outlineVariant = OutlineVariant,
+        error = Error,
+        errorContainer = ErrorContainer,
+        onErrorContainer = OnErrorContainer,
+    )
 
 /**
  * 深色主题配色方案
  *
  * internal：小部件（WidgetPalette）在 API 29/30 回退时取同一份静态色。
  */
-internal val DarkColorScheme = darkColorScheme(
-    primary = Primary,
-    onPrimary = OnPrimary,
-    primaryContainer = PrimaryContainer,
-    onPrimaryContainer = OnPrimaryContainer,
-    secondary = Secondary,
-    onSecondary = OnSecondary,
-    secondaryContainer = SecondaryContainer,
-    onSecondaryContainer = OnSecondaryContainer,
-    tertiary = Tertiary,
-    onTertiary = OnTertiary,
-    tertiaryContainer = TertiaryContainer,
-    onTertiaryContainer = OnTertiaryContainer,
-    background = Color(0xFF1A1110),
-    onBackground = Color(0xFFF5DED8),
-    surface = Color(0xFF1A1110),
-    onSurface = Color(0xFFF5DED8),
-    surfaceVariant = Color(0xFF53433F),
-    onSurfaceVariant = Color(0xFFD8C2BB),
-    outline = Outline,
-    outlineVariant = OutlineVariant,
-    error = Error,
-    errorContainer = ErrorContainer,
-    onErrorContainer = OnErrorContainer
-)
+internal val DarkColorScheme =
+    darkColorScheme(
+        primary = Primary,
+        onPrimary = OnPrimary,
+        primaryContainer = PrimaryContainer,
+        onPrimaryContainer = OnPrimaryContainer,
+        secondary = Secondary,
+        onSecondary = OnSecondary,
+        secondaryContainer = SecondaryContainer,
+        onSecondaryContainer = OnSecondaryContainer,
+        tertiary = Tertiary,
+        onTertiary = OnTertiary,
+        tertiaryContainer = TertiaryContainer,
+        onTertiaryContainer = OnTertiaryContainer,
+        background = Color(0xFF1A1110),
+        onBackground = Color(0xFFF5DED8),
+        surface = Color(0xFF1A1110),
+        onSurface = Color(0xFFF5DED8),
+        surfaceVariant = Color(0xFF53433F),
+        onSurfaceVariant = Color(0xFFD8C2BB),
+        outline = Outline,
+        outlineVariant = OutlineVariant,
+        error = Error,
+        errorContainer = ErrorContainer,
+        onErrorContainer = OnErrorContainer,
+    )
 
 /**
  * 应用主题
@@ -138,17 +140,18 @@ internal val DarkColorScheme = darkColorScheme(
 fun DakalaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val colorScheme =
+        when {
+            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                val context = LocalContext.current
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+            darkTheme -> DarkColorScheme
+            else -> LightColorScheme
         }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-    
+
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -160,7 +163,7 @@ fun DakalaTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
-        content = content
+        content = content,
     )
 }
 
@@ -185,16 +188,12 @@ object DakalaColors {
      * 使用 MaterialTheme 的 errorContainer 颜色以支持动态颜色
      */
     @Composable
-    fun getIncompleteBackground(): Color {
-        return MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-    }
+    fun getIncompleteBackground(): Color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
 
     /**
      * 获取已完成背景色
      * 使用 MaterialTheme 的 primaryContainer 颜色以支持动态颜色
      */
     @Composable
-    fun getCompletedBackground(): Color {
-        return MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-    }
+    fun getCompletedBackground(): Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
 }

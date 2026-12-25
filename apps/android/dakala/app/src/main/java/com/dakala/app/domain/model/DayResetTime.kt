@@ -16,7 +16,7 @@ import java.util.Locale
  */
 @ConsistentCopyVisibility
 data class DayResetTime private constructor(
-    val minutesOfDay: Int
+    val minutesOfDay: Int,
 ) {
     val hour: Int get() = minutesOfDay / 60
     val minute: Int get() = minutesOfDay % 60
@@ -41,8 +41,7 @@ data class DayResetTime private constructor(
     /**
      * 当前打卡周期起点（毫秒时间戳）
      */
-    fun periodStartMillis(clock: Clock): Long =
-        currentPeriodStart(clock).toInstant().toEpochMilli()
+    fun periodStartMillis(clock: Clock): Long = currentPeriodStart(clock).toInstant().toEpochMilli()
 
     /**
      * 当前打卡周期的日期键（yyyyMMdd），取周期起点所在日期
@@ -65,13 +64,15 @@ data class DayResetTime private constructor(
         /**
          * 由距零点分钟数构造；越界值钳制到 0-1439
          */
-        fun ofMinutes(minutesOfDay: Int): DayResetTime =
-            DayResetTime(minutesOfDay.coerceIn(0, MINUTES_PER_DAY - 1))
+        fun ofMinutes(minutesOfDay: Int): DayResetTime = DayResetTime(minutesOfDay.coerceIn(0, MINUTES_PER_DAY - 1))
 
         /**
          * 由时分构造
          */
-        fun of(hour: Int, minute: Int): DayResetTime = ofMinutes(hour * 60 + minute)
+        fun of(
+            hour: Int,
+            minute: Int,
+        ): DayResetTime = ofMinutes(hour * 60 + minute)
 
         /**
          * 从设置表的原始字符串解析；null、格式错误或数值越界均回退到默认值 00:00。

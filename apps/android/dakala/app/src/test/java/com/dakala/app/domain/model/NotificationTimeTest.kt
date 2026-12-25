@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NotificationTimeTest {
-
     @Test
     fun parse_returns_default_for_null() {
         assertEquals(NotificationTime.DEFAULT, NotificationTime.parse(null))

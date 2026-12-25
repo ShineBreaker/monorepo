@@ -109,6 +109,8 @@ dependencies {
     // Hilt Dependency Injection
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    // Hilt 2.61 传递的 kotlin-metadata-jvm 2.3.21 最多读 Kotlin 2.4 元数据，对齐到当前 Kotlin 2.5。
+    annotationProcessor("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
     implementation(libs.hilt.navigation.compose)
     implementation(libs.hilt.work)
 

@@ -20,7 +20,7 @@ gradle --no-daemon assembleDebug
 | `guix shell` 不可用 | `symlink：只读文件系统`（EROFS）——沙箱禁止写 `/var/guix/profiles` | 直接用 store 里已构建的 openjdk@17 绝对路径 |
 | `~/.gradle` 只读 | `Gradle could not start... Failed to load native library` | `GRADLE_USER_HOME` 指到工作区 `gradle-home/` |
 | `dl.google.com` 直连不通 | curl 返回 301 后 SSL 握手失败 | 仓库全部走阿里云镜像（`settings.gradle.kts`） |
-| Android SDK 只读 | 缺 Build Tools 35.0.0 时试图联网下载失败 | `buildToolsVersion = "35.0.1"`（本机已装） |
+| Android SDK 只读 | 缺 Build Tools 36.0.0 时试图联网下载失败 | `buildToolsVersion = "36.0.0"`（本机已装） |
 | debug keystore 不可写 | `Unable to create debug keystore in ~/.config/.android` | 复用系统已有的 `~/.config/.android/debug.keystore` |
 
 > 换到不受沙箱限制的环境时，`GRADLE_USER_HOME` 与 keystore 两项可以改回默认值，

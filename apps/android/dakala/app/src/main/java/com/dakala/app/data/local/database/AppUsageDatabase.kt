@@ -7,15 +7,15 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.dakala.app.data.local.dao.AppItemDao
-import com.dakala.app.data.local.dao.UsageRecordDao
 import com.dakala.app.data.local.dao.AppSettingDao
 import com.dakala.app.data.local.dao.CustomCheckItemDao
 import com.dakala.app.data.local.dao.CustomCheckRecordDao
+import com.dakala.app.data.local.dao.UsageRecordDao
 import com.dakala.app.data.local.entity.AppItem
-import com.dakala.app.data.local.entity.UsageRecord
 import com.dakala.app.data.local.entity.AppSetting
 import com.dakala.app.data.local.entity.CustomCheckItem
 import com.dakala.app.data.local.entity.CustomCheckRecord
+import com.dakala.app.data.local.entity.UsageRecord
 
 /**
  * 应用使用统计数据库
@@ -36,13 +36,12 @@ import com.dakala.app.data.local.entity.CustomCheckRecord
         UsageRecord::class,
         AppSetting::class,
         CustomCheckItem::class,
-        CustomCheckRecord::class
+        CustomCheckRecord::class,
     ],
     version = 4,
-    exportSchema = false
+    exportSchema = false,
 )
 abstract class AppUsageDatabase : RoomDatabase() {
-
     /**
      * 获取应用监控项DAO
      */
@@ -84,41 +83,40 @@ abstract class AppUsageDatabase : RoomDatabase() {
             }
 
         @Volatile
-        private var INSTANCE: AppUsageDatabase? = null
+        private var instance: AppUsageDatabase? = null
 
         /**
          * 获取数据库实例
-         * 
+         *
          * 使用双重检查锁定模式确保线程安全的单例实现。
-         * 
+         *
          * @param context 应用上下文
          * @return 数据库实例
          */
-        fun getInstance(context: Context): AppUsageDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: buildDatabase(context).also { INSTANCE = it }
+        fun getInstance(context: Context): AppUsageDatabase =
+            instance ?: synchronized(this) {
+                instance ?: buildDatabase(context).also { instance = it }
             }
-        }
 
-        private fun buildDatabase(context: Context): AppUsageDatabase {
-            return Room.databaseBuilder(
-                context.applicationContext,
-                AppUsageDatabase::class.java,
-                DATABASE_NAME
-            )
+        private fun buildDatabase(context: Context): AppUsageDatabase =
+            Room
+                .databaseBuilder(
+                    context.applicationContext,
+                    AppUsageDatabase::class.java,
+                    DATABASE_NAME,
+                )
                 // 允许主线程查询（仅用于简单查询，生产环境应避免）
                 .allowMainThreadQueries()
                 .addMigrations(MIGRATION_3_4)
                 // 仅未映射版本跳跃的兜底；有显式 Migration 的路径不会走到删表
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
-        }
 
         /**
          * 清除数据库实例（用于测试）
          */
         fun clearInstance() {
-            INSTANCE = null
+            instance = null
         }
     }
 }

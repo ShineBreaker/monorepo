@@ -1,6 +1,5 @@
 package com.dakala.app.widget
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -36,14 +35,12 @@ import java.time.Clock
  * 小部件列表服务
  */
 class WidgetService : RemoteViewsService() {
-
-    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
-        return when (intent.getIntExtra("tab_type", 0)) {
+    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
+        when (intent.getIntExtra("tab_type", 0)) {
             1 -> CustomCheckRemoteViewsFactory(applicationContext, intent)
             2 -> TodoRemoteViewsFactory(applicationContext, intent)
             else -> WidgetRemoteViewsFactory(applicationContext, intent)
         }
-    }
 }
 
 /**
@@ -51,9 +48,8 @@ class WidgetService : RemoteViewsService() {
  */
 class WidgetRemoteViewsFactory(
     private val context: Context,
-    private val intent: Intent
+    private val intent: Intent,
 ) : RemoteViewsService.RemoteViewsFactory {
-
     companion object {
         private const val TAG = "WidgetRemoteViewsFactory"
     }
@@ -66,19 +62,21 @@ class WidgetRemoteViewsFactory(
     private var palette: WidgetPalette = WidgetPalette.current(context)
 
     override fun onCreate() {
-        appWidgetId = intent.getIntExtra(
-            AppWidgetManager.EXTRA_APPWIDGET_ID,
-            AppWidgetManager.INVALID_APPWIDGET_ID
-        )
+        appWidgetId =
+            intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID,
+            )
         Log.d(TAG, "onCreate: appWidgetId=$appWidgetId")
     }
 
     override fun onDataSetChanged() {
         Log.d(TAG, "onDataSetChanged: 开始查询数据")
         palette = WidgetPalette.current(context)
-        apps = runBlocking {
-            getIncompleteApps()
-        }
+        apps =
+            runBlocking {
+                getIncompleteApps()
+            }
         Log.d(TAG, "onDataSetChanged: 查询到 ${apps.size} 个应用")
     }
 
@@ -99,11 +97,12 @@ class WidgetRemoteViewsFactory(
         views.setTextViewText(R.id.app_name, app.appItem.appName)
         views.setTextColor(R.id.app_name, palette.onSurface)
 
-        val statusText = if (app.isOpenedToday) {
-            app.todayDurationFormatted
-        } else {
-            context.getString(R.string.status_not_opened)
-        }
+        val statusText =
+            if (app.isOpenedToday) {
+                app.todayDurationFormatted
+            } else {
+                context.getString(R.string.status_not_opened)
+            }
         views.setTextViewText(R.id.app_status, statusText)
         views.setTextColor(R.id.app_status, palette.secondary)
 
@@ -115,17 +114,21 @@ class WidgetRemoteViewsFactory(
             Log.e(TAG, "获取应用图标失败: ${app.appItem.packageName}", e)
         }
 
-        val fillInIntent = Intent().apply {
-            putExtra(UsageWidgetProvider.EXTRA_PACKAGE_NAME, app.appItem.packageName)
-        }
+        val fillInIntent =
+            Intent().apply {
+                putExtra(UsageWidgetProvider.EXTRA_PACKAGE_NAME, app.appItem.packageName)
+            }
         views.setOnClickFillInIntent(R.id.widget_item_root, fillInIntent)
 
         return views
     }
 
     override fun getLoadingView(): RemoteViews? = null
+
     override fun getViewTypeCount(): Int = 1
+
     override fun getItemId(position: Int): Long = position.toLong()
+
     override fun hasStableIds(): Boolean = false
 
     private suspend fun getIncompleteApps(): List<AppMonitorStatus> {
@@ -142,11 +145,12 @@ class WidgetRemoteViewsFactory(
             return drawable.bitmap
         }
 
-        val bitmap = Bitmap.createBitmap(
-            drawable.intrinsicWidth.coerceAtLeast(1),
-            drawable.intrinsicHeight.coerceAtLeast(1),
-            Bitmap.Config.ARGB_8888
-        )
+        val bitmap =
+            Bitmap.createBitmap(
+                drawable.intrinsicWidth.coerceAtLeast(1),
+                drawable.intrinsicHeight.coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888,
+            )
 
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, canvas.width, canvas.height)
@@ -161,9 +165,8 @@ class WidgetRemoteViewsFactory(
  */
 class CustomCheckRemoteViewsFactory(
     private val context: Context,
-    private val intent: Intent
+    private val intent: Intent,
 ) : RemoteViewsService.RemoteViewsFactory {
-
     companion object {
         private const val TAG = "CustomCheckRemoteViewsFactory"
 
@@ -181,19 +184,21 @@ class CustomCheckRemoteViewsFactory(
     private val iconCache = mutableMapOf<String, Bitmap>()
 
     override fun onCreate() {
-        appWidgetId = intent.getIntExtra(
-            AppWidgetManager.EXTRA_APPWIDGET_ID,
-            AppWidgetManager.INVALID_APPWIDGET_ID
-        )
+        appWidgetId =
+            intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID,
+            )
         Log.d(TAG, "onCreate: appWidgetId=$appWidgetId")
     }
 
     override fun onDataSetChanged() {
         Log.d(TAG, "onDataSetChanged: 开始查询数据")
         palette = WidgetPalette.current(context)
-        items = runBlocking {
-            getCustomCheckItems()
-        }
+        items =
+            runBlocking {
+                getCustomCheckItems()
+            }
         Log.d(TAG, "onDataSetChanged: 查询到 ${items.size} 个自定义打卡项")
     }
 
@@ -217,24 +222,35 @@ class CustomCheckRemoteViewsFactory(
             // 图片类型 - 显示 ImageView，隐藏 TextView
             views.setViewVisibility(R.id.item_icon, android.view.View.GONE)
             views.setViewVisibility(R.id.item_icon_image, android.view.View.VISIBLE)
-            
+
             try {
                 val iconData = item.item.iconData
-                val bitmap = iconCache[iconData]
-                    ?: loadRoundedBitmap(Uri.parse(iconData))?.also { iconCache[iconData] = it }
+                val bitmap =
+                    iconCache[iconData]
+                        ?: loadRoundedBitmap(Uri.parse(iconData))?.also { iconCache[iconData] = it }
                 if (bitmap != null) {
                     views.setImageViewBitmap(R.id.item_icon_image, bitmap)
                 } else {
                     // 加载失败，显示首字母
                     views.setViewVisibility(R.id.item_icon, android.view.View.VISIBLE)
                     views.setViewVisibility(R.id.item_icon_image, android.view.View.GONE)
-                    views.setTextViewText(R.id.item_icon, item.item.name.firstOrNull()?.toString() ?: "?")
+                    views.setTextViewText(
+                        R.id.item_icon,
+                        item.item.name
+                            .firstOrNull()
+                            ?.toString() ?: "?",
+                    )
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "加载图片失败", e)
                 views.setViewVisibility(R.id.item_icon, android.view.View.VISIBLE)
                 views.setViewVisibility(R.id.item_icon_image, android.view.View.GONE)
-                views.setTextViewText(R.id.item_icon, item.item.name.firstOrNull()?.toString() ?: "?")
+                views.setTextViewText(
+                    R.id.item_icon,
+                    item.item.name
+                        .firstOrNull()
+                        ?.toString() ?: "?",
+                )
             }
         } else {
             // Emoji 类型 - 显示 TextView，隐藏 ImageView
@@ -250,31 +266,35 @@ class CustomCheckRemoteViewsFactory(
         // 设置打钩状态 - 未完成显示空心圆，已完成显示实心勾
         views.setImageViewResource(
             R.id.item_check,
-            if (item.isCompleted) R.drawable.ic_check_filled else R.drawable.ic_check_outline
+            if (item.isCompleted) R.drawable.ic_check_filled else R.drawable.ic_check_outline,
         )
         views.setInt(
             R.id.item_check,
             "setColorFilter",
-            if (item.isCompleted) palette.success else palette.secondary
+            if (item.isCompleted) palette.success else palette.secondary,
         )
 
         // 设置点击事件
-        val fillInIntent = Intent().apply {
-            putExtra(UsageWidgetProvider.EXTRA_ITEM_ID, item.item.id)
-            putExtra(UsageWidgetProvider.EXTRA_IS_COMPLETED, item.isCompleted)
-        }
+        val fillInIntent =
+            Intent().apply {
+                putExtra(UsageWidgetProvider.EXTRA_ITEM_ID, item.item.id)
+                putExtra(UsageWidgetProvider.EXTRA_IS_COMPLETED, item.isCompleted)
+            }
         views.setOnClickFillInIntent(R.id.widget_item_root, fillInIntent)
 
         return views
     }
 
     override fun getLoadingView(): RemoteViews? = null
+
     override fun getViewTypeCount(): Int = 1
+
     override fun getItemId(position: Int): Long = position.toLong()
+
     override fun hasStableIds(): Boolean = false
 
-    private suspend fun getCustomCheckItems(): List<UsageWidgetProvider.CustomCheckItemWithStatus> {
-        return try {
+    private suspend fun getCustomCheckItems(): List<UsageWidgetProvider.CustomCheckItemWithStatus> =
+        try {
             val database = AppUsageDatabase.getInstance(context)
             val customCheckItemDao = database.customCheckItemDao()
             val customCheckRecordDao = database.customCheckRecordDao()
@@ -282,23 +302,24 @@ class CustomCheckRemoteViewsFactory(
             val allItems = customCheckItemDao.getAllItems()
             Log.d(TAG, "获取到 ${allItems.size} 个自定义打卡项")
 
-            val today = DayResetTime.parse(
-                database.appSettingDao().getSetting(AppSetting.KEY_DEFAULT_RESET_TIME)
-            ).dateKey(Clock.systemDefaultZone())
+            val today =
+                DayResetTime
+                    .parse(
+                        database.appSettingDao().getSetting(AppSetting.KEY_DEFAULT_RESET_TIME),
+                    ).dateKey(Clock.systemDefaultZone())
             val records = customCheckRecordDao.getRecordsByDate(today)
             val completedItemIds = records.filter { it.isCompleted }.map { it.itemId }.toSet()
 
             allItems.map { item ->
                 UsageWidgetProvider.CustomCheckItemWithStatus(
                     item = item,
-                    isCompleted = item.id in completedItemIds
+                    isCompleted = item.id in completedItemIds,
                 )
             }
         } catch (e: Exception) {
             Log.e(TAG, "获取自定义打卡项失败", e)
             emptyList()
         }
-    }
 
     /**
      * 加载图片并裁剪为圆角矩形
@@ -312,9 +333,10 @@ class CustomCheckRemoteViewsFactory(
                 BitmapFactory.decodeStream(input, null, bounds)
             }
 
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight)
-            }
+            val options =
+                BitmapFactory.Options().apply {
+                    inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight)
+                }
             val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
             val bitmap = inputStream?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
 
@@ -342,7 +364,10 @@ class CustomCheckRemoteViewsFactory(
     }
 
     /** 计算 2 的幂采样率，使解码结果仍不小于图标目标尺寸 */
-    private fun calculateInSampleSize(width: Int, height: Int): Int {
+    private fun calculateInSampleSize(
+        width: Int,
+        height: Int,
+    ): Int {
         var inSampleSize = 1
         if (width > ICON_TARGET_SIZE || height > ICON_TARGET_SIZE) {
             val halfWidth = width / 2
@@ -360,9 +385,8 @@ class CustomCheckRemoteViewsFactory(
  */
 class TodoRemoteViewsFactory(
     private val context: Context,
-    private val intent: Intent
+    private val intent: Intent,
 ) : RemoteViewsService.RemoteViewsFactory {
-
     companion object {
         private const val TAG = "TodoRemoteViewsFactory"
     }
@@ -374,10 +398,11 @@ class TodoRemoteViewsFactory(
     private var palette: WidgetPalette = WidgetPalette.current(context)
 
     override fun onCreate() {
-        appWidgetId = intent.getIntExtra(
-            AppWidgetManager.EXTRA_APPWIDGET_ID,
-            AppWidgetManager.INVALID_APPWIDGET_ID
-        )
+        appWidgetId =
+            intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID,
+            )
         Log.d(TAG, "onCreate: appWidgetId=$appWidgetId")
     }
 
@@ -393,8 +418,12 @@ class TodoRemoteViewsFactory(
      * 已完成按 CLOSED 完成时间从晚到早
      */
     private suspend fun filterNotes(all: List<OrgNote>): List<OrgNote> {
-        val showAll = AppUsageDatabase.getInstance(context).appSettingDao()
-            .getSetting(AppSetting.KEY_WIDGET_TODO_SHOW_ALL).toBoolean()
+        val showAll =
+            AppUsageDatabase
+                .getInstance(context)
+                .appSettingDao()
+                .getSetting(AppSetting.KEY_WIDGET_TODO_SHOW_ALL)
+                .toBoolean()
         return if (showAll) all.sortedForDisplay() else all.filter { !it.isDone }
     }
 
@@ -415,19 +444,19 @@ class TodoRemoteViewsFactory(
         // 完成状态图标
         views.setImageViewResource(
             R.id.item_check,
-            if (note.isDone) R.drawable.ic_check_filled else R.drawable.ic_check_outline
+            if (note.isDone) R.drawable.ic_check_filled else R.drawable.ic_check_outline,
         )
         views.setInt(
             R.id.item_check,
             "setColorFilter",
-            if (note.isDone) palette.success else palette.secondary
+            if (note.isDone) palette.success else palette.secondary,
         )
 
         // 状态关键字（未完成的用错误色，完成的用成功色）
         views.setTextViewText(R.id.todo_state, note.state)
         views.setTextColor(
             R.id.todo_state,
-            if (note.isDone) palette.success else palette.error
+            if (note.isDone) palette.success else palette.error,
         )
 
         // 标题（按层级缩进；完成态删除线 + 次级色，不靠降色保可读）
@@ -441,19 +470,20 @@ class TodoRemoteViewsFactory(
                 }
             } else {
                 title
-            }
+            },
         )
         views.setTextColor(
             R.id.todo_title,
-            if (note.isDone) palette.secondary else palette.onSurface
+            if (note.isDone) palette.secondary else palette.onSurface,
         )
 
         // meta 行：tags + planning 时间
-        val meta = buildList {
-            if (note.tags.isNotEmpty()) add(note.tags.joinToString(" ") { ":$it:" })
-            note.scheduled?.let { add("S:" + formatOrgTimestamp(it)) }
-            note.deadline?.let { add("D:" + formatOrgTimestamp(it)) }
-        }
+        val meta =
+            buildList {
+                if (note.tags.isNotEmpty()) add(note.tags.joinToString(" ") { ":$it:" })
+                note.scheduled?.let { add("S:" + formatOrgTimestamp(it)) }
+                note.deadline?.let { add("D:" + formatOrgTimestamp(it)) }
+            }
         if (meta.isNotEmpty()) {
             views.setTextViewText(R.id.todo_meta, meta.joinToString(" "))
             views.setTextColor(R.id.todo_meta, palette.secondary)
@@ -463,27 +493,31 @@ class TodoRemoteViewsFactory(
         }
 
         // 点击切换状态：附条目身份指纹，外部修改行号平移后拒绝误写
-        val fillInIntent = Intent().apply {
-            putExtra(UsageWidgetProvider.EXTRA_LINE_INDEX, note.lineIndex)
-            putExtra(UsageWidgetProvider.EXTRA_NOTE_STATE, note.state)
-            putExtra(UsageWidgetProvider.EXTRA_NOTE_TITLE, note.title)
-            note.priority?.let { putExtra(UsageWidgetProvider.EXTRA_NOTE_PRIORITY, it) }
-            if (note.tags.isNotEmpty()) {
-                putExtra(UsageWidgetProvider.EXTRA_NOTE_TAGS, note.tags.joinToString(","))
+        val fillInIntent =
+            Intent().apply {
+                putExtra(UsageWidgetProvider.EXTRA_LINE_INDEX, note.lineIndex)
+                putExtra(UsageWidgetProvider.EXTRA_NOTE_STATE, note.state)
+                putExtra(UsageWidgetProvider.EXTRA_NOTE_TITLE, note.title)
+                note.priority?.let { putExtra(UsageWidgetProvider.EXTRA_NOTE_PRIORITY, it) }
+                if (note.tags.isNotEmpty()) {
+                    putExtra(UsageWidgetProvider.EXTRA_NOTE_TAGS, note.tags.joinToString(","))
+                }
             }
-        }
         views.setOnClickFillInIntent(R.id.widget_item_root, fillInIntent)
 
         return views
     }
 
     override fun getLoadingView(): RemoteViews? = null
+
     override fun getViewTypeCount(): Int = 1
+
     override fun getItemId(position: Int): Long = position.toLong()
+
     override fun hasStableIds(): Boolean = false
 
-    private suspend fun loadTodoNotes(): List<OrgNote> {
-        return try {
+    private suspend fun loadTodoNotes(): List<OrgNote> =
+        try {
             val database = AppUsageDatabase.getInstance(context)
             val repository = OrgTodoRepository(context, database.appSettingDao())
             when (val result = repository.readTodos()) {
@@ -494,15 +528,19 @@ class TodoRemoteViewsFactory(
             Log.e(TAG, "读取 org 待办失败", e)
             emptyList()
         }
-    }
 
     /** 将 org 时间戳原文转为简洁日期显示 */
     private fun formatOrgTimestamp(raw: String): String {
-        val inner = raw.removePrefix("<").removePrefix("[").removeSuffix(">").removeSuffix("]")
-        return inner.split(Regex("\\s+"))
+        val inner =
+            raw
+                .removePrefix("<")
+                .removePrefix("[")
+                .removeSuffix(">")
+                .removeSuffix("]")
+        return inner
+            .split(Regex("\\s+"))
             .filterIndexed { index, part ->
                 index == 0 || part.matches(Regex("\\d{1,2}:\\d{2}(-\\d{1,2}:\\d{2})?"))
-            }
-            .joinToString(" ")
+            }.joinToString(" ")
     }
 }

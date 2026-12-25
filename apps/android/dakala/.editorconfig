@@ -1,0 +1,8 @@
+root = true
+
+[*.{kt,kts}]
+ktlint_code_style = ktlint_official
+# Compose 组件函数按官方惯例用 PascalCase。
+ktlint_function_naming_ignore_when_annotated_with = Composable
+# 项目沿用 Compose 常见的通配导入写法。
+ktlint_standard_no-wildcard-imports = disabled

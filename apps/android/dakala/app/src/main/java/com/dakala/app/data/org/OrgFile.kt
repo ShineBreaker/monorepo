@@ -14,7 +14,7 @@ import java.time.LocalTime
  */
 data class OrgTodoStates(
     val todoKeywords: List<String> = listOf("TODO"),
-    val doneKeywords: List<String> = listOf("DONE")
+    val doneKeywords: List<String> = listOf("DONE"),
 ) {
     /** 所有已识别状态关键字 */
     val allKeywords: List<String>
@@ -53,7 +53,7 @@ data class OrgNote(
     val tags: List<String> = emptyList(),
     val scheduled: String? = null,
     val deadline: String? = null,
-    val closed: String? = null
+    val closed: String? = null,
 )
 
 /**
@@ -66,7 +66,7 @@ data class OrgNote(
 data class OrgTodoFile(
     val title: String?,
     val states: OrgTodoStates,
-    val notes: List<OrgNote>
+    val notes: List<OrgNote>,
 ) {
     val incompleteNotes: List<OrgNote>
         get() = notes.filter { !it.isDone }
@@ -86,7 +86,7 @@ data class NoteIdentity(
     val state: String,
     val priority: String?,
     val title: String,
-    val tags: List<String>
+    val tags: List<String>,
 )
 
 /** 提取条目身份指纹 */
@@ -107,10 +107,11 @@ fun OrgNote.completionTime(): LocalDateTime? =
  */
 fun List<OrgNote>.sortedForDisplay(): List<OrgNote> {
     val (done, incomplete) = partition { it.isDone }
-    val orderedDone = done.sortedWith(
-        compareBy<OrgNote> { it.completionTime() == null }
-            .thenByDescending { it.completionTime() ?: LocalDateTime.MIN }
-            .thenBy { it.lineIndex }
-    )
+    val orderedDone =
+        done.sortedWith(
+            compareBy<OrgNote> { it.completionTime() == null }
+                .thenByDescending { it.completionTime() ?: LocalDateTime.MIN }
+                .thenBy { it.lineIndex },
+        )
     return incomplete + orderedDone
 }

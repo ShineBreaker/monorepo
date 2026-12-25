@@ -5,10 +5,10 @@ import androidx.room.PrimaryKey
 
 /**
  * 应用监控项实体类
- * 
+ *
  * 用于存储用户选择要监控的应用信息。
  * 每个记录代表一个被监控的应用，包含其包名、显示名称和监控状态。
- * 
+ *
  * @property id 主键，自动生成
  * @property packageName 应用包名，唯一标识一个应用
  * @property appName 应用显示名称，用于UI展示
@@ -28,14 +28,14 @@ data class AppItem(
     val durationThreshold: Int = 600, // 默认10分钟（600秒）
     val resetTimeMinutes: Int? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
 )
 
 /**
  * 应用使用记录实体类
- * 
+ *
  * 用于存储每日的应用使用记录，便于历史查询和统计。
- * 
+ *
  * @property id 主键，自动生成
  * @property packageName 应用包名
  * @property date 日期（格式：yyyyMMdd）
@@ -47,21 +47,21 @@ data class UsageRecord(
     val packageName: String,
     val date: Int,
     val durationSeconds: Int = 0,
-    val lastUpdated: Long = System.currentTimeMillis()
+    val lastUpdated: Long = System.currentTimeMillis(),
 )
 
 /**
  * 应用设置实体类
- * 
+ *
  * 存储应用的全局设置，如通知时间等。
- * 
+ *
  * @property key 设置键名
  * @property value 设置值
  */
 @Entity(tableName = "app_settings", primaryKeys = ["key"])
 data class AppSetting(
     val key: String,
-    val value: String
+    val value: String,
 ) {
     companion object {
         const val KEY_NOTIFICATION_TIME = "notification_time"
@@ -94,7 +94,7 @@ data class CustomCheckItem(
     val iconType: String = "emoji", // "emoji" 或 "image"
     val iconData: String = "✅", // emoji字符或图片URI
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
 )
 
 /**
@@ -112,5 +112,5 @@ data class CustomCheckRecord(
     val itemId: Int,
     val date: Int,
     val isCompleted: Boolean = false,
-    val completedAt: Long? = null
+    val completedAt: Long? = null,
 )

@@ -2,20 +2,20 @@ package com.dakala.app.data.repository
 
 import android.util.Log
 import com.dakala.app.data.local.dao.AppItemDao
-import com.dakala.app.data.local.dao.UsageRecordDao
 import com.dakala.app.data.local.dao.AppSettingDao
 import com.dakala.app.data.local.dao.CustomCheckItemDao
 import com.dakala.app.data.local.dao.CustomCheckRecordDao
+import com.dakala.app.data.local.dao.UsageRecordDao
 import com.dakala.app.data.local.entity.AppItem
-import com.dakala.app.data.local.entity.UsageRecord
 import com.dakala.app.data.local.entity.AppSetting
 import com.dakala.app.data.local.entity.CustomCheckItem
 import com.dakala.app.data.local.entity.CustomCheckRecord
+import com.dakala.app.data.local.entity.UsageRecord
 import com.dakala.app.domain.model.DayResetTime
 import com.dakala.app.domain.model.NotificationTime
 import com.dakala.app.domain.model.WidgetOpacity
-import java.time.Clock
 import kotlinx.coroutines.flow.Flow
+import java.time.Clock
 
 /**
  * 应用使用统计仓库
@@ -40,7 +40,7 @@ class AppUsageRepository(
     private val usageRecordDao: UsageRecordDao,
     private val appSettingDao: AppSettingDao,
     private val customCheckItemDao: CustomCheckItemDao,
-    private val customCheckRecordDao: CustomCheckRecordDao
+    private val customCheckRecordDao: CustomCheckRecordDao,
 ) {
     companion object {
         private const val TAG = "AppUsageRepository"
@@ -50,24 +50,20 @@ class AppUsageRepository(
 
     /**
      * 获取所有被监控的应用（响应式）
-     * 
+     *
      * 返回Flow，当数据库中的数据发生变化时，会自动发出新的数据流。
      * ViewModel可以订阅此Flow来实时更新UI。
-     * 
+     *
      * @return 被监控应用列表的Flow
      */
-    fun getMonitoredAppsFlow(): Flow<List<AppItem>> {
-        return appItemDao.getMonitoredAppsFlow()
-    }
+    fun getMonitoredAppsFlow(): Flow<List<AppItem>> = appItemDao.getMonitoredAppsFlow()
 
     /**
      * 获取所有被监控的应用（一次性查询）
-     * 
+     *
      * @return 被监控应用列表
      */
-    suspend fun getMonitoredApps(): List<AppItem> {
-        return appItemDao.getMonitoredApps()
-    }
+    suspend fun getMonitoredApps(): List<AppItem> = appItemDao.getMonitoredApps()
 
     /**
      * 以传入列表为准同步监控列表（事务）
@@ -77,9 +73,7 @@ class AppUsageRepository(
      *
      * @param selected 应保留的监控应用列表
      */
-    suspend fun syncMonitoredApps(selected: List<AppItem>) {
-        return appItemDao.syncMonitoredApps(selected)
-    }
+    suspend fun syncMonitoredApps(selected: List<AppItem>) = appItemDao.syncMonitoredApps(selected)
 
     /**
      * 更新应用的时长阈值
@@ -87,7 +81,10 @@ class AppUsageRepository(
      * @param packageName 应用包名
      * @param threshold 时长阈值（秒）
      */
-    suspend fun updateDurationThreshold(packageName: String, threshold: Int) {
+    suspend fun updateDurationThreshold(
+        packageName: String,
+        threshold: Int,
+    ) {
         Log.d(TAG, "更新时长阈值: $packageName -> ${threshold}秒")
         appItemDao.updateDurationThreshold(packageName, threshold)
     }
@@ -98,7 +95,10 @@ class AppUsageRepository(
      * @param packageName 应用包名
      * @param resetTime 重置时间；null 表示恢复为跟随全局默认
      */
-    suspend fun updateResetTime(packageName: String, resetTime: DayResetTime?) {
+    suspend fun updateResetTime(
+        packageName: String,
+        resetTime: DayResetTime?,
+    ) {
         Log.d(TAG, "更新重置时间: $packageName -> ${resetTime?.format() ?: "跟随全局"}")
         appItemDao.updateResetTime(packageName, resetTime?.minutesOfDay)
     }
@@ -123,9 +123,7 @@ class AppUsageRepository(
      * 存储格式（"HH:mm" 字符串）与默认值 22:00 的回退都在 NotificationTime 内处理，
      * 调用方不接触原始字符串。
      */
-    suspend fun getNotificationTime(): NotificationTime {
-        return NotificationTime.parse(appSettingDao.getSetting(AppSetting.KEY_NOTIFICATION_TIME))
-    }
+    suspend fun getNotificationTime(): NotificationTime = NotificationTime.parse(appSettingDao.getSetting(AppSetting.KEY_NOTIFICATION_TIME))
 
     /**
      * 设置通知时间
@@ -139,7 +137,7 @@ class AppUsageRepository(
 
     /**
      * 获取默认时长阈值
-     * 
+     *
      * @return 默认时长阈值（秒），默认为600秒（10分钟）
      */
     suspend fun getDefaultDurationThreshold(): Int {
@@ -149,7 +147,7 @@ class AppUsageRepository(
 
     /**
      * 设置默认时长阈值
-     * 
+     *
      * @param threshold 时长阈值（秒）
      */
     suspend fun setDefaultDurationThreshold(threshold: Int) {
@@ -162,9 +160,7 @@ class AppUsageRepository(
      *
      * 存储格式（"HH:mm" 字符串）与默认值 00:00 的回退都在 DayResetTime 内处理。
      */
-    suspend fun getDefaultResetTime(): DayResetTime {
-        return DayResetTime.parse(appSettingDao.getSetting(AppSetting.KEY_DEFAULT_RESET_TIME))
-    }
+    suspend fun getDefaultResetTime(): DayResetTime = DayResetTime.parse(appSettingDao.getSetting(AppSetting.KEY_DEFAULT_RESET_TIME))
 
     /**
      * 设置全局默认重置时间
@@ -181,9 +177,7 @@ class AppUsageRepository(
      *
      * 存储格式（百分比字符串）与默认值回退都在 WidgetOpacity 内处理。
      */
-    suspend fun getWidgetOpacity(): WidgetOpacity {
-        return WidgetOpacity.parse(appSettingDao.getSetting(AppSetting.KEY_WIDGET_OPACITY))
-    }
+    suspend fun getWidgetOpacity(): WidgetOpacity = WidgetOpacity.parse(appSettingDao.getSetting(AppSetting.KEY_WIDGET_OPACITY))
 
     /**
      * 设置小部件背景不透明度
@@ -198,9 +192,7 @@ class AppUsageRepository(
     /**
      * 小部件待办列表是否显示全部任务；缺省 false = 仅显示未完成
      */
-    suspend fun getWidgetTodoShowAll(): Boolean {
-        return appSettingDao.getSetting(AppSetting.KEY_WIDGET_TODO_SHOW_ALL).toBoolean()
-    }
+    suspend fun getWidgetTodoShowAll(): Boolean = appSettingDao.getSetting(AppSetting.KEY_WIDGET_TODO_SHOW_ALL).toBoolean()
 
     /**
      * 设置小部件待办列表显示范围
@@ -215,9 +207,7 @@ class AppUsageRepository(
     /**
      * 获取所有自定义打卡项（响应式）
      */
-    fun getCustomCheckItemsFlow(): Flow<List<CustomCheckItem>> {
-        return customCheckItemDao.getAllItemsFlow()
-    }
+    fun getCustomCheckItemsFlow(): Flow<List<CustomCheckItem>> = customCheckItemDao.getAllItemsFlow()
 
     /**
      * 添加自定义打卡项
@@ -246,21 +236,23 @@ class AppUsageRepository(
     /**
      * 获取指定日期自定义打卡记录（响应式）
      */
-    fun getCustomCheckRecordsByDateFlow(date: Int): Flow<List<CustomCheckRecord>> {
-        return customCheckRecordDao.getRecordsByDateFlow(date)
-    }
+    fun getCustomCheckRecordsByDateFlow(date: Int): Flow<List<CustomCheckRecord>> = customCheckRecordDao.getRecordsByDateFlow(date)
 
     /**
      * 切换自定义打卡状态
      */
-    suspend fun toggleCustomCheckStatus(itemId: Int, isCompleted: Boolean) {
+    suspend fun toggleCustomCheckStatus(
+        itemId: Int,
+        isCompleted: Boolean,
+    ) {
         val today = getDefaultResetTime().dateKey(Clock.systemDefaultZone())
-        val record = CustomCheckRecord(
-            itemId = itemId,
-            date = today,
-            isCompleted = isCompleted,
-            completedAt = if (isCompleted) System.currentTimeMillis() else null
-        )
+        val record =
+            CustomCheckRecord(
+                itemId = itemId,
+                date = today,
+                isCompleted = isCompleted,
+                completedAt = if (isCompleted) System.currentTimeMillis() else null,
+            )
         Log.d(TAG, "切换自定义打卡状态: itemId=$itemId, isCompleted=$isCompleted")
         customCheckRecordDao.insertOrUpdateRecord(record)
     }

@@ -15,12 +15,14 @@ import com.dakala.app.worker.WidgetRefreshWorker
  * 因为WorkManager的任务在设备重启后会被清除，需要重新调度。
  */
 class BootReceiver : BroadcastReceiver() {
-
     companion object {
         private const val TAG = "BootReceiver"
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             Log.d(TAG, "设备启动完成，重新调度任务")
 

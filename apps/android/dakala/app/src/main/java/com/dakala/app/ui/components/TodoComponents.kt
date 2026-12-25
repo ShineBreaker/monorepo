@@ -36,22 +36,23 @@ fun TodoList(
     notes: List<OrgNote>,
     onToggle: (OrgNote) -> Unit,
     onEdit: (OrgNote) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    val (incomplete, done) = remember(notes) {
-        notes.sortedForDisplay().partition { !it.isDone }
-    }
+    val (incomplete, done) =
+        remember(notes) {
+            notes.sortedForDisplay().partition { !it.isDone }
+        }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (incomplete.isNotEmpty()) {
             item {
                 SectionHeader(
                     title = stringResource(R.string.incomplete_section),
-                    count = incomplete.size
+                    count = incomplete.size,
                 )
             }
             items(incomplete, key = { it.lineIndex }) { note ->
@@ -64,7 +65,7 @@ fun TodoList(
                 Spacer(modifier = Modifier.height(16.dp))
                 SectionHeader(
                     title = stringResource(R.string.completed_section),
-                    count = done.size
+                    count = done.size,
                 )
             }
             items(done, key = { it.lineIndex }) { note ->
@@ -82,26 +83,29 @@ fun TodoCard(
     note: OrgNote,
     onToggle: () -> Unit,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (note.isDone) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        colors =
+            CardDefaults.cardColors(
+                containerColor =
+                    if (note.isDone) {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+            ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp + ((note.level - 1).coerceAtLeast(0) * 12).dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp + ((note.level - 1).coerceAtLeast(0) * 12).dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -109,11 +113,12 @@ fun TodoCard(
                     Text(
                         text = note.state,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (note.isDone) {
-                            MaterialTheme.colorScheme.tertiary
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        }
+                        color =
+                            if (note.isDone) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
                     )
                     // 优先级
                     note.priority?.let { priority ->
@@ -121,11 +126,12 @@ fun TodoCard(
                         Text(
                             text = "#$priority",
                             style = MaterialTheme.typography.labelMedium,
-                            color = when (priority) {
-                                "A" -> MaterialTheme.colorScheme.error
-                                "B" -> MaterialTheme.colorScheme.tertiary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            color =
+                                when (priority) {
+                                    "A" -> MaterialTheme.colorScheme.error
+                                    "B" -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
@@ -134,28 +140,30 @@ fun TodoCard(
                         text = note.title.ifEmpty { stringResource(R.string.todo_untitled) },
                         style = MaterialTheme.typography.titleMedium,
                         textDecoration = if (note.isDone) TextDecoration.LineThrough else null,
-                        color = if (note.isDone) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        modifier = Modifier.weight(1f)
+                        color =
+                            if (note.isDone) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        modifier = Modifier.weight(1f),
                     )
                 }
 
                 // tags 与 planning 信息
-                val meta = buildList {
-                    if (note.tags.isNotEmpty()) add(note.tags.joinToString(" ") { ":$it:" })
-                    note.scheduled?.let { add("S: " + formatOrgTimestamp(it)) }
-                    note.deadline?.let { add("D: " + formatOrgTimestamp(it)) }
-                    note.closed?.let { add("C: " + formatOrgTimestamp(it)) }
-                }
+                val meta =
+                    buildList {
+                        if (note.tags.isNotEmpty()) add(note.tags.joinToString(" ") { ":$it:" })
+                        note.scheduled?.let { add("S: " + formatOrgTimestamp(it)) }
+                        note.deadline?.let { add("D: " + formatOrgTimestamp(it)) }
+                        note.closed?.let { add("C: " + formatOrgTimestamp(it)) }
+                    }
                 if (meta.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = meta.joinToString("  "),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -163,25 +171,28 @@ fun TodoCard(
             // 打钩按钮
             IconToggleButton(
                 checked = note.isDone,
-                onCheckedChange = { onToggle() }
+                onCheckedChange = { onToggle() },
             ) {
                 Icon(
-                    imageVector = if (note.isDone) {
-                        Icons.Outlined.CheckCircle
-                    } else {
-                        Icons.Outlined.RadioButtonUnchecked
-                    },
-                    contentDescription = if (note.isDone) {
-                        stringResource(R.string.todo_mark_undone)
-                    } else {
-                        stringResource(R.string.todo_mark_done)
-                    },
-                    tint = if (note.isDone) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(28.dp)
+                    imageVector =
+                        if (note.isDone) {
+                            Icons.Outlined.CheckCircle
+                        } else {
+                            Icons.Outlined.RadioButtonUnchecked
+                        },
+                    contentDescription =
+                        if (note.isDone) {
+                            stringResource(R.string.todo_mark_undone)
+                        } else {
+                            stringResource(R.string.todo_mark_done)
+                        },
+                    tint =
+                        if (note.isDone) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    modifier = Modifier.size(28.dp),
                 )
             }
         }
@@ -194,7 +205,7 @@ fun TodoCard(
 @Composable
 fun AddTodoDialog(
     onConfirm: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     var title by remember { mutableStateOf("") }
 
@@ -208,13 +219,13 @@ fun AddTodoDialog(
                 label = { Text(stringResource(R.string.todo_title_label)) },
                 placeholder = { Text(stringResource(R.string.todo_title_hint)) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = {
             TextButton(
                 onClick = { onConfirm(title.trim()) },
-                enabled = title.isNotBlank()
+                enabled = title.isNotBlank(),
             ) {
                 Text(stringResource(R.string.confirm))
             }
@@ -223,7 +234,7 @@ fun AddTodoDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
-        }
+        },
     )
 }
 
@@ -245,10 +256,10 @@ fun EditTodoDialog(
         priority: String,
         tags: List<String>,
         scheduled: String,
-        deadline: String
+        deadline: String,
     ) -> Unit,
     onDelete: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf(note.title) }
@@ -259,7 +270,10 @@ fun EditTodoDialog(
     var deadline by remember { mutableStateOf(note.deadline ?: "") }
 
     /** 弹出日期选择器；选中后保留原时间分量（若有），产出 org 主动时间戳 */
-    fun pickDate(current: String, onPicked: (String) -> Unit) {
+    fun pickDate(
+        current: String,
+        onPicked: (String) -> Unit,
+    ) {
         val parsed = if (current.isNotEmpty()) parseOrgTimestamp(current) else null
         val init = parsed?.first ?: LocalDate.now()
         DatePickerDialog(
@@ -268,13 +282,13 @@ fun EditTodoDialog(
                 onPicked(
                     OrgWriter.formatTimestamp(
                         LocalDate.of(year, month + 1, day),
-                        parsed?.second
-                    )
+                        parsed?.second,
+                    ),
                 )
             },
             init.year,
             init.monthValue - 1,
-            init.dayOfMonth
+            init.dayOfMonth,
         ).show()
     }
 
@@ -288,7 +302,7 @@ fun EditTodoDialog(
                     onValueChange = { title = it },
                     label = { Text(stringResource(R.string.todo_title_label)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -298,7 +312,7 @@ fun EditTodoDialog(
                         FilterChip(
                             selected = keyword == state,
                             onClick = { state = keyword },
-                            label = { Text(keyword) }
+                            label = { Text(keyword) },
                         )
                     }
                 }
@@ -316,9 +330,9 @@ fun EditTodoDialog(
                                         stringResource(R.string.todo_priority_none)
                                     } else {
                                         p
-                                    }
+                                    },
                                 )
-                            }
+                            },
                         )
                     }
                 }
@@ -330,7 +344,7 @@ fun EditTodoDialog(
                     label = { Text(stringResource(R.string.todo_tags_label)) },
                     placeholder = { Text(stringResource(R.string.todo_tags_hint)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -338,24 +352,26 @@ fun EditTodoDialog(
                     label = stringResource(R.string.todo_scheduled),
                     value = scheduled,
                     onPick = { pickDate(scheduled) { scheduled = it } },
-                    onClear = { scheduled = "" }
+                    onClear = { scheduled = "" },
                 )
                 PlanningRow(
                     label = stringResource(R.string.todo_deadline),
                     value = deadline,
                     onPick = { pickDate(deadline) { deadline = it } },
-                    onClear = { deadline = "" }
+                    onClear = { deadline = "" },
                 )
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    val tags = tagsText.split(Regex("[\\s,，:]+"))
-                        .filter { it.isNotEmpty() }
+                    val tags =
+                        tagsText
+                            .split(Regex("[\\s,，:]+"))
+                            .filter { it.isNotEmpty() }
                     onConfirm(title.trim(), state, priority, tags, scheduled, deadline)
                 },
-                enabled = title.isNotBlank()
+                enabled = title.isNotBlank(),
             ) {
                 Text(stringResource(R.string.save))
             }
@@ -365,14 +381,14 @@ fun EditTodoDialog(
                 TextButton(onClick = onDelete) {
                     Text(
                         text = stringResource(R.string.delete),
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
                 TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.cancel))
                 }
             }
-        }
+        },
     )
 }
 
@@ -382,7 +398,7 @@ private fun DialogFieldLabel(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(modifier = Modifier.height(4.dp))
 }
@@ -393,17 +409,17 @@ private fun PlanningRow(
     label: String,
     value: String,
     onPick: () -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
         )
         TextButton(onClick = onPick) {
             Text(
@@ -411,7 +427,7 @@ private fun PlanningRow(
                     stringResource(R.string.not_set)
                 } else {
                     formatOrgTimestamp(value)
-                }
+                },
             )
         }
         if (value.isNotEmpty()) {
@@ -429,7 +445,7 @@ private fun PlanningRow(
 fun DeleteTodoDialog(
     note: OrgNote,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -438,15 +454,15 @@ fun DeleteTodoDialog(
             Text(
                 stringResource(
                     R.string.todo_delete_confirm,
-                    note.title.ifEmpty { stringResource(R.string.todo_untitled) }
-                )
+                    note.title.ifEmpty { stringResource(R.string.todo_untitled) },
+                ),
             )
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(
                     text = stringResource(R.string.delete),
-                    color = MaterialTheme.colorScheme.error
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
         },
@@ -454,7 +470,7 @@ fun DeleteTodoDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
-        }
+        },
     )
 }
 
@@ -465,17 +481,17 @@ fun DeleteTodoDialog(
 fun TodoNoFileState(
     onPickFile: () -> Unit,
     onCreateFile: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier.padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Center,
     ) {
         Text(
             text = stringResource(R.string.todo_no_file),
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(modifier = Modifier.height(16.dp))
         Button(onClick = onPickFile) {
@@ -496,17 +512,17 @@ fun TodoErrorState(
     message: String,
     showPickFile: Boolean,
     onPickFile: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier.padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Center,
     ) {
         Text(
             text = message,
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.error
+            color = MaterialTheme.colorScheme.error,
         )
         if (showPickFile) {
             Spacer(modifier = Modifier.height(16.dp))
@@ -524,14 +540,20 @@ fun TodoErrorState(
  * `[2026-10-20 Tue]` → `2026-10-20`
  */
 private fun formatOrgTimestamp(raw: String): String {
-    val inner = raw.removePrefix("<").removePrefix("[").removeSuffix(">").removeSuffix("]")
+    val inner =
+        raw
+            .removePrefix("<")
+            .removePrefix("[")
+            .removeSuffix(">")
+            .removeSuffix("]")
     val parts = inner.split(Regex("\\s+"))
     // 丢弃星期缩写（第二个 token）与 repeater/警告标记，保留日期与时间
-    return parts.filterIndexed { index, part ->
-        when {
-            index == 0 -> true // 日期
-            part.matches(Regex("\\d{1,2}:\\d{2}(-\\d{1,2}:\\d{2})?")) -> true // 时间或时间段
-            else -> false
-        }
-    }.joinToString(" ")
+    return parts
+        .filterIndexed { index, part ->
+            when {
+                index == 0 -> true // 日期
+                part.matches(Regex("\\d{1,2}:\\d{2}(-\\d{1,2}:\\d{2})?")) -> true // 时间或时间段
+                else -> false
+            }
+        }.joinToString(" ")
 }

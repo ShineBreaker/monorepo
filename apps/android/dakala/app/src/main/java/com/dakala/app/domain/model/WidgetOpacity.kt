@@ -9,7 +9,7 @@ package com.dakala.app.domain.model
  * @property percent 不透明度百分比，0（全透明）到 100（不透明）
  */
 data class WidgetOpacity(
-    val percent: Int
+    val percent: Int,
 ) {
     init {
         require(percent in 0..100) { "percent must be in 0..100, was $percent" }

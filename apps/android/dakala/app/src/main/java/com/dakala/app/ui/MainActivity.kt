@@ -19,10 +19,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dakala.app.R
 import com.dakala.app.data.local.entity.CustomCheckItem
@@ -54,7 +54,6 @@ import dagger.hilt.android.AndroidEntryPoint
  */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -64,7 +63,7 @@ class MainActivity : ComponentActivity() {
                 MainScreen(
                     onNavigateToAppSelection = {
                         startActivity(Intent(this, AppSelectionActivity::class.java))
-                    }
+                    },
                 )
             }
         }
@@ -74,10 +73,12 @@ class MainActivity : ComponentActivity() {
 /**
  * Tab 类型枚举
  */
-enum class CheckTab(val title: String) {
+enum class CheckTab(
+    val title: String,
+) {
     APP_CHECK("应用打卡"),
     CUSTOM_CHECK("自定义打卡"),
-    ORG_TODO("待办")
+    ORG_TODO("待办"),
 }
 
 /**
@@ -91,7 +92,7 @@ enum class CheckTab(val title: String) {
 fun MainScreen(
     onNavigateToAppSelection: () -> Unit,
     viewModel: MainViewModel = hiltViewModel(),
-    todoViewModel: TodoViewModel = hiltViewModel()
+    todoViewModel: TodoViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val monitorStatusGroup by viewModel.monitorStatusGroup.collectAsStateWithLifecycle()
@@ -124,32 +125,35 @@ fun MainScreen(
     var deletingTodo by remember { mutableStateOf<OrgNote?>(null) }
 
     // Org 文件选择器
-    val openOrgLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let { todoViewModel.setOrgFile(it) }
-    }
+    val openOrgLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            uri?.let { todoViewModel.setOrgFile(it) }
+        }
 
     // Org 文件新建器
-    val createOrgLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri ->
-        uri?.let { todoViewModel.setOrgFile(it) }
-    }
+    val createOrgLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("text/plain"),
+        ) { uri ->
+            uri?.let { todoViewModel.setOrgFile(it) }
+        }
 
     val pickOrgFile: () -> Unit = { openOrgLauncher.launch(arrayOf("*/*")) }
     val createOrgFile: () -> Unit = { createOrgLauncher.launch("todo.org") }
 
     // 权限请求启动器
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
-        // 从设置返回后重新检查权限
-        hasPermission = PermissionHelper.checkUsageStatsPermission(context)
-        if (hasPermission) {
-            viewModel.refreshUsageStats()
+    val permissionLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult(),
+        ) {
+            // 从设置返回后重新检查权限
+            hasPermission = PermissionHelper.checkUsageStatsPermission(context)
+            if (hasPermission) {
+                viewModel.refreshUsageStats()
+            }
         }
-    }
 
     // 初始化时检查权限
     LaunchedEffect(Unit) {
@@ -157,7 +161,7 @@ fun MainScreen(
         if (!hasPermission) {
             PermissionHelper.showPermissionGuide(context)
             permissionLauncher.launch(
-                Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS),
             )
         }
     }
@@ -191,36 +195,37 @@ fun MainScreen(
                         IconButton(onClick = { viewModel.refreshUsageStats() }) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "刷新"
+                                contentDescription = "刷新",
                             )
                         }
                         // 设置页入口
                         IconButton(
                             onClick = {
                                 context.startActivity(Intent(context, SettingsActivity::class.java))
-                            }
+                            },
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Settings,
-                                contentDescription = "设置"
+                                contentDescription = "设置",
                             )
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    )
+                    colors =
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                        ),
                 )
                 // Tab Row（M3 Expressive 主 Tab 行）
                 PrimaryTabRow(
                     selectedTabIndex = selectedTab.ordinal,
                     containerColor = MaterialTheme.colorScheme.background,
-                    contentColor = MaterialTheme.colorScheme.primary
+                    contentColor = MaterialTheme.colorScheme.primary,
                 ) {
                     CheckTab.entries.forEach { tab ->
                         Tab(
                             selected = selectedTab == tab,
                             onClick = { selectedTab = tab },
-                            text = { Text(tab.title) }
+                            text = { Text(tab.title) },
                         )
                     }
                 }
@@ -254,47 +259,48 @@ fun MainScreen(
                                     stringResource(R.string.todo_pick_file)
                                 }
                             }
-                        }
+                        },
                     )
                 },
                 containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+                contentColor = MaterialTheme.colorScheme.onPrimary,
             )
-        }
+        },
     ) { paddingValues ->
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
         ) {
             when (selectedTab) {
                 CheckTab.APP_CHECK -> {
                     if (isLoading) {
                         LoadingIndicator(
-                            modifier = Modifier.align(Alignment.Center)
+                            modifier = Modifier.align(Alignment.Center),
                         )
                     } else if (monitorStatusGroup.isEmpty) {
                         EmptyState(
                             message = stringResource(R.string.no_monitored_apps),
-                            modifier = Modifier.align(Alignment.Center)
+                            modifier = Modifier.align(Alignment.Center),
                         )
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             // 未完成区域
                             if (monitorStatusGroup.hasIncomplete) {
                                 item {
                                     SectionHeader(
                                         title = stringResource(R.string.incomplete_section),
-                                        count = monitorStatusGroup.incomplete.size
+                                        count = monitorStatusGroup.incomplete.size,
                                     )
                                 }
                                 items(
                                     items = monitorStatusGroup.incomplete,
-                                    key = { it.appItem.packageName }
+                                    key = { it.appItem.packageName },
                                 ) { status ->
                                     AppMonitorCard(
                                         status = status,
@@ -303,7 +309,7 @@ fun MainScreen(
                                         },
                                         onSettingsClick = { packageName ->
                                             settingsAppPackage = packageName
-                                        }
+                                        },
                                     )
                                 }
                             }
@@ -314,12 +320,12 @@ fun MainScreen(
                                     Spacer(modifier = Modifier.height(16.dp))
                                     SectionHeader(
                                         title = stringResource(R.string.completed_section),
-                                        count = monitorStatusGroup.completed.size
+                                        count = monitorStatusGroup.completed.size,
                                     )
                                 }
                                 items(
                                     items = monitorStatusGroup.completed,
-                                    key = { it.appItem.packageName }
+                                    key = { it.appItem.packageName },
                                 ) { status ->
                                     AppMonitorCard(
                                         status = status,
@@ -328,7 +334,7 @@ fun MainScreen(
                                         },
                                         onSettingsClick = { packageName ->
                                             settingsAppPackage = packageName
-                                        }
+                                        },
                                     )
                                 }
                             }
@@ -346,26 +352,28 @@ fun MainScreen(
                         },
                         onDelete = { itemId ->
                             deletingItem = customCheckStatusGroup.incomplete
-                                .find { it.item.id == itemId }?.item
+                                .find { it.item.id == itemId }
+                                ?.item
                                 ?: customCheckStatusGroup.completed
-                                    .find { it.item.id == itemId }?.item
+                                    .find { it.item.id == itemId }
+                                    ?.item
                             showDeleteConfirmDialog = true
                         },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
                 CheckTab.ORG_TODO -> {
                     when (val state = todoUiState) {
                         TodoUiState.Loading -> {
                             LoadingIndicator(
-                                modifier = Modifier.align(Alignment.Center)
+                                modifier = Modifier.align(Alignment.Center),
                             )
                         }
                         TodoUiState.NoFile -> {
                             TodoNoFileState(
                                 onPickFile = pickOrgFile,
                                 onCreateFile = createOrgFile,
-                                modifier = Modifier.align(Alignment.Center)
+                                modifier = Modifier.align(Alignment.Center),
                             )
                         }
                         is TodoUiState.Error -> {
@@ -373,21 +381,21 @@ fun MainScreen(
                                 message = state.message,
                                 showPickFile = state.permissionError,
                                 onPickFile = pickOrgFile,
-                                modifier = Modifier.align(Alignment.Center)
+                                modifier = Modifier.align(Alignment.Center),
                             )
                         }
                         is TodoUiState.Ready -> {
                             if (state.notes.isEmpty()) {
                                 EmptyState(
                                     message = stringResource(R.string.todo_empty),
-                                    modifier = Modifier.align(Alignment.Center)
+                                    modifier = Modifier.align(Alignment.Center),
                                 )
                             } else {
                                 TodoList(
                                     notes = state.notes,
                                     onToggle = { note -> todoViewModel.toggleNote(note) },
                                     onEdit = { note -> editingTodo = note },
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
                         }
@@ -398,21 +406,23 @@ fun MainScreen(
     }
 
     // 应用打卡设置：按包名实时解析状态，阈值/重置改动后立即反映新值
-    val settingsStatus = settingsAppPackage?.let { packageName ->
-        (monitorStatusGroup.incomplete + monitorStatusGroup.completed)
-            .find { it.appItem.packageName == packageName }
-    }
+    val settingsStatus =
+        settingsAppPackage?.let { packageName ->
+            (monitorStatusGroup.incomplete + monitorStatusGroup.completed)
+                .find { it.appItem.packageName == packageName }
+        }
 
     if (settingsStatus != null && !showDurationDialog && !showResetDialog) {
         val appItem = settingsStatus.appItem
         AppCheckSettingsDialog(
             appName = appItem.appName,
             durationLabel = settingsStatus.thresholdFormatted,
-            resetLabel = appItem.resetTimeMinutes?.let { DayResetTime.ofMinutes(it).format() }
-                ?: stringResource(R.string.reset_time_follow_global, defaultResetTime.format()),
+            resetLabel =
+                appItem.resetTimeMinutes?.let { DayResetTime.ofMinutes(it).format() }
+                    ?: stringResource(R.string.reset_time_follow_global, defaultResetTime.format()),
             onEditDuration = { showDurationDialog = true },
             onEditReset = { showResetDialog = true },
-            onDismiss = { settingsAppPackage = null }
+            onDismiss = { settingsAppPackage = null },
         )
     }
 
@@ -423,11 +433,11 @@ fun MainScreen(
             onThresholdSelected = { seconds ->
                 viewModel.updateDurationThreshold(
                     settingsStatus.appItem.packageName,
-                    seconds
+                    seconds,
                 )
                 showDurationDialog = false
             },
-            onDismiss = { showDurationDialog = false }
+            onDismiss = { showDurationDialog = false },
         )
     }
 
@@ -435,19 +445,20 @@ fun MainScreen(
     if (showResetDialog && settingsStatus != null) {
         ResetTimeDialog(
             currentMinutes = settingsStatus.appItem.resetTimeMinutes,
-            followGlobalLabel = stringResource(
-                R.string.reset_time_follow_global,
-                defaultResetTime.format()
-            ),
+            followGlobalLabel =
+                stringResource(
+                    R.string.reset_time_follow_global,
+                    defaultResetTime.format(),
+                ),
             showFollowOption = true,
             onSelected = { minutes ->
                 viewModel.updateResetTime(
                     settingsStatus.appItem.packageName,
-                    minutes?.let { DayResetTime.ofMinutes(it) }
+                    minutes?.let { DayResetTime.ofMinutes(it) },
                 )
                 showResetDialog = false
             },
-            onDismiss = { showResetDialog = false }
+            onDismiss = { showResetDialog = false },
         )
     }
 
@@ -458,7 +469,7 @@ fun MainScreen(
                 viewModel.addCustomCheckItem(name, iconType, iconData)
                 showAddCustomCheckDialog = false
             },
-            onDismiss = { showAddCustomCheckDialog = false }
+            onDismiss = { showAddCustomCheckDialog = false },
         )
     }
 
@@ -468,11 +479,11 @@ fun MainScreen(
             item = editingItem,
             onConfirm = { name, iconType, iconData ->
                 viewModel.updateCustomCheckItem(
-                    editingItem!!.copy(name = name, iconType = iconType, iconData = iconData)
+                    editingItem!!.copy(name = name, iconType = iconType, iconData = iconData),
                 )
                 editingItem = null
             },
-            onDismiss = { editingItem = null }
+            onDismiss = { editingItem = null },
         )
     }
 
@@ -483,7 +494,7 @@ fun MainScreen(
                 todoViewModel.addTodo(title)
                 showAddTodoDialog = false
             },
-            onDismiss = { showAddTodoDialog = false }
+            onDismiss = { showAddTodoDialog = false },
         )
     }
 
@@ -491,8 +502,9 @@ fun MainScreen(
     editingTodo?.let { note ->
         EditTodoDialog(
             note = note,
-            allStates = (todoUiState as? TodoUiState.Ready)?.states?.allKeywords
-                ?: listOf("TODO", "DONE"),
+            allStates =
+                (todoUiState as? TodoUiState.Ready)?.states?.allKeywords
+                    ?: listOf("TODO", "DONE"),
             onConfirm = { title, state, priority, tags, scheduled, deadline ->
                 todoViewModel.updateTodo(note, title, state, priority, tags, scheduled, deadline)
                 editingTodo = null
@@ -501,7 +513,7 @@ fun MainScreen(
                 deletingTodo = note
                 editingTodo = null
             },
-            onDismiss = { editingTodo = null }
+            onDismiss = { editingTodo = null },
         )
     }
 
@@ -513,7 +525,7 @@ fun MainScreen(
                 todoViewModel.deleteTodo(note)
                 deletingTodo = null
             },
-            onDismiss = { deletingTodo = null }
+            onDismiss = { deletingTodo = null },
         )
     }
 
@@ -529,7 +541,7 @@ fun MainScreen(
             onDismiss = {
                 showDeleteConfirmDialog = false
                 deletingItem = null
-            }
+            },
         )
     }
 }
@@ -540,7 +552,10 @@ fun MainScreen(
  * @param context 上下文
  * @param packageName 应用包名
  */
-private fun openApp(context: android.content.Context, packageName: String) {
+private fun openApp(
+    context: android.content.Context,
+    packageName: String,
+) {
     try {
         val intent = context.packageManager.getLaunchIntentForPackage(packageName)
         if (intent != null) {

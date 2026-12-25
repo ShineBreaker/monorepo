@@ -3,7 +3,7 @@ package com.dakala.app.data.org
 import java.time.LocalDate
 import java.time.LocalTime
 
-/**
+/*
  * Org-mode 语法片段
  *
  * 解析（OrgParser）与写回（OrgWriter）共用的判定规则集中于此，
@@ -21,8 +21,7 @@ internal val PLANNING_ENTRY =
     Regex("(SCHEDULED|DEADLINE|CLOSED)[ \\t]*:[ \\t]*([\\[<][^\\]>\r\n]*[]>])")
 
 /** 去掉行尾的 \r（兼容 CRLF 文件） */
-internal fun String.stripEol(): String =
-    if (endsWith("\r")) dropLast(1) else this
+internal fun String.stripEol(): String = if (endsWith("\r")) dropLast(1) else this
 
 private val TS_DATE = Regex("\\d{4}-\\d{2}-\\d{2}")
 private val TS_TIME = Regex("\\d{1,2}:\\d{2}")
@@ -34,12 +33,21 @@ private val TS_TIME = Regex("\\d{1,2}:\\d{2}")
  * `[2026-10-19 Mon]` → (2026-10-19, null)
  */
 fun parseOrgTimestamp(raw: String): Pair<LocalDate, LocalTime?>? {
-    val inner = raw.removePrefix("<").removePrefix("[").removeSuffix(">").removeSuffix("]")
+    val inner =
+        raw
+            .removePrefix("<")
+            .removePrefix("[")
+            .removeSuffix(">")
+            .removeSuffix("]")
     val parts = inner.split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val date = parts.firstOrNull { TS_DATE.matches(it) }
-        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        ?: return null
-    val time = parts.firstOrNull { TS_TIME.matches(it) }
-        ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    val date =
+        parts
+            .firstOrNull { TS_DATE.matches(it) }
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: return null
+    val time =
+        parts
+            .firstOrNull { TS_TIME.matches(it) }
+            ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
     return date to time
 }

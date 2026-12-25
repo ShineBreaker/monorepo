@@ -36,7 +36,7 @@ fun TimePickerDialog(
     initialHour: Int = 22,
     initialMinute: Int = 0,
     onTimeSelected: (hour: Int, minute: Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     var hour by remember { mutableIntStateOf(initialHour.coerceIn(0, 23)) }
     var minute by remember { mutableIntStateOf(initialMinute.coerceIn(0, 59)) }
@@ -50,7 +50,7 @@ fun TimePickerDialog(
                 minute = minute,
                 onHourChange = { hour = it },
                 onMinuteChange = { minute = it },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = {
@@ -58,7 +58,7 @@ fun TimePickerDialog(
                 onClick = {
                     onTimeSelected(hour, minute)
                     onDismiss()
-                }
+                },
             ) {
                 Text(stringResource(R.string.confirm))
             }
@@ -67,7 +67,7 @@ fun TimePickerDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
-        }
+        },
     )
 }
 
@@ -88,7 +88,7 @@ fun DurationThresholdDialog(
     title: String = "设置时长阈值",
     description: String = "设置应用需要使用的最小时长",
     onThresholdSelected: (seconds: Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val initial = currentThreshold.coerceIn(0, 23 * 3600 + 59 * 60 + 59)
     var hour by remember { mutableIntStateOf(initial / 3600) }
@@ -102,7 +102,7 @@ fun DurationThresholdDialog(
             Column {
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -113,7 +113,7 @@ fun DurationThresholdDialog(
                     onHourChange = { hour = it },
                     onMinuteChange = { minute = it },
                     onSecondChange = { second = it },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -121,7 +121,7 @@ fun DurationThresholdDialog(
                 // 常用预设
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(5 * 60, 10 * 60, 30 * 60, 60 * 60).forEach { preset ->
                         SuggestionChip(
@@ -132,7 +132,7 @@ fun DurationThresholdDialog(
                             },
                             label = {
                                 Text(AppMonitorStatus.formatDuration(preset))
-                            }
+                            },
                         )
                     }
                 }
@@ -140,13 +140,14 @@ fun DurationThresholdDialog(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = stringResource(
-                        R.string.duration_wheel_total,
-                        AppMonitorStatus.formatDuration(hour * 3600 + minute * 60 + second)
-                    ),
+                    text =
+                        stringResource(
+                            R.string.duration_wheel_total,
+                            AppMonitorStatus.formatDuration(hour * 3600 + minute * 60 + second),
+                        ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.End)
+                    modifier = Modifier.align(Alignment.End),
                 )
             }
         },
@@ -155,7 +156,7 @@ fun DurationThresholdDialog(
                 onClick = {
                     onThresholdSelected(hour * 3600 + minute * 60 + second)
                     onDismiss()
-                }
+                },
             ) {
                 Text(stringResource(R.string.confirm))
             }
@@ -164,7 +165,7 @@ fun DurationThresholdDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
-        }
+        },
     )
 }
 
@@ -186,7 +187,7 @@ fun ResetTimeDialog(
     followGlobalLabel: String,
     showFollowOption: Boolean,
     onSelected: (minutesOfDay: Int?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val initial = (currentMinutes ?: 0).coerceIn(0, 23 * 60 + 59)
     var followGlobal by remember { mutableStateOf(showFollowOption && currentMinutes == null) }
@@ -200,7 +201,7 @@ fun ResetTimeDialog(
             Column {
                 Text(
                     text = stringResource(R.string.reset_time_description),
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -210,27 +211,28 @@ fun ResetTimeDialog(
                     onHourChange = { hour = it },
                     onMinuteChange = { minute = it },
                     enabled = !followGlobal,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (showFollowOption) {
                         FilterChip(
                             selected = followGlobal,
                             onClick = { followGlobal = true },
-                            label = { Text(followGlobalLabel) }
+                            label = { Text(followGlobalLabel) },
                         )
                     }
-                    val presets = if (showFollowOption) {
-                        listOf(23 * 60, 4 * 60)
-                    } else {
-                        listOf(0, 23 * 60, 4 * 60)
-                    }
+                    val presets =
+                        if (showFollowOption) {
+                            listOf(23 * 60, 4 * 60)
+                        } else {
+                            listOf(0, 23 * 60, 4 * 60)
+                        }
                     presets.forEach { preset ->
                         val selected = !followGlobal && hour * 60 + minute == preset
                         FilterChip(
@@ -240,7 +242,7 @@ fun ResetTimeDialog(
                                 hour = preset / 60
                                 minute = preset % 60
                             },
-                            label = { Text(DayResetTime.ofMinutes(preset).format()) }
+                            label = { Text(DayResetTime.ofMinutes(preset).format()) },
                         )
                     }
                 }
@@ -251,7 +253,7 @@ fun ResetTimeDialog(
                 onClick = {
                     onSelected(if (followGlobal) null else hour * 60 + minute)
                     onDismiss()
-                }
+                },
             ) {
                 Text(stringResource(R.string.confirm))
             }
@@ -260,7 +262,7 @@ fun ResetTimeDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
-        }
+        },
     )
 }
 
@@ -284,7 +286,7 @@ fun AppCheckSettingsDialog(
     resetLabel: String,
     onEditDuration: () -> Unit,
     onEditReset: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -295,13 +297,13 @@ fun AppCheckSettingsDialog(
                     icon = Icons.Default.Timer,
                     title = stringResource(R.string.app_check_settings_target),
                     value = durationLabel,
-                    onClick = onEditDuration
+                    onClick = onEditDuration,
                 )
                 SettingsItem(
                     icon = Icons.Default.Schedule,
                     title = stringResource(R.string.app_check_settings_reset),
                     value = resetLabel,
-                    onClick = onEditReset
+                    onClick = onEditReset,
                 )
             }
         },
@@ -309,6 +311,6 @@ fun AppCheckSettingsDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.done))
             }
-        }
+        },
     )
 }

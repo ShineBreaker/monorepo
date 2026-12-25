@@ -1,9 +1,9 @@
 import java.io.FileInputStream
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 // 签名配置：CI 通过 secrets 写入 keystore.properties，本地可手动放置。
@@ -17,8 +17,8 @@ if (keystorePropertiesFile.exists()) {
 android {
     namespace = "com.brokenshine.crossinbox"
     compileSdk = 36
-    // 本机 SDK 没有 AGP 默认的 35.0.0，显式指定已装的 35.0.1
-    buildToolsVersion = "35.0.1"
+    // AGP 9.5 默认 Build Tools 36.0.0；本机与 CI 已安装
+    buildToolsVersion = "36.0.0"
 
     signingConfigs {
         create("release") {
@@ -66,12 +66,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
     }
 }
 

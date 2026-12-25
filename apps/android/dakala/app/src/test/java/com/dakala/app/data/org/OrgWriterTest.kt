@@ -6,7 +6,6 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class OrgWriterTest {
-
     private val now = LocalDateTime.of(2026, 10, 19, 14, 30)
     private val states = OrgTodoStates()
 
@@ -37,7 +36,7 @@ class OrgWriterTest {
         val result = OrgWriter.toggleNote(content, 0, states, now)!!
         assertEquals(
             "* DONE 任务\nCLOSED: [2026-10-19 Mon 14:30] SCHEDULED: <2026-10-20 Tue>\n",
-            result
+            result,
         )
     }
 
@@ -47,7 +46,7 @@ class OrgWriterTest {
         val result = OrgWriter.toggleNote(content, 0, states, now)!!
         assertEquals(
             "* DONE 任务\nCLOSED: [2026-10-19 Mon 14:30] DEADLINE: <2026-10-25 Sun>\n",
-            result
+            result,
         )
     }
 
@@ -60,10 +59,11 @@ class OrgWriterTest {
 
     @Test
     fun `toggle uses custom keywords`() {
-        val custom = OrgTodoStates(
-            todoKeywords = listOf("NEXT", "WAIT"),
-            doneKeywords = listOf("DONE", "CANCELLED")
-        )
+        val custom =
+            OrgTodoStates(
+                todoKeywords = listOf("NEXT", "WAIT"),
+                doneKeywords = listOf("DONE", "CANCELLED"),
+            )
         val content = "* NEXT 任务\n"
         val result = OrgWriter.toggleNote(content, 0, custom, now)!!
         assertEquals("* DONE 任务\nCLOSED: [2026-10-19 Mon 14:30]\n", result)
@@ -128,7 +128,7 @@ class OrgWriterTest {
         val content = "* TODO 旧任务\n"
         assertEquals(
             "* TODO 旧任务\n* TODO 新任务\n",
-            OrgWriter.appendNote(content, "新任务", states)
+            OrgWriter.appendNote(content, "新任务", states),
         )
     }
 
@@ -137,7 +137,7 @@ class OrgWriterTest {
         val content = "* TODO 旧任务"
         assertEquals(
             "* TODO 旧任务\n* TODO 新任务\n",
-            OrgWriter.appendNote(content, "新任务", states)
+            OrgWriter.appendNote(content, "新任务", states),
         )
     }
 
@@ -158,7 +158,7 @@ class OrgWriterTest {
         val result = OrgWriter.toggleNote(content, 2, states, now)!!
         assertEquals(
             "* DONE 已完成\n  CLOSED: [2026-10-18 Sun 10:00]\n* DONE 任务\n  CLOSED: [2026-10-19 Mon 14:30]\n",
-            result
+            result,
         )
     }
 
@@ -220,11 +220,11 @@ class OrgWriterTest {
         val content = "* TODO 任务\n"
         assertEquals(
             "* TODO [#B] 任务\n",
-            OrgWriter.updateNote(content, 0, priority = "B", states = states, now = now)
+            OrgWriter.updateNote(content, 0, priority = "B", states = states, now = now),
         )
         assertEquals(
             "* TODO 任务\n",
-            OrgWriter.updateNote("* TODO [#A] 任务\n", 0, priority = "", states = states, now = now)
+            OrgWriter.updateNote("* TODO [#A] 任务\n", 0, priority = "", states = states, now = now),
         )
         assertNull(OrgWriter.updateNote(content, 0, priority = "XY", states = states, now = now))
     }
@@ -234,41 +234,57 @@ class OrgWriterTest {
         val content = "* TODO 任务 :old:\n"
         assertEquals(
             "* TODO 任务 :a:b:\n",
-            OrgWriter.updateNote(content, 0, tags = listOf("a", "b"), states = states, now = now)
+            OrgWriter.updateNote(content, 0, tags = listOf("a", "b"), states = states, now = now),
         )
         assertEquals(
             "* TODO 任务\n",
-            OrgWriter.updateNote(content, 0, tags = emptyList(), states = states, now = now)
+            OrgWriter.updateNote(content, 0, tags = emptyList(), states = states, now = now),
         )
     }
 
     @Test
     fun `update note adds scheduled to note without planning`() {
         val content = "* TODO 任务\n正文\n"
-        val result = OrgWriter.updateNote(
-            content, 0, scheduled = "<2026-10-20 Tue>", states = states, now = now
-        )!!
+        val result =
+            OrgWriter.updateNote(
+                content,
+                0,
+                scheduled = "<2026-10-20 Tue>",
+                states = states,
+                now = now,
+            )!!
         assertEquals("* TODO 任务\nSCHEDULED: <2026-10-20 Tue>\n正文\n", result)
     }
 
     @Test
     fun `update note rewrites planning keeping closed`() {
         val content = "* DONE 任务\n  SCHEDULED: <2026-10-18 Sun> CLOSED: [2026-10-19 Mon 10:00]\n"
-        val result = OrgWriter.updateNote(
-            content, 0, scheduled = "", deadline = "2026-10-21", states = states, now = now
-        )!!
+        val result =
+            OrgWriter.updateNote(
+                content,
+                0,
+                scheduled = "",
+                deadline = "2026-10-21",
+                states = states,
+                now = now,
+            )!!
         assertEquals(
             "* DONE 任务\n  DEADLINE: <2026-10-21> CLOSED: [2026-10-19 Mon 10:00]\n",
-            result
+            result,
         )
     }
 
     @Test
     fun `update note removing last planning entry deletes line`() {
         val content = "* TODO 任务\nSCHEDULED: <2026-10-18 Sun>\n正文\n"
-        val result = OrgWriter.updateNote(
-            content, 0, scheduled = "", states = states, now = now
-        )!!
+        val result =
+            OrgWriter.updateNote(
+                content,
+                0,
+                scheduled = "",
+                states = states,
+                now = now,
+            )!!
         assertEquals("* TODO 任务\n正文\n", result)
     }
 
@@ -276,11 +292,11 @@ class OrgWriterTest {
     fun `update note formats timestamp`() {
         assertEquals(
             "<2026-10-19 Mon>",
-            OrgWriter.formatTimestamp(java.time.LocalDate.of(2026, 10, 19))
+            OrgWriter.formatTimestamp(java.time.LocalDate.of(2026, 10, 19)),
         )
         assertEquals(
             "<2026-10-19 Mon 08:05>",
-            OrgWriter.formatTimestamp(java.time.LocalDate.of(2026, 10, 19), java.time.LocalTime.of(8, 5))
+            OrgWriter.formatTimestamp(java.time.LocalDate.of(2026, 10, 19), java.time.LocalTime.of(8, 5)),
         )
     }
 

@@ -17,7 +17,6 @@ import java.util.Locale
  * 暂不支持 repeater 位移（标记带 +1d 等重复器的条目时仍会直接置为 DONE）。
  */
 object OrgWriter {
-
     private val STARS_PREFIX = Regex("^(\\*+[ \\t]+)")
     private val CLOSED_ENTRY = Regex("[ \\t]*CLOSED[ \\t]*:[ \\t]*\\[[^\\]\r\n]*\\][ \\t]*")
     private val LINE_INDENT = Regex("^[ \\t]*")
@@ -29,7 +28,10 @@ object OrgWriter {
     /**
      * 生成 org 主动时间戳：`<2026-10-19 Mon>`，带时间为 `<2026-10-19 Mon 14:30>`
      */
-    fun formatTimestamp(date: LocalDate, time: LocalTime? = null): String =
+    fun formatTimestamp(
+        date: LocalDate,
+        time: LocalTime? = null,
+    ): String =
         "<" + date.format(TS_DATE_FORMAT) +
             (time?.let { " " + it.format(TS_TIME_FORMAT) } ?: "") + ">"
 
@@ -46,7 +48,7 @@ object OrgWriter {
     fun toggleNote(
         content: String,
         lineIndex: Int,
-        now: LocalDateTime = LocalDateTime.now()
+        now: LocalDateTime = LocalDateTime.now(),
     ): String? = toggleNote(content, lineIndex, OrgParser.parse(content).states, now)
 
     /**
@@ -68,7 +70,7 @@ object OrgWriter {
         lineIndex: Int,
         states: OrgTodoStates,
         now: LocalDateTime = LocalDateTime.now(),
-        expected: NoteIdentity? = null
+        expected: NoteIdentity? = null,
     ): String? {
         val lines = content.split('\n').toMutableList()
         if (lineIndex !in lines.indices) return null
@@ -101,9 +103,15 @@ object OrgWriter {
      * @param title 待办标题（换行会被替换为空格）
      * @param level 标题层级，默认顶级
      */
-    fun appendNote(content: String, title: String, states: OrgTodoStates, level: Int = 1): String {
-        val headline = "*".repeat(level.coerceAtLeast(1)) + " " +
-            states.defaultTodo + " " + title.replace('\n', ' ').trim()
+    fun appendNote(
+        content: String,
+        title: String,
+        states: OrgTodoStates,
+        level: Int = 1,
+    ): String {
+        val headline =
+            "*".repeat(level.coerceAtLeast(1)) + " " +
+                states.defaultTodo + " " + title.replace('\n', ' ').trim()
         return when {
             content.isEmpty() -> headline + "\n"
             content.endsWith("\n") -> content + headline + "\n"
@@ -145,7 +153,7 @@ object OrgWriter {
         scheduled: String? = null,
         deadline: String? = null,
         states: OrgTodoStates,
-        now: LocalDateTime = LocalDateTime.now()
+        now: LocalDateTime = LocalDateTime.now(),
     ): String? {
         val lines = content.split('\n').toMutableList()
         if (lineIndex !in lines.indices) return null
@@ -161,16 +169,18 @@ object OrgWriter {
         val newTitle = title?.replace('\n', ' ')?.trim() ?: note.title
         val newPriority = if (priority == null) note.priority else priority.uppercase().ifEmpty { null }
         val newTags = tags ?: note.tags
-        val parts = buildList {
-            newPriority?.let { add("[#$it]") }
-            if (newTitle.isNotEmpty()) add(newTitle)
-            if (newTags.isNotEmpty()) add(":" + newTags.joinToString(":") + ":")
-        }
-        lines[lineIndex] = if (parts.isEmpty()) {
-            prefix + newState + eol
-        } else {
-            prefix + newState + " " + parts.joinToString(" ") + eol
-        }
+        val parts =
+            buildList {
+                newPriority?.let { add("[#$it]") }
+                if (newTitle.isNotEmpty()) add(newTitle)
+                if (newTags.isNotEmpty()) add(":" + newTags.joinToString(":") + ":")
+            }
+        lines[lineIndex] =
+            if (parts.isEmpty()) {
+                prefix + newState + eol
+            } else {
+                prefix + newState + " " + parts.joinToString(" ") + eol
+            }
 
         // planning 行：SCHEDULED / DEADLINE（CLOSED 由状态逻辑单独维护）
         updatePlanning(lines, lineIndex, scheduled, deadline)
@@ -195,7 +205,7 @@ object OrgWriter {
         lines: MutableList<String>,
         lineIndex: Int,
         scheduled: String?,
-        deadline: String?
+        deadline: String?,
     ) {
         if (scheduled == null && deadline == null) return
         val nextIndex = lineIndex + 1
@@ -212,11 +222,12 @@ object OrgWriter {
                     "CLOSED" -> oldClosed = entry.groupValues[2]
                 }
             }
-            val parts = buildList {
-                pickPlanning(scheduled, oldSched)?.let { add("SCHEDULED: $it") }
-                pickPlanning(deadline, oldDead)?.let { add("DEADLINE: $it") }
-                oldClosed?.let { add("CLOSED: $it") }
-            }
+            val parts =
+                buildList {
+                    pickPlanning(scheduled, oldSched)?.let { add("SCHEDULED: $it") }
+                    pickPlanning(deadline, oldDead)?.let { add("DEADLINE: $it") }
+                    oldClosed?.let { add("CLOSED: $it") }
+                }
             if (parts.isEmpty()) {
                 lines.removeAt(nextIndex)
             } else {
@@ -224,10 +235,11 @@ object OrgWriter {
                 lines[nextIndex] = indent + parts.joinToString(" ") + eol
             }
         } else if (!scheduled.isNullOrEmpty() || !deadline.isNullOrEmpty()) {
-            val parts = buildList {
-                scheduled.takeIf { !it.isNullOrEmpty() }?.let { add("SCHEDULED: ${normalizeTimestamp(it)}") }
-                deadline.takeIf { !it.isNullOrEmpty() }?.let { add("DEADLINE: ${normalizeTimestamp(it)}") }
-            }
+            val parts =
+                buildList {
+                    scheduled.takeIf { !it.isNullOrEmpty() }?.let { add("SCHEDULED: ${normalizeTimestamp(it)}") }
+                    deadline.takeIf { !it.isNullOrEmpty() }?.let { add("DEADLINE: ${normalizeTimestamp(it)}") }
+                }
             if (parts.isNotEmpty()) {
                 val eol = lines[lineIndex].splitEol().second
                 lines.add(nextIndex, detectPlanningIndent(lines) + parts.joinToString(" ") + eol)
@@ -236,11 +248,15 @@ object OrgWriter {
     }
 
     /** null = 保持旧值；"" = 清除；其他 = 规范化为 org 时间戳 */
-    private fun pickPlanning(new: String?, old: String?): String? = when {
-        new == null -> old
-        new.isEmpty() -> null
-        else -> normalizeTimestamp(new)
-    }
+    private fun pickPlanning(
+        new: String?,
+        old: String?,
+    ): String? =
+        when {
+            new == null -> old
+            new.isEmpty() -> null
+            else -> normalizeTimestamp(new)
+        }
 
     /** 裸时间文本自动包成主动时间戳 `<...>`；已带 <> 或 [] 的原样返回 */
     private fun normalizeTimestamp(raw: String): String {
@@ -259,7 +275,11 @@ object OrgWriter {
      * @param states 状态工作流，需与 content 同源
      * @return 修改后的文件内容；该行不是合法待办标题时返回 null
      */
-    fun deleteNote(content: String, lineIndex: Int, states: OrgTodoStates): String? {
+    fun deleteNote(
+        content: String,
+        lineIndex: Int,
+        states: OrgTodoStates,
+    ): String? {
         val lines = content.split('\n').toMutableList()
         if (lineIndex !in lines.indices) return null
         OrgParser.parseNote(lines, lineIndex, states) ?: return null
@@ -283,7 +303,7 @@ object OrgWriter {
         lines: MutableList<String>,
         lineIndex: Int,
         headlineEol: String,
-        now: LocalDateTime
+        now: LocalDateTime,
     ) {
         val closed = "CLOSED: [" + now.format(CLOSED_FORMAT) + "]"
         val nextIndex = lineIndex + 1
@@ -301,7 +321,10 @@ object OrgWriter {
     /**
      * 从 planning 行中移除 CLOSED 条目；若整行变空则删除该行
      */
-    private fun removeClosed(lines: MutableList<String>, lineIndex: Int) {
+    private fun removeClosed(
+        lines: MutableList<String>,
+        lineIndex: Int,
+    ) {
         val nextIndex = lineIndex + 1
         if (nextIndex >= lines.size) return
         val (body, eol) = lines[nextIndex].splitEol()
@@ -328,6 +351,5 @@ object OrgWriter {
     }
 
     /** 拆分内容体与行尾 \r（兼容 CRLF） */
-    private fun String.splitEol(): Pair<String, String> =
-        if (endsWith("\r")) dropLast(1) to "\r" else this to ""
+    private fun String.splitEol(): Pair<String, String> = if (endsWith("\r")) dropLast(1) to "\r" else this to ""
 }

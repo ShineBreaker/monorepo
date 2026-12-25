@@ -14,7 +14,6 @@ import com.dakala.app.data.local.entity.AppSetting
 import com.dakala.app.data.local.entity.CustomCheckItem
 import com.dakala.app.data.local.entity.CustomCheckRecord
 import com.dakala.app.data.org.NoteIdentity
-import com.dakala.app.data.org.OrgNote
 import com.dakala.app.data.repository.OrgTodoRepository
 import com.dakala.app.domain.model.AppMonitorStatus
 import com.dakala.app.domain.model.DayResetTime
@@ -42,7 +41,6 @@ import java.time.Clock
  * 8. 深浅色切换时经 CONFIGURATION_CHANGED 重绘配色
  */
 class UsageWidgetProvider : AppWidgetProvider() {
-
     companion object {
         private const val TAG = "UsageWidgetProvider"
 
@@ -79,10 +77,11 @@ class UsageWidgetProvider : AppWidgetProvider() {
             val componentName = ComponentName(context, UsageWidgetProvider::class.java)
             val appWidgetIds = appWidgetManager.getAppWidgetIds(componentName)
 
-            val intent = Intent(context, UsageWidgetProvider::class.java).apply {
-                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, appWidgetIds)
-            }
+            val intent =
+                Intent(context, UsageWidgetProvider::class.java).apply {
+                    action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, appWidgetIds)
+                }
             context.sendBroadcast(intent)
         }
 
@@ -98,7 +97,10 @@ class UsageWidgetProvider : AppWidgetProvider() {
         /**
          * 设置当前选中的 Tab
          */
-        private fun setCurrentTab(context: Context, tabIndex: Int) {
+        private fun setCurrentTab(
+            context: Context,
+            tabIndex: Int,
+        ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit().putInt(KEY_CURRENT_TAB, tabIndex).apply()
         }
@@ -107,7 +109,7 @@ class UsageWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray
+        appWidgetIds: IntArray,
     ) {
         Log.d(TAG, "onUpdate: 更新 ${appWidgetIds.size} 个小部件")
 
@@ -128,14 +130,17 @@ class UsageWidgetProvider : AppWidgetProvider() {
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
-        newOptions: android.os.Bundle
+        newOptions: android.os.Bundle,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
         Log.d(TAG, "onAppWidgetOptionsChanged: 小部件 $appWidgetId 选项已更改")
         onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
         super.onReceive(context, intent)
 
         when (intent.action) {
@@ -201,21 +206,28 @@ class UsageWidgetProvider : AppWidgetProvider() {
     /**
      * 切换自定义打卡状态
      */
-    private fun toggleCustomCheckStatus(context: Context, itemId: Int, isCompleted: Boolean) {
+    private fun toggleCustomCheckStatus(
+        context: Context,
+        itemId: Int,
+        isCompleted: Boolean,
+    ) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val database = AppUsageDatabase.getInstance(context)
                 val customCheckRecordDao = database.customCheckRecordDao()
 
-                val today = DayResetTime.parse(
-                    database.appSettingDao().getSetting(AppSetting.KEY_DEFAULT_RESET_TIME)
-                ).dateKey(Clock.systemDefaultZone())
-                val record = CustomCheckRecord(
-                    itemId = itemId,
-                    date = today,
-                    isCompleted = isCompleted,
-                    completedAt = if (isCompleted) System.currentTimeMillis() else null
-                )
+                val today =
+                    DayResetTime
+                        .parse(
+                            database.appSettingDao().getSetting(AppSetting.KEY_DEFAULT_RESET_TIME),
+                        ).dateKey(Clock.systemDefaultZone())
+                val record =
+                    CustomCheckRecord(
+                        itemId = itemId,
+                        date = today,
+                        isCompleted = isCompleted,
+                        completedAt = if (isCompleted) System.currentTimeMillis() else null,
+                    )
                 customCheckRecordDao.insertOrUpdateRecord(record)
 
                 Log.d(TAG, "切换自定义打卡状态: itemId=$itemId, isCompleted=$isCompleted")
@@ -238,10 +250,12 @@ class UsageWidgetProvider : AppWidgetProvider() {
     private fun noteIdentityFrom(intent: Intent): NoteIdentity? {
         val state = intent.getStringExtra(EXTRA_NOTE_STATE) ?: return null
         val title = intent.getStringExtra(EXTRA_NOTE_TITLE) ?: return null
-        val tags = intent.getStringExtra(EXTRA_NOTE_TAGS)
-            ?.split(',')
-            ?.filter { it.isNotEmpty() }
-            ?: emptyList()
+        val tags =
+            intent
+                .getStringExtra(EXTRA_NOTE_TAGS)
+                ?.split(',')
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
         return NoteIdentity(state, intent.getStringExtra(EXTRA_NOTE_PRIORITY), title, tags)
     }
 
@@ -250,7 +264,11 @@ class UsageWidgetProvider : AppWidgetProvider() {
      *
      * @param expected 渲染快照的条目身份指纹；行号平移且指纹不符时拒绝写入
      */
-    private fun toggleTodoNote(context: Context, lineIndex: Int, expected: NoteIdentity?) {
+    private fun toggleTodoNote(
+        context: Context,
+        lineIndex: Int,
+        expected: NoteIdentity?,
+    ) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val database = AppUsageDatabase.getInstance(context)
@@ -277,7 +295,7 @@ class UsageWidgetProvider : AppWidgetProvider() {
     private suspend fun updateAllWidgets(
         context: Context,
         appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray
+        appWidgetIds: IntArray,
     ) {
         Log.d(TAG, "updateAllWidgets: 开始更新 ${appWidgetIds.size} 个小部件")
         val currentTab = getCurrentTab(context)
@@ -294,14 +312,15 @@ class UsageWidgetProvider : AppWidgetProvider() {
             Log.d(TAG, "updateAllWidgets: 无权限，显示权限提示")
             // 无权限时显示提示
             for (appWidgetId in appWidgetIds) {
-                val views = createRemoteViews(context) { v, palette ->
-                    applyBaseTheme(v, palette, opacity)
-                    setupTabButtons(context, v, appWidgetId, 0, palette)
-                    v.setTextViewText(R.id.widget_title, "需要权限")
-                    v.setTextViewText(R.id.widget_empty, "请打开应用授权")
-                    v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
-                    v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
-                }
+                val views =
+                    createRemoteViews(context) { v, palette ->
+                        applyBaseTheme(v, palette, opacity)
+                        setupTabButtons(context, v, appWidgetId, 0, palette)
+                        v.setTextViewText(R.id.widget_title, "需要权限")
+                        v.setTextViewText(R.id.widget_empty, "请打开应用授权")
+                        v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
+                        v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
+                    }
                 appWidgetManager.updateAppWidget(appWidgetId, views)
                 Log.d(TAG, "updateAllWidgets: 已更新小部件 $appWidgetId (无权限提示)")
             }
@@ -309,25 +328,28 @@ class UsageWidgetProvider : AppWidgetProvider() {
         }
 
         // 应用打卡列表只查询一次，避免每个 widget id 重复取数
-        val incompleteApps = if (effectiveTab == 0) {
-            GetIncompleteAppsUseCase(context)()
-        } else {
-            emptyList()
-        }
+        val incompleteApps =
+            if (effectiveTab == 0) {
+                GetIncompleteAppsUseCase(context)()
+            } else {
+                emptyList()
+            }
 
         // 自定义打卡项与 org 待办同样只取一次（org 是全文件 SAF 读+解析，开销最大）
-        val customCheckItems = if (effectiveTab == 1) {
-            getCustomCheckItems(context)
-        } else {
-            emptyList()
-        }
-        val todoResult = if (effectiveTab != 0 && effectiveTab != 1) {
-            val database = AppUsageDatabase.getInstance(context)
-            val repository = OrgTodoRepository(context, database.appSettingDao())
-            repository.readTodos()
-        } else {
-            null
-        }
+        val customCheckItems =
+            if (effectiveTab == 1) {
+                getCustomCheckItems(context)
+            } else {
+                emptyList()
+            }
+        val todoResult =
+            if (effectiveTab != 0 && effectiveTab != 1) {
+                val database = AppUsageDatabase.getInstance(context)
+                val repository = OrgTodoRepository(context, database.appSettingDao())
+                repository.readTodos()
+            } else {
+                null
+            }
 
         // 更新每个小部件
         for (appWidgetId in appWidgetIds) {
@@ -362,12 +384,11 @@ class UsageWidgetProvider : AppWidgetProvider() {
      */
     private fun createRemoteViews(
         context: Context,
-        configure: (views: RemoteViews, palette: WidgetPalette) -> Unit
-    ): RemoteViews {
-        return RemoteViews(context.packageName, R.layout.widget_usage).apply {
+        configure: (views: RemoteViews, palette: WidgetPalette) -> Unit,
+    ): RemoteViews =
+        RemoteViews(context.packageName, R.layout.widget_usage).apply {
             configure(this, WidgetPalette.current(context))
         }
-    }
 
     /**
      * 应用基础配色与背景透明度
@@ -376,7 +397,11 @@ class UsageWidgetProvider : AppWidgetProvider() {
      * （surface 极端化版本），setImageAlpha 应用用户设置的不透明度；
      * 内容层保持不透明保证可读性。
      */
-    private fun applyBaseTheme(views: RemoteViews, palette: WidgetPalette, opacity: WidgetOpacity) {
+    private fun applyBaseTheme(
+        views: RemoteViews,
+        palette: WidgetPalette,
+        opacity: WidgetOpacity,
+    ) {
         views.setInt(R.id.widget_bg, "setColorFilter", palette.background)
         views.setInt(R.id.widget_bg, "setImageAlpha", opacity.toAlpha())
         views.setTextColor(R.id.widget_title, palette.onSurface)
@@ -393,74 +418,81 @@ class UsageWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
         incompleteApps: List<AppMonitorStatus>,
-        opacity: WidgetOpacity
+        opacity: WidgetOpacity,
     ) {
         Log.d(TAG, "updateAppCheckWidget: 开始更新小部件 $appWidgetId, 未完成应用数=${incompleteApps.size}")
 
-        val views = createRemoteViews(context) { v, palette ->
-            applyBaseTheme(v, palette, opacity)
+        val views =
+            createRemoteViews(context) { v, palette ->
+                applyBaseTheme(v, palette, opacity)
 
-            // 设置 Tab 按钮状态
-            setupTabButtons(context, v, appWidgetId, 0, palette)
+                // 设置 Tab 按钮状态
+                setupTabButtons(context, v, appWidgetId, 0, palette)
 
-            // 设置点击标题跳转到本应用
-            val mainIntent = Intent(context, com.dakala.app.ui.MainActivity::class.java)
-            val mainPendingIntent = PendingIntent.getActivity(
-                context,
-                0,
-                mainIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            v.setOnClickPendingIntent(R.id.widget_title, mainPendingIntent)
-            v.setOnClickPendingIntent(R.id.widget_empty, mainPendingIntent)
+                // 设置点击标题跳转到本应用
+                val mainIntent = Intent(context, com.dakala.app.ui.MainActivity::class.java)
+                val mainPendingIntent =
+                    PendingIntent.getActivity(
+                        context,
+                        0,
+                        mainIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                v.setOnClickPendingIntent(R.id.widget_title, mainPendingIntent)
+                v.setOnClickPendingIntent(R.id.widget_empty, mainPendingIntent)
 
-            // 设置刷新按钮点击事件
-            val refreshIntent = Intent(context, UsageWidgetProvider::class.java).apply {
-                action = ACTION_REFRESH
-            }
-            val refreshPendingIntent = PendingIntent.getBroadcast(
-                context,
-                appWidgetId,
-                refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            v.setOnClickPendingIntent(R.id.btn_refresh, refreshPendingIntent)
+                // 设置刷新按钮点击事件
+                val refreshIntent =
+                    Intent(context, UsageWidgetProvider::class.java).apply {
+                        action = ACTION_REFRESH
+                    }
+                val refreshPendingIntent =
+                    PendingIntent.getBroadcast(
+                        context,
+                        appWidgetId,
+                        refreshIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                v.setOnClickPendingIntent(R.id.btn_refresh, refreshPendingIntent)
 
-            if (incompleteApps.isEmpty()) {
-                Log.d(TAG, "updateAppCheckWidget: 应用列表为空，显示空状态")
-                // 所有应用都已完成
-                v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
-                v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
-                v.setTextViewText(R.id.widget_empty, context.getString(R.string.widget_all_completed))
-            } else {
-                Log.d(TAG, "updateAppCheckWidget: 设置 RemoteAdapter")
-                // 显示未完成的应用列表
-                v.setViewVisibility(R.id.widget_list, android.view.View.VISIBLE)
-                v.setViewVisibility(R.id.widget_empty, android.view.View.GONE)
+                if (incompleteApps.isEmpty()) {
+                    Log.d(TAG, "updateAppCheckWidget: 应用列表为空，显示空状态")
+                    // 所有应用都已完成
+                    v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
+                    v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
+                    v.setTextViewText(R.id.widget_empty, context.getString(R.string.widget_all_completed))
+                } else {
+                    Log.d(TAG, "updateAppCheckWidget: 设置 RemoteAdapter")
+                    // 显示未完成的应用列表
+                    v.setViewVisibility(R.id.widget_list, android.view.View.VISIBLE)
+                    v.setViewVisibility(R.id.widget_empty, android.view.View.GONE)
 
-                // 设置列表项点击模板 - 用于配合 setOnClickFillInIntent
-                // 必须是 Activity PendingIntent：广播接收器里 startActivity 在
-                // Android 10+ 会被后台启动限制拦截，由透明代理 Activity 转发
-                val launchProxyIntent = Intent(context, WidgetLaunchActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // 设置列表项点击模板 - 用于配合 setOnClickFillInIntent
+                    // 必须是 Activity PendingIntent：广播接收器里 startActivity 在
+                    // Android 10+ 会被后台启动限制拦截，由透明代理 Activity 转发
+                    val launchProxyIntent =
+                        Intent(context, WidgetLaunchActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    val appClickPendingIntent =
+                        PendingIntent.getActivity(
+                            context,
+                            appWidgetId + 7000,
+                            launchProxyIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                        )
+                    v.setPendingIntentTemplate(R.id.widget_list, appClickPendingIntent)
+
+                    // 设置列表适配器 - WidgetService 会直接查询数据库
+                    val intent =
+                        Intent(context, WidgetService::class.java).apply {
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                            putExtra("tab_type", 0) // 应用打卡
+                            data = android.net.Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                        }
+                    v.setRemoteAdapter(R.id.widget_list, intent)
                 }
-                val appClickPendingIntent = PendingIntent.getActivity(
-                    context,
-                    appWidgetId + 7000,
-                    launchProxyIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                v.setPendingIntentTemplate(R.id.widget_list, appClickPendingIntent)
-
-                // 设置列表适配器 - WidgetService 会直接查询数据库
-                val intent = Intent(context, WidgetService::class.java).apply {
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                    putExtra("tab_type", 0) // 应用打卡
-                    data = android.net.Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
-                }
-                v.setRemoteAdapter(R.id.widget_list, intent)
             }
-        }
 
         appWidgetManager.updateAppWidget(appWidgetId, views)
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_list)
@@ -476,68 +508,75 @@ class UsageWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
         customCheckItems: List<CustomCheckItemWithStatus>,
-        opacity: WidgetOpacity
+        opacity: WidgetOpacity,
     ) {
-        val views = createRemoteViews(context) { v, palette ->
-            applyBaseTheme(v, palette, opacity)
+        val views =
+            createRemoteViews(context) { v, palette ->
+                applyBaseTheme(v, palette, opacity)
 
-            // 设置 Tab 按钮状态
-            setupTabButtons(context, v, appWidgetId, 1, palette)
+                // 设置 Tab 按钮状态
+                setupTabButtons(context, v, appWidgetId, 1, palette)
 
-            // 设置点击标题跳转到本应用
-            val mainIntent = Intent(context, com.dakala.app.ui.MainActivity::class.java)
-            val mainPendingIntent = PendingIntent.getActivity(
-                context,
-                1,
-                mainIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            v.setOnClickPendingIntent(R.id.widget_title, mainPendingIntent)
-            v.setOnClickPendingIntent(R.id.widget_empty, mainPendingIntent)
+                // 设置点击标题跳转到本应用
+                val mainIntent = Intent(context, com.dakala.app.ui.MainActivity::class.java)
+                val mainPendingIntent =
+                    PendingIntent.getActivity(
+                        context,
+                        1,
+                        mainIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                v.setOnClickPendingIntent(R.id.widget_title, mainPendingIntent)
+                v.setOnClickPendingIntent(R.id.widget_empty, mainPendingIntent)
 
-            // 设置刷新按钮点击事件
-            val refreshIntent = Intent(context, UsageWidgetProvider::class.java).apply {
-                action = ACTION_REFRESH
-            }
-            val refreshPendingIntent = PendingIntent.getBroadcast(
-                context,
-                appWidgetId + 1000,
-                refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            v.setOnClickPendingIntent(R.id.btn_refresh, refreshPendingIntent)
+                // 设置刷新按钮点击事件
+                val refreshIntent =
+                    Intent(context, UsageWidgetProvider::class.java).apply {
+                        action = ACTION_REFRESH
+                    }
+                val refreshPendingIntent =
+                    PendingIntent.getBroadcast(
+                        context,
+                        appWidgetId + 1000,
+                        refreshIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                v.setOnClickPendingIntent(R.id.btn_refresh, refreshPendingIntent)
 
-            if (customCheckItems.isEmpty()) {
-                // 没有自定义打卡项
-                v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
-                v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
-                v.setTextViewText(R.id.widget_empty, "暂无自定义打卡项")
-            } else {
-                // 显示自定义打卡列表
-                v.setViewVisibility(R.id.widget_list, android.view.View.VISIBLE)
-                v.setViewVisibility(R.id.widget_empty, android.view.View.GONE)
+                if (customCheckItems.isEmpty()) {
+                    // 没有自定义打卡项
+                    v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
+                    v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
+                    v.setTextViewText(R.id.widget_empty, "暂无自定义打卡项")
+                } else {
+                    // 显示自定义打卡列表
+                    v.setViewVisibility(R.id.widget_list, android.view.View.VISIBLE)
+                    v.setViewVisibility(R.id.widget_empty, android.view.View.GONE)
 
-                // 设置列表项点击模板
-                val checkClickIntent = Intent(context, UsageWidgetProvider::class.java).apply {
-                    action = ACTION_CUSTOM_CHECK_TOGGLE
+                    // 设置列表项点击模板
+                    val checkClickIntent =
+                        Intent(context, UsageWidgetProvider::class.java).apply {
+                            action = ACTION_CUSTOM_CHECK_TOGGLE
+                        }
+                    val checkClickPendingIntent =
+                        PendingIntent.getBroadcast(
+                            context,
+                            appWidgetId + 2000,
+                            checkClickIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                        )
+                    v.setPendingIntentTemplate(R.id.widget_list, checkClickPendingIntent)
+
+                    // 设置列表适配器
+                    val intent =
+                        Intent(context, WidgetService::class.java).apply {
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                            putExtra("tab_type", 1) // 自定义打卡
+                            data = android.net.Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                        }
+                    v.setRemoteAdapter(R.id.widget_list, intent)
                 }
-                val checkClickPendingIntent = PendingIntent.getBroadcast(
-                    context,
-                    appWidgetId + 2000,
-                    checkClickIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                v.setPendingIntentTemplate(R.id.widget_list, checkClickPendingIntent)
-
-                // 设置列表适配器
-                val intent = Intent(context, WidgetService::class.java).apply {
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                    putExtra("tab_type", 1) // 自定义打卡
-                    data = android.net.Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
-                }
-                v.setRemoteAdapter(R.id.widget_list, intent)
             }
-        }
 
         appWidgetManager.updateAppWidget(appWidgetId, views)
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_list)
@@ -554,80 +593,87 @@ class UsageWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
         todoResult: OrgTodoRepository.ReadResult,
-        opacity: WidgetOpacity
+        opacity: WidgetOpacity,
     ) {
-        val views = createRemoteViews(context) { v, palette ->
-            applyBaseTheme(v, palette, opacity)
+        val views =
+            createRemoteViews(context) { v, palette ->
+                applyBaseTheme(v, palette, opacity)
 
-            // 设置 Tab 按钮状态
-            setupTabButtons(context, v, appWidgetId, 2, palette)
+                // 设置 Tab 按钮状态
+                setupTabButtons(context, v, appWidgetId, 2, palette)
 
-            // 设置点击标题跳转到本应用
-            val mainIntent = Intent(context, com.dakala.app.ui.MainActivity::class.java)
-            val mainPendingIntent = PendingIntent.getActivity(
-                context,
-                2,
-                mainIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            v.setOnClickPendingIntent(R.id.widget_title, mainPendingIntent)
-            v.setOnClickPendingIntent(R.id.widget_empty, mainPendingIntent)
+                // 设置点击标题跳转到本应用
+                val mainIntent = Intent(context, com.dakala.app.ui.MainActivity::class.java)
+                val mainPendingIntent =
+                    PendingIntent.getActivity(
+                        context,
+                        2,
+                        mainIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                v.setOnClickPendingIntent(R.id.widget_title, mainPendingIntent)
+                v.setOnClickPendingIntent(R.id.widget_empty, mainPendingIntent)
 
-            // 设置刷新按钮点击事件
-            val refreshIntent = Intent(context, UsageWidgetProvider::class.java).apply {
-                action = ACTION_REFRESH
-            }
-            val refreshPendingIntent = PendingIntent.getBroadcast(
-                context,
-                appWidgetId + 1000,
-                refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            v.setOnClickPendingIntent(R.id.btn_refresh, refreshPendingIntent)
+                // 设置刷新按钮点击事件
+                val refreshIntent =
+                    Intent(context, UsageWidgetProvider::class.java).apply {
+                        action = ACTION_REFRESH
+                    }
+                val refreshPendingIntent =
+                    PendingIntent.getBroadcast(
+                        context,
+                        appWidgetId + 1000,
+                        refreshIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                v.setOnClickPendingIntent(R.id.btn_refresh, refreshPendingIntent)
 
-            when (todoResult) {
-                is OrgTodoRepository.ReadResult.NoFile -> {
-                    v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
-                    v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
-                    v.setTextViewText(R.id.widget_empty, context.getString(R.string.widget_no_org_file))
-                }
-                is OrgTodoRepository.ReadResult.Error -> {
-                    v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
-                    v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
-                    v.setTextViewText(R.id.widget_empty, context.getString(R.string.widget_no_org_file))
-                }
-                is OrgTodoRepository.ReadResult.Success -> {
-                    if (todoResult.file.notes.isEmpty()) {
+                when (todoResult) {
+                    is OrgTodoRepository.ReadResult.NoFile -> {
                         v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
                         v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
-                        v.setTextViewText(R.id.widget_empty, context.getString(R.string.widget_todo_empty))
-                    } else {
-                        v.setViewVisibility(R.id.widget_list, android.view.View.VISIBLE)
-                        v.setViewVisibility(R.id.widget_empty, android.view.View.GONE)
+                        v.setTextViewText(R.id.widget_empty, context.getString(R.string.widget_no_org_file))
+                    }
+                    is OrgTodoRepository.ReadResult.Error -> {
+                        v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
+                        v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
+                        v.setTextViewText(R.id.widget_empty, context.getString(R.string.widget_no_org_file))
+                    }
+                    is OrgTodoRepository.ReadResult.Success -> {
+                        if (todoResult.file.notes.isEmpty()) {
+                            v.setViewVisibility(R.id.widget_list, android.view.View.GONE)
+                            v.setViewVisibility(R.id.widget_empty, android.view.View.VISIBLE)
+                            v.setTextViewText(R.id.widget_empty, context.getString(R.string.widget_todo_empty))
+                        } else {
+                            v.setViewVisibility(R.id.widget_list, android.view.View.VISIBLE)
+                            v.setViewVisibility(R.id.widget_empty, android.view.View.GONE)
 
-                        // 设置列表项点击模板
-                        val todoClickIntent = Intent(context, UsageWidgetProvider::class.java).apply {
-                            action = ACTION_TODO_TOGGLE
-                        }
-                        val todoClickPendingIntent = PendingIntent.getBroadcast(
-                            context,
-                            appWidgetId + 6000,
-                            todoClickIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                        )
-                        v.setPendingIntentTemplate(R.id.widget_list, todoClickPendingIntent)
+                            // 设置列表项点击模板
+                            val todoClickIntent =
+                                Intent(context, UsageWidgetProvider::class.java).apply {
+                                    action = ACTION_TODO_TOGGLE
+                                }
+                            val todoClickPendingIntent =
+                                PendingIntent.getBroadcast(
+                                    context,
+                                    appWidgetId + 6000,
+                                    todoClickIntent,
+                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                                )
+                            v.setPendingIntentTemplate(R.id.widget_list, todoClickPendingIntent)
 
-                        // 设置列表适配器
-                        val intent = Intent(context, WidgetService::class.java).apply {
-                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                            putExtra("tab_type", 2) // Org 待办
-                            data = android.net.Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                            // 设置列表适配器
+                            val intent =
+                                Intent(context, WidgetService::class.java).apply {
+                                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                                    putExtra("tab_type", 2) // Org 待办
+                                    data = android.net.Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                                }
+                            v.setRemoteAdapter(R.id.widget_list, intent)
                         }
-                        v.setRemoteAdapter(R.id.widget_list, intent)
                     }
                 }
             }
-        }
 
         appWidgetManager.updateAppWidget(appWidgetId, views)
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_list)
@@ -644,19 +690,21 @@ class UsageWidgetProvider : AppWidgetProvider() {
         views: RemoteViews,
         appWidgetId: Int,
         currentTab: Int,
-        palette: WidgetPalette
+        palette: WidgetPalette,
     ) {
         listOf(R.id.btn_tab_app, R.id.btn_tab_custom, R.id.btn_tab_todo).forEachIndexed { index, viewId ->
-            val intent = Intent(context, UsageWidgetProvider::class.java).apply {
-                action = ACTION_TAB_SWITCH
-                putExtra(EXTRA_TAB_INDEX, index)
-            }
-            val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                appWidgetId + 3000 + index * 1000,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            val intent =
+                Intent(context, UsageWidgetProvider::class.java).apply {
+                    action = ACTION_TAB_SWITCH
+                    putExtra(EXTRA_TAB_INDEX, index)
+                }
+            val pendingIntent =
+                PendingIntent.getBroadcast(
+                    context,
+                    appWidgetId + 3000 + index * 1000,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
             views.setOnClickPendingIntent(viewId, pendingIntent)
 
             views.setTextColor(viewId, if (index == currentTab) palette.accent else palette.secondary)
@@ -675,16 +723,18 @@ class UsageWidgetProvider : AppWidgetProvider() {
         val items = customCheckItemDao.getAllItems()
 
         // 获取当前打卡周期的记录
-        val today = DayResetTime.parse(
-            database.appSettingDao().getSetting(AppSetting.KEY_DEFAULT_RESET_TIME)
-        ).dateKey(Clock.systemDefaultZone())
+        val today =
+            DayResetTime
+                .parse(
+                    database.appSettingDao().getSetting(AppSetting.KEY_DEFAULT_RESET_TIME),
+                ).dateKey(Clock.systemDefaultZone())
         val records = customCheckRecordDao.getRecordsByDate(today)
         val completedItemIds = records.filter { it.isCompleted }.map { it.itemId }.toSet()
 
         return items.map { item ->
             CustomCheckItemWithStatus(
                 item = item,
-                isCompleted = item.id in completedItemIds
+                isCompleted = item.id in completedItemIds,
             )
         }
     }
@@ -694,6 +744,6 @@ class UsageWidgetProvider : AppWidgetProvider() {
      */
     data class CustomCheckItemWithStatus(
         val item: CustomCheckItem,
-        val isCompleted: Boolean
+        val isCompleted: Boolean,
     )
 }

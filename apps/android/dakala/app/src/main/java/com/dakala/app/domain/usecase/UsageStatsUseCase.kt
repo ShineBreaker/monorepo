@@ -15,7 +15,7 @@ import java.time.Clock
  */
 data class AppUsageQuery(
     val packageName: String,
-    val resetMinutesOfDay: Int
+    val resetMinutesOfDay: Int,
 )
 
 /**
@@ -35,7 +35,7 @@ internal data class ForegroundEvent(
     val packageName: String,
     val className: String?,
     val timeStamp: Long,
-    val kind: ForegroundEventKind
+    val kind: ForegroundEventKind,
 )
 
 /**
@@ -43,7 +43,9 @@ internal data class ForegroundEvent(
  *
  * 同一套状态机同时服务单包与批量查询，避免两条路径的边界行为漂移。
  */
-private class ForegroundTracker(private val periodStart: Long) {
+private class ForegroundTracker(
+    private val periodStart: Long,
+) {
     private var totalMillis = 0L
     private var foregroundSince = -1L
     private var resumedCount = 0
@@ -72,15 +74,20 @@ private class ForegroundTracker(private val periodStart: Long) {
     }
 
     fun durationSeconds(endTime: Long): Int {
-        val total = totalMillis + if (foregroundSince >= 0) {
-            overlapMillis(foregroundSince, endTime)
-        } else {
-            0L
-        }
+        val total =
+            totalMillis +
+                if (foregroundSince >= 0) {
+                    overlapMillis(foregroundSince, endTime)
+                } else {
+                    0L
+                }
         return (total / 1000).toInt().coerceAtLeast(0)
     }
 
-    private fun overlapMillis(from: Long, to: Long): Long {
+    private fun overlapMillis(
+        from: Long,
+        to: Long,
+    ): Long {
         val clippedFrom = maxOf(from, periodStart)
         return if (to > clippedFrom) to - clippedFrom else 0L
     }
@@ -102,7 +109,7 @@ private class ForegroundTracker(private val periodStart: Long) {
 internal fun List<ForegroundEvent>.foregroundSeconds(
     packageName: String,
     startTime: Long,
-    endTime: Long
+    endTime: Long,
 ): Int {
     val tracker = ForegroundTracker(startTime)
     for (event in asSequence()
@@ -126,7 +133,7 @@ internal fun List<ForegroundEvent>.foregroundSeconds(
  */
 internal fun List<ForegroundEvent>.foregroundSecondsByPackage(
     periodStartByPackage: Map<String, Long>,
-    endTime: Long
+    endTime: Long,
 ): Map<String, Int> {
     if (periodStartByPackage.isEmpty()) return emptyMap()
 
@@ -134,9 +141,10 @@ internal fun List<ForegroundEvent>.foregroundSecondsByPackage(
     for (event in sortedBy { it.timeStamp }) {
         if (event.timeStamp > endTime) break
         val periodStart = periodStartByPackage[event.packageName] ?: continue
-        val tracker = trackers.getOrPut(event.packageName) {
-            ForegroundTracker(periodStart)
-        }
+        val tracker =
+            trackers.getOrPut(event.packageName) {
+                ForegroundTracker(periodStart)
+            }
         tracker.accept(event)
     }
 
@@ -162,8 +170,9 @@ internal fun List<ForegroundEvent>.foregroundSecondsByPackage(
  *
  * @property context 应用上下文
  */
-class UsageStatsUseCase(private val context: Context) {
-
+class UsageStatsUseCase(
+    private val context: Context,
+) {
     companion object {
         private const val TAG = "UsageStatsUseCase"
 
@@ -181,13 +190,14 @@ class UsageStatsUseCase(private val context: Context) {
     private fun queryForegroundEvents(
         startTime: Long,
         endTime: Long,
-        packageNames: Set<String>
+        packageNames: Set<String>,
     ): List<ForegroundEvent>? {
-        val usageStatsManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-            ?: run {
-                Log.w(TAG, "无法获取UsageStatsManager服务")
-                return null
-            }
+        val usageStatsManager =
+            context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+                ?: run {
+                    Log.w(TAG, "无法获取UsageStatsManager服务")
+                    return null
+                }
 
         val usageEvents = usageStatsManager.queryEvents(startTime, endTime)
         val events = ArrayList<ForegroundEvent>()
@@ -196,17 +206,19 @@ class UsageStatsUseCase(private val context: Context) {
             usageEvents.getNextEvent(event)
             val packageName = event.packageName ?: continue
             if (packageName !in packageNames) continue
-            val kind = when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> ForegroundEventKind.RESUMED
-                UsageEvents.Event.ACTIVITY_PAUSED -> ForegroundEventKind.PAUSED
-                else -> continue
-            }
-            events += ForegroundEvent(
-                packageName = packageName,
-                className = event.className,
-                timeStamp = event.timeStamp,
-                kind = kind
-            )
+            val kind =
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> ForegroundEventKind.RESUMED
+                    UsageEvents.Event.ACTIVITY_PAUSED -> ForegroundEventKind.PAUSED
+                    else -> continue
+                }
+            events +=
+                ForegroundEvent(
+                    packageName = packageName,
+                    className = event.className,
+                    timeStamp = event.timeStamp,
+                    kind = kind,
+                )
         }
         Log.d(TAG, "queryEvents 返回 ${events.size} 条前台事件")
         return events
@@ -226,11 +238,12 @@ class UsageStatsUseCase(private val context: Context) {
 
         val clock = Clock.systemDefaultZone()
         val now = clock.millis()
-        val periodStarts = queries.associate { query ->
-            query.packageName to DayResetTime.ofMinutes(query.resetMinutesOfDay).periodStartMillis(clock)
-        }
+        val periodStarts =
+            queries.associate { query ->
+                query.packageName to DayResetTime.ofMinutes(query.resetMinutesOfDay).periodStartMillis(clock)
+            }
         val rangeStart = periodStarts.values.min() - EVENT_LOOKBACK_MS
-        Log.d(TAG, "批量查询 ${queries.size} 个应用: 范围=${rangeStart}~${now}")
+        Log.d(TAG, "批量查询 ${queries.size} 个应用: 范围=$rangeStart~$now")
 
         val events = queryForegroundEvents(rangeStart, now, periodStarts.keys) ?: return emptyMap()
 

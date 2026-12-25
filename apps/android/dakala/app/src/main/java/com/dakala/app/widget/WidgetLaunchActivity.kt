@@ -13,14 +13,14 @@ import android.util.Log
  * 拦截。本 Activity 透明启动，转发到目标应用后立即结束，不呈现界面。
  */
 class WidgetLaunchActivity : Activity() {
-
     companion object {
         private const val TAG = "WidgetLaunchActivity"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        intent.getStringExtra(UsageWidgetProvider.EXTRA_PACKAGE_NAME)
+        intent
+            .getStringExtra(UsageWidgetProvider.EXTRA_PACKAGE_NAME)
             ?.takeIf { it.isNotEmpty() }
             ?.let(::launchTargetApp)
         finish()
