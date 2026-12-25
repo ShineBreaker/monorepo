@@ -1045,6 +1045,9 @@ func (a *App) ChannelSnippet(ctx context.Context, name string) (string, error) {
 
 // RefreshSnapshot collects the live state on a goroutine.
 func (a *App) RefreshSnapshot() {
+	if a.withoutWindow() {
+		return
+	}
 	a.mu.Lock()
 	if a.snapshotCancel != nil {
 		a.snapshotCancel()
