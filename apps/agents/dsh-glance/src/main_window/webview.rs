@@ -63,7 +63,7 @@ async fn answered<T>(
     }
 }
 
-/// 页面层透明：让窗口层（GTK 背景与毛玻璃）透出来。DSH WebUI（0.3.0-rc.4）的文档根、
+/// 页面层透明：让窗口层（GTK 背景与毛玻璃）透出来。DSH WebUI（0.3.0-rc.4 / 0.4.0-alpha.1）的文档根、
 /// 应用框架、侧栏与会话视图各自带一层不透明底色，只改 `html, body` 看不到毛玻璃。
 ///
 /// 底色不是直接抹掉，而是换成页面自己的主题底色令牌调成的半透明：亮色主题下深色文字
@@ -76,6 +76,9 @@ async fn answered<T>(
 /// 输入区底部渐隐与滚动渐隐各自还会再画一层底色，必须一起抹掉，否则半透明层叠加后
 /// 会出现深浅不一的色块。以前按 `_root` 后缀贪心匹配，把欢迎标题、输入卡片、菜单等组件
 /// 自己的 `_root` 也染上了底色，这是那些「块」和背景颜色不一致的原因，不要再这样选。
+/// DSH 0.4.0 把中心会话根包进 `data-slot="main.conversation"` 的 `display: contents` 槽位
+/// 包装层，不再直接挂在 `_centerCol` / `_mainPanel` 下面；旧选择器保留兼容旧版，同时按
+/// slot 标记补一条，只命中会话根那一层。
 /// 类名是「哈希_原名」的 CSS Modules 形式，只有下划线后的原名稳定，所以按后缀匹配；
 /// DSH 改了类名或令牌名时，这些规则要么不再命中、要么回退到写死的主题色，功能不受影响。
 ///
@@ -164,6 +167,7 @@ body[data-ds-dark-theme] .bt-settings {
 
 div[class$="_centerCol"] > div[class$="_root"],
 div[class$="_centerCol"] div[class$="_mainPanel"] > div[class$="_root"],
+[data-slot="main.conversation"] > div[class$="_root"],
 div[class$="_sidebarCol"] div[class$="_root"],
 div[class$="_sidebarCol"] div[class$="_quietBars"],
 div[class$="_bottomRow"],
@@ -1396,6 +1400,24 @@ mod tests {
                 !sheet.contains(property),
                 "透明样式不得覆盖布局属性：{property}"
             );
+        }
+    }
+
+    /// DSH 0.4.0 把会话根包进 `data-slot="main.conversation"` 的槽位包装层，旧的
+    /// `_centerCol` / `_mainPanel` 直接子选择器在 0.4.0-alpha.1 上不再命中；保留旧选择器的
+    /// 同时按 slot 标记再补一条，只清会话根，不按 `_root` 后缀做整树贪心匹配。
+    #[test]
+    fn the_transparent_sheet_clears_the_slot_wrapped_dsh_0_4_conversation_root() {
+        let sheet = super::transparent_css(0.9);
+        assert!(
+            sheet.contains(r#"[data-slot="main.conversation"] > div[class$="_root"],"#),
+            "missing the DSH 0.4 conversation root rule:\n{sheet}"
+        );
+        for legacy in [
+            r#"div[class$="_centerCol"] > div[class$="_root"],"#,
+            r#"div[class$="_centerCol"] div[class$="_mainPanel"] > div[class$="_root"],"#,
+        ] {
+            assert!(sheet.contains(legacy), "legacy selector dropped: {legacy}");
         }
     }
 
