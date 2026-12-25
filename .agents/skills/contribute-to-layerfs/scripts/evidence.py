@@ -14,10 +14,17 @@ The evidence comes from the home's call log, read with `layerfs home log
 
 `make` writes evidence.json, evidence.md (the block to paste into the body)
 and trailers.txt (the lines that end the git commit message). `check`
-confirms that the block is unedited, that the commit trailers name it and
-that the changed files are the ones the evidence hashed. A pull request that
-changes only documentation (Markdown and pictures) passes without a block. It exits 0 when
-every check passes, 1 when one fails and 2 on a usage error.
+confirms that the block is unedited, that the commit trailers name it, that
+the changed files are the ones the evidence hashed, and that the body's
+`## Agent review report` names the head commit and its findings. A pull
+request that changes only documentation (Markdown and pictures) passes
+without a block and without a report. An
+issue passes on one of three routes: an issue block tagged with its own
+number, a `Cannot run LayerFS` report, or a feature request (which waits for
+an Implementation approval). An issue and a pull request that is not
+documentation only also need a `Proposed labels:` line naming existing labels:
+exactly one priority and one type. It exits 0 when every check passes, 1 when
+one fails and 2 on a usage error.
 
 The script's own `layerfs` calls run with LAYERFS_LOGS=0, so they add
 nothing to the log they read. Python 3 standard library only.
@@ -45,6 +52,41 @@ MAX_ROWS = 50
 # repository instructions (Markdown) and the pictures they show.
 DOC_SUFFIXES = (".md", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
+# The label rules of docs/policy/code-review.md#labels.
+PRIORITIES = ("P0", "P1", "P2", "P3")
+TYPES = ("bug", "new feature", "optimization", "refactor", "docs", "setting")
+RETIRED = ("enhancement", "document", "documentation")
+# Set only by the triage workflow, never proposed.
+TRIAGE = ("needs-evidence", "cannot-run", "awaiting-approval")
+PROPOSED = re.compile(r"^\s*(?:#+\s*)?\**proposed labels\**:?\**\s*(.*)$", re.IGNORECASE)
+CANNOT_RUN = "cannot run layerfs"
+# The Agent review report of a pull request (references/pr.md#agent-review):
+# its section runs from its `##` (or `###`) heading to the next heading of
+# level 1 or 2, headings inside fenced code blocks left out. Its `Head` line
+# names the head it reviewed (without one, its first full commit does); a
+# `Maintainer fix <commit>` line names a head a maintainer's fix moved to.
+REVIEW = re.compile(r"^(#{2,3})[ \t]+\**agent review report\b", re.IGNORECASE)
+HEAD_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]*)?\**head\b", re.IGNORECASE)
+SECTION_END = re.compile(r"^#{1,2}[ \t]")
+# A backtick fence's info string holds no backtick (CommonMark).
+FENCE = re.compile(r"^[ \t]{0,3}(`{3,}(?=[^`]*$)|~{3,})")
+FULL_SHA = re.compile(r"\b[0-9a-f]{40}\b")
+MAINTAINER_FIX = re.compile(r"^[ \t]*(?:[-*][ \t]*)?\**maintainer fix\b", re.IGNORECASE)
+FINDINGS = re.compile(r"^[ \t]*(?:[-*]|#{3,6})?[ \t]*\**(?:no[ \t]+)?findings\b", re.IGNORECASE | re.MULTILINE)
+CODE_SPAN = re.compile(r"`[^`\n]*`")
+# The report placeholders of templates/pr-body.md, by their opening words.
+PLACEHOLDERS = (
+    "<the full 40-character head commit>",
+    "<harness and model>",
+    "<the diff from",
+    "<the tier found from the paths",
+    "<each row that applies",
+    "<finding>",
+    "<fixed in",
+    "<what it could not check",
+)
+# The template quotes this one in a code span itself.
+QUOTED_PLACEHOLDER = "<the full 40-character head commit>"
 
 
 class Refused(Exception):
@@ -159,8 +201,10 @@ def mounts_of(lines):
 
 
 def changes_branch(line, project, branch, mount):
-    """Whether a line saved a change onto project/branch."""
-    if refused(line) or not line.get("commit"):
+    """Whether a line saved a change onto project/branch. A write that
+    answered `unchanged` (a merge that found nothing to bring in) left the
+    head where it was: the checks before it ran on the same tree."""
+    if refused(line) or not line.get("commit") or line.get("outcome") == "unchanged":
         return False
     call, argv = line.get("call", ""), line.get("argv") or []
     family, _, name = call.partition(".")
@@ -260,7 +304,8 @@ def changed_files(caller, project, branch, base, tree):
     files = {}
     for row in rows:
         rel = row["path"].lstrip("/")
-        if row.get("change") == "mtime" or rel == ".git" or rel.startswith(".git/"):
+        # the same bytes: a new time (`mtime`) or a new inode (`identity`, #1233)
+        if row.get("change") in ("mtime", "identity") or rel == ".git" or rel.startswith(".git/"):
             continue
         local = tree / rel
         if local.is_dir() and not local.is_symlink():
@@ -556,6 +601,79 @@ def check_evidence(body, message, changed):
     return problems
 
 
+def review_report(body):
+    """The text under the body's `## Agent review report` heading, or None.
+
+    A heading inside a fenced code block neither starts nor ends it: a
+    report may quote a shell script whose comments begin with `#`. With
+    several, the last `##` one is the report (an earlier one is superseded);
+    a `###` one counts only when there is no `##` one.
+    """
+    sections, current, fence = [], None, None
+    for line in body.replace("\r\n", "\n").split("\n"):
+        mark = FENCE.match(line)
+        if mark:
+            if fence is None:
+                fence = mark.group(1)
+            elif mark.group(1)[0] == fence[0] and len(mark.group(1)) >= len(fence):
+                fence = None
+        elif fence is None:
+            heading = REVIEW.match(line)
+            if heading:
+                current = []
+                sections.append((len(heading.group(1)), current))
+                continue
+            if SECTION_END.match(line):
+                current = None
+        if current is not None:
+            current.append(line)
+    if not sections:
+        return None
+    level = min(level for level, _ in sections)
+    return "\n".join([lines for found, lines in sections if found == level][-1])
+
+
+def review_problems(body, head):
+    """What keeps a body's Agent review report from covering the head commit.
+
+    The head is the full commit on the report's first `Head` line; a report
+    without a `Head` line names it as its first full commit. A maintainer's
+    fix commit moves the head without a new contributor review: the
+    maintainer adds a `Maintainer fix <new head>` line to the report. A
+    commit named elsewhere, such as `fixed in <commit>`, does not count.
+    """
+    report = review_report(body)
+    if report is None:
+        missing = (
+            "no `## Agent review report` section: a fresh agent session reviews the head commit "
+            "before maintainer review (contribute-to-layerfs, references/pr.md#agent-review)"
+        )
+        return [missing]
+    problems = []
+    head = head.lower()
+    text = report.lower()
+    lines = text.split("\n")
+    heads = [line for line in lines if HEAD_LINE.match(line)]
+    named = FULL_SHA.findall(heads[0]) if heads else [sha for line in lines for sha in FULL_SHA.findall(line)]
+    first = named[0] if named else None
+    fixed = any(MAINTAINER_FIX.match(line) and head in FULL_SHA.findall(line) for line in lines)
+    if first != head and not fixed:
+        if first:
+            problems.append(
+                f"the Agent review report is for {first[:12]}, not the head {head[:12]}: "
+                "review the new head and replace the report"
+            )
+        else:
+            problems.append(f"the Agent review report names no full head commit; it must name {head}")
+    if not FINDINGS.search(report):
+        problems.append("the Agent review report has no Findings line (write `none` when it found nothing)")
+    unquoted = CODE_SPAN.sub("", text)
+    left = [p for p in PLACEHOLDERS if p in unquoted or (p == QUOTED_PLACEHOLDER and p in text)]
+    if left:
+        problems.append(f"the Agent review report still holds the template's placeholders: {', '.join(left)}")
+    return problems
+
+
 def notes_on(evidence):
     """What a reviewer should look at even when the checks pass."""
     notes = []
@@ -573,7 +691,7 @@ def gh(*words):
 
 
 def pr_changes(repo, number):
-    """The pull request's head commit message and its files as blob ids."""
+    """The pull request's head commit, its message and its files as blob ids."""
     head = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))["head"]["sha"]
     message = json.loads(gh("api", f"repos/{repo}/commits/{head}"))["commit"]["message"]
     changed = {}
@@ -582,7 +700,7 @@ def pr_changes(repo, number):
             if row.get("previous_filename"):
                 changed[row["previous_filename"]] = None
             changed[row["filename"]] = None if row["status"] == "removed" else row["sha"]
-    return message, changed
+    return head, message, changed
 
 
 def git(git_dir, *words):
@@ -593,12 +711,14 @@ def git(git_dir, *words):
 
 
 def git_changes(git_dir, base, head):
+    """The head commit, its message and the changed files as blob ids, as pr_changes."""
+    sha = git(git_dir, "rev-parse", f"{head}^{{commit}}").strip()
     message = git(git_dir, "log", "-1", "--format=%B", head)
     words = git(git_dir, "diff", "--no-renames", "--name-status", "-z", f"{base}...{head}").split("\0")
     changed = {}
     for status, path in zip(words[0::2], words[1::2]):
         changed[path] = None if status == "D" else git(git_dir, "rev-parse", f"{head}:{path}").strip()
-    return message, changed
+    return sha, message, changed
 
 
 def docs_only(changed):
@@ -606,31 +726,132 @@ def docs_only(changed):
     return bool(changed) and all(path.lower().endswith(DOC_SUFFIXES) for path in changed)
 
 
-def check(args):
-    if args.issue:
-        body = json.loads(gh("issue", "view", str(args.issue), "--repo", args.repo, "--json", "body"))["body"]
-        evidence, problems = read_block(body)
+def repo_labels(repo):
+    """The names of the repository's labels."""
+    pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/labels?per_page=100"))
+    return {label["name"] for page in pages for label in page}
+
+
+def first_line(body):
+    """The body's first non-blank line, without a Markdown heading mark."""
+    for line in body.replace("\r\n", "\n").splitlines():
+        if line.strip():
+            return line.strip().lstrip("#").strip()
+    return ""
+
+
+def proposed_labels(body):
+    """The names on the body's `Proposed labels:` line, or None without one.
+
+    An issue form writes the field as a heading with the value on a later
+    line, so an empty line after the words reads the next non-blank one.
+    """
+    lines = body.replace("\r\n", "\n").splitlines()
+    for at, line in enumerate(lines):
+        found = PROPOSED.match(line)
+        if not found:
+            continue
+        value = found.group(1).strip()
+        if not value:
+            value = next((later.strip() for later in lines[at + 1 :] if later.strip()), "")
+        if value in ("", "_No response_"):
+            return []
+        return [name.strip().strip("`").strip() for name in value.split(",") if name.strip().strip("`").strip()]
+    return None
+
+
+def label_problems(proposed, existing):
+    """What is wrong with a body's proposed labels; empty when they are right."""
+    if proposed is None:
+        return ["no `Proposed labels:` line (one priority, one type, then topics)"]
+    problems = []
+    for name in proposed:
+        if name in RETIRED:
+            problems.append(f"proposed label `{name}` is retired (see the label table)")
+        elif name in TRIAGE:
+            problems.append(f"proposed label `{name}` is set by triage, not proposed")
+        elif name not in existing:
+            problems.append(f"proposed label `{name}` is not a label of this repository")
+    priorities = [name for name in proposed if name in PRIORITIES]
+    types = [name for name in proposed if name in TYPES]
+    if len(priorities) != 1:
+        problems.append(f"proposed labels name {len(priorities)} priorities (P0–P3); exactly one is needed")
+    if len(types) != 1:
+        problems.append(f"proposed labels name {len(types)} types ({', '.join(TYPES)}); exactly one is needed")
+    return problems
+
+
+def judge_issue(body, repo, number, existing):
+    """An issue's route (evidence, cannot-run or feature, or None) and its problems."""
+    evidence, problems = read_block(body)
+    proposed = proposed_labels(body)
+    route = None
+    if evidence is not None:
+        route = "evidence"
+        if evidence.get("kind") != "issue":
+            problems.append(f"the block is a {evidence.get('kind')} block, not an issue's")
+        want = f"gh:{repo.rsplit('/', 1)[-1]}:{number}"
+        if evidence.get("tag") != want:
+            problems.append(f"the block's tag is {evidence.get('tag')}, not {want}, this issue's tag")
+    elif BEGIN.search(body.replace("\r\n", "\n")):
+        pass  # a damaged block: read_block said what is wrong with it
+    elif first_line(body).lower() == CANNOT_RUN:
+        route, problems = "cannot-run", []
+        if "```" not in body:
+            problems.append("a `Cannot run LayerFS` report gives the version or install output in a code block")
+    elif proposed and "new feature" in proposed:
+        route, problems = "feature", []
     else:
-        if args.pr:
-            body = json.loads(gh("api", f"repos/{args.repo}/pulls/{args.pr}"))["body"] or ""
-            message, changed = pr_changes(args.repo, args.pr)
-        else:
-            if not (args.body_file and args.git_dir and args.base and args.head):
-                raise Refused("check needs --pr, --issue, or --body-file with --git-dir, --base and --head")
-            body = Path(args.body_file).read_text()
-            message, changed = git_changes(args.git_dir, args.base, args.head)
-        evidence, _ = read_block(body)
-        if evidence is None and not BEGIN.search(body.replace("\r\n", "\n")) and docs_only(changed):
-            print(f"PASS documentation only ({len(changed)} files): no evidence needed")
-            return 0
-        problems = check_evidence(body, message, changed)
+        problems = [
+            (
+                "no layerfs-evidence block: a bug carries one, made under the tag "
+                f"gh:{repo.rsplit('/', 1)[-1]}:{number}; if LayerFS will not install or start, "
+                "the first line is `Cannot run LayerFS`; a feature request proposes the type `new feature`"
+            )
+        ]
+    return route, evidence, problems + label_problems(proposed, existing)
+
+
+def judge(args):
+    """The route, evidence and problems of the issue or pull request args name."""
+    if args.issue:
+        body = json.loads(gh("api", f"repos/{args.repo}/issues/{args.issue}"))["body"] or ""
+        return judge_issue(body, args.repo, args.issue, repo_labels(args.repo))
+    if args.pr:
+        body = json.loads(gh("api", f"repos/{args.repo}/pulls/{args.pr}"))["body"] or ""
+        head, message, changed = pr_changes(args.repo, args.pr)
+    else:
+        if not (args.body_file and args.git_dir and args.base and args.head):
+            raise Refused("check needs --pr, --issue, or --body-file with --git-dir, --base and --head")
+        body = Path(args.body_file).read_text()
+        head, message, changed = git_changes(args.git_dir, args.base, args.head)
+    evidence, _ = read_block(body)
+    if evidence is None and not BEGIN.search(body.replace("\r\n", "\n")) and docs_only(changed):
+        return f"documentation only ({len(changed)} files)", None, []
+    problems = check_evidence(body, message, changed)
+    if not docs_only(changed):
+        problems += review_problems(body, head)
+    if args.pr:
+        problems += label_problems(proposed_labels(body), repo_labels(args.repo))
+    return "evidence", evidence, problems
+
+
+def check(args):
+    route, evidence, problems = judge(args)
     for problem in problems:
         print(f"FAIL {problem}")
     for note in notes_on(evidence or {}):
         print(f"NOTE {note}")
     if problems:
         return 1
-    print(f"PASS evidence for {evidence['tag']} ({evidence['kind']})")
+    if route == "cannot-run":
+        print("PASS Cannot run LayerFS: no evidence needed")
+    elif route == "feature":
+        print("PASS feature request: no evidence needed; build nothing before an Implementation approval")
+    elif route == "evidence":
+        print(f"PASS evidence for {evidence['tag']} ({evidence['kind']})")
+    else:
+        print(f"PASS {route}: no evidence needed")
     return 0
 
 

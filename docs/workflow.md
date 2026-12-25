@@ -58,6 +58,20 @@ just release <软件> +x.x.x --dry-run  # 只检查并列出计划，不修改�
 所有登记的项目 tag 与 Termux Float 的 `release.published` 事件只由 `.github/workflows/release.yml` 处理；`tooling/project-matrix.toml` 是 tag 前缀、项目名和发布 profile 的唯一登记表，workflow 内 profile job 负责项目的校验、平台构建与资产组装。
 公共 Release 创建/更新、资产覆盖策略集中在 `.github/scripts/publish-release.sh`。平台矩阵、签名、包格式、第三方注册表与特定项目的失败回滚语义仍保留为总 workflow 内的必要分支。Termux Float 继续在 Release published 时补传 APK；LZSync 的手动构建-only 路径不创建 Release。新增 Release 项目需要登记 release 前缀/profile 并在 `release.yml` 增加构建适配；不新建监听 tag 的 workflow。
 
+## Agent skills
+
+项目级 agent skills 位于 `.agents/skills/`（随仓库跟踪），版本由根目录 `skills-lock.json` 锁定：上游 skill 记录 `source`、`skillPath`、`commit`（40 位上游 commit SHA）与目录 `computedHash`，仓库自建 skill 记 `sourceType: project` 与 `computedHash`。`computedHash` 覆盖 skill 目录内全部文件的相对路径与内容。
+
+```sh
+just skills list
+just skills check
+just skills update [skill...] [--dry-run]   # 升到上游默认分支 HEAD，替换内容并写回锁
+just skills pin <skill> <ref> [--dry-run]   # 锁定/切换到指定 commit、tag 或分支
+just skills install [skill...]              # 按锁中 commit 还原内容
+```
+
+`update` 按锁中的 `skillPath` 从上游对应 commit 取目录并整体替换本地 skill；project skill 不参与 update 与 `install`。`just skills check` 校验锁格式与内容哈希，已接入根 `just check`。不要用 `npx skills update` 改写项目级锁（会丢失 commit 字段）。
+
 ## 验证状态
 
 交付报告分为已验证、未验证和受阻三态。已验证给出命令与关键输出，未验证给出未运行原因，受阻给出环境卡点和受影响范围。代码写入与部署生效分开表述。

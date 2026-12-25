@@ -74,10 +74,21 @@ For a pull request it answers `PASS` only when:
 - the head commit's trailers name the same Branch, Commit and evidence;
 - every file the pull request changes is in the evidence with the same git
   blob id, and nothing else is;
-- at least one final check ran after the last change.
+- at least one final check ran after the last change;
+- its `## Agent review report` (the last one, if the body has several)
+  names the pull request's full head commit on its `Head` line or on a
+  `Maintainer fix` line, has a `Findings` line (`none` when there are none) and keeps none of the
+  template's placeholders ([agent review](pr.md#agent-review));
+- its `Proposed labels:` line names exactly one priority and one type,
+  all existing labels.
+
+An issue passes on the routes of [the triage check](issue.md#the-triage-check):
+its own issue block, `Cannot run LayerFS`, or a feature request, with a
+correct `Proposed labels:` line.
 
 A pull request with no block whose changed files are all documentation
-(Markdown and pictures) answers `PASS documentation only` instead.
+(Markdown and pictures) answers `PASS documentation only` instead, with
+no report needed.
 
 `NOTE` lines are not failures: a final check that exited non-zero needs a
 reason in the Tests section. `FAIL` returns the pull request to its author.

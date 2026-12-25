@@ -75,12 +75,17 @@ workflow-check:
     ruby .github/scripts/check-workflows.rb
     bash .github/scripts/test-check-workflows.sh
 
+# 管理仓库级 agent skills：check / list / update [skill...] [--dry-run] / install [skill...] / pin <skill> <ref> [--dry-run]。
+skills *ARGS:
+    @PYTHONDONTWRITEBYTECODE=1 python3 tooling/skills.py {{ ARGS }}
+
 # 运行快速根级门禁；传项目名时执行该项目的标准 check 任务。
 check project="":
-    if [ -z "{{ project }}" ]; then just docs-check && just release-check; else tooling/monorepo-task.sh {{ project }} just check; fi
+    if [ -z "{{ project }}" ]; then just docs-check && just release-check && just skills check; else tooling/monorepo-task.sh {{ project }} just check; fi
 
 # 运行根门禁，再检查所有项目并汇总失败项。
 all-ci:
     just docs-check
     just release-check
+    just skills check
     tooling/monorepo-task.sh all-ci

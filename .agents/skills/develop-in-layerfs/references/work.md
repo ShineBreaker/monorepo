@@ -3,7 +3,7 @@
 Each task, step by step. Add `--caller <caller>` to every call; the short
 examples leave it out. Every option is in [cli](cli.md).
 
-**Contents:** [Start](#start) · [Read and edit](#read-and-edit) · [Run commands](#run-commands) · [Build](#build) · [Freshness](#freshness) · [Test](#test) · [Take newer main](#take-newer-main) · [Resolve a conflict](#resolve-a-conflict) · [Resume a task](#resume-a-task)
+**Contents:** [Start](#start) · [Read and edit](#read-and-edit) · [Run commands](#run-commands) · [Build](#build) · [Freshness](#freshness) · [Test](#test) · [Run on this computer](#run-on-this-computer) · [Take newer main](#take-newer-main) · [Resolve a conflict](#resolve-a-conflict) · [Resume a task](#resume-a-task)
 
 ## Start
 
@@ -98,7 +98,8 @@ exit $rc
 ```
 
 - **Where:** the Sandbox, on `docker` unless the user named another machine.
-  A host mount only for git, a pull request or a host-only check.
+  A host mount only for git and a pull request; what must run on this
+  computer runs from an export ([below](#run-on-this-computer)).
 - **`main` cannot be mounted** ("main is the project's published line, not
   a Branch"). To build or test `main`, fork a check Branch from it
   (`branch fork <project> check-<n>`) and mount that.
@@ -142,14 +143,14 @@ exit $rc
 | Profile (from the record) | What to do |
 | --- | --- |
 | committed dependencies | after a merge that changed the lockfile, install again in the Sandbox and commit the install |
-| build output kept | build into a build Branch with fixed mount names ([Rust example](../examples/rust-layerfs.md)) |
+| build output kept | mount the saved build under fixed mount names, build, and discard; the builder saves ([Rust example](../examples/rust-layerfs.md)) |
 
 - **Fixed names keep a build warm.** A compiler's records include absolute
   paths. A Workspace's path follows its name alone,
   `/layerfs/workspaces/<name>` in every Sandbox: the same name lands on the
   same path in any Sandbox; a new name rebuilds everything. Name the
-  mounts after the build Branch (`<build>-src`, `<build>-target`), never
-  after a task or a session.
+  mounts after what they hold (`build-src`, `build-target`), never after a
+  task or a session.
 - **`--writeback` on build output only.** It caches writes in the kernel and
   speeds a write-heavy build; commit, status and unmount write the cache out
   first. Use it on a build output mount with one writer. Leave it off for
@@ -158,9 +159,9 @@ exit $rc
   with `--discard`.
 - **Prune before the Commit.** Ask the build tool which artifacts the next
   build reuses, delete the rest, then commit.
-- **One warm build Branch per builder.** Builds along one Branch share
-  almost all their storage; independent builds of the same source share
-  little, because compiled output differs by path and flags.
+- **One main build Branch that tasks mount and discard.** Builds along one
+  Branch share almost all their storage; independent builds of the same
+  source share little, because compiled output differs by path and flags.
 
 ## Freshness
 
@@ -173,22 +174,41 @@ Branch's build Branch. Built after your merge, it is newer than every file
 you changed: a release build once finished in 0 s and compiled nothing. The merge time is the merge's own clock, so
 two merges of the same sides differ only in those times: `commit diff`
 between them lists the paths as `mtime`, not `modified`; a saved `touch`
-reads `mtime` too. A `touch` stays on its Branch: publish and merge give a
+reads `mtime` too, and a file saved through a rename with the same bytes
+(a `git checkout` back, an editor) reads `identity`. A `touch` stays on its Branch: publish and merge give a
 file with the same bytes, and a folder with the same listing, the
 destination's time.
+
+A mount that takes in its Branch's Commits with `workspace commit` needs no
+`touch` for them when the output was built from that same mount: each file
+whose content the merge changed gets the time of the merge, in the mount and
+in the Commit, unless `/.lww` names it. Do it while no build runs there: one
+that runs during the commit can read the old source and look newer than the
+new one. Build soon after it: a later Commit can give the same bytes an
+earlier time (`commit --force`, `touch -d`, `cp -p`). If a `workspace commit`
+failed or its answer was lost, output built between it and the next one can
+be stale: after the next one, `touch` the files it took in and build again.
+A `layerfs` built before `c5a7b464f` (#1416) keeps the old times:
+`touch` those files too. Every other reused output still needs the step
+below.
 
 The record says what the build tool compares. Content hashes: nothing to do.
 File times: every build on reused output starts with this step, not only
 the first after a merge.
 
 1. `<built>` is the source Commit the output was last built from (record it
-   in the output's Commit message, as the
-   [Rust example](../examples/rust-layerfs.md#build-in-one-tool-call) does).
+   in the output's Commit message).
 2. In the source mount, `touch` every path
    `commit diff <project> <source commit> --from <built>` lists. Past 1000
    paths, page with `--cursor`, or clean the output.
 3. Never `workspace commit` the source mount after touching it: the Commit
    can record time-only changes. Unmount it `--discard`.
+4. Output used for more than one build: comparing with the last build is not
+   enough. It keeps parts that build did not compile again (a failed or
+   narrowed build, another set of features), and they may be older. Give each
+   file the time its *content* last changed since the oldest part, and every
+   other file one old time. The [Rust script](../examples/rust-layerfs.md)
+   does this and keeps those times with the output.
 
 ## Test
 
@@ -207,13 +227,12 @@ the first after a merge.
 - **Bound every run** with the project's own timeout; `workspace cancel` a
   run that hangs.
 - **Before chasing a failure, run the same test on `main`.** `main` cannot
-  be mounted, so fork a check Branch, run it, unmount, and remove the
-  Branch:
+  be mounted, so fork a check Branch, run it and unmount; the Branch
+  stays:
 
   ```bash
   layerfs branch fork --caller <caller> <project> check-<n> main
   # mount check-<n>, run the one test, unmount --discard
-  layerfs branch remove --caller <caller> <project> check-<n>
   ```
 
   A failure that also happens on `main`, or comes from the environment (a
@@ -242,6 +261,53 @@ exit $fail'
   fewer tests means stale output: run the freshness step and gate again.
 - **On a failure, publish nothing.** Fix it on `<task>` with `file` calls
   and gate again, or report it if it also fails on `main`.
+
+## Run on this computer
+
+Some runs cannot happen in a Sandbox: a program on this computer that loads
+the build (an app that loads a plugin folder, an editor that loads an
+extension, a desktop app), a check that needs this host's platform (a macOS
+browser, code signing), a tool that exists only here. Run them from an
+export: a copy of a Commit in a folder on this computer, on local disk. A
+host mount is for git and a pull request only (on macOS it is NFS).
+
+1. **Commit what the program reads.** Export reads Commits only: build in
+   the Sandbox and `workspace commit` the output. A project whose output
+   runs here keeps it committed, under `/.lww`; one that never commits
+   output builds and commits on a plumbing Branch `run-<task>` forked from
+   `<task>`, and exports that.
+2. **Export only what it reads** into one fixed folder `<run>` the user
+   agrees on: outside the home, never the user's working folder. `--path`
+   takes one folder or file; export each into its own place.
+3. **Swap, never write over.** The destination must be absent or an empty
+   folder, and a file needs an absent one. For a program that is running,
+   export beside the old copy and rename, so it never reads a half-written
+   folder:
+
+   ```bash
+   layerfs project export --caller <caller> <project> <run>/lib.new --branch <task> --path /lib || exit
+   rm -rf <run>/lib && mv <run>/lib.new <run>/lib
+   rm -f <run>/package.json && layerfs project export --caller <caller> <project> <run>/package.json --branch <task> --path /package.json || exit
+   ```
+
+4. **Dependencies with native code belong to one platform.** A
+   `node_modules`, `.venv` or Cargo target made in the Linux Sandbox does
+   not run on macOS, and the reverse. Install them on this host, in
+   `<run>`, from the exported lockfile, once, and again only when the
+   lockfile changes. Export only what runs anywhere: bundled JavaScript,
+   data, documents.
+5. **Run it from `<run>`, and say so.** A run here is not a `workspace
+   exec`: the report names what ran on this computer and the Commit it
+   read.
+
+- The export is a copy: an edit in `<run>` is not a Commit and is lost at
+  the next export. Change the project with `file` calls.
+- `--at <commit>` exports exactly the Commit you tested, not the head.
+- `--build-against <commit>` gives the files changed since that Commit the
+  current time, for a build tool on this host that compares times with
+  output it kept ([freshness](#freshness)).
+- Measured (2026-12-13, a DeepSeek Harness plugin whose `lib/` the
+  harness on macOS loads): `--path /lib`, 5 files, 5.4 MiB, 0.4 s.
 
 ## Take newer `main`
 
@@ -296,6 +362,9 @@ one for the same work.
    which caller.
 3. `layerfs workspace list --project <project>`: a mount left by the old
    session. Unmount it only if it was that session's and its work is
-   committed; otherwise ask.
+   committed; otherwise ask. A task's `build-target` is mounted from
+   the build Store: find it with `layerfs workspace list --project
+   <build-store>/<name> --by <old caller>`; it holds only build output:
+   discard it.
 4. Take newer `main`, then go on. The new session has a new caller; the
    Branch keeps one writer at a time.

@@ -32,7 +32,9 @@ layerfs help <family> <call>      # one call's arguments, options and answer
 
 On some calls only: `--expected <commit>` (`branch merge`, `branch publish`,
 `workspace commit`, file writes: refuse `Conflict` unless the Branch's head
-is that Commit; on a file write use `--unchanged-since` instead) and
+is that Commit; a file write checks the head it starts from, and a Commit
+that lands while it runs is merged, `merged: true`; on a file write use
+`--unchanged-since` instead) and
 `--progress` (long calls: progress on stderr).
 
 | Exit | Meaning |
@@ -67,16 +69,21 @@ is refused.
 | `branch list <project> [--prefix P]` | Branches and heads |
 | `branch merge <project> <into> <from> [--into <new>] [--expected <commit>] -m M` | merges `<from>` into `<into>`, or into a new Branch with `--into`; `main` changes only by publish |
 | `branch publish <project> <branch> [--at <commit>] --expected <main's head>` | moves `main` to that Commit; never `--force` |
-| `branch remove <project> <branch>` | only a plumbing Branch you made |
+| `branch remove <project> <branch>` | only when the user asks: every Branch, plumbing included, is kept |
 | `commit list <project> <branch> [--limit N]` | message, caller, time of the Commits made since the Branch forked; a fresh fork has none, and older history is on the Branch it forked from |
 | `commit get <project> <commit> [--branch B]` | one Commit; `--branch` refuses unless it is in that Branch's history. `--detail` adds stored bytes and `base`: the Branch's fork point, the same on all its Commits, not the head a write started from (that is `parent`) |
 | `commit diff <project> <ref> [--from <ref>] [--path P] [--with patch]` | changed paths, 100 a page (`--limit` up to 1000, `--cursor`); `--with patch` for the text |
-| `project init <project> <folder> [--progress]`; `project export <project> <folder> [--branch B]` | import; export |
+| `project init <project> <folder> [--progress]`; `project export <project> <folder> [--branch B] [--at C] [--path P] [--build-against C]` | import; export: a copy of a committed tree on this computer, into an absent or empty folder (`--path` one folder or file; a file needs an absent destination) ([work](work.md#run-on-this-computer)) |
 | `project get <project>`; `project stats <project> [--branch B]` | state; sizes (of `main` unless `--branch`) |
 
 `--unchanged-since <commit>` (`file write`, `edit`, `apply`, `rm`, `mv`,
-`cp`) refuses `Conflict` if a path the call changes differs at the head from
-that Commit; unrelated Commits do not matter.
+`cp`) refuses `Conflict` if a path the call changes differs, at the head the
+call starts from, from that Commit; unrelated Commits do not matter. A file
+time alone counts as a difference: after a `workspace commit` took in the
+file and gave it a new time, read it again. A Commit that lands on the same
+file while the call runs is merged with the change, a text file line by line
+(`merged: true`): only a change to the same lines, or to a binary or
+oversized file, is refused `Conflict`.
 
 **A write's answer:** `commit`, the new head; `unchanged: true` when nothing
 changed (no Commit; `commit` is the head); `merged: true` when the Branch
@@ -102,10 +109,10 @@ numbers: there is no fuzz, so a hunk whose lines moved is refused
 | `sandbox create <name> --machine M [--image I] [--workspaces K]` | `K`: Workspaces per daemon (one daemon per Store), default 16 |
 | `sandbox list [--project P]`; `sandbox get <sandbox> [--with stats]` | Sandboxes, their Workspaces, running commands, overlay sizes |
 | `workspace mount <project> <branch> --sandbox S --name N [--writeback]` | answers `workspace` (the `<ws>` handle) and `path` |
-| `workspace mount <project> <branch> --host --path <empty folder> --name N` | a host mount, `host:<name>`; for git and pull requests |
-| `workspace exec <ws> '<command>' [--cwd D] [--env K=V]... [--stdin] [--stream]` | one `bash -c` in the Workspace's root; `--stream` writes output as it comes |
+| `workspace mount <project> <branch> --host --path <empty folder> --name N [--allow-other]` | a host mount, `host:<name>`; for git and pull requests; `--allow-other` lets Windows programs open it on WSL2 (needs `user_allow_other` in `/etc/fuse.conf`) |
+| `workspace exec <ws> '<command>' [--cwd D] [--env K=V]... [--stdin]` | one `bash -c` in the Workspace's root; prints its output when it ends and exits with its code |
 | `workspace cancel <ws> [--exec E]` | ends every running command of the Workspace, or one |
-| `workspace commit <ws> -m M` | saves the mount's changes; takes in Commits its Branch gained |
+| `workspace commit <ws> -m M` | saves the mount's changes; takes in Commits its Branch gained, and gives each file whose content that changed the time of the merge. With no edits of your own it still makes one Commit of those times; `unchanged: true` when the mount already shows the head's content |
 | `workspace status <ws> [--path P]` | uncommitted changes (first 20), and `branch_moved` when the mount is behind |
 | `workspace changes <ws>` | every uncommitted path, paged |
 | `workspace unmount <ws> [--discard]` | `--discard` drops uncommitted changes |
@@ -140,8 +147,8 @@ The user's alone: `store remove`, `compact`, `upgrade`, `verify`;
 | `branch list` answers one page (`more: … --cursor`) | for one Branch's head use `branch get <project> <branch> --json \| jq -r .commit`, never `branch list \| awk`; check a looked-up id is non-empty before passing it to a guard |
 | `jq -r .text` adds a newline at the end | pipe a file's text with `jq -j .text` |
 | `file read --json \| jq` keeps only the first window | one read answers about 46 KB (`size` is the whole file): copy between Branches with `file cp --from <ref> --overwrite`; for the text, page with [`whole`](work.md#read-and-edit) |
-| `file grep` takes a regular expression, and has no `-n`, `-i` or `-r` | `--fixed` for literal text, `--ignore-case`, `-A`/`-B`/`-C N` for context; line numbers always print, folders are searched whole; `layerfs help file grep` |
-| `workspace exec` answers its output at the end, up to 1 MiB | `--stream`, or write a log to `$HOME` and read it with another `exec` |
+| `file grep` takes a regular expression and has no `-r` | `--fixed` for literal text, `-i` (`--ignore-case`), `-A`/`-B`/`-C N` for context; line numbers always print (`-n` is accepted and changes nothing), folders are searched whole; `layerfs help file grep` |
+| `workspace exec` answers its output at the end, up to 1 MiB (past that, its last 1 MiB and the file that holds all of it) | write a log to `$HOME` and read it with another `exec`, or read the named file with `sandbox files` |
 | `workspace exec` exits with the command's code, which may itself be 2 or 125 | add `--json` when a script must tell a refusal from the command's code |
 | A command detached inside `exec` (`nohup … &`) escapes `workspace cancel`; one left running keeps `workspace unmount` `Busy` | run long commands in the foreground of an `exec` started in the background; stop a background server in the same command (`kill`, `wait`) |
 | A mount's path follows the Workspace's name | read it from the mount's answer; keep the name fixed |
