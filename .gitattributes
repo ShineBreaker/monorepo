@@ -50,6 +50,9 @@ apps/games/LZSync/resources/** -filter
 apps/linux/guix-center/resources/** -filter
 
 # nosD：主题图标、壁纸、字体、音效与文档站都是运行时资源或构建输入，整包留普通 git；
+# 文档归并到根 docs/ 后同样保持普通 git，否则 CI 未拉 LFS 时 docs-sync-ci 会把
+# vendored 的实体图片误报成改动。
+docs/nosdshell/** -filter
 # 只有 nosdshell 的 Assets/Screenshots 是文档截图（发版与 guix 包都会剔除它）。
 apps/linux/nosd/** -filter
 apps/linux/nosd/packages/nosdshell/Assets/Screenshots/*.png filter=lfs diff=lfs merge=lfs -text
