@@ -558,7 +558,8 @@ func treeRowDetail(n buildtree.NodeView) string {
 		}
 		return "下载中"
 	case buildtree.Done:
-		return "完成"
+		// 左侧已有清晰绿勾图标，右侧不重复刷满屏「完成」，把焦点留给进行中与失败项。
+		return ""
 	case buildtree.Failed:
 		return "失败"
 	default:

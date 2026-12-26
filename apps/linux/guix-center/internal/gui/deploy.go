@@ -346,23 +346,20 @@ func (s *Shell) tabCurrent() {
 						s.pendingPreview()
 					}
 				})
-				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(cardGap), style.Align(style.Stretch)).Children(func() {
+				// 轻量 3 项摘要条：降权为紧凑单行横向信息条，绝不与上方 Hero 抢视觉权重。
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(gapTight), style.Align(style.Stretch)).Children(func() {
 					lockNote := ""
 					if ov.ChannelLocked != "" {
 						lockNote = locales.ChannelLockedIn(ov.ChannelLocked)
 					}
-					statTileClickable(iconGit(), locales.TileChannels(), orDefault(ov.ChannelCurrent, "…"), lockNote, func() {
+					compactSummaryTile(iconGit(), locales.TileChannels(), orDefault(ov.ChannelCurrent, "…"), lockNote, func() {
 						s.navigateTo("/deploy/channels")
 					})
-					statTileClickable(iconDisk(), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote(), func() {
+					compactSummaryTile(iconDisk(), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote(), func() {
 						s.navigateTo("/deploy/maintenance")
 					})
-					statTileClickable(iconFiles(), locales.TileRepo(), orDefault(ov.RepoBranch, "—"), locales.RepoState(ov.Uncommitted), func() {
+					compactSummaryTile(iconFiles(), locales.TileRepo(), orDefault(ov.RepoBranch, "—"), locales.RepoState(ov.Uncommitted), func() {
 						s.navigateTo("/config/files")
-					})
-					elevation := s.src.Settings().Elevation
-					statTileClickable(iconLock(), locales.TileElevation(), locales.ElevationName(elevation), elevationNote(elevation), func() {
-						s.navigateTo("/settings")
 					})
 				})
 				if len(ov.Jobs) == 0 {
@@ -371,23 +368,27 @@ func (s *Shell) tabCurrent() {
 					listCard(locales.SectionRecentJobs(), "", func() {
 						for i, j := range ov.Jobs {
 							listRow(i == len(ov.Jobs)-1, func() {
+								// 例外专属徽标：常态「完成」仅轻勾图标，仅「失败/运行中」挂语义胶囊。
 								switch j.State {
 								case "done":
-									chip(locales.JobDone(), "ok")
+									ui.Icon(iconCheck()).Style(iconSize(iconSM), style.TextColor(textSuccess))
 								case "failed":
 									chip(locales.JobFailed(), "danger")
 								case "running":
 									chip(locales.JobRunning(), "accent")
 								default:
-									chip(locales.JobCancelled(), "")
+									ui.Icon(iconClock()).Style(iconSize(iconSM), style.TextColor(textSecondary))
 								}
-								ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapAtom)).Children(func() {
+								ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(space0)).Children(func() {
 									ui.Text(j.Title).Style(textStyleBodyMedium(), style.SingleLine(true))
 									if j.Detail != "" {
-										ui.Text(j.Detail).Style(textStyleLabelMuted(), style.SingleLine(true))
+										ui.Text(j.Detail).Style(textStyleCaption(), style.SingleLine(true))
 									}
 								})
-								ui.Text(relativeTime(j.When, now)).Style(textStyleLabelMuted(), style.NoWrap(true))
+								ts := ui.Text(relativeTime(j.When, now)).Style(textStyleCaption(), tabularNums(), style.NoWrap(true))
+								if !j.When.IsZero() {
+									ts.Tooltip(j.When.Format("2006-01-02 15:04:05"))
+								}
 							})
 						}
 					})
@@ -457,16 +458,43 @@ func (s *Shell) pendingPreview() {
 	})
 }
 
-// elevationNote 用最短语说明当前提权方式。
-func elevationNote(mode string) string {
-	switch mode {
-	case "polkit":
-		return "仅 polkit"
-	case "password":
-		return "始终密码框"
-	default:
-		return "polkit / 密码"
-	}
+// compactSummaryTile 是部署总览页的轻量辅助摘要条项：紧凑单行、次级字重，
+// 提供快速跳转与关键数值，但不以 20px Bold 大白卡与主 Hero 世代争抢第一眼焦点。
+func compactSummaryTile(icon *ui.SVG, label, value, note string, onClick func()) {
+	btn := ui.ButtonBase().Label(label).Style(
+		style.Grow(1),
+		style.MinWidth(200),
+		style.Padding(padInset, padRowX),
+		style.Radius(tileRadius),
+		style.Background(fillCard),
+		style.Overflow(style.Clip),
+		style.Hover(style.Background(stateHover)),
+		style.Pressed(style.Background(statePressed), style.Scale(0.99)),
+		ui.Animate(trButton),
+	).OnClick(onClick)
+	btn.Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
+			if icon != nil {
+				ui.Icon(icon).Style(iconSize(iconSM), style.TextColor(textSecondary))
+			}
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(space0)).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+					ui.Text(label).Style(textStyleCaption(), style.NoWrap(true))
+					ui.Text(value).Style(textStyleBodyMedium(), tabularNums(), style.SingleLine(true))
+				})
+				if note != "" {
+					ui.Text(note).Style(textStyleCaption(), style.SingleLine(true), style.Ellipsis("…"))
+				}
+			})
+			ui.Icon(iconChevronRight()).Style(iconSize(iconSM), style.TextColor(textDisabled))
+		})
+	})
+}
+
+// compactChannelURL 剥离 https:// 与 .git 后缀，让来源列退为简洁易扫的次级信息。
+func compactChannelURL(raw string) string {
+	s := strings.TrimPrefix(strings.TrimPrefix(raw, "https://"), "http://")
+	return strings.TrimSuffix(s, ".git")
 }
 
 // issuesCard 列出模型加载时发现的问题（坏说明书、gitignore 建议等）。
@@ -758,25 +786,43 @@ func (s *Shell) editHistoryCard() {
 	})
 }
 
-// tabChannels: the channels table and the two actions.
+// channelDirectory 是无外层卡片的社区频道胶囊搜索栏：静息态与软件/服务页搜索
+// 视觉同源，有检索结果时才在下方平滑展开结果列表，把主视觉留给「已配置的频道」。
 func (s *Shell) channelDirectory() {
 	state := &s.deploy.channels
-	card(locales.DiscoverChannels(), "", func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-			input := valueInput(state.query)
-			input.Placeholder("输入频道名或关键词，例如 nonguix、rosenthal…")
+	ui.Column().Style(style.Width(style.Fill), style.Gap(gapTight)).Children(func() {
+		ui.Row().Style(
+			style.Width(style.Fill),
+			style.Align(style.Center),
+			style.Gap(gapTight),
+			style.Padding(padControlY, padRowX),
+			style.Radius(pillRadius),
+			style.Background(fillSearchRest),
+			style.Hover(style.Background(stateHover)),
+			ui.Animate(trEffect),
+		).Children(func() {
+			ui.Icon(iconSearch()).Style(iconSize(iconSM), style.TextColor(textSecondary))
+			input := ui.TextInput(state.query)
+			input.Style(
+				style.Grow(1),
+				style.MinWidth(0),
+				style.MinHeight(minHeightControl),
+				style.Background(style.Transparent),
+				style.BorderWidth(borderNone),
+				style.BorderColor(style.Transparent),
+				textStyleBody(),
+			)
+			input.Placeholder("搜索并添加社区频道，例如 nonguix、rosenthal…")
 			onSubmitSafe(input, func() { s.searchChannels() })
-			input.Style(style.Grow(1))
+			ui.Show(func() bool { return state.busy.Get() }, func() {
+				ui.Spinner()
+			})
 			search := tonalButton(locales.ActionSearch()).Disabled(func() bool {
 				return state.busy.Get() || strings.TrimSpace(state.query.Get()) == ""
 			})
 			search.OnClick(func() { s.searchChannels() })
-			ui.Show(func() bool { return state.busy.Get() }, func() {
-				ui.Spinner()
-			})
 		})
-		// 命中列表随 rev（搜索落地）与 srcRev（频道装配）重建；查询框在上面，
-		// 不参与重建，输入不丢。加载、失败与空命中各有确定性的文案与动作。
+		// 命中列表仅在搜索或有结果时按需呈现，常态零占位。
 		ui.Dynamic(func() {
 			_ = s.deploy.rev.Get()
 			_ = s.srcRev.Get()
@@ -799,30 +845,33 @@ func (s *Shell) channelDirectory() {
 				}, "", nil)
 				return
 			}
-			for _, hit := range state.matches {
-				ui.Row().Style(style.Width(style.Fill), style.Gap(gapTight), style.Align(style.Center)).Children(func() {
-					ui.Column().Style(style.Grow(1)).Children(func() {
-						ui.Text(hit.Name).Style(style.FontWeight(style.Bold))
-						desc(hit.URL + "  " + hit.Branch)
-						desc(locales.KindName("packages") + " " + fmtInt(hit.PackagesCount) + " · " + locales.KindName("services") + " " + fmtInt(hit.ServicesCount))
-					})
-					if s.src.HasChannel(hit.Name) {
-						chip(locales.CatalogAdded(), "ok")
-					} else {
-						tonalButton(locales.ActionAdd()).Disabled(hit.SubscriptionSnippet == "").OnClick(func() {
-							if a := s.act(); a != nil {
-								s.runAsync(func() error { return a.AddChannel(hit.SubscriptionSnippet) }, func(err error) {
-									if err != nil {
-										s.runOrReport(err)
-										return
-									}
-									s.toastInfo("已添加频道 "+hit.Name, "")
-								})
-							}
+			listCard("", "", func() {
+				for i, hit := range state.matches {
+					h := hit
+					listRow(i == len(state.matches)-1, func() {
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(space0)).Children(func() {
+							ui.Text(h.Name).Style(textStyleBodyMedium())
+							ui.Text(compactChannelURL(h.URL)+" · "+h.Branch).Tooltip(h.URL).Style(textStyleCaption(), style.SingleLine(true))
+							ui.Text(locales.KindName("packages")+" "+fmtInt(h.PackagesCount)+" · "+locales.KindName("services")+" "+fmtInt(h.ServicesCount)).Style(textStyleCaption(), tabularNums())
 						})
-					}
-				})
-			}
+						if s.src.HasChannel(h.Name) {
+							ui.Icon(iconCheck()).Tooltip(locales.CatalogAdded()).Style(iconSize(iconSM), style.TextColor(textSuccess))
+						} else {
+							tonalButton(locales.ActionAdd()).Disabled(h.SubscriptionSnippet == "").OnClick(func() {
+								if a := s.act(); a != nil {
+									s.runAsync(func() error { return a.AddChannel(h.SubscriptionSnippet) }, func(err error) {
+										if err != nil {
+											s.runOrReport(err)
+											return
+										}
+										s.toastInfo("已添加频道 "+h.Name, "")
+									})
+								}
+							})
+						}
+					})
+				}
+			})
 		})
 	})
 }
@@ -917,41 +966,47 @@ func (s *Shell) tabChannels() {
 						updatable := r.Declared && !r.Pinned
 						switch col {
 						case 0:
-							cb := ui.Checkbox(s.deploy.chanCheck(r.Name), r.Name).
-								Disabled(!updatable).
-								OnChange(func() { s.deploy.toggleChannel(r.Name) })
-							if !updatable {
-								cb.Tooltip(channelRowLockHint(r))
-							}
+							ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
+								cb := ui.Checkbox(s.deploy.chanCheck(r.Name), r.Name).
+									Disabled(!updatable).
+									OnChange(func() { s.deploy.toggleChannel(r.Name) })
+								if !updatable {
+									cb.Tooltip(channelRowLockHint(r))
+								}
+								if r.Pinned {
+									ui.Icon(iconLock()).Tooltip(channelRowLockHint(r)).Style(iconSize(iconXS), style.TextColor(textDisabled))
+								}
+							})
 						case 1:
-							ui.Text(r.URL).Style(textStyleLabel(), style.SingleLine(true))
+							ui.Text(compactChannelURL(r.URL)).Tooltip(r.URL).Style(textStyleCaption(), style.SingleLine(true))
 						case 2:
-							ui.Text(r.Branch)
+							ui.Text(r.Branch).Style(textStyleCaption(), style.SingleLine(true))
 						case 3:
 							if r.Commit == "" {
-								ui.Text("—").Style(textStyleLabelMuted())
+								ui.Text("—").Style(textStyleCaption())
 							} else {
-								ui.Text(r.Commit).Style(textStyleLabel())
+								ui.Text(r.Commit).Style(textStyleCaption(), tabularNums())
 							}
 						case 4:
 							// 锁定列是索引与部署对齐的版本；与已部署不一致时
 							// 标出来——搜索能看到的包以锁定为准，提示用户脱节。
 							if r.Locked == "" {
-								ui.Text("—").Style(textStyleLabelMuted())
+								ui.Text("—").Style(textStyleCaption())
 							} else if r.Commit != "" && r.Locked != r.Commit {
-								ui.Text(r.Locked).Style(textStyleLabel(), style.TextColor(textWarn))
+								ui.Text(r.Locked).Style(textStyleLabel(), tabularNums(), style.TextColor(textWarn))
 							} else {
-								ui.Text(r.Locked).Style(textStyleLabel())
+								ui.Text(r.Locked).Style(textStyleCaption(), tabularNums())
 							}
 						case 5:
+							// 行内动作常态静默灰，悬停点亮主色/警示红，消除满屏红蓝噪音。
 							ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-								btn := textButton(locales.ActionRefresh()).Disabled(!updatable).OnClick(func() {
+								btn := cardMutedButton(locales.ActionRefresh(), nil, textAccent).Disabled(!updatable).OnClick(func() {
 									s.refreshChannel(r.Name)
 								})
 								if !updatable {
 									btn.Tooltip(channelRowLockHint(r))
 								}
-								remove := dangerTextButton(locales.ActionRemove()).Disabled(!r.Declared).OnClick(func() {
+								remove := cardMutedButton(locales.ActionRemove(), nil, textDanger).Disabled(!r.Declared).OnClick(func() {
 									s.removeChannel(r.Name)
 								})
 								if !r.Declared {

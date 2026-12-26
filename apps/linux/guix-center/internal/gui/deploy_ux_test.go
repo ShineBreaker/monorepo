@@ -124,7 +124,7 @@ func buttonDescription(tr *ui.Tester, name string) (string, bool) {
 func typeChannelQuery(t *testing.T, tr *ui.Tester, q string) {
 	t.Helper()
 	for _, info := range tr.AccessAll() {
-		if info.Role == ui.RoleTextField && strings.Contains(info.Placeholder, "频道名") {
+		if info.Role == ui.RoleTextField && strings.Contains(info.Placeholder, "社区频道") {
 			tr.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 			tr.Type(q)
 			tr.Key(0, ui.KeyEnter)
@@ -231,13 +231,12 @@ func TestApplyHomeDialogExplainsEmbeddedHome(t *testing.T) {
 	}
 }
 
-// TestDeployStatTilesNavigate 四张指标卡整卡可点，各去各的页面。
+// TestDeployStatTilesNavigate 三项轻量摘要条整项可点，各去各的页面。
 func TestDeployStatTilesNavigate(t *testing.T) {
 	cases := []struct{ tile, path string }{
 		{locales.TileChannels(), "/deploy/channels"},
 		{locales.TileStore(), "/deploy/maintenance"},
 		{locales.TileRepo(), "/config/files"},
-		{locales.TileElevation(), "/settings"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tile, func(t *testing.T) {

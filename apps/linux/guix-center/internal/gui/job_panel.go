@@ -835,12 +835,12 @@ func stageLabelColor(st app.StageStatus) func() style.Color {
 	switch st {
 	case app.StageRunning:
 		return textAccent
-	case app.StageDone:
-		return textPrimary
 	case app.StageFailed:
 		return textDanger
-	default:
+	case app.StageDone:
 		return textSecondary
+	default:
+		return textDisabled
 	}
 }
 
