@@ -415,9 +415,6 @@ func (s *Shell) View() {
 			s.gitCommitDialog()
 			s.packageDialog()
 			s.snippetDialog()
-			// 后画的弹窗盖住先画的。改名确认由片段对话框开出，必须
-			// 跟在它后面，否则确认按钮被片段面板挡住。
-			s.renameDialog()
 			s.registerDialog()
 			s.pruneDialog()
 			s.itemDocDialog()

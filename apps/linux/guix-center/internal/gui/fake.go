@@ -91,9 +91,9 @@ func (f fakeSource) GitState() app.GitState {
 func (f fakeSource) Collections() []Collection {
 	return []Collection{
 		{ID: "desktop", Title: "桌面应用", Kind: "packages", Layer: "home", Channel: "guix", Category: "desktop", Doc: "图形界面配套组件：字体、输入法、剪切板、主题。", Count: 5,
-			Groups: []ItemGroup{{Label: "字体", Items: []Item{{Index: 0, Text: "font-awesome", Note: "6.7.2 · 已安装"}, {Index: 1, Text: "font-google-noto-emoji", Note: "已安装"}, {Index: 2, Text: "font-lxgw-neozhisong"}}}, {Label: "输入法", Items: []Item{{Index: 3, Text: "fcitx5", Note: "已安装"}, {Index: 4, Text: "fcitx5-configtool", Note: "已安装"}}}}},
+			Groups: []ItemGroup{{Label: "字体", Items: []Item{{Index: 0, Text: "font-awesome", Note: "6.7.2"}, {Index: 1, Text: "font-google-noto-emoji"}, {Index: 2, Text: "font-lxgw-neozhisong"}}}, {Label: "输入法", Items: []Item{{Index: 3, Text: "fcitx5"}, {Index: 4, Text: "fcitx5-configtool"}}}}},
 		{ID: "terminal", Title: "终端工具", Kind: "packages", Layer: "home", Channel: "guix", Category: "terminal", Count: 4,
-			Groups: []ItemGroup{{Items: []Item{{Index: 0, Text: "kitty"}, {Index: 1, Text: "ripgrep", Note: "15.1.0 · 已安装"}, {Index: 2, Text: "fd"}, {Index: 3, Text: "btop"}}}}},
+			Groups: []ItemGroup{{Items: []Item{{Index: 0, Text: "kitty"}, {Index: 1, Text: "ripgrep", Note: "15.1.0"}, {Index: 2, Text: "fd"}, {Index: 3, Text: "btop"}}}}},
 		{ID: "system", Title: "系统软件包", Kind: "packages", Layer: "system", Channel: "guix", Category: "system", Count: 0},
 		{ID: "ssh", Title: "SSH 服务", Kind: "services", Layer: "system", Channel: "guix", Category: "ssh", Doc: "openssh 守护进程，密码登录关闭。",
 			Groups: []ItemGroup{{Items: []Item{{Index: 0, Text: "openssh-service-type", Note: "guix · gnu services ssh", On: true, HasFields: true}}}}},

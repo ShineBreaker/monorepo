@@ -45,20 +45,22 @@ func TestInteractiveAuditAllPages(t *testing.T) {
 		}
 	}
 
-	// 2. 状态横条可点击胶囊与手册抽屉开关
-	if err := tt.Click(locales.PendingCount(2)); err != nil {
-		t.Fatalf("click pending chip: %v", err)
-	}
-	tt.Frame()
-	if got := sh.router.Path(); got != "/config/files" {
-		t.Fatalf("pending chip route = %q, want /config/files", got)
-	}
-	if err := tt.Click(locales.GuixRevisionDiffers()); err != nil {
-		t.Fatalf("click revision chip: %v", err)
+	// 2. 部署页上下文引导跳转与顶栏手册抽屉开关（顶栏不再堆砌彩色状态胶囊）
+	if err := tt.Click("前往频道页"); err != nil {
+		t.Fatalf("click drift banner CTA: %v", err)
 	}
 	tt.Frame()
 	if got := sh.router.Path(); got != "/deploy/channels" {
-		t.Fatalf("revision chip route = %q, want /deploy/channels", got)
+		t.Fatalf("drift banner route = %q, want /deploy/channels", got)
+	}
+	sh.Navigate("/deploy")
+	tt.Frame()
+	if err := tt.Click("查看完整差异"); err != nil {
+		t.Fatalf("click pending preview diff link: %v", err)
+	}
+	tt.Frame()
+	if got := sh.router.Path(); got != "/config/files" {
+		t.Fatalf("pending diff route = %q, want /config/files", got)
 	}
 	if err := tt.Click("手册"); err != nil {
 		t.Fatalf("click statusbar manual button: %v", err)

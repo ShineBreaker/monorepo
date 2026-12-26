@@ -278,14 +278,13 @@ func segRadiusOuter(first, last bool, outer float32) style.Attr {
 // =============================================================================
 
 const (
-	zLayerBase         = 0
-	zLayerRaised       = 10
-	zLayerPopover      = 100
-	zLayerSheet        = 200
-	zLayerDialog       = 300
-	zLayerDialogNested = 310
-	zLayerToast        = 400
-	zLayerTooltip      = 500
+	zLayerBase    = 0
+	zLayerRaised  = 10
+	zLayerPopover = 100
+	zLayerSheet   = 200
+	zLayerDialog  = 300
+	zLayerToast   = 400
+	zLayerTooltip = 500
 )
 
 // 静态单/双层阴影切片，专用于不支持函数绑定的静态样式位置（Hover、Menu.Style、SetTooltipStyle）。

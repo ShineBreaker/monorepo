@@ -1208,7 +1208,7 @@ func (s *Shell) collectionCard(col Collection, kind string) {
 					if col.Kind == "services" || col.Kind == "packages" {
 						s.sortMenuButton(col)
 					}
-					iconTextButton(iconCode, locales.ActionViewSnippet(), func() {
+					cardMutedIconButton(iconCode, locales.ActionViewSnippet(), nil, textAccent, func() {
 						s.openSnippet(col.ID, col.Title)
 					})
 				})
@@ -1705,7 +1705,7 @@ func (s *Shell) packageCard(col Collection, it Item) {
 				})
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapAtom)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-						ui.Text(it.Text).Style(textStyleCardTitle(), style.SingleLine(true))
+						ui.Text(it.Text).Style(textStyleBodyMedium(), style.SingleLine(true))
 						s.itemDocIndicator(col, it, hov)
 						if it.VarRef {
 							chip(locales.PackageVarRef(), "")
@@ -1721,8 +1721,8 @@ func (s *Shell) packageCard(col Collection, it Item) {
 				})
 			})
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-				if it.Note != "" && !it.VarRef {
-					ui.Text(it.Note).Style(textStyleCaption(), tabularNums(), style.SingleLine(true))
+				if ver := stripInstalledNote(it.Note); ver != "" && !it.VarRef {
+					ui.Text(ver).Style(textStyleCaption(), tabularNums(), style.TextColor(textDisabled), style.SingleLine(true))
 				}
 				ui.Row().Style(style.Grow(1))
 				cardMutedButton(locales.ActionDetails(), hov, textAccent).OnClick(func() {
@@ -1743,6 +1743,17 @@ func (s *Shell) packageCard(col Collection, it Item) {
 			})
 		})
 	})
+}
+
+// stripInstalledNote 移除软件卡片上的默认常态「已安装」字样，仅保留版本号等有意义信息。
+func stripInstalledNote(note string) string {
+	s := strings.TrimSpace(note)
+	if s == "" || s == "已安装" || s == locales.CatalogInstalled() {
+		return ""
+	}
+	s = strings.TrimSuffix(s, " · 已安装")
+	s = strings.TrimSuffix(s, " · "+locales.CatalogInstalled())
+	return strings.TrimSpace(s)
 }
 
 // isServiceKind 把服务总览与领域页的服务渲染视为同类；
@@ -1901,7 +1912,7 @@ func (s *Shell) itemList(col Collection, kind string) {
 								} else {
 									ui.Column().Style(style.Grow(1), style.Gap(space0)).Children(func() {
 										ui.Row().Style(style.MinHeight(24), style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-											ui.Text(it.Text).Style(textStyleCardTitle(), style.SingleLine(true))
+											ui.Text(it.Text).Style(textStyleBodyMedium(), style.SingleLine(true))
 											s.itemDocIndicator(col, it, hov)
 										})
 										if it.Note != "" {
@@ -1917,7 +1928,7 @@ func (s *Shell) itemList(col Collection, kind string) {
 								}
 								if isServiceKind(kind) {
 									svcName := it.Text
-									iconTextButton(iconBook, "文档", func() {
+									cardMutedIconButton(iconBook, "文档", hov, textAccent, func() {
 										s.openDocSymbol(svcName, true)
 									})
 								}
@@ -3272,15 +3283,15 @@ func (s *Shell) appendEditor(f Field) {
 	})
 }
 
-// sortMenuButton 是集合头部的排序入口：弹出菜单选排序方式与方向，
-// 选择立即写回。排序只在组内进行，横幅钉住边界不动。
+// sortMenuButton 是集合头部的排序入口：常态无底色静默呈现，悬停点亮，
+// 避免页面上每个集合同时亮起一枚次级蓝胶囊抢占焦点。
 func (s *Shell) sortMenuButton(col Collection) {
 	btn := ui.Button(locales.ActionSort()).Style(
-		style.Padding(padControlY, padPrimaryX),
+		style.Padding(padControlY, padControlX),
 		style.MinHeight(minHeightControl),
 		style.Radius(buttonPillRadius),
-		style.Background(palSecondaryContainer),
-		style.TextColor(palOnSecondaryContainer),
+		style.Background(style.Transparent),
+		style.TextColor(textSecondary),
 		style.BorderWidth(borderNone),
 		style.BorderColor(style.Transparent),
 		style.Hover(style.Background(stateHover)),

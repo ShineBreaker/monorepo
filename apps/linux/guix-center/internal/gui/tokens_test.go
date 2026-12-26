@@ -113,7 +113,7 @@ func TestRadiusScaleAndConcentricNesting(t *testing.T) {
 }
 
 func TestElevationZOrderAndDarkShadows(t *testing.T) {
-	zs := []int{zLayerBase, zLayerRaised, zLayerPopover, zLayerSheet, zLayerDialog, zLayerDialogNested, zLayerToast, zLayerTooltip}
+	zs := []int{zLayerBase, zLayerRaised, zLayerPopover, zLayerSheet, zLayerDialog, zLayerToast, zLayerTooltip}
 	for i := 1; i < len(zs); i++ {
 		if zs[i-1] >= zs[i] {
 			t.Errorf("z-layer order violated at %d: %d >= %d", i, zs[i-1], zs[i])

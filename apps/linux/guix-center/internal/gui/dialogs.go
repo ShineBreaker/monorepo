@@ -644,10 +644,11 @@ func (s *Shell) snippetDraft() string {
 // 规整整段文本。应用时整段替换原 define，校验在 config 层；失败留在
 // 对话框里显示。
 func (s *Shell) snippetDialog() {
-	// 对话框关闭即弃编辑器：真→假时清掉，下一次打开重建。
+	// 对话框关闭即弃编辑器并收起内联改名确认条：真→假时清掉，下一次打开重建。
 	ui.Watch(func() bool { return s.config.snippetOpen.Get() }, func(open, was bool) {
 		if was && !open {
 			s.config.snippetEd = nil
+			s.config.renameOpen.Set(false)
 		}
 	})
 	ui.DialogBase(s.config.snippetOpen, func(backdrop, panel ui.Element) {
@@ -715,6 +716,38 @@ func (s *Shell) snippetDialog() {
 		).Children(func() {
 			mountDialogEditor(panel, s.snippetEditor())
 		})
+		// define 改名确认改为弹窗内联确认条，消除模态套模态。
+		ui.Show(func() bool { return s.config.renameOpen.Get() }, func() {
+			ui.Dynamic(func() {
+				_ = s.config.renameOpen.Get()
+				oldName := s.config.renameOld
+				newName := s.config.renameNew.Get()
+				refs := 0
+				for _, c := range s.src.Collections() {
+					if c.Define == oldName {
+						refs++
+					}
+				}
+				body := locales.RenameMessage()
+				if refs > 0 {
+					body += "（当前检测到约 " + itoa(refs) + " 处相关集合引用）"
+				}
+				inlineBannerActions("warn", locales.RenameTitle(oldName, newName), body, []bannerAction{
+					{
+						label: locales.PasswordCancel(),
+						onClick: func() {
+							s.config.renameOpen.Set(false)
+						},
+					},
+					{
+						label: locales.RenameConfirm(),
+						onClick: func() {
+							s.confirmSnippetRename()
+						},
+					},
+				}, nil)
+			})
+		})
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(gapAtom, space0, space0, space0)).Children(func() {
 			if loc, ok := s.currentSnippetLocation(); ok {
 				iconTextButton(iconFiles, "定位文件", func() {
@@ -734,7 +767,9 @@ func (s *Shell) snippetDialog() {
 			textButton(locales.ActionCancel()).OnClick(func() {
 				s.config.snippetOpen.Set(false)
 			})
-			filledButton(locales.ActionSnippetApply()).OnClick(func() {
+			filledButton(locales.ActionSnippetApply()).Disabled(func() bool {
+				return s.config.renameOpen.Get()
+			}).OnClick(func() {
 				s.applySnippet()
 			})
 		})
@@ -846,47 +881,20 @@ func (s *Shell) applySnippet() {
 	s.toastInfo("已保存代码片段修改", s.config.snippetTitle)
 }
 
-// collectionDefine 查集合当前的 define 名；查不到返回空串，
-// 改名检测退化为普通替换。
-// renameDialog 确认 define 改名：片段里的名字与原名不同时弹出，
-// 说明所有引用会被同步重写。
-func (s *Shell) renameDialog() {
-	confirmDialog(s.config.renameOpen,
-		func() string {
-			_ = s.config.renameOpen.Get()
-			return locales.RenameTitle(s.config.renameOld, s.config.renameNew.Peek())
-		},
-		func() string {
-			_ = s.config.renameOpen.Get()
-			oldName := s.config.renameOld
-			refs := 0
-			for _, c := range s.src.Collections() {
-				if c.Define == oldName {
-					refs++
-				}
-			}
-			if refs > 0 {
-				return locales.RenameMessage() + "（当前检测到约 " + itoa(refs) + " 处相关集合引用）"
-			}
-			return locales.RenameMessage()
-		},
-		locales.PasswordCancel(),
-		locales.RenameConfirm(),
-		false,
-		func() {
-			a := s.act()
-			if a == nil {
-				return
-			}
-			draft := s.snippetDraft()
-			coll := s.config.snippetColl
-			s.config.snippetErr.Set("")
-			s.config.snippetOpen.Set(false)
-			s.recordUndoableAsync("已重命名 "+s.config.renameOld, func() {
-				s.config.snippetOpen.Set(true)
-			}, func() error {
-				return a.ReplaceSnippetRenaming(coll, draft)
-			})
-		},
-	)
+// confirmSnippetRename 在片段弹窗内联确认条点击「确认重命名」后执行重写。
+func (s *Shell) confirmSnippetRename() {
+	s.config.renameOpen.Set(false)
+	a := s.act()
+	if a == nil {
+		return
+	}
+	draft := s.snippetDraft()
+	coll := s.config.snippetColl
+	s.config.snippetErr.Set("")
+	s.config.snippetOpen.Set(false)
+	s.recordUndoableAsync("已重命名 "+s.config.renameOld, func() {
+		s.config.snippetOpen.Set(true)
+	}, func() error {
+		return a.ReplaceSnippetRenaming(coll, draft)
+	})
 }
