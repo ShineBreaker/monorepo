@@ -10,11 +10,14 @@ import com.dakala.app.data.local.entity.CustomCheckItem
  *
  * @property appItem 原始应用数据
  * @property todayDurationSeconds 今日使用时长（秒）
- * @property isCompleted 今日是否已完成打卡目标
+ * @property history 连续打卡历史（默认空历史）
+ *
+ * 派生属性 isCompleted 表示今日是否已完成打卡目标。
  */
 data class AppMonitorStatus(
     val appItem: AppItem,
     val todayDurationSeconds: Int = 0,
+    val history: CheckInHistory = CheckInHistory.EMPTY,
 ) {
     /**
      * 今日是否已打开过
@@ -104,10 +107,12 @@ fun appMonitorStatuses(
  *
  * @property item 自定义打卡项
  * @property isCompleted 今日是否已完成
+ * @property history 连续打卡历史（默认空历史）
  */
 data class CustomCheckStatus(
     val item: CustomCheckItem,
     val isCompleted: Boolean = false,
+    val history: CheckInHistory = CheckInHistory.EMPTY,
 )
 
 /**

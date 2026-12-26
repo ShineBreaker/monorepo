@@ -100,6 +100,8 @@ object OrgWriter {
     /**
      * 在文件末尾追加一个新的待办条目
      *
+     * 保留原有 4 参数签名：其余字段取默认值，委托到全字段重载。
+     *
      * @param title 待办标题（换行会被替换为空格）
      * @param level 标题层级，默认顶级
      */
@@ -108,14 +110,70 @@ object OrgWriter {
         title: String,
         states: OrgTodoStates,
         level: Int = 1,
+    ): String = appendNote(content, title, states, state = states.defaultTodo, level = level)
+
+    /**
+     * 在文件末尾追加一个新的待办条目（全字段）
+     *
+     * 标题行按 `状态 [优先级] 标题 :tag1:tag2:` 写入；planning 行按
+     * `CLOSED SCHEDULED DEADLINE` 顺序紧随其后。state 非法时回退
+     * [OrgTodoStates.defaultTodo]，priority 非单个字母时忽略；
+     * 直接创建为完成状态时自动补写 CLOSED 时间戳。
+     *
+     * @param state 状态关键字，不在 states.allKeywords 中时回退 defaultTodo
+     * @param priority 优先级字母（A-Z/a-z），非单字母忽略
+     * @param tags 标签列表（去除空白项并去重）
+     * @param scheduled SCHEDULED 时间戳（裸日期自动包成 `<...>`）
+     * @param deadline DEADLINE 时间戳（裸日期自动包成 `<...>`）
+     * @param level 标题层级，默认顶级
+     * @param now 当前时间（用于 CLOSED 时间戳，便于测试注入）
+     */
+    fun appendNote(
+        content: String,
+        title: String,
+        states: OrgTodoStates,
+        state: String = states.defaultTodo,
+        priority: String? = null,
+        tags: List<String> = emptyList(),
+        scheduled: String? = null,
+        deadline: String? = null,
+        level: Int = 1,
+        now: LocalDateTime = LocalDateTime.now(),
     ): String {
+        val resolvedState = state.takeIf { it in states.allKeywords } ?: states.defaultTodo
+        val normalizedPriority = priority?.trim()?.takeIf { it.matches(Regex("[A-Za-z]")) }?.uppercase()
+        val cleanTags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val cleanTitle = title.replace('\n', ' ').trim()
+
         val headline =
-            "*".repeat(level.coerceAtLeast(1)) + " " +
-                states.defaultTodo + " " + title.replace('\n', ' ').trim()
+            buildList {
+                add("*".repeat(level.coerceAtLeast(1)) + " " + resolvedState)
+                normalizedPriority?.let { add("[#$it]") }
+                if (cleanTitle.isNotEmpty()) add(cleanTitle)
+                if (cleanTags.isNotEmpty()) add(":" + cleanTags.joinToString(":") + ":")
+            }.joinToString(" ")
+
+        val scheduledTs = scheduled?.trim()?.takeIf { it.isNotEmpty() }?.let { normalizeTimestamp(it) }
+        val deadlineTs = deadline?.trim()?.takeIf { it.isNotEmpty() }?.let { normalizeTimestamp(it) }
+        val planningParts =
+            buildList {
+                if (resolvedState in states.doneKeywords) {
+                    add("CLOSED: [" + now.format(CLOSED_FORMAT) + "]")
+                }
+                scheduledTs?.let { add("SCHEDULED: $it") }
+                deadlineTs?.let { add("DEADLINE: $it") }
+            }
+        val eol = if (content.contains("\r\n")) "\r\n" else "\n"
+        val planningLine =
+            if (planningParts.isEmpty()) {
+                ""
+            } else {
+                detectPlanningIndent(content.split('\n')) + planningParts.joinToString(" ") + eol
+            }
         return when {
-            content.isEmpty() -> headline + "\n"
-            content.endsWith("\n") -> content + headline + "\n"
-            else -> content + "\n" + headline + "\n"
+            content.isEmpty() -> headline + eol + planningLine
+            content.endsWith("\n") -> content + headline + eol + planningLine
+            else -> content + eol + headline + eol + planningLine
         }
     }
 

@@ -7,9 +7,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dakala.app.data.org.OrgNote
 import com.dakala.app.data.org.OrgTodoStates
+import com.dakala.app.data.org.TodoFilter
 import com.dakala.app.data.org.identity
 import com.dakala.app.data.repository.OrgTodoRepository
 import com.dakala.app.widget.UsageWidgetProvider
+import com.dakala.app.widget.WidgetDataCache
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +68,40 @@ class TodoViewModel
         private val _isWriting = MutableStateFlow(false)
         val isWriting: StateFlow<Boolean> = _isWriting.asStateFlow()
 
+        private val _isRefreshing = MutableStateFlow(false)
+        val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+        private val _filter = MutableStateFlow(TodoFilter.ALL)
+        val filter: StateFlow<TodoFilter> = _filter.asStateFlow()
+
+        private val _selectedTag = MutableStateFlow<String?>(null)
+        val selectedTag: StateFlow<String?> = _selectedTag.asStateFlow()
+
+        private val _searchQuery = MutableStateFlow("")
+        val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+        /** 切换筛选模式（切 Tab 不丢失） */
+        fun setFilter(filter: TodoFilter) {
+            _filter.value = filter
+        }
+
+        /** 切换标签筛选；null 表示不限标签 */
+        fun setSelectedTag(tag: String?) {
+            _selectedTag.value = tag
+        }
+
+        /** 更新搜索词 */
+        fun setSearchQuery(query: String) {
+            _searchQuery.value = query
+        }
+
+        /** 清除全部筛选条件 */
+        fun clearFilters() {
+            _filter.value = TodoFilter.ALL
+            _selectedTag.value = null
+            _searchQuery.value = ""
+        }
+
         /**
          * 重新读取 org 文件
          *
@@ -74,19 +110,24 @@ class TodoViewModel
          */
         fun refresh() {
             viewModelScope.launch {
-                _orgFileUri.value = orgRepository.getOrgFileUri()
-                when (val result = orgRepository.readTodos()) {
-                    is OrgTodoRepository.ReadResult.Success ->
-                        _uiState.value =
-                            TodoUiState.Ready(
-                                notes = result.file.notes,
-                                states = result.file.states,
-                                fileName = result.fileName,
-                            )
-                    OrgTodoRepository.ReadResult.NoFile ->
-                        _uiState.value = TodoUiState.NoFile
-                    is OrgTodoRepository.ReadResult.Error ->
-                        _uiState.value = TodoUiState.Error(result.message, result.permissionError)
+                _isRefreshing.value = true
+                try {
+                    _orgFileUri.value = orgRepository.getOrgFileUri()
+                    when (val result = orgRepository.readTodos()) {
+                        is OrgTodoRepository.ReadResult.Success ->
+                            _uiState.value =
+                                TodoUiState.Ready(
+                                    notes = result.file.notes,
+                                    states = result.file.states,
+                                    fileName = result.fileName,
+                                )
+                        OrgTodoRepository.ReadResult.NoFile ->
+                            _uiState.value = TodoUiState.NoFile
+                        is OrgTodoRepository.ReadResult.Error ->
+                            _uiState.value = TodoUiState.Error(result.message, result.permissionError)
+                    }
+                } finally {
+                    _isRefreshing.value = false
                 }
             }
         }
@@ -125,14 +166,56 @@ class TodoViewModel
         }
 
         /**
-         * 追加新待办到文件末尾
+         * 按行号撤销刚才的完成状态切换（切回原状态后自动重载）
          */
-        fun addTodo(title: String) {
+        fun undoToggleAtLine(lineIndex: Int) {
+            if (_isWriting.value) return
+            viewModelScope.launch {
+                _isWriting.value = true
+                try {
+                    val ok = orgRepository.toggleNoteAtLine(lineIndex)
+                    if (!ok) {
+                        Log.w(TAG, "撤销切换失败，条目行已失效: line=$lineIndex")
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "撤销切换失败", e)
+                    _uiState.value = TodoUiState.Error(e.message ?: "写入失败", e is SecurityException)
+                } finally {
+                    _isWriting.value = false
+                }
+                reloadAfterWrite()
+            }
+        }
+
+        /**
+         * 追加新待办到文件末尾（全字段）
+         *
+         * @param state 状态关键字；null 时由仓库使用文件默认未完成状态
+         * @param priority 优先级字母；null 或空串时不写
+         * @param tags 标签列表
+         * @param scheduled SCHEDULED 时间戳；null 或空白时不写
+         * @param deadline DEADLINE 时间戳；null 或空白时不写
+         */
+        fun addTodo(
+            title: String,
+            state: String? = null,
+            priority: String? = null,
+            tags: List<String> = emptyList(),
+            scheduled: String? = null,
+            deadline: String? = null,
+        ) {
             if (_isWriting.value || title.isBlank()) return
             viewModelScope.launch {
                 _isWriting.value = true
                 try {
-                    orgRepository.appendTodo(title.trim())
+                    orgRepository.appendTodo(
+                        title = title.trim(),
+                        state = state,
+                        priority = priority?.takeIf { it.isNotBlank() },
+                        tags = tags,
+                        scheduled = scheduled?.takeIf { it.isNotBlank() },
+                        deadline = deadline?.takeIf { it.isNotBlank() },
+                    )
                 } catch (e: Exception) {
                     Log.e(TAG, "追加待办失败", e)
                     _uiState.value = TodoUiState.Error(e.message ?: "写入失败", e is SecurityException)
@@ -212,10 +295,11 @@ class TodoViewModel
         }
 
         /**
-         * 写操作后统一收口：重读文件 + 通知小部件重绘
+         * 写操作后统一收口：重读文件 + 失效小部件缓存 + 通知小部件重绘
          */
         private fun reloadAfterWrite() {
             refresh()
+            WidgetDataCache.shared.invalidateTodos()
             UsageWidgetProvider.updateWidget(getApplication())
         }
     }

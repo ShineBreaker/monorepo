@@ -179,15 +179,39 @@ class OrgTodoRepository(
     }
 
     /**
-     * 在文件末尾追加新待办
+     * 在文件末尾追加新待办（全字段）
+     *
+     * @param state 状态关键字；null 时使用文件工作流的默认未完成状态
+     * @param priority 优先级字母；null 或非单个字母时忽略
+     * @param tags 标签列表
+     * @param scheduled SCHEDULED 时间戳；null 或空串时不写
+     * @param deadline DEADLINE 时间戳；null 或空串时不写
      */
     @Throws(IOException::class, SecurityException::class)
-    suspend fun appendTodo(title: String) {
+    suspend fun appendTodo(
+        title: String,
+        state: String? = null,
+        priority: String? = null,
+        tags: List<String> = emptyList(),
+        scheduled: String? = null,
+        deadline: String? = null,
+    ) {
         WRITE_LOCK.withLock {
             val uri = currentUri() ?: return
             val content = readContent(uri)
             val states = OrgParser.parse(content).states
-            writeContent(uri, OrgWriter.appendNote(content, title, states))
+            val newContent =
+                OrgWriter.appendNote(
+                    content = content,
+                    title = title,
+                    states = states,
+                    state = state ?: states.defaultTodo,
+                    priority = priority,
+                    tags = tags,
+                    scheduled = scheduled,
+                    deadline = deadline,
+                )
+            writeContent(uri, newContent)
             Log.d(TAG, "追加待办: $title")
         }
     }

@@ -55,15 +55,9 @@ private val Outline = Color(0xFF85736E)
 private val OutlineVariant = Color(0xFFD8C2BB)
 
 // 状态色
-private val Success = Color(0xFF4CAF50)
-private val Warning = Color(0xFFFF9800)
 private val Error = Color(0xFFBA1A1A)
 private val ErrorContainer = Color(0xFFFFDAD6)
 private val OnErrorContainer = Color(0xFF410002)
-
-// 特殊色
-private val IncompleteBackground = Color(0xFFFFEBEE)
-private val CompletedBackground = Color(0xFFE8F5E9)
 
 /**
  * 浅色主题配色方案
@@ -106,16 +100,16 @@ internal val DarkColorScheme =
     darkColorScheme(
         primary = Primary,
         onPrimary = OnPrimary,
-        primaryContainer = PrimaryContainer,
-        onPrimaryContainer = OnPrimaryContainer,
+        primaryContainer = Color(0xFF7B2D0E),
+        onPrimaryContainer = Color(0xFFFFDBD1),
         secondary = Secondary,
         onSecondary = OnSecondary,
-        secondaryContainer = SecondaryContainer,
-        onSecondaryContainer = OnSecondaryContainer,
+        secondaryContainer = Color(0xFF5D4037),
+        onSecondaryContainer = Color(0xFFFFDBD1),
         tertiary = Tertiary,
         onTertiary = OnTertiary,
-        tertiaryContainer = TertiaryContainer,
-        onTertiaryContainer = OnTertiaryContainer,
+        tertiaryContainer = Color(0xFF50461A),
+        onTertiaryContainer = Color(0xFFF3E1A6),
         background = Color(0xFF1A1110),
         onBackground = Color(0xFFF5DED8),
         surface = Color(0xFF1A1110),
@@ -124,9 +118,10 @@ internal val DarkColorScheme =
         onSurfaceVariant = Color(0xFFD8C2BB),
         outline = Outline,
         outlineVariant = OutlineVariant,
-        error = Error,
-        errorContainer = ErrorContainer,
-        onErrorContainer = OnErrorContainer,
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
     )
 
 /**
@@ -168,32 +163,20 @@ fun DakalaTheme(
 }
 
 /**
- * 扩展颜色定义 - 支持深色模式和动态颜色
+ * 扩展语义色 - 随明暗模式自适应
+ *
+ * 使用双模校验的实色语义 Token，不用降透明度制造次要色。
  */
 object DakalaColors {
-    // 浅色模式颜色（fallback）
-    val IncompleteBackgroundLight = Color(0xFFFFEBEE)
-    val CompletedBackgroundLight = Color(0xFFE8F5E9)
-
-    // 深色模式颜色（fallback）
-    val IncompleteBackgroundDark = Color(0xFF4A1C1C)
-    val CompletedBackgroundDark = Color(0xFF1B3D1F)
-
-    val Success = Color(0xFF4CAF50)
-    val Warning = Color(0xFFFF9800)
-    val GrayscaleFilter = Color(0xFF808080)
-
-    /**
-     * 获取未完成背景色
-     * 使用 MaterialTheme 的 errorContainer 颜色以支持动态颜色
-     */
+    /** 成功/达标状态色：深色亮绿、浅色深绿，保证 WCAG AA 对比度 */
     @Composable
-    fun getIncompleteBackground(): Color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+    fun success(): Color = if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 
-    /**
-     * 获取已完成背景色
-     * 使用 MaterialTheme 的 primaryContainer 颜色以支持动态颜色
-     */
+    /** 成功状态的实心容器底色 */
     @Composable
-    fun getCompletedBackground(): Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+    fun successContainer(): Color = if (isSystemInDarkTheme()) Color(0xFF1B3A1E) else Color(0xFFE0F2E1)
+
+    /** 成功容器上的正文色 */
+    @Composable
+    fun onSuccessContainer(): Color = if (isSystemInDarkTheme()) Color(0xFFC8E6C9) else Color(0xFF144018)
 }

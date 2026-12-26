@@ -35,6 +35,7 @@ data class WidgetPalette(
     @field:ColorInt val accent: Int,
     @field:ColorInt val error: Int,
     @field:ColorInt val success: Int,
+    @field:ColorInt val progressTrack: Int,
 ) {
     companion object {
         /**
@@ -95,6 +96,12 @@ data class WidgetPalette(
                 accent = scheme.primary.toArgb(),
                 error = scheme.error.toArgb(),
                 success = if (isDark) SUCCESS_DARK else SUCCESS_LIGHT,
+                progressTrack =
+                    ColorUtils.blendARGB(
+                        scheme.surfaceVariant.toArgb(),
+                        onSurface,
+                        PROGRESS_TRACK_SHIFT,
+                    ),
             )
         }
 
@@ -103,6 +110,9 @@ data class WidgetPalette(
 
         /** 次级文字混入 onSurfaceVariant 的比例：以 onSurface 为主保持亮度 */
         private const val SECONDARY_SHIFT = 0.3f
+
+        /** 进度条轨道混入 onSurface 的比例：极低对比，避免与进度色抢眼 */
+        private const val PROGRESS_TRACK_SHIFT = 0.12f
 
         /** 完成绿分档：深色模式用亮绿，浅色模式用深绿 */
         private const val SUCCESS_DARK = 0xFF66BB6A.toInt()

@@ -31,9 +31,12 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingVertical="4dp"
                 android:text="@string/widget_title"
                 android:textColor="@color/on_surface"
-                android:textSize="14sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <!-- Tab 切换按钮：仅文字染色区分选中态，无底框；待办排最前 -->
@@ -41,7 +44,7 @@
                 android:id="@+id/btn_tab_todo"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="8dp"
+                android:paddingHorizontal="4dp"
                 android:paddingVertical="4dp"
                 android:text="@string/tab_todo"
                 android:textColor="@color/on_surface"
@@ -51,8 +54,8 @@
                 android:id="@+id/btn_tab_app"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:paddingHorizontal="8dp"
+                android:layout_marginStart="2dp"
+                android:paddingHorizontal="4dp"
                 android:paddingVertical="4dp"
                 android:text="@string/tab_app_check"
                 android:textColor="@color/on_surface"
@@ -62,19 +65,31 @@
                 android:id="@+id/btn_tab_custom"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:paddingHorizontal="8dp"
+                android:layout_marginStart="2dp"
+                android:paddingHorizontal="4dp"
                 android:paddingVertical="4dp"
                 android:text="@string/tab_custom_check"
                 android:textColor="@color/on_surface"
                 android:textSize="11sp" />
+
+            <!-- 快捷新建按钮 -->
+            <ImageButton
+                android:id="@+id/btn_quick_add"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/widget_quick_add"
+                android:padding="4dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_add" />
 
             <!-- 刷新按钮 -->
             <ImageButton
                 android:id="@+id/btn_refresh"
                 android:layout_width="28dp"
                 android:layout_height="28dp"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="2dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/widget_refresh"
                 android:padding="4dp"
@@ -82,6 +97,18 @@
                 android:src="@drawable/ic_refresh" />
 
         </LinearLayout>
+
+        <!-- 今日进度条：无数据时由 Provider 隐藏 -->
+        <ProgressBar
+            android:id="@+id/widget_progress_bar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_marginTop="6dp"
+            android:indeterminate="false"
+            android:max="100"
+            android:progressDrawable="@drawable/widget_progress_horizontal"
+            android:visibility="gone" />
 
         <!-- 内容列表 -->
         <ListView

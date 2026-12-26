@@ -326,4 +326,109 @@ class OrgWriterTest {
         assertNull(OrgWriter.deleteNote("* 普通标题\n", 0, states))
         assertNull(OrgWriter.deleteNote("* TODO 任务\n", 5, states))
     }
+
+    @Test
+    fun `append note legacy four arg signature keeps level`() {
+        assertEquals("** TODO 子任务\n", OrgWriter.appendNote("", "子任务", states, 2))
+    }
+
+    @Test
+    fun `append note with all fields`() {
+        val result =
+            OrgWriter.appendNote(
+                content = "",
+                title = "全字段任务",
+                states = states,
+                state = "TODO",
+                priority = "a",
+                tags = listOf("work", " home ", "", "work"),
+                scheduled = "2026-10-20",
+                deadline = "<2026-10-25 Sun>",
+                now = now,
+            )
+        assertEquals(
+            "* TODO [#A] 全字段任务 :work:home:\n" +
+                "SCHEDULED: <2026-10-20> DEADLINE: <2026-10-25 Sun>\n",
+            result,
+        )
+    }
+
+    @Test
+    fun `append note done state writes closed first in planning`() {
+        val result =
+            OrgWriter.appendNote(
+                content = "",
+                title = "已完成任务",
+                states = states,
+                state = "DONE",
+                priority = "B",
+                tags = listOf("done"),
+                scheduled = "<2026-10-18 Sun>",
+                deadline = "<2026-10-19 Mon>",
+                now = now,
+            )
+        assertEquals(
+            "* DONE [#B] 已完成任务 :done:\n" +
+                "CLOSED: [2026-10-19 Mon 14:30] SCHEDULED: <2026-10-18 Sun> DEADLINE: <2026-10-19 Mon>\n",
+            result,
+        )
+    }
+
+    @Test
+    fun `append note falls back to default todo for unknown state`() {
+        val result = OrgWriter.appendNote("", "任务", states, state = "NOPE")
+        assertEquals("* TODO 任务\n", result)
+    }
+
+    @Test
+    fun `append note accepts custom state keyword`() {
+        val custom = OrgTodoStates(listOf("TODO", "NEXT"), listOf("DONE"))
+        assertEquals("* NEXT 任务\n", OrgWriter.appendNote("", "任务", custom, state = "NEXT"))
+    }
+
+    @Test
+    fun `append note ignores invalid priority`() {
+        assertEquals("* TODO 任务\n", OrgWriter.appendNote("", "任务", states, priority = "AB"))
+        assertEquals("* TODO 任务\n", OrgWriter.appendNote("", "任务", states, priority = "1"))
+        assertEquals("* TODO 任务\n", OrgWriter.appendNote("", "任务", states, priority = ""))
+    }
+
+    @Test
+    fun `append note keeps existing content without trailing newline`() {
+        val result =
+            OrgWriter.appendNote(
+                content = "* TODO 旧任务",
+                title = "新任务",
+                states = states,
+                deadline = "<2026-10-25 Sun>",
+            )
+        assertEquals("* TODO 旧任务\n* TODO 新任务\nDEADLINE: <2026-10-25 Sun>\n", result)
+    }
+
+    @Test
+    fun `append note preserves planning indent`() {
+        val content = "* TODO 旧任务\n  SCHEDULED: <2026-10-18 Sun>\n"
+        val result = OrgWriter.appendNote(content, "新任务", states, deadline = "<2026-10-25 Sun>")
+        assertEquals(
+            "* TODO 旧任务\n  SCHEDULED: <2026-10-18 Sun>\n" +
+                "* TODO 新任务\n  DEADLINE: <2026-10-25 Sun>\n",
+            result,
+        )
+    }
+
+    @Test
+    fun `append note uses crlf line ending`() {
+        val content = "* TODO 旧任务\r\n"
+        val result =
+            OrgWriter.appendNote(
+                content = content,
+                title = "新任务",
+                states = states,
+                scheduled = "<2026-10-20 Tue>",
+            )
+        assertEquals(
+            "* TODO 旧任务\r\n* TODO 新任务\r\nSCHEDULED: <2026-10-20 Tue>\r\n",
+            result,
+        )
+    }
 }
