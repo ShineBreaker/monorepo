@@ -143,6 +143,37 @@ class VersionFileTests(unittest.TestCase):
             self.assertIn("versionCode = 17", text)
             self.assertIn('versionName = "1.4.0"', text)
 
+    def test_dsh_glance_updates_cargo_and_both_plugin_manifests(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            pkg = Path(directory) / "apps/agents/dsh-glance"
+            (pkg / "dsh-glance-plugin").mkdir(parents=True)
+            (pkg / "dsh-glance-dsbot-plugin").mkdir(parents=True)
+            (pkg / "Cargo.toml").write_text(
+                '[package]\nname = "dsh-glance"\nversion = "1.3.2"\n', encoding="utf-8"
+            )
+            (pkg / "Cargo.lock").write_text(
+                '[[package]]\nname = "dsh-glance"\nversion = "1.3.2"\n', encoding="utf-8"
+            )
+            (pkg / "dsh-glance-plugin/package.json").write_text(
+                '{"name": "dsh-glance-plugin", "version": "1.3.2"}\n', encoding="utf-8"
+            )
+            (pkg / "dsh-glance-dsbot-plugin/package.json").write_text(
+                '{"name": "dsh-glance-dsbot-plugin", "version": "1.3.2"}\n', encoding="utf-8"
+            )
+            changes = release._update_project("dsh-glance", "1.3.3", pkg)
+            self.assertEqual(
+                set(changes),
+                {
+                    pkg / "Cargo.toml",
+                    pkg / "Cargo.lock",
+                    pkg / "dsh-glance-plugin/package.json",
+                    pkg / "dsh-glance-dsbot-plugin/package.json",
+                },
+            )
+            for path, text in changes.items():
+                expected = '"version": "1.3.3"' if path.suffix == ".json" else 'version = "1.3.3"'
+                self.assertIn(expected, text)
+
 
 class LocalReleaseTests(unittest.TestCase):
     def make_pi_ui_repo(self) -> tuple[tempfile.TemporaryDirectory, Path]:

@@ -366,6 +366,7 @@ def _update_project(name: str, version: str, path: Path) -> dict[Path, str]:
     if name == "dsh-glance":
         cargo = path / "Cargo.toml"
         plugin = path / "dsh-glance-plugin/package.json"
+        dsbot_plugin = path / "dsh-glance-dsbot-plugin/package.json"
         lock = path / "Cargo.lock"
         return {
             cargo: _replace_once(
@@ -375,6 +376,7 @@ def _update_project(name: str, version: str, path: Path) -> dict[Path, str]:
                 "dsh-glance/Cargo.toml version",
             ),
             plugin: _json_version(plugin, version),
+            dsbot_plugin: _json_version(dsbot_plugin, version),
             lock: _replace_once(
                 _read(lock),
                 r'(\[\[package\]\]\nname = "dsh-glance"\nversion = ")[^"]+(")',
