@@ -177,7 +177,7 @@ typography:
 | 页面与模态边界 | `pagePadding` / `padDialog` (`space6`) | `24px` | 页面主留白、模态对话框内边距 |
 | 空白呼吸留白 | `padEmptyY` (`space8`) | `32px` | 空状态上下留白 |
 
-控件内距与行高基线同样取 4 的倍数：`padControlY = 4`、`padControlX = 12`、`padRowY = 8`、`padPopover = 8`、`padBadgeY = 4`、`padBadgeX = 8`、`minHeightControl = 32`（同行输入、选择器、按钮等高）、`minHeightTreeRow = 32`、`minHeightRow = 44`、`sidebarWidth = 240`、`drawerWidth = 440`、`prefLabelWidth = 200`。
+控件内距与行高基线同样取 4 的倍数：`padControlY = 4`、`padControlX = 12`、`padRowY = 8`、`padPopover = 8`、`padBadgeY = 4`、`padBadgeX = 8`、`minHeightControl = 32`（同行输入、选择器、按钮等高）、`minHeightTreeRow = 32`、`minHeightRow = 44`、`sidebarWidth = 240`、`drawerWidth = 440`、`prefLabelWidth = 260`。
 
 ### 圆角层次与同心嵌套
 
@@ -211,7 +211,7 @@ radius:
 | `E1` Raised / Drawer | `zLayerRaised = 10` | `fillCard` 悬停微抬（`shadowRaised`）；`fillRail` 侧滑抽屉左向阴影 `shadowDrawer()`（`elevDrawer()`） | 悬停瓦片与指标卡、右侧文档抽屉 |
 | `E2` Popover / Menu | `zLayerPopover = 100` | `fillOverlay`（静态上下文用 `colorOverlayBg`）+ `1px` 细框 + `shadowPopover` / `shadowPopoverDynamic()`（`elevPopover()`） | 右键菜单、排序菜单、`valueSelect` 下拉面板 |
 | `E3` Floating Sheet | `zLayerSheet = 200` | `fillOverlay` + `1px borderHairline` + `shadowSheet()`（`elevSheet()`） | 服务多选底部浮动批量条 |
-| `E4` Modal Dialog | `zLayerDialog = 300`（嵌套 `zLayerDialogNested = 310`） | `palScrim` 蒙层 + `fillOverlay`（无描边）+ `shadowDialog()`（`elevDialog()`） | 全部模态对话框、命令面板、确认弹窗（二级弹窗如改名确认置 `zLayerDialogNested`） |
+| `E4` Modal Dialog | `zLayerDialog = 300` | `palScrim` 蒙层 + `fillOverlay`（无描边）+ `shadowDialog()`（`elevDialog()`） | 全部模态对话框、命令面板、确认弹窗（禁止模态套模态，二级确认改为弹窗内联确认条） |
 | `E5` Transient Feedback | `zLayerToast = 400` / `zLayerTooltip = 500` | Toast：`fillOverlay`（或 `palErrorContainer`）+ `1px` 细框 + `shadowToast()`（`elevToast()`）；Tooltip：`colorOverlayBg` + `1px borderHover` + `shadowTooltip` | 全局底部 Toast 视口、元素 Tooltip |
 
 ### 形状纪律
@@ -229,22 +229,32 @@ radius:
 一屏同时出现的「框」最多三层：框架面、画布/内容面、内陷面。超过三层就是视觉疲劳，
 而不是信息变多。
 
-- 卡片内不再套卡片。区段标题落在 `fillCanvas` 上，下方由分段列表（`fillCard` 行块 + `segGap = 2px`）或 `fillCard` 独立瓦片组成。
-- 集合的元信息（层级、种类、条目数、频道/分类）是一行 `on_surface_variant` 灰字，不再是一排胶囊。
-- 一行里的动作不超过三个，只有最常用的保留 tonal 底，其余是 text。
-- 状态胶囊只给需要读到的状态（待应用、未提交、提交与锁不一致、完成/失败），不做分类装饰。
-- 一屏内的胶囊总数不超过 6 个（含状态栏）。超了就把信息降为文字或删掉。
+### 三阶视觉权重纪律（拉大主次差距）
+
+每一屏严格区分三个信息权重层级，杜绝主次同重、满屏抢眼：
+
+| 权重层级 | 视觉预算 | 承担内容 | 字阶与色阶约束 |
+|---|---|---|---|
+| **Tier 1 焦点层** | ≤15% 视觉墨水 | 页面唯一视觉锚点（如部署 Hero 世代与主行动按钮）、每页最多 1 个 Filled CTA、真正需要干预的错误/警告异常态 | `fontDisplay`/`fontPageTitle`/`fontCardTitle` + `Semibold`/`Bold` + `T1` 或语义色 |
+| **Tier 2 扫描骨架** | ~60% 视觉墨水 | 实体主名称（软件包名、服务名、频道名、字段名、世代号）、当前可编辑值 | `fontBody` + `Regular`/`Medium`（非主标题克制使用粗体）+ `T1` |
+| **Tier 3 退后层** | ~25% 视觉墨水 | 元信息（时间戳、短哈希、来源域名、模块路径、默认说明）、常态行内次级动作、顶部导航框架 | `fontLabel`/`fontCaption` + `Regular` + `T2`（弱分隔/禁用项 `T3`） |
+
+可执行红线：
+- **常态静默（Quiet by Default）**：列表行、表格行与卡片内的次级操作（详情、文档、刷新、移除、排序、代码片段）常态呈现为低饱和 `textSecondary` 灰字，仅在悬停所在行/卡片或键盘聚焦时点亮主蓝或警示红；禁止在静态页面上同时亮起一排鲜红「移除」与多个高饱和次级胶囊。
+- **例外专属徽标（Exception-Only Badges）**：默认常态（「已完成」「已安装」「已同步」）不挂彩色胶囊徽标（必要时仅用极轻的图标或单字注记）；彩色语义徽标只留给需要用户干预的例外态（失败、缺失、当前运行世代、待应用、未提交、频道锁漂移）。
+- **每页单一重锚**：次级信息卡片（如部署页辅助摘要条）不得使用与页面主 Hero 同量级的 `20px Bold` 大字和大白卡片抢占焦点。
+- **卡片内不再套卡片**：区段标题落在 `fillCanvas` 上，下方由分段列表（`fillCard` 行块 + `segGap = 2px`）或 `fillCard` 独立瓦片组成；单输入框（如频道页搜索）不单独套外层卡片。
 - **同一区域的控件必须同高**：胶囊输入框、选择器、胶囊按钮在同一行时统一 `minHeightControl = 32px`。
 
 ## 成分
 
 ### 侧栏
 
-左侧 240px 固定宽，`fillRail` 底，无右边框，底部分组之间以留白代替横线。内容画布（`fillCanvas`）嵌入框架面（`fillRail`）时，左上内角（以及底部存在作业面板时的左下内角）采用 `cardRadius`（20px）圆角裁剪。分组：部署（置顶）、配置（软件、服务、系统、各领域页、机器）、插件页（动态）、文件与设置（置底）。当前页用 `primary_container` 底加 `on_primary_container` 字加 `buttonPillRadius` 的选态，按下形变为 `pressRadius`；未选中图标 `on_surface_variant`，选中图标 `on_primary_container`。条目前缀 16–17px 线性图标，单排一行，溢出省略。
+左侧 240px 固定宽，`fillRail` 底，无右边框，底部分组之间以留白代替横线。内容画布（`fillCanvas`）嵌入框架面（`fillRail`）时，左上内角（以及底部存在作业面板时的左下内角）采用 `cardRadius`（20px）圆角裁剪。分组：部署（置顶）、配置（软件、服务、系统、各领域页、机器）、插件页（动态）、文件与设置（置底）。当前页用 `primary_container` 底加 `on_primary_container` 字加 `buttonPillRadius` 的选态，按下形变为 `pressRadius`；未选中图标 `on_surface_variant`，选中图标 `on_primary_container`。条目前缀 16–17px 线性图标，单排一行，溢出省略。全局待办计数（待应用数、未提交数）统一落在侧栏对应导航项右侧的紧凑数字徽标上。
 
-### 状态横条（配置页顶部）
+### 顶部导航条（安静框架层）
 
-仓库路径、分支、待应用数、未提交数、Guix 提交与锁的差异五个事实一行排开，语义是「仓库现在的健康度」：路径与分支是 `on_surface_variant` 灰字，待应用与提交/锁差异是 `secondary_container` 胶囊，未提交是 `error_container` 胶囊。一行放不下时优先压缩路径（中间省略），胶囊永不换行。状态栏用 `fillRail` 底，不加下边框。
+顶栏退居纯导航与快捷工具框架（`fillRail` 底、无下边框），不再堆砌彩色状态胶囊：左侧放后退/前进、两级面包屑与中间省略的仓库名/分支（全部 `on_surface_variant` 弱化呈现），右侧放上下文撤销（仅可撤销时出现）、手册（F1）与刷新（Ctrl+R）。仓库异常与待办状态由侧栏数字徽标与部署页上下文横幅承担，彻底消除多处重复告警与窄窗溢出。
 
 ### 卡片、分段列表与软件包网格
 
@@ -270,7 +280,7 @@ radius:
 服务展开区与字段页的每一行是独立 `fillCard` 分段行块；模态浮层与悬浮搜索胶囊统一使用 `fillOverlay` 底面：
 
 - 行最小高 44px，上下内边距 `padInset = 12px`、左右 `padRowX = 16px`，列间距 `cardGap = 12px`；行间由 `prefGroup` 的 `segGap = 2px` 缝隙隔开，不画水平分隔线；首尾外圆角 20px，相邻内圆角 4px。
-- **自适应左列与紧凑右对齐**：标题用 `14px Semibold`（`textStyleBodySemibold`），副标题用 `12px` 柔和次级灰（`textStyleCaption`，最多 3 行）。无副标题的宽控件行保持左列固定 `prefLabelWidth = 200px` 以维持输入左缘对齐；紧凑控件行（`prefRowCompact`：开关、步进器、分段选择、短枚举、无符号胶囊值+代码片段）让左列 `Grow(1)` 舒展吃满剩余宽度，控件紧贴右侧；带副标题的宽控件行采用均衡弹性分宽（右列 `240–440px`），避免说明被挤成窄列；单独的符号/gexp/opaque 值收进 `fillWell` `controlRadius` 短胶囊（最大 `prefValuePillMaxWidth = 260px`），紧邻右侧「代码片段」按钮。
+- **同组统一固定左列宽与垂直对齐**：标题用 `14px Medium`（`textStyleBodyMedium`），副标题用 `12px` 柔和次级灰（`textStyleCaption`，最多 3 行）。同一组内所有宽控件行无论是否带副标题，统一使用固定左列宽 `prefLabelWidth = 260px`（说明文本在左列内自动折行），确保右侧全部输入框左缘严格对齐成一条垂直线；紧凑控件行（`prefRowCompact`：开关、步进器、分段选择、短枚举、无符号胶囊值+代码片段）让左列 `Grow(1)` 舒展吃满剩余宽度，控件紧贴右侧；单独的符号/gexp/opaque 值收进 `fillWell` `controlRadius` 短胶囊（最大 `prefValuePillMaxWidth = 260px`），紧邻右侧「代码片段」按钮。
 - 值的形态决定控件：字面量（字符串、数字、枚举、布尔）行内直接编辑；符号引用显示符号名加「代码片段」按钮，编辑在符号的定义处进行；gexp 与不透明值单行省略加「代码片段」按钮，编辑走字段级片段替换。每个值都必须有编辑路径，不存在只能看的值。
 - 列表值（字符串或符号列表）用 chip 流：已有项是 `fillWell` 胶囊、横向排列可逐个删除，末尾一个添加输入框；禁止「值一列、输入框另一行」的纵向漂移。
 - 字段按名称族分组（身份、生命周期、进程、其他），组间 12px 小标题落在画布层上，不长串平铺。
@@ -307,7 +317,7 @@ radius:
   - **阶段可视化舞台**：按任务类型自动呈现对应图形卡片。频道更新与 `time-machine` 拉取阶段以响应卡片网格展示各频道同步状态与短提交；构建与 Home 阶段展示升级版构建树（含多色占比条、无衬线包名与版本拆分、行内迷你进度条、中文构建阶段译名以及「活动 / 全部」一键筛选）；单步维护作业（GC、回滚、修剪、索引、插件）展示结构化进度状态卡与关键指标。
 - **失败三要素引导**：作业失败时不强行铺开满屏原始日志，而在图形化步骤条标红失败环节，并在上方展示三要素错误横幅（失败对象 + 简明原因 + 下一步操作：「查看详细」切入日志或「复制日志路径」）。
 
-- **自适应宽模态（`styleFluidDialog`）**：代码/纯文本弹窗（`definePeekDialog`、`plainFileDialog`、`snippetDialog`）经 `codeDialogPreferredSize` 按内容视觉列宽（含 CJK 双列宽与制表符）与行数计算最舒适上限，在 `720–1400 × 480–920` 区间内随窗口尺寸动态伸展与收缩；服务向导（`serviceWizardDialog`）上限 `1040 × 840`。
+- **禁止模态套模态**：所有二级确认（如代码片段编辑检测到 define 重命名时的引用重写确认）一律在当前对话框底栏上方平滑展开内联确认横幅，不再叠开第二层模态弹窗。
 - **统一解剖学（标题与底栏分离）**：
   - 顶栏第 1 行为单行省略标题（`SingleLine + Ellipsis`，完整文本放 Tooltip）及至多 1 个类型徽标；
   - 顶栏第 2 行为柔和行内元信息（`file:line · 引用数 · 快捷键/说明`），不堆砌胶囊徽标；
