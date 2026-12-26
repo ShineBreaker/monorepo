@@ -114,17 +114,36 @@ code-verify:
 app-build:
     {{ guix }} {{ cargo_cmd }} build --release
 
-# 运行 debug 版（构建用 Guix 环境，二进制在普通环境执行，WebKit 沙箱才起得来）
+# 运行 debug 版（构建用 Guix 环境，二进制在普通环境执行，WebKit 沙箱才起得来）。
+# 常规只输出 warning 及以上；加 --debug 打开调试模式：debug 日志、页面 console/JS 错误、
+# 菜单定位 trace、主窗口心跳；会自动停掉现有实例并以 --open-main 启动，WebKit 页面崩溃时
+# 写崩溃报告到 ~/.local/state/dsh-glance/crash-*.log。
 [group('app')]
 app-run *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    debug=0
+    forwarded=()
+    for arg in {{ ARGS }}; do
+      if [ "$arg" = "--debug" ]; then
+        debug=1
+      else
+        forwarded+=("$arg")
+      fi
+    done
     {{ guix }} {{ cargo_cmd }} build
-    RUST_LOG=info target/debug/dsh-glance {{ ARGS }}
+    if [ "$debug" = 1 ]; then
+      target/debug/dsh-glance --quit >/dev/null 2>&1 || true
+      DSH_GLANCE_DEBUG=1 target/debug/dsh-glance --open-main ${forwarded[@]+"${forwarded[@]}"}
+    else
+      target/debug/dsh-glance ${forwarded[@]+"${forwarded[@]}"}
+    fi
 
 # 运行 release 版（同上）
 [group('app')]
 app-run-release *ARGS:
     {{ guix }} {{ cargo_cmd }} build --release
-    RUST_LOG=info target/release/dsh-glance {{ ARGS }}
+    target/release/dsh-glance {{ ARGS }}
 
 # 运行插件契约测试与 i18n 自检
 [group('test')]

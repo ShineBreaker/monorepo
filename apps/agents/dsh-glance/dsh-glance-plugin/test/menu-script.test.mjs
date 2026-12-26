@@ -10,15 +10,38 @@ const rust = await readFile(new URL('../../src/main_window/webview.rs', import.m
 const match = rust.match(/const WEBKIT_MENU_SCRIPT: &str = r##"([\s\S]*?)"##;/);
 assert.ok(match, 'webview.rs 应当声明 WEBKIT_MENU_SCRIPT');
 
-class FakeElement {}
+class FakeElement {
+  constructor() {
+    this.attributes = [];
+  }
+  setAttribute(name, value) {
+    this.attributes.push([name, String(value)]);
+  }
+}
 
 // 挂上脚本并送入一个刚出现的菜单浮层；返回它在浮层上写下的内联声明与触发滚动/尺寸变化的句柄。
-function mount({ top, bottom, height = 76, viewport = 768, side = 'bottom', overlayTop = '', position = 'fixed' }) {
+function mount({
+  top,
+  bottom,
+  height = 76,
+  viewport = 768,
+  side = 'bottom',
+  overlayTop = '',
+  position = 'fixed',
+  positionArea = '',
+  justifySelf = '',
+  marginTop = 0,
+  marginBottom = 0,
+  anchorKind = 'inline',
+}) {
   const writes = [];
   const listeners = {};
   let rect = { top, bottom };
+  const anchorName = '--dsh-menu-trigger-t';
   const anchor = Object.assign(new FakeElement(), {
-    style: { getPropertyValue: name => (name === 'anchor-name' ? '--dsh-menu-trigger-t' : '') },
+    style: {
+      getPropertyValue: name => (name === 'anchor-name' && anchorKind === 'inline' ? anchorName : ''),
+    },
     getBoundingClientRect: () => ({ ...rect }),
   });
   const popup = Object.assign(new FakeElement(), {
@@ -29,7 +52,7 @@ function mount({ top, bottom, height = 76, viewport = 768, side = 'bottom', over
     },
     getAttribute: name => (name === 'data-anchor-side' ? side : null),
     hasAttribute: () => false,
-    matches: selector => selector === '[role="menu"][data-anchor-side][data-menu-material]',
+    matches: selector => selector === '[data-menu-material]',
     querySelector: () => null,
   });
   let onAdded = null;
@@ -51,14 +74,33 @@ function mount({ top, bottom, height = 76, viewport = 768, side = 'bottom', over
         callback();
         return 1;
       },
-      getComputedStyle: element =>
-        element === popup
-          ? { position, positionAnchor: '--dsh-menu-trigger-t', getPropertyValue: () => overlayTop }
-          : {},
+      getComputedStyle: element => {
+        if (element === popup) {
+          return {
+            position,
+            positionAnchor: anchorName,
+            positionArea,
+            justifySelf,
+            marginTop: `${marginTop}px`,
+            marginBottom: `${marginBottom}px`,
+            getPropertyValue: () => overlayTop,
+          };
+        }
+        if (element === anchor) {
+          return { anchorName: anchorKind === 'computed' ? anchorName : 'none' };
+        }
+        return {};
+      },
       document: {
         body: {},
         addEventListener() {},
-        querySelectorAll: selector => (selector === '[style*="anchor-name"]' ? [anchor] : []),
+        querySelectorAll: selector => {
+          if (selector === '[style*="anchor-name"]') return anchorKind === 'inline' ? [anchor] : [];
+          if (selector.startsWith('button, a, input, textarea, select')) {
+            return anchorKind === 'computed' ? [anchor] : [];
+          }
+          return [];
+        },
       },
       window: {
         innerHeight: viewport,
@@ -75,6 +117,14 @@ function mount({ top, bottom, height = 76, viewport = 768, side = 'bottom', over
     rect = next;
   } };
 }
+
+test('拦掉 aria-activedescendant 写入以避开 WebKitGTK AT-SPI 崩溃，其余属性照常写', () => {
+  mount({ top: 393, bottom: 429 });
+  const element = new FakeElement();
+  element.setAttribute('aria-activedescendant', 'menu-model-0');
+  element.setAttribute('aria-label', 'search');
+  assert.deepEqual(element.attributes, [['aria-label', 'search']]);
+});
 
 test('下方放得下就摆在锚点下方，并关掉内核的回退链与纵向自对齐', () => {
   const page = mount({ top: 393, bottom: 429 });
@@ -236,4 +286,77 @@ test('官方设置浮层挂载时标记全屏属性，卸载后清除', () => {
     assert.equal(root.getAttribute('data-dsh-glance-fullpanel'), null);
     assert.equal(container.getAttribute('data-dsh-glance-fullpanel-host'), null);
   }
+});
+
+test('模型选择浮层（position-area + 回退链）也被接管：关掉 position-area、回退链与自对齐', () => {
+  const page = mount({
+    top: 393,
+    bottom: 429,
+    height: 110,
+    viewport: 768,
+    side: null,
+    positionArea: 'span-left top',
+    justifySelf: 'safe end',
+    marginTop: 12,
+    marginBottom: 8,
+    anchorKind: 'computed',
+  });
+  page.appear();
+  for (const declaration of [
+    'align-self:auto!important',
+    'position-try-fallbacks:none!important',
+    'position-area:none!important',
+    'justify-self:auto!important',
+    'left:auto!important',
+    'right:anchor(right)!important',
+  ]) {
+    assert.ok(page.writes.includes(declaration), declaration);
+  }
+  // 上方：菜单自己的 margin-bottom 8px 已经提供了间距，不再加 GAP。
+  assert.deepEqual(page.lastDeclarations().slice(2), [
+    'top:auto!important',
+    'bottom:calc(anchor(top) + 0px)!important',
+  ]);
+});
+
+test('模型选择浮层上方放不下时翻到下方，并按 margin-top 留出间距', () => {
+  const page = mount({
+    top: 80,
+    bottom: 116,
+    height: 110,
+    viewport: 260,
+    side: null,
+    positionArea: 'span-left top',
+    justifySelf: 'safe end',
+    marginTop: 12,
+    marginBottom: 8,
+    anchorKind: 'computed',
+  });
+  page.appear();
+  // 上方 80 - 8 - 110 < 12 放不下；下方 116 + 12 + 110 <= 248 放得下。
+  assert.deepEqual(page.lastDeclarations().slice(2), [
+    'top:max(12px, calc(anchor(bottom) + 0px))!important',
+    'bottom:auto!important',
+  ]);
+});
+
+test('position-area 菜单横向按原对齐方向：justify-self 起点对齐时锚在锚点左边', () => {
+  const page = mount({
+    top: 393,
+    bottom: 429,
+    side: null,
+    positionArea: 'top span-right',
+    justifySelf: 'safe start',
+    anchorKind: 'computed',
+  });
+  page.appear();
+  assert.ok(page.writes.includes('left:anchor(left)!important'));
+  assert.ok(page.writes.includes('right:auto!important'));
+  assert.ok(!page.writes.includes('right:anchor(right)!important'));
+});
+
+test('没有 data-anchor-side 也没有 position-area 的菜单浮层保持内核原样', () => {
+  const page = mount({ top: 393, bottom: 429, side: null });
+  page.appear();
+  assert.deepEqual(page.writes, []);
 });

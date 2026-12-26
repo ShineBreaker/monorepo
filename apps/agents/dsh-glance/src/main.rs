@@ -202,6 +202,14 @@ fn main() -> glib::ExitCode {
     // 必须最先调用：协议跟踪靠环境变量传给 GDK、libwayland 和 Mesa。
     debug::init_from_env();
     logging::init();
+    if debug::flags().log {
+        log::debug!(
+            "dsh-glance {} starting (debug: {})",
+            env!("CARGO_PKG_VERSION"),
+            debug::flags().summary()
+        );
+        log::debug!("environment:\n{}", logging::environment_summary());
+    }
     // 界面语言在创建应用与处理第一条命令行指令之前确定；配置目录不可用时只看环境变量与默认值。
     let config_path = config::config_path().unwrap_or_default();
     let env_lookup = |key: &str| std::env::var(key).ok();

@@ -445,6 +445,24 @@
       "literal": "shared popup design system",
       "rule": "rust.english",
       "reason": "GTK CssProvider 的调试名称，不是界面文案"
+    },
+    {
+      "file": "src/logging.rs",
+      "item": "environment_summary",
+      "rule": "rust.english",
+      "reason": "崩溃报告附带的运行环境摘要只写入日志文件，不是界面文案"
+    },
+    {
+      "file": "src/logging.rs",
+      "item": "write_crash_report",
+      "rule": "rust.english",
+      "reason": "崩溃报告文件头的固定标题只写入日志文件，不是界面文案"
+    },
+    {
+      "file": "src/main_window/mod.rs",
+      "item": "MainWindow::mount_webview_with",
+      "rule": "rust.english",
+      "reason": "WebKit 页面进程崩溃现场只写入日志与崩溃报告文件，不是界面文案"
     }
   ]
 }

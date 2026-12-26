@@ -1,5 +1,9 @@
-//! 调试开关：`DSH_GLANCE_DEBUG=1` 或逗号分隔的开关名。只放开日志与协议跟踪，
+//! 调试开关：`DSH_GLANCE_DEBUG=1` 或逗号分隔的开关名。只放开日志与诊断信息，
 //! 不改变程序行为；随时可以用 `dsh-glance --status` 让常驻进程交出主窗口的状态。
+//!
+//! 没开调试模式时日志只输出 warning 及以上；`DSH_GLANCE_DEBUG=1` 打开
+//! `log,console,heartbeat`：debug 级日志、页面 console/JS 错误桥接与主窗口心跳。
+//! 每个开关都能单独点名（例如只看页面消息用 `console`，只看协议跟踪用 `wayland`）。
 
 use std::sync::OnceLock;
 
@@ -10,7 +14,7 @@ static FLAGS: OnceLock<Debug> = OnceLock::new();
 pub struct Debug {
     /// `RUST_LOG` 没设时日志级别用 debug，而不是 warn。
     pub log: bool,
-    /// 页面的 console 消息写到 stdout。
+    /// 把页面的 console 输出、未捕获异常与未处理的 Promise 拒绝转发到原生日志。
     pub console: bool,
     /// 主窗口可见时每两秒报告一次状态。
     pub heartbeat: bool,
@@ -24,6 +28,34 @@ pub struct Debug {
 }
 
 impl Debug {
+    /// 当前打开的开关名，写进 debug 启动日志里方便核对。
+    pub fn summary(&self) -> String {
+        let mut names = Vec::new();
+        if self.log {
+            names.push("log");
+        }
+        if self.console {
+            names.push("console");
+        }
+        if self.heartbeat {
+            names.push("heartbeat");
+        }
+        if self.wayland {
+            names.push("wayland");
+        }
+        if self.gdk {
+            names.push("gdk");
+        }
+        if self.eval {
+            names.push("eval");
+        }
+        if names.is_empty() {
+            "off".to_owned()
+        } else {
+            names.join(",")
+        }
+    }
+
     fn parse(value: &str) -> Self {
         let names: Vec<&str> = value
             .split(',')

@@ -209,13 +209,20 @@ dsh-glance --status             # Print connection, main window, and companion d
 dsh-glance --quit               # Quit the running daemon gracefully
 ```
 
+By default only `warning` and above is logged (timestamps, level and module target included).
 Debug flags via `DSH_GLANCE_DEBUG` (comma-separated):
 - `1` or `true`: enables `log,console,heartbeat`
-- `log`: defaults `RUST_LOG` to `debug`
-- `console`: forwards WebView `console` messages to stdout
+- `log`: defaults `RUST_LOG` to `debug`, records recent log lines and writes a crash report to
+  `~/.local/state/dsh-glance/crash-*.log` when the WebKit page process dies (reason, URI, window
+  state, environment and recent log ring buffer)
+- `console`: forwards WebView `console` messages, uncaught exceptions and unhandled rejections to the log
+  (and lets the injected menu script emit placement traces)
 - `heartbeat`: logs main-window state every 2 seconds while visible
 - `wayland`, `gdk`: enables `WAYLAND_DEBUG=client` or `GDK_DEBUG=events,frames`
 - `eval`: enables `dsh-glance --eval <SCRIPT>` (executes JS inside the authenticated DSH page; disabled unless explicitly enabled)
+
+From the project directory, `just run --debug` builds the debug binary, stops the running instance
+and starts it with `DSH_GLANCE_DEBUG=1 --open-main`.
 
 ## Wayland & niri Integration
 

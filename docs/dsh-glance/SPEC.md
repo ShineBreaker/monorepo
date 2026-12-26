@@ -100,7 +100,7 @@
     ├── auth.rs                 # 登录引导 URL 与浏览器会话 cookie 的读写、凭据脱敏
     ├── retry.rs                # 5 次线性退避重连状态机（5s/10s/15s/20s/25s）
     ├── dsh_client.rs           # 原生 DSH HTTP/RPC 与 mux 事件流客户端、四态归一化、连接桥（立即尝试 + 5 次重试/断线重连）；TUI 工作区模式经 connect_for_tui 只读登录且不写回 cookie
-    ├── logging.rs              # 极简日志：RUST_LOG 级别，落笔前给凭据打码
+    ├── logging.rs              # 日志：默认 warn，RUST_LOG 覆盖；时间戳/级别/模块目标、凭据打码、环形缓冲与崩溃报告
     ├── debug.rs                # 调试开关 DSH_GLANCE_DEBUG：日志级别、协议跟踪、--status / --eval 放行
     ├── style.rs                # 应用自己的样式表：装进显示器，并绑上系统的明暗偏好
     ├── blur.rs                 # 自持毛玻璃后端选择与窗口生命周期（GTK >= 4.24 CSS / < 4.24 Wayland）
@@ -163,7 +163,7 @@
   - `dsh-glance --eval <SCRIPT>`：在已加载的页面里执行一段脚本并回显 JSON 结果。它等于在本机已登录的 DSH 会话里执行任意脚本，只在调试模式点名 `eval` 时可用（见下）。
   - `dsh-glance --quit`：优雅退出常驻进程。
   - `dsh-glance --tui [DIR]`：启动前台终端形态（§4.10）。仅当程序名后的首个原始参数为 `--tui` 时，在 `sanitize_guix_locpath`、`debug::init_from_env`、`logging::init` 与创建 `gtk4::Application` 之前进入 `tui::run`；不初始化 GTK/WebKit、不依赖 `DISPLAY`/`WAYLAND_DISPLAY`、不注册 GApplication、不走 IPC，可与常驻 GUI 实例并存。默认以当前目录为工作区直接进入对话首页；可选 `DIR` 展开 `~`、相对路径按当前目录解析并规范化为绝对目录，目录不存在/不是目录或参数非法（额外参数、重复 `--tui`、以 `-` 开头的第二参数）在进入 raw mode 前输出本地化错误并以退出码 `2` 结束；首个参数不是 `--tui` 的调用完全走既有路径（包括 `--open-session --tui`，其中 `--tui` 仍按既有语义作为 session id）。需要 stdin 与 stdout 均为交互 TTY（否则输出本地化错误并以退出码 `1` 结束）。退出码：`0` 正常退出（普通状态且无弹层/帮助/活跃 run 时 `Ctrl+Q`）、`1` 启动配置错误或非 TTY/终端初始化/渲染致命错误、`2` 参数或目录错误、`130` Ctrl+C（运行中首次停止当前生成、第二次退出）/SIGINT、`143` SIGTERM；panic 由 Rust 默认退出码退出并尽力恢复终端。正常退出、错误、Ctrl-C/SIGINT、SIGTERM、panic 都恢复 raw mode/alternate screen 并发送 Show 光标；退出不发送 OSC `state=clear`。详见 §4.10。
-- 调试开关 `DSH_GLANCE_DEBUG`（逗号分隔的开关名，只放开日志与观测手段，不改变程序行为）：`1`/`true` 等于 `log,console,heartbeat`；`log` 让 `RUST_LOG` 未设时的日志级别为 debug，`console` 把页面的 console 消息写到 stdout，`heartbeat` 在主窗口可见时每两秒报告一次状态，`wayland` 与 `gdk` 分别打开 `WAYLAND_DEBUG=client` 与 `GDK_DEBUG=events,frames` 跟踪，`eval` 放开 `--eval`。
+- 调试开关 `DSH_GLANCE_DEBUG`（逗号分隔的开关名，只放开日志与观测手段，不改变程序行为）：`1`/`true` 等于 `log,console,heartbeat`；未开调试时日志只输出 warning 及以上（每行带本地时间、级别与模块目标，落笔前凭据打码，最近 1000 行留在环形缓冲）；`log` 让 `RUST_LOG` 未设时的日志级别为 debug，并在 WebKit 页面进程终止时把原因、URI、窗口状态、环境白名单与最近日志写成 `$XDG_STATE_HOME/dsh-glance/crash-*.log`（缺省 `~/.local/state/dsh-glance`）；`console` 把页面的 console、未捕获异常与未处理的 Promise 拒绝转发到原生日志，并在页面声明 `__dshGlanceDebug` 让菜单定位脚本输出 adopt/place trace；`heartbeat` 在主窗口可见时每两秒报告一次状态；`wayland` 与 `gdk` 分别打开 `WAYLAND_DEBUG=client` 与 `GDK_DEBUG=events,frames` 跟踪；`eval` 放开 `--eval`。
 
 ## 4. 关键子系统详细设计
 
@@ -283,7 +283,7 @@
    - 兼容与菜单定位修正（始终注入，不随 `main_window.inject_transparent_css` 关闭）：
      - 透明底色的令牌回退链末端是设置插件注入的 `--base00`（画布，主画布与全屏设置面板）与 `--base01`（侧栏），再末端才是写死的主题色；这样 U1 主题切换后透明层随配色走，插件未注入时首帧用写死色降级。
      - WebKitGTK 2.50.3 对 DSH 菜单的两处绘制缺陷——0×0 的 `position: fixed` 锚点（`[style*="anchor-name"][style*="width: 0px"][style*="height: 0px"]`）上的 `position-anchor` 浮层扩成 1px 并 `pointer-events: none`；`[role="menu"] [class$="_itemLabel"]` 改为 `overflow: visible` + `text-overflow: clip`。
-     - 菜单定位脚本（`WEBKIT_MENU_SCRIPT`，文档开始加载时注入，并在节点移除时清理 `ResizeObserver`）：接管 `position: fixed` 的 `[role="menu"][data-anchor-side][data-menu-material]` 浮层，同时在初始化与 DOM 变化时为宿主官方全屏设置页容器（只认以 `_panel` 结尾的 `[data-shortcut-modal="settings"]`）同步 `data-dsh-glance-fullpanel` 属性；DS Bot 的设置意图对话框由 `dsh-glance-dsbot-plugin` 单独维护全屏属性，不在此列。
+     - 菜单定位脚本（`WEBKIT_MENU_SCRIPT`，文档开始加载时注入，并在节点移除时清理 `ResizeObserver`）：接管 `position: fixed` 的 `[data-menu-material]` 浮层中声明了 `data-anchor-side`（`top`/`bottom`）或由 `position-area` 定位的菜单（DSH 0.4 的模型选择浮层 `[data-model-menu]` 属于后者）：关掉内核的 `position-area`、`position-try-fallbacks` 与纵向自对齐，按上下可用空间用 `anchor()` 显式写 inset（`position-area` 菜单横向保留原来的对齐边，并按自身 margin 计间距）；触发器的 `anchor-name` 写在样式表里而不是内联样式时，按计算值查找锚点。脚本同时在文档开始时包装 `Element.prototype.setAttribute`，忽略 `aria-activedescendant` 写入，绕开 WebKitGTK 2.50.3 的 AT-SPI `ActiveDescendantChanged` 空指针崩溃（模型菜单搜索框随悬停/键盘高亮改写该属性；高亮与键盘导航走 React 状态，不依赖 DOM 属性）。同时在初始化与 DOM 变化时为宿主官方全屏设置页容器（只认以 `_panel` 结尾的 `[data-shortcut-modal="settings"]`）同步 `data-dsh-glance-fullpanel` 属性；DS Bot 的设置意图对话框由 `dsh-glance-dsbot-plugin` 单独维护全屏属性，不在此列。
    - 字体：WebKit 的 WebProcess 运行在 bwrap 沙箱里，看不到用户 `fontconfig` 的通用族别名（`sans-serif`/`serif`/`monospace` 会全部落到同一个等宽兜底字体，字形像等宽且基线偏高）。UI 进程在创建 WebView 后用 Pango 按系统 fontconfig 把这三个通用族解析成真实字体族名，再写入 `WebSettings` 的 default / sans-serif / serif / monospace 字体族，使主窗口字体与浏览器一致。隔离 `XDG_CONFIG_HOME` 调试主窗口时，要同时让该目录下能读到用户的 `fontconfig/fonts.conf`（软链即可），否则 UI 进程也解析不到别名。
    - 毛玻璃由 `src/blur.rs` 统一施加，受配置项 `main_window.blur` 控制。
    - 原生页（状态/错误、欢迎向导、连接页）整页铺一层与 WebView 页面外壳同强度的遮罩：亮色主题 `alpha(#ffffff, 0.86)`、暗色主题 `alpha(#151517, 0.50)`；状态/错误页不套卡片，遮罩本身就是带色背景，转圈/标题/说明/重试按钮垂直水平居中直接叠在其上（文字亮色 `#1f2329`、暗色 `#ececf1`）。欢迎向导与独立连接页的半透明卡片叠在遮罩上（亮色白底 88%、深色文字 `#1f2329`；暗色 `#1c1c24` 底 82%、`#ececf1` 文字），顶部提示条亮色白底 92%、暗色 `#1c1c24` 86%。WebView 页不套这层遮罩——页面自己的注入 CSS 已画了 86%/50% 的外壳底色，套两份会叠成双层白底。样式表里的 `prefers-color-scheme` 媒体查询按 §2 第 9 条绑到系统偏好上。DSH 页面默认也跟随系统：它读取 WebKit 报给页面的 `prefers-color-scheme`。
@@ -645,7 +645,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 | `just code-test` | 运行全部测试 |
 | `just code-verify` | 提交前检查：格式 + 架构/多语言检查 + lint + 测试 + check（`code-fmt-check`、`code-arch`、`code-lint`、`code-test`、`code-check`） |
 | `just app-build` | 编译 release 二进制 |
-| `just app-run *ARGS` | 构建并运行 debug 版（构建在 Guix 环境里，二进制在普通环境执行） |
+| `just app-run *ARGS` | 构建并运行 debug 版（构建在 Guix 环境里，二进制在普通环境执行；日志只输出 warning 及以上）；加 `--debug` 时停掉现有实例并以 `DSH_GLANCE_DEBUG=1 --open-main` 启动（完整日志、页面 console、崩溃报告），即 `just run --debug` |
 | `just app-run-release *ARGS` | 构建并运行 release 版（同上） |
 | `just app-debug *ARGS` | 调试模式运行 release（`DSH_GLANCE_DEBUG` 默认 `1`，`RUST_LOG` 默认 `debug`；普通终端执行） |
 | `just test-blur` | 毛玻璃视觉验收（需要 `grim`） |

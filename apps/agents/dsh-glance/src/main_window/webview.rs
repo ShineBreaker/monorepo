@@ -244,17 +244,44 @@ html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host=
 /// 但自对齐与回退链的求解会随锚点所在行的位置算错（实测偏移 477px），空间充足时也会被
 /// 误判成放不下，于是下拉浮层跑到上面几个板块去。
 ///
+/// 模型选择浮层（`[data-model-menu]`）换了一套写法：`position-area: top span-left` +
+/// `@position-try` 回退链（含 `--dsh-model-tall` / `--dsh-model-viewport`），触发器还把
+/// 它的 `anchor-name` 写在样式表里而不是内联样式上。这个内核在同一套求解里会算出离谱的
+/// inset（实测视口 700px 时 top 是几千像素），回退链被选中时直接把它摆到视口之外，WebKit
+/// 页面进程随之崩溃。这里把它一并接管：关掉 `position-area` 与回退链，按锚点坐标写 inset，
+/// 横向沿用原来的对齐边（`span-left` / `justify-self: end` 右对齐，其余左对齐）。
+///
 /// 这里只接管 portal 出来的菜单浮层：关掉回退链与纵向自对齐，按上下空间直接写 inset。
-/// inset 仍用 `anchor()` 表达，滚动时由内核跟着锚点走。横向声明保持 DSH 原样（横向上没有
-/// 算错）；就地渲染的浮层、从右侧展开的子菜单不在此列。浮层靠 DSH 的 `data-*` 属性识别，
-/// 不依赖带哈希的类名；DSH 改了这些约定时脚本静默失效，退回内核自己的定位。
+/// inset 仍用 `anchor()` 表达，滚动时由内核跟着锚点走；就地渲染的浮层、从右侧展开的子菜单
+/// 不在此列。浮层靠 DSH 的 `data-*` 属性识别，不依赖带哈希的类名；DSH 改了这些约定时脚本
+/// 静默失效，退回内核自己的定位。
 const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
   'use strict';
+  // WebKitGTK 2.50.3 的 AT-SPI 无障碍桥在 aria-activedescendant 变化时发出的
+  // ActiveDescendantChanged 信号会解引用空的 AT-SPI 对象并 SIGSEGV（模型菜单展开后鼠标
+  // 划过选项、React 把高亮同步到搜索框的 aria-activedescendant 即可触发）。
+  // 高亮和键盘导航走 React 状态，不依赖这个 DOM 属性，直接拦掉写入避开内核缺陷。
+  const setAttribute = Element.prototype.setAttribute;
+  if (!setAttribute || !setAttribute.__dshGlanceAriaGuard) {
+    const guardedSetAttribute = function (name, value) {
+      if (String(name).toLowerCase() === 'aria-activedescendant') return undefined;
+      return setAttribute ? setAttribute.call(this, name, value) : undefined;
+    };
+    guardedSetAttribute.__dshGlanceAriaGuard = true;
+    Element.prototype.setAttribute = guardedSetAttribute;
+  }
   if (typeof MutationObserver !== 'function' || typeof ResizeObserver !== 'function') return;
 
-  const MENU = '[role="menu"][data-anchor-side][data-menu-material]';
+  const MENU = '[data-menu-material]';
   const GAP = 4;
   const EDGE = 12;
+  // 调试模式（页面诊断桥注入 __dshGlanceDebug）下把接管决策转发到原生日志。
+  const trace = (...args) => {
+    if (!window.__dshGlanceDebug) return;
+    try {
+      console.debug('[dsh-glance/menu]', ...args);
+    } catch {}
+  };
   // 只认宿主官方设置面板（带 data-shortcut-modal="settings" 的 _panel）；DS Bot 的设置意图
   // 对话框也复用了这个属性，但类名是 bt-intent / bt-settings，属于独立插件的适配范围。
   const FULL_PANEL_OFFICIAL = "[data-shortcut-modal='settings'][class$='_panel']";
@@ -344,11 +371,25 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
   };
   const managed = new Set();
   const anchors = new WeakMap();
+  // 被接管的浮层状态：优先方向、是否由 position-area 摆放、横向是否靠右对齐。
+  const placements = new WeakMap();
   let queued = null;
 
   const topLimit = popup => {
     const overlay = parseFloat(getComputedStyle(popup).getPropertyValue('--dsh-frame-overlay-top'));
     return Number.isFinite(overlay) && overlay > EDGE ? overlay : EDGE;
+  };
+
+  const positionAreaOf = element => {
+    const area = getComputedStyle(element).positionArea;
+    return typeof area === 'string' && area !== '' && area !== 'none' ? area : '';
+  };
+
+  const anchorNameOf = element => {
+    const inline = element.style ? element.style.getPropertyValue('anchor-name').trim() : '';
+    if (inline !== '') return inline;
+    const computed = getComputedStyle(element);
+    return computed && typeof computed.anchorName === 'string' ? computed.anchorName.trim() : '';
   };
 
   const anchorOf = popup => {
@@ -359,16 +400,25 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
       cached &&
       cached.isConnected !== false &&
       cached.style &&
-      cached.style.getPropertyValue('anchor-name').trim() === name
+      anchorNameOf(cached) === name
     ) {
       return cached;
     }
     anchors.delete(popup);
     const elements = document.querySelectorAll('[style*="anchor-name"]');
     for (let index = 0; index < elements.length; index += 1) {
-      if (elements[index].style.getPropertyValue('anchor-name').trim() === name) {
+      if (anchorNameOf(elements[index]) === name) {
         anchors.set(popup, elements[index]);
         return elements[index];
+      }
+    }
+    // 模型选择器的触发器把 anchor-name 写在样式表里（类名 + 内联 --dsh-model-anchor），
+    // 内联样式上看不到，只能按计算值在可聚焦控件里再找一遍。
+    const candidates = document.querySelectorAll('button, a, input, textarea, select, [role="button"], [style*="--dsh-model-anchor"]');
+    for (let index = 0; index < candidates.length; index += 1) {
+      if (anchorNameOf(candidates[index]) === name) {
+        anchors.set(popup, candidates[index]);
+        return candidates[index];
       }
     }
     return null;
@@ -379,6 +429,7 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
     resizeObserver.unobserve(popup);
     managed.delete(popup);
     anchors.delete(popup);
+    placements.delete(popup);
   };
 
   const place = popup => {
@@ -386,35 +437,42 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
       releasePopup(popup);
       return;
     }
-    // 子菜单从右侧展开，走的是另一套锚点，不在这里接管。
-    const side = popup.getAttribute('data-anchor-side');
-    if (side !== 'bottom' && side !== 'top') {
+    const state = placements.get(popup);
+    if (!state) {
       releasePopup(popup);
       return;
     }
     const anchor = anchorOf(popup);
-    if (!anchor) return;
+    if (!anchor) {
+      trace('anchor not found for', getComputedStyle(popup).positionAnchor);
+      return;
+    }
     const style = popup.style;
     const rect = anchor.getBoundingClientRect();
     const height = popup.offsetHeight;
     const top = topLimit(popup);
-    const fitsBelow = rect.bottom + GAP + height <= window.innerHeight - EDGE;
-    const fitsAbove = rect.top - GAP - height >= top;
+    const computed = getComputedStyle(popup);
+    // position-area 菜单的间距写在 margin 里（上方 8px、下方 12px），不再另加 GAP。
+    const gap = state.usesArea ? 0 : GAP;
+    const marginTop = parseFloat(computed.marginTop) || 0;
+    const marginBottom = parseFloat(computed.marginBottom) || 0;
+    const fitsBelow = rect.bottom + gap + marginTop + height <= window.innerHeight - EDGE;
+    const fitsAbove = rect.top - gap - marginBottom - height >= top;
     const below = () => {
-      style.setProperty('top', `max(${top}px, calc(anchor(bottom) + ${GAP}px))`, 'important');
+      style.setProperty('top', `max(${top}px, calc(anchor(bottom) + ${gap}px))`, 'important');
       style.setProperty('bottom', 'auto', 'important');
     };
     const above = () => {
       // anchor() 用在 bottom 上时量的是「到包含块底边的距离」，要离锚点多远就加多少。
       style.setProperty('top', 'auto', 'important');
-      style.setProperty('bottom', `calc(anchor(top) + ${GAP}px)`, 'important');
+      style.setProperty('bottom', `calc(anchor(top) + ${gap}px)`, 'important');
     };
-    // 横向声明（左右对齐按钮那一套）保持 DSH 原样：anchor() 在横向上没有算错。
+    // 纵向自对齐同样交给脚本：内核的 align-self 与回退链在锚点行变化时会算错。
     style.setProperty('align-self', 'auto', 'important');
     style.setProperty('position-try-fallbacks', 'none', 'important');
     // 先按 DSH 声明的方向摆，放不下再翻到另一侧。
-    const candidates = side === 'top' ? [above, below] : [below, above];
-    const room = side === 'top' ? [fitsAbove, fitsBelow] : [fitsBelow, fitsAbove];
+    const candidates = state.side === 'top' ? [above, below] : [below, above];
+    const room = state.side === 'top' ? [fitsAbove, fitsBelow] : [fitsBelow, fitsAbove];
     const choice = room.indexOf(true);
     if (choice !== -1) {
       candidates[choice]();
@@ -423,6 +481,15 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
       style.setProperty('top', `${top}px`, 'important');
       style.setProperty('bottom', 'auto', 'important');
     }
+    trace('placed', {
+      side: state.side,
+      area: state.usesArea,
+      anchor: { top: Math.round(rect.top), bottom: Math.round(rect.bottom) },
+      height,
+      fitsBelow,
+      fitsAbove,
+      direction: choice === -1 ? 'pin-top' : state.side === 'top' ? (choice === 0 ? 'above' : 'below') : (choice === 0 ? 'below' : 'above'),
+    });
   };
 
   const flush = () => {
@@ -434,13 +501,65 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
     if (queued === null) queued = requestAnimationFrame(flush);
   };
 
-  const resizeObserver = new ResizeObserver(schedule);
+  const resizeObserver = new ResizeObserver(entries => {
+    if (window.__dshGlanceDebug) {
+      trace('resize', entries.map(entry => ({
+        width: Math.round(entry.contentRect.width),
+        height: Math.round(entry.contentRect.height),
+      })));
+    }
+    schedule();
+  });
 
   const adopt = popup => {
-    const side = popup.getAttribute('data-anchor-side');
-    if (side !== 'bottom' && side !== 'top') return;
-    if (managed.has(popup) || getComputedStyle(popup).position !== 'fixed') return;
+    if (managed.has(popup)) return;
+    const computed = getComputedStyle(popup);
+    if (computed.position !== 'fixed') return;
+    const explicit = popup.getAttribute('data-anchor-side');
+    const area = positionAreaOf(popup);
+    const usesArea = area !== '';
+    // 只接管上下方向的主菜单（子菜单从右侧展开，走另一套锚点）；带 position-area 的菜单
+    // 没有 data-anchor-side，方向从 position-area 里读。
+    if (!usesArea && explicit !== 'bottom' && explicit !== 'top') return;
+    let side = explicit;
+    if (side !== 'bottom' && side !== 'top') {
+      side = /(^|\s)top(\s|$)/.test(area) ? 'top' : 'bottom';
+    }
+    const justify = typeof computed.justifySelf === 'string' ? computed.justifySelf.trim() : '';
+    const state = {
+      side,
+      usesArea,
+      alignEnd: /end$/i.test(justify) || /(^|\s)span-left(\s|$)/.test(area),
+    };
+    trace('adopt', {
+      side,
+      area,
+      alignEnd: state.alignEnd,
+      anchor: computed.positionAnchor,
+      position: computed.position,
+      tag: popup.tagName,
+      attrs: ['data-model-menu', 'data-menu-material', 'data-anchor-side', 'role']
+        .map(name => [name, popup.getAttribute(name)])
+        .filter(([, value]) => value !== null),
+    });
     managed.add(popup);
+    placements.set(popup, state);
+    // 接管后立即关掉内核的回退链与纵向自对齐，避免在第一次 place() 之前还走有缺陷的求解。
+    popup.style.setProperty('align-self', 'auto', 'important');
+    popup.style.setProperty('position-try-fallbacks', 'none', 'important');
+    if (usesArea) {
+      // position-area 的菜单（模型选择）先在原地读方向，再关掉 position-area；
+      // 横向用 anchor() 保住原来的对齐边，纵向由 place() 按上下空间摆放。
+      popup.style.setProperty('position-area', 'none', 'important');
+      popup.style.setProperty('justify-self', 'auto', 'important');
+      if (state.alignEnd) {
+        popup.style.setProperty('left', 'auto', 'important');
+        popup.style.setProperty('right', 'anchor(right)', 'important');
+      } else {
+        popup.style.setProperty('left', 'anchor(left)', 'important');
+        popup.style.setProperty('right', 'auto', 'important');
+      }
+    }
     // 打开动画期间内容高度还可能变，尺寸一变就重新摆一次；共用一个观察器，撤下时解绑。
     resizeObserver.observe(popup);
     place(popup);
@@ -486,6 +605,64 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
   };
   window.addEventListener('scroll', onViewportChange, { capture: true, passive: true });
   window.addEventListener('resize', onViewportChange);
+})();
+"##;
+
+/// 调试模式（`DSH_GLANCE_DEBUG` 含 `console`）的页面诊断桥：把页面的 console 输出、
+/// 未捕获异常与未处理的 Promise 拒绝转发到原生日志，带时间戳与模块目标落盘。
+/// 同时在页面里声明 `window.__dshGlanceDebug = true`，菜单定位脚本据此输出 adopt/place 轨迹。
+/// 只挂在调试模式：普通运行不注册、不注入，页面的 console 不会进入日志。
+const PAGE_CONSOLE_SCRIPT: &str = r##";(() => {
+  'use strict';
+  window.__dshGlanceDebug = true;
+  const handler = window.webkit?.messageHandlers?.dshGlanceConsole;
+  if (!handler) return;
+  const describe = value => {
+    if (typeof value === 'string') return value;
+    if (value instanceof Error) return value.stack || `${value.name}: ${value.message}`;
+    try {
+      const json = JSON.stringify(value);
+      return json === undefined ? String(value) : json;
+    } catch {
+      return String(value);
+    }
+  };
+  const send = (level, args) => {
+    try {
+      handler.postMessage(JSON.stringify({ level, text: args.map(describe).join(' ') }));
+    } catch {}
+  };
+  for (const level of ['debug', 'log', 'info', 'warn', 'error']) {
+    const original = console[level];
+    console[level] = function (...args) {
+      send(level, args);
+      if (typeof original === 'function') return original.apply(this, args);
+    };
+  }
+  window.addEventListener('error', event => {
+    if (event.message) {
+      send('error', [`Uncaught ${event.message} @ ${event.filename || '?'}:${event.lineno || 0}:${event.colno || 0}`]);
+    }
+  }, true);
+  window.addEventListener('unhandledrejection', event => {
+    send('error', [`Unhandled rejection: ${describe(event.reason)}`]);
+  });
+  const describeTarget = target => {
+    if (!(target instanceof Element)) return String(target);
+    const hit = target.closest('button, [role="menuitem"], [role="menuitemradio"], input, textarea, [role="menu"], [data-model-menu]') || target;
+    const role = hit.getAttribute('role');
+    const interactive = hit.tagName === 'BUTTON' || hit.tagName === 'INPUT' || hit.tagName === 'TEXTAREA' ||
+      role === 'menuitem' || role === 'menuitemradio' || role === 'option' || role === 'searchbox' || role === 'button';
+    const label = interactive
+      ? (hit.getAttribute('aria-label') || hit.getAttribute('title') || (hit.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40))
+      : '';
+    return `${hit.tagName.toLowerCase()}${role ? `[${role}]` : ''}${label ? ` "${label}"` : ''}`;
+  };
+  for (const type of ['pointerdown', 'click']) {
+    document.addEventListener(type, event => {
+      send('debug', [`${type} (${Math.round(event.clientX)},${Math.round(event.clientY)}) ${describeTarget(event.target)}`]);
+    }, true);
+  }
 })();
 "##;
 
@@ -550,6 +727,9 @@ const PASTE_BRIDGE_SCRIPT: &str = r##";(() => {
 
 /// 页面脚本向原生侧请求读取剪贴板图片的 script message 名称。
 const PASTE_HANDLER: &str = "dshGlancePaste";
+
+/// 调试模式页面 console 桥的 script message 名。
+const CONSOLE_HANDLER: &str = "dshGlanceConsole";
 
 /// DSH WebUI 记录「当前会话」的 localStorage 键；它自己的端到端测试也靠预置这个键打开会话。
 const CURRENT_SESSION_KEY: &str = "dsh.sessions.current";
@@ -686,6 +866,16 @@ fn redact_uri_for_log(uri: &str) -> String {
     }
 }
 
+/// 日志行截断：页面 console 可能一次打出很大的对象，只保留前 `limit` 个字符并加省略号。
+fn truncate_log_line(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(limit).collect();
+    cut.push('…');
+    cut
+}
+
 fn launch_external(view: &WebView, uri: &str) {
     let parent = view.root().and_downcast::<gtk4::Window>();
     let safe_uri = redact_uri_for_log(uri);
@@ -773,6 +963,10 @@ fn watch_navigation(view: &WebView, origin: &Rc<RefCell<Option<Url>>>) {
         let Some(origin) = origin.as_ref() else {
             return false;
         };
+        log::debug!(
+            "navigation policy: uri={} new_window={is_new_window} clicked={clicked}",
+            redact_uri_for_log(&uri)
+        );
         if classify_navigation(origin, &uri, is_new_window) == NavigationTarget::External {
             // 仅用户主动点击才唤起系统浏览器；脚本程序化跨源跳转一律拦截，避免接管可信壳层。
             if clicked {
@@ -871,6 +1065,36 @@ impl Shell {
     /// 创建后尚未导航：先用 [`Self::load`] 装入 cookie。
     pub fn new(config: &MainWindowConfig) -> Self {
         let content = UserContentManager::new();
+        let debug = crate::debug::flags();
+        // 调试模式的页面诊断桥：先于其他脚本注入，才能连页面启动阶段的 console/error 一起接住。
+        if debug.console {
+            content.register_script_message_handler(CONSOLE_HANDLER, None);
+            content.add_script(&UserScript::new(
+                PAGE_CONSOLE_SCRIPT,
+                UserContentInjectedFrames::TopFrame,
+                UserScriptInjectionTime::Start,
+                &[],
+                &[],
+            ));
+            content.connect_script_message_received(Some(CONSOLE_HANDLER), |_, value| {
+                if !value.is_string() {
+                    return;
+                }
+                let raw = value.to_str();
+                let Ok(payload) = serde_json::from_str::<serde_json::Value>(raw.as_str()) else {
+                    return;
+                };
+                let level = payload
+                    .get("level")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("log");
+                let text = payload
+                    .get("text")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("");
+                log::info!("page console [{level}] {}", truncate_log_line(text, 2000));
+            });
+        }
         // 兼容样式、菜单定位脚本与透明样式互相独立：前两者不随 `inject_transparent_css` 开关。
         content.add_style_sheet(&UserStyleSheet::new(
             WEBKIT_COMPAT_CSS,
@@ -952,11 +1176,7 @@ impl Shell {
             settings.set_enable_smooth_scrolling(true);
             settings.set_enable_webgl(true);
             settings.set_enable_back_forward_navigation_gestures(true);
-            let debug = crate::debug::flags();
             settings.set_enable_developer_extras(debug.eval || debug.console);
-            if debug.console {
-                settings.set_enable_write_console_messages_to_stdout(true);
-            }
         }
         let origin = Rc::new(RefCell::new(None));
         watch_navigation(&view, &origin);
@@ -1501,12 +1721,13 @@ mod tests {
     #[test]
     fn the_webkit_menu_script_repositions_portaled_menus_by_data_attributes() {
         let script = super::WEBKIT_MENU_SCRIPT;
-        assert!(script.contains(r#"[role="menu"][data-anchor-side][data-menu-material]"#));
         for needle in [
-            "calc(anchor(bottom) + ${GAP}px)",
-            "calc(anchor(top) + ${GAP}px)",
+            "const MENU = '[data-menu-material]';",
+            "calc(anchor(bottom) + ${gap}px)",
+            "calc(anchor(top) + ${gap}px)",
             "'position-try-fallbacks', 'none', 'important'",
             "'align-self', 'auto', 'important'",
+            "popup.getAttribute('data-anchor-side')",
         ] {
             assert!(script.contains(needle), "{needle}");
         }
@@ -1527,6 +1748,61 @@ mod tests {
         // CSS Modules 的类名形如「哈希_原名」，带下划线前缀的类名一段都不能出现。
         assert!(!script.contains("_portal"), "不得依赖带哈希的类名");
         assert!(!script.contains("_list"), "不得依赖带哈希的类名");
+    }
+
+    /// DSH 0.4 的模型选择浮层（`[data-model-menu]`）用 `position-area` + `@position-try`
+    /// 定位，没有 `data-anchor-side`，触发器的 `anchor-name` 还写在样式表里而不是内联样式上。
+    /// 脚本必须也接管它：关掉 `position-area`、回退链与自对齐，按锚点写 inset，并补上按
+    /// 计算值查找锚点。
+    #[test]
+    fn the_webkit_menu_script_takes_over_position_area_menus() {
+        let script = super::WEBKIT_MENU_SCRIPT;
+        for needle in [
+            "positionAreaOf(popup)",
+            "positionArea",
+            "span-left",
+            "'position-area', 'none', 'important'",
+            "'justify-self', 'auto', 'important'",
+            "'right', 'anchor(right)'",
+            "'left', 'anchor(left)'",
+            "computed.anchorName",
+            "button, a, input, textarea, select, [role=\"button\"], [style*=\"--dsh-model-anchor\"]",
+        ] {
+            assert!(script.contains(needle), "{needle}");
+        }
+    }
+
+    /// WebKitGTK 2.50.3 在 aria-activedescendant 变化时发出 AT-SPI 信号会解引用空对象崩溃；
+    /// 脚本必须在 React 挂载前拦下该属性的写入（模型菜单的搜索框会随悬停高亮改写它）。
+    #[test]
+    fn the_webkit_menu_script_blocks_active_descendant_writes() {
+        let script = super::WEBKIT_MENU_SCRIPT;
+        assert!(script.contains("'aria-activedescendant'"));
+        assert!(script.contains("Element.prototype.setAttribute = guardedSetAttribute"));
+        assert!(script.contains("__dshGlanceAriaGuard"));
+    }
+
+    /// 调试模式的页面诊断桥只在调试模式注入：它把 console 与未捕获错误转给原生，
+    /// 并在页面里声明 `__dshGlanceDebug` 供菜单脚本输出 trace。
+    #[test]
+    fn the_page_console_script_bridges_console_and_errors_for_debug_mode() {
+        let script = super::PAGE_CONSOLE_SCRIPT;
+        for needle in [
+            "window.__dshGlanceDebug = true",
+            "window.webkit?.messageHandlers?.dshGlanceConsole",
+            "console[level] = function",
+            "window.addEventListener('error'",
+            "unhandledrejection",
+            "handler.postMessage(JSON.stringify",
+            "for (const type of ['pointerdown', 'click'])",
+            "describeTarget(event.target)",
+        ] {
+            assert!(script.contains(needle), "{needle}");
+        }
+        let menu = super::WEBKIT_MENU_SCRIPT;
+        assert!(menu.contains("window.__dshGlanceDebug"));
+        assert!(menu.contains("trace('adopt'"));
+        assert!(menu.contains("trace('placed'"));
     }
 
     /// 粘贴桥脚本只在页面自己拿不到图片文件时接管，合成 paste 必须带 DataTransfer

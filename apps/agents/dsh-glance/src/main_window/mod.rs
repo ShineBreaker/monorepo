@@ -21,6 +21,7 @@ use gtk4::{
 };
 use onboarding::{ConnectionPage, OnboardingPage};
 use std::cell::{Cell, RefCell};
+use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 use std::time::SystemTime;
 use url::Url;
@@ -957,12 +958,38 @@ impl MainWindow {
         {
             let this = Weak::clone(&self.weak);
             let current = Rc::downgrade(&shell);
-            shell.view.connect_web_process_terminated(move |_, reason| {
-                log::error!("the WebKit process behind the DSH page is gone: {reason:?}");
-                when_page_is_current(&this, &current, |main| {
-                    main.page_failed(LocalizedMessage::new("mw.error.process_terminated"));
+            shell
+                .view
+                .connect_web_process_terminated(move |view, reason| {
+                    log::error!("the WebKit process behind the DSH page is gone: {reason:?}");
+                    let mut details = String::new();
+                    let _ = writeln!(details, "reason: {reason:?}");
+                    let _ = writeln!(details, "uri: {:?}", view.uri());
+                    let _ = writeln!(details, "title: {:?}", view.title());
+                    let _ = writeln!(details, "webview: {}x{}", view.width(), view.height());
+                    if let Some(main) = this.upgrade() {
+                        let _ = writeln!(details, "{}", main.describe());
+                        let _ = writeln!(
+                            details,
+                            "window: {}x{} scale={}",
+                            main.window.width(),
+                            main.window.height(),
+                            main.window.scale_factor()
+                        );
+                    }
+                    let _ = writeln!(details, "{}", crate::logging::environment_summary());
+                    log::debug!("web process terminated details:\n{details}");
+                    if crate::debug::flags().log {
+                        if let Some(path) =
+                            crate::logging::write_crash_report("web process terminated", &details)
+                        {
+                            log::error!("crash report written: {}", path.display());
+                        }
+                    }
+                    when_page_is_current(&this, &current, |main| {
+                        main.page_failed(LocalizedMessage::new("mw.error.process_terminated"));
+                    });
                 });
-            });
         }
         {
             let mut state = self.state.borrow_mut();

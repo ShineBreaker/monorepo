@@ -10,6 +10,7 @@ description: dsh-glance 主窗口、连接桥、WebKit 与原生悬浮窗的排�
 ## 1. 先问常驻进程
 
 ```sh
+just run --debug           # 停掉现有实例，以 DSH_GLANCE_DEBUG=1 --open-main 运行 debug 版（最省事）
 just app-build && just app-debug                          # DSH_GLANCE_DEBUG=1：debug 日志、页面 console、主窗口心跳
 target/release/dsh-glance --open-main
 target/release/dsh-glance --status                # 随时可问，不含任何凭据
@@ -18,12 +19,13 @@ target/release/dsh-glance --eval 'document.title'
 target/release/dsh-glance --quit
 ```
 
+常规运行（`just run` / `just app-run`）只输出 warning 及以上；每行带本地时间、级别与模块目标。
 `DSH_GLANCE_DEBUG` 是逗号分隔的开关名，`1`/`true` 等于 `log,console,heartbeat`：
 
 | 开关 | 作用 |
 |---|---|
-| `log` | `RUST_LOG` 没设时日志级别用 debug |
-| `console` | 页面的 console 消息写到 stdout |
+| `log` | `RUST_LOG` 没设时日志级别用 debug；WebKit 页面进程终止时写 `~/.local/state/dsh-glance/crash-*.log`（原因、URI、窗口状态、环境、最近 1000 行日志） |
+| `console` | 页面的 console、未捕获异常与未处理 Promise 拒绝转发到日志（带时间戳）；同时打开菜单定位脚本的 adopt/place trace |
 | `heartbeat` | 主窗口可见时每两秒报告一次状态 |
 | `wayland` | `WAYLAND_DEBUG=client`，看协议往返 |
 | `gdk` | `GDK_DEBUG=events,frames`，看 GDK 的事件与帧时钟 |

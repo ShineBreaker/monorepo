@@ -8,6 +8,42 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ## [Unreleased]
 
+### Added
+
+- Debug mode now carries enough context to diagnose a WebKit crash: log lines
+  get local timestamps and module targets, the page console, uncaught JS errors
+  and unhandled rejections are forwarded to the log, the injected menu script
+  emits adopt/place traces, the last 1000 log lines stay in a ring buffer, and
+  a web-process termination writes a crash report (reason, URI, window state,
+  environment whitelist and recent logs) under
+  `~/.local/state/dsh-glance/crash-*.log`. `just run --debug` stops the
+  running instance and starts the debug build with `DSH_GLANCE_DEBUG=1 --open-main`.
+
+### Changed
+
+- Normal runs log only warnings and above (`just run` no longer sets
+  `RUST_LOG=info`).
+
+### Fixed
+
+- Stop the WebKit process from crashing when options are hovered in the DSH 0.4
+  model selector. WebKitGTK 2.50.3's AT-SPI accessibility bridge emits an
+  `ActiveDescendantChanged` D-Bus signal when `aria-activedescendant` changes
+  and dereferences a null accessible object (SIGSEGV in the web process); the
+  model selector's searchbox updates that attribute whenever hover or keyboard
+  navigation changes the highlighted model. The injected menu script now
+  blocks writes to `aria-activedescendant` before React mounts; highlighting and
+  keyboard navigation still use React state.
+- Fix the DSH 0.4 model selector menu (`[data-model-menu]`) positioning as
+  well: it positions itself with `position-area` and `@position-try` instead of
+  `data-anchor-side`, so the WebKitGTK anchor workaround left it to the kernel's
+  broken fallback chain (computed insets in the thousands of pixels; the
+  fallback pane landed off-screen). The injected script now adopts any
+  `[data-menu-material]` popup positioned by `position-area`, disables
+  `position-area`/`position-try-fallbacks`/self-alignment, places it with
+  explicit `anchor()` insets while preserving its horizontal alignment edge,
+  and resolves anchor names declared in stylesheets instead of inline styles.
+
 ## [1.3.2] - 2026-12-26
 
 ### Fixed
