@@ -8,6 +8,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-27
+
 ### Added
 
 - Debug mode now carries enough context to diagnose a WebKit crash: log lines
