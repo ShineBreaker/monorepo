@@ -556,6 +556,34 @@ func cardMutedButton(label string, cardHovered *ui.Signal[bool], activeColor fun
 	).OnHover(func(in bool) { btnHovered.Set(in) })
 }
 
+// cardMutedIconButton 是带前置图标的常态静默按钮：静息态为 textSecondary，
+// 悬停宿主行/卡片或自身时点亮 activeColor，避免静息屏满眼亮蓝按钮抢焦。
+func cardMutedIconButton(icon func() *ui.SVG, label string, cardHovered *ui.Signal[bool], activeColor func() style.Color, onClick func()) ui.Element {
+	btnHovered := ui.NewSignal(false)
+	colorFn := func() style.Color {
+		if (cardHovered != nil && cardHovered.Get()) || btnHovered.Get() {
+			return activeColor()
+		}
+		return textSecondary()
+	}
+	btn := ui.ButtonBase().Label(label).Style(
+		style.Padding(padControlY, padControlX),
+		style.MinHeight(minHeightControl),
+		style.Radius(buttonPillRadius),
+		style.Background(style.Transparent),
+		style.Hover(style.Background(stateHover)),
+		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
+		ui.Animate(trButton),
+	).OnHover(func(in bool) { btnHovered.Set(in) }).OnClick(onClick)
+	btn.Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
+			ui.Icon(icon).Style(iconSize(iconSM), style.TextColor(colorFn))
+			ui.Text(label).Style(textStyleLabel(), style.TextColor(colorFn), style.NoWrap(true))
+		})
+	})
+	return btn
+}
+
 // dangerTextButton 是破坏性的弱操作：无底色、error 字。
 func dangerTextButton[V ui.StringValue](label V) ui.Element {
 	return ui.Button(label).Style(
@@ -1011,13 +1039,9 @@ func prefRowLayout(last bool, label, subtitle string, compactControl bool, onDoc
 	_ = last
 	labelColStyle := style.Of(style.Width(prefLabelWidth), style.NoShrink(true), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(gapAtom))
 	controlColStyle := style.Of(style.Grow(1), style.MinWidth(0), style.Align(style.End), style.AlignSelf(style.Center))
-	switch {
-	case compactControl:
+	if compactControl {
 		labelColStyle = style.Of(style.Grow(1), style.MinWidth(prefLabelWidth), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(gapAtom))
 		controlColStyle = style.Of(style.NoShrink(true), style.Align(style.End), style.AlignSelf(style.Center))
-	case subtitle != "":
-		labelColStyle = style.Of(style.Grow(1), style.MinWidth(prefLabelWidth), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(gapAtom))
-		controlColStyle = style.Of(style.Grow(1), style.MinWidth(prefControlMinWidth), style.MaxWidth(prefControlMaxWidth), style.Align(style.End), style.AlignSelf(style.Center))
 	}
 	ui.Row().Style(
 		style.Width(style.Fill),
@@ -1032,7 +1056,7 @@ func prefRowLayout(last bool, label, subtitle string, compactControl bool, onDoc
 	).Children(func() {
 		ui.Column().Style(labelColStyle).Children(func() {
 			ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-				ui.Text(label).Style(textStyleBodySemibold(), style.SingleLine(true))
+				ui.Text(label).Style(textStyleBodyMedium(), style.SingleLine(true))
 				if onDoc != nil {
 					btn := ui.ButtonBase().Label("文档").Tooltip("查看「"+label+"」文档").Style(
 						style.MinWidth(jobStageCircleSize),

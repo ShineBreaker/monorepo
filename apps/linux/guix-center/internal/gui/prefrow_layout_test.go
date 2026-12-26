@@ -70,15 +70,15 @@ func TestMultilineValueFillsControlColumn(t *testing.T) {
 	if area.Bounds.W <= 0 || input.Bounds.W <= 0 {
 		t.Fatalf("no text boxes: multiline=%+v single=%+v", area.Bounds, input.Bounds)
 	}
-	// 控件列左缘 = 行 padding 16 + 标签列 200 + 间距 12，右缘 684。
-	if area.Bounds.X < 227 || area.Bounds.X > 229 {
-		t.Errorf("multiline left edge %.1f, want the control column at 228", area.Bounds.X)
+	// 控件列左缘 = 行 padding 16 + 固定标签列 260 + 间距 12 = 288，右缘 684，列宽 396。
+	if area.Bounds.X < 287 || area.Bounds.X > 289 {
+		t.Errorf("multiline left edge %.1f, want the control column at 288", area.Bounds.X)
 	}
 	if area.Bounds.X != input.Bounds.X {
 		t.Errorf("multiline starts at %.1f, the single-line value at %.1f", area.Bounds.X, input.Bounds.X)
 	}
-	if area.Bounds.W < 450 || area.Bounds.W != input.Bounds.W {
-		t.Errorf("multiline box %.1f wide, the single-line value %.1f, the column 456", area.Bounds.W, input.Bounds.W)
+	if area.Bounds.W < 390 || area.Bounds.W != input.Bounds.W {
+		t.Errorf("multiline box %.1f wide, the single-line value %.1f, the column 396", area.Bounds.W, input.Bounds.W)
 	}
 }
 
@@ -105,32 +105,37 @@ func TestPrefRowCompactGivesSubtitleWideRoom(t *testing.T) {
 	}
 }
 
-func TestPrefRowSubtitleWithWideInputBalancesWidth(t *testing.T) {
-	sub := "默认 · Additional flags passed verbatim to guix system reconfigure when deploying."
-	draft := ui.NewSignal("--fallback")
+func TestPrefRowSubtitleWithWideInputAlignsLeftEdge(t *testing.T) {
+	sub := "来自机器档案 redmibook-laptop。"
+	d1 := ui.NewSignal("BrokenShine-Laptop")
+	d2 := ui.NewSignal("Asia/Shanghai")
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(860)).Children(func() {
-			prefRow(true, "system-flags", sub, func() {
-				valueInput(draft).Style(s.Width(s.Fill))
+			prefRow(false, "主机名", sub, func() {
+				valueInput(d1).Style(s.Width(s.Fill))
+			})
+			prefRow(true, "时区", "", func() {
+				valueInput(d2).Style(s.Width(s.Fill))
 			})
 		})
-	}, 900, 200)
+	}, 900, 260)
 	tt.Frame()
-	r, ok := tt.Find(sub)
-	if !ok {
+	if !tt.HasText(sub) {
 		t.Fatalf("subtitle missing: %v", tt.Texts())
 	}
-	if r.W <= 300 {
-		t.Fatalf("subtitled prefRow label column too narrow: rect=%+v (want W>300)", r)
-	}
-	var inp ui.AccessInfo
+	var fields []ui.AccessInfo
 	for _, info := range tt.AccessAll() {
 		if info.Role == ui.RoleTextField {
-			inp = info
-			break
+			fields = append(fields, info)
 		}
 	}
-	if inp.Bounds.W < 240 || inp.Bounds.W > 444 {
-		t.Fatalf("input width %.1f out of balanced range [240, 444]", inp.Bounds.W)
+	if len(fields) != 2 {
+		t.Fatalf("expected 2 text fields, got %d", len(fields))
+	}
+	if fields[0].Bounds.X != fields[1].Bounds.X {
+		t.Fatalf("input left edges misaligned: subtitled=%.1f plain=%.1f", fields[0].Bounds.X, fields[1].Bounds.X)
+	}
+	if fields[0].Bounds.W != fields[1].Bounds.W {
+		t.Fatalf("input widths differ: subtitled=%.1f plain=%.1f", fields[0].Bounds.W, fields[1].Bounds.W)
 	}
 }

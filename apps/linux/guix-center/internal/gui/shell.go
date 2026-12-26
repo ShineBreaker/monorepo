@@ -11,6 +11,7 @@ package gui
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -746,17 +747,21 @@ func (s *Shell) statusBar() {
 				}
 			})
 
-			// 2. 仓库健康度位置：长路径按 DESIGN.md 优先中间省略并保留完整路径 Tooltip
+			// 2. 仓库标识：仅展示精简目录名与分支（完整路径放 Tooltip），保持顶栏安静退后
 			if ov.RepoPath == "" {
 				clickableChipTip(locales.StatusNoRepo(), "warn", "点击前往设置打开或创建配置仓库", func() {
 					s.navigateTo("/settings")
 				})
 			} else {
+				repoName := filepath.Base(strings.TrimRight(ov.RepoPath, "/"))
+				if repoName == "" || repoName == "." {
+					repoName = middleEllipsis(ov.RepoPath, 24)
+				}
 				repoRow := ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom), style.MinWidth(0)).Children(func() {
 					ui.Icon(iconFiles()).Style(iconSize(iconSM), style.TextColor(textSecondary))
-					ui.Text(middleEllipsis(ov.RepoPath, 34)).Style(textStyleLabelMuted(), style.SingleLine(true))
+					ui.Text(repoName).Style(textStyleLabelMuted(), style.SingleLine(true))
 					if ov.RepoBranch != "" {
-						ui.Icon(iconGit()).Style(iconSize(iconXS), style.TextColor(textSecondary))
+						ui.Icon(iconGit()).Style(iconSize(iconXS), style.TextColor(textDisabled))
 						ui.Text(ov.RepoBranch).Style(textStyleLabelMuted(), style.NoWrap(true))
 					}
 				})
@@ -765,39 +770,18 @@ func (s *Shell) statusBar() {
 
 			ui.Row().Style(style.Grow(1))
 
-			// 3. 带自解释提示的仓库健康度胶囊
-			switch {
-			case ov.PendingCount > 0:
-				clickableChipTip(locales.PendingCount(ov.PendingCount), "warn", "配置已修改但尚未部署到系统，点击查看待应用差异", func() {
-					s.router.Push("/config/files")
-				})
-			default:
-				okChip := ui.Box().Children(func() { chip(locales.StatusUpToDate(), "ok") })
-				okChip.Tooltip("当前配置文件与已部署世代一致")
-			}
-			if ov.Uncommitted > 0 {
-				clickableChipTip(locales.UncommittedCount(ov.Uncommitted), "danger", "仓库有未提交到 Git 的文件改动，点击前往暂存并提交", func() {
-					s.router.Push("/config/files")
-				})
-			}
-			if ov.GuixRevisionDiffers {
-				clickableChipTip(locales.GuixRevisionDiffers(), "warn", "当前运行世代的 Guix 提交与 channel.lock 不同，点击前往频道页同步", func() {
-					s.router.Push("/deploy/channels")
-				})
-			}
-
-			// 4. 快捷操作：上下文撤销、手册抽屉、刷新
+			// 3. 快捷操作：上下文撤销、手册抽屉、刷新（常态静默灰，悬停点亮）
 			if s.canUndo() {
 				uBtn := iconTextButton(iconUndo, "撤销", func() {
 					s.undoLast()
 				})
 				uBtn.Tooltip("撤销上次更改：" + s.undoSummary() + " (" + ui.ShortcutText(ui.Cmd, ui.KeyZ) + ")")
 			}
-			docBtn := iconTextButton(iconBook, "手册", func() {
+			docBtn := cardMutedIconButton(iconBook, "手册", nil, textAccent, func() {
 				s.toggleDocDrawer()
 			})
 			docBtn.Tooltip("打开当前页相关的 Guix 官方手册 (F1)")
-			refBtn := textButton(locales.ActionRefresh()).OnClick(func() {
+			refBtn := cardMutedButton(locales.ActionRefresh(), nil, textAccent).OnClick(func() {
 				s.refreshWithFeedback()
 			})
 			refBtn.Tooltip("重新扫描仓库与系统世代状态 (" + ui.ShortcutText(ui.Cmd, ui.KeyR) + ")")

@@ -75,7 +75,7 @@ const (
 	minHeightRow           = 44
 	sidebarWidth           = 240
 	drawerWidth            = 440
-	prefLabelWidth         = 200
+	prefLabelWidth         = 260
 	treeIndentBase         = space2 // 8
 	searchBarHeight        = 44
 	searchMaxWidth         = 680

@@ -1690,13 +1690,13 @@ func (msgs Messages) EditHistoryHint() string {
 	return Catalog.Format(msgs.locale, "editHistoryHint", nil)
 }
 
-// ElevationName says "{id, select, auto {自动} polkit {仅 polkit} password {仅密码框} other {{id}}}"
+// ElevationName says "{id, select, auto {自动} polkit {系统认证} password {密码确认} other {{id}}}"
 // in the language the app shows.
 func ElevationName(id string) string {
 	return Catalog.Say("elevationName", map[string]any{"id": id})
 }
 
-// ElevationName says "{id, select, auto {自动} polkit {仅 polkit} password {仅密码框} other {{id}}}"
+// ElevationName says "{id, select, auto {自动} polkit {系统认证} password {密码确认} other {{id}}}"
 // in the language of msgs.
 func (msgs Messages) ElevationName(id string) string {
 	return Catalog.Format(msgs.locale, "elevationName", map[string]any{"id": id})
@@ -3718,7 +3718,7 @@ func (msgs Messages) PasswordPlaceholder() string {
 	return Catalog.Format(msgs.locale, "passwordPlaceholder", nil)
 }
 
-// PasswordReason says "polkit 不可用，改用密码。将执行的命令："
+// PasswordReason says "系统认证不可用，请输入管理员密码继续："
 // in the language the app shows.
 //
 // 密码框说明
@@ -3726,7 +3726,7 @@ func PasswordReason() string {
 	return Catalog.Say("passwordReason", nil)
 }
 
-// PasswordReason says "polkit 不可用，改用密码。将执行的命令："
+// PasswordReason says "系统认证不可用，请输入管理员密码继续："
 // in the language of msgs.
 //
 // 密码框说明
@@ -4602,13 +4602,13 @@ func (msgs Messages) TileElevation() string {
 	return Catalog.Format(msgs.locale, "tileElevation", nil)
 }
 
-// TileElevationNote says "polkit / 密码"
+// TileElevationNote says "系统认证 / 密码"
 // in the language the app shows.
 func TileElevationNote() string {
 	return Catalog.Say("tileElevationNote", nil)
 }
 
-// TileElevationNote says "polkit / 密码"
+// TileElevationNote says "系统认证 / 密码"
 // in the language of msgs.
 func (msgs Messages) TileElevationNote() string {
 	return Catalog.Format(msgs.locale, "tileElevationNote", nil)
