@@ -183,11 +183,13 @@ func (s *Shell) pageSettings() {
 			})
 			prefGroup(locales.SectionElevation(), func() {
 				elevOpts := []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}
-				prefRowCompact(false, locales.FieldElevation(), "", func() {
+				prefRowCompact(true, locales.FieldElevation(), "", func() {
 					segmentedSelect(elev, elevOpts, func(v string) {
 						s.setElevation(v)
 					})
 				})
+			})
+			prefGroup("配置行为", func() {
 				prefRowCompact(true, locales.FieldLandingNoAsk(), locales.FieldLandingNoAskHint(), func() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 						ui.Text(func() string { return boolStatusText(noAsk.Get()) }).Style(textStyleLabelMuted())

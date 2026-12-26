@@ -550,15 +550,26 @@ func (s *Shell) docDrawer() {
 func (s *Shell) pageDocs() {
 	s.ensureDocLoaded()
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
-		// 统一页头 + 手册切换 + 中/英一键切换
+		// 统一页头 + 分段手册切换 + 独立中/英切换
 		pageHeader("Guix 手册", "", func() {
 			ui.Dynamic(func() {
 				_ = s.docs.rev.Get()
 				curManual := s.docs.manual.Get()
 				curLang := s.docs.lang.Get()
-				s.docManualPill(guixdoc.ManualGuix, "参考手册", curManual == guixdoc.ManualGuix)
-				if s.docs.lib != nil && (s.docs.lib.HasManual(guixdoc.ManualCookbook, guixdoc.LangZhCN) || s.docs.lib.HasManual(guixdoc.ManualCookbook, guixdoc.LangEn)) {
-					s.docManualPill(guixdoc.ManualCookbook, "实用食谱", curManual == guixdoc.ManualCookbook)
+				hasCookbook := s.docs.lib != nil && (s.docs.lib.HasManual(guixdoc.ManualCookbook, guixdoc.LangZhCN) || s.docs.lib.HasManual(guixdoc.ManualCookbook, guixdoc.LangEn))
+				if hasCookbook {
+					ui.Row().Role(ui.RoleTabList).Style(
+						style.Align(style.Center),
+						style.Gap(gapAtom),
+						style.Padding(padControlY),
+						style.Radius(pillRadius),
+						style.Background(fillWell),
+					).Children(func() {
+						s.docManualPill(guixdoc.ManualGuix, "参考手册", curManual == guixdoc.ManualGuix)
+						s.docManualPill(guixdoc.ManualCookbook, "实用食谱", curManual == guixdoc.ManualCookbook)
+					})
+				} else {
+					s.docManualPill(guixdoc.ManualGuix, "参考手册", curManual == guixdoc.ManualGuix)
 				}
 				otherLang := guixdoc.LangEn
 				toggleLabel := "切换 English"
@@ -611,17 +622,19 @@ func (s *Shell) pageDocs() {
 }
 
 func (s *Shell) docManualPill(id, label string, active bool) {
-	btn := ui.ButtonBase().Style(
+	btn := ui.ButtonBase().Role(ui.RoleTab).Label(label).AccessSelected(active).Style(
 		style.Padding(padControlY, padPrimaryX),
 		style.MinHeight(minHeightControl),
 		style.Radius(pillRadius),
 		style.Background(func() style.Color {
 			if active {
-				return palPrimaryContainer()
+				return palSecondaryContainer()
 			}
 			return style.Transparent
 		}),
 		style.Hover(style.Background(stateHover)),
+		style.Pressed(style.Radius(pressRadius), style.Scale(0.97)),
+		ui.Animate(trButton),
 	).OnClick(func() {
 		s.switchDocManual(id)
 	})
@@ -629,17 +642,12 @@ func (s *Shell) docManualPill(id, label string, active bool) {
 		ui.Text(label).Style(
 			textStyleLabel(),
 			style.NoWrap(true),
-			style.FontWeight(func() style.Weight {
-				if active {
-					return style.Semibold
-				}
-				return style.Regular
-			}),
+			style.FontWeight(style.Medium),
 			style.TextColor(func() style.Color {
 				if active {
-					return palOnPrimaryContainer()
+					return palOnSecondaryContainer()
 				}
-				return textPrimary()
+				return textSecondary()
 			}),
 		)
 	})

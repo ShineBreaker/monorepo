@@ -3486,7 +3486,36 @@ func (s *Shell) pageFiles() {
 				ti := valueInput(s.config.fileQuery)
 				ti.Placeholder("筛选仓库文件与脚本…")
 				ti.Style(style.Width(style.Fill))
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.End), style.Gap(gapAtom)).Children(func() {
+				ui.Show(func() bool {
+					_ = s.srcRev.Get()
+					return s.src.Overview().RepoPath == ""
+				}, func() {
+					desc(locales.StatusNoRepo())
+				})
+				// 变更清单在上，文件树在下；各自有独立圆角底与留白，无需水平分割线。
+				ui.Dynamic(func() {
+					_ = s.srcRev.Get()
+					root := s.src.Overview().RepoPath
+					if root == "" {
+						return
+					}
+					ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(200)).Children(func() {
+						ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+							s.gitChangesList(root)
+						})
+					})
+					s.gitCommitBar(root)
+				})
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapAtom), style.Padding(gapTight, gapTight, space0, gapTight)).Children(func() {
+					ui.Text("仓库文件").Style(textStyleLabelMuted(), style.FontWeight(style.Semibold))
+					ui.Text(func() string {
+						_ = s.filesRev.Get()
+						_ = s.modelRev.Get()
+						_ = s.srcRev.Get()
+						_ = s.config.rev.Get()
+						return fmtInt(len(s.browsableFiles()))
+					}).Style(textStyleCaption(), tabularNums())
+					ui.Row().Style(style.Grow(1))
 					more := ui.ButtonBase().Label("文件树选项").Tooltip("文件树选项").Style(
 						style.MinWidth(minHeightControl),
 						style.MinHeight(minHeightControl),
@@ -3510,36 +3539,6 @@ func (s *Shell) pageFiles() {
 							s.peek.showHidden.Set(!s.peek.showHidden.Peek())
 						})
 					})
-				})
-				ui.Show(func() bool {
-					_ = s.srcRev.Get()
-					return s.src.Overview().RepoPath == ""
-				}, func() {
-					desc(locales.StatusNoRepo())
-				})
-				// 变更清单在上，文件树在下；各自有独立圆角底与留白，无需水平分割线。
-				ui.Dynamic(func() {
-					_ = s.srcRev.Get()
-					root := s.src.Overview().RepoPath
-					if root == "" {
-						return
-					}
-					ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(200)).Children(func() {
-						ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
-							s.gitChangesList(root)
-						})
-					})
-					s.gitCommitBar(root)
-				})
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(gapTight, gapTight, space0, gapTight)).Children(func() {
-					ui.Text("仓库文件").Style(textStyleLabelMuted(), style.FontWeight(style.Semibold))
-					ui.Text(func() string {
-						_ = s.filesRev.Get()
-						_ = s.modelRev.Get()
-						_ = s.srcRev.Get()
-						_ = s.config.rev.Get()
-						return fmtInt(len(s.browsableFiles()))
-					}).Style(textStyleCaption(), tabularNums())
 				})
 				ui.List(func() []fileTreeRow {
 					_ = s.filesRev.Get()

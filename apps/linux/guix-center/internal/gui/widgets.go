@@ -228,17 +228,12 @@ func segmentedSelect(selected *ui.Signal[string], options []string, onChange fun
 				ui.Text(o).Style(
 					textStyleLabel(),
 					style.NoWrap(true),
-					style.FontWeight(func() style.Weight {
-						if active() {
-							return style.Semibold
-						}
-						return style.Medium
-					}),
+					style.FontWeight(style.Medium),
 					style.TextColor(func() style.Color {
 						if active() {
 							return palOnSecondaryContainer()
 						}
-						return textPrimary()
+						return textSecondary()
 					}),
 				)
 			})
@@ -743,12 +738,12 @@ func statTileClickable(icon *ui.SVG, label, value, note string, onClick func()) 
 		})
 	}
 	if onClick == nil {
-		ui.Column().Style(style.Grow(1), style.MinWidth(180), style.Padding(cardPadding), style.Background(fillCard), style.Radius(cardRadius), style.Overflow(style.Clip)).Children(body)
+		ui.Column().Style(style.Grow(1), style.MinWidth(160), style.Padding(cardPadding), style.Background(fillCard), style.Radius(cardRadius), style.Overflow(style.Clip)).Children(body)
 		return
 	}
 	btn := ui.ButtonBase().Style(
 		style.Grow(1),
-		style.MinWidth(180),
+		style.MinWidth(160),
 		style.Padding(cardPadding),
 		style.Background(fillCard),
 		style.Radius(cardRadius),

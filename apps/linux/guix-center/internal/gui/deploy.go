@@ -270,13 +270,13 @@ func (s *Shell) deployTabBar(activeTab *ui.Signal[string]) {
 			})
 			btn.Children(func() {
 				ui.Text(label).Style(
-					textStyleBody(),
+					textStyleBodyMedium(),
 					style.NoWrap(true),
-					style.Dynamic(func() style.Attr {
+					style.TextColor(func() style.Color {
 						if isActive() {
-							return style.Of(style.FontWeight(style.Medium), style.TextColor(palOnSecondaryContainer))
+							return palOnSecondaryContainer()
 						}
-						return style.Of(style.FontWeight(style.Regular), style.TextColor(textSecondary))
+						return textSecondary()
 					}),
 				)
 			})
@@ -346,7 +346,7 @@ func (s *Shell) tabCurrent() {
 						s.pendingPreview()
 					}
 				})
-				ui.Row().Style(style.Width(style.Fill), style.Gap(cardGap), style.Align(style.Stretch)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(cardGap), style.Align(style.Stretch)).Children(func() {
 					lockNote := ""
 					if ov.ChannelLocked != "" {
 						lockNote = locales.ChannelLockedIn(ov.ChannelLocked)
@@ -564,8 +564,50 @@ func (s *Shell) tabHistory() {
 			card("已部署世代", "", func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(gapHeading)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
-						ui.Tabs(s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() {
-							s.deploy.clearHistorySelection()
+						ui.Row().Role(ui.RoleTabList).Style(
+							style.Align(style.Center),
+							style.Gap(gapAtom),
+							style.Padding(padControlY),
+							style.Radius(pillRadius),
+							style.Background(fillWell),
+						).Children(func() {
+							for idx, lbl := range []string{locales.LayerName("system"), locales.LayerName("home")} {
+								i, label := idx, lbl
+								active := func() bool { return s.deploy.historyLayer.Get() == i }
+								btn := ui.ButtonBase().Role(ui.RoleTab).Label(label).AccessSelected(active).Style(
+									style.MinHeight(minHeightControl),
+									style.Padding(padControlY, padPrimaryX),
+									style.Radius(pillRadius),
+									style.Background(func() style.Color {
+										if active() {
+											return palSecondaryContainer()
+										}
+										return style.Transparent
+									}),
+									style.Hover(style.Background(stateHover)),
+									style.Pressed(style.Radius(pressRadius), style.Scale(0.97)),
+									ui.Animate(trButton),
+								).OnClick(func() {
+									if s.deploy.historyLayer.Peek() == i {
+										return
+									}
+									s.deploy.historyLayer.Set(i)
+									s.deploy.clearHistorySelection()
+								})
+								btn.Children(func() {
+									ui.Text(label).Style(
+										textStyleLabel(),
+										style.NoWrap(true),
+										style.FontWeight(style.Medium),
+										style.TextColor(func() style.Color {
+											if active() {
+												return palOnSecondaryContainer()
+											}
+											return textSecondary()
+										}),
+									)
+								})
+							}
 						})
 						ui.Row().Style(style.Grow(1))
 						// 两个按钮的可用性只看选中项与当前层：随 rev 与 srcRev 重建；
