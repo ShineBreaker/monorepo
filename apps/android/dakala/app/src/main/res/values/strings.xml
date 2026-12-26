@@ -79,8 +79,17 @@
     <string name="widget_no_data">暂无数据</string>
     <string name="widget_all_completed">今日目标已全部完成！</string>
     <string name="widget_refresh">刷新</string>
+    <string name="widget_quick_add">快速新建</string>
     <string name="widget_no_org_file">未设置 Org 文件</string>
     <string name="widget_todo_empty">没有待办事项</string>
+    <string name="widget_tab_app">应用</string>
+    <string name="widget_tab_custom">打卡</string>
+    <string name="widget_tab_todo">待办</string>
+    <string name="widget_todo_all_done">今日待办已全部完成！</string>
+    <string name="widget_no_custom_items">暂无自定义打卡项</string>
+    <string name="widget_streak_days">连打 %d天</string>
+    <string name="widget_permission_title">需要权限</string>
+    <string name="widget_permission_hint">请打开应用授权</string>
 
     <!-- 应用选择 -->
     <string name="select_apps_title">选择要监控的应用</string>

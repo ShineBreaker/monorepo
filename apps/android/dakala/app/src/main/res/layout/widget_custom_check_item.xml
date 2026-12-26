@@ -5,13 +5,14 @@
     android:layout_height="wrap_content"
     android:background="?android:attr/selectableItemBackground"
     android:gravity="center_vertical"
+    android:minHeight="44dp"
     android:orientation="horizontal"
     android:padding="4dp">
 
     <!-- 图标容器 -->
     <FrameLayout
-        android:layout_width="24dp"
-        android:layout_height="24dp">
+        android:layout_width="26dp"
+        android:layout_height="26dp">
 
         <!-- Emoji 图标 -->
         <TextView
@@ -43,13 +44,25 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="@color/on_surface"
-        android:textSize="12sp" />
+        android:textSize="13sp" />
+
+    <!-- 连击小标 -->
+    <TextView
+        android:id="@+id/item_streak"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:maxLines="1"
+        android:textColor="@color/on_surface_variant"
+        android:textSize="11sp"
+        android:visibility="gone" />
 
     <!-- 打钩状态 -->
     <ImageView
         android:id="@+id/item_check"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_marginStart="6dp"
         android:contentDescription="@null"
         android:src="@drawable/ic_check_outline" />
 

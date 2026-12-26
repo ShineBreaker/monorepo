@@ -5,18 +5,19 @@
     android:layout_height="wrap_content"
     android:background="?android:attr/selectableItemBackground"
     android:gravity="center_vertical"
+    android:minHeight="44dp"
     android:orientation="horizontal"
     android:padding="4dp">
 
     <!-- 完成状态图标 -->
     <ImageView
         android:id="@+id/item_check"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
         android:contentDescription="@null"
         android:src="@drawable/ic_check_outline" />
 
-    <!-- 状态关键字 -->
+    <!-- 状态关键字（含优先级） -->
     <TextView
         android:id="@+id/todo_state"
         android:layout_width="wrap_content"
@@ -43,7 +44,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/on_surface"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/todo_meta"
@@ -52,7 +53,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/on_surface_variant"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:visibility="gone" />
 
     </LinearLayout>

@@ -54,8 +54,21 @@ import dagger.hilt.android.AndroidEntryPoint
  */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_INITIAL_TAB = "extra_initial_tab"
+        const val EXTRA_QUICK_ACTION = "extra_quick_action"
+        const val QUICK_ACTION_ADD_TODO = "add_todo"
+        const val QUICK_ACTION_ADD_CUSTOM = "add_custom"
+    }
+
+    private var initialTab by mutableStateOf<Int?>(null)
+    private var quickAction by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            consumeIntent(intent)
+        }
         enableEdgeToEdge()
 
         setContent {
@@ -64,8 +77,29 @@ class MainActivity : ComponentActivity() {
                     onNavigateToAppSelection = {
                         startActivity(Intent(this, AppSelectionActivity::class.java))
                     },
+                    initialTab = initialTab,
+                    quickAction = quickAction,
+                    onInitialTabConsumed = { initialTab = null },
+                    onQuickActionConsumed = { quickAction = null },
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeIntent(intent)
+    }
+
+    private fun consumeIntent(intent: Intent) {
+        val tabIndex = intent.getIntExtra(EXTRA_INITIAL_TAB, -1)
+        if (tabIndex in CheckTab.entries.indices) {
+            initialTab = tabIndex
+        }
+        val action = intent.getStringExtra(EXTRA_QUICK_ACTION)
+        if (action == QUICK_ACTION_ADD_TODO || action == QUICK_ACTION_ADD_CUSTOM) {
+            quickAction = action
         }
     }
 }
@@ -91,6 +125,10 @@ enum class CheckTab(
 @Composable
 fun MainScreen(
     onNavigateToAppSelection: () -> Unit,
+    initialTab: Int? = null,
+    quickAction: String? = null,
+    onInitialTabConsumed: () -> Unit = {},
+    onQuickActionConsumed: () -> Unit = {},
     viewModel: MainViewModel = hiltViewModel(),
     todoViewModel: TodoViewModel = hiltViewModel(),
 ) {
@@ -135,6 +173,37 @@ fun MainScreen(
     var showAddTodoDialog by remember { mutableStateOf(false) }
     var editingTodo by remember { mutableStateOf<OrgNote?>(null) }
     var deletingTodo by remember { mutableStateOf<OrgNote?>(null) }
+
+    // 小部件标题/空态直达对应 Tab；消费后清空一次性参数
+    LaunchedEffect(initialTab) {
+        val tabIndex = initialTab ?: return@LaunchedEffect
+        CheckTab.entries.getOrNull(tabIndex)?.let { selectedTab = it }
+        onInitialTabConsumed()
+    }
+
+    // 小部件快捷新建：待办需等文件状态就绪后再弹全量编辑器
+    LaunchedEffect(quickAction, todoUiState) {
+        when (quickAction) {
+            MainActivity.QUICK_ACTION_ADD_CUSTOM -> {
+                selectedTab = CheckTab.CUSTOM_CHECK
+                showAddCustomCheckDialog = true
+                onQuickActionConsumed()
+            }
+            MainActivity.QUICK_ACTION_ADD_TODO -> {
+                selectedTab = CheckTab.ORG_TODO
+                when (todoUiState) {
+                    is TodoUiState.Ready -> {
+                        showAddTodoDialog = true
+                        onQuickActionConsumed()
+                    }
+                    TodoUiState.NoFile,
+                    is TodoUiState.Error,
+                    -> onQuickActionConsumed()
+                    TodoUiState.Loading -> Unit
+                }
+            }
+        }
+    }
 
     // Org 文件选择器
     val openOrgLauncher =
