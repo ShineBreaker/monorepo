@@ -1,0 +1,28 @@
+// nosDshell → gitui 主题（theme.ron，RON 格式）。
+// 字段与取值规则来自 gitui THEMES.md 与 src/ui/style.rs 的 Theme 结构：
+// 只需要覆盖与默认值不同的字段，颜色值接受 ratatui 的 "#rrggbb"；
+// 语法高亮用同目录 nosdshell.tmTheme（由 gitui.tmTheme 模板生成）。
+(
+    selected_tab: Some("{{colors.primary.default.hex}}"),
+    command_fg: Some("{{colors.on_surface.default.hex}}"),
+    selection_bg: Some("{{colors.surface_container_highest.default.hex}}"),
+    selection_fg: Some("{{colors.on_surface.default.hex}}"),
+    cmdbar_bg: Some("{{colors.surface_container.default.hex}}"),
+    disabled_fg: Some("{{colors.outline.default.hex}}"),
+    diff_line_add: Some("{{colors.terminal_normal_green.default.hex}}"),
+    diff_line_delete: Some("{{colors.error.default.hex}}"),
+    diff_file_added: Some("{{colors.terminal_bright_green.default.hex}}"),
+    diff_file_removed: Some("{{colors.terminal_bright_red.default.hex}}"),
+    diff_file_moved: Some("{{colors.terminal_bright_magenta.default.hex}}"),
+    diff_file_modified: Some("{{colors.terminal_normal_yellow.default.hex}}"),
+    commit_hash: Some("{{colors.tertiary.default.hex}}"),
+    commit_time: Some("{{colors.terminal_normal_cyan.default.hex}}"),
+    commit_author: Some("{{colors.terminal_normal_green.default.hex}}"),
+    danger_fg: Some("{{colors.error.default.hex}}"),
+    push_gauge_bg: Some("{{colors.surface_container_high.default.hex}}"),
+    push_gauge_fg: Some("{{colors.on_surface.default.hex}}"),
+    tag_fg: Some("{{colors.terminal_normal_magenta.default.hex}}"),
+    branch_fg: Some("{{colors.terminal_normal_yellow.default.hex}}"),
+    block_title_focused: Some("{{colors.primary.default.hex}}"),
+    syntax: Some("nosdshell"),
+)

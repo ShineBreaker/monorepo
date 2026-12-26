@@ -1,9 +1,14 @@
-# nosDshell → Flea palette contract.
-# Rendered to ~/.config/flea/colors.toml; keys overlay the packaged theme
-# (~/.local/state/omarchy/current/theme/colors.toml) file by file, key by key.
-# Flea watches this file and re-themes live; delete it to fall back to the
-# packaged theme. Key names are Flea's colors.toml contract (docs/theme.md
-# in the Flea repo), values are nosDshell wallpaper-scheme colors.
+# nosDshell → Flea 调色板模板，渲染到 ~/.config/flea/colors.toml。
+# Flea 的官方配色接口（docs/appearance.md，src/desktop_theme.rs）：没有
+# Omarchy 主题状态（~/.local/state/omarchy/）时按此顺序取色——
+# 1. $XDG_CONFIG_HOME/flea/colors.toml（本文件，Omarchy 调色板格式，热重载）
+# 2. KDE / GTK 桌面色
+# 3. XDG portal 的 appearance（深浅、accent）
+# 键名是 Flea 调色板读取器接受的角色名（src/theme/tokens.rs 的取色顺序）：
+# background/color0、foreground/color7、accent/blue/color4、
+# dark_background/selection、bright_foreground/color15、muted、red/color1、
+# cyan/color6、green/color2，以及标签色 orange/yellow/blue/magenta/
+# dark_foreground 和 base16 的 color0..color15。
 
 # Window ground and primary ink.
 background         = "{{colors.background.default.hex}}"

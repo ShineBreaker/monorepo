@@ -5,7 +5,7 @@
 [overlap]
 # 与精选内置模板覆盖同一应用的社区模板：内置版本优先（已做 nosd/DDE 适配），
 # 社区版本不进 catalog。
-ids = ["discord", "flea", "fuzzel", "hyprtoolkit", "pywalfox", "spicetify", "starship", "steam", "telegram", "vicinae", "vscode", "walker", "yazi", "zathura", "zed", "zen-browser"]
+ids = ["discord", "flea", "fuzzel", "hyprtoolkit", "pi-agent", "pywalfox", "spicetify", "starship", "steam", "telegram", "vicinae", "vscode", "walker", "yazi", "zathura", "zed", "zen-browser"]
 
 [skip]
 chromium-based = "动态输出路径（output_path_dynamic 由 hook 脚本决定），渲染器不支持，待单独适配"
@@ -626,8 +626,10 @@ bins = ["tuios"]
 [apps."ungoogled-chromium"]
 name = "Ungoogled Chromium"
 category = "browser"
-bins = ["ungoogled-chromium", "ungoogled_chromium"]
-paths = [".var/app/io.github.ungoogled_software.ungoogled_chromium"]
+# Guix 的 ungoogled-chromium-wayland 安装的二进制就叫 chromium，配置目录
+# 也沿用 ~/.config/chromium；补上它们让本机实测可探测。
+bins = ["ungoogled-chromium", "ungoogled_chromium", "chromium"]
+paths = [".var/app/io.github.ungoogled_software.ungoogled_chromium", ".config/chromium"]
 
 [apps."velo"]
 name = "velo"

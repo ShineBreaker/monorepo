@@ -1357,29 +1357,6 @@
       ]
     },
     {
-      "id": "pi-agent",
-      "name": "Pi Agent",
-      "category": "ai",
-      "detect": {
-        "bins": [
-          "pi"
-        ],
-        "paths": [
-          ".pi"
-        ]
-      },
-      "entries": [
-        {
-          "input": "pi-theme.json",
-          "outputs": [
-            "~/.pi/agent/themes/noctalia.json"
-          ],
-          "post_hook": "bash '{{ config_dir }}/apply.sh'",
-          "key": "pi-agent"
-        }
-      ]
-    },
-    {
       "id": "prismlauncher",
       "name": "Prism Launcher",
       "category": "gaming",
@@ -2331,10 +2308,12 @@
       "detect": {
         "bins": [
           "ungoogled-chromium",
-          "ungoogled_chromium"
+          "ungoogled_chromium",
+          "chromium"
         ],
         "paths": [
-          ".var/app/io.github.ungoogled_software.ungoogled_chromium"
+          ".var/app/io.github.ungoogled_software.ungoogled_chromium",
+          ".config/chromium"
         ]
       },
       "entries": [

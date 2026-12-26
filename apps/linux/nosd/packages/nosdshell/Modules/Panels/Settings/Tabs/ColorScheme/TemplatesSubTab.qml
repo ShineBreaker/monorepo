@@ -3,7 +3,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import qs.Commons
-import qs.Services.System
 import qs.Services.Theming
 import qs.Services.UI
 import qs.Widgets
@@ -63,18 +62,6 @@ ColumnLayout {
           paths.push(app.outputs[k].path);
         }
         path = paths.join("\n");
-      } else if (app.id === "emacs") {
-        // Emacs clients are detected dynamically by ProgramCheckerService
-        var emacsClients = ProgramCheckerService.availableEmacsClients;
-        if (emacsClients && emacsClients.length > 0) {
-          var emacsPaths = [];
-          for (var k = 0; k < emacsClients.length; k++) {
-            emacsPaths.push(emacsClients[k].path);
-          }
-          path = emacsPaths.join("\n");
-        } else {
-          path = I18n.tr("panels.color-scheme.templates-none-detected");
-        }
       } else if (app.clients && app.clients.length > 0) {
         var validClients = [];
         for (var k = 0; k < app.clients.length; k++) {

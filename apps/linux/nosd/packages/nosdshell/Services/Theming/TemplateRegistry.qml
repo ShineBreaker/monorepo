@@ -59,8 +59,6 @@ Singleton {
       return ProgramCheckerService.availableDiscordClients.length > 0;
     if (id === "code")
       return ProgramCheckerService.availableCodeClients.length > 0;
-    if (id === "emacs")
-      return ProgramCheckerService.availableEmacsClients.length > 0;
     if (installedMap[id] !== undefined)
       return installedMap[id];
     return false;
@@ -93,7 +91,7 @@ Singleton {
     function collect(entry) {
       if (!entry || entry.systemTarget)
         return;
-      if (["discord", "code", "emacs"].indexOf(entry.id) >= 0)
+      if (["discord", "code"].indexOf(entry.id) >= 0)
         return; // 客户端制探测，ProgramCheckerService 负责
       var d = detectOf(entry);
       if (!d)
@@ -404,13 +402,73 @@ Singleton {
       "input": "flea-colors.toml",
       "outputs": [
         {
-          "path": "~/.config/flea/colors.toml"
+          "path": "$XDG_CONFIG_HOME/flea/colors.toml"
         },
         {
-          "path": "~/.config/flea/shell.toml",
+          // Flea 的用户级 shell 覆盖读 ~/.config/omarchy/shell.toml
+          // （docs/appearance.md、src/theme/watch.rs）。
+          "path": "~/.config/omarchy/shell.toml",
           "input": "flea-shell.toml"
         }
       ]
+    },
+    {
+      // guix-center 的桌面同调契约（docs/guix-center/DESIGN.md §主题注入
+      // 管道）：$XDG_STATE_HOME/guix-center/theme.json，light/dark 各一组
+      // MD3 角色；应用每 2 秒热读该文件。此前靠 user-templates 手工接入，
+      // 现在作为内置模板随 activeTemplates 一起生成。
+      "id": "guix-center",
+      "name": "Guix Center",
+      "category": "system",
+      "detect": {
+        "bins": ["guix-center"],
+        "paths": [".local/state/guix-center"]
+      },
+      "input": "guix-center.json",
+      "outputs": [
+        {
+          "path": "$XDG_STATE_HOME/guix-center/theme.json"
+        }
+      ]
+    },
+    {
+      // dsh-glance 的 [theme] 只认 config.toml 里的 palette/custom_colors
+      // （docs/dsh-glance/SPEC.md §4.6）；模板渲染 24 色 base24 数组到
+      // nosdshell-theme.json，post hook 把 [theme] 段同步成 palette=custom。
+      "id": "dsh-glance",
+      "name": "dsh-glance",
+      "category": "ai",
+      "detect": {
+        "bins": ["dsh-glance"],
+        "paths": [".config/dsh-glance"]
+      },
+      "input": "dsh-glance-theme.json",
+      "outputs": [
+        {
+          "path": "$XDG_CONFIG_HOME/dsh-glance/nosdshell-theme.json"
+        }
+      ],
+      "postProcess": () => `bash '{{ config_dir }}/dsh-glance-apply.sh'`
+    },
+    {
+      // pi 的用户主题目录是 <agent-dir>/themes/（docs/themes.md）；本机
+      // PI_CODING_AGENT_DIR=$XDG_CONFIG_HOME/pi，所以固定渲染到 XDG 配置目录。
+      // 社区 pi-agent 模板写死 ~/.pi/agent，已在 _overrides.toml 的
+      // overlap 中让位给这个内置版本。
+      "id": "pi-agent",
+      "name": "Pi Agent",
+      "category": "ai",
+      "detect": {
+        "bins": ["pi"],
+        "paths": [".pi", ".config/pi"]
+      },
+      "input": "pi-theme.json",
+      "outputs": [
+        {
+          "path": "$XDG_CONFIG_HOME/pi/themes/nosdshell.json"
+        }
+      ],
+      "postProcess": () => `bash '{{ config_dir }}/pi-apply.sh'`
     },
     {
       "id": "shell-cinnamon",
@@ -635,6 +693,57 @@ Singleton {
       ]
     },
     {
+      "id": "gitui",
+      "name": "GitUI",
+      "category": "editor",
+      "detect": {
+        "bins": ["gitui"],
+        "paths": [".config/gitui"]
+      },
+      "input": "gitui-theme.ron",
+      "outputs": [
+        {
+          "path": "$XDG_CONFIG_HOME/gitui/theme.ron"
+        },
+        {
+          "path": "$XDG_CONFIG_HOME/gitui/nosdshell.tmTheme",
+          "input": "gitui.tmTheme"
+        }
+      ]
+    },
+    {
+      "id": "fish",
+      "name": "fish",
+      "category": "terminal",
+      "detect": {
+        "bins": ["fish"],
+        "paths": [".config/fish"]
+      },
+      "input": "fish.theme",
+      "outputs": [
+        {
+          "path": "$XDG_CONFIG_HOME/fish/themes/nosdshell.theme"
+        }
+      ],
+      "postProcess": () => `bash '{{ config_dir }}/fish-apply.sh'`
+    },
+    {
+      "id": "atuin",
+      "name": "Atuin",
+      "category": "terminal",
+      "detect": {
+        "bins": ["atuin"],
+        "paths": [".config/atuin"]
+      },
+      "input": "atuin-theme.toml",
+      "outputs": [
+        {
+          "path": "$XDG_CONFIG_HOME/atuin/themes/nosdshell.toml"
+        }
+      ],
+      "postProcess": () => `bash '{{ config_dir }}/atuin-apply.sh'`
+    },
+    {
       "id": "spicetify",
       "name": "Spicetify",
       "category": "audio",
@@ -722,8 +831,20 @@ Singleton {
       "id": "emacs",
       "name": "Emacs",
       "category": "editor",
+      // Emacs 27+（含 Neomacs）把 ~/.config/emacs 当 XDG 用户目录；主题固定
+      // 写到 $XDG_CONFIG_HOME/emacs/theme/，不再按 doom/modern/traditional
+      // 逐个客户端目录分发。
+      "detect": {
+        "bins": ["emacs", "emacsclient", "neomacs", "neomacsclient"],
+        "paths": [".config/emacs", ".emacs.d"]
+      },
       "input": "emacs.el",
-      "postProcess": () => `emacsclient -e "(load-theme 'nosdshell t)"`
+      "outputs": [
+        {
+          "path": "$XDG_CONFIG_HOME/emacs/theme/nosdshell-theme.el"
+        }
+      ],
+      "postProcess": () => `bash '{{ config_dir }}/emacs-apply.sh'`
     },
     {
       "id": "labwc",
@@ -1022,22 +1143,6 @@ Singleton {
     fileWriteProcess.command = ["sh", "-c", script];
     fileWriteProcess.running = true;
   }
-
-  // Extract Emacs clients for ProgramCheckerService compatibility
-  readonly property var emacsClients: [
-    {
-      "name": "doom",
-      "path": "~/.config/doom"
-    },
-    {
-      "name": "modern",
-      "path": "~/.config/emacs"
-    },
-    {
-      "name": "traditional",
-      "path": "~/.emacs.d"
-    }
-  ]
 
   // Process for checking if user templates file exists and is non-empty
   Process {

@@ -1,0 +1,24 @@
+# nosDshell → atuin 用户主题（$XDG_CONFIG_HOME/atuin/themes/nosdshell.toml）。
+# 格式来自 atuin 的 ThemeConfig（crates/atuin-client/src/theme.rs）：
+# [theme] 的 name 必须与文件名同名；[colors] 的键是 Meaning 枚举的
+# camelCase 名，值接受 #rrggbb。
+
+[theme]
+name = "nosdshell"
+
+[colors]
+AlertInfo = "{{colors.primary.default.hex}}"
+AlertWarn = "{{colors.terminal_normal_yellow.default.hex}}"
+AlertError = "{{colors.error.default.hex}}"
+Annotation = "{{colors.tertiary.default.hex}}"
+Base = "{{colors.on_background.default.hex}}"
+Guidance = "{{colors.primary.default.hex}}"
+Important = "{{colors.secondary.default.hex}}"
+Title = "{{colors.primary.default.hex}}"
+Muted = "{{colors.on_surface_variant.default.hex}}"
+SyntaxCommand = "{{colors.primary.default.hex}}"
+SyntaxFlag = "{{colors.tertiary.default.hex}}"
+SyntaxString = "{{colors.terminal_normal_green.default.hex}}"
+SyntaxVariable = "{{colors.on_surface.default.hex}}"
+SyntaxOperator = "{{colors.secondary.default.hex}}"
+SyntaxComment = "{{colors.outline.default.hex}}"

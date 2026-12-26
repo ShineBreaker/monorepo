@@ -10,6 +10,20 @@
 
 ## [Unreleased]
 
+补齐本机已安装的可自定义主题软件的内置模板，并按官方接口修正 Flea 与 Emacs：Flea 的配色/界面配方改走官方读取路径与键名，Emacs 主题统一落到 `$XDG_CONFIG_HOME/emacs/theme/`；新增 Guix Center、dsh-glance、Pi Agent、GitUI、fish 与 Atuin 模板，社区目录同步本机探测规则。
+
+---
+
+### 新功能
+
+- **内置模板扩展**：Guix Center 的 MD3 角色注入、dsh-glance 的 base24 自定义配色、Pi Agent 的用户主题（XDG 路径）、GitUI 的 RON/tmTheme、fish 主题与 Atuin 用户主题。
+- **社区模板探测**：ungoogled-chromium 兼容 Guix 的 `chromium` 二进制与 `~/.config/chromium`；pi-agent 由内置 XDG 版本接替。
+
+### 修复
+
+- **Flea 主题接口**：`colors.toml` 走 `$XDG_CONFIG_HOME/flea/colors.toml`（Omarchy 状态缺失时的官方首选），`shell.toml` 改写到 Flea 实际读取的用户级 `~/.config/omarchy/shell.toml`；删除解析器不认识的 wash 键，只保留 `[font]` / `[controls]` 官方键。
+- **Emacs 主题落点**：主题固定输出到 `$XDG_CONFIG_HOME/emacs/theme/nosdshell-theme.el`，不再按 doom/modern/traditional 客户端目录分发；`emacs-apply.sh` 同时支持 `emacsclient` 与 `neomacsclient`。
+
 ## [1.8.3] - 2026-12-22
 
 统一设置面板的控件构造与列表校验：修复重复 ID 和索引漂移导致的 lint 失败与搜索误筛，并对齐 GTK 控件的悬停、选中状态。

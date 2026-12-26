@@ -35,7 +35,7 @@ Singleton {
       return false;
     if (entry.systemTarget)
       return true;
-    if (id === "discord" || id === "code" || id === "emacs")
+    if (id === "discord" || id === "code")
       return true; // 客户端制探测在各自的 emission 分支里处理
     if (TemplateRegistry.installedMap[id] !== undefined)
       return TemplateRegistry.installedMap[id];
@@ -470,19 +470,6 @@ Singleton {
                 lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${app.input}"`);
                 lines.push(`output_path = "${resolvedPath}"`);
               });
-            }
-          });
-        }
-      } else if (app.id === "emacs") {
-        if (isTemplateEnabled("emacs")) {
-          ProgramCheckerService.availableEmacsClients.forEach(client => {
-            lines.push(`\n[templates.emacs_${client.name}]`);
-            lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${app.input}"`);
-            const expandedPath = client.path.replace("~", homeDir) + "/themes/nosdshell-theme.el";
-            lines.push(`output_path = "${expandedPath}"`);
-            if (app.postProcess) {
-              const postHook = escapeTomlString(app.postProcess(mode));
-              lines.push(`post_hook = "${postHook}"`);
             }
           });
         }

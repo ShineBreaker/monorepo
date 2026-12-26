@@ -1,35 +1,33 @@
-# nosDshell → Flea style contract, rendered to ~/.config/flea/shell.toml.
-# Overlays the packaged theme's shell.toml key by key. Values follow the
-# DDE 15 recipe from gxde-file-manager's dark theme (references/):
-# resting controls are tonal (fg @ 15%), hover is fg @ 10%, checked/cursor
-# is accent @ 20%, hairlines stay under fg @ 12%.
+# nosDshell → Flea 界面配方模板，渲染到 ~/.config/omarchy/shell.toml。
+# Flea 只从两处读 shell.toml（src/theme/watch.rs 的 ThemePaths）：
+# 当前主题的 theme/shell.toml 与用户级 ~/.config/omarchy/shell.toml，
+# 后者逐键覆盖前者；~/.config/flea/shell.toml 不在 Flea 的读取路径里。
+# 键名与取值范围来自 Flea 的官方解析器（src/theme/tokens.rs、
+# src/theme/parse.rs）：[font]、[spacing]、[controls]，其中 <role>-color
+# 接受 foreground / accent / urgent / background / transparent 或 #rrggbb，
+# *-fill-alpha / *-border-alpha 取值 0..1。未列出的键保持 Flea 默认。
+#
+# 配方取自 DDE 15 / gxde-file-manager 的浅深色主题：静止控件用前景淡底
+# 且无描边，悬停用 GXDE 的 10% 白叠加，选中与多选底板用 accent。
 
 [font]
-# DDE base text size; Flea's spacing scales with it by default.
+# DDE 15 的正文基准字号；Flea 的字号阶梯与间距随它缩放。
 base-size = 12
 
 [controls]
-# Resting control: tonal fill, no outline (DDE toolbar/crumb-box recipe).
-normal-fill-alpha      = 0.15
-normal-border-alpha    = 0.0
-# Hover: the GXDE #1Affffff wash.
-hover-cursor-fill-alpha   = 0.10
+# 静止控件：DDE 工具栏的实色淡底，无描边。
+normal-fill-alpha = 0.15
+normal-border-alpha = 0.0
+# 悬停：GXDE 的 #1Affffff 白色叠加。
+hover-cursor-fill-alpha = 0.10
 hover-cursor-border-alpha = 0.0
-# Checked/cursor: accent @ 20% with accent ink (GXDE #332ca7f8 + #2ca7f8).
-selected-color        = accent
-selected-fill-alpha   = 0.20
+# 选中 / 光标：accent @ 20%。
+selected-color = accent
+selected-fill-alpha = 0.20
 selected-border-alpha = 0.0
-pressed-fill-alpha    = 0.10
-focus-fill-alpha      = 0.10
-# Multi-select/marked plate: the GXDE #da2ca7f8 selection.
-selection-color      = accent
+# 按下和键盘焦点沿用悬停的 10% 叠加。
+pressed-fill-alpha = 0.10
+focus-fill-alpha = 0.10
+# 多选 / 标记底板：GXDE 的 accent 85% 填充；Flea 会按文字对比度自动收紧。
+selection-color = accent
 selection-fill-alpha = 0.85
-# Wash roles (Flea ≥ the wash-key extension; unknown keys are ignored).
-menu-cursor-color      = accent
-menu-cursor-fill-alpha = 0.20
-window-hairline-alpha  = 0.10
-rule-alpha             = 0.15
-primary-wash-alpha     = 0.20
-
-[spacing]
-scale = 1.0
