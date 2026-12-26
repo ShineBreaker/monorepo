@@ -130,6 +130,7 @@ app-run-release *ARGS:
 [group('test')]
 test-plugin:
     node --test dsh-glance-plugin/test/*.test.mjs
+    node --test dsh-glance-dsbot-plugin/test/*.test.mjs
     node scripts/check-i18n.mjs --self-test
 
 # 真机测试（niri + grim + 已登录 dsh web；普通终端执行）

@@ -25,6 +25,7 @@
   #:use-module (gnu packages freedesktop)
   #:use-module (gnu packages gtk)
   #:use-module (gnu packages gstreamer)
+  #:use-module (gnu packages compression)
   #:use-module (gnu packages gnome)
   #:use-module (gnu packages pkg-config)
   #:use-module (gnu packages regex)
@@ -80,9 +81,11 @@
        (add-before 'configure 'set-oniguruma-pkg-config-path
          (lambda* (#:key inputs #:allow-other-keys)
            (let ((pkgconfig (string-append (assoc-ref inputs "oniguruma")
-                                            "/lib/pkgconfig")))
+                                            "/lib/pkgconfig"))
+                 (zstd-pkgconfig (string-append (assoc-ref inputs "zstd")
+                                                "/lib/pkgconfig")))
              (setenv "PKG_CONFIG_PATH"
-                     (string-append pkgconfig ":"
+                     (string-append zstd-pkgconfig ":" pkgconfig ":"
                                      (or (getenv "PKG_CONFIG_PATH") ""))))))
        (add-after 'install 'install-desktop-file
          (lambda* (#:key outputs #:allow-other-keys)
@@ -113,6 +116,18 @@
                       '("cordis.patch.yml" "package.json"))
             (copy-recursively "dsh-glance-plugin/lib"
                               (string-append plugin "/lib")))))
+       ;; DS Bot 适配是包内附带的第二个 DSH 插件：只装运行时文件，测试留在仓库里。
+       (add-after 'install-dsh-glance-plugin 'install-dsh-glance-dsbot-plugin
+         (lambda* (#:key outputs #:allow-other-keys)
+           (let* ((out (assoc-ref outputs "out"))
+                  (plugin (string-append out "/share/dsh-glance/dsbot-plugin")))
+             (mkdir-p (string-append plugin "/lib"))
+            (for-each (lambda (file)
+                        (copy-file (string-append "dsh-glance-dsbot-plugin/" file)
+                                   (string-append plugin "/" file)))
+                      '("cordis.patch.yml" "package.json"))
+            (copy-recursively "dsh-glance-dsbot-plugin/lib"
+                              (string-append plugin "/lib")))))
        (add-after 'install 'glib-or-gtk-compile-schemas
          (assoc-ref glib-or-gtk:%standard-phases 'glib-or-gtk-compile-schemas))
        (add-after 'install 'glib-or-gtk-wrap
@@ -137,8 +152,9 @@
                   ,(string-append #$gst-plugins-bad "/lib/gstreamer-1.0"))))))))))
  (inputs
   (append %cargo-inputs
-          (list oniguruma
-                gtk
+  (list oniguruma
+        (list zstd "lib")
+        gtk
                 webkitgtk
                 gtk4-layer-shell
                 wayland

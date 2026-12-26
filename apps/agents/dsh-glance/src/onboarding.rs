@@ -82,19 +82,23 @@ pub fn save_state_to(path: &Path, state: &UiState) -> Result<(), String> {
     written
 }
 
-/// 引导清单里的两项：设置插件（装进 DSH profile）与桌宠素材（直接下载，不安装 dsh-pet 插件）。
+/// 引导清单里的项目：两个随包附带的 DSH 插件、推荐安装的 DS Bot，以及直接下载的桌宠素材。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PluginId {
     Glance,
+    GlanceAdapter,
+    DsBot,
     Pet,
 }
 
 impl PluginId {
-    pub const ALL: [Self; 2] = [Self::Glance, Self::Pet];
+    pub const ALL: [Self; 4] = [Self::Glance, Self::GlanceAdapter, Self::DsBot, Self::Pet];
 
     pub const fn package(self) -> &'static str {
         match self {
             Self::Glance => "dsh-glance-plugin",
+            Self::GlanceAdapter => "dsh-glance-dsbot-plugin",
+            Self::DsBot => "ds-bot",
             Self::Pet => "dsh-pet",
         }
     }
@@ -102,6 +106,8 @@ impl PluginId {
     pub fn title(self) -> LocalizedMessage {
         match self {
             Self::Glance => LocalizedMessage::new("mw.plugin.glance_title"),
+            Self::GlanceAdapter => LocalizedMessage::new("mw.plugin.dsbot_adapter_title"),
+            Self::DsBot => LocalizedMessage::new("mw.plugin.dsbot_title"),
             Self::Pet => LocalizedMessage::new("mw.plugin.pet_title"),
         }
     }
@@ -109,6 +115,8 @@ impl PluginId {
     pub fn description(self) -> LocalizedMessage {
         match self {
             Self::Glance => LocalizedMessage::new("mw.plugin.glance_description"),
+            Self::GlanceAdapter => LocalizedMessage::new("mw.plugin.dsbot_adapter_description"),
+            Self::DsBot => LocalizedMessage::new("mw.plugin.dsbot_description"),
             Self::Pet => LocalizedMessage::new("mw.plugin.pet_description"),
         }
     }
@@ -116,10 +124,16 @@ impl PluginId {
     fn index(self) -> usize {
         match self {
             Self::Glance => 0,
-            Self::Pet => 1,
+            Self::GlanceAdapter => 1,
+            Self::DsBot => 2,
+            Self::Pet => 3,
         }
     }
 }
+
+/// DS Bot 0.4.15 在 DSH 0.4 上缺少 Cordis 4.2 的冒号服务名注入修复；
+/// 0.4.16-alpha.11 是当前已验证可用的 DSH 0.4 版本，等上游稳定版跟上后再换回稳定通道。
+const DS_BOT_INSTALL_SPEC: &str = "ds-bot@0.4.16-alpha.11";
 
 /// 单个插件在 DSH web profile 里的状态。
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -136,12 +150,16 @@ pub struct Environment {
     pub profile_exists: bool,
     pub dsh_binary: Option<PathBuf>,
     pub glance_bundle: Option<PathBuf>,
+    /// 包内附带的第二个插件（DS Bot 适配）目录；只有安装前缀/开发检出带它时才有值。
+    dsbot_bundle: Option<PathBuf>,
+    /// 第二个插件是否已装进 profile（bundles 列出且 node_modules 存在）。
+    dsbot_installed: bool,
     /// 已列入 bundles 但本地 `link:`/`file:` 目标已损坏的插件名。
     /// DSH 的 `dsh plugin add` 在 reconcile 时会对它们抛异常，必须先修复或移除。
     pub broken_bundles: Vec<String>,
     /// dsh-glance 下载管理素材的目标目录。
     pub managed_assets: Option<PathBuf>,
-    statuses: [PluginProbe; 2],
+    statuses: [PluginProbe; 4],
 }
 
 impl Environment {
@@ -186,17 +204,25 @@ impl Environment {
                     .collect()
             })
             .unwrap_or_default();
-        let package = PluginId::Glance.package();
-        let listed = bundles.contains(&package);
-        let present = profile_dir
-            .join("node_modules")
-            .join(package)
-            .join("package.json")
-            .is_file();
+        let plugin_probe = |package: &str| PluginProbe {
+            installed: bundles.contains(&package)
+                && profile_dir
+                    .join("node_modules")
+                    .join(package)
+                    .join("package.json")
+                    .is_file(),
+        };
+        let glance_status = plugin_probe(PluginId::Glance.package());
+        let adapter_status = plugin_probe(PluginId::GlanceAdapter.package());
+        let dsbot_status = plugin_probe(PluginId::DsBot.package());
+        let dsbot_installed = adapter_status.installed;
+        let dsbot_bundle = glance_bundle
+            .as_deref()
+            .and_then(locate_glance_dsbot_bundle);
         let statuses = [
-            PluginProbe {
-                installed: listed && present,
-            },
+            glance_status,
+            adapter_status,
+            dsbot_status,
             PluginProbe {
                 installed: managed_assets
                     .is_some_and(|root| crate::pet::assets::load_assets(root).is_ok()),
@@ -234,6 +260,8 @@ impl Environment {
             profile_exists,
             dsh_binary,
             glance_bundle,
+            dsbot_bundle,
+            dsbot_installed,
             broken_bundles,
             managed_assets: managed_assets.map(Path::to_path_buf),
             statuses,
@@ -244,7 +272,7 @@ impl Environment {
         self.statuses[id.index()]
     }
 
-    /// 设置插件的 `dsh plugin add` 参数；桌宠素材改为直接下载，不走这个参数。
+    /// `dsh plugin add` 参数；桌宠素材改为直接下载，不走这个参数。
     pub fn install_argument(&self, id: PluginId) -> Result<String, LocalizedMessage> {
         match id {
             PluginId::Glance => self
@@ -252,6 +280,12 @@ impl Environment {
                 .as_ref()
                 .map(|bundle| format!("file:{}", bundle.display()))
                 .ok_or_else(|| LocalizedMessage::new("mw.plugin.glance_dir_missing")),
+            PluginId::GlanceAdapter => self
+                .dsbot_bundle
+                .as_ref()
+                .map(|bundle| format!("file:{}", bundle.display()))
+                .ok_or_else(|| LocalizedMessage::new("mw.plugin.glance_dir_missing")),
+            PluginId::DsBot => Ok(DS_BOT_INSTALL_SPEC.to_owned()),
             PluginId::Pet => Err(LocalizedMessage::new(
                 "mw.plugin.pet_assets_direct_download",
             )),
@@ -261,7 +295,10 @@ impl Environment {
     /// 能否对该项发起安装/下载。
     pub fn can_install(&self, id: PluginId) -> bool {
         match id {
-            PluginId::Glance => self.dsh_binary.is_some() && self.install_argument(id).is_ok(),
+            PluginId::Glance | PluginId::GlanceAdapter => {
+                self.dsh_binary.is_some() && self.install_argument(id).is_ok()
+            }
+            PluginId::DsBot => self.dsh_binary.is_some(),
             PluginId::Pet => self.managed_assets.is_some() && !self.status(id).installed,
         }
     }
@@ -340,6 +377,23 @@ pub fn locate_glance_bundle_with(
         }
     }
     None
+}
+
+/// 同包附带的 DS Bot 适配插件目录与主插件同级：安装前缀里是 `plugin` / `dsbot-plugin`，
+/// 开发检出里是 `dsh-glance-plugin` / `dsh-glance-dsbot-plugin`。
+fn locate_glance_dsbot_bundle(glance_bundle: &Path) -> Option<PathBuf> {
+    let parent = glance_bundle.parent()?;
+    let name = glance_bundle.file_name()?.to_str()?;
+    let sibling = if name == "plugin" {
+        "dsbot-plugin"
+    } else {
+        "dsh-glance-dsbot-plugin"
+    };
+    let candidate = parent.join(sibling);
+    candidate
+        .join("package.json")
+        .is_file()
+        .then_some(candidate)
 }
 
 /// 一次插件安装的结果；`detail` 是失败时给用户看的命令输出摘要。
@@ -594,19 +648,35 @@ fn refresh_installed_glance_plugin_with(environment: &Environment) -> PluginRefr
     if !environment.broken_bundles.is_empty() {
         return PluginRefresh::Unavailable;
     }
-    let (Some(bundle), Some(dsh)) = (
+    let primary = refresh_installed_bundle(
+        environment,
         environment.glance_bundle.as_ref(),
-        environment.dsh_binary.as_ref(),
-    ) else {
+        PluginId::Glance.package(),
+    );
+    if !environment.dsbot_installed {
+        return primary;
+    }
+    let companion = refresh_installed_bundle(
+        environment,
+        environment.dsbot_bundle.as_ref(),
+        "dsh-glance-dsbot-plugin",
+    );
+    combine_plugin_refresh(primary, companion)
+}
+
+/// 用包内副本刷新一个已装插件；未装/读到损坏副本时按旧行为放弃，不动 profile。
+fn refresh_installed_bundle(
+    environment: &Environment,
+    bundle: Option<&PathBuf>,
+    package: &str,
+) -> PluginRefresh {
+    let (Some(bundle), Some(dsh)) = (bundle, environment.dsh_binary.as_ref()) else {
         return PluginRefresh::Unavailable;
     };
     let Ok(bundled_files) = plugin_package_files(bundle) else {
         return PluginRefresh::Unavailable;
     };
-    let installed_dir = environment
-        .profile_dir
-        .join("node_modules")
-        .join(PluginId::Glance.package());
+    let installed_dir = environment.profile_dir.join("node_modules").join(package);
     let matches = plugin_package_files(&installed_dir)
         .is_ok_and(|installed_files| installed_files == bundled_files);
     if matches {
@@ -624,15 +694,43 @@ fn refresh_installed_glance_plugin_with(environment: &Environment) -> PluginRefr
             requirement,
         };
     }
-    let Ok(argument) = environment.install_argument(PluginId::Glance) else {
-        return PluginRefresh::Unavailable;
-    };
+    let argument = format!("file:{}", bundle.display());
     let outcome = install_plugin(dsh, &environment.dsh_home, &argument);
     if outcome.ok {
         PluginRefresh::Updated
     } else {
         PluginRefresh::Failed(outcome.detail)
     }
+}
+
+/// 两个已装插件各自刷新后的汇总：任意一个更新成功都返回 `Updated`（主窗需要重挂一次
+/// 页面取新客户端），失败/不兼容优先暴露，其次才是 `UpToDate` / `Unavailable`。
+fn combine_plugin_refresh(primary: PluginRefresh, companion: PluginRefresh) -> PluginRefresh {
+    if matches!(primary, PluginRefresh::Failed(_)) {
+        return primary;
+    }
+    if matches!(companion, PluginRefresh::Failed(_)) {
+        return companion;
+    }
+    if matches!(primary, PluginRefresh::Updated) || matches!(companion, PluginRefresh::Updated) {
+        return PluginRefresh::Updated;
+    }
+    if matches!(primary, PluginRefresh::Incompatible { .. }) {
+        return primary;
+    }
+    if matches!(companion, PluginRefresh::Incompatible { .. }) {
+        return companion;
+    }
+    if matches!(primary, PluginRefresh::Unavailable) {
+        return primary;
+    }
+    if matches!(companion, PluginRefresh::Unavailable) {
+        return companion;
+    }
+    if matches!(primary, PluginRefresh::UpToDate) || matches!(companion, PluginRefresh::UpToDate) {
+        return PluginRefresh::UpToDate;
+    }
+    PluginRefresh::NotInstalled
 }
 
 /// 设置插件随包发布的文件（`package.json`、`cordis.patch.yml`、`lib/` 递归）；按路径与字节比较。
@@ -949,6 +1047,68 @@ mod tests {
     }
 
     #[test]
+    fn setup_lists_both_bundled_plugins_and_recommends_dsbot() {
+        assert_eq!(
+            PluginId::ALL,
+            [
+                PluginId::Glance,
+                PluginId::GlanceAdapter,
+                PluginId::DsBot,
+                PluginId::Pet,
+            ]
+        );
+        assert_eq!(
+            PluginId::GlanceAdapter.title().key,
+            "mw.plugin.dsbot_adapter_title"
+        );
+        assert_eq!(PluginId::DsBot.title().key, "mw.plugin.dsbot_title");
+        assert_eq!(
+            PluginId::GlanceAdapter.title().render(Locale::ZhCn),
+            "dsh-glance DS Bot 适配插件"
+        );
+        assert_eq!(
+            PluginId::DsBot.title().render(Locale::En),
+            "DS Bot (recommended)"
+        );
+
+        let scratch = Scratch::new("setup-plugins");
+        let home = scratch.path();
+        write_profile(
+            home,
+            &["dsh-glance-dsbot-plugin", "ds-bot"],
+            &["dsh-glance-dsbot-plugin", "ds-bot"],
+        );
+        let glance_bundle = scratch.path().join("dsh-glance-plugin");
+        let adapter_bundle = scratch.path().join("dsh-glance-dsbot-plugin");
+        write_plugin_copy(&glance_bundle, "v1");
+        write_plugin_copy(&adapter_bundle, "v1");
+        let environment = Environment::probe_with(
+            home,
+            Some(PathBuf::from("/usr/bin/dsh")),
+            Some(glance_bundle.clone()),
+        );
+        assert_eq!(
+            environment.install_argument(PluginId::Glance).unwrap(),
+            format!("file:{}", glance_bundle.display())
+        );
+        assert_eq!(
+            environment
+                .install_argument(PluginId::GlanceAdapter)
+                .unwrap(),
+            format!("file:{}", adapter_bundle.display())
+        );
+        assert_eq!(
+            environment.install_argument(PluginId::DsBot).unwrap(),
+            "ds-bot@0.4.16-alpha.11"
+        );
+        assert!(environment.can_install(PluginId::GlanceAdapter));
+        assert!(environment.can_install(PluginId::DsBot));
+        assert!(environment.status(PluginId::GlanceAdapter).installed);
+        assert!(environment.status(PluginId::DsBot).installed);
+        assert!(!environment.status(PluginId::Glance).installed);
+    }
+
+    #[test]
     fn install_arguments_use_the_local_bundle() {
         let scratch = Scratch::new("arguments");
         let home = scratch.path();
@@ -1204,6 +1364,44 @@ mod tests {
         assert_eq!(
             refresh_installed_glance_plugin_with(&env),
             PluginRefresh::NotInstalled
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refresh_also_updates_the_bundled_dsbot_plugin_when_installed() {
+        let scratch = Scratch::new("dsbot-refresh");
+        let home = scratch.path().join("home");
+        let profile = write_profile(
+            &home,
+            &["dsh-glance-plugin", "dsh-glance-dsbot-plugin"],
+            &["dsh-glance-plugin", "dsh-glance-dsbot-plugin"],
+        );
+        let installed = profile.join("node_modules/dsh-glance-plugin");
+        let installed_dsbot = profile.join("node_modules/dsh-glance-dsbot-plugin");
+        let bundle = scratch.path().join("bundle");
+        let dsbot_bundle = scratch.path().join("dsh-glance-dsbot-plugin");
+        write_plugin_copy(&bundle, "v2");
+        write_plugin_copy(&installed, "v2");
+        write_plugin_copy(&dsbot_bundle, "v2");
+        write_plugin_copy(&installed_dsbot, "v1");
+        let log = scratch.path().join("dsh.log");
+        let current = scratch.path().join("dsh-current");
+        write_fake_dsh(&current, "0.3.0-rc.1", &log, 0);
+        let env = Environment::probe_with(&home, Some(current), Some(bundle.clone()));
+
+        assert_eq!(
+            refresh_installed_glance_plugin_with(&env),
+            PluginRefresh::Updated
+        );
+        let logged = fs::read_to_string(&log).expect("fake dsh call was logged");
+        assert!(
+            logged.contains(dsbot_bundle.to_str().unwrap()),
+            "the companion plugin should be refreshed from its sibling bundle: {logged}"
+        );
+        assert!(
+            !logged.contains(bundle.to_str().unwrap()),
+            "the main plugin already matched and should not be reinstalled: {logged}"
         );
     }
 }

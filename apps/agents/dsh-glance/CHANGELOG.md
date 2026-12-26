@@ -8,6 +8,31 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-26
+
+### Fixed
+
+- Tint only the DSH application shell frame instead of every `_frame` element:
+  DSH 0.4 also gives its conversation chat view a `_frame` suffix, so the
+  previous broad selector painted an extra 86% opaque layer over the chat
+  and the conversation pane still looked solid.
+- Stop treating DS Bot 0.4.16's settings-intent search dialog as a full-screen
+  settings host. Opening settings now keeps the current window content visible
+  behind the search box, and the "All settings" sheet expands edge to edge
+  again (its LiquidSurface wrapper is resized and its centring offsets cleared).
+
+### Changed
+
+- Move DS Bot-specific settings/search adaptation out of the core CSS and
+  `dsh-glance-plugin` into a second bundled DSH plugin,
+  `dsh-glance-dsbot-plugin`, shipped alongside `dsh-glance-plugin` in the
+  Guix package and AppImage/deb/rpm staging. Core styles and
+  `dsh-glance-plugin` now only handle the official DSH settings panel.
+- Update the first-run wizard: the plugin step now lists both bundled
+  dsh-glance plugins and recommends installing DS Bot (currently the
+  DSH 0.4-compatible `0.4.16-alpha.11` build), and the welcome page mentions
+  both plugins and DS Bot.
+
 ## [1.3.1] - 2026-12-26
 
 ### Fixed

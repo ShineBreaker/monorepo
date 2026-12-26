@@ -83,18 +83,25 @@ async fn answered<T>(
 /// DSH 改了类名或令牌名时，这些规则要么不再命中、要么回退到写死的主题色，功能不受影响。
 ///
 /// 模板中的 `__LIGHT__` / `__DARK__` 等占位由 [`transparent_css`] 按用户透明度换算后填入；
-/// 直接用 `div[class$="_frame"]` 选外壳，不再用根级 `:has()`，避免 DSH React 的任意 DOM
-/// 变更触发整棵子树样式失效与重排。
+/// 外壳只认应用框架本身：DSH 0.4 的聊天视图也用了 `_frame` 后缀（`conversation.view` 内
+/// 的 `EvIC1a_frame`），按 `div[class$="_frame"]` 泛选会给会话内容再盖一层不透明底色。
+/// 不再用根级 `:has()`，避免 DSH React 的任意 DOM 变更触发整棵子树样式失效与重排。
+/// 宿主的官方设置全屏适配留在这里；DS Bot 的界面与设置适配属于独立插件
+/// （`dsh-glance-dsbot-plugin`），不在核心样式里写 `.bt-` 选择器。
 const TRANSPARENT_CSS_TEMPLATE: &str = r#"html, body { background-color: transparent !important; }
 
-div[class$="_frame"] {
+body > div[class$="_frame"],
+body > #root > div[class$="_frame"],
+[data-slot="root"] > div[class$="_frame"] {
   background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #f9fafb))) __LIGHT__%, transparent) !important;
 }
 div[class$="_sidebarCol"] {
   background-color: transparent !important;
 }
 
-body[data-ds-dark-theme] div[class$="_frame"] {
+body[data-ds-dark-theme] > div[class$="_frame"],
+body[data-ds-dark-theme] > #root > div[class$="_frame"],
+body[data-ds-dark-theme] [data-slot="root"] > div[class$="_frame"] {
   background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #1b1b1c))) __DARK__%, transparent) !important;
 }
 body[data-ds-dark-theme] div[class$="_sidebarCol"] {
@@ -102,7 +109,7 @@ body[data-ds-dark-theme] div[class$="_sidebarCol"] {
 }
 
 html[data-dsh-glance-fullpanel="1"] div[class$="_frame"],
-html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host="1"]):not(.bt-ui-dialog-mask):not(.bt-menu):not(.bt-hover-tip):not(.bt-toast):not(.bt-toasts):not([role="menu"]):not([role="listbox"]):not([role="tooltip"]):not([role="dialog"]):not([role="alertdialog"]):not([role="presentation"]):not([role="status"]):not([role="alert"]):not([data-floating-ui-portal]):not(script):not(style) {
+html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host="1"]):not([role="menu"]):not([role="listbox"]):not([role="tooltip"]):not([role="dialog"]):not([role="alertdialog"]):not([role="presentation"]):not([role="status"]):not([role="alert"]):not([data-floating-ui-portal]):not(script):not(style) {
   visibility: hidden !important;
   opacity: 0 !important;
   content-visibility: hidden !important;
@@ -118,10 +125,7 @@ html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host=
   background: transparent !important;
 }
 [data-dsh-glance-fullpanel-host="1"] > [class$="_panel"],
-[data-shortcut-modal="settings"],
-.bt-settings {
-  --bt-set-w: 100vw !important;
-  --bt-set-h: 100vh !important;
+[data-shortcut-modal="settings"][class$="_panel"] {
   box-sizing: border-box !important;
   margin: 0 !important;
   top: 0 !important;
@@ -138,30 +142,8 @@ html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host=
   box-shadow: none !important;
   background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #f9fafb))) __LIGHT__%, transparent) !important;
 }
-.bt-settings-main {
-  flex: 1 1 0% !important;
-  align-self: stretch !important;
-  width: auto !important;
-  max-width: none !important;
-  height: auto !important;
-  max-height: none !important;
-  min-width: 0 !important;
-  min-height: 0 !important;
-}
-.bt-settings-usage[data-off] {
-  width: calc(100% - var(--bt-set-nav-w, 212px)) !important;
-  height: 100% !important;
-}
-.bt-settings-page > * {
-  max-width: none !important;
-}
-.bt-settings-rail,
-.bt-settings-nav {
-  background: transparent !important;
-}
 body[data-ds-dark-theme] [data-dsh-glance-fullpanel-host="1"] > [class$="_panel"],
-body[data-ds-dark-theme] [data-shortcut-modal="settings"],
-body[data-ds-dark-theme] .bt-settings {
+body[data-ds-dark-theme] [data-shortcut-modal="settings"][class$="_panel"] {
   background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #1b1b1c))) __DARK__%, transparent) !important;
 }
 
@@ -229,7 +211,7 @@ const WEBKIT_COMPAT_CSS: &str = r#":root, body {
   text-overflow: clip !important;
 }
 html[data-dsh-glance-fullpanel="1"] div[class$="_frame"],
-html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host="1"]):not(.bt-ui-dialog-mask):not(.bt-menu):not(.bt-hover-tip):not(.bt-toast):not(.bt-toasts):not([role="menu"]):not([role="listbox"]):not([role="tooltip"]):not([role="dialog"]):not([role="alertdialog"]):not([role="presentation"]):not([role="status"]):not([role="alert"]):not([data-floating-ui-portal]):not(script):not(style) {
+html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host="1"]):not([role="menu"]):not([role="listbox"]):not([role="tooltip"]):not([role="dialog"]):not([role="alertdialog"]):not([role="presentation"]):not([role="status"]):not([role="alert"]):not([data-floating-ui-portal]):not(script):not(style) {
   visibility: hidden !important;
   opacity: 0 !important;
   content-visibility: hidden !important;
@@ -253,7 +235,9 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
   const MENU = '[role="menu"][data-anchor-side][data-menu-material]';
   const GAP = 4;
   const EDGE = 12;
-  const FULL_PANEL_OFFICIAL = "[data-shortcut-modal='settings'], .bt-settings";
+  // 只认宿主官方设置面板（带 data-shortcut-modal="settings" 的 _panel）；DS Bot 的设置意图
+  // 对话框也复用了这个属性，但类名是 bt-intent / bt-settings，属于独立插件的适配范围。
+  const FULL_PANEL_OFFICIAL = "[data-shortcut-modal='settings'][class$='_panel']";
   const FULL_PANEL = `${FULL_PANEL_OFFICIAL}, div[role="presentation"]`;
   const isElementVisible = element => {
     if (!element) return false;
@@ -269,17 +253,17 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
   };
   const resolveFullPanelHost = element => {
     if (!(element instanceof Element) || !isElementVisible(element)) return null;
-    if (element.matches("[data-shortcut-modal='settings']") || element.matches('.bt-settings')) {
+    if (element.matches(FULL_PANEL_OFFICIAL)) {
       const overlay =
         typeof element.closest === 'function'
-          ? element.closest('[role="presentation"],.bt-ui-dialog-mask')
+          ? element.closest('[role="presentation"]')
           : null;
       const host = overlay || element.parentElement || element;
       return isElementVisible(host) ? host : null;
     }
     if (
       element.matches('div[role="presentation"]') &&
-      ((element.querySelector("[data-shortcut-modal='settings']") !== null) ||
+      ((element.querySelector(FULL_PANEL_OFFICIAL) !== null) ||
         (element.querySelector('[class$="_panel"]') !== null &&
           element.querySelector('[class$="_nav"]') !== null))
     ) {
@@ -1315,8 +1299,15 @@ mod tests {
         assert!(sheet.contains(r#"[data-dsh-glance-fullpanel-host="1"] > [class$="_mask"] {"#));
         assert!(sheet.contains("background: transparent !important;"));
         assert!(sheet.contains(r#"[data-dsh-glance-fullpanel-host="1"] > [class$="_panel"],"#));
-        assert!(sheet.contains(r#"[data-shortcut-modal="settings"],"#));
-        assert!(sheet.contains(".bt-settings {"));
+        assert!(sheet.contains(r#"[data-shortcut-modal="settings"][class$="_panel"] {"#));
+        assert!(
+            !sheet.contains(".bt-settings"),
+            "DS Bot 设置适配应迁到 dsh-glance-dsbot-plugin，核心样式不得再写 DS Bot 选择器"
+        );
+        assert!(
+            !sheet.contains(".bt-intent"),
+            "DS Bot 设置意图对话框不应被宿主全屏适配命中"
+        );
         for needle in [
             "box-sizing: border-box !important;",
             "margin: 0 !important;",
@@ -1371,6 +1362,20 @@ mod tests {
         }
     }
 
+    /// DSH 0.4 的会话视图也带 `_frame` 后缀；外壳底色选择器必须限定在应用根槽位，
+    /// 否则聊天气泡所在的内层 frame 会被再次涂上 86% 底色，聊天区重新变成实心。
+    #[test]
+    fn the_frame_tint_only_targets_the_app_shell() {
+        let sheet = super::transparent_css(0.9);
+        assert!(sheet.contains(
+            "body > div[class$=\"_frame\"],\nbody > #root > div[class$=\"_frame\"],\n[data-slot=\"root\"] > div[class$=\"_frame\"] {"
+        ));
+        assert!(
+            !sheet.contains("\ndiv[class$=\"_frame\"] {"),
+            "不得泛选所有 _frame，会话内的 frame 会被误染：\n{sheet}"
+        );
+    }
+
     /// 透明底色以 base16 变量为 fallback 末端（U1 主题注入）；选择器仍只匹配属性/后缀，
     /// 不引入全局 `*`、不改 z-index / overflow / position，避免影响 DSH 弹层定位。
     #[test]
@@ -1378,10 +1383,10 @@ mod tests {
         let sheet = super::transparent_css(0.9);
         assert!(sheet.contains("var(--base01, #f9fafb)"));
         assert!(sheet.contains("var(--base01, #1b1b1c)"));
-        assert!(sheet.contains("--bt-set-w: 100vw !important;"));
-        assert!(sheet.contains("--bt-set-h: 100vh !important;"));
-        assert!(sheet.contains(".bt-settings-main"));
-        assert!(sheet.contains(".bt-settings-page > *"));
+        assert!(
+            !sheet.contains("bt-"),
+            "核心透明样式不得包含 DS Bot 的 bt- 适配选择器：\n{sheet}"
+        );
         // 外部链接失败日志脱敏：去掉 userinfo、query token 与 fragment。
         assert_eq!(
             super::redact_uri_for_log("https://user:pass@example.com:8443/cb?token=secret#frag"),
@@ -1437,7 +1442,7 @@ mod tests {
         assert!(sheet.contains("--dsw-menu-backdrop-filter: none !important;"));
         assert!(sheet.contains("--dsw-mask-blur: none !important;"));
         assert!(sheet.contains("content-visibility: hidden !important;"));
-        assert!(sheet.contains(":not(.bt-ui-dialog-mask)"));
+        assert!(!sheet.contains(".bt-"));
     }
 
     /// 菜单定位脚本只认 DSH 的 data-* 约定，不写死带哈希的类名；定位仍写成 anchor()，
@@ -1464,8 +1469,8 @@ mod tests {
         assert!(script.contains("resizeObserver.unobserve(popup);"));
         assert!(script.contains("data-dsh-glance-fullpanel"));
         assert!(script.contains("data-dsh-glance-fullpanel-host"));
-        assert!(script.contains(".bt-settings"));
-        assert!(script.contains("[data-shortcut-modal='settings']"));
+        assert!(!script.contains(".bt-settings"));
+        assert!(script.contains("[data-shortcut-modal='settings'][class$='_panel']"));
         assert!(script.contains("[class$=\"_panel\"]"));
         assert!(script.contains("[class$=\"_nav\"]"));
         // CSS Modules 的类名形如「哈希_原名」，带下划线前缀的类名一段都不能出现。

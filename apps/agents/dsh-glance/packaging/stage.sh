@@ -19,6 +19,7 @@ mkdir -p \
   "$DEST/usr/share/icons/hicolor/scalable/apps" \
   "$DEST/usr/share/icons/hicolor/512x512/apps" \
   "$DEST/usr/share/dsh-glance/plugin" \
+  "$DEST/usr/share/dsh-glance/dsbot-plugin" \
   "$DEST/usr/share/doc/dsh-glance"
 
 install -m 0755 "$BIN" "$DEST/usr/bin/dsh-glance"
@@ -31,6 +32,11 @@ cp -R "$ROOT/dsh-glance-plugin/lib" "$DEST/usr/share/dsh-glance/plugin/"
 install -m 0644 "$ROOT/dsh-glance-plugin/package.json" "$DEST/usr/share/dsh-glance/plugin/package.json"
 install -m 0644 "$ROOT/dsh-glance-plugin/LICENSE" "$DEST/usr/share/dsh-glance/plugin/LICENSE"
 install -m 0644 "$ROOT/dsh-glance-plugin/cordis.patch.yml" "$DEST/usr/share/dsh-glance/plugin/cordis.patch.yml"
+
+cp -R "$ROOT/dsh-glance-dsbot-plugin/lib" "$DEST/usr/share/dsh-glance/dsbot-plugin/"
+install -m 0644 "$ROOT/dsh-glance-dsbot-plugin/package.json" "$DEST/usr/share/dsh-glance/dsbot-plugin/package.json"
+install -m 0644 "$ROOT/dsh-glance-dsbot-plugin/LICENSE" "$DEST/usr/share/dsh-glance/dsbot-plugin/LICENSE"
+install -m 0644 "$ROOT/dsh-glance-dsbot-plugin/cordis.patch.yml" "$DEST/usr/share/dsh-glance/dsbot-plugin/cordis.patch.yml"
 
 install -m 0644 "$ROOT/README.md" "$DEST/usr/share/doc/dsh-glance/README.md"
 install -m 0644 "$ROOT/LICENSE" "$DEST/usr/share/doc/dsh-glance/LICENSE"

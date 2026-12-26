@@ -289,12 +289,9 @@
       const SHELL_CSS = `
 html[data-dsh-glance-shell='1'] div[class$='_frame'][data-animating]{transition:none!important}
 html[data-dsh-glance-shell='1'] [class*='DropOverlay'],html[data-dsh-glance-shell='1'] [class*='dropOverlay'],html[data-dsh-glance-shell='1'] [class*='DropZone'],html[data-dsh-glance-shell='1'] [class*='dropZone']{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-html[data-dsh-glance-shell='1'][data-dsh-glance-fullpanel='1'] div[class$='_frame'],html[data-dsh-glance-shell='1'][data-dsh-glance-fullpanel='1'] body>:not([data-dsh-glance-fullpanel-host='1']):not(.bt-ui-dialog-mask):not(.bt-menu):not(.bt-hover-tip):not(.bt-toast):not(.bt-toasts):not([role='menu']):not([role='listbox']):not([role='tooltip']):not([role='dialog']):not([role='alertdialog']):not([role='presentation']):not([role='status']):not([role='alert']):not([data-floating-ui-portal]):not(script):not(style){visibility:hidden!important;opacity:0!important;content-visibility:hidden!important;pointer-events:none!important}
+html[data-dsh-glance-shell='1'][data-dsh-glance-fullpanel='1'] div[class$='_frame'],html[data-dsh-glance-shell='1'][data-dsh-glance-fullpanel='1'] body>:not([data-dsh-glance-fullpanel-host='1']):not([role='menu']):not([role='listbox']):not([role='tooltip']):not([role='dialog']):not([role='alertdialog']):not([role='presentation']):not([role='status']):not([role='alert']):not([data-floating-ui-portal]):not(script):not(style){visibility:hidden!important;opacity:0!important;content-visibility:hidden!important;pointer-events:none!important}
 html[data-dsh-glance-shell='1'] [data-dsh-glance-fullpanel-host='1']{padding:0!important;background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-html[data-dsh-glance-shell='1'] [data-shortcut-modal='settings'],html[data-dsh-glance-shell='1'] .bt-settings{--bt-set-w:100vw!important;--bt-set-h:100vh!important;box-sizing:border-box!important;margin:0!important;top:0!important;right:0!important;bottom:0!important;left:0!important;transform:none!important;width:100%!important;max-width:100%!important;height:100%!important;max-height:100%!important;border-width:0!important;border-radius:0!important;box-shadow:none!important}
-html[data-dsh-glance-shell='1'] .bt-settings-main{flex:1 1 0%!important;align-self:stretch!important;width:auto!important;max-width:none!important;height:auto!important;max-height:none!important;min-width:0!important;min-height:0!important}
-html[data-dsh-glance-shell='1'] .bt-settings-usage[data-off]{width:calc(100% - var(--bt-set-nav-w,212px))!important;height:100%!important}
-html[data-dsh-glance-shell='1'] .bt-settings-page>*{max-width:none!important}
+html[data-dsh-glance-shell='1'] [data-shortcut-modal='settings'][class$='_panel']{box-sizing:border-box!important;margin:0!important;top:0!important;right:0!important;bottom:0!important;left:0!important;transform:none!important;width:100%!important;max-width:100%!important;height:100%!important;max-height:100%!important;border-width:0!important;border-radius:0!important;box-shadow:none!important}
 html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,html[data-dsh-glance-paused='1'] *::after{animation-play-state:paused!important}
 `;
 
@@ -336,15 +333,17 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
         }
         applyPaused();
 
-        const FULL_PANEL_SELECTOR = "[data-shortcut-modal='settings'],.bt-settings";
+        // 只认宿主官方设置面板；DS Bot 的设置意图对话框也带 data-shortcut-modal，
+        // 但不以 _panel 结尾，它的全屏与背景保留由 dsh-glance-dsbot-plugin 适配。
+        const FULL_PANEL_SELECTOR = "[data-shortcut-modal='settings'][class$='_panel']";
         const resolveFullPanelHost = node => {
           if (!node) return null;
           if (
             typeof node.matches === 'function' &&
-            (node.matches("[data-shortcut-modal='settings']") || node.matches('.bt-settings'))
+            node.matches(FULL_PANEL_SELECTOR)
           ) {
             if (typeof node.closest === 'function') {
-              const overlay = node.closest('[role="presentation"],.bt-ui-dialog-mask');
+              const overlay = node.closest('[role="presentation"]');
               if (overlay) return overlay;
             }
             return node.parentElement || node;

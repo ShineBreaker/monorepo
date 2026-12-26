@@ -309,7 +309,7 @@ enum InstallEvent {
 }
 
 enum InstallJob {
-    Plugin { argument: String },
+    Plugin { id: PluginId, argument: String },
     PetAssets,
 }
 
@@ -547,8 +547,9 @@ impl PluginStep {
                 continue;
             }
             match row.id {
-                PluginId::Glance => match environment.install_argument(row.id) {
-                    Ok(argument) => plan.push(InstallJob::Plugin { argument }),
+                PluginId::Pet => plan.push(InstallJob::PetAssets),
+                id => match environment.install_argument(id) {
+                    Ok(argument) => plan.push(InstallJob::Plugin { id, argument }),
                     Err(message) => {
                         self.installing.set(false);
                         self.show_summary(&message.render(i18n::active()));
@@ -556,7 +557,6 @@ impl PluginStep {
                         return;
                     }
                 },
-                PluginId::Pet => plan.push(InstallJob::PetAssets),
             }
         }
         if plan.is_empty() {
@@ -578,8 +578,8 @@ impl PluginStep {
             .spawn(move || {
                 for job in plan {
                     match job {
-                        InstallJob::Plugin { argument } => {
-                            let _ = sender.send_blocking(InstallEvent::Started(PluginId::Glance));
+                        InstallJob::Plugin { id, argument } => {
+                            let _ = sender.send_blocking(InstallEvent::Started(id));
                             let outcome = match dsh.as_ref() {
                                 Some(dsh) => onboarding::install_plugin(dsh, &dsh_home, &argument),
                                 None => InstallOutcome {
@@ -589,10 +589,7 @@ impl PluginStep {
                                     )),
                                 },
                             };
-                            let _ = sender.send_blocking(InstallEvent::Finished {
-                                id: PluginId::Glance,
-                                outcome,
-                            });
+                            let _ = sender.send_blocking(InstallEvent::Finished { id, outcome });
                         }
                         InstallJob::PetAssets => {
                             let _ = sender.send_blocking(InstallEvent::Started(PluginId::Pet));
@@ -813,8 +810,8 @@ impl PluginStep {
                 let label = match (id, ok) {
                     (PluginId::Pet, true) => i18n::t("mw.setup.status_downloaded"),
                     (PluginId::Pet, false) => i18n::t("mw.setup.status_download_failed"),
-                    (PluginId::Glance, true) => i18n::t("mw.setup.status_installed"),
-                    (PluginId::Glance, false) => i18n::t("mw.setup.status_install_failed"),
+                    (_, true) => i18n::t("mw.setup.status_installed"),
+                    (_, false) => i18n::t("mw.setup.status_install_failed"),
                 };
                 row.status.set_label(&label);
             }
@@ -822,8 +819,8 @@ impl PluginStep {
         if ok {
             self.report.borrow_mut().installed.push(id);
             match id {
-                PluginId::Glance => log::info!("plugin installed: {}", id.package()),
                 PluginId::Pet => log::info!("pet assets downloaded"),
+                _ => log::info!("plugin installed: {}", id.package()),
             }
         } else {
             let detail =
@@ -864,7 +861,7 @@ impl PluginStep {
             ));
         } else if !report.installed.is_empty() {
             let mut parts = Vec::new();
-            if report.installed.contains(&PluginId::Glance) {
+            if report.installed.iter().any(|id| *id != PluginId::Pet) {
                 parts.push(i18n::t("mw.setup.installed_summary"));
             }
             if report.installed.contains(&PluginId::Pet) {
@@ -928,6 +925,7 @@ impl OnboardingPage {
             welcome.append(&title(&i18n::t("mw.setup.welcome_title")));
             welcome.append(&body(&i18n::t("mw.setup.welcome_body_1")));
             welcome.append(&body(&i18n::t("mw.setup.welcome_body_2")));
+            welcome.append(&body(&i18n::t("mw.setup.welcome_body_3")));
             steps.add_named(&welcome, Some(STEP_PAGE_NAMES[0]));
 
             // 第 2 步：插件清单。

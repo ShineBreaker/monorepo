@@ -175,9 +175,12 @@ test('官方设置浮层挂载时标记全屏属性，卸载后清除', () => {
       return null;
     }
     matches(selector) {
-      if (selector.includes('data-shortcut-modal') && this._attrs.has('data-shortcut-modal')) return true;
-      if (selector.includes('.bt-ui-dialog-mask') && this._classes.has('bt-ui-dialog-mask')) return true;
-      return selector.includes('.bt-settings') && this._classes.has('bt-settings');
+      if (selector.includes('data-shortcut-modal')) {
+        const needsPanel = selector.includes('_panel');
+        return this._attrs.has('data-shortcut-modal') &&
+          (!needsPanel || [...this._classes].some(name => name.endsWith('_panel')));
+      }
+      return false;
     }
     querySelector(selector) {
       for (const child of this._children) {
@@ -219,11 +222,8 @@ test('官方设置浮层挂载时标记全屏属性，卸载后清除', () => {
     window: { innerHeight: 768, addEventListener() {} },
   });
   assert.equal(typeof onMutations, 'function');
-  const botMask = new SettingElement({}, ['bt-ui-dialog-mask']);
-  const botSettings = new SettingElement({}, ['bt-settings'], botMask);
   for (const [host, expectedContainer] of [
-    [new SettingElement({ 'data-shortcut-modal': 'settings' }), null],
-    [botSettings, botMask],
+    [new SettingElement({ 'data-shortcut-modal': 'settings' }, ['SettingsRoot_x_panel']), null],
   ]) {
     const container = expectedContainer ?? host;
     markedHosts.add(container);
