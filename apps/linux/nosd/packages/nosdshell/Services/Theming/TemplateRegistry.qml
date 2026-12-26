@@ -451,6 +451,26 @@ Singleton {
       "postProcess": () => `bash '{{ config_dir }}/dsh-glance-apply.sh'`
     },
     {
+      // Alma 的自定义主题走官方 REST API（api-spec.md / theme-creator
+      // skill）：base30 界面角色 + base16 语法/终端角色，深/浅各存一条
+      // custom 记录。模板渲染两条记录到 state 暂存文件，post hook 调
+      // /api/custom-themes 与 /api/settings 落地并选择 custom:<name>。
+      "id": "alma",
+      "name": "Alma",
+      "category": "ai",
+      "detect": {
+        "bins": ["alma"],
+        "paths": [".config/alma"]
+      },
+      "input": "alma-theme.json",
+      "outputs": [
+        {
+          "path": "$XDG_STATE_HOME/nosdshell/alma-theme.json"
+        }
+      ],
+      "postProcess": () => `bash '{{ config_dir }}/alma-apply.sh'`
+    },
+    {
       // pi 的用户主题目录是 <agent-dir>/themes/（docs/themes.md）；本机
       // PI_CODING_AGENT_DIR=$XDG_CONFIG_HOME/pi，所以固定渲染到 XDG 配置目录。
       // 社区 pi-agent 模板写死 ~/.pi/agent，已在 _overrides.toml 的

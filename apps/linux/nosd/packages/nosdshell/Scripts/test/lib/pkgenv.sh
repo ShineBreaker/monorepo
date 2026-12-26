@@ -83,8 +83,16 @@ nosd_pkg_run() {
   export QS_ICON_THEME="${QS_ICON_THEME:-Papirus}"
   case "$(nosd_pkg_backend)" in
     guix)
+      # quickshell-nosd-git 不是 jeans channel 的公开包，而是本仓库
+      # modules/monorepo/packages/nosd.scm 里的 define-public 开发包；
+      # 在 monorepo 布局下把本地 modules 加进 load-path。
+      local guix_load=()
+      local modules="$NOSD_PKGENV_REPO/../../../../../modules"
+      if [ -d "$modules/monorepo" ]; then
+        guix_load=(-L "$(cd "$modules" && pwd)")
+      fi
       # shellcheck disable=SC2086 # the package list is word-split on purpose
-      guix shell $pkgs -- "$@"
+      guix shell "${guix_load[@]}" $pkgs -- "$@"
       ;;
     nix)
       local env

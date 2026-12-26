@@ -68,6 +68,11 @@ unset NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE LABWC_PID SWAYSOCK I3SOCK WAYLAND_
 # upstream compatibility check. The package shells are one-off and do not
 # alter any profile. Never hardcode a store path: upgrades invalidate it.
 QS_PKG="${QS_PKG:-quickshell-nosd-git}"
+# guix 后端用本仓库的开发期包定义（jeans channel 里该 fork 是私有包）。
+QS_GUIX_LOAD=()
+if [ -d "$REPO/../../../../../modules/monorepo" ]; then
+  QS_GUIX_LOAD=(-L "$(cd "$REPO/../../../../../modules" && pwd)")
+fi
 QS_EXEC_BACKEND=direct
 if [ -n "${QS_BIN:-}" ]; then
   QS_EXEC_BACKEND=explicit
@@ -127,7 +132,7 @@ qs_exec() {
     export HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME
     export XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP NOSD_CONFIG_DIR NOSD_CACHE_DIR
     export WAYLAND_DISPLAY NIRI_SOCKET
-    guix shell "$QS_PKG" -- "$@"
+    guix shell "${QS_GUIX_LOAD[@]}" "$QS_PKG" -- "$@"
   else
     "$@"
   fi
@@ -141,7 +146,7 @@ qs_start() {
     export HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME
     export XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP NOSD_CONFIG_DIR NOSD_CACHE_DIR
     export WAYLAND_DISPLAY NIRI_SOCKET
-    exec guix shell "$QS_PKG" -- "$@"
+    exec guix shell "${QS_GUIX_LOAD[@]}" "$QS_PKG" -- "$@"
   else
     exec "$@"
   fi
