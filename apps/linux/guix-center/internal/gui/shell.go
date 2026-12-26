@@ -22,7 +22,6 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/shinebreaker/guix-center/internal/app"
-	"github.com/shinebreaker/guix-center/internal/buildtree"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -62,7 +61,8 @@ type Shell struct {
 	job              *ui.Signal[*JobLine]
 	jobOpen          *ui.Signal[bool]
 	jobDismissedID   *ui.Signal[string] // 用户手动隐藏的已完成作业 ID
-	jobTab           *ui.Signal[string] // 作业面板标签：tree（构建树）或 log（日志）
+	jobTab           *ui.Signal[string] // 作业面板模式：""/"visual"（图形进度）或 "log"（详细日志）
+	treeActiveOnly   *ui.Signal[bool]   // 构建树筛选：仅看构建中/下载中/失败项
 	treeRev          *ui.Signal[int]    // 构建树折叠/选中状态的版本号
 	treeOverrides    map[string]bool    // 构建树节点的显式展开/折叠覆盖
 	treeSel          string             // 构建树选中的节点
@@ -234,6 +234,7 @@ func New(src Source) *Shell {
 		jobOpen:          ui.NewSignal(true),
 		jobDismissedID:   ui.NewSignal(""),
 		jobTab:           ui.NewSignal(""),
+		treeActiveOnly:   ui.NewSignal(false),
 		treeRev:          ui.NewSignal(0),
 		eventErr:         ui.NewSignal(""),
 		gitInitDismissed: ui.NewSignal(false),
@@ -255,34 +256,11 @@ func New(src Source) *Shell {
 	if msg := os.Getenv("GUIX_CENTER_ERR"); msg != "" {
 		sh.eventErr.Set(msg)
 	}
-	// GUIX_CENTER_JOB 预置一个页面动作作业（值是标题），面板出现并展开，
-	// 行流是 guix 进度输出的典型形状（\r 覆写已由 exec 层整行），只用于
-	// 截图与测试日志面板。GUIX_CENTER_JOB_LOG 让它以构建失败收场：值是
-	// 失败派生物的 Guix 构建日志，面板顶部的失败横幅点名这一者。
+	// GUIX_CENTER_JOB 预置一个页面动作作业（值是标题），用于截图与测试。
+	// GUIX_CENTER_JOB_KIND 可选 channels|deploy|gc|tree|failed|log 切换演示形态。
 	if title := os.Getenv("GUIX_CENTER_JOB"); title != "" {
-		job := &JobLine{Title: title, State: "running", Lines: []string{
-			"Updating channel 'guix' from Git repository at 'https://git.guix.gnu.org/guix.git'...",
-			"Updating channel 'bluebox' from Git repository at 'https://codeberg.org/lapislazuli/bluebox'...",
-			"done",
-		}}
-		if buildLog := os.Getenv("GUIX_CENTER_JOB_LOG"); buildLog != "" {
-			const name = "example-package-1.0"
-			job.State, job.Detail = "failed", "! 构建失败: 构建退出码 1"
-			job.LogPath = "/home/user/.cache/guix-center/jobs/20261219-175017.612-5555fbfa.log"
-			job.Tree = &buildtree.Snapshot{
-				Roots: []string{"/gnu/store/" + name + ".drv"},
-				Nodes: map[string]buildtree.NodeView{
-					"/gnu/store/" + name + ".drv": {Name: name, Status: buildtree.Failed, LogFile: buildLog},
-				},
-			}
-			job.Lines = []string{
-				"构建 " + name + "…",
-				"✗ 失败 " + name,
-				"  构建日志：" + buildLog,
-				"  │ In ice-9/boot-9.scm:1685:16: In procedure raise-exception:",
-				"  │ In procedure canonicalize-path: No such file or directory",
-				"! 构建失败: 构建退出码 1",
-			}
+		job := seedPreviewJob(title, os.Getenv("GUIX_CENTER_JOB_KIND"), os.Getenv("GUIX_CENTER_JOB_LOG"))
+		if os.Getenv("GUIX_CENTER_JOB_KIND") == "log" {
 			sh.jobTab.Set("log")
 		}
 		sh.job.Set(job)
@@ -861,13 +839,12 @@ func (s *Shell) visibleJob() *JobLine {
 // pages, each a Dynamic subtree made anew, do not. Errors are kept for
 // the status bar.
 func (s *Shell) OnEvent(e app.Event) {
-	// 最新的作业失败了：面板拉回来，输出收起过也展开，页签切到日志，
-	// 报错与构建日志的路径就在那里。
+	// 最新的作业失败了：面板拉回来并展开，保持在图形化错误引导视图，
+	// 原始日志留给用户点击「查看详细」或「详细」按需展开。
 	if e.Kind == app.JobDone && e.ID != "" {
 		if jobs := s.src.Jobs(); len(jobs) > 0 && jobs[0].ID == e.ID && jobs[0].State == "failed" {
 			s.jobDismissedID.Set("")
 			s.jobOpen.Set(true)
-			s.jobTab.Set("log")
 		}
 	}
 	// JobDone 的错误已呈现在作业面板，全局横幅不再重复。
@@ -886,7 +863,9 @@ func (s *Shell) OnEvent(e app.Event) {
 			s.treeJobID = e.ID
 			s.treeOverrides = map[string]bool{}
 			s.treeSel = ""
-			s.jobTab.Set("tree")
+			if s.treeActiveOnly != nil {
+				s.treeActiveOnly.Set(false)
+			}
 		}
 		bumpSig(s.treeRev)
 		bumpSig(s.jobsRev)

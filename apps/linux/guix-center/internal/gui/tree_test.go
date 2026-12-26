@@ -56,7 +56,7 @@ func TestJobPanelRendersBuildTree(t *testing.T) {
 			sh.jobPanel()
 		})
 	}, 900, 420)
-	for _, want := range []string{"构建树", "日志", "bash", "system"} {
+	for _, want := range []string{"详细", "全部", "仅看活动", "bash", "system"} {
 		if !tt.HasText(want) {
 			t.Fatalf("tree panel missing %q: %v", want, tt.Texts())
 		}
@@ -66,13 +66,12 @@ func TestJobPanelRendersBuildTree(t *testing.T) {
 		t.Fatalf("tree panel missing status text:\n%s", out)
 	}
 	if sh.jobTab.Peek() != "" {
-		t.Fatalf("default tab = %q, want empty (tree by default)", sh.jobTab.Peek())
+		t.Fatalf("default tab = %q, want empty (graphical view by default)", sh.jobTab.Peek())
 	}
-	// 切到日志页仍然渲染作业面板，不崩。
+	// 切到详细日志再切回图形视图，不崩。
 	sh.jobTab.Set("log")
 	tt.Frame()
-	// 折叠根节点后行内容变少，状态覆盖表工作。
-	sh.jobTab.Set("tree")
+	sh.jobTab.Set("")
 	sh.treeOverrides = map[string]bool{snap.Roots[0]: false}
 	sh.treeRev.Update(func(n int) int { return n + 1 })
 	tt.Frame()
@@ -87,7 +86,7 @@ func TestTreeSummary(t *testing.T) {
 	if !strings.Contains(got, "构建中 1") || !strings.Contains(got, "下载 1") || !strings.Contains(got, "等待 1") {
 		t.Fatalf("summary = %q", got)
 	}
-	if d := treeRowDetail(buildtree.NodeView{Status: buildtree.Building, Percent: 40, Phase: "build"}); d != "构建中 40% · build" {
+	if d := treeRowDetail(buildtree.NodeView{Status: buildtree.Building, Percent: 40, Phase: "build"}); d != "构建中 40% · 编译" {
 		t.Fatalf("detail = %q", d)
 	}
 	if d := treeRowDetail(buildtree.NodeView{Status: buildtree.Downloading, Size: 100, Progress: 0.5}); d != "下载 50%" {
@@ -230,7 +229,7 @@ func TestTreeListRowsStableAcrossProgress(t *testing.T) {
 		}
 	}
 	snap := tr.Snapshot()
-	if d := treeRowDetail(snap.Nodes[root]); d != "构建中 90% · build" {
+	if d := treeRowDetail(snap.Nodes[root]); d != "构建中 90% · 编译" {
 		t.Fatalf("live detail = %q", d)
 	}
 	if d := treeRowDetail(snap.Nodes[a]); d != "下载 90%" {
@@ -247,13 +246,13 @@ func TestJobTreeDetailFollowsProgress(t *testing.T) {
 			sh.jobPanel()
 		})
 	}, 900, 420)
-	if !tt.HasText("构建中 30% · build") || !tt.HasText("下载 25%") {
+	if !tt.HasText("构建中 30% · 编译") || !tt.HasText("下载 25%") {
 		t.Fatalf("initial tree details missing: %q", tt.Texts())
 	}
 	src.job.Tree = guiTreeSnapshotWith(80, 1600)
 	sh.OnEvent(app.Event{Kind: app.JobTree, ID: "j-tree", Tree: src.job.Tree})
 	tt.Frame()
-	if !tt.HasText("构建中 80% · build") || !tt.HasText("下载 80%") {
+	if !tt.HasText("构建中 80% · 编译") || !tt.HasText("下载 80%") {
 		t.Fatalf("tree details did not follow progress: %q", tt.Texts())
 	}
 	if tt.HasText("下载 25%") {
@@ -284,11 +283,11 @@ func TestJobHeaderFollowsState(t *testing.T) {
 	src.job.Detail = ""
 	sh.OnEvent(app.Event{Kind: app.JobTree, ID: "job-tree", Tree: src.job.Tree})
 	tt.Frame()
-	if !tt.HasText("构建树") || !tt.HasText("日志") || tt.HasText("第二行") {
-		t.Fatalf("tree tabs did not appear or detail stayed: %q", tt.Texts())
+	if !tt.HasText("详细") || !tt.HasText("全部") || tt.HasText("第二行") {
+		t.Fatalf("tree view or detail button missing: %q", tt.Texts())
 	}
-	if err := tt.Click("日志"); err != nil {
-		t.Fatalf("click log tab: %v", err)
+	if err := tt.Click("详细"); err != nil {
+		t.Fatalf("click detail button: %v", err)
 	}
 	tt.Frame()
 	if sh.jobTab.Peek() != "log" {

@@ -7,14 +7,12 @@ package gui
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/shinebreaker/guix-center/internal/buildtree"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -789,6 +787,19 @@ func middleEllipsis(s string, maxRunes int) string {
 // inlineBanner 是全应用统一的语义横幅（警告、错误、上下文解释、意图引导），
 // 支持可选的右侧主动作按钮与关闭按钮。
 func inlineBanner(tone, title, body, actionLabel string, onAction func(), onDismiss func()) {
+	var actions []bannerAction
+	if actionLabel != "" && onAction != nil {
+		actions = append(actions, bannerAction{label: actionLabel, onClick: onAction})
+	}
+	inlineBannerActions(tone, title, body, actions, onDismiss)
+}
+
+type bannerAction struct {
+	label   string
+	onClick func()
+}
+
+func inlineBannerActions(tone, title, body string, actions []bannerAction, onDismiss func()) {
 	ui.Row().Style(
 		style.Width(style.Fill),
 		style.Align(style.Center),
@@ -813,8 +824,12 @@ func inlineBanner(tone, title, body, actionLabel string, onAction func(), onDism
 				ui.Text(body).Style(textStyleLabel(), style.TextColor(func() style.Color { return chipPair(tone)().fg }), style.Wrap(true))
 			}
 		})
-		if actionLabel != "" && onAction != nil {
-			ui.Button(actionLabel).Style(
+		for _, act := range actions {
+			if act.label == "" || act.onClick == nil {
+				continue
+			}
+			onClick := act.onClick
+			ui.Button(act.label).Style(
 				style.Padding(padControlY, padPrimaryX),
 				style.Radius(buttonPillRadius),
 				style.Background(style.Transparent),
@@ -824,7 +839,7 @@ func inlineBanner(tone, title, body, actionLabel string, onAction func(), onDism
 				style.Hover(style.Background(stateHover)),
 				style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
 				ui.Animate(trButton),
-			).OnClick(onAction)
+			).OnClick(onClick)
 		}
 		if onDismiss != nil {
 			textButton("×").OnClick(onDismiss)
@@ -944,205 +959,6 @@ func kv(key, value string) {
 	})
 }
 
-// jobPanel is the bottom strip of the window: the running job, its state,
-// a log view, and a cancel button. The log area is the unified logView
-// (textview.go), which renders the job's line stream in a read-only
-// editor: soft-wrapped, scrollable, following the tail. 行内容在
-// Dynamic 里随作业数据重建；日志编辑器实例在 Shell 常驻，重建的只是
-// 挂载点。
-func (s *Shell) jobPanel() {
-	cancel, canCancel := s.src.(interface{ Cancel(id string) })
-	ui.Column().Style(style.Width(style.Fill), style.Background(fillRail)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Padding(padRowY, pagePadding), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
-			// 头部各控件挂载一次：状态图标、标题、详情、页签与操作都走
-			// 绑定刷新，JobLines / 树快照事件只改内容，不重建按钮，
-			// 悬停与按压缩放动画因此不会在事件到来时重头播放。
-			ui.DynamicOn(func() string {
-				_ = s.srcRev.Get()
-				_ = s.job.Get()
-				if j := s.currentJob(); j != nil {
-					return j.State
-				}
-				return ""
-			}, func(state string) {
-				switch state {
-				case "running":
-					ui.Spinner()
-				case "done":
-					ui.Icon(iconCheck()).Style(iconSize(iconSM), style.TextColor(textSuccess))
-				case "failed":
-					ui.Icon(iconAlert()).Style(iconSize(iconSM), style.TextColor(textDanger))
-				default:
-					ui.Icon(iconClock()).Style(iconSize(iconSM), style.TextColor(textSecondary))
-				}
-			})
-			ui.Text(func() string {
-				_ = s.srcRev.Get()
-				_ = s.job.Get()
-				if j := s.currentJob(); j != nil {
-					return j.Title
-				}
-				return ""
-			}).Style(style.FontWeight(style.Bold))
-			ui.Show(func() bool {
-				_ = s.srcRev.Get()
-				_ = s.job.Get()
-				j := s.currentJob()
-				return j != nil && j.Detail != ""
-			}, func() {
-				ui.Text(func() string {
-					_ = s.srcRev.Get()
-					_ = s.job.Get()
-					if j := s.currentJob(); j != nil {
-						return j.Detail
-					}
-					return ""
-				}).Style(textStyleLabelMuted(), style.SingleLine(true))
-			})
-			ui.Show(func() bool {
-				_ = s.srcRev.Get()
-				_ = s.job.Get()
-				j := s.currentJob()
-				return j != nil && j.Tree != nil
-			}, func() {
-				for _, tab := range []struct{ key, label string }{{"tree", "构建树"}, {"log", "日志"}} {
-					key, label := tab.key, tab.label
-					ui.Button(label).Style(
-						style.MinHeight(minHeightControl),
-						style.BorderWidth(borderNone),
-						style.BorderColor(style.Transparent),
-						style.Hover(style.Background(stateHover)),
-						style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
-						style.Dynamic(func() style.Attr {
-							tab := s.jobTab.Get()
-							if tab == key || (tab == "" && key == "tree") {
-								return style.Of(
-									style.Padding(padControlY, padPrimaryX),
-									style.Radius(buttonPillRadius),
-									style.Background(palSecondaryContainer),
-									style.TextColor(palOnSecondaryContainer),
-								)
-							}
-							return style.Of(
-								style.Padding(padControlY, padPrimaryX),
-								style.Radius(buttonPillRadius),
-								style.Background(style.Transparent),
-								style.TextColor(textAccent),
-							)
-						}),
-						ui.Animate(trButton),
-					).OnClick(func() { s.jobTab.Set(key) })
-				}
-			})
-			ui.Row().Style(style.Grow(1))
-			ui.DynamicOn(func() string {
-				_ = s.srcRev.Get()
-				_ = s.job.Get()
-				j := s.currentJob()
-				switch {
-				case j == nil:
-					return ""
-				case j.State == "running" && canCancel:
-					return "cancel"
-				case j.State != "running":
-					return "close"
-				}
-				return ""
-			}, func(action string) {
-				switch action {
-				case "cancel":
-					textButton(locales.ActionCancel()).OnClick(func() {
-						if j := s.currentJob(); j != nil {
-							cancel.Cancel(j.ID)
-						}
-					})
-				case "close":
-					btn := textButton("关闭").OnClick(func() {
-						j := s.currentJob()
-						if j == nil {
-							return
-						}
-						if j.ID != "" {
-							s.jobDismissedID.Set(j.ID)
-						} else {
-							s.job.Set(nil)
-						}
-					})
-					btn.Tooltip("隐藏已结束的作业面板（Ctrl+J 可重新打开）")
-				}
-			})
-			textButton(func() string {
-				if s.jobOpen.Get() {
-					return locales.JobHide()
-				}
-				return locales.JobShow()
-			}).OnClick(func() {
-				s.jobOpen.Set(!s.jobOpen.Peek())
-			})
-		})
-		// 失败必须被看见，也要说清下一步看哪里：构建失败的树点名失败的派生物
-		// 与它们的 Guix 构建日志（原因在那份日志里），其余作业的错误就是最后
-		// 一行；作业自己的完整输出另给一行路径。
-		ui.DynamicOn(func() jobFailureView {
-			_ = s.srcRev.Get()
-			_ = s.job.Get()
-			j := s.currentJob()
-			if j == nil || j.State != "failed" {
-				return jobFailureView{}
-			}
-			return jobFailure(j)
-		}, func(v jobFailureView) {
-			if v.title == "" {
-				return
-			}
-			var onCopy func()
-			if v.clipboard != "" {
-				onCopy = func() {
-					if err := copyText(v.clipboard); err != nil {
-						s.toastError(locales.JobCopyFailed(), err.Error())
-						return
-					}
-					s.toastInfo(locales.JobLogCopied(), "")
-				}
-			}
-			ui.Box().Style(style.Width(style.Fill), style.Padding(space0, pagePadding, gapTight, pagePadding)).Children(func() {
-				inlineBanner("danger", v.title, v.body, locales.JobCopyLog(), onCopy, nil)
-			})
-		})
-		ui.Show(func() bool { return s.jobOpen.Get() }, func() {
-			ui.Box().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(space0, pagePadding, padInset, pagePadding), expandMotion(),
-				style.Dynamic(func() style.Attr {
-					_ = s.srcRev.Get()
-					_ = s.job.Get()
-					_ = s.jobTab.Get()
-					if j := s.currentJob(); j != nil && j.Tree != nil && s.jobTab.Peek() != "log" {
-						return style.Height(280)
-					}
-					return style.Height(220)
-				}),
-			).Children(func() {
-				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(wellRadius), style.Background(fillWell), style.Padding(padRowY, padInset)).Children(func() {
-					ui.DynamicOn(func() string {
-						_ = s.srcRev.Get()
-						_ = s.job.Get()
-						_ = s.jobTab.Get()
-						if j := s.currentJob(); j != nil && j.Tree != nil && s.jobTab.Peek() != "log" {
-							return "tree"
-						}
-						return "log"
-					}, func(key string) {
-						if key == "tree" {
-							s.jobTreeView()
-							return
-						}
-						s.viewLog()
-					})
-				})
-			})
-		})
-	})
-}
-
 // relativeTime is a compact "3 分钟前" for the UI.
 func relativeTime(t time.Time, now time.Time) string {
 	d := now.Sub(t)
@@ -1169,78 +985,6 @@ func bytesString(n uint64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
-}
-
-// JobLine is a job as the panel shows it; it mirrors app.Job but keeps
-// the lines for display. ID identifies the line stream for the log
-// view: empty for the fake jobs page actions start, keyed by title.
-// LogPath is the job's whole log; the failed nodes of Tree each carry
-// their own Guix build log.
-type JobLine struct {
-	ID       string
-	Title    string
-	State    string
-	Detail   string
-	Lines    []string
-	LinesSeq uint64
-	Tree     *buildtree.Snapshot // 构建作业的树快照，nil 为普通作业
-	LogPath  string
-}
-
-// jobFailureView 是失败作业横幅的内容。title 为空即没有横幅：没有失败
-// 的作业。clipboard 是「复制日志路径」放进剪贴板的文本，空则不出该按钮。
-type jobFailureView struct {
-	title, body, clipboard string
-}
-
-// jobFailure 算出失败作业横幅的内容。构建失败的树点名失败的派生物与
-// 它们的 Guix 构建日志，剪贴板收的是那些路径；其余作业的错误就是最后
-// 一行，剪贴板收作业完整日志的路径。
-func jobFailure(j *JobLine) jobFailureView {
-	v := jobFailureView{title: strings.TrimPrefix(j.Detail, "! ")}
-	if v.title == "" {
-		v.title = locales.JobFailed()
-	}
-	var buildLogs []string
-	if failed := failedBuilds(j.Tree); len(failed) > 0 {
-		v.title = locales.JobBuildFailed()
-		for _, n := range failed {
-			v.body += n.Name + "\n"
-			if n.LogFile == "" {
-				v.body += locales.JobBuildLogMissing() + "\n"
-				continue
-			}
-			v.body += locales.JobBuildLogAt(n.LogFile) + "\n"
-			buildLogs = append(buildLogs, n.LogFile)
-		}
-	}
-	if j.LogPath != "" {
-		v.body += locales.JobFullLogAt(j.LogPath) + "\n"
-	}
-	switch {
-	case len(buildLogs) > 0:
-		v.clipboard = strings.Join(buildLogs, "\n")
-	case j.LogPath != "":
-		v.clipboard = j.LogPath
-	}
-	v.body = strings.TrimSuffix(v.body, "\n")
-	return v
-}
-
-// failedBuilds 是构建树里失败的派生物，按名字排序：map 的迭代顺序不稳
-// 定，横幅的内容不能随帧抖动。
-func failedBuilds(tree *buildtree.Snapshot) []buildtree.NodeView {
-	if tree == nil {
-		return nil
-	}
-	var out []buildtree.NodeView
-	for _, n := range tree.Nodes {
-		if n.Status == buildtree.Failed {
-			out = append(out, n)
-		}
-	}
-	slices.SortFunc(out, func(a, b buildtree.NodeView) int { return strings.Compare(a.Name, b.Name) })
-	return out
 }
 
 // prefRow 是偏好行的实体容器：确定高度、左右内边距与底部分隔线，

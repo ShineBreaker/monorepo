@@ -95,6 +95,21 @@ const (
 	dialogWizardMaxW    = 1040 // 服务向导弹窗上限宽
 	dialogWizardMaxH    = 840  // 服务向导弹窗上限高
 	dialogRefsMaxHeight = 104  // 反向引用区封顶高，避免挤压代码区
+
+	// 图形化作业面板尺寸常量
+	jobProgressHeight     = space1 // 4：总体线性进度条高度
+	jobBarHeight          = 6      // 构建树多色占比条与行内迷你进度条高度
+	jobStageLineHeight    = spaceSeg
+	jobStageCircleSize    = space6 // 24：水平步骤流节点圆徽标
+	jobItemIconBoxSize    = 28     // 子项卡片图标底座
+	jobStatusHeroIconSize = 40     // 单步任务状态卡主图标底座
+	jobMiniBarWidth       = 76     // 构建树行内迷你进度条宽度
+	jobLegendDotSize      = space2 // 8：构建树图例色点直径
+	jobPanelCompactHeight = 172    // 图形化演示紧凑高度（单步状态卡或 1-2 张子项卡）
+	jobPanelVisualHeight  = 228    // 图形化演示常规高度（3+ 张并行子项卡）
+	jobPanelTreeHeight    = 296    // 构建树模式高度（含步骤流与依赖树）
+	jobPanelLogHeight     = 236    // 详细日志模式高度
+	jobTreeDetailWidth    = 128    // 构建树右侧状态详情定宽，确保迷你进度条垂直对齐
 )
 
 // =============================================================================

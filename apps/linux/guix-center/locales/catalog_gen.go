@@ -2882,6 +2882,18 @@ func (msgs Messages) JobCopyLog() string {
 	return Catalog.Format(msgs.locale, "jobCopyLog", nil)
 }
 
+// JobDetails says "详细"
+// in the language the app shows.
+func JobDetails() string {
+	return Catalog.Say("jobDetails", nil)
+}
+
+// JobDetails says "详细"
+// in the language of msgs.
+func (msgs Messages) JobDetails() string {
+	return Catalog.Format(msgs.locale, "jobDetails", nil)
+}
+
 // JobDone says "完成"
 // in the language the app shows.
 func JobDone() string {
@@ -2918,16 +2930,28 @@ func (msgs Messages) JobFullLogAt(path string) string {
 	return Catalog.Format(msgs.locale, "jobFullLogAt", map[string]any{"path": path})
 }
 
-// JobHide says "收起输出"
+// JobHide says "收起"
 // in the language the app shows.
 func JobHide() string {
 	return Catalog.Say("jobHide", nil)
 }
 
-// JobHide says "收起输出"
+// JobHide says "收起"
 // in the language of msgs.
 func (msgs Messages) JobHide() string {
 	return Catalog.Format(msgs.locale, "jobHide", nil)
+}
+
+// JobHideDetails says "收起详细"
+// in the language the app shows.
+func JobHideDetails() string {
+	return Catalog.Say("jobHideDetails", nil)
+}
+
+// JobHideDetails says "收起详细"
+// in the language of msgs.
+func (msgs Messages) JobHideDetails() string {
+	return Catalog.Format(msgs.locale, "jobHideDetails", nil)
 }
 
 // JobLogCopied says "已复制日志路径"
@@ -2966,16 +2990,28 @@ func (msgs Messages) JobRunning() string {
 	return Catalog.Format(msgs.locale, "jobRunning", nil)
 }
 
-// JobShow says "展开输出"
+// JobShow says "展开"
 // in the language the app shows.
 func JobShow() string {
 	return Catalog.Say("jobShow", nil)
 }
 
-// JobShow says "展开输出"
+// JobShow says "展开"
 // in the language of msgs.
 func (msgs Messages) JobShow() string {
 	return Catalog.Format(msgs.locale, "jobShow", nil)
+}
+
+// JobViewDetails says "查看详细"
+// in the language the app shows.
+func JobViewDetails() string {
+	return Catalog.Say("jobViewDetails", nil)
+}
+
+// JobViewDetails says "查看详细"
+// in the language of msgs.
+func (msgs Messages) JobViewDetails() string {
+	return Catalog.Format(msgs.locale, "jobViewDetails", nil)
 }
 
 // JustNow says "刚刚"

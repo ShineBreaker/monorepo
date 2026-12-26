@@ -43,7 +43,7 @@ func TestJobFailureBanner(t *testing.T) {
 	s := New(src)
 	tt := ui.NewTester(s.View, 1208, 900)
 	tt.Frame()
-	for _, want := range []string{"构建失败", "antigravity-2.42.0-6194469217894400", buildLog, jobLog} {
+	for _, want := range []string{"构建失败", "antigravity-2.42.0 6194469217894400", buildLog, jobLog, "查看详细"} {
 		if !tt.HasText(want) {
 			t.Errorf("失败横幅缺少 %q: %q", want, tt.Texts())
 		}
@@ -79,18 +79,19 @@ func TestJobFailureBanner(t *testing.T) {
 	}
 }
 
-// TestJobFailureReopensPanel 最新的作业失败时面板拉回来：输出收起过也
-// 展开，页签切到日志；别的作业结束、或作业没有失败，都不动面板。
+// TestJobFailureReopensPanel 最新的作业失败时面板拉回来并展开，保持在图形化
+// 视图（不强制切入原始终端日志）；用户可点击「查看详细」再看日志。别的作业
+// 结束、或作业没有失败，都不动面板。
 func TestJobFailureReopensPanel(t *testing.T) {
 	src := &failedJobSource{job: JobLine{ID: "job-1", Title: "重建系统", State: "running"}}
 	s := New(src)
 	s.jobOpen.Set(false)
-	s.jobTab.Set("tree")
+	s.jobTab.Set("")
 
 	src.job.State = "failed"
 	s.OnEvent(app.Event{Kind: app.JobDone, ID: "job-1", Err: errors.New("构建退出码 1")})
-	if !s.jobOpen.Peek() || s.jobTab.Peek() != "log" {
-		t.Errorf("failed job: open %v tab %q, want open on the log", s.jobOpen.Peek(), s.jobTab.Peek())
+	if !s.jobOpen.Peek() || s.jobTab.Peek() == "log" {
+		t.Errorf("failed job: open %v tab %q, want open on graphical view", s.jobOpen.Peek(), s.jobTab.Peek())
 	}
 
 	s.jobOpen.Set(false)

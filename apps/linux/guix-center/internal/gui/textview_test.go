@@ -116,10 +116,9 @@ func TestLogSyncJobSwitch(t *testing.T) {
 	}
 }
 
-// TestLogPanelRendersLines 作业面板把行流写进日志视图并渲染编辑器。
-// 沙箱没有字体服务，编辑器内的文本不进 Tester.Texts，断言落在状态
-// 层：缓冲内容、追加增量与跟随末尾。日志与作业经 Shell 的信号驱动：
-// 行流进 job 信号，viewLog 的 Effect 把它同步进编辑器缓冲。
+// TestLogPanelRendersLines 作业面板默认以图形视图呈现，不主动构造日志
+// 编辑器；用户点击「详细」后把行流写进日志视图并渲染编辑器，后续行流
+// 走增量追加并跟随末尾。
 func TestLogPanelRendersLines(t *testing.T) {
 	sh := New(fakeSource{})
 	sh.job.Set(&JobLine{ID: "j1", Title: "check", State: "running",
@@ -132,8 +131,15 @@ func TestLogPanelRendersLines(t *testing.T) {
 	if !tt.HasText("check") {
 		t.Fatalf("面板标题没渲染: %v", tt.Texts())
 	}
+	if sh.logs != nil {
+		t.Fatal("默认图形视图不应主动构造日志视图")
+	}
+	if err := tt.Click("详细"); err != nil {
+		t.Fatalf("点击详细按钮失败: %v", err)
+	}
+	tt.Frame()
 	if sh.logs == nil {
-		t.Fatal("日志视图没有构造")
+		t.Fatal("点击详细后日志视图没有构造")
 	}
 	if got := sh.logs.st.Buffer.String(); got != "Updating channel 'guix' from Git repository\ndone\n" {
 		t.Fatalf("缓冲 = %q", got)
@@ -252,10 +258,11 @@ func TestLogScrollUpSurvivesAppend(t *testing.T) {
 	}
 }
 
-// TestLogPanelCollapses 收起日志时编辑器不渲染，行流状态保留在视图
-// 里，展开后原样回来。
+// TestLogPanelCollapses 打开详细日志后收起面板，行流状态保留在视图里，
+// 展开后原样回来。
 func TestLogPanelCollapses(t *testing.T) {
 	sh := New(fakeSource{})
+	sh.jobTab.Set("log")
 	sh.job.Set(&JobLine{ID: "j1", Title: "check", State: "done", Lines: []string{"some output"}})
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {

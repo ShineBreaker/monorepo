@@ -119,7 +119,7 @@ func (s AppSource) Overview() Overview {
 		ov.PendingCount++
 	}
 	for _, j := range s.App.Jobs() {
-		ov.Jobs = append(ov.Jobs, RecentJob{Title: j.Title, State: j.State, When: j.StartedAt, Detail: lastLine(j.Lines)})
+		ov.Jobs = append(ov.Jobs, RecentJob{Title: j.Title, State: j.State, When: j.StartedAt, Detail: humanJobDetail(j.Progress, j.Lines, j.State)})
 	}
 	return ov
 }
@@ -1279,7 +1279,17 @@ func (s AppSource) Jobs() []JobLine {
 	jobs := s.App.Jobs()
 	out := make([]JobLine, 0, len(jobs))
 	for _, j := range jobs {
-		out = append(out, JobLine{ID: j.ID, Title: j.Title, State: j.State, Detail: lastLine(j.Lines), Lines: j.Lines, LinesSeq: j.LinesSeq, Tree: j.Tree, LogPath: j.LogPath})
+		out = append(out, JobLine{
+			ID:       j.ID,
+			Title:    j.Title,
+			State:    j.State,
+			Detail:   humanJobDetail(j.Progress, j.Lines, j.State),
+			Lines:    j.Lines,
+			LinesSeq: j.LinesSeq,
+			Tree:     j.Tree,
+			Progress: j.Progress,
+			LogPath:  j.LogPath,
+		})
 	}
 	return out
 }

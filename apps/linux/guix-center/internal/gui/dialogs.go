@@ -72,7 +72,16 @@ func (s *Shell) passwordDialog() {
 				ui.Text(locales.PasswordReason()).Style(textStyleLabelMuted())
 			}
 			if len(req.Argv) > 0 {
-				ui.Text(strings.Join(req.Argv, " ")).Style(textStyleLabel(), style.TextColor(textWarn))
+				ui.Column().Style(
+					style.Width(style.Fill),
+					style.Padding(padRowY, padInset),
+					style.Radius(wellRadius),
+					style.Background(fillWell),
+					style.Gap(gapAtom),
+				).Children(func() {
+					ui.Text("将执行的系统特权命令").Style(textStyleCaptionStrong())
+					ui.Text(strings.Join(req.Argv, " ")).Style(textStyleCaption(), style.Font("monospace"), style.Wrap(true))
+				})
 			}
 		})
 		// 提交闭包同时挂在输入框的 Enter 与确认按钮上：输完密码不必抬手
@@ -254,22 +263,41 @@ func (s *Shell) confirmLanding() {
 }
 
 // rollbackDialog 在历史页确认回滚；回滚经 polkit，确认后才举手。
-// 标题与正文用读 open 的闭包：rollbackTo 与 rollbackJob 是普通字段，
-// 在 open 置真前写好，闭包靠 open 的信号变化重取，不会冻在挂载一刻。
+// 主体优先展示清晰人话说明，将执行的特权命令收在柔和次级区块内供核对。
 func (s *Shell) rollbackDialog() {
-	confirmDialog(s.rollbackOpen,
-		func() string {
+	ui.DialogBase(s.rollbackOpen, func(backdrop, panel ui.Element) {
+		styleDialog(backdrop, panel, 480)
+		ui.Text(func() string {
 			_ = s.rollbackOpen.Get()
 			return locales.RollbackTitle(fmtInt(s.rollbackTo))
-		},
-		func() string {
+		}).Style(textStyleDialogTitle())
+		ui.Text(locales.RollbackMessage()).Style(textStyleBody(), style.TextColor(textSecondary), style.Wrap(true))
+		ui.Dynamic(func() {
 			_ = s.rollbackOpen.Get()
-			return locales.RollbackMessage() + "\n" + strings.Join(s.rollbackJob.Argv, " ")
-		},
-		locales.PasswordCancel(),
-		locales.RollbackConfirm(),
-		true,
-		func() { s.confirmRollback() })
+			if len(s.rollbackJob.Argv) == 0 {
+				return
+			}
+			ui.Column().Style(
+				style.Width(style.Fill),
+				style.Padding(padRowY, padInset),
+				style.Radius(wellRadius),
+				style.Background(fillWell),
+				style.Gap(gapAtom),
+			).Children(func() {
+				ui.Text("将执行的系统特权命令").Style(textStyleCaptionStrong())
+				ui.Text(strings.Join(s.rollbackJob.Argv, " ")).Style(textStyleCaption(), style.Font("monospace"), style.Wrap(true))
+			})
+		})
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(gapTight), style.Padding(gapAtom, space0, space0, space0)).Children(func() {
+			textButton(locales.PasswordCancel()).AutoFocus().OnClick(func() {
+				s.rollbackOpen.Set(false)
+			})
+			destructiveFilledButton(locales.RollbackConfirm()).OnClick(func() {
+				s.rollbackOpen.Set(false)
+				s.confirmRollback()
+			})
+		})
+	})
 }
 
 // pruneDialog confirms irreversible deletion of generations older than 30 days.
