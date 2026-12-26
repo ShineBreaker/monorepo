@@ -194,13 +194,17 @@ dsh plugin --profile web remove dsh-glance-plugin
 
 ### Automatic Plugin Refresh
 
-On startup, if `dsh-glance-plugin` is already installed in your DSH `web` profile, `dsh-glance` compares its files against the bundled copy and automatically refreshes it via `dsh plugin --profile web add` when contents differ (provided `dsh --version` satisfies `engines.dsh`). It never installs the plugin behind your back if you haven't installed or have uninstalled it.
+On startup, if `dsh-glance-plugin` is already installed in your DSH `web` profile, `dsh-glance` compares its files against the bundled copy and automatically refreshes it via `dsh plugin --profile web add` when contents differ (provided `dsh --version` satisfies `engines.dsh`). When the companion `dsh-glance-dsbot-plugin` is installed too, it is refreshed the same way. It never installs either plugin behind your back if you haven't installed or have uninstalled it.
 
 ### Host Endpoints
 
 All routes register through `ctx.connection.fetch.register` (enforcing DSH's Host/Origin fence and owner session cookie):
-- `GET /api/dsh-glance/config` — Returns effective config, 30-field schema metadata, discovered desktop pets, and managed-assets status.
+- `GET /api/dsh-glance/config` — Returns effective config, 35-field schema metadata, discovered desktop pets, and managed-assets status.
 - `POST /api/dsh-glance/config` — Validates and atomically writes `config.toml` (`0600`), preserving unknown keys/tables.
 - `GET / POST /api/dsh-glance/pet-assets` — Checks download progress or starts downloading `dsh-pet@0.4.14` assets.
 - `GET /api/dsh-glance/i18n` — Returns the localized message dictionary for the resolved locale.
 - `webserver/entry-url` listener (DSH 0.3.0+) — Automatically writes valid launch URLs to `launch-url` (`0600`).
+
+## DS Bot Adapter Plugin (`dsh-glance-dsbot-plugin/`)
+
+The second bundled DSH plugin is pure browser-side ESM with zero build steps or third-party dependencies; its host entry (`lib/index.js`) only registers the package and registers no routes or services. Its client entry (`lib/client.js`) activates only inside the `dsh-glance` shell (`window.__dshGlanceShell`). It keeps the current page visible behind DS Bot 0.4.16's settings-intent search, lets the full settings sheet fill the window, and tints the DS Bot left column to the same frosted-glass level as `main_window.opacity`. Guix, `.deb`, `.rpm`, and AppImage builds install it under `share/dsh-glance/dsbot-plugin/`; install it manually with `dsh plugin --profile web add file:<...>/dsbot-plugin` (source checkout: `dsh-glance-dsbot-plugin`). `just test-plugin` runs its tests.

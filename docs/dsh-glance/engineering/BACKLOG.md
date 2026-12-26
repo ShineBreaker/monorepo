@@ -24,6 +24,12 @@
 | B11 | 已完成 | 配置字段校验分散在 Rust `config.rs` 与 JS `schema.js` | 新增契约测试比对 Rust 默认配置文本与 JS schema，并覆盖 26 个字段的默认值、边界与关键字符串校验；热生效标记仍由浏览器 UI 测试覆盖 |
 | B12 | 已完成 | `src/auth.rs` 的 cookie 名 authority 规则与 launch URL 校验是凭据核心，但部分私有辅助函数通过模块内测试覆盖 | 逐项核对已有 17 项 auth 测试，已覆盖命名、authority 绑定、Set-Cookie、启动行、URL 拒绝、文件权限、并发写与脱敏；未增加重复测试，后续拆分时原样迁移这些测试 |
 | B13 | 已完成 | Rust 默认配置文本写 `dsh.url = "http://127.0.0.1:3080"`，加载后补尾斜杠；插件默认值保持不带斜杠，设置页保存不补斜杠 | 用户决定统一为带尾斜杠形态：Rust `DEFAULT_CONFIG` 与 JS 默认值加 `/`，新增 `normalizeDshUrl` 在 `configFromDocument`/`mergeSubmittedConfig` 出口规范化，与 `parse_base_url` 运行时形态一致；契约、handler、config-file 测试固定该形态 |
+| B14 | 已完成 | `tooling/release.py` 的 `dsh-glance` 分支漏同步 `dsh-glance-dsbot-plugin/package.json`，发版校验会失败回滚 | 补齐四处版本文件同步并加单测；`python3 tooling/release.py dsh-glance 1.3.3 --dry-run` 现覆盖 `Cargo.toml`、两个插件 `package.json`、`Cargo.lock` 与 `CHANGELOG.md` |
+| B15 | 待处理 | `dsh-glance` 单体二进制同时承载桌宠、GTK 设置中心、WebKit 主窗与 TUI，且旧命名混用 | 阶段 1：在 `apps/agents/bot-glance/` 建 Cargo Workspace（`crates/bot-glance-core` + `crates/bot-glance` + `plugins/`），把 TUI 拆为独立顶层项目 `apps/agents/dsh-tui/`，并完成干净改名与全部仓内旧引用同步（含 CI/Release、Guix、`nosdshell`、skills、`site/`、`.gitattributes`、dependabot）；见 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) |
+| B16 | 待处理 | 后端能力（Alma、DSH/DS-Bot）未接入统一 Trait 抽象，设置 UI 依赖 DSH 插件的全量配置字段 | 阶段 2：在 `bot-glance-core` 落地 `BackendAdapter`/`BotClient`/`PluginInstaller` 与 DSH/DS-Bot 适配器；按 `docs/DESIGN.md` 实现原生 GTK4 四页设置中心与后端管理页；DSH 插件瘦身仅保留外观与登录同步；见 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) |
+| B17 | 待处理 | Alma 的多 Bot 对话、实时流与插件自动安装尚未接入，取消/审批/聚焦窗口端点待实机核实 | 阶段 3：先完成约 10 分钟实机抓包；实现 Alma HTTP+WS 适配器与 `bot-glance-alma-plugin`（一键安装/启停/热刷新 + 宠物工具），Quick Prompt 支持多 Bot 切换；见 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) |
+| B18 | 待处理 | TUI 仍与 GTK/WebKit 主程序共用 crate 与 CI 环境，无法独立安装与发版 | 阶段 4：`apps/agents/dsh-tui/` 独立自包含，零 GUI 依赖，保留 DSH Workspace 与 DS-Bot 能力，独立 `rust` CI 与 `dsh-tui-v` 发版；见 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) |
+| B19 | 待处理 | MiniMax Code（`mcode` v0.8.5）无对外本地 Bot HTTP/WS 服务，仅暴露 ACP stdio 与 Plugin Hooks | 阶段 5（后续阶段）：实现 `mcode acp` stdio JSON-RPC 适配与 `~/.minimax/plugins/bot-glance/` Hooks 插件一键安装，作为 ACP 准 Bot 代理；见 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) |
 
 ## 完成记录
 
@@ -42,3 +48,4 @@
 | B13 | 统一 `dsh.url` 保存形态为带尾斜杠基址 | `node --test dsh-glance-plugin/test` 45 项通过；`just code-verify` 通过（346 项 Rust 测试通过、17 项忽略） | `6f8a676` |
 | B07 | 真实 niri + dsh web 上执行主窗口与悬浮窗真机验收 | `just test-live` 退出码 0，15 项通过、0 失败，19 张截图落 `target/live-shots/`；9 项 pet 因无素材目录打印 `skipped` | `a305cb4` |
 | B03 | 把私有文件写入契约转为机器检查 | `just code-arch` 通过；把 `config.rs` 的 `mode(0o600)` 改成 `0o644` 时脚本 exit 1，恢复后重新通过；`node --test dsh-glance-plugin/test` 45 项通过 | 已合入历史 |
+| 阶段 0 | 修复 `release.py` 插件版本同步阻塞；对齐 `v1.3.3` 文档并刷新 `debug-main-window` 的 skills 锁哈希；落盘 `bot-glance` 目标架构与分阶段任务（D20–D24） | 单测 20 项通过；`just check`、`just ci dsh-glance`、`release.mjs check` 与 `release.py --dry-run` 均通过；仅本地提交，尚未发版 | 随 Phase 0 本地提交 |

@@ -70,7 +70,7 @@ Keeping a full browser window open all day just to check on your local `dsh web`
     <td width="50%" valign="top">
       <h3>🧩 Native DSH Settings Integration</h3>
       <p>
-        Includes a zero-dependency <strong>DSH plugin</strong> that adds a <em>Desktop Companion</em> page right inside DSH Settings—complete with a live blur preview, pet picker, 1-click asset downloader, hot-reload config, and automatic login sync on DSH 0.3.0+.
+        Includes zero-dependency <strong>DSH plugins</strong>: the main plugin adds a <em>Desktop Companion</em> page right inside DSH Settings—complete with a live blur preview, pet picker, 1-click asset downloader, hot-reload config, and automatic login sync on DSH 0.3.0+—while the bundled DS Bot adapter plugin keeps the current page visible behind DS Bot's settings search and lets its full settings sheet fill the window.
       </p>
     </td>
     <td width="50%" valign="top">
@@ -121,7 +121,7 @@ dsh-glance
 ```
 
 On first launch, a **5-step setup wizard** walks you through everything automatically:
-1. Installs the **dsh-glance settings plugin** into your DSH `web` profile (with automatic login sync on DSH 0.3.0+).
+1. Installs the bundled **dsh-glance settings plugin** and **dsh-glance DS Bot adapter plugin** into your DSH `web` profile (with automatic login sync on DSH 0.3.0+), and recommends the DSH 0.4-compatible DS Bot `0.4.16-alpha.11` build.
 2. Optionally downloads **desktop pet assets** (`dsh-pet` v0.4.14) directly—no duplicate web-page pet needed.
 3. Connects to `dsh web` (automatically via the plugin, or by pasting the startup line once).
 

@@ -30,7 +30,7 @@ just code-lint                # Clippy with -D warnings
 just code-test                # Run all Rust unit tests
 just code-fmt                 # Format Rust sources
 just app-build                # Build release binary (target/release/dsh-glance)
-just app-run [ARGS...]        # Build debug in Guix and run outside guix shell
+just app-run [ARGS...]        # Build debug and run outside guix shell; --debug sets DSH_GLANCE_DEBUG=1 --open-main
 just app-run-release [ARGS]   # Build release in Guix and run outside guix shell
 just app-debug [ARGS...]      # Run release with DSH_GLANCE_DEBUG=1 (outside guix shell)
 just pkg-build                # Build Guix package via modules/monorepo/packages/dsh-glance.scm
@@ -40,13 +40,13 @@ just pkg-rpm                  # Build an .rpm on Fedora 44
 just pkg-appimage             # Build an AppImage on Ubuntu 26.04
 just release-check            # Verify version numbers across manifests
 just release-bump X.Y.Z       # Synchronize version numbers and Cargo.lock
-just test-plugin              # Plugin contract tests + i18n self-test
+just test-plugin              # Both bundled plugins' contract tests + i18n self-test
 ```
 
 Plugin tests and the release metadata checker (also used by CI):
 
 ```sh
-just test-plugin              # node --test dsh-glance-plugin/test/*.test.mjs + i18n self-test
+just test-plugin              # node --test dsh-glance-plugin/test/*.test.mjs dsh-glance-dsbot-plugin/test/*.test.mjs + i18n self-test
 node scripts/release.mjs check --tag vX.Y.Z
 ```
 
@@ -55,7 +55,7 @@ node scripts/release.mjs check --tag vX.Y.Z
 - **Clippy lints (`Cargo.toml`)**: Denies `undocumented_unsafe_blocks`, `missing_safety_doc`, `allow_attributes_without_reason`, `dbg_macro`, `await_holding_lock`, and `fn_params_excessive_bools` (`clippy.toml` allows `unwrap`/`expect`/`println` in tests).
 - **Module boundaries (`scripts/check-module-boundaries.mjs`)**: Ensures 15 domain modules/files (`auth`, `config`, `retry`, `dsh_client`, `session_tracker`, `ds_bot`, `i18n/{mod,locale,message}`, `pet/{config,flow,geometry,physics,status,watch}`) never depend back on GTK/WebKit/GLib/GIO/`gtk4_layer_shell`/widget/pet/tray UI layers; it also recursively scans `src/tui/**/*.rs`, forbids those UI layers there, and restricts `crate::` imports to `ds_bot`/`config`/`i18n`/`auth`/`tui`.
 - **Private file writes (`scripts/check-private-write-contract.mjs`)**: Enforces exclusive `0600` temp-file creation, sync, atomic rename, and failure cleanup across Rust and JS config/credential writers.
-- **i18n guard (`scripts/check-i18n.mjs`)**: Verifies bilingual dictionary key/placeholder parity across Rust (`430` keys, 6 groups × 2 locales) and the plugin (`235` keys), validates `schema.js` metadata keys, checks `src/tui/**` ownership of the `tui.` prefix group, and blocks hardcoded user-facing strings (with exact allowlist entries in `scripts/i18n-allowlist.json`).
+- **i18n guard (`scripts/check-i18n.mjs`)**: Verifies bilingual dictionary key/placeholder parity across Rust (`643` keys, 6 groups × 2 locales) and the plugin (`235` keys), validates `schema.js` metadata keys (`35` entries), checks `src/tui/**` ownership of the `tui.` prefix group, and blocks hardcoded user-facing strings (with exact allowlist entries in `scripts/i18n-allowlist.json`).
 
 ### TUI offline tests
 

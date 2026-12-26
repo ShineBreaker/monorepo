@@ -27,11 +27,12 @@ Rules:
   - `Cargo.toml`
   - `Cargo.lock` (`dsh-glance` package entry)
   - `dsh-glance-plugin/package.json`
+  - `dsh-glance-dsbot-plugin/package.json`
 
   The Guix package definition (`modules/monorepo/packages/dsh-glance.scm` in
   the monorepo root) reads the version from `Cargo.toml`, so it carries no copy.
-- The built-in DSH plugin follows the application version; it does not have an
-  independent release cadence.
+- The bundled DSH plugins (`dsh-glance-plugin` and `dsh-glance-dsbot-plugin`)
+  follow the application version; neither has an independent release cadence.
 - Tags are immutable once pushed. Never delete, move or force-push a released
   tag; publish a new patch (or pre-release) version instead.
 - `v1.0.0` was the first stable release (promoted from the `0.1.x` development

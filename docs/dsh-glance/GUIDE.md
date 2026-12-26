@@ -29,7 +29,7 @@ just pkg-build          # Build Guix package via modules/monorepo/packages/dsh-g
 just pkg-install        # Install into your active Guix profile (~/.guix-profile)
 ```
 
-The Guix package installs `$out/bin/dsh-glance` (wrapped with GTK, WebKit, locale, GStreamer, and gdk-pixbuf environment paths), `$out/share/applications/dsh-glance.desktop` (`Exec` launches `--open-main`), and `$out/share/dsh-glance/plugin/` (pure-JS DSH settings plugin).
+The Guix package installs `$out/bin/dsh-glance` (wrapped with GTK, WebKit, locale, GStreamer, and gdk-pixbuf environment paths), `$out/share/applications/dsh-glance.desktop` (`Exec` launches `--open-main`), `$out/share/dsh-glance/plugin/` (pure-JS DSH settings plugin), and `$out/share/dsh-glance/dsbot-plugin/` (pure-JS DS Bot adapter plugin).
 
 ### Build from source
 
@@ -44,6 +44,8 @@ On first launch (before onboarding is completed), `dsh-glance` opens the main wi
 1. **Welcome**: Introduces the desktop companion and main workspace window.
 2. **Plugins & Assets**: Auto-detects status and lets you toggle:
    - **dsh-glance settings plugin**: Adds the *Desktop Companion* settings panel in DSH and auto-syncs `dsh web` login credentials on startup (`dsh plugin --profile web add ...`). If broken local bundle links block installation, a cleanup action removes them first.
+   - **dsh-glance DS Bot adapter plugin**: Keeps the current page visible behind DS Bot's settings search and makes its full settings sheet fill the `dsh-glance` window.
+   - **DS Bot (recommended)**: Installs the DSH 0.4-compatible `ds-bot` alpha build (`0.4.16-alpha.11`) with theme and UI adaptation included.
    - **Pet assets**: Downloads `dsh-pet` v0.4.14 artwork directly from npm (via jsDelivr) into `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets` without installing the `dsh-pet` web plugin (so you won't get a duplicate pet inside the web UI). Once downloaded, the native desktop pet activates automatically.
 3. **Connect to DSH**: If the settings plugin is installed, restarting `dsh web` automatically syncs the startup line; click **Check again** to retry, or expand **Paste startup line manually** to paste `dsh web: http://…/?token=…` or the URL directly.
 4. **Controls**: Quick overview of badge/pet gestures, system tray, shortcuts, and settings.
