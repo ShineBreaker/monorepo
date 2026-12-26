@@ -1,12 +1,12 @@
 # Release & Versioning Policy
 
-This document defines how `dsh-glance` is versioned, built, verified and
+This document defines how `bot-glance` is versioned, built, verified and
 released. It is the authoritative release policy for maintainers and
-automation; `docs/dsh-glance/SPEC.md` remains the authority for product behavior.
+automation; `docs/bot-glance/SPEC.md` remains the authority for product behavior.
 
 ## Versioning
 
-`dsh-glance` follows [Semantic Versioning 2.0.0](https://semver.org/):
+`bot-glance` follows [Semantic Versioning 2.0.0](https://semver.org/):
 
 - `MAJOR` increments for incompatible changes to user-visible behavior, CLI
   flags, configuration files or the built-in DSH plugin contract.
@@ -17,21 +17,22 @@ automation; `docs/dsh-glance/SPEC.md` remains the authority for product behavior
 
 Rules:
 
-- Git tags are `dsh-glance-v` + the SemVer version (the monorepo prefixes
-  every release tag with the project name): `dsh-glance-v1.0.0`,
-  `dsh-glance-v1.1.0`, `dsh-glance-v1.0.0-rc.1`. Annotated tags
-  (`git tag -a`) are required. Tags up to `dsh-glance-v1.0.0` were carried
+- Git tags are `bot-glance-v` + the SemVer version (the monorepo prefixes
+  every release tag with the project name): `bot-glance-v1.0.0`,
+  `bot-glance-v1.1.0`, `bot-glance-v1.0.0-rc.1`. Annotated tags
+  (`git tag -a`) are required. Tags up to `bot-glance-v1.0.0` were carried
   over from the standalone repository.
-- `Cargo.toml` `[package].version` is the single source of truth. The
-  following files must always carry the same version:
-  - `Cargo.toml`
-  - `Cargo.lock` (`dsh-glance` package entry)
-  - `dsh-glance-plugin/package.json`
-  - `dsh-glance-dsbot-plugin/package.json`
+- The workspace root `Cargo.toml` `[workspace.package].version` is the single
+  source of truth. The following files must always carry the same version:
+  - `Cargo.toml` (workspace root)
+  - `Cargo.lock` (`bot-glance` and `bot-glance-core` package entries)
+  - `plugins/bot-glance-dsh-plugin/package.json`
+  - `plugins/bot-glance-dsbot-plugin/package.json`
 
-  The Guix package definition (`modules/monorepo/packages/dsh-glance.scm` in
-  the monorepo root) reads the version from `Cargo.toml`, so it carries no copy.
-- The bundled DSH plugins (`dsh-glance-plugin` and `dsh-glance-dsbot-plugin`)
+  The Guix package definition (`modules/monorepo/packages/bot-glance.scm` in
+  the monorepo root) reads the version from `Cargo.toml`'s
+  `[workspace.package]`, so it carries no copy.
+- The bundled DSH plugins (`bot-glance-dsh-plugin` and `bot-glance-dsbot-plugin`)
   follow the application version; neither has an independent release cadence.
 - Tags are immutable once pushed. Never delete, move or force-push a released
   tag; publish a new patch (or pre-release) version instead.
@@ -77,20 +78,20 @@ Rules:
 6. Tag the release commit and push the tag:
 
    ```sh
-   git tag -a dsh-glance-vX.Y.Z -m "dsh-glance vX.Y.Z"
-   git push origin main dsh-glance-vX.Y.Z
+   git tag -a bot-glance-vX.Y.Z -m "bot-glance vX.Y.Z"
+   git push origin main bot-glance-vX.Y.Z
    ```
 
 7. The monorepo's single `.github/workflows/release.yml` routes the
-   `dsh-glance-v*` tag to this project's release profile. It runs `preflight`,
-   calls the registered `dsh-glance` gate in `monorepo-ci.yml`, builds both
+   `bot-glance-v*` tag to this project's release profile. It runs `preflight`,
+   calls the registered `bot-glance` gate in `monorepo-ci.yml`, builds both
    package formats and publishes the GitHub Release with assets and
    `SHA256SUMS`.
 8. Verify the published release:
 
    ```sh
    gh run list --workflow release.yml --limit 3
-   gh release view dsh-glance-vX.Y.Z --json assets --jq '.assets[].name'
+   gh release view bot-glance-vX.Y.Z --json assets --jq '.assets[].name'
    ```
 
    Download the assets and check `sha256sum -c SHA256SUMS` before announcing
@@ -102,18 +103,18 @@ tags.
 
 ## Release artifacts
 
-Each `dsh-glance-v*` tag release publishes:
+Each `bot-glance-v*` tag release publishes:
 
 | Asset | Contents / target |
 | --- | --- |
-| `dsh-glance-<version>.tar.gz` | Source archive of the tagged commit (`git archive`) |
-| `dsh-glance_<version>_amd64.deb` | Ubuntu 26.04 amd64 package (system GTK 4.20+/WebKitGTK 6.0/GStreamer 1.28 runtime libraries) |
-| `dsh-glance-<version>-1.x86_64.rpm` | Fedora 44 x86_64 package (native Fedora runtime dependencies) |
-| `dsh-glance-<version>-x86_64.AppImage` | Self-contained x86_64 bundle (bundled GTK/WebKit/GStreamer/WebKit helpers) |
+| `bot-glance-<version>.tar.gz` | Source archive of the tagged commit (`git archive`) |
+| `bot-glance_<version>_amd64.deb` | Ubuntu 26.04 amd64 package (system GTK 4.20+/WebKitGTK 6.0/GStreamer 1.28 runtime libraries) |
+| `bot-glance-<version>-1.x86_64.rpm` | Fedora 44 x86_64 package (native Fedora runtime dependencies) |
+| `bot-glance-<version>-x86_64.AppImage` | Self-contained x86_64 bundle (bundled GTK/WebKit/GStreamer/WebKit helpers) |
 | `SHA256SUMS` | SHA-256 digest of every asset above |
 
 GitHub also provides its auto-generated source archives, but the explicit
-`dsh-glance-<version>.tar.gz` asset is the canonical source artifact covered
+`bot-glance-<version>.tar.gz` asset is the canonical source artifact covered
 by `SHA256SUMS`.
 
 Notes:
@@ -137,9 +138,9 @@ Notes:
 
 The monorepo has one regular CI entry point,
 `.github/workflows/monorepo-ci.yml`. A path matrix selects this project,
-prepares its `ubuntu-26.04` native dependencies and runs `just ci dsh-glance`;
+prepares its `ubuntu-26.04` native dependencies and runs `just ci bot-glance`;
 the same workflow is reusable by the central Release entry point.
-`.github/workflows/release.yml` is the only release trigger. Its dsh-glance
+`.github/workflows/release.yml` is the only release trigger. Its bot-glance
 profile validates the SemVer tag, manifest versions and changelog, calls the
 project CI gate, builds the Ubuntu `.deb` / `.AppImage` and Fedora `.rpm`, then
 creates the source archive, `SHA256SUMS` and GitHub Release.
@@ -157,7 +158,7 @@ node scripts/release.mjs notes vX.Y.Z
 
 The project no longer requires Guix to build. `justfile` auto-detects Guix
 (when `GUIX_ENVIRONMENT` is set or a `guix` binary is present) and otherwise
-uses the system toolchain directly; set `DSH_GLANCE_NO_GUIX=1` to force the
+uses the system toolchain directly; set `BOT_GLANCE_NO_GUIX=1` to force the
 system toolchain on a Guix machine.
 
 Build requirements (verified in parentheses):
@@ -224,12 +225,12 @@ distrobox enter dsh-u2604 -- bash -lc '
 Packaging commands (run on the matching distribution):
 
 ```sh
-just app-build          # build target/release/dsh-glance
-just pkg-deb            # Ubuntu 26.04: dist/dsh-glance_<version>_amd64.deb
-just pkg-rpm            # Fedora 44:   dist/dsh-glance-<version>-1.x86_64.rpm
-just pkg-appimage       # Ubuntu 26.04: dist/dsh-glance-<version>-x86_64.AppImage
+just app-build          # build target/release/bot-glance
+just pkg-deb            # Ubuntu 26.04: dist/bot-glance_<version>_amd64.deb
+just pkg-rpm            # Fedora 44:   dist/bot-glance-<version>-1.x86_64.rpm
+just pkg-appimage       # Ubuntu 26.04: dist/bot-glance-<version>-x86_64.AppImage
 ```
 
-The Guix package definition (`modules/monorepo/packages/dsh-glance.scm` in
+The Guix package definition (`modules/monorepo/packages/bot-glance.scm` in
 the monorepo root) remains a supported reproducible build path (`just
 pkg-build`, `just pkg-install`); it reads the version from `Cargo.toml`.

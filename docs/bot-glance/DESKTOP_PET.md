@@ -1,13 +1,13 @@
 # Native Desktop Pet
 
-When `pet.enabled = true` and valid pet assets are available, `dsh-glance` automatically upgrades its floating badge into a native GTK4 + GStreamer desktop pet—no Electron, no browser overlay, and full interaction parity with the companion badge.
+When `pet.enabled = true` and valid pet assets are available, `bot-glance` automatically upgrades its floating badge into a native GTK4 + GStreamer desktop pet—no Electron, no browser overlay, and full interaction parity with the companion badge.
 
 ## Asset Sources & Discovery
 
-`dsh-glance` does **not** bundle or redistribute any pet artwork. At runtime, it locates assets in the following order:
+`bot-glance` does **not** bundle or redistribute any pet artwork. At runtime, it locates assets in the following order:
 
 1. **Explicit path (`pet.assets_dir`)**: If non-empty (must be absolute or start with `~`), reads only that directory. If invalid, falls back to the floating badge without searching further.
-2. **Managed assets (`${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`)**: Downloaded directly from npm (`dsh-pet@0.4.14` via jsDelivr) from the onboarding wizard or DSH Settings. Reads only the package's `config.jsonc` and `webm/` without applying legacy `dsh-pet` web-plugin `display` overrides.
+2. **Managed assets (`${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`)**: Downloaded directly from npm (`dsh-pet@0.4.14` via jsDelivr) from the onboarding wizard or DSH Settings. Reads only the package's `config.jsonc` and `webm/` without applying legacy `dsh-pet` web-plugin `display` overrides.
 3. **Existing `dsh-pet` installations**: Falls back to `$DSH_HOME/profiles/web/node_modules/dsh-pet/assets`, `desktop/...`, and sorted `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets`.
 
 ### User Data Root & Pet Packs
@@ -16,7 +16,7 @@ When `pet.enabled = true` and valid pet assets are available, `dsh-glance` autom
 - **Main animation overrides**: `$DSH_HOME/dsh-pet/main-animation/webm/<name>.webm` takes priority over packaged `webm/`.
 - **Pet packs**: `$DSH_HOME/dsh-pet/pet/<prefix>-config.json(c)` with flat per-pack animations under `$DSH_HOME/dsh-pet/pet/<prefix>-animation/<name>.webm` (no `webm/` subdirectory, and missing pack animations do not fall back to main pet assets).
 
-If you previously installed the `dsh-pet` web plugin, you can either keep it (only `display` values `desktop` and `both` appear on the desktop) or uninstall it and download standalone assets inside `dsh-glance` so you don't see a second pet inside the web UI.
+If you previously installed the `dsh-pet` web plugin, you can either keep it (only `display` values `desktop` and `both` appear on the desktop) or uninstall it and download standalone assets inside `bot-glance` so you don't see a second pet inside the web UI.
 
 ## Playback & Wayland Window Model
 
@@ -26,7 +26,7 @@ If you previously installed the `dsh-pet` web plugin, you can either keep it (on
   - **Short click**: Toggles the Quick Prompt panel while playing click response animations and squash/stretch feedback (or wakes a sleeping pet first).
   - **Hold & drag**: Exceeding `widget.long_press_ms` (default 280 ms) switches into drag/throw/sling physics with screen-edge collisions and persisted coordinates under `[pet.positions.<id>]`.
   - **Right-click menu**: Open main window, Quick prompt, Reconnect, Actions, Sleep/Wake, Reset position, Reload config, About, and Quit.
-- **Chat binding & DS-Bot**: Quick-prompt messages reuse one bound session: while it is running they are appended with `session/prompt`, and only after it has been finished for `pet.auto_new_session_secs` does the next message start a new session. `pet.default_cwd` sets the working directory of new sessions. The prompt panel and the pet menu expose a **New chat** action that clears the binding on demand; while DS-Bot is bound that action is hidden, because DS-Bot owns session creation and rollover. The settings page shows the binding switch only while the current DSH profile has the `ds-bot` bundle installed, and hides `default_cwd` / `auto_new_session_secs` once it is on. When `pet.ds_bot_enabled` names a bot, all messages go to that bot's `POST /v1/bots/{id}/messages` instead, and DS-Bot owns the context, compaction and session rollover. The bound bot is chosen from a dropdown fed by the DS-Bot API (`/api/dsh-glance/ds-bot/bots` → DS-Bot `GET /v1/bots`), with a refresh action and inline API errors. The DS-Bot API server is off by default: enable it in DS Bot Settings → Connect → API and create an access token, then put it in `pet.ds_bot_token` (or `DS_BOT_API_TOKEN`). Binding changes apply live; if the endpoint or token is missing or invalid, quick prompts show an explicit error rather than silently opening a new native session.
+- **Chat binding & DS-Bot**: Quick-prompt messages reuse one bound session: while it is running they are appended with `session/prompt`, and only after it has been finished for `pet.auto_new_session_secs` does the next message start a new session. `pet.default_cwd` sets the working directory of new sessions. The prompt panel and the pet menu expose a **New chat** action that clears the binding on demand; while DS-Bot is bound that action is hidden, because DS-Bot owns session creation and rollover. The settings page shows the binding switch only while the current DSH profile has the `ds-bot` bundle installed, and hides `default_cwd` / `auto_new_session_secs` once it is on. When `pet.ds_bot_enabled` names a bot, all messages go to that bot's `POST /v1/bots/{id}/messages` instead, and DS-Bot owns the context, compaction and session rollover. The bound bot is chosen from a dropdown fed by the DS-Bot API (`/api/bot-glance/ds-bot/bots` → DS-Bot `GET /v1/bots`), with a refresh action and inline API errors. The DS-Bot API server is off by default: enable it in DS Bot Settings → Connect → API and create an access token, then put it in `pet.ds_bot_token` (or `DS_BOT_API_TOKEN`). Binding changes apply live; if the endpoint or token is missing or invalid, quick prompts show an explicit error rather than silently opening a new native session.
 - **Work status & speech bubbles**: Tracks DSH session activity across six states (*thinking / working / result / awaiting / success / error*) via `session/observeEvent` on DSH 0.3.0+ (falling back cleanly to four states on older DSH). Clicking a work-status bubble jumps straight to that session.
 
 ## Measured Resource Footprint
@@ -45,6 +45,6 @@ Measured on debug builds under software Vulkan rendering (`lavapipe`); hardware-
 
 ## License & Attribution
 
-`dsh-glance` source code is licensed under [MITNC-1.0](../../apps/agents/dsh-glance/LICENSE).
+`bot-glance` source code is licensed under [MITNC-1.0](../../apps/agents/bot-glance/LICENSE).
 
-Pet artwork and animations are sourced from [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14 (code licensed under MIT; **assets treated as CC BY-NC-SA 4.0** — attribution, non-commercial, share-alike). `dsh-glance` neither bundles nor distributes any `dsh-pet` assets; they are loaded exclusively at runtime from your local installation or user-initiated downloads. Attribution is also displayed in the pet's **About** dialog and DSH Settings.
+Pet artwork and animations are sourced from [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14 (code licensed under MIT; **assets treated as CC BY-NC-SA 4.0** — attribution, non-commercial, share-alike). `bot-glance` neither bundles nor distributes any `dsh-pet` assets; they are loaded exclusively at runtime from your local installation or user-initiated downloads. Attribution is also displayed in the pet's **About** dialog and DSH Settings.

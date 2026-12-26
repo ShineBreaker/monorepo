@@ -14,9 +14,9 @@ Prerequisites for running the app:
 Download the artifacts from [GitHub Releases](https://github.com/ShineBreaker/monorepo/releases) and verify `sha256sum -c SHA256SUMS` first. See [Release & Versioning](RELEASE.md) for the supported systems and artifact details.
 
 ```sh
-sudo apt install ./dsh-glance_<version>_amd64.deb          # Ubuntu 26.04+
-sudo dnf install ./dsh-glance-<version>-1.x86_64.rpm       # Fedora 44+
-chmod +x dsh-glance-<version>-x86_64.AppImage && ./dsh-glance-<version>-x86_64.AppImage
+sudo apt install ./bot-glance_<version>_amd64.deb          # Ubuntu 26.04+
+sudo dnf install ./bot-glance-<version>-1.x86_64.rpm       # Fedora 44+
+chmod +x bot-glance-<version>-x86_64.AppImage && ./bot-glance-<version>-x86_64.AppImage
 ```
 
 ### GNU Guix
@@ -24,12 +24,12 @@ chmod +x dsh-glance-<version>-x86_64.AppImage && ./dsh-glance-<version>-x86_64.A
 Requires [GNU Guix](https://guix.gnu.org/) with `cargo-inputs-from-lockfile` support. Build or install using `just` (see [Development Guide](DEVELOPMENT.md) for development builds):
 
 ```sh
-just app-build          # Build release binary to target/release/dsh-glance
-just pkg-build          # Build Guix package via modules/monorepo/packages/dsh-glance.scm and print $out
+just app-build          # Build release binary to target/release/bot-glance
+just pkg-build          # Build Guix package via modules/monorepo/packages/bot-glance.scm and print $out
 just pkg-install        # Install into your active Guix profile (~/.guix-profile)
 ```
 
-The Guix package installs `$out/bin/dsh-glance` (wrapped with GTK, WebKit, locale, GStreamer, and gdk-pixbuf environment paths), `$out/share/applications/dsh-glance.desktop` (`Exec` launches `--open-main`), `$out/share/dsh-glance/plugin/` (pure-JS DSH settings plugin), and `$out/share/dsh-glance/dsbot-plugin/` (pure-JS DS Bot adapter plugin).
+The Guix package installs `$out/bin/bot-glance` (wrapped with GTK, WebKit, locale, GStreamer, and gdk-pixbuf environment paths), `$out/share/applications/bot-glance.desktop` (`Exec` launches `--open-main`), `$out/share/bot-glance/plugin/` (pure-JS DSH settings plugin), and `$out/share/bot-glance/dsbot-plugin/` (pure-JS DS Bot adapter plugin).
 
 ### Build from source
 
@@ -39,27 +39,27 @@ Packaged binaries run directly in a normal shell without `guix shell`. To give y
 
 ## First-Run Onboarding
 
-On first launch (before onboarding is completed), `dsh-glance` opens the main window directly to a 5-step setup wizard—even if `main_window.open_on_startup = false`:
+On first launch (before onboarding is completed), `bot-glance` opens the main window directly to a 5-step setup wizard—even if `main_window.open_on_startup = false`:
 
 1. **Welcome**: Introduces the desktop companion and main workspace window.
 2. **Plugins & Assets**: Auto-detects status and lets you toggle:
-   - **dsh-glance settings plugin**: Adds the *Desktop Companion* settings panel in DSH and auto-syncs `dsh web` login credentials on startup (`dsh plugin --profile web add ...`). If broken local bundle links block installation, a cleanup action removes them first.
-   - **dsh-glance DS Bot adapter plugin**: Keeps the current page visible behind DS Bot's settings search and makes its full settings sheet fill the `dsh-glance` window.
+   - **bot-glance settings plugin**: Adds the *Desktop Companion* settings panel in DSH and auto-syncs `dsh web` login credentials on startup (`dsh plugin --profile web add ...`). If broken local bundle links block installation, a cleanup action removes them first.
+   - **bot-glance DS Bot adapter plugin**: Keeps the current page visible behind DS Bot's settings search and makes its full settings sheet fill the `bot-glance` window.
    - **DS Bot (recommended)**: Installs the DSH 0.4-compatible `ds-bot` alpha build (`0.4.16-alpha.11`) with theme and UI adaptation included.
-   - **Pet assets**: Downloads `dsh-pet` v0.4.14 artwork directly from npm (via jsDelivr) into `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets` without installing the `dsh-pet` web plugin (so you won't get a duplicate pet inside the web UI). Once downloaded, the native desktop pet activates automatically.
+   - **Pet assets**: Downloads `dsh-pet` v0.4.14 artwork directly from npm (via jsDelivr) into `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets` without installing the `dsh-pet` web plugin (so you won't get a duplicate pet inside the web UI). Once downloaded, the native desktop pet activates automatically.
 3. **Connect to DSH**: If the settings plugin is installed, restarting `dsh web` automatically syncs the startup line; click **Check again** to retry, or expand **Paste startup line manually** to paste `dsh web: http://…/?token=…` or the URL directly.
 4. **Controls**: Quick overview of badge/pet gestures, system tray, shortcuts, and settings.
 5. **Finish**: Opens DSH immediately if connected, or lands on the standalone connection page waiting for credentials.
 
-One-time UI state (`onboarding_completed` and `widget_hint_shown`) is stored separately in `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/ui-state` so `config.toml` stays clean.
+One-time UI state (`onboarding_completed` and `widget_hint_shown`) is stored separately in `${XDG_CONFIG_HOME:-~/.config}/bot-glance/ui-state` so `config.toml` stays clean.
 
 ## Authentication & Login Flow
 
-`dsh web` generates an ephemeral launch token on startup and prints a startup line (`dsh web: http://127.0.0.1:3080/?token=…`). `dsh-glance` authenticates like another browser:
+`dsh web` generates an ephemeral launch token on startup and prints a startup line (`dsh web: http://127.0.0.1:3080/?token=…`). `bot-glance` authenticates like another browser:
 
-1. **Automatic sync (DSH 0.3.0+ with plugin)**: When `dsh web` starts, the installed `dsh-glance` plugin listens to `webserver/entry-url` and atomically writes the launch URL to `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url` (`0600`).
-2. **Manual paste (without plugin or on DSH 0.2.2)**: Paste the startup line into the connection screen, or write it to `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url` (`0600`).
-3. **Persistent session**: `dsh-glance` exchanges the launch URL once (`GET` without following redirects) and stores the signed DSH session cookie (`0600`) in `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/session`. This cookie remains valid across `dsh web` restarts.
+1. **Automatic sync (DSH 0.3.0+ with plugin)**: When `dsh web` starts, the installed `bot-glance` plugin listens to `webserver/entry-url` and atomically writes the launch URL to `${XDG_CONFIG_HOME:-~/.config}/bot-glance/launch-url` (`0600`).
+2. **Manual paste (without plugin or on DSH 0.2.2)**: Paste the startup line into the connection screen, or write it to `${XDG_CONFIG_HOME:-~/.config}/bot-glance/launch-url` (`0600`).
+3. **Persistent session**: `bot-glance` exchanges the launch URL once (`GET` without following redirects) and stores the signed DSH session cookie (`0600`) in `${XDG_CONFIG_HOME:-~/.config}/bot-glance/session`. This cookie remains valid across `dsh web` restarts.
 
 If credentials are missing, unreadable, or rejected (`401`), the main window transitions straight to the connection screen instead of wasting retries, and automatically reconnects as soon as `launch-url` or `session` appears or updates on disk.
 
@@ -70,7 +70,7 @@ Security boundaries:
 
 ## Desktop Companion & Controls
 
-`dsh-glance` runs as a single background instance (`org.dsh.Glance`) with a native `gtk4-layer-shell` companion—either a minimal translucent floating badge or an animated native desktop pet when pet assets are present.
+`bot-glance` runs as a single background instance (`org.botglance.App`) with a native `gtk4-layer-shell` companion—either a minimal translucent floating badge or an animated native desktop pet when pet assets are present.
 
 | Action | Floating Badge | Native Desktop Pet |
 | :--- | :--- | :--- |
@@ -92,12 +92,12 @@ Security boundaries:
 ### Main Window & System Tray
 - **Main window**: Loads WebKit6 lazily on first open. Closing (`Ctrl+W` or compositor close) hides the window; after `main_window.idle_destroy_secs` (default `600` seconds), WebKit processes are destroyed to reclaim memory.
 - **Main window shortcuts**: `Ctrl+W` hide · `F5` / `Ctrl+R` reload · `Ctrl+=` / `Ctrl+-` / `Ctrl+0` zoom.
-- **System tray**: Exposes a `StatusNotifierItem` + `DBusMenu` icon (`dsh-glance`). Left-click opens the main window; right-click offers *Open main window*, *Quick prompt*, *Reconnect*, and *Quit dsh-glance*.
+- **System tray**: Exposes a `StatusNotifierItem` + `DBusMenu` icon (`bot-glance`). Left-click opens the main window; right-click offers *Open main window*, *Quick prompt*, *Reconnect*, and *Quit bot-glance*.
 - **Colors & theme**: In the DSH WebUI settings panel, *Desktop Companion → Advanced → Colors & theme* offers a palette (`default`, `nord`, `solarized`, `gruvbox`, `onedark`, `github`, `custom`) and a 16-color custom JSON array (used when the palette is `custom`). Saving applies the palette to the DSH main UI immediately, without reload. The native GTK surfaces (badge / pet / status pages) keep the system theme and do not follow these colors in this release, so the three surfaces are not guaranteed to match exactly. Transparent-background tinting follows the palette on the next theme change; a restart is required for the window-level transparency setup itself.
 
 ## Terminal UI (`--tui`)
 
-`dsh-glance --tui [DIR]` opens a Rust terminal UI in the current terminal. It is the same binary as the desktop companion, but starts before any GTK/WebKit initialization: it needs no `DISPLAY` or `WAYLAND_DISPLAY`, does not register the GTK single-instance application, and can run alongside the desktop daemon (and alongside other `--tui` sessions).
+`bot-glance --tui [DIR]` opens a Rust terminal UI in the current terminal. It is the same binary as the desktop companion, but starts before any GTK/WebKit initialization: it needs no `DISPLAY` or `WAYLAND_DISPLAY`, does not register the GTK single-instance application, and can run alongside the desktop daemon (and alongside other `--tui` sessions).
 
 The TUI has two modes in one shell:
 
@@ -108,13 +108,13 @@ Workspace mode reads the same DSH login credentials/launch URL as the desktop ap
 
 ### Prerequisites and startup
 
-1. **Workspace mode**: have a locally running `dsh web` with valid saved DSH credentials (or a recent launch URL). Open the TUI in the project directory you want to use: `dsh-glance --tui` uses the current directory without prompting; `dsh-glance --tui /path/to/project` expands `~`/relative paths, checks that the directory exists, and asks whether to add it as a workspace when it is not already registered.
+1. **Workspace mode**: have a locally running `dsh web` with valid saved DSH credentials (or a recent launch URL). Open the TUI in the project directory you want to use: `bot-glance --tui` uses the current directory without prompting; `bot-glance --tui /path/to/project` expands `~`/relative paths, checks that the directory exists, and asks whether to add it as a workspace when it is not already registered.
 2. **Bot mode** (optional): enable the DS-Bot local API in DS Bot under **Settings → Connection → API**, create a token with `read` / `message` / `approval` scopes as needed, and provide `pet.ds_bot_endpoint`/`pet.ds_bot_token` in `config.toml`, `DS_BOT_API_ENDPOINT`/`DS_BOT_API_TOKEN`, or the candidate DSH home `bot/api-endpoint.json`. See [CONFIGURATION](CONFIGURATION.md).
 3. Configuration and `ui.language` are read once when the TUI opens; there is no configuration hot reload. Reopen the TUI after editing configuration or language.
 
 ```sh
-env -u DISPLAY -u WAYLAND_DISPLAY dsh-glance --tui
-env -u DISPLAY -u WAYLAND_DISPLAY dsh-glance --tui ~/Projects/demo
+env -u DISPLAY -u WAYLAND_DISPLAY bot-glance --tui
+env -u DISPLAY -u WAYLAND_DISPLAY bot-glance --tui ~/Projects/demo
 ```
 
 - stdin and stdout must both be an interactive TTY; otherwise it prints a localized error and exits `1` (no raw mode, no OSC sequences).
@@ -124,7 +124,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY dsh-glance --tui ~/Projects/demo
 
 **Workspace mode**
 
-- The initial screen follows opencode's home layout: no top bar, 75-column centered prompt box, footer with current directory and key hints, and a one-row bottom margin. Its logo is dsh-glance's own six-line ASCII-art wordmark (not opencode's logo), rendered in the accent color. At the bottom-left sits a clickable two-segment `Chat / Bot` mode switch (active segment bold/accent), mirroring the version number at the bottom-right on the same row (both inset two columns). The conversation view mirrors opencode's session layout (user blocks, assistant Markdown, model metadata in the prompt, footer). A fixed status row directly above the prompt shows the current model/bot and "Generating…" while a run is active, or slash-command suggestions while the prompt begins with `/`; new content follows to the latest line once the transcript is at the bottom.
+- The initial screen follows opencode's home layout: no top bar, 75-column centered prompt box, footer with current directory and key hints, and a one-row bottom margin. Its logo is bot-glance's own six-line ASCII-art wordmark (not opencode's logo), rendered in the accent color. At the bottom-left sits a clickable two-segment `Chat / Bot` mode switch (active segment bold/accent), mirroring the version number at the bottom-right on the same row (both inset two columns). The conversation view mirrors opencode's session layout (user blocks, assistant Markdown, model metadata in the prompt, footer). A fixed status row directly above the prompt shows the current model/bot and "Generating…" while a run is active, or slash-command suggestions while the prompt begins with `/`; new content follows to the latest line once the transcript is at the bottom.
 - **Collapsed transcript (default)**: system prompts, injected context (`runtime-context`, `skill-catalog`, `time-context`, …), reasoning/thinking, tool calls, and tool results are folded into single-line, low-contrast rows (`▸` + muted label + faint details) and tightly grouped without blank lines; only user prompts, agent replies, and code-edit diff cards are shown expanded by default. Code edits show at most five diff lines in the collapsed preview (with `+added/-removed` counts); human user messages remain normal raised blocks, and synthetic context injections never masquerade as user messages. Click any folded row or code-edit card to expand (chevron `▾`, indented full details; code edits show the complete diff) and click again to collapse.
 - On terminals wider than 120 columns a 42-column right sidebar is docked. On narrow terminals it is hidden by default; `Ctrl+B` opens/closes a 42-column overlay with a dimmed scrim. The sidebar has **New session**, workspace groups with their sessions, an **Unclassified** group, and connection/directory information at the bottom. Click a workspace to activate it, click a session to restore it, or click **New session** to clear the current conversation and return to home.
 - On startup the background bridge calls `models/catalog` and `session/list`, then subscribes to `/api/remote.mux` (`$events`, `workspace/follow`, and `session/follow` for the current session). Session follow snapshots/events/assistant streams rebuild the timeline; failures appear as an error entry, never as fake success. `F5`/`Ctrl+R` refreshes or retries a failed connection.
@@ -171,12 +171,12 @@ The TUI requests kitty keyboard-protocol disambiguation on entry so supporting t
 
 ### Ghostty OSC 7501 program status
 
-The TUI reports Ghostty OSC 7501 program status with `app=dsh-glance` (states `idle`, `working`, `blocked`, `done`, `error`; `blocked` carries `permission`/`question`/`auth`; title is the selected/current display name or id; blocked message is the redacted pending summary; error message is the redacted failure text; `done` carries no message). No capability probe is sent and the TUI never sends `progress` or `state=clear`; on normal exit, error, or signal, `done`/`error` remain for the terminal/user. A completed/failed state is only reported after this live round was actually observed as working; history or projected state never reports `done`/`error`, and stopped/interrupted live rounds report `idle`.
+The TUI reports Ghostty OSC 7501 program status with `app=bot-glance` (states `idle`, `working`, `blocked`, `done`, `error`; `blocked` carries `permission`/`question`/`auth`; title is the selected/current display name or id; blocked message is the redacted pending summary; error message is the redacted failure text; `done` carries no message). No capability probe is sent and the TUI never sends `progress` or `state=clear`; on normal exit, error, or signal, `done`/`error` remain for the terminal/user. A completed/failed state is only reported after this live round was actually observed as working; history or projected state never reports `done`/`error`, and stopped/interrupted live rounds report `idle`.
 
-OSC sequences are written only when stdout is an interactive TTY and `DSH_GLANCE_PROGRAM_STATUS` is not disabled (the variable is read literally, without trimming): unset or empty → enabled (default); exact (case-insensitive) `1`, `true`, `yes`, or `on` → enabled; every other value — including `0`, `false`, `no`, `off`, or values with stray spaces — → disabled.
+OSC sequences are written only when stdout is an interactive TTY and `BOT_GLANCE_PROGRAM_STATUS` is not disabled (the variable is read literally, without trimming): unset or empty → enabled (default); exact (case-insensitive) `1`, `true`, `yes`, or `on` → enabled; every other value — including `0`, `false`, `no`, `off`, or values with stray spaces — → disabled.
 
 ```sh
-DSH_GLANCE_PROGRAM_STATUS=0 dsh-glance --tui   # disable OSC 7501 reporting
+BOT_GLANCE_PROGRAM_STATUS=0 bot-glance --tui   # disable OSC 7501 reporting
 ```
 
 ### Exit codes and terminal cleanup
@@ -203,52 +203,52 @@ Every exit path restores raw mode, disables bracketed paste and mouse capture, p
 Repeated invocations route over `GApplication` IPC to the running instance:
 
 ```sh
-dsh-glance                      # Start background daemon and show desktop companion
-dsh-glance --open-main          # Open or focus the main window
-dsh-glance --open-session <ID>  # Open main window and jump to a specific session
-dsh-glance --toggle-prompt      # Toggle the Quick Prompt panel (great for keybindings)
-dsh-glance --status             # Print connection, main window, and companion diagnostics
-dsh-glance --quit               # Quit the running daemon gracefully
+bot-glance                      # Start background daemon and show desktop companion
+bot-glance --open-main          # Open or focus the main window
+bot-glance --open-session <ID>  # Open main window and jump to a specific session
+bot-glance --toggle-prompt      # Toggle the Quick Prompt panel (great for keybindings)
+bot-glance --status             # Print connection, main window, and companion diagnostics
+bot-glance --quit               # Quit the running daemon gracefully
 ```
 
 By default only `warning` and above is logged (timestamps, level and module target included).
-Debug flags via `DSH_GLANCE_DEBUG` (comma-separated):
+Debug flags via `BOT_GLANCE_DEBUG` (comma-separated):
 - `1` or `true`: enables `log,console,heartbeat`
 - `log`: defaults `RUST_LOG` to `debug`, records recent log lines and writes a crash report to
-  `~/.local/state/dsh-glance/crash-*.log` when the WebKit page process dies (reason, URI, window
+  `~/.local/state/bot-glance/crash-*.log` when the WebKit page process dies (reason, URI, window
   state, environment and recent log ring buffer)
 - `console`: forwards WebView `console` messages, uncaught exceptions and unhandled rejections to the log
   (and lets the injected menu script emit placement traces)
 - `heartbeat`: logs main-window state every 2 seconds while visible
 - `wayland`, `gdk`: enables `WAYLAND_DEBUG=client` or `GDK_DEBUG=events,frames`
-- `eval`: enables `dsh-glance --eval <SCRIPT>` (executes JS inside the authenticated DSH page; disabled unless explicitly enabled)
+- `eval`: enables `bot-glance --eval <SCRIPT>` (executes JS inside the authenticated DSH page; disabled unless explicitly enabled)
 
 From the project directory, `just run --debug` builds the debug binary, stops the running instance
-and starts it with `DSH_GLANCE_DEBUG=1 --open-main`.
+and starts it with `BOT_GLANCE_DEBUG=1 --open-main`.
 
 ## Wayland & niri Integration
 
-`dsh-glance` does not modify your compositor configuration and applies window blur natively without compositor rules. Optional niri bindings in `~/.config/niri/config.kdl`:
+`bot-glance` does not modify your compositor configuration and applies window blur natively without compositor rules. Optional niri bindings in `~/.config/niri/config.kdl`:
 
 ```kdl
 binds {
-    Mod+Shift+P { spawn "dsh-glance" "--toggle-prompt"; }
-    Mod+Shift+G { spawn "dsh-glance" "--open-main"; }
+    Mod+Shift+P { spawn "bot-glance" "--toggle-prompt"; }
+    Mod+Shift+G { spawn "bot-glance" "--open-main"; }
 }
 ```
 
-If you want the desktop pet (`namespace = "dsh-glance-pet"`, default layer `overlay`) placed within the backdrop instead of above fullscreen apps, either set `pet.layer = "top"` in `config.toml` or add a niri layer rule:
+If you want the desktop pet (`namespace = "bot-glance-pet"`, default layer `overlay`) placed within the backdrop instead of above fullscreen apps, either set `pet.layer = "top"` in `config.toml` or add a niri layer rule:
 
 ```kdl
 layer-rule {
-    match namespace="^dsh-glance-pet$"
+    match namespace="^bot-glance-pet$"
     place-within-backdrop true
 }
 ```
 
 ### Terminal UI
 
-`dsh-glance --tui [DIR]` defaults to workspace mode over the native DSH bridge (opencode-layout home/conversation with its own ASCII-art logo, current directory as workspace, native sessions/models, approvals/questions, mouse), and can switch with `Ctrl+T` or the bottom-left `Chat / Bot` toggle (or footer mode chip) to Bot mode over the DS-Bot local API. Its scope, read-only configuration, keys, exit codes and terminal/OSC behavior are documented in [Terminal UI (`--tui`)](#terminal-ui---tui). Workspace mode cannot answer non-`approval/request`/`user-questions/request` waterfalls; Bot mode cannot answer `secret`, `browser_hold`, `view`, privacy/local approvals or `canRespondViaApi: false` actions.
+`bot-glance --tui [DIR]` defaults to workspace mode over the native DSH bridge (opencode-layout home/conversation with its own ASCII-art logo, current directory as workspace, native sessions/models, approvals/questions, mouse), and can switch with `Ctrl+T` or the bottom-left `Chat / Bot` toggle (or footer mode chip) to Bot mode over the DS-Bot local API. Its scope, read-only configuration, keys, exit codes and terminal/OSC behavior are documented in [Terminal UI (`--tui`)](#terminal-ui---tui). Workspace mode cannot answer non-`approval/request`/`user-questions/request` waterfalls; Bot mode cannot answer `secret`, `browser_hold`, `view`, privacy/local approvals or `canRespondViaApi: false` actions.
 
 ## Known Scope & Limitations
 
@@ -257,4 +257,4 @@ layer-rule {
 - **Wayland IME & focus**: Quick Prompt uses `KeyboardMode::OnDemand`; real-world IME composition depends on compositor focus behavior.
 - **Desktop entry icon**: No icon asset is bundled; launchers display a fallback icon unless you provide one.
 - **Env var overrides**: `DSH_URL` and `DSH_HOME` overrides take effect at runtime without being shown in the DSH web settings UI.
-- **Tray watcher restarts**: The tray icon registers with `org.kde.StatusNotifierWatcher` at startup; if your shell/bar restarts later, restart `dsh-glance` to re-register.
+- **Tray watcher restarts**: The tray icon registers with `org.kde.StatusNotifierWatcher` at startup; if your shell/bar restarts later, restart `bot-glance` to re-register.

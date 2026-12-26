@@ -1,17 +1,17 @@
-# `dsh-glance` 工程规格说明书（SPEC）
+# `bot-glance` 工程规格说明书（SPEC）
 
-本文档是 `dsh-glance` 的唯一权威工程规范。目标面向严格按规范执行的自动化编程 Agent 与人类开发者：**所有架构边界、依赖版本、协议细节、容错参数与分阶段验收标准均已锁定，禁止擅自更改技术栈、臆造 DSH 接口或跳过验收直接合并提交。**
+本文档是 `bot-glance` 的唯一权威工程规范。目标面向严格按规范执行的自动化编程 Agent 与人类开发者：**所有架构边界、依赖版本、协议细节、容错参数与分阶段验收标准均已锁定，禁止擅自更改技术栈、臆造 DSH 接口或跳过验收直接合并提交。**
 
 ## 1. 项目定位与核心准则
 
-- **项目与可执行文件名称**：`dsh-glance`
+- **项目与可执行文件名称**：`bot-glance`
 - **工作目录**：当前目录（`.`），假设执行前已 `cd` 至项目根目录。
-- **核心定位**：连接本机已安装并运行的 DeepSeek Harness（DSH）`dsh web` 服务的**极轻量原生桌面伴侣与 WebView 壳**。DSH Desktop 的 Host 只接受其壳进程经父子 IPC 下发的私有凭据，第三方进程没有原生接入方式，不在支持范围内。同一二进制另提供显式前台终端形态 `dsh-glance --tui [DIR]`（§4.10）：默认进入工作区模式，以当前目录（或 DIR）为工作区直接连接本机 DSH，提供 opencode 风格首页、原生会话新建/恢复/模型选择/审批问答与鼠标交互；可在同一界面切到 Bot 模式通过 DS-Bot 本地 API 对话；不初始化 GTK/WebKit。
+- **核心定位**：连接本机已安装并运行的 DeepSeek Harness（DSH）`dsh web` 服务的**极轻量原生桌面伴侣与 WebView 壳**。DSH Desktop 的 Host 只接受其壳进程经父子 IPC 下发的私有凭据，第三方进程没有原生接入方式，不在支持范围内。同一二进制另提供显式前台终端形态 `bot-glance --tui [DIR]`（§4.10）：默认进入工作区模式，以当前目录（或 DIR）为工作区直接连接本机 DSH，提供 opencode 风格首页、原生会话新建/恢复/模型选择/审批问答与鼠标交互；可在同一界面切到 Bot 模式通过 DS-Bot 本地 API 对话；不初始化 GTK/WebKit。
 - **核心设计准则**：
   1. **原生悬浮窗零 WebView（极致轻量）**：常驻桌面的悬浮挂件（桌宠形态）完全用原生 GTK4 + `gtk4-layer-shell` 实现，**绝不加载 WebKit**。仅运行悬浮窗时目标常驻内存 ~20–40MB（徽章回退形态；原生桌宠循环播放动画时按 M9 验收的实测口径）。
   2. **主窗口按需加载 + 空闲销毁**：完整 DSH WebUI（含插件生态）由主窗口内的 `webkit6::WebView` 承载，绝不重绘 DSH 界面。WebView 仅在主窗口首次打开时延迟创建；主窗口关闭后**不立即销毁**，而是隐藏并启动空闲计时器（默认 **10 分钟 / 600 秒**，可通过配置开关控制），超时后彻底销毁 WebView 释放 ~423MB WebKit 进程内存。
-  3. **单进程单实例（桌面守护进程）**：常驻桌面守护进程与既有 CLI 指令（无参数、`--open-main`、`--open-session`、`--toggle-prompt`、`--status`、`--eval`、`--quit`）仍以单实例运行，命令行再次调用仅通过 GTK4 Application IPC 路由指令到已有实例，绝不起第二套 WebKit。`dsh-glance --tui` 是同一二进制的显式前台终端形态，在创建 `gtk4::Application` 之前分流，不注册 GApplication、不初始化 GTK/WebKit、不依赖 `DISPLAY`/`WAYLAND_DISPLAY`、不经过 IPC，因此可与常驻 GUI 实例并存（§3.2、§4.10）。
-  4. **全栈 Guix 管理 + `just` 封装**：开发环境、全部原生 C/Wayland 依赖、Rust 工具链、构建与最终打包均由 Guix 管理（`manifest.scm` + 仓库根 `modules/monorepo/packages/dsh-glance.scm`），常用开发与校验命令统一封装在 `justfile` 中。
+  3. **单进程单实例（桌面守护进程）**：常驻桌面守护进程与既有 CLI 指令（无参数、`--open-main`、`--open-session`、`--toggle-prompt`、`--status`、`--eval`、`--quit`）仍以单实例运行，命令行再次调用仅通过 GTK4 Application IPC 路由指令到已有实例，绝不起第二套 WebKit。`bot-glance --tui` 是同一二进制的显式前台终端形态，在创建 `gtk4::Application` 之前分流，不注册 GApplication、不初始化 GTK/WebKit、不依赖 `DISPLAY`/`WAYLAND_DISPLAY`、不经过 IPC，因此可与常驻 GUI 实例并存（§3.2、§4.10）。
+  4. **全栈 Guix 管理 + `just` 封装**：开发环境、全部原生 C/Wayland 依赖、Rust 工具链、构建与最终打包均由 Guix 管理（`manifest.scm` + 仓库根 `modules/monorepo/packages/bot-glance.scm`），常用开发与校验命令统一封装在 `justfile` 中。
   5. **原子化提交**：每完成一个功能里程碑并通过校验，立即执行一次规范的 `git commit`。
 
 ## 2. 已验证的技术栈与硬性依赖约束
@@ -58,119 +58,116 @@
 
 ```text
 .
-├── Cargo.toml
-├── Cargo.lock
+├── Cargo.toml                  # Cargo Workspace 根：[workspace.package] 版本、共享 lints
+├── Cargo.lock                  # Workspace 锁文件（bot-glance 与 bot-glance-core 两个包）
+├── clippy.toml                 # 测试允许 unwrap/expect/println 的 lint 配置
 ├── manifest.scm                # Guix 全栈开发环境清单
 ├── justfile                    # 高频开发/检查/运行/打包指令封装
 ├── .gitignore                  # 忽略 target/, references/, 本地配置等
 ├── README.md
 ├── assets/
-│   ├── dsh-glance.desktop      # 桌面启动入口模板
-│   ├── dsh-glance.svg          # 应用矢量图标（深海毛玻璃 DeepSeek 鲸鱼 + 状态微光点）
-│   ├── dsh-glance.png          # 512×512 PNG 应用图标（由 scripts/render-icons.mjs 生成）
+│   ├── bot-glance.desktop      # 桌面启动入口模板（Exec=bot-glance、org.botglance.App）
+│   ├── bot-glance.svg          # 应用矢量图标
+│   ├── bot-glance.png          # 512×512 PNG 应用图标
 │   ├── tray-32.argb            # 32×32 SNI 托盘 ARGB32 位图（编译期内嵌）
 │   └── tray-64.argb            # 64×64 SNI 托盘 ARGB32 位图（编译期内嵌）
-├── dsh-glance-plugin/          # DSH 设置插件（纯 JS，无构建步骤，见 §4.6）
-│   ├── package.json
-│   ├── cordis.patch.yml
-│   └── lib/
-│       ├── index.js            # 宿主入口（ESM）：/api/dsh-glance/config、pet-assets、i18n 路由
-│       ├── i18n.js             # 宿主多语言：字典读取、locale 解析、t/messagesFor、LocalizedError
-│       ├── i18n/               # 插件双语字典（单源，见 §4.9）
-│       │   ├── zh-CN.json
-│       │   └── en.json
-│       ├── pets.js             # 只读发现本机/已下载的桌宠列表与隐藏原因
-│       ├── pet-download.js     # 从 npm/jsDelivr 直接下载桌宠素材到 dsh-glance 数据目录
-│       └── client.js           # 浏览器入口：settings.section 设置页（DSH 风格 + 高级折叠）
-├── dsh-glance-dsbot-plugin/    # DS Bot 界面适配插件（纯 JS，软件包附带，见 §4.6 第 7 项）
-│   ├── package.json
-│   ├── cordis.patch.yml
-│   └── lib/
-│       ├── index.js            # 宿主入口（ESM）：无路由，仅声明 bundle 插件
-│       └── client.js           # 浏览器入口：DS Bot 设置意图搜索/完整设置全屏适配
-├── build.rs                    # 条件探测 GTK4 版本；< 4.24 时调用 wayland-scanner
-└── src/
-    ├── main.rs                 # 入口、单实例 Application、CLI 参数路由、`--tui` 提前分流
-    ├── i18n/                   # 多语言核心：编译期内嵌字典与本地化消息（见 §4.9）
-    │   ├── mod.rs              # 字典注册表、t/t_args/t_in/t_args_in、active/set_active
-    │   ├── locale.rs           # Locale 枚举、tag 归一化与 resolve_locale/resolve_process_locale
-    │   ├── message.rs          # LocalizedMessage、Argument、Localizable 与 {name} 插值
-    │   └── locales/            # 双语分组字典：{zh-CN,en}/{core,main_window,widget_tray,pet_a,pet_b,tui}.json
-    ├── config.rs               # TOML 配置读写、默认值、环境变量覆盖、坐标回写
-    ├── auth.rs                 # 登录引导 URL 与浏览器会话 cookie 的读写、凭据脱敏
-    ├── retry.rs                # 5 次线性退避重连状态机（5s/10s/15s/20s/25s）
-    ├── dsh_client.rs           # 原生 DSH HTTP/RPC 与 mux 事件流客户端、四态归一化、连接桥（立即尝试 + 5 次重试/断线重连）；TUI 工作区模式经 connect_for_tui 只读登录且不写回 cookie
-    ├── logging.rs              # 日志：默认 warn，RUST_LOG 覆盖；时间戳/级别/模块目标、凭据打码、环形缓冲与崩溃报告
-    ├── debug.rs                # 调试开关 DSH_GLANCE_DEBUG：日志级别、协议跟踪、--status / --eval 放行
-    ├── style.rs                # 应用自己的样式表：装进显示器，并绑上系统的明暗偏好
-    ├── blur.rs                 # 自持毛玻璃后端选择与窗口生命周期（GTK >= 4.24 CSS / < 4.24 Wayland）
-    ├── tray.rs                 # 通知栏图标：StatusNotifierItem + com.canonical.dbusmenu
-    ├── blur/
-    │   └── wayland.rs          # ext-background-effect-v1 客户端绑定、独立事件队列与像素能量验收
-    ├── widget/
-    │   ├── mod.rs              # 悬浮窗生命周期与状态协调（layer-shell 窗口、汇总规则、右键菜单）
-    │   ├── pill.rs             # 透明徽章本体：六种状态的样子、自定义 PNG/SVG、样式表
-    │   ├── drag.rs             # 左键长按自由拖动：按下锚点 + 屏幕边界钳制
-    │   ├── prompt_panel.rs     # 点击展开的原生输入框 + 文件拖放（路径提取）
-    │   └── toast.rs            # 会话提问/出错/完成原生提醒浮条
-    ├── pet/                    # M9 原生桌宠（不依赖 Electron）
-    │   ├── mod.rs              # 桌宠窗口生命周期、层/位置、输入区接线与真机测试
-    │   ├── assets.rs           # dsh-pet 素材定位、JSONC 解析、idle 动画清单
-    │   ├── player.rs           # GStreamer VP9-alpha 解码管线、alpha 修正、EOS 循环
-    │   └── wayland_input.rs    # wl_surface.set_input_region：把输入区限制到角色包围盒
-    ├── main_window/
-    │   ├── mod.rs              # 延迟加载 WebKit6 主窗口、状态页与 Web 页的切换、空闲销毁计时器
-    │   ├── webview.rs          # 主题化的双层透明、CSS 注入、Cookie 鉴权、会话直达
-    │   └── error_page.rs       # 重试中 / 5 次失败后的友好错误页与手动重试按钮
-    ├── ds_bot.rs               # DS-Bot 本地 API 客户端：端点/token 发现、bot/历史/SSE run/respond/cancel（§4.10）
-    └── tui/                    # 终端形态 `--tui`（§4.10，不依赖 GTK/WebKit）
-        ├── mod.rs              # 入口校验、事件循环、桥/终端/OSC 装配与退出清理
-        ├── app.rs              # 纯状态机：工作区/Bot 模式切换、连接/bot/会话时间线/run/modal/按键/鼠标命区/OSC 信号
-        ├── bridge.rs           # 后台 Tokio 线程：DS-Bot HTTP/SSE/续流/cancel/respond
-        ├── clipboard.rs        # Ctrl+V/中键剪贴板：文字、file URI/路径规整、图片落临时文件返回路径
-        ├── native.rs           # 工作区模式纯状态机：模型目录/工作区与会话列表/会话 follow 归约/审批与提问/模态
-        ├── native_bridge.rs    # 后台 Tokio 线程：DSH 连接、$events 与 workspace/session/follow mux、模型/会话 RPC
-        ├── config.rs           # 只读配置解析、端点/token 发现、config_missing 回退
-        ├── error.rs            # UiError 分类、本地化渲染与 SecretRedactor
-        ├── input.rs            # 多行聊天输入（MultilineInput）/弹层单行输入与 CJK 宽度（tui-input）
-        ├── markdown.rs         # 消息 Markdown 渲染（tui-markdown + 自定义 StyleSheet，拦截 mermaid fence）
-        ├── mermaid/            # 独立 Mermaid 图表渲染模块（移植自 anomalyco/opencode，MIT，见 mermaid/LICENSE）
-        │   ├── mod.rs          # Kind/detect/SyntaxError 与移植入口
-        │   ├── render.rs       # render/draws -> Rendered::{Diagram, Code, Syntax{prefix}}
-        │   ├── palette.rs      # 从主题 Palette 构造图表调色板
-        │   ├── core/           # 画布、几何、文本宽度、颜色混合等基础层
-        │   ├── flowchart/      # flowchart 解析/布局/路由/绘制
-        │   ├── sequence/       # sequenceDiagram 解析/摆放/绘制
-        │   ├── state/          # stateDiagram 解析/布局/路由/绘制
-        │   ├── timeline.rs     # timeline 解析/绘制
-        │   ├── gitgraph.rs     # gitGraph 解析/绘制
-        │   └── gantt.rs        # gantt 解析/绘制
-        ├── render.rs           # ratatui 绘制：opencode 风格首页/会话/工作区侧栏/Bot 视图/提示框/页脚/弹层/帮助与鼠标命区
-        ├── osc7501.rs          # Ghostty OSC 7501 纯编码、状态推导、latch/去重、门控
-        ├── status.rs           # OSC 7501 门控与 stdout 写入（帧后 flush）
-        └── terminal.rs         # 终端进入/统一恢复（含 Show 光标）/panic hook/信号
+├── plugins/
+│   ├── bot-glance-dsh-plugin/          # DSH 设置插件（纯 JS，无构建步骤，见 §4.6）
+│   │   ├── package.json
+│   │   ├── cordis.patch.yml
+│   │   └── lib/
+│   │       ├── index.js            # 宿主入口（ESM）：/api/bot-glance/config、pet-assets、i18n 路由
+│   │       ├── i18n.js             # 宿主多语言：字典读取、locale 解析、t/messagesFor、LocalizedError
+│   │       ├── i18n/               # 插件双语字典（单源，见 §4.9）
+│   │       │   ├── zh-CN.json
+│   │       │   └── en.json
+│   │       ├── pets.js             # 只读发现本机/已下载的桌宠列表与隐藏原因
+│   │       ├── pet-download.js     # 从 npm/jsDelivr 直接下载桌宠素材到 bot-glance 数据目录
+│   │       └── client.js           # 浏览器入口：settings.section 设置页（DSH 风格 + 高级折叠）
+│   └── bot-glance-dsbot-plugin/        # DS Bot 界面适配插件（纯 JS，软件包附带，见 §4.6 第 7 项）
+│       ├── package.json
+│       ├── cordis.patch.yml
+│       └── lib/
+│           ├── index.js            # 宿主入口（ESM）：无路由，仅声明 bundle 插件
+│           └── client.js           # 浏览器入口：DS Bot 设置意图搜索/完整设置全屏适配
+├── crates/
+│   ├── bot-glance-core/            # 零 GTK/WebKit/GStreamer/TUI 依赖的核心库
+│   │   ├── Cargo.toml
+│   │   └── src/
+│   │       ├── lib.rs              # 导出 config/auth/retry/dsh_client/session_tracker/ds_bot/i18n/onboarding/status/pet/pet_assets/backend
+│   │       ├── config.rs           # TOML 配置读写、默认值、环境变量覆盖、坐标回写
+│   │       ├── auth.rs             # 登录引导 URL 与浏览器会话 cookie 的读写、凭据脱敏
+│   │       ├── retry.rs            # 5 次线性退避重连状态机（5s/10s/15s/20s/25s）
+│   │       ├── dsh_client.rs       # 原生 DSH HTTP/RPC 与 mux 事件流客户端、四态归一化、连接桥
+│   │       ├── session_tracker.rs  # 会话状态折叠（标题/运行中/等待回答）
+│   │       ├── ds_bot.rs           # DS-Bot 本地 API 客户端：端点/token 发现、bot/历史/SSE run/respond/cancel
+│   │       ├── onboarding.rs       # 首次引导状态、DSH 插件探测与安装/刷新
+│   │       ├── status.rs           # 六档工作状态归约、任务详情提取与会话聚合
+│   │       ├── pet.rs              # dsh-pet 基础类型：PetRoots、JSONC 清理、pet id 规则
+│   │       ├── pet_assets.rs       # dsh-pet 素材定位、JSONC 解析、idle 动画清单
+│   │       ├── backend/            # 多后端领域契约：BackendId/能力/探测/插件状态/Bot 档案/事件/Trait
+│   │       └── i18n/               # 多语言核心：编译期内嵌字典与本地化消息（见 §4.9）
+│   │           ├── mod.rs          # 字典注册表、t/t_args/t_in/t_args_in、active/set_active
+│   │           ├── locale.rs       # Locale 枚举、tag 归一化与 resolve_locale/resolve_process_locale
+│   │           ├── message.rs      # LocalizedMessage、Argument、Localizable 与 {name} 插值
+│   │           └── locales/        # 双语分组字典：{zh-CN,en}/{core,main_window,widget_tray,pet_a,pet_b}.json
+│   └── bot-glance/                 # GTK4 桌面二进制（bin: bot-glance）
+│       ├── Cargo.toml              # 默认 features: blur-fallback, dsh-webview
+│       ├── build.rs                # 条件探测 GTK4 版本；< 4.24 时调用 wayland-scanner
+│       └── src/
+│           ├── main.rs             # 入口、单实例 Application、CLI 参数路由
+│           ├── window_types.rs     # BridgeSnapshot 与 PageError（跨 feature 可用）
+│           ├── main_window_stub.rs # 关闭 dsh-webview 时的主窗口占位
+│           ├── logging.rs          # 日志：默认 warn，RUST_LOG 覆盖；时间戳/级别/模块目标、凭据打码、环形缓冲与崩溃报告
+│           ├── debug.rs            # 调试开关 BOT_GLANCE_DEBUG：日志级别、协议跟踪、--status / --eval 放行
+│           ├── style.rs            # 应用自己的样式表：装进显示器，并绑上系统的明暗偏好
+│           ├── blur.rs             # 自持毛玻璃后端选择与窗口生命周期（GTK >= 4.24 CSS / < 4.24 Wayland）
+│           ├── blur/wayland.rs     # ext-background-effect-v1 客户端绑定、独立事件队列与像素能量验收
+│           ├── tray.rs             # 通知栏图标：StatusNotifierItem + com.canonical.dbusmenu
+│           ├── file_watch.rs       # config.toml 文件监视与热重载触发
+│           ├── icons.rs            # 应用/托盘图标渲染与缓存
+│           ├── widget/             # 悬浮窗生命周期与状态协调（layer-shell 窗口、汇总规则、右键菜单）
+│           │   ├── mod.rs
+│           │   ├── pill.rs         # 透明徽章本体：六种状态的样子、自定义 PNG/SVG、样式表
+│           │   ├── drag.rs         # 左键长按自由拖动：按下锚点 + 屏幕边界钳制
+│           │   ├── prompt_panel.rs # 点击展开的原生输入框 + 文件拖放（路径提取）
+│           │   ├── big_bang.rs     # 大爆炸分词/分句面板
+│           │   └── toast.rs        # 会话提问/出错/完成原生提醒浮条
+│           ├── pet/                # M9 原生桌宠（不依赖 Electron）
+│           │   ├── mod.rs          # 桌宠窗口生命周期、层/位置、输入区接线与真机测试
+│           │   ├── config.rs       # dsh-pet 配置链、字体与事件动画
+│           │   ├── player.rs       # GStreamer VP9-alpha 解码管线、alpha 修正、EOS 循环
+│           │   ├── wayland_input.rs# wl_surface.set_input_region：把输入区限制到角色包围盒
+│           │   └── ...             # bubble/flow/geometry/menu/motion/physics/pickers/sleep/walk/watch 等
+│           └── main_window/        # 延迟加载 WebKit6 主窗口（dsh-webview feature）
+│               ├── mod.rs          # 主窗口、状态页与 Web 页切换、空闲销毁计时器
+│               ├── onboarding.rs   # 欢迎向导与连接页
+│               ├── webview.rs      # 主题化的双层透明、CSS 注入、Cookie 鉴权、会话直达
+│               └── error_page.rs   # 重试中 / 5 次失败后的友好错误页与手动重试按钮
+├── packaging/                      # deb/rpm/AppImage 打包脚本与 spec 模板
+└── scripts/                        # 模块边界、i18n、私有写契约、release 与图标渲染脚本
 ```
 
 ### 3.2 单实例与 CLI 路由
 
-- 使用 `gtk4::Application`（`application_id = "org.dsh.Glance"`，`ApplicationFlags::HANDLES_COMMAND_LINE`）。上述单实例与 Application IPC 仅适用于常驻桌面守护进程与既有 CLI 指令；`dsh-glance --tui` 走独立的前台终端分支，详见 §4.10。
+- 使用 `gtk4::Application`（`application_id = "org.botglance.App"`，`ApplicationFlags::HANDLES_COMMAND_LINE`）。上述单实例与 Application IPC 仅适用于常驻桌面守护进程与既有 CLI 指令；`bot-glance --tui` 走独立的前台终端分支，详见 §4.10。
 - 支持的命令行参数：
-  - `dsh-glance`（无参数）：启动常驻进程，显示原生悬浮挂件；若配置 `main_window.open_on_startup = true` 则同时打开主窗口（默认 `false`，保持启动极轻）。
-  - `dsh-glance --open-main`：打开（或前置聚焦）主窗口。
-  - `dsh-glance --open-session <SESSION_ID>`：打开主窗口并导航至指定会话。
-  - `dsh-glance --toggle-prompt`：展开/收起桌面伴侣（悬浮窗或桌宠）的快捷提示词输入框（便于绑定 niri 全局快捷键）。
-  - `dsh-glance --status`：打印连接桥、主窗口与桌面伴侣此刻的状态（主窗口：`visible / page / webview / loaded / drawn / connected / frames / idle`；`drawn` 表示页面露面后确实又画过两帧，`frames` 是帧时钟自己的计数，窗口关着也可能走；桌面伴侣：`companion: pet; pet: ...`、`companion: badge; widget: ...` 或 `companion: not created`），用来排查「窗口怎么没出来」；输出保持英文机器诊断格式，字段名、模板与 `not created` 等 token 不随界面语言本地化（仅 `NeedsSetup`/`Failed` 的失败原因按界面语言渲染并已脱敏，见 §4.9）；不含任何凭据。
-  - `dsh-glance --eval <SCRIPT>`：在已加载的页面里执行一段脚本并回显 JSON 结果。它等于在本机已登录的 DSH 会话里执行任意脚本，只在调试模式点名 `eval` 时可用（见下）。
-  - `dsh-glance --quit`：优雅退出常驻进程。
-  - `dsh-glance --tui [DIR]`：启动前台终端形态（§4.10）。仅当程序名后的首个原始参数为 `--tui` 时，在 `sanitize_guix_locpath`、`debug::init_from_env`、`logging::init` 与创建 `gtk4::Application` 之前进入 `tui::run`；不初始化 GTK/WebKit、不依赖 `DISPLAY`/`WAYLAND_DISPLAY`、不注册 GApplication、不走 IPC，可与常驻 GUI 实例并存。默认以当前目录为工作区直接进入对话首页；可选 `DIR` 展开 `~`、相对路径按当前目录解析并规范化为绝对目录，目录不存在/不是目录或参数非法（额外参数、重复 `--tui`、以 `-` 开头的第二参数）在进入 raw mode 前输出本地化错误并以退出码 `2` 结束；首个参数不是 `--tui` 的调用完全走既有路径（包括 `--open-session --tui`，其中 `--tui` 仍按既有语义作为 session id）。需要 stdin 与 stdout 均为交互 TTY（否则输出本地化错误并以退出码 `1` 结束）。退出码：`0` 正常退出（普通状态且无弹层/帮助/活跃 run 时 `Ctrl+Q`）、`1` 启动配置错误或非 TTY/终端初始化/渲染致命错误、`2` 参数或目录错误、`130` Ctrl+C（运行中首次停止当前生成、第二次退出）/SIGINT、`143` SIGTERM；panic 由 Rust 默认退出码退出并尽力恢复终端。正常退出、错误、Ctrl-C/SIGINT、SIGTERM、panic 都恢复 raw mode/alternate screen 并发送 Show 光标；退出不发送 OSC `state=clear`。详见 §4.10。
-- 调试开关 `DSH_GLANCE_DEBUG`（逗号分隔的开关名，只放开日志与观测手段，不改变程序行为）：`1`/`true` 等于 `log,console,heartbeat`；未开调试时日志只输出 warning 及以上（每行带本地时间、级别与模块目标，落笔前凭据打码，最近 1000 行留在环形缓冲）；`log` 让 `RUST_LOG` 未设时的日志级别为 debug，并在 WebKit 页面进程终止时把原因、URI、窗口状态、环境白名单与最近日志写成 `$XDG_STATE_HOME/dsh-glance/crash-*.log`（缺省 `~/.local/state/dsh-glance`）；`console` 把页面的 console、未捕获异常与未处理的 Promise 拒绝转发到原生日志，并在页面声明 `__dshGlanceDebug` 让菜单定位脚本输出 adopt/place trace；`heartbeat` 在主窗口可见时每两秒报告一次状态；`wayland` 与 `gdk` 分别打开 `WAYLAND_DEBUG=client` 与 `GDK_DEBUG=events,frames` 跟踪；`eval` 放开 `--eval`。
+  - `bot-glance`（无参数）：启动常驻进程，显示原生悬浮挂件；若配置 `main_window.open_on_startup = true` 则同时打开主窗口（默认 `false`，保持启动极轻）。
+  - `bot-glance --open-main`：打开（或前置聚焦）主窗口。
+  - `bot-glance --open-session <SESSION_ID>`：打开主窗口并导航至指定会话。
+  - `bot-glance --toggle-prompt`：展开/收起桌面伴侣（悬浮窗或桌宠）的快捷提示词输入框（便于绑定 niri 全局快捷键）。
+  - `bot-glance --status`：打印连接桥、主窗口与桌面伴侣此刻的状态（主窗口：`visible / page / webview / loaded / drawn / connected / frames / idle`；`drawn` 表示页面露面后确实又画过两帧，`frames` 是帧时钟自己的计数，窗口关着也可能走；桌面伴侣：`companion: pet; pet: ...`、`companion: badge; widget: ...` 或 `companion: not created`），用来排查「窗口怎么没出来」；输出保持英文机器诊断格式，字段名、模板与 `not created` 等 token 不随界面语言本地化（仅 `NeedsSetup`/`Failed` 的失败原因按界面语言渲染并已脱敏，见 §4.9）；不含任何凭据。
+  - `bot-glance --eval <SCRIPT>`：在已加载的页面里执行一段脚本并回显 JSON 结果。它等于在本机已登录的 DSH 会话里执行任意脚本，只在调试模式点名 `eval` 时可用（见下）。
+  - `bot-glance --quit`：优雅退出常驻进程。
+  - `bot-glance --tui [DIR]`：启动前台终端形态（§4.10）。仅当程序名后的首个原始参数为 `--tui` 时，在 `sanitize_guix_locpath`、`debug::init_from_env`、`logging::init` 与创建 `gtk4::Application` 之前进入 `tui::run`；不初始化 GTK/WebKit、不依赖 `DISPLAY`/`WAYLAND_DISPLAY`、不注册 GApplication、不走 IPC，可与常驻 GUI 实例并存。默认以当前目录为工作区直接进入对话首页；可选 `DIR` 展开 `~`、相对路径按当前目录解析并规范化为绝对目录，目录不存在/不是目录或参数非法（额外参数、重复 `--tui`、以 `-` 开头的第二参数）在进入 raw mode 前输出本地化错误并以退出码 `2` 结束；首个参数不是 `--tui` 的调用完全走既有路径（包括 `--open-session --tui`，其中 `--tui` 仍按既有语义作为 session id）。需要 stdin 与 stdout 均为交互 TTY（否则输出本地化错误并以退出码 `1` 结束）。退出码：`0` 正常退出（普通状态且无弹层/帮助/活跃 run 时 `Ctrl+Q`）、`1` 启动配置错误或非 TTY/终端初始化/渲染致命错误、`2` 参数或目录错误、`130` Ctrl+C（运行中首次停止当前生成、第二次退出）/SIGINT、`143` SIGTERM；panic 由 Rust 默认退出码退出并尽力恢复终端。正常退出、错误、Ctrl-C/SIGINT、SIGTERM、panic 都恢复 raw mode/alternate screen 并发送 Show 光标；退出不发送 OSC `state=clear`。详见 §4.10。
+- 调试开关 `BOT_GLANCE_DEBUG`（逗号分隔的开关名，只放开日志与观测手段，不改变程序行为）：`1`/`true` 等于 `log,console,heartbeat`；未开调试时日志只输出 warning 及以上（每行带本地时间、级别与模块目标，落笔前凭据打码，最近 1000 行留在环形缓冲）；`log` 让 `RUST_LOG` 未设时的日志级别为 debug，并在 WebKit 页面进程终止时把原因、URI、窗口状态、环境白名单与最近日志写成 `$XDG_STATE_HOME/bot-glance/crash-*.log`（缺省 `~/.local/state/bot-glance`）；`console` 把页面的 console、未捕获异常与未处理的 Promise 拒绝转发到原生日志，并在页面声明 `__botGlanceDebug` 让菜单定位脚本输出 adopt/place trace；`heartbeat` 在主窗口可见时每两秒报告一次状态；`wayland` 与 `gdk` 分别打开 `WAYLAND_DEBUG=client` 与 `GDK_DEBUG=events,frames` 跟踪；`eval` 放开 `--eval`。
 
 ## 4. 关键子系统详细设计
 
 ### 4.1 凭据读取与 5 次线性退避重试
 
-1. **凭据来源（DSH 原生浏览器登录）**：DSH 每次进程启动随机生成 launch token，只通过 `dsh web` 启动时打印的启动行（`dsh web: <URL>?token=…`）以及交给默认浏览器打开的同一 URL 发布；该 token 不落盘、没有 CLI 参数可以固定，DSH 也不提供任何把它交给本机其他进程的接口。`dsh-glance` 因此把自身视为「又一个浏览器」：
-   - **一次性引导**：`dsh-glance` 把启动行保存为单行文本文件 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（可整行粘贴；文件必须属于当前用户且权限为 `0600`）。装了本项目的 DSH 插件且 DSH 为 0.3.0+ 时，插件监听启动时的 `webserver/entry-url` 事件，把带进程 launch token 的 `dsh web` 入口自动原子写入这个 `0600` 文件，用户不需要手工复制启动行；0.2.2 没有该事件，仍按手动方式。应用读取启动行后请求 `GET <启动行 URL>`（不跟随重定向），从 `303` 响应的 `Set-Cookie` 取得 DSH 签名的浏览器会话 cookie（owner 权限，默认 30 天绝对寿命，绑定 `host:port`），以 `0600` 保存到 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/session`。
+1. **凭据来源（DSH 原生浏览器登录）**：DSH 每次进程启动随机生成 launch token，只通过 `dsh web` 启动时打印的启动行（`dsh web: <URL>?token=…`）以及交给默认浏览器打开的同一 URL 发布；该 token 不落盘、没有 CLI 参数可以固定，DSH 也不提供任何把它交给本机其他进程的接口。`bot-glance` 因此把自身视为「又一个浏览器」：
+   - **一次性引导**：`bot-glance` 把启动行保存为单行文本文件 `${XDG_CONFIG_HOME:-~/.config}/bot-glance/launch-url`（可整行粘贴；文件必须属于当前用户且权限为 `0600`）。装了本项目的 DSH 插件且 DSH 为 0.3.0+ 时，插件监听启动时的 `webserver/entry-url` 事件，把带进程 launch token 的 `dsh web` 入口自动原子写入这个 `0600` 文件，用户不需要手工复制启动行；0.2.2 没有该事件，仍按手动方式。应用读取启动行后请求 `GET <启动行 URL>`（不跟随重定向），从 `303` 响应的 `Set-Cookie` 取得 DSH 签名的浏览器会话 cookie（owner 权限，默认 30 天绝对寿命，绑定 `host:port`），以 `0600` 保存到 `${XDG_CONFIG_HOME:-~/.config}/bot-glance/session`。
    - **持久会话**：cookie 的签名密钥由 DSH 持久保存，**DSH 重启后 cookie 依然有效**。此后原生客户端与主窗口 WebView 共用这一份 cookie，不需要新的 launch token。会话 cookie 过期或被 DSH 端吊销（以及凭据文件缺失、损坏、权限错误）归为需要凭据：直接进入连接引导（§4.8），不进入 5 次退避。
    - 读取 launch URL 时校验 scheme 为 `http` 或 `https`、恰含一个非空 `token` 参数、无 userinfo/fragment；保存其 origin 与部署路径，以支持反向代理挂载。
    - 不读取或推断 DSH 私有凭据存储，不抓 `dsh web` stdout/日志，不硬编码凭据，也不使用每次重连都必须用新 launch token 重新交换的 `/connect` API cookie。
@@ -228,7 +225,7 @@
 ### 4.4 桌面伴侣：默认悬浮窗（`src/widget/`）与原生桌宠（`src/pet/`）
 
 1. **Layer-Shell 初始化**：
-   - 使用 `gtk4-layer-shell = "0.9"` 初始化悬浮窗，`Layer::Top`（可配置为 `Overlay`），`namespace = "dsh-glance-widget"`，`exclusive_zone = 0`。
+   - 使用 `gtk4-layer-shell = "0.9"` 初始化悬浮窗，`Layer::Top`（可配置为 `Overlay`），`namespace = "bot-glance-widget"`，`exclusive_zone = 0`。
    - 收起态 `KeyboardMode::None`（绝不抢占用户焦点）；展开快捷输入框时切换为 `KeyboardMode::OnDemand`，点击面板外部或切到其它窗口导致 layer 失去键盘焦点（`GtkWindow::is-active` 变回 false）时立即收起并恢复 `KeyboardMode::None`。
    - 锚点统一绑定 `Edge::Left` + `Edge::Top`，通过动态设置 `(margin_left, margin_top)` 控制屏幕任意位置。首次启动若未保存坐标，默认放置在主显示器右下角（距右边与底边各留 `24px`）。位置按输出逻辑尺寸计算——启动时取 GDK 显示器列表的第一个；多显示器与跨输出拖动尚未支持，所有坐标都按这一个输出的逻辑尺寸钳制。位置不避开其它面板、dock 保留的独占区（exclusive zone）：贴着底部独占区时 niri 会给这个 layer surface 发来比请求更小的 `configure`，GTK 按最小尺寸照常提交，niri 照常显示，不影响功能。
    - 窗口占位就是 `widget.size` × `widget.size`，不放大（见 §2 规则 11）；窗口节点挂 CSS 类 `dsh-widget`，样式表靠它把窗口层设成透明。这些都在 `present()` 之前定下来。
@@ -237,10 +234,10 @@
 2. **左键短按 vs 左键长按任意拖动（手势解耦）**：
    - `gtk4::GestureLongPress`（左键）配合 `gtk4::EventControllerMotion`：长按触发后进入拖动，指针移动事件驱动窗口跟随，松开即定；没按够时间的左键按下算短按，位移不足 6px 才算。`gtk-long-press-time` 是 GTK 自己的设置（默认 500ms），`widget.long_press_ms` 换算成它的倍率并夹在 0.5–2.0 之间（默认 280ms 即 0.56 倍）。
      - **左键短按**：展开/收起快捷提示词输入面板；在 M7 之前是打开主窗口。
-     - **左键长按**：进入拖动模式（描边换成醒目的实色提示“可拖动”），随鼠标移动实时更新 `set_margin(Edge::Left, x)` 与 `set_margin(Edge::Top, y)`，坐标实时钳制在输出逻辑尺寸范围内；松开左键后退出拖动模式，并**自动将新 `(x, y)` 持久化写入 `~/.config/dsh-glance/config.toml`**（只改 `widget.pos_x / pos_y` 两个键的值，其余键与值原样保留；注释、空行与排版不保留）。
+     - **左键长按**：进入拖动模式（描边换成醒目的实色提示“可拖动”），随鼠标移动实时更新 `set_margin(Edge::Left, x)` 与 `set_margin(Edge::Top, y)`，坐标实时钳制在输出逻辑尺寸范围内；松开左键后退出拖动模式，并**自动将新 `(x, y)` 持久化写入 `~/.config/bot-glance/config.toml`**（只改 `widget.pos_x / pos_y` 两个键的值，其余键与值原样保留；注释、空行与排版不保留）。
    - **拖动的坐标换算**（`src/widget/drag.rs`）：Wayland 合成器在指针抓取（按住左键）期间给客户端的局部坐标始终以按下时的窗口位置为原点，窗口被移动后也不会按新位置重算（niri 与 sway 实测；niri 还会在窗口移动后重发同一坐标的 motion 事件）。因此拖动把按下时的窗口位置当作固定锚点：`target = 按下时位置 + (当前局部坐标 − 按下点)`，不追踪窗口已经画到哪里，也不使用帧计时账本——旧账本把局部坐标当成相对当前窗口，与已前移的窗口位置重复相加，连续拖动/甩圈会越拖越偏，停下时停在离指针一段距离的地方。每次指针移动只保留最新目标；帧时钟的每一拍（`before-paint`，见 §2 规则 10）最多消费一个目标：钳制到 `[0, 屏幕 − size]`，与已请求位置不同才 `set_margin`。与上一条完全相同的局部坐标（合成器窗口移动后重发的 motion）直接忽略。松手时如果最后一个目标还没等到帧消费，直接按同一规则钳制定稿并写回配置——松开手不会丢掉最后一步。
    - **右键点击**：弹出轻量原生菜单（打开主窗口、重置到右下角、立即重连、退出）。
-   - **素材来源**：`pet.assets_dir` 非空时只读该目录；否则先看 dsh-glance 自己下载管理的 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`，再回退到 `$DSH_HOME/profiles/{web,desktop,*} /node_modules/dsh-pet/assets`。管理目录里的素材只读包内 `config.jsonc` 与 `webm/`，不与 dsh-pet 插件的用户主配置/overlay 叠加（旧 `display=web` 不会隐藏它）。应用启动时监视 `~/.local/share/dsh-glance`：插件把下载好的 `pet-assets` 原子 rename 进来后，立即尝试从悬浮徽章切换为原生桌宠（`file_watch::watch_pet_assets` → `promote_to_native_pet_if_available`）。
+   - **素材来源**：`pet.assets_dir` 非空时只读该目录；否则先看 bot-glance 自己下载管理的 `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`，再回退到 `$DSH_HOME/profiles/{web,desktop,*} /node_modules/dsh-pet/assets`。管理目录里的素材只读包内 `config.jsonc` 与 `webm/`，不与 dsh-pet 插件的用户主配置/overlay 叠加（旧 `display=web` 不会隐藏它）。应用启动时监视 `~/.local/share/bot-glance`：插件把下载好的 `pet-assets` 原子 rename 进来后，立即尝试从悬浮徽章切换为原生桌宠（`file_watch::watch_pet_assets` → `promote_to_native_pet_if_available`）。
 3. **外观与自定义皮肤预留**：
    - 默认形态：极简圆润的透明徽章（默认 `52x52px`，窗口层透明，**不施加毛玻璃**：直接透明是明确要求，而且合成器的模糊会把四角的透明像素染暗，在浅色背景上留下一圈方框）。徽章是一枚半透明的圆，底色跟着系统主题走（亮色下厚白、暗色下深灰），不透明度由 `widget.opacity` 控制。通过 CSS class 表达 6 种状态；带颜色的状态都是「2px 描边 + 从中心向外的淡染」，呼吸靠 `opacity` 关键帧：
      - `.state-idle`：柔和半透（不打扰）
@@ -265,9 +262,9 @@
    - `Done` 提醒默认 6 秒自动隐藏（`done_toast_secs = 0` 时不弹）；`NeedsInput` 与 `Error` 保持可见直到用户点击或手动关闭。多条粘滞提醒按到达顺序排队，关掉当前一条后下一条接着显示；`Done` 不会顶掉未处理的粘滞提醒。会话重新开始跑/完成或 `Removed` 时清掉它的粘滞提醒；连接桥重连清空全部。
    - 点击提醒条直接触发“打开主窗口并跳转到该会话”。
 6. **桌宠模式（M9，`src/pet/`）**：
-   - `pet.enabled` 是桌面伴侣总开关：`false` 时不显示任何桌面伴侣；`true` 时若找到可用 dsh-pet 素材与至少一个可用实例，优先用独立 layer-shell 透明窗口显示桌宠，否则退回默认悬浮徽章：namespace `dsh-glance-pet`、`KeyboardMode::None`、`exclusive_zone = 0`、默认 `Layer::Overlay`（可配 `pet.layer = "top"`）、锚 `Left+Top`、输入区经 Wayland FFI 限制到角色命中框 ∪ 可点击气泡区。
+   - `pet.enabled` 是桌面伴侣总开关：`false` 时不显示任何桌面伴侣；`true` 时若找到可用 dsh-pet 素材与至少一个可用实例，优先用独立 layer-shell 透明窗口显示桌宠，否则退回默认悬浮徽章：namespace `bot-glance-pet`、`KeyboardMode::None`、`exclusive_zone = 0`、默认 `Layer::Overlay`（可配 `pet.layer = "top"`）、锚 `Left+Top`、输入区经 Wayland FFI 限制到角色命中框 ∪ 可点击气泡区。
    - **左键短按**打开/收起快捷输入面板，同时保留点击回应（播放 `clicks` 池动画并挤压；睡着时先挤压/叫醒再打开面板）；拖入文件到角色命中区同样打开面板并附加路径。**左键长按**（与悬浮窗共用 `widget.long_press_ms`，默认 280ms）过了阈值再移动才进入拖拽/抛掷物理；右键菜单含打开主窗口、快捷输入、立即重连、动作、睡觉/起来、回到初始位置、重载配置、关于、退出；位置写回 `[pet.positions.<id>]`。
-   - 层遮挡与 niri：默认 `Overlay` 会盖在全屏视频/游戏上，可配置 `pet.layer = "top"` 或用 niri 按 namespace `^dsh-glance-pet$` 写 `layer-rule`（例如 `place-within-backdrop true`）调整；文档示例见 README。
+   - 层遮挡与 niri：默认 `Overlay` 会盖在全屏视频/游戏上，可配置 `pet.layer = "top"` 或用 niri 按 namespace `^bot-glance-pet$` 写 `layer-rule`（例如 `place-within-backdrop true`）调整；文档示例见 README。
    - **窗口与指针坐标**：桌宠窗口是覆盖主输出整屏（逻辑尺寸即主输出）的透明 layer-shell 窗口，锚 `Left+Top`、margin 0，窗口原点恒为屏幕原点；角色位置全部由窗口内 `body_offset`（等于 body 全局左上角）表达，窗口本身不移动。Wayland 指针局部坐标因此就是屏幕全局坐标，拖动/点击不需要跨窗口位移换算——早期让窗口随角色移动的方案会被合成器/GTK 补发的旧局部坐标 motion 事件带偏（拖动目标整体偏移窗口位移、来回闪烁），已弃用。每帧 `before-paint` 最多把布局落地一次（更新图片变换与输入区）；Wayland 输入区 FFI 不可用时退化为把窗口裁成命中框并移到命中位置。
    - **图片变换**：位置偏移与视觉变换（镜像/倾斜/挤压）必须合并进同一个 `GtkFixed` 子变换（`Transform::matrix_2d`，启用 gtk4 的 `v4_20` feature；GTK 4.22 提供该 API）。`gtk_fixed_move` 与 `set_child_transform` 共用同一个槽，分开设置会在朝向变化/挤压结束时把图片打回窗口左上角（可见角色与命中区错位）。不要用 `gsk::Transform::matrix` 的 4x4 矩阵：GTK 4.22 的 Cairo 渲染器会把它画成纯粉色块。
    - 右键菜单：`PopoverMenu` 的父控件是整屏 `Fixed`，用右键落在 `Fixed` 里的局部坐标（即屏幕坐标）`set_pointing_to`，菜单弹在角色点击位置附近。
@@ -279,11 +276,11 @@
 1. **普通窗口**：标准 XDG toplevel，不使用 layer-shell。不画标题栏或头部栏：关闭靠 `Ctrl+W` 或合成器（niri 本来就没有标题栏），移动与缩放同样交给合成器。
 2. **双层透明与官方插件性能层**：
    - 窗口层：GTK CSS `window.dsh-main { background-color: transparent; }` + `WebView::set_background_color(&RGBA::new(0.0, 0.0, 0.0, 0.0))`。开启 `main_window.inject_transparent_css = true` 时，窗口自身保持 `opacity = 1.0`（避免把页面文字、图标与控件一起压淡），由透明外壳样式表结合 `main_window.opacity` 控制背景有效不透明度并在热重载时同步更新样式表与外壳标记脚本；关闭 `inject_transparent_css` 时才回退到窗口整体 `opacity`。
-   - 页面层与官方插件优化：用户样式表（`UserContentManager::add_style_sheet`，`UserStyleLevel::User`）使 `html, body` 透明；应用框架（主画布）用主题 `--dsw-alias-bg-base` 以单层 `color-mix` 按 `main_window.opacity` 计算半透明底色，侧栏列（`_sidebarCol`）再叠一层 `--dsw-specific-sidebar-fill`；侧栏层按“净不透明度比主画布高 8%（亮）/ 14%（暗）”由 `1 - (1 - base) * (1 - layer)` 反解，默认 0.90 对应主画布 86%/56%、侧栏层 59%/32%，合成后侧栏约 94%/70%，保持侧栏与主会话的层级对比且两侧都透出毛玻璃（避免 `:has()` 与侧栏直接照抄 alpha 叠加成实心），同时通过启动脚本暴露 `window.__dshGlanceShell` 与隐藏窗口暂停钩子 `window.__dshGlanceSetPaused(paused)`（主窗口隐藏时挂起页面 CSS 动画/过渡，降低 `WebKitWebProcess` 后台 CPU）。在 DSH 0.3+ 中，内置 `dsh-glance-plugin` 客户端仅在 `window.__dshGlanceShell` 存在时启用 `ctx.theme.overrideTokens('dsh-glance:shell', ...)` 与外壳样式层：把宿主官方全屏设置页（`[data-shortcut-modal="settings"][class$="_panel"]`）改为铺满窗口并复用主画布半透明底色与 Wayland 毛玻璃模糊，小尺寸确认弹窗与菜单保持紧凑纯色弹层；DS Bot 的界面与设置适配由软件包附带的另一个插件 `dsh-glance-dsbot-plugin` 负责（见 §4.6 第 7 项），核心样式与主插件不写 `.bt-` 选择器；同时把配色覆盖表预计算为静态 hex/rgba（消除 100+ 运行期 `color-mix()` 计算），避免普通浏览器访问 `dsh web` 受影响。
+   - 页面层与官方插件优化：用户样式表（`UserContentManager::add_style_sheet`，`UserStyleLevel::User`）使 `html, body` 透明；应用框架（主画布）用主题 `--dsw-alias-bg-base` 以单层 `color-mix` 按 `main_window.opacity` 计算半透明底色，侧栏列（`_sidebarCol`）再叠一层 `--dsw-specific-sidebar-fill`；侧栏层按“净不透明度比主画布高 8%（亮）/ 14%（暗）”由 `1 - (1 - base) * (1 - layer)` 反解，默认 0.90 对应主画布 86%/56%、侧栏层 59%/32%，合成后侧栏约 94%/70%，保持侧栏与主会话的层级对比且两侧都透出毛玻璃（避免 `:has()` 与侧栏直接照抄 alpha 叠加成实心），同时通过启动脚本暴露 `window.__botGlanceShell` 与隐藏窗口暂停钩子 `window.__botGlanceSetPaused(paused)`（主窗口隐藏时挂起页面 CSS 动画/过渡，降低 `WebKitWebProcess` 后台 CPU）。在 DSH 0.3+ 中，内置 `bot-glance-dsh-plugin` 客户端仅在 `window.__botGlanceShell` 存在时启用 `ctx.theme.overrideTokens('bot-glance:shell', ...)` 与外壳样式层：把宿主官方全屏设置页（`[data-shortcut-modal="settings"][class$="_panel"]`）改为铺满窗口并复用主画布半透明底色与 Wayland 毛玻璃模糊，小尺寸确认弹窗与菜单保持紧凑纯色弹层；DS Bot 的界面与设置适配由软件包附带的另一个插件 `bot-glance-dsbot-plugin` 负责（见 §4.6 第 7 项），核心样式与主插件不写 `.bt-` 选择器；同时把配色覆盖表预计算为静态 hex/rgba（消除 100+ 运行期 `color-mix()` 计算），避免普通浏览器访问 `dsh web` 受影响。
    - 兼容与菜单定位修正（始终注入，不随 `main_window.inject_transparent_css` 关闭）：
      - 透明底色的令牌回退链末端是设置插件注入的 `--base00`（画布，主画布与全屏设置面板）与 `--base01`（侧栏），再末端才是写死的主题色；这样 U1 主题切换后透明层随配色走，插件未注入时首帧用写死色降级。
      - WebKitGTK 2.50.3 对 DSH 菜单的两处绘制缺陷——0×0 的 `position: fixed` 锚点（`[style*="anchor-name"][style*="width: 0px"][style*="height: 0px"]`）上的 `position-anchor` 浮层扩成 1px 并 `pointer-events: none`；`[role="menu"] [class$="_itemLabel"]` 改为 `overflow: visible` + `text-overflow: clip`。
-     - 菜单定位脚本（`WEBKIT_MENU_SCRIPT`，文档开始加载时注入，并在节点移除时清理 `ResizeObserver`）：接管 `position: fixed` 的 `[data-menu-material]` 浮层中声明了 `data-anchor-side`（`top`/`bottom`）或由 `position-area` 定位的菜单（DSH 0.4 的模型选择浮层 `[data-model-menu]` 属于后者）：关掉内核的 `position-area`、`position-try-fallbacks` 与纵向自对齐，按上下可用空间用 `anchor()` 显式写 inset（`position-area` 菜单横向保留原来的对齐边，并按自身 margin 计间距）；触发器的 `anchor-name` 写在样式表里而不是内联样式时，按计算值查找锚点。脚本同时在文档开始时包装 `Element.prototype.setAttribute`，忽略 `aria-activedescendant` 写入，绕开 WebKitGTK 2.50.3 的 AT-SPI `ActiveDescendantChanged` 空指针崩溃（模型菜单搜索框随悬停/键盘高亮改写该属性；高亮与键盘导航走 React 状态，不依赖 DOM 属性）。同时在初始化与 DOM 变化时为宿主官方全屏设置页容器（只认以 `_panel` 结尾的 `[data-shortcut-modal="settings"]`）同步 `data-dsh-glance-fullpanel` 属性；DS Bot 的设置意图对话框由 `dsh-glance-dsbot-plugin` 单独维护全屏属性，不在此列。
+     - 菜单定位脚本（`WEBKIT_MENU_SCRIPT`，文档开始加载时注入，并在节点移除时清理 `ResizeObserver`）：接管 `position: fixed` 的 `[data-menu-material]` 浮层中声明了 `data-anchor-side`（`top`/`bottom`）或由 `position-area` 定位的菜单（DSH 0.4 的模型选择浮层 `[data-model-menu]` 属于后者）：关掉内核的 `position-area`、`position-try-fallbacks` 与纵向自对齐，按上下可用空间用 `anchor()` 显式写 inset（`position-area` 菜单横向保留原来的对齐边，并按自身 margin 计间距）；触发器的 `anchor-name` 写在样式表里而不是内联样式时，按计算值查找锚点。脚本同时在文档开始时包装 `Element.prototype.setAttribute`，忽略 `aria-activedescendant` 写入，绕开 WebKitGTK 2.50.3 的 AT-SPI `ActiveDescendantChanged` 空指针崩溃（模型菜单搜索框随悬停/键盘高亮改写该属性；高亮与键盘导航走 React 状态，不依赖 DOM 属性）。同时在初始化与 DOM 变化时为宿主官方全屏设置页容器（只认以 `_panel` 结尾的 `[data-shortcut-modal="settings"]`）同步 `data-bot-glance-fullpanel` 属性；DS Bot 的设置意图对话框由 `bot-glance-dsbot-plugin` 单独维护全屏属性，不在此列。
    - 字体：WebKit 的 WebProcess 运行在 bwrap 沙箱里，看不到用户 `fontconfig` 的通用族别名（`sans-serif`/`serif`/`monospace` 会全部落到同一个等宽兜底字体，字形像等宽且基线偏高）。UI 进程在创建 WebView 后用 Pango 按系统 fontconfig 把这三个通用族解析成真实字体族名，再写入 `WebSettings` 的 default / sans-serif / serif / monospace 字体族，使主窗口字体与浏览器一致。隔离 `XDG_CONFIG_HOME` 调试主窗口时，要同时让该目录下能读到用户的 `fontconfig/fonts.conf`（软链即可），否则 UI 进程也解析不到别名。
    - 毛玻璃由 `src/blur.rs` 统一施加，受配置项 `main_window.blur` 控制。
    - 原生页（状态/错误、欢迎向导、连接页）整页铺一层与 WebView 页面外壳同强度的遮罩：亮色主题 `alpha(#ffffff, 0.86)`、暗色主题 `alpha(#151517, 0.50)`；状态/错误页不套卡片，遮罩本身就是带色背景，转圈/标题/说明/重试按钮垂直水平居中直接叠在其上（文字亮色 `#1f2329`、暗色 `#ececf1`）。欢迎向导与独立连接页的半透明卡片叠在遮罩上（亮色白底 88%、深色文字 `#1f2329`；暗色 `#1c1c24` 底 82%、`#ececf1` 文字），顶部提示条亮色白底 92%、暗色 `#1c1c24` 86%。WebView 页不套这层遮罩——页面自己的注入 CSS 已画了 86%/50% 的外壳底色，套两份会叠成双层白底。样式表里的 `prefers-color-scheme` 媒体查询按 §2 第 9 条绑到系统偏好上。DSH 页面默认也跟随系统：它读取 WebKit 报给页面的 `prefers-color-scheme`。
@@ -291,7 +288,7 @@
 3. **鉴权与会话直达**：
    - WebView 使用独占的 `WebContext`（也就是独占一个进程池）与临时的 `NetworkSession`：默认 `WebContext` 的进程池活到进程结束，网络进程不会退出；独占的池随 WebView 一起销毁，页面进程与网络进程才都会退出。WebKit 不往磁盘落任何数据。
    - WebView 创建后，把 §4.1 保存的会话 cookie 注入其 cookie 管理器（`CookieManager::add_cookie`），再导航到启动行里的基址（`auth::dsh_base`：启动行的地址优先于配置，与连接桥是同一条规则）。不依赖当前进程的 launch token，因此 DSH 重启后重新创建的 WebView 仍处于登录态。
-   - 打开特定会话（`--open-session <SESSION_ID>`）：先记下待打开的会话，等页面加载完成后直达一次，绝不重复。DSH WebUI 没有会话级 URL 路由（服务端只渲染根路径这一份 SPA）；DSH 0.3.0 起 dsh-glance 插件通过可选注入 `uiWorkspace` 把 `window.__dshGlanceOpenSession(id) => ctx.uiWorkspace.openSession(id)` 暴露到页面（旧版 DSH 没有该服务时不暴露，插件卸载时清理）。直达脚本优先调用它做 SPA 切换，不整页刷新；插件尚未就绪或旧版 DSH 才回退到写入 `localStorage['dsh.sessions.current']`（`{ sessionId }`）再 `location.reload()` 的旧路径（只影响接下来的一次加载）。
+   - 打开特定会话（`--open-session <SESSION_ID>`）：先记下待打开的会话，等页面加载完成后直达一次，绝不重复。DSH WebUI 没有会话级 URL 路由（服务端只渲染根路径这一份 SPA）；DSH 0.3.0 起 bot-glance 插件通过可选注入 `uiWorkspace` 把 `window.__botGlanceOpenSession(id) => ctx.uiWorkspace.openSession(id)` 暴露到页面（旧版 DSH 没有该服务时不暴露，插件卸载时清理）。直达脚本优先调用它做 SPA 切换，不整页刷新；插件尚未就绪或旧版 DSH 才回退到写入 `localStorage['dsh.sessions.current']`（`{ sessionId }`）再 `location.reload()` 的旧路径（只影响接下来的一次加载）。
 4. **关闭隐藏与 10 分钟空闲销毁（核心轻量化机制）**：
    - 拦截主窗口 `close-request`：隐藏窗口（`set_visible(false)`）并返回 `Propagation::Stop`，不退出整个应用。
    - 若配置 `main_window.idle_destroy_enabled = true`（默认开启）：只在窗口里确实留着 WebView 时启动一次性定时器 `main_window.idle_destroy_secs`（默认 `600` 秒）。
@@ -309,18 +306,18 @@
    - 主窗口可能晚于连接桥的事件才创建，创建后要把最近的状态补送一次。页面加载的回调只对当时挂着的那个 WebView 生效，来自已撤下页面的过期回调一律忽略。
 7. **窗口是否被带到面前由合成器决定**：应用只调用 `window.present()`。实测 niri 不会因为 `present()` 就一定聚焦窗口（推测与用户近期是否有输入有关），窗口可能被放在工作区里当前视图之外的一列；此时合成器不发帧回调，GTK 也不出帧。这是合成器的行为，不通过 niri IPC 硬抢焦点。
 
-### 4.6 DSH 设置插件（`dsh-glance-plugin/`，M7a）
+### 4.6 DSH 设置插件（`plugins/bot-glance-dsh-plugin/`，M7a）
 
-落实 §2 规则 7：需要改 `dsh-glance` 设置的图形界面做成 DSH 插件，装进 DSH 后在 WebUI 设置页出现「桌面伴侣」页。插件放到仓库根目录 `dsh-glance-plugin/`，**纯 JavaScript、无构建步骤、无第三方依赖**：宿主入口 `lib/index.js` 是 ESM，浏览器入口 `lib/client.js` 是 `window.__ModuleLoader__.load` 经典脚本，另带一个同包分块 `lib/client.dsbot.js`（只做 DS Bot 适配，见本条第 4 项；格式与 DSH 版本差异见 `.agents/workfile/scout/dsh-plugin-api.md`，不进仓库）。宿主与设置页共用的多语言文案单源在 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（§4.9）；浏览器端不内嵌字典，经 `GET /api/dsh-glance/i18n` 取得当前语言的完整消息表。
+落实 §2 规则 7：需要改 `bot-glance` 设置的图形界面做成 DSH 插件，装进 DSH 后在 WebUI 设置页出现「桌面伴侣」页。插件放到仓库根目录 `plugins/bot-glance-dsh-plugin/`，**纯 JavaScript、无构建步骤、无第三方依赖**：宿主入口 `lib/index.js` 是 ESM，浏览器入口 `lib/client.js` 是 `window.__ModuleLoader__.load` 经典脚本，另带一个同包分块 `lib/client.dsbot.js`（只做 DS Bot 适配，见本条第 4 项；格式与 DSH 版本差异见 `.agents/workfile/scout/dsh-plugin-api.md`，不进仓库）。宿主与设置页共用的多语言文案单源在 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（§4.9）；浏览器端不内嵌字典，经 `GET /api/bot-glance/i18n` 取得当前语言的完整消息表。
 
 1. **通信与鉴权**：
-   - 宿主插件 `inject: ['connection']`，`apply(ctx)` 共注册 5 个 effect：四条 `ctx.connection.fetch.register` 精确路由——`/api/dsh-glance/config`（`methods: ['GET', 'POST']`、`requestBody: 'buffered'`，effect label `'dsh-glance: config route'`）、同形状的 `/api/dsh-glance/pet-assets`（`GET` 查进度/就绪，`POST` 启动后台下载，方法不匹配 405）、`/api/dsh-glance/i18n`（仅 `GET`，非 GET 405 且响应头 `allow: GET`，见下）与 `/api/dsh-glance/ds-bot/bots`（仅 `GET`，非 GET 405 且响应头 `allow: GET`；读取配置里的端点/token 后调用 DS Bot API `GET /v1/bots`，成功返回 `{ ok: true, bots: [{ id, name, role, busy, isMain }] }`，失败返回 `{ ok: false, code, error }`（`error` 按请求 locale 本地化；`code` 为 `endpoint_missing`/`endpoint_invalid`/`token_missing`/`http_status`/`network`/`invalid_response`/`fetch_unavailable`，不把 token 交给浏览器））——以及 `webserver/entry-url` 监听（见本条第 7 项）。
-   - 浏览器用同源相对地址访问：`new URL('api/dsh-glance/config', document.baseURI)`、`new URL('api/dsh-glance/pet-assets', document.baseURI)`、`new URL('api/dsh-glance/i18n', document.baseURI)` 与 `new URL('api/dsh-glance/ds-bot/bots', document.baseURI)`，兼容反代挂在子路径下；
-   - 响应都是 JSON：`GET /config` → `{ ok: true, path, config, schema, pets, hiddenPets, managedAssets, dsBot }`（`config` 为补齐默认值后的有效配置对象，含 `config.ui = { language: "zh-CN" | "en" | "auto" }`；`path` 为 `config.toml` 绝对路径；`pets` 为只读发现的桌面可见桌宠列表 `[{ id, name, display, source }]`，`hiddenPets` 为被 `display=web/none` 过滤掉的同形条目，`managedAssets` 表示用的是 dsh-glance 下载管理的素材目录；素材缺失或读取失败时为空数组/`false`，不阻塞设置页；`schema` 为不含展示文案的字段元数据：每项含 `key`、`section`、`kind`、`labelKey` 与布尔 `hot`，按需带 `noteKey`、`placeholderKey`、`optionKeys`、`min`、`max`、`options`、`readOnly`，元数据 key 统一为 `schema.<section>.<name>.label|note|placeholder|option.<norm>`，其中 `norm` 为原始值小写并把非字母数字转 `_`（如 `zh-CN` → `zh_cn`；`ui.language` 的选项 key 为 `schema.ui.language.option.zh_cn`/`.en`/`.auto`，`widget.layer`/`pet.layer` 为 `schema.widget.layer.option.top` 等））；`POST /config` 请求体 `{ config: { ...完整配置对象 } }` → 成功 `{ ok: true, config }`（返回规范化后的值，含保存后的 `ui.language`），校验失败 `{ ok: false, errors: [{ field, message }] }`（HTTP 200，业务失败在体内）；非法 JSON 400，方法不匹配 405；所有校验与 400/405/500 错误消息按请求 locale 本地化（§4.9）。
-   - 新增 `GET /api/dsh-glance/i18n`：仅 GET；200 返回 `{ ok: true, locale, messages }`（`locale` 为 `"zh-CN"` 或 `"en"`，`messages` 为该语言完整扁平字典，覆盖宿主错误、校验、`toml.*`、`schema.*`、`ui.*`、`advanced.*` 全部 key）；非 GET 返回 405 `{ ok: false, errors: [{ field: '', message }] }` 并带响应头 `allow: GET`。请求语言按 §4.9 的顺序解析（读取原始配置的 `ui.language`，缺失/解析失败/非法值按 `zh-CN`）。
-   - `GET /pet-assets` 返回 `{ ok: true, status, done, total, error, directory, ready }`，`error` 由内部结构化的 `LocalizedError` 按请求 locale 渲染（`snapshot(locale)`）；`POST /pet-assets` 启动后台下载（已在下载时返回进行中），素材源固定为 npm `dsh-pet@0.4.14` 经 jsDelivr 的文件列表与 CDN，只取 `/assets/` 目录，下载到 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets` 的临时目录、校验 `config.jsonc` 与待机动画后再原子 rename；失败保留旧素材并清理临时目录；路径只接受不含 `..` 的相对资产路径。
-   - 配置路径规则与 §5 相同：非空绝对 `XDG_CONFIG_HOME` 或 `HOME/.config`，加 `/dsh-glance/config.toml`；文件不存在时返回默认配置，不主动创建。
-   - 宿主插件还监听 DSH 0.3.0 的 `webserver/entry-url` 事件，自动同步登录凭据：等同一轮事件的其他监听器把入口都追加完后，挑选与基址同源同路径、查询参数只有恰好一个非空 base64url `token` 的入口，按与 Rust `parse_launch_url` 相同的规则校验（无 userinfo/fragment），把 URL 原子写入 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（同目录临时文件 `0600` + rename）。挑不出合法入口或配置目录不可解析时不写盘；日志只记错误码，不记 URL 或 token。0.2.2-rc.3 没有 `webserver/entry-url` 事件，该功能静默不生效，用户仍可手工写启动行。
+   - 宿主插件 `inject: ['connection']`，`apply(ctx)` 共注册 5 个 effect：四条 `ctx.connection.fetch.register` 精确路由——`/api/bot-glance/config`（`methods: ['GET', 'POST']`、`requestBody: 'buffered'`，effect label `'bot-glance: config route'`）、同形状的 `/api/bot-glance/pet-assets`（`GET` 查进度/就绪，`POST` 启动后台下载，方法不匹配 405）、`/api/bot-glance/i18n`（仅 `GET`，非 GET 405 且响应头 `allow: GET`，见下）与 `/api/bot-glance/ds-bot/bots`（仅 `GET`，非 GET 405 且响应头 `allow: GET`；读取配置里的端点/token 后调用 DS Bot API `GET /v1/bots`，成功返回 `{ ok: true, bots: [{ id, name, role, busy, isMain }] }`，失败返回 `{ ok: false, code, error }`（`error` 按请求 locale 本地化；`code` 为 `endpoint_missing`/`endpoint_invalid`/`token_missing`/`http_status`/`network`/`invalid_response`/`fetch_unavailable`，不把 token 交给浏览器））——以及 `webserver/entry-url` 监听（见本条第 7 项）。
+   - 浏览器用同源相对地址访问：`new URL('api/bot-glance/config', document.baseURI)`、`new URL('api/bot-glance/pet-assets', document.baseURI)`、`new URL('api/bot-glance/i18n', document.baseURI)` 与 `new URL('api/bot-glance/ds-bot/bots', document.baseURI)`，兼容反代挂在子路径下；
+   - 响应都是 JSON：`GET /config` → `{ ok: true, path, config, schema, pets, hiddenPets, managedAssets, dsBot }`（`config` 为补齐默认值后的有效配置对象，含 `config.ui = { language: "zh-CN" | "en" | "auto" }`；`path` 为 `config.toml` 绝对路径；`pets` 为只读发现的桌面可见桌宠列表 `[{ id, name, display, source }]`，`hiddenPets` 为被 `display=web/none` 过滤掉的同形条目，`managedAssets` 表示用的是 bot-glance 下载管理的素材目录；素材缺失或读取失败时为空数组/`false`，不阻塞设置页；`schema` 为不含展示文案的字段元数据：每项含 `key`、`section`、`kind`、`labelKey` 与布尔 `hot`，按需带 `noteKey`、`placeholderKey`、`optionKeys`、`min`、`max`、`options`、`readOnly`，元数据 key 统一为 `schema.<section>.<name>.label|note|placeholder|option.<norm>`，其中 `norm` 为原始值小写并把非字母数字转 `_`（如 `zh-CN` → `zh_cn`；`ui.language` 的选项 key 为 `schema.ui.language.option.zh_cn`/`.en`/`.auto`，`widget.layer`/`pet.layer` 为 `schema.widget.layer.option.top` 等））；`POST /config` 请求体 `{ config: { ...完整配置对象 } }` → 成功 `{ ok: true, config }`（返回规范化后的值，含保存后的 `ui.language`），校验失败 `{ ok: false, errors: [{ field, message }] }`（HTTP 200，业务失败在体内）；非法 JSON 400，方法不匹配 405；所有校验与 400/405/500 错误消息按请求 locale 本地化（§4.9）。
+   - 新增 `GET /api/bot-glance/i18n`：仅 GET；200 返回 `{ ok: true, locale, messages }`（`locale` 为 `"zh-CN"` 或 `"en"`，`messages` 为该语言完整扁平字典，覆盖宿主错误、校验、`toml.*`、`schema.*`、`ui.*`、`advanced.*` 全部 key）；非 GET 返回 405 `{ ok: false, errors: [{ field: '', message }] }` 并带响应头 `allow: GET`。请求语言按 §4.9 的顺序解析（读取原始配置的 `ui.language`，缺失/解析失败/非法值按 `zh-CN`）。
+   - `GET /pet-assets` 返回 `{ ok: true, status, done, total, error, directory, ready }`，`error` 由内部结构化的 `LocalizedError` 按请求 locale 渲染（`snapshot(locale)`）；`POST /pet-assets` 启动后台下载（已在下载时返回进行中），素材源固定为 npm `dsh-pet@0.4.14` 经 jsDelivr 的文件列表与 CDN，只取 `/assets/` 目录，下载到 `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets` 的临时目录、校验 `config.jsonc` 与待机动画后再原子 rename；失败保留旧素材并清理临时目录；路径只接受不含 `..` 的相对资产路径。
+   - 配置路径规则与 §5 相同：非空绝对 `XDG_CONFIG_HOME` 或 `HOME/.config`，加 `/bot-glance/config.toml`；文件不存在时返回默认配置，不主动创建。
+   - 宿主插件还监听 DSH 0.3.0 的 `webserver/entry-url` 事件，自动同步登录凭据：等同一轮事件的其他监听器把入口都追加完后，挑选与基址同源同路径、查询参数只有恰好一个非空 base64url `token` 的入口，按与 Rust `parse_launch_url` 相同的规则校验（无 userinfo/fragment），把 URL 原子写入 `${XDG_CONFIG_HOME:-~/.config}/bot-glance/launch-url`（同目录临时文件 `0600` + rename）。挑不出合法入口或配置目录不可解析时不写盘；日志只记错误码，不记 URL 或 token。0.2.2-rc.3 没有 `webserver/entry-url` 事件，该功能静默不生效，用户仍可手工写启动行。
 2. **校验（宿主与 Rust 两侧都做）**：宿主在写盘前校验整个对象，不合法不写；Rust 在 `Config::load` 与热重载时再校验一次（越界返回错误，不默默接受）。字段、范围与热生效与否：
    - `dsh.url`（字符串，http/https、无 userinfo/fragment）、`dsh.home`（非空字符串；设置页侧拒绝纯空白）：**重启生效**。
    - `dsh.retry_max_attempts` / `dsh.retry_step_secs`：只读，固定 5 与 5。
@@ -328,10 +325,10 @@
    - `main_window.opacity`（0.0..=1.0）、`main_window.blur_radius`（0..=128）：**立即生效**（`inject_transparent_css = true` 时保持窗口整体不透明度 `1.0`，热更新透明外壳样式表与外壳标记脚本中的背景不透明度；否则改窗口透明度并重装样式）。
    - `widget.layer`（`"top"` 或 `"overlay"`）：**重启生效**；旧配置里遗留的 `widget.enabled` 键已废弃并被忽略。
    - `widget.size`（8..=256）、`widget.opacity`（0.0..=1.0）、`widget.long_press_ms`（50..=2000）、`widget.icon_path`（字符串，可空，`~` 原样存储、加载时展开）、`widget.done_toast_secs`（0..=60）、`widget.pos_x` / `widget.pos_y`（-1..=32768）：**立即生效**（`Widget::apply_config`：重装样式、重设窗口尺寸与位置并钳制、重建图标、更新长按延迟与 toast 时长）。
-   - `pet.enabled`（bool，桌面伴侣总开关：`false` 关闭整个桌面伴侣，`true` 时有可用桌宠素材显示桌宠、否则显示默认悬浮窗）、`pet.selected`（字符串，可空；为空显示全部 `display ∈ {desktop, both}` 的已配置桌宠；非空时必须是合法 pet id——非空、UTF-16 长度 ≤64、不含 `/ \ :` 与 `\x00..\x1f`、不是 `.`/`..`——只显示该 id 的桌宠；找不到该 id 时记警告并退回显示全部）、`pet.assets_dir`（字符串，可空；非空时必须绝对路径 `/` 或以 `~` / `~/` 开头，禁止相对路径，否则 `OutOfRange`；`~` 原样存储、加载时展开；非空但目录无效时直接失败并退回徽章，不继续自动搜索；留空时先查 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`，再回退 profile 素材；管理目录素材不叠加 dsh-pet 用户主配置）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1/M9.2）。可选的 `[pet.positions.<id>] x/y`：键 `<id>` 必须是合法 pet id，`x/y` 为 body 左上角相对主输出的逻辑像素，范围 `-32768..=32768`，越界或非法 id 返回 `OutOfRange`；由拖拽落定/抛掷落定与「回到初始位置」写回或移除，保留未知子键与其它表，写盘走同目录 `0600` 临时文件 + rename；手动编辑后在下次启动或菜单「重载配置」生效（M9.3）。
+   - `pet.enabled`（bool，桌面伴侣总开关：`false` 关闭整个桌面伴侣，`true` 时有可用桌宠素材显示桌宠、否则显示默认悬浮窗）、`pet.selected`（字符串，可空；为空显示全部 `display ∈ {desktop, both}` 的已配置桌宠；非空时必须是合法 pet id——非空、UTF-16 长度 ≤64、不含 `/ \ :` 与 `\x00..\x1f`、不是 `.`/`..`——只显示该 id 的桌宠；找不到该 id 时记警告并退回显示全部）、`pet.assets_dir`（字符串，可空；非空时必须绝对路径 `/` 或以 `~` / `~/` 开头，禁止相对路径，否则 `OutOfRange`；`~` 原样存储、加载时展开；非空但目录无效时直接失败并退回徽章，不继续自动搜索；留空时先查 `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`，再回退 profile 素材；管理目录素材不叠加 dsh-pet 用户主配置）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1/M9.2）。可选的 `[pet.positions.<id>] x/y`：键 `<id>` 必须是合法 pet id，`x/y` 为 body 左上角相对主输出的逻辑像素，范围 `-32768..=32768`，越界或非法 id 返回 `OutOfRange`；由拖拽落定/抛掷落定与「回到初始位置」写回或移除，保留未知子键与其它表，写盘走同目录 `0600` 临时文件 + rename；手动编辑后在下次启动或菜单「重载配置」生效（M9.3）。
    - `pet.default_cwd`（字符串，可空；非空时必须绝对路径 `/` 或以 `~` / `~/` 开头，禁止相对路径，规则同 `pet.assets_dir`；`~` 加载时展开）：**重启生效**。桌宠新会话的默认工作目录；快捷输入未附带文件时作为 `session/create` 的 `cwd`。
    - `pet.auto_new_session_secs`（int，`1..=86400`，默认 `3600`）：**重启生效**。绑定会话完成后超过该秒数再次输入则新建会话，否则以 `session/prompt` 插话到同一会话。
-   - `pet.ds_bot_enabled`（bool，默认 `false`）、`pet.ds_bot_id`（字符串）、`pet.ds_bot_endpoint`（字符串，可空；非空时必须本机 http）、`pet.ds_bot_token`（字符串）：**立即生效**（配置热重载后主线程重新解析快捷输入路由并经 `BridgeCommand::UpdateRouting` 发给连接桥；DS-Bot 路由变化时清空旧的绑定会话）。启用且指定 bot 时，快捷输入改走 `POST /v1/bots/{id}/messages`，上下文全部交给插件管理；端点发现顺序为显式配置 → `DS_BOT_API_ENDPOINT` → 候选 DSH home（`dsh.home`、`DSH_HOME`、`~/.local/share/dsh`、`~/.dsh`、`~/.ds-bot`）的 `bot/api-endpoint.json`，token 取显式配置 → `DS_BOT_API_TOKEN` 环境变量。绑定开启但端点缺失/非法或 token 缺失时，快捷输入返回对应的本地化错误（`mw.dsbot.endpoint_missing` / `endpoint_invalid` / `token_missing`），**不静默回退到原生会话**。设置页只在当前 profile 装了 `ds-bot` 时显示绑定开关与 bot 下拉（`GET /config` 的 `dsBot.installed`，由服务端经 `ctx.get('pluginManager').listBundles({ names: ['ds-bot'] })` 判定，服务缺失或读取失败按未安装并记 warn 日志）：下拉选项来自 `GET /api/dsh-glance/ds-bot/bots`，含“不绑定（原生会话）”项与当前值兜底项，选中即保存 bot id；旁边有刷新按钮，列表加载失败时在绑定项下方显示服务端本地化错误；`pet.ds_bot_endpoint` / `pet.ds_bot_token` 仍在装了 DS Bot 时的高级设置里可见。DS Bot API 服务默认关闭，需要先在 DS Bot 设置 → 连接 → API 启用并创建访问令牌。
+   - `pet.ds_bot_enabled`（bool，默认 `false`）、`pet.ds_bot_id`（字符串）、`pet.ds_bot_endpoint`（字符串，可空；非空时必须本机 http）、`pet.ds_bot_token`（字符串）：**立即生效**（配置热重载后主线程重新解析快捷输入路由并经 `BridgeCommand::UpdateRouting` 发给连接桥；DS-Bot 路由变化时清空旧的绑定会话）。启用且指定 bot 时，快捷输入改走 `POST /v1/bots/{id}/messages`，上下文全部交给插件管理；端点发现顺序为显式配置 → `DS_BOT_API_ENDPOINT` → 候选 DSH home（`dsh.home`、`DSH_HOME`、`~/.local/share/dsh`、`~/.dsh`、`~/.ds-bot`）的 `bot/api-endpoint.json`，token 取显式配置 → `DS_BOT_API_TOKEN` 环境变量。绑定开启但端点缺失/非法或 token 缺失时，快捷输入返回对应的本地化错误（`mw.dsbot.endpoint_missing` / `endpoint_invalid` / `token_missing`），**不静默回退到原生会话**。设置页只在当前 profile 装了 `ds-bot` 时显示绑定开关与 bot 下拉（`GET /config` 的 `dsBot.installed`，由服务端经 `ctx.get('pluginManager').listBundles({ names: ['ds-bot'] })` 判定，服务缺失或读取失败按未安装并记 warn 日志）：下拉选项来自 `GET /api/bot-glance/ds-bot/bots`，含“不绑定（原生会话）”项与当前值兜底项，选中即保存 bot id；旁边有刷新按钮，列表加载失败时在绑定项下方显示服务端本地化错误；`pet.ds_bot_endpoint` / `pet.ds_bot_token` 仍在装了 DS Bot 时的高级设置里可见。DS Bot API 服务默认关闭，需要先在 DS Bot 设置 → 连接 → API 启用并创建访问令牌。
    - `theme.palette`（枚举，`dsh`/`onedark`/`nord`/`solarized-dark`/`solarized-light`/`gruvbox-dark`/`gruvbox-light`/`github`/`default-dark`/`default-light`/`custom`，默认 `dsh`，即沿用 DSH 原配色）、`theme.variant`（枚举，`base24`/`base16`，默认 `base24`）、`theme.custom_colors`（字符串，可空；非空时必须是 16 或 24 个非空 CSS 颜色组成的 JSON 数组串，仅 `palette = "custom"` 时启用）：**即时生效**（DSH WebUI；装了 `ds-bot` 时 DS Bot 界面同步跟随，见本条第 4 项「DS Bot 主题接管」）。插件侧非法值报 `validation.theme_palette` / `validation.theme_variant` / `validation.theme_colors_invalid`；Rust 侧 `Config::validate` 拒绝非法值（`OutOfRange`，`field = "theme.*"`，仅日志诊断）。
    - `ui.language`（字符串，`"zh-CN"`、`"en"` 或 `"auto"`，默认 `"zh-CN"`；无配置或旧配置缺 `[ui]`/缺键时同样按 `"zh-CN"`）：**重启生效**（设置页保存后设置页自身即时刷新，§4.9）。插件侧非法值报 `validation.ui_language`（按请求 locale 逐字段显示）；Rust 侧 `Config::validate` 拒绝非法值（`OutOfRange`，`field = "ui.language"`，仅日志诊断）。
    - 用户可见的配置校验文案唯一单源在插件 `schema.js` 的 `validation.*`（按请求 locale 本地化）；Rust `ConfigError` 只进日志、保持英文诊断（§4.9）。
@@ -340,53 +337,53 @@
    - 启动后监视配置**目录**（`gio::FileMonitor`，200ms 内合并事件后重读；监视目录而不是文件，原子替换是 rename）：`config.toml` 变了就 `Config::load()`。读/解析/校验失败只记 `log::error!`、保留当前配置，不崩溃、不退回默认值。
    - 成功后替换内存里的 `Rc<Config>`，调 `MainWindow::apply_config(&config.main_window)`（已创建时）、`Widget::apply_config(&config.widget)`（桌宠形态同步 `done_toast_secs` 与 `long_press_ms`）。`dsh.*`、`widget.layer`、`main_window` 其余字段不重启连接桥或窗口，文档标「重启后生效」。
    - `save_widget_position` 同样改原子写；自己写位置触发的重载值相同，是无操作。
-4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', deps: ['./client.dsbot.js'], factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'dsh-glance'`。`factory(require)` 返回 `{ name, inject: ['slots', 'theme'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: navLabel, inject: () => ({}) }, SettingsSection) })`（`label` thunk 在字典未到达时兜底品牌名 `'dsh-glance'`，到达后返回 `t('ui.nav.label')`；DSH 设置壳若缓存标签则在下次重渲染/导航生效）；`apply` 另外可选注入 `uiWorkspace`（`ctx.inject(['uiWorkspace'], scope => scope.effect(...))`，旧版 DSH 没有该服务时不触发），把 `window.__dshGlanceOpenSession(id) => scope.uiWorkspace.openSession(id)` 暴露到页面并在插件卸载时清理（见 §4.5 第 3 项）。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；下拉框用的 `Menu` 与箭头图标取自 DSH 自带的 `@deepseek-ai/dsh-client-ui-primitives`（声明为 peerDependency，不自行打包）；样式用 `<style data-plugin-css="dsh-glance">` 注入，**视觉对齐 DSH 自身设置页**：沿用 `--dsw-alias-settings-card-fill` / `--dsw-alias-settings-card-stroke` / `--dsw-radius-xl` / `--dsw-alias-brand-primary` 等主题 token、0.5px 细描边与大圆角卡片、13px 行标签与 12px 说明文字，不引入 DSH 之外的 CSS/组件库。设置页与宿主共用一份字典：`apply` 在浏览器环境下预取 `GET /api/dsh-glance/i18n`（带 `X-DSH-Glance-Locale`），挂载时先取字典再 `load()` 拉 `/config`，字典未就绪只渲染无文字骨架与品牌名；首次 `/i18n` 失败进入 `i18n_error` 中性壳（仅品牌名 `dsh-glance`、可选 HTTP 状态码 token 与无文字 SVG 重试图标，重试成功后重新加载，绝不显示 `ui.*` 原始 key）。字段标签、说明、占位符与枚举选项由字典 key 渲染（`entry.labelKey`、`entry.noteKey`、`entry.placeholderKey`、`entry.optionKeys[option]`），客户端不硬编码展示文案。所有设置字段统一为左侧文字（标签/生效标记/key/说明/错误）、右侧控件（开关、数字/文本输入框、DSH 自带的胶囊下拉）的两列布局；滑杆行保持左侧标题、右侧当前值在上且全宽滑轨在下；520px 以下回到上下堆叠。
-   - **主页面只保留关键设置，顺序固定**：①「界面样式」分组：背景模糊开关 + 模糊程度滑杆（带实时磨砂预览图与快捷档位），其后是配色卡片——预设色卡网格（DSH 默认 + 内置方案 + 自定义，`role="radiogroup"`，每张卡片带 `data-glance-scheme`，是带 `tabindex` 的 `role="radio"` 容器，Enter / 空格选中）与色彩深度徽标（`data-glance-depth`，只在选中的卡片上、名字右侧出现：显示 `BASE24` / `BASE16` 与随深度增减层数的叠片图标，点一下在两种深度间切换，默认 Base24；方案本身只有 16 色——16 色预设或只填了 16 个色的自定义配色——时徽标变为只读的「16 色」，因为两种深度取色结果相同），选「自定义」时展开色块编辑器（`data-glance-theme-custom`，按「背景与文字」「强调色」两组列出槽位，Base16 只列 16 档；切入自定义时自动带上切换前配色的副本）；配色草稿一变即经 `applyTheme` 预览，离开设置页时还原为最近一次读到或保存成功的配色；② 桌面伴侣总开关（显示桌面伴侣）+ 桌宠选择卡片（来自 `GET` 的 `pets` 列表，可选择“全部桌宠”或某一只；没有可用桌宠时显示原因并通过 `/api/dsh-glance/pet-assets` 的「下载桌宠素材」按钮下载，显示 `done/total` 进度，成功后重新拉取配置与列表；下方是「桌面伴侣详细设置」入口，点击展开并定位到高级设置里合并后的桌面伴侣分组）+ dsh-pet 署名；③ 轻量模式开关（主窗口关闭后销毁 WebView）+ 触发时间对数滑杆（带等待流程示意与常用分钟/小时快捷档位）。所有滑杆均有当前值读数、刻度与无障碍 `aria-label`/`aria-valuetext`。
+4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'bot-glance-dsh-plugin', deps: ['./client.dsbot.js'], factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'bot-glance'`。`factory(require)` 返回 `{ name, inject: ['slots', 'theme'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'bot-glance', order: 40, label: navLabel, inject: () => ({}) }, SettingsSection) })`（`label` thunk 在字典未到达时兜底品牌名 `'bot-glance'`，到达后返回 `t('ui.nav.label')`；DSH 设置壳若缓存标签则在下次重渲染/导航生效）；`apply` 另外可选注入 `uiWorkspace`（`ctx.inject(['uiWorkspace'], scope => scope.effect(...))`，旧版 DSH 没有该服务时不触发），把 `window.__botGlanceOpenSession(id) => scope.uiWorkspace.openSession(id)` 暴露到页面并在插件卸载时清理（见 §4.5 第 3 项）。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；下拉框用的 `Menu` 与箭头图标取自 DSH 自带的 `@deepseek-ai/dsh-client-ui-primitives`（声明为 peerDependency，不自行打包）；样式用 `<style data-plugin-css="bot-glance">` 注入，**视觉对齐 DSH 自身设置页**：沿用 `--dsw-alias-settings-card-fill` / `--dsw-alias-settings-card-stroke` / `--dsw-radius-xl` / `--dsw-alias-brand-primary` 等主题 token、0.5px 细描边与大圆角卡片、13px 行标签与 12px 说明文字，不引入 DSH 之外的 CSS/组件库。设置页与宿主共用一份字典：`apply` 在浏览器环境下预取 `GET /api/bot-glance/i18n`（带 `X-Bot-Glance-Locale`），挂载时先取字典再 `load()` 拉 `/config`，字典未就绪只渲染无文字骨架与品牌名；首次 `/i18n` 失败进入 `i18n_error` 中性壳（仅品牌名 `bot-glance`、可选 HTTP 状态码 token 与无文字 SVG 重试图标，重试成功后重新加载，绝不显示 `ui.*` 原始 key）。字段标签、说明、占位符与枚举选项由字典 key 渲染（`entry.labelKey`、`entry.noteKey`、`entry.placeholderKey`、`entry.optionKeys[option]`），客户端不硬编码展示文案。所有设置字段统一为左侧文字（标签/生效标记/key/说明/错误）、右侧控件（开关、数字/文本输入框、DSH 自带的胶囊下拉）的两列布局；滑杆行保持左侧标题、右侧当前值在上且全宽滑轨在下；520px 以下回到上下堆叠。
+   - **主页面只保留关键设置，顺序固定**：①「界面样式」分组：背景模糊开关 + 模糊程度滑杆（带实时磨砂预览图与快捷档位），其后是配色卡片——预设色卡网格（DSH 默认 + 内置方案 + 自定义，`role="radiogroup"`，每张卡片带 `data-glance-scheme`，是带 `tabindex` 的 `role="radio"` 容器，Enter / 空格选中）与色彩深度徽标（`data-glance-depth`，只在选中的卡片上、名字右侧出现：显示 `BASE24` / `BASE16` 与随深度增减层数的叠片图标，点一下在两种深度间切换，默认 Base24；方案本身只有 16 色——16 色预设或只填了 16 个色的自定义配色——时徽标变为只读的「16 色」，因为两种深度取色结果相同），选「自定义」时展开色块编辑器（`data-glance-theme-custom`，按「背景与文字」「强调色」两组列出槽位，Base16 只列 16 档；切入自定义时自动带上切换前配色的副本）；配色草稿一变即经 `applyTheme` 预览，离开设置页时还原为最近一次读到或保存成功的配色；② 桌面伴侣总开关（显示桌面伴侣）+ 桌宠选择卡片（来自 `GET` 的 `pets` 列表，可选择“全部桌宠”或某一只；没有可用桌宠时显示原因并通过 `/api/bot-glance/pet-assets` 的「下载桌宠素材」按钮下载，显示 `done/total` 进度，成功后重新拉取配置与列表；下方是「桌面伴侣详细设置」入口，点击展开并定位到高级设置里合并后的桌面伴侣分组）+ dsh-pet 署名；③ 轻量模式开关（主窗口关闭后销毁 WebView）+ 触发时间对数滑杆（带等待流程示意与常用分钟/小时快捷档位）。所有滑杆均有当前值读数、刻度与无障碍 `aria-label`/`aria-valuetext`。
    - **所有细节字段收在页面底部的「高级设置」折叠面板**（默认收起，按钮带 `aria-expanded`，按主窗口 / 桌面伴侣 / DSH 连接 / 界面四组）：主窗口尺寸/不透明度/透明页面样式/启动打开，桌面伴侣（悬浮窗与桌宠共用）层级/大小/不透明度/长按阈值/位置/自定义图标/完成提醒时长/素材目录，以及只在装了 DS-Bot 时出现的 `pet.ds_bot_endpoint` / `pet.ds_bot_token`（DS-Bot API 服务默认关闭，需在 DS Bot 设置 → 连接 → API 启用并创建访问令牌），DSH 连接地址/目录与只读重试字段，界面语言 `ui.language`（枚举选项字典 key `schema.ui.language.option.zh_cn`/`en`/`auto`；未装 DS-Bot 时主页面关键设置之外共 18 个细节字段）。每项保留「立即生效/重启后生效/只读」标签（`ui.language` 为重启后生效）、原始配置键名、说明与逐字段校验错误；枚举字段的控件是 DSH 自带的胶囊下拉（`require('@deepseek-ai/dsh-client-ui-primitives')` 取 `Menu` 与 `IconChevronDownOutlineRegular`，与原生设置行同款：按钮 `aria-haspopup="menu"`，浮层 portal 到 `<body>`、`minWidthFromAnchor`、当前项带对勾；选中即回调并收起，只读字段不展开），不再用原生 `<select>`。设置改动即自动保存，页面上没有保存 / 重新加载按钮，也不显示配置文件路径：开关、选择与配色卡片的改动立刻提交，滑杆、色块与文本输入等用户停手（400ms / 500ms）再提交，离开设置页时把还挂在定时器上的改动立刻写掉；同一时刻只放一个保存请求在途（两个请求并发写同一个文件，后发的可能先落盘），在途期间的新改动不被服务端结果盖掉、随后补发一次；标题旁只给出「保存中 / 已保存（片刻后隐去）/ 保存失败」回执。保存成功后采用服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 读出与保存时都规范化为带尾斜杠的基址，与 Rust 运行时一致；`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准）；保存成功后若服务端确认的 `ui.language` 与**上一次确认的值**不同（页面加载或重新挂载时取自 `GET /config`，之后每次保存成功更新），强制刷新 `/i18n` 字典并即时切换页面语言（刷新失败保留旧字典），与语言无关的保存不重取字典——基线不能取提交时页面上的值，那是用户刚选的新值，服务端原样回显时两边永远相等，显式切换语言就不会刷新。校验错误逐字段显示且不写盘，加载失败显示原因并保留「重试」。
-   - **配色注入与外壳性能层**：走 DSH 官方主题扩展点。`lib/client.js` 的 `inject` 含 `theme`，`applyTheme(theme)` 调 `ctx.theme.overrideTokens('dsh-glance', tokens)`（每个变量给 `{ light, dark }` 一对预计算的静态 hex/rgba 值，消除运行期 `color-mix()` 开销），由核心 presenter 写成内联变量并在明暗切换时自动换成对应的那一个；仅在 `window.__dshGlanceShell` 存在时额外注册 `ctx.theme.overrideTokens('dsh-glance:shell', ...)` 与宿主官方全屏设置页/动画节流样式，不影响普通浏览器；DS Bot 的设置全屏与搜索阶段背景保留由 `dsh-glance-dsbot-plugin` 负责。本插件不写 `body.style`；壳层协调器用 `MutationObserver` 跟踪官方设置浮层。预设取自 tinted-theming 的 base16 / base24 方案源文件（`SCHEMES`，每项标注自身明暗），16 色方案按 base24 官方回退表补足 `base10..17`（`schemeColors`）。映射在写入任何覆盖之前读一次 DSH 调色板原值（`--dsw-static-*`，`readDswPalette`），`buildThemeOverrides` 把方案的每个槽位发布成 `--base00..--base17`，再按两条规则把灰阶与彩色系列直接混合为静态 hex/rgba；暗色界面下暗色方案的 base24 模式改用亮色强调变体（`BRIGHT_SLOTS`），带 `-aNN` 后缀的色阶预计算为 `rgba(...)`。`palette = "dsh"` 或自定义配色无效时撤掉整层。`apply()` 启动即 `GET /config` 套用一次已保存的配色；设置页的配色草稿变化、卸载还原各调用一次 `applyTheme`。factory 返回对象额外挂 `SCHEMES` / `schemeColors` / `mapPalette` / `buildThemeOverrides` / `applyTheme` 作为单测可见接口，DSH 只消费 `name`/`inject`/`apply`，不受影响。原生 GTK 界面（徽章/桌宠/主窗状态页）此刻不跟随这些颜色，三端不完全同色（见 CONFIGURATION）。
+   - **配色注入与外壳性能层**：走 DSH 官方主题扩展点。`lib/client.js` 的 `inject` 含 `theme`，`applyTheme(theme)` 调 `ctx.theme.overrideTokens('bot-glance', tokens)`（每个变量给 `{ light, dark }` 一对预计算的静态 hex/rgba 值，消除运行期 `color-mix()` 开销），由核心 presenter 写成内联变量并在明暗切换时自动换成对应的那一个；仅在 `window.__botGlanceShell` 存在时额外注册 `ctx.theme.overrideTokens('bot-glance:shell', ...)` 与宿主官方全屏设置页/动画节流样式，不影响普通浏览器；DS Bot 的设置全屏与搜索阶段背景保留由 `bot-glance-dsbot-plugin` 负责。本插件不写 `body.style`；壳层协调器用 `MutationObserver` 跟踪官方设置浮层。预设取自 tinted-theming 的 base16 / base24 方案源文件（`SCHEMES`，每项标注自身明暗），16 色方案按 base24 官方回退表补足 `base10..17`（`schemeColors`）。映射在写入任何覆盖之前读一次 DSH 调色板原值（`--dsw-static-*`，`readDswPalette`），`buildThemeOverrides` 把方案的每个槽位发布成 `--base00..--base17`，再按两条规则把灰阶与彩色系列直接混合为静态 hex/rgba；暗色界面下暗色方案的 base24 模式改用亮色强调变体（`BRIGHT_SLOTS`），带 `-aNN` 后缀的色阶预计算为 `rgba(...)`。`palette = "dsh"` 或自定义配色无效时撤掉整层。`apply()` 启动即 `GET /config` 套用一次已保存的配色；设置页的配色草稿变化、卸载还原各调用一次 `applyTheme`。factory 返回对象额外挂 `SCHEMES` / `schemeColors` / `mapPalette` / `buildThemeOverrides` / `applyTheme` 作为单测可见接口，DSH 只消费 `name`/`inject`/`apply`，不受影响。原生 GTK 界面（徽章/桌宠/主窗状态页）此刻不跟随这些颜色，三端不完全同色（见 CONFIGURATION）。
    - 装了 `ds-bot` 时它的界面由同包分块 `lib/client.dsbot.js` 并入同一套配色，规则与已知限制见 §8「DS Bot 主题接管」。
-5. **打包与安装**：包名 `dsh-glance-plugin`；`package.json` 必须有 `dsh.bundle.patch: "./cordis.patch.yml"`、`dsh.client.platform: "web"`、`exports["./client"]`、`files` 白名单（`lib`、`cordis.patch.yml`、`package.json`）、`engines.dsh: ">=0.2.2-rc.3"`（`^0.2.2-rc.3` 会把 0.3.0 挡在外面）、`peerDependencies` 含 `@deepseek-ai/cordis: ^4.1.0`；`cordis.patch.yml` 用 `- insert: [{ id: dsh-glance, name: dsh-glance-plugin }]`。`files` 的 `lib` 已递归覆盖 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`，无需修改 `package.json`。安装：`dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin`，卸载 `dsh plugin --profile <profile> remove dsh-glance-plugin`。M8 的打包定义（现 `modules/monorepo/packages/dsh-glance.scm`）把插件目录装进 `share/dsh-glance/plugin/`，`install-dsh-glance-plugin` 阶段须复制 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（或递归复制整个 `lib/`，§6.2），README 写安装命令。dsh-glance 每次启动（`connect_activate` 后）在后台线程执行 `onboarding::refresh_installed_glance_plugin`：仅当 DSH web profile 已安装本插件（且没有损坏 bundle）时，比较已装副本与内置副本的 `package.json`、`cordis.patch.yml`、`lib/` 递归文件集与字节内容（不依赖版本号递增）；不一致时读当前 `dsh --version`，只在 semver 满足内置插件 `engines.dsh` 的 `>=下限`（含预发布排序）时调用现有 `dsh plugin --profile web add file:<内置目录>`。不满足、无法判定或未安装时均不调用；版本不满足时保留旧副本，绝不自动授予 exact-version 豁免。更新失败只记日志，不阻塞 UI。更新成功后若主窗口已经挂着页面，就在 GTK 主循环里重挂一次 WebView（`MainWindow::reload_after_plugin_update`）：DSH 的客户端模块系统只按页面加载时的清单取插件，不向已加载的页面推送新代码，页面会一直停在旧版插件上，新的配色映射与 DS Bot 接管都不会生效。插件安装子进程的 `PATH` 由 `prepend_dsh_directory` 组织：`dsh` 自己的目录在前，然后是系统与 Guix 层（`/run/current-system/profile/bin`、`/run/current-system/sw/bin`、`~/.guix-home/profile/bin`、`~/.guix-profile/bin`），最后才是继承的 `PATH` 并剔除 `.local/bin`——那里放的是 DSH Desktop 生成的私有 `pnpm` 包装脚本，它指的那份 `pnpm` 与 profile 用的不是同一个 store，带上它会让安装以 `ERR_PNPM_UNEXPECTED_STORE` 失败。
+5. **打包与安装**：包名 `bot-glance-dsh-plugin`；`package.json` 必须有 `dsh.bundle.patch: "./cordis.patch.yml"`、`dsh.client.platform: "web"`、`exports["./client"]`、`files` 白名单（`lib`、`cordis.patch.yml`、`package.json`）、`engines.dsh: ">=0.2.2-rc.3"`（`^0.2.2-rc.3` 会把 0.3.0 挡在外面）、`peerDependencies` 含 `@deepseek-ai/cordis: ^4.1.0`；`cordis.patch.yml` 用 `- insert: [{ id: bot-glance, name: bot-glance-dsh-plugin }]`。`files` 的 `lib` 已递归覆盖 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`，无需修改 `package.json`。安装：`dsh plugin --profile <profile> add file:<仓库绝对路径>/plugins/bot-glance-dsh-plugin`，卸载 `dsh plugin --profile <profile> remove bot-glance-dsh-plugin`。M8 的打包定义（现 `modules/monorepo/packages/bot-glance.scm`）把插件目录装进 `share/bot-glance/plugin/`，`install-bot-glance-dsh-plugin` 阶段须复制 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（或递归复制整个 `lib/`，§6.2），README 写安装命令。bot-glance 每次启动（`connect_activate` 后）在后台线程执行 `onboarding::refresh_installed_glance_plugin`：仅当 DSH web profile 已安装本插件（且没有损坏 bundle）时，比较已装副本与内置副本的 `package.json`、`cordis.patch.yml`、`lib/` 递归文件集与字节内容（不依赖版本号递增）；不一致时读当前 `dsh --version`，只在 semver 满足内置插件 `engines.dsh` 的 `>=下限`（含预发布排序）时调用现有 `dsh plugin --profile web add file:<内置目录>`。不满足、无法判定或未安装时均不调用；版本不满足时保留旧副本，绝不自动授予 exact-version 豁免。更新失败只记日志，不阻塞 UI。更新成功后若主窗口已经挂着页面，就在 GTK 主循环里重挂一次 WebView（`MainWindow::reload_after_plugin_update`）：DSH 的客户端模块系统只按页面加载时的清单取插件，不向已加载的页面推送新代码，页面会一直停在旧版插件上，新的配色映射与 DS Bot 接管都不会生效。插件安装子进程的 `PATH` 由 `prepend_dsh_directory` 组织：`dsh` 自己的目录在前，然后是系统与 Guix 层（`/run/current-system/profile/bin`、`/run/current-system/sw/bin`、`~/.guix-home/profile/bin`、`~/.guix-profile/bin`），最后才是继承的 `PATH` 并剔除 `.local/bin`——那里放的是 DSH Desktop 生成的私有 `pnpm` 包装脚本，它指的那份 `pnpm` 与 profile 用的不是同一个 store，带上它会让安装以 `ERR_PNPM_UNEXPECTED_STORE` 失败。
 6. **验收**：
-   - 在隔离 DSH profile 装插件并启动 `dsh web`：带会话 cookie 的 `GET /api/dsh-glance/config` 返回 200 配置 JSON；不带 cookie 或带恶意 Origin 的请求返回 401/403（本机 0.2.2 上也必须如此）。
-   - 设置页能读到全部字段并按关键设置顺序渲染；改 `widget.size` 后自动保存，运行中的 dsh-glance 立刻改成新尺寸，`config.toml` 同步更新且手写其它键保留；改 `main_window.open_on_startup` 只写文件、下次启动生效；非法值（如 `size = 1`、`opacity = 2`）在页面里被拦下且 `config.toml` 未变；桌宠选择卡片来自 `GET` 的 `pets`，选择后提交 `pet.selected`；高级折叠默认收起并包含全部非关键字段。
-   - 多语言：`GET /api/dsh-glance/i18n` 返回当前语言的 `{ ok, locale, messages }`；`zh-CN`/`en` 字典的宿主机错误、校验与设置页文案按请求 locale 渲染，`auto` 按请求头或宿主环境解析；保存 `ui.language` 后设置页即时刷新，Rust 原生界面下次启动生效。
-   - 插件纯逻辑（TOML 读写、校验、路径解析、dsh-pet 桌宠发现、多语言字典与 locale 矩阵）有 Node 测试（`node --test dsh-glance-plugin/test`，含 `test/i18n.test.mjs`、覆盖 DS Bot 主题接管与设置壳样式同步的 `test/dsbot.test.mjs`、覆盖 bot 列表发现与路由的 `test/ds-bot-api.test.mjs`）；`just code-verify` 通过（含 `scripts/check-i18n.mjs`，§4.9）。
+   - 在隔离 DSH profile 装插件并启动 `dsh web`：带会话 cookie 的 `GET /api/bot-glance/config` 返回 200 配置 JSON；不带 cookie 或带恶意 Origin 的请求返回 401/403（本机 0.2.2 上也必须如此）。
+   - 设置页能读到全部字段并按关键设置顺序渲染；改 `widget.size` 后自动保存，运行中的 bot-glance 立刻改成新尺寸，`config.toml` 同步更新且手写其它键保留；改 `main_window.open_on_startup` 只写文件、下次启动生效；非法值（如 `size = 1`、`opacity = 2`）在页面里被拦下且 `config.toml` 未变；桌宠选择卡片来自 `GET` 的 `pets`，选择后提交 `pet.selected`；高级折叠默认收起并包含全部非关键字段。
+   - 多语言：`GET /api/bot-glance/i18n` 返回当前语言的 `{ ok, locale, messages }`；`zh-CN`/`en` 字典的宿主机错误、校验与设置页文案按请求 locale 渲染，`auto` 按请求头或宿主环境解析；保存 `ui.language` 后设置页即时刷新，Rust 原生界面下次启动生效。
+   - 插件纯逻辑（TOML 读写、校验、路径解析、dsh-pet 桌宠发现、多语言字典与 locale 矩阵）有 Node 测试（`node --test plugins/bot-glance-dsh-plugin/test`，含 `test/i18n.test.mjs`、覆盖 DS Bot 主题接管与设置壳样式同步的 `test/dsbot.test.mjs`、覆盖 bot 列表发现与路由的 `test/ds-bot-api.test.mjs`）；`just code-verify` 通过（含 `scripts/check-i18n.mjs`，§4.9）。
 
-7. **DS Bot 界面适配插件（`dsh-glance-dsbot-plugin/`）**：作为软件包附带的第二个 DSH 插件，专门承接 DS Bot 自己的界面与宿主行为差异，宿主核心与 `dsh-glance-plugin` 不再写 `.bt-` 选择器。发布布局：Guix 包与 `packaging/stage.sh` 把它装到 `share/dsh-glance/dsbot-plugin/`；profile 用 `dsh plugin --profile web add file:<仓库绝对路径>/dsh-glance-dsbot-plugin` 安装并加入 `dsh.profile.bundles`（`package.json` 的 `dsh.bundle.patch` / `dsh.client.platform` 与主插件同契约）。客户端入口 `lib/client.js` 以包名 `dsh-glance-dsbot-plugin` 注册，`apply(ctx)` 仅在 `window.__dshGlanceShell` 存在时运行并在 `ctx.effect` 里释放观察器：
-   - DS Bot 页面主画布沿用宿主框架的 `--dsw-alias-bg-base`（DS Bot 通过 `ctx.theme.overrideTokens('ds-bot', ...)` 写成自己的主题背景色），与 DSH 原生主界面同一层级；左侧栏 `.bt-leftcol` 在透明页面样式开启且 `window.__dshGlanceShell.transparent === true` 时改用主题侧栏色（`--bt-leftcol-fill` / `--bt-sidebar`）的半透明层：第二层 alpha 与宿主 `webview.rs` 同式（亮/暗分别比主画布高 8% / 14%，默认 0.90 对应 59% / 32%），叠在框架主画布底色上，侧栏与主会话之间保持可见的对比度（合成后约 94% vs 86% 亮、70% vs 56% 暗）；根节点以 `data-dsh-glance-dsbot-skin="1"` 标记，监听根 style 随 `window.__dshGlanceShell.opacity` 重算，透明样式关闭或卸载时撤销并恢复 DS Bot 自带实心侧栏。
+7. **DS Bot 界面适配插件（`plugins/bot-glance-dsbot-plugin/`）**：作为软件包附带的第二个 DSH 插件，专门承接 DS Bot 自己的界面与宿主行为差异，宿主核心与 `bot-glance-dsh-plugin` 不再写 `.bt-` 选择器。发布布局：Guix 包与 `packaging/stage.sh` 把它装到 `share/bot-glance/dsbot-plugin/`；profile 用 `dsh plugin --profile web add file:<仓库绝对路径>/plugins/bot-glance-dsbot-plugin` 安装并加入 `dsh.profile.bundles`（`package.json` 的 `dsh.bundle.patch` / `dsh.client.platform` 与主插件同契约）。客户端入口 `lib/client.js` 以包名 `bot-glance-dsbot-plugin` 注册，`apply(ctx)` 仅在 `window.__botGlanceShell` 存在时运行并在 `ctx.effect` 里释放观察器：
+   - DS Bot 页面主画布沿用宿主框架的 `--dsw-alias-bg-base`（DS Bot 通过 `ctx.theme.overrideTokens('ds-bot', ...)` 写成自己的主题背景色），与 DSH 原生主界面同一层级；左侧栏 `.bt-leftcol` 在透明页面样式开启且 `window.__botGlanceShell.transparent === true` 时改用主题侧栏色（`--bt-leftcol-fill` / `--bt-sidebar`）的半透明层：第二层 alpha 与宿主 `webview.rs` 同式（亮/暗分别比主画布高 8% / 14%，默认 0.90 对应 59% / 32%），叠在框架主画布底色上，侧栏与主会话之间保持可见的对比度（合成后约 94% vs 86% 亮、70% vs 56% 暗）；根节点以 `data-bot-glance-dsbot-skin="1"` 标记，监听根 style 随 `window.__botGlanceShell.opacity` 重算，透明样式关闭或卸载时撤销并恢复 DS Bot 自带实心侧栏。
    - DS Bot 0.4.16 起的「设置意图」对话框（`.bt-intent`，带 `data-shortcut-modal="settings"`）在搜索阶段保持原样：不隐藏底层页面、不改遮罩与搜索条样式，窗口原有内容仍可见。
    - 点「全部设置」展开 `.bt-intent-sheet.bt-settings` 后进入全屏：只保留 `.bt-ui-dialog-mask` 所在的 body 顶层分支并隐藏其余页面；把 `.bt-liquid.bt-intent-pane` / `.bt-liquid-in` / sheet 强制铺满视口（`100vw × 100vh`，清掉 LiquidSurface 的居中偏移与圆角），透明页面样式开启时以 `main_window.opacity` 换算的主画布半透明底色（`--dsw-alias-bg-base`，亮/暗分别 clamp）覆盖，关闭后立即撤销属性。
    - 不能依赖 `data-shortcut-modal="settings"` 区分搜索与完整设置：两者都带它，搜索对话框类名是 `.bt-intent`、完整 sheet 是 `.bt-intent-sheet.bt-settings`，适配以 sheet 出现在 DOM 中为准。
    - 启动时的 `refresh_installed_glance_plugin` 在已装第二个插件时也按同一套字节比较与 `dsh plugin add file:<包内目录>` 刷新它（任一插件更新都会触发主窗重挂页面）；未安装时不自动补装。
-   - Node 测试在 `dsh-glance-dsbot-plugin/test/client.test.mjs`；`just test-plugin` 同时跑两个插件。
+   - Node 测试在 `plugins/bot-glance-dsbot-plugin/test/client.test.mjs`；`just test-plugin` 同时跑两个插件。
 
 ### 4.7 桌面通知栏图标（托盘，StatusNotifierItem）
 
 - niri 本身没有托盘；桌面 shell（如本机的 quickshell/nosdshell `SystemTray`）通过会话总线上的 `org.kde.StatusNotifierWatcher` 收集 SNI 图标。`gtk4` 已移除状态图标，`src/tray.rs` 直接用已有的 `gio` D-Bus 绑定在会话总线上注册 `org.kde.StatusNotifierItem-<pid>-1` 服务，不引入新依赖。
-- 对象 `/StatusNotifierItem` 实现 `org.kde.StatusNotifierItem`：`Category=ApplicationStatus`、`Id=Title="dsh-glance"`、`Status=Active`、`WindowId=0`、`IconName=""`（刻意留空，避免没有主题图标时宿主不回退）、`IconPixmap` 提供 32×32 与 64×64 的网络字节序 ARGB32 徽章位图（编译期内嵌 `assets/tray-{32,64}.argb`，由 `assets/dsh-glance.svg` 经 `scripts/render-icons.mjs` 栅格化）、`ToolTip` 为 `("", [], "dsh-glance", "DSH 桌面伴侣")`、`Menu=/MenuBar`、`ItemIsMenu=false`；`Activate`/`SecondaryActivate` 打开主窗口，`ContextMenu`/`Scroll` 空实现。
-- 对象 `/MenuBar` 实现 `com.canonical.dbusmenu`：Version 3，根节点 id 0 的子项顺序为「打开主窗口」「快捷输入」「立即重连」、separator、「退出 dsh-glance」；`GetLayout`/`GetGroupProperties`/`GetProperty` 返回标准 `(ia{sv}av)` 布局与属性（`label`/`enabled`/`visible`/`type`），`Event("clicked")` 触发对应应用动作，`AboutToShow` 返回不需要更新。
+- 对象 `/StatusNotifierItem` 实现 `org.kde.StatusNotifierItem`：`Category=ApplicationStatus`、`Id=Title="bot-glance"`、`Status=Active`、`WindowId=0`、`IconName=""`（刻意留空，避免没有主题图标时宿主不回退）、`IconPixmap` 提供 32×32 与 64×64 的网络字节序 ARGB32 徽章位图（编译期内嵌 `assets/tray-{32,64}.argb`，由 `assets/bot-glance.svg` 经 `scripts/render-icons.mjs` 栅格化）、`ToolTip` 为 `("", [], "bot-glance", "DSH 桌面伴侣")`、`Menu=/MenuBar`、`ItemIsMenu=false`；`Activate`/`SecondaryActivate` 打开主窗口，`ContextMenu`/`Scroll` 空实现。
+- 对象 `/MenuBar` 实现 `com.canonical.dbusmenu`：Version 3，根节点 id 0 的子项顺序为「打开主窗口」「快捷输入」「立即重连」、separator、「退出 bot-glance」；`GetLayout`/`GetGroupProperties`/`GetProperty` 返回标准 `(ia{sv}av)` 布局与属性（`label`/`enabled`/`visible`/`type`），`Event("clicked")` 触发对应应用动作，`AboutToShow` 返回不需要更新。
 - 启动时若无会话总线或没有 `StatusNotifierWatcher`，只记 debug 日志并跳过，不影响悬浮窗/桌宠/连接桥；注册成功记 `tray: icon active as …`。用私有 D-Bus + mock watcher 验证：`RegisterStatusNotifierItem` 收到本进程服务名，SNI 属性类型正确，菜单布局可见，`Event(2, clicked)` 展开快捷输入面板，`Event(5, clicked)` 正常退出进程。
-- 已知范围：未订阅 `StatusNotifierWatcher` 的后起/重启；watcher 晚于 dsh-glance 启动时需重启 dsh-glance 才能看到图标。菜单是静态五项，不随连接状态动态变色。
+- 已知范围：未订阅 `StatusNotifierWatcher` 的后起/重启；watcher 晚于 bot-glance 启动时需重启 bot-glance 才能看到图标。菜单是静态五项，不随连接状态动态变色。
 
 ### 4.8 首次打开引导与连接引导（`src/onboarding.rs`、`src/main_window/onboarding.rs`）
 
 首次启动且尚未完成引导时，主窗口即使 `main_window.open_on_startup = false` 也自动打开，`GtkStack` 进入欢迎向导页（`onboard`）；向导未走完前每次打开主窗口都先显示向导页。向导共五步（文案显示“第 N / 5 步”）：
 
-1. **欢迎**：介绍 dsh-glance 与接下来要做的三步，并说明插件页会装好 dsh-glance 的两个插件、推荐一并安装 DS Bot。
+1. **欢迎**：介绍 bot-glance 与接下来要做的三步，并说明插件页会装好 bot-glance 的两个插件、推荐一并安装 DS Bot。
 2. **安装插件与素材**：带开关的清单，每一项写明作用与状态。
-   - `dsh-glance 设置插件`：在 DSH 设置页加入「桌面伴侣」面板，并在 `dsh web` 启动时自动同步启动行（§4.6）。安装命令 `dsh plugin --profile web add file:<插件目录>`；插件目录先从运行中二进制的安装前缀 `../share/dsh-glance/plugin` 找，开发构建回退到仓库 `dsh-glance-plugin/`；探测以 `$DSH_HOME/profiles/web/package.json` 的 `bundles` 含包名且 `node_modules/<包>/package.json` 存在为准。
-   - `dsh-glance DS Bot 适配插件`：`dsh plugin --profile web add file:<适配插件目录>`；目录先从安装前缀 `../share/dsh-glance/dsbot-plugin` 找，开发构建回退到仓库 `dsh-glance-dsbot-plugin/`；探测以 bundles 含 `dsh-glance-dsbot-plugin` 且 `node_modules/dsh-glance-dsbot-plugin/package.json` 存在为准。
+   - `bot-glance 设置插件`：在 DSH 设置页加入「桌面伴侣」面板，并在 `dsh web` 启动时自动同步启动行（§4.6）。安装命令 `dsh plugin --profile web add file:<插件目录>`；插件目录先从运行中二进制的安装前缀 `../share/bot-glance/plugin` 找，开发构建回退到仓库 `plugins/bot-glance-dsh-plugin/`；探测以 `$DSH_HOME/profiles/web/package.json` 的 `bundles` 含包名且 `node_modules/<包>/package.json` 存在为准。
+   - `bot-glance DS Bot 适配插件`：`dsh plugin --profile web add file:<适配插件目录>`；目录先从安装前缀 `../share/bot-glance/dsbot-plugin` 找，开发构建回退到仓库 `plugins/bot-glance-dsbot-plugin/`；探测以 bundles 含 `bot-glance-dsbot-plugin` 且 `node_modules/bot-glance-dsbot-plugin/package.json` 存在为准。
    - `DS Bot（推荐）`：多 Bot 与 IM 接入，安装命令 `dsh plugin --profile web add ds-bot@0.4.16-alpha.11`（DS Bot 0.4.15 在 DSH 0.4 下缺少 Cordis 4.2 冒号服务名修复，0.4.16-alpha.11 是当前验证可用的版本）；探测以 bundles 含 `ds-bot` 且 `node_modules/ds-bot/package.json` 存在为准，已安装时锁定，找不到 `dsh` 时不可选。
-   - `桌宠素材`：直接由 Rust 下载器从 npm（经 jsDelivr）下载 dsh-pet v0.4.14 的 `assets/` 到 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`，不安装 dsh-pet 插件（避免 DSH 网页里再出现一只宠物）；探测以管理目录通过素材校验（`config.jsonc` 的 idle 与对应 webm 存在）为准。下载时在后台线程拉取文件列表与资产、校验后原子替换目录，进度显示 `done/total`；成功后即时调用 `promote_to_native_pet_if_available`（目录监视另行兼容设置页发起的下载）。已安装/已下载项锁定；未安装/未下载项默认开关打开。设置页「桌面伴侣」分组仍提供同一 `/api/dsh-glance/pet-assets` 下载入口，两处共享管理目录。
+   - `桌宠素材`：直接由 Rust 下载器从 npm（经 jsDelivr）下载 dsh-pet v0.4.14 的 `assets/` 到 `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`，不安装 dsh-pet 插件（避免 DSH 网页里再出现一只宠物）；探测以管理目录通过素材校验（`config.jsonc` 的 idle 与对应 webm 存在）为准。下载时在后台线程拉取文件列表与资产、校验后原子替换目录，进度显示 `done/total`；成功后即时调用 `promote_to_native_pet_if_available`（目录监视另行兼容设置页发起的下载）。已安装/已下载项锁定；未安装/未下载项默认开关打开。设置页「桌面伴侣」分组仍提供同一 `/api/bot-glance/pet-assets` 下载入口，两处共享管理目录。
    - 同时检查 bundles 里 `link:`/`file:` 本地依赖的 `package.json` 是否存在：有损坏链接时隐藏「开始安装与下载」并显示「清理损坏插件」按钮，后台逐个执行 `dsh plugin --profile web remove <名称>`，完成后重新探测；避免 DSH 0.3.0-rc.1 的 plugin reconcile 遇到损坏 bundle 抛异常并留下依赖已写入但未加入 bundles 的半安装状态。
    - **执行**只处理开启且未完成的项：三个 DSH 插件项各自在后台线程执行 `dsh plugin add`（`DSH_HOME` 指向配置解析后的 `dsh.home`，300 秒超时，输出保留根因行与尾部摘要；后台任务携带 `PluginId`，每个插件的状态与失败项按各自包名记录）；`dsh` 可执行文件从 `PATH` 与常见用户目录（`~/.local/bin`、`~/.guix-profile/bin`、系统 profile）查找。找不到 `dsh` 时仍可单独下载桌宠素材，或跳过清单下一步手动粘贴启动行。任一插件安装成功均提示重启 `dsh web`。
-3. **连接 DSH**：复用连接面板。检测到 dsh-glance 插件已装时说明重启 `dsh web` 后会由插件自动同步启动行，并提供「重新检测」（重新探测并触发一次连接重试）。下方「无法安装插件？试试其他方法」展开手动输入框：粘贴整行 `dsh web: …` 或带 token 的 URL，经 `auth::save_launch_url` 校验并以 `0600` 写入 `launch-url`，错误就地按中文原因显示，成功后立即重连。此时还没连上也可以继续下一步。
+3. **连接 DSH**：复用连接面板。检测到 bot-glance 插件已装时说明重启 `dsh web` 后会由插件自动同步启动行，并提供「重新检测」（重新探测并触发一次连接重试）。下方「无法安装插件？试试其他方法」展开手动输入框：粘贴整行 `dsh web: …` 或带 token 的 URL，经 `auth::save_launch_url` 校验并以 `0600` 写入 `launch-url`，错误就地按中文原因显示，成功后立即重连。此时还没连上也可以继续下一步。
 4. **操作说明**：悬浮徽章/桌宠的点击与拖动、右键菜单、托盘菜单、主窗口关闭隐藏与空闲销毁、快捷键、设置入口。
 5. **完成**：按当前连接状态显示「进入 DSH」或「完成」；写 `ui-state` 的 `onboarding_completed = true`。已连接则进入 WebView 流程，否则进入独立连接页等待凭据（`dsh web` 重启后插件写入 `launch-url`，目录监视会自动发起连接）。
 
 已完成向导的用户遇到凭据缺失或会话失效（`BridgeSnapshot::NeedsSetup`）时，主窗口直接显示独立连接页（`connect`，与向导第 3 步共用同一面板），不进入 5 次退避；凭据文件出现和用户点「重新检测」都会重新连接。
 
-**一次性状态**：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/ui-state`（TOML：`onboarding_completed`、`widget_hint_shown`；文件缺失或损坏按未完成处理；不写进 `config.toml`，避免污染用户配置与设置插件 schema；同目录临时文件 + rename 保存）。
+**一次性状态**：`${XDG_CONFIG_HOME:-~/.config}/bot-glance/ui-state`（TOML：`onboarding_completed`、`widget_hint_shown`；文件缺失或损坏按未完成处理；不写进 `config.toml`，避免污染用户配置与设置插件 schema；同目录临时文件 + rename 保存）。
 
 **操作提示气泡**：向导完成且第一次连上 dsh web 后（`Connected` 事件，或向导完成时已经连接），如果 `widget_hint_shown` 为假，在悬浮窗旁显示一次约 10 秒的操作提示（桌宠用说话气泡，徽章用自动淡出的提醒条，不绑定会话）；只有实际展示成功才写入 `widget_hint_shown = true`，不重复打扰。
 
@@ -396,7 +393,7 @@
 
 1. **语言资源与机制**：
    - **Rust**：`src/i18n/{mod.rs,locale.rs,message.rs}` 与 `src/i18n/locales/{zh-CN,en}/{core,main_window,widget_tray,pet_a,pet_b,tui}.json`（每语言 6 个分组、共 12 个 JSON）。`mod.rs` 用 `include_str!` 编译期内嵌全部 JSON，首次解析后存于 `OnceLock`；运行期不读外部语言文件，不新增 crate（仅指 i18n 机制本身；TUI 终端绘制/输入 crate 见 §2、§4.10）。打包定义的 `(local-file %source-dir #:recursive? #t #:select? (git-predicate %source-dir))` 自动包含已跟踪的 locales JSON，无需新增安装步骤。
-   - **插件**：`dsh-glance-plugin/lib/i18n.js`（ESM，只用 Node 内置 `node:fs`）读取 `lib/i18n/{zh-CN,en}.json`，宿主错误、校验与设置页共用这份单源字典；`client.js` 保持经典脚本，不 import、不构建、不新增第三方依赖，经 `GET /api/dsh-glance/i18n` 取得当前语言的完整 `messages`。`package.json` 的 `files` 白名单含 `lib`，已递归覆盖 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`；打包定义的 `install-dsh-glance-plugin` 阶段须复制这些文件（或递归复制整个 `lib/`，§6.2）。
+   - **插件**：`plugins/bot-glance-dsh-plugin/lib/i18n.js`（ESM，只用 Node 内置 `node:fs`）读取 `lib/i18n/{zh-CN,en}.json`，宿主错误、校验与设置页共用这份单源字典；`client.js` 保持经典脚本，不 import、不构建、不新增第三方依赖，经 `GET /api/bot-glance/i18n` 取得当前语言的完整 `messages`。`package.json` 的 `files` 白名单含 `lib`，已递归覆盖 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`；打包定义的 `install-bot-glance-dsh-plugin` 阶段须复制这些文件（或递归复制整个 `lib/`，§6.2）。
    - **字典格式**：每语言/每分组一个扁平 JSON 对象，键与值均为非空字符串；键名 `^[a-z0-9_]+(\.[a-z0-9_]+)+$`，值中的占位符统一 `{name}`（`name` 仅 `[a-z0-9_]+`）；同一 key 的双语占位符集合一致；缺参保留 `{name}` 原样；缺 key 回退顺序 `请求语言 -> zh-CN -> key 本身`。Rust 分组 key 前缀：`core.json` 仅 `core.*`/`common.*`，其余为 `mw.*`（`main_window`）、`wt.*`（`widget_tray`）、`pa.*`（`pet_a`）、`pb.*`（`pet_b`）、`tui.*`（`tui`，仅 `src/tui/**` 使用）；插件 key 前缀为 `ui.*`、`advanced.*`、`schema.*`、`validation.*`、`toml.*`、`host.*`。
 
 2. **Rust API 约定（`src/i18n/`，core 冻结）**：
@@ -413,17 +410,17 @@
    - 导出 `SUPPORTED_LOCALES`、`DEFAULT_LOCALE = 'zh-CN'`、`normalizeTag(tag)`、`t(locale, key, params)`、`messagesFor(locale)`、`LocalizedError`、`localizeError(locale, value)`、`requestLanguages(request)`、`resolveRequestLocale(env, request, configLanguage = DEFAULT_LOCALE)`。
    - `t` 做 `{name}` 插值，缺 key/缺参按 `请求语言 -> zh-CN -> key 本身`/原样保留；`params` 值可为 `LocalizedError` 或 `{ key, params }`，递归渲染后再插值。`LocalizedError` 保存 `{ key, params }`，`message` 默认按 `zh-CN` 渲染（兼容直接调用者），`format(locale)` 按指定语言渲染；HTTP 边界统一用 `localizeError(locale, error)` 输出字符串。
    - 宿主路由错误体 `{ ok: false, errors: [{ field, message }] }` 与 `/config`、`/pet-assets`、`/i18n` 的 400/405/500、校验错误、`pet-assets` 的 `error` 均按请求 locale 本地化；`schema.js` 的 `schemaEntries()` 只输出元数据 key（`labelKey`、可选 `noteKey`/`placeholderKey`/`optionKeys`），统一 `schema.<section>.<name>.label|note|placeholder|option.<norm>`（`norm` 为原始值小写、非字母数字转 `_`，如 `zh-CN` -> `zh_cn`）；`validateConfig`/`configFromDocument`/`mergeSubmittedConfig` 及 `config-file.js`、`pets.js`、`pet-download.js`、`toml.js` 的对应函数接受 `{ locale = 'zh-CN' }`，错误使用 `LocalizedError` 或 `{ key, message }`；`toml.js` 解析底层英文 detail 保持英文，外层包装按 locale 本地化，序列化/类型守卫文案改用 `toml.*` key。
-   - 请求语言解析：`DSH_GLANCE_LANG`（非空；`auto` 走探测；无法识别忽略并继续）> `configLanguage`（`"zh-CN"`/`"en"` 直接生效，`"auto"` 走探测）> `zh-CN`；探测顺序为请求头 `X-DSH-Glance-Locale`（逗号分隔语言标签，缺失/空时降级 `Accept-Language`）> 宿主进程环境（`LC_ALL`、`LC_MESSAGES`、`LANG`，三者均未设置才看 `LANGUAGE` 的 `:` 列表）> `zh-CN`。缺失、解析失败或非法的配置语言按 `zh-CN`，不得当作 `auto`。
-   - `client.js`：`apply` 在浏览器环境预取 `GET /api/dsh-glance/i18n`（带 `X-DSH-Glance-Locale`）；字典未就绪只渲染无文字骨架与品牌名；首次失败进入无文字中性壳（品牌名、可选 HTTP 状态码、无文字 SVG 重试按钮），自动保存后语言变化时强制刷新字典（`ensureI18n({ force: true })`）即时切换设置页；所有 fetch 带 `X-DSH-Glance-Locale`；只 `require('react')` 与 DSH 自带的 `@deepseek-ai/dsh-client-ui-primitives`（胶囊下拉用的 `Menu` 与箭头图标），`inject` 为 `['slots', 'theme']`（后者只用于下发配色覆盖层），不依赖 DSH `ctx.locale`；`apply` 同时 `GET /config` 一次以套用已保存的配色（见「配色注入」）。
+   - 请求语言解析：`BOT_GLANCE_LANG`（非空；`auto` 走探测；无法识别忽略并继续）> `configLanguage`（`"zh-CN"`/`"en"` 直接生效，`"auto"` 走探测）> `zh-CN`；探测顺序为请求头 `X-Bot-Glance-Locale`（逗号分隔语言标签，缺失/空时降级 `Accept-Language`）> 宿主进程环境（`LC_ALL`、`LC_MESSAGES`、`LANG`，三者均未设置才看 `LANGUAGE` 的 `:` 列表）> `zh-CN`。缺失、解析失败或非法的配置语言按 `zh-CN`，不得当作 `auto`。
+   - `client.js`：`apply` 在浏览器环境预取 `GET /api/bot-glance/i18n`（带 `X-Bot-Glance-Locale`）；字典未就绪只渲染无文字骨架与品牌名；首次失败进入无文字中性壳（品牌名、可选 HTTP 状态码、无文字 SVG 重试按钮），自动保存后语言变化时强制刷新字典（`ensureI18n({ force: true })`）即时切换设置页；所有 fetch 带 `X-Bot-Glance-Locale`；只 `require('react')` 与 DSH 自带的 `@deepseek-ai/dsh-client-ui-primitives`（胶囊下拉用的 `Menu` 与箭头图标），`inject` 为 `['slots', 'theme']`（后者只用于下发配色覆盖层），不依赖 DSH `ctx.locale`；`apply` 同时 `GET /config` 一次以套用已保存的配色（见「配色注入」）。
 
 4. **语言选择优先级、默认与生效方式**：
    - 优先级：
-     1. `DSH_GLANCE_LANG`（非空）：可识别 tag 直接生效；值为 `auto` 走系统探测；无法识别记一条警告并忽略，继续下一层。
+     1. `BOT_GLANCE_LANG`（非空）：可识别 tag 直接生效；值为 `auto` 走系统探测；无法识别记一条警告并忽略，继续下一层。
      2. `config.toml` 的 `[ui].language`：`"zh-CN"`/`"en"` 直接生效；值为 `"auto"` 走系统探测。
-     3. 系统/浏览器探测（仅当有效配置语言为 `"auto"`）：Rust 依次取首个非空 `LC_ALL`、`LC_MESSAGES`、`LANG`（该值无法识别为 `zh`/`en` 即回退 `zh-CN`），三者都未设置才读取 `LANGUAGE` 的 `:` 列表逐项匹配；插件宿主先看请求头 `X-DSH-Glance-Locale`（缺失降级 `Accept-Language`），再看宿主进程环境（同 Rust 顺序）。
+     3. 系统/浏览器探测（仅当有效配置语言为 `"auto"`）：Rust 依次取首个非空 `LC_ALL`、`LC_MESSAGES`、`LANG`（该值无法识别为 `zh`/`en` 即回退 `zh-CN`），三者都未设置才读取 `LANGUAGE` 的 `:` 列表逐项匹配；插件宿主先看请求头 `X-Bot-Glance-Locale`（缺失降级 `Accept-Language`），再看宿主进程环境（同 Rust 顺序）。
      4. 回退 `zh-CN`。
    - 缺失/旧配置：无配置文件、旧配置缺 `[ui]` 或缺 `language` 键时，Rust `#[serde(default)]` 得到 `"zh-CN"`，插件默认配置同样为 `"zh-CN"`。解析失败或非法 `ui.language`：Rust `Config::load` 报错、`main` 回退 `Config::default()`（`zh-CN`）；插件的校验错误与 GET 错误消息均按 `zh-CN` 解析。**只有配置值精确为 `"auto"` 才探测系统/浏览器语言**，非法值不得当作 `auto`。
-   - 生效方式：Rust 原生界面的 `ui.language` 为**重启生效**；配置热重载检测到 `ui.language` 变化只记日志 `ui.language changed; restart dsh-glance to apply it`，不重建界面。插件宿主每次请求解析；设置页保存 `ui.language` 后强制刷新 `/i18n` 即时更新页面（DSH 设置壳若缓存导航标签，下次重渲染/导航生效，不承诺瞬时更新）。
+   - 生效方式：Rust 原生界面的 `ui.language` 为**重启生效**；配置热重载检测到 `ui.language` 变化只记日志 `ui.language changed; restart bot-glance to apply it`，不重建界面。插件宿主每次请求解析；设置页保存 `ui.language` 后强制刷新 `/i18n` 即时更新页面（DSH 设置壳若缓存导航标签，下次重渲染/导航生效，不承诺瞬时更新）。
 
 5. **`--status` 与 `describe()` 不本地化**：
    - `MainWindow::describe()`、`Widget::describe()`、`PetInstance/PetWorld::describe()` 与 `main.rs::status_report()` 的英文诊断模板、字段名、顺序及 `-`/`"not created"` 等 token 保持英文、不入字典，不随界面语言变化；`BridgeSnapshot::NeedsSetup/Failed` 只把失败原因按当前语言渲染进 `Debug` 输出，`status_report()` 继续整体 `auth::redact_text` 脱敏。
@@ -431,15 +428,15 @@
 
 6. **防硬编码检查与测试入口**：
    - 防硬编码：`scripts/check-i18n.mjs`（Node 内置，无第三方依赖，支持 `--self-test` 夹具自检）与精确项放行清单 `scripts/i18n-allowlist.json`（条目 `{ file, item | literal, rule?, reason }`；禁止整文件放行与空 reason）。检查内容：Rust 12 个与插件 2 个字典的扁平/非空/无重复 key、双语 key 集合与占位符一致、key 命名规范；`RUST_GROUPS`/`RUST_GROUP_PREFIX` 登记 `tui` 分组（`tui.` 前缀），`rustOwnership` 将 `src/tui/**` 归属 `tui.`；`schemaEntries()` 的 `labelKey`/`noteKey`/`placeholderKey`/`optionKeys` 合规且存在于插件双语字典；Rust 与插件字面量 key 引用存在（Rust 禁止动态 key；插件动态 key 仅允许 schema 元数据引用）；Rust 生产代码与插件 `lib/**/*.js` 的硬编码中文及 UI 文案英文句形扫描（跳过注释、含 `test` 的 cfg、日志/panic/expect、CSS/URL/非文案属性与框架标识；纯符号字面量放行；`gio::Menu::append`/`Menu::append` 仅检查 label 参数，GAction id 豁免）。`just code-arch` 在 `scripts/check-module-boundaries.mjs`、`scripts/check-private-write-contract.mjs` 之后调用 `node scripts/check-i18n.mjs`，`just code-verify` 经 `just code-arch` 覆盖。
-   - 测试入口：Rust 测试（`just code-test` / `just code-verify`）覆盖 locale 解析矩阵、CLI locale 初始化与 `parse_command_line` 双语、字典对齐/API、领域错误与 `BridgeSnapshot`/`status_report`、迁移侧调用点；插件测试 `node --test dsh-glance-plugin/test`（含 `test/i18n.test.mjs` 的 locale 矩阵、`handler.test.mjs` 的 `/i18n`/405/locale 矩阵、`schema.test.mjs` 与 `config-contract.test.mjs` 的 `ui.language`/元数据、`client.test.mjs`/`ui.test.mjs`/`attribution.test.mjs` 的字典加载与双语断言、`dsbot.test.mjs` 的 DS Bot 主题接管）；`node scripts/check-i18n.mjs --self-test` 运行检查脚本自检夹具。
+   - 测试入口：Rust 测试（`just code-test` / `just code-verify`）覆盖 locale 解析矩阵、CLI locale 初始化与 `parse_command_line` 双语、字典对齐/API、领域错误与 `BridgeSnapshot`/`status_report`、迁移侧调用点；插件测试 `node --test plugins/bot-glance-dsh-plugin/test`（含 `test/i18n.test.mjs` 的 locale 矩阵、`handler.test.mjs` 的 `/i18n`/405/locale 矩阵、`schema.test.mjs` 与 `config-contract.test.mjs` 的 `ui.language`/元数据、`client.test.mjs`/`ui.test.mjs`/`attribution.test.mjs` 的字典加载与双语断言、`dsbot.test.mjs` 的 DS Bot 主题接管）；`node scripts/check-i18n.mjs --self-test` 运行检查脚本自检夹具。
 
 7. **范围外**：不增加 `zh-CN`/`en` 以外的翻译（含 TUI）；不翻译 DSH 上游 WebUI、dsh-pet 素材台词/`workStatusTexts`、外部命令 stdout、WebKit/reqwest/serde/TOML 解析底层错误（第 2、3 条明确不本地化的诊断除外）；不改造 Rust GTK 运行时语言热重建（原生界面与 `--tui` 重启生效）；设置页保存后的字典刷新即时生效，但不承诺 DSH 设置壳导航标签缓存期间瞬时更新；不改只读原型、不引入插件构建步骤或第三方依赖。
 
-### 4.10 终端形态（TUI，`dsh-glance --tui`）
+### 4.10 终端形态（TUI，`bot-glance --tui`）
 
 **定位与入口**
 
-- 终端形态是同一 `dsh-glance` 二进制的显式前台交互模式，使用 Rust + `ratatui 0.30.2` + `crossterm 0.29` + `tui-input 0.15.6` 绘制，不引入 Node 运行时或依赖，不新增 C 系统库。默认进入**工作区模式**（连接本机 DSH 原生会话，以当前目录或 `--tui DIR` 为工作区，界面与键位以 opencode 为基准并支持鼠标；时间线默认折叠系统提示/上下文注入/思考/工具调用，代码编辑预览最多 5 行，点击展开）；可经 `Ctrl+T`、首页左下角“对话 / Bot”切换按钮或会话页/Bot 模式页脚模式 chip 切换到 **Bot 模式**（DS-Bot 本地 API，不依赖 DSH WebUI；保留左侧机器人侧栏）。两种模式共用终端与输入渲染层，但状态机/桥各自独立，任一模式失败都不会静默改写或回退到另一模式。它与常驻桌面守护进程互不替代：不初始化 GTK/WebKit、不创建 `gtk4::Application`、不注册 `org.dsh.Glance`、不经过 GApplication IPC、不依赖 `DISPLAY`/`WAYLAND_DISPLAY`，可与常驻 GUI 实例并存；也不初始化全局 logger（避免后台日志写入 stderr 污染 alternate screen）。
+- 终端形态是同一 `bot-glance` 二进制的显式前台交互模式，使用 Rust + `ratatui 0.30.2` + `crossterm 0.29` + `tui-input 0.15.6` 绘制，不引入 Node 运行时或依赖，不新增 C 系统库。默认进入**工作区模式**（连接本机 DSH 原生会话，以当前目录或 `--tui DIR` 为工作区，界面与键位以 opencode 为基准并支持鼠标；时间线默认折叠系统提示/上下文注入/思考/工具调用，代码编辑预览最多 5 行，点击展开）；可经 `Ctrl+T`、首页左下角“对话 / Bot”切换按钮或会话页/Bot 模式页脚模式 chip 切换到 **Bot 模式**（DS-Bot 本地 API，不依赖 DSH WebUI；保留左侧机器人侧栏）。两种模式共用终端与输入渲染层，但状态机/桥各自独立，任一模式失败都不会静默改写或回退到另一模式。它与常驻桌面守护进程互不替代：不初始化 GTK/WebKit、不创建 `gtk4::Application`、不注册 `org.botglance.App`、不经过 GApplication IPC、不依赖 `DISPLAY`/`WAYLAND_DISPLAY`，可与常驻 GUI 实例并存；也不初始化全局 logger（避免后台日志写入 stderr 污染 alternate screen）。
 - `main()` 在读取原始参数后，仅当首个参数为 `--tui` 时在 `sanitize_guix_locpath`、`debug::init_from_env`、`logging::init` 与 `gtk4::Application::builder()` 之前设置当前语言并调用 `tui::run` 返回退出码；非 `--tui` 开头的调用完全保持既有 GUI/CLI 路径（`parse_command_line` 不变，`--tui` 不在其枚举中；`--open-session --tui` 仍把 `--tui` 当作 session id）。
 - `tui::run` 接受 `--tui` 或 `--tui <目录>`：第二个参数为空或以 `-` 开头、存在第三参数或重复 `--tui` 时输出本地化用法错误到 stderr 并返回 `2`，不进入 raw mode；显式目录先展开 `~`，相对路径按当前目录拼接并规范化为绝对目录，不存在或不是目录时同样输出本地化错误并返回 `2`。无目录参数时取当前目录，`ask_workspace_on_load=false`；显式目录时 `ask_workspace_on_load=true`。随后要求 stdin 与 stdout 均为交互 TTY；否则输出本地化错误并返回 `1`，不进入 raw mode、不写 OSC。
 - 退出码：`0` 正常退出（`Ctrl+Q` 在普通状态、无弹层/帮助且无活跃 run/工作区运行中时）；`1` 启动配置解析失败（全屏错误态下 `Ctrl+Q`）、非 TTY、终端初始化失败、渲染/终端 I/O 致命错误或终端恢复失败；`2` 参数用法或目录错误；`130` `Ctrl+C`（运行中首次取消当前生成，再按一次或空闲时退出）或 SIGINT；`143` SIGTERM；panic 由 Rust 默认退出码退出（尽量恢复终端）。退出不发送 OSC `state=clear`，不写配置文件。
@@ -451,8 +448,8 @@
 - 复用 `src/ds_bot.rs`：端点发现顺序为显式 `pet.ds_bot_endpoint` → `DS_BOT_API_ENDPOINT` → 候选 DSH home 的 `bot/api-endpoint.json`（候选顺序 `dsh.home`、非空 `DSH_HOME`、`$HOME/.local/share/dsh`、`$HOME/.dsh`、`$HOME/.ds-bot`，去重）；token 取显式 `pet.ds_bot_token` → 对应 token 环境变量（`src/ds_bot.rs::TOKEN_ENV`）。端点必须是本机 http（`127.0.0.1`、`localhost`、`[::1]`），规范化去掉首尾空白与尾部 `/`。复用 `resolve_binding` / `candidate_homes` / `DsBotBindingError` 并映射为 `EndpointMissing` / `EndpointInvalid` / `TokenMissing`。
 - 复用 `src/config.rs` 的 `Config::load_existing_from_path_with_env`（单次只读读取，不创建目录/不写默认配置；文件缺失返回 `ConfigError::Io(NotFound)` 后进入 fallback）与注入的 env 闭包，不读进程环境做配置解析；`pet.ds_bot_enabled` **不是** TUI 的硬门控（仅桌宠 GUI 绑定开关），只要端点与 token 最终可解析即可运行；`pet.ds_bot_id`（去空白）仅作首选 bot；不新增任何配置字段，不修改既有 GUI 行为（既有写入式加载行为保持不变）。
 - 配置只读与缺失回退：配置路径为 `None`、空路径或非绝对路径 → `Config(NoDir)`；配置文件不存在 → 不创建目录/不写默认配置，按注入 env 推导 `dsh.home`（非空 `DSH_HOME` → `HOME` 为绝对路径时 `$HOME/.dsh` → 字面 `~/.dsh`）并继续用 `DS_BOT_API_ENDPOINT`/token 环境变量与候选 home 解析端点/token；成功时带 `config_missing=true` 运行，在会话区 overlay 与帮助层显示非阻塞本地化提示，`preferred_bot_id` 为空；解析失败仍按 `Binding` 报错。文件不可读（非 NotFound）→ `Config(Unreadable)`；无配置目录 → `Config(NoDir)`；语法/字段/URL/范围等非法 → `Config(Invalid)`，丢弃原始 `ConfigError` 文本与 TOML 源行；`ConfigError::OutOfRange { field: "pet.ds_bot_endpoint" }` 静态映射为 `Binding(EndpointInvalid)`，不展示原值或 message。DS-Bot 绑定解析失败不阻断整次启动：默认工作区模式照常运行，切到 Bot 模式时才显示 Bot 配置错误页，绝不从 Bot 模式静默回退到原生 DSH 会话。任何情况下都绝不输出 token 原文或原始配置源行。
-- 复用 `src/i18n`：语言优先级仍为 `DSH_GLANCE_LANG` > `ui.language` > 系统探测 > `zh-CN`；`ui.language` 与整份配置在启动时读取，TUI 不做配置热重载（`ui.language` 重启生效）。`src/tui/**` 用户可见文案全部来自 `tui.json` 的 `tui.` 分组（zh-CN/en），无硬编码用户可见字符串；`tui` 分组与 `src/tui/**` 归属由 `scripts/check-i18n.mjs` 校验。
-- `NO_COLOR` 非空时禁用彩色（所有语义色退化为默认色，保留加粗/反显）；`DSH_GLANCE_PROGRAM_STATUS` 控制 OSC 7501 门控（见下）。
+- 复用 `src/i18n`：语言优先级仍为 `BOT_GLANCE_LANG` > `ui.language` > 系统探测 > `zh-CN`；`ui.language` 与整份配置在启动时读取，TUI 不做配置热重载（`ui.language` 重启生效）。`src/tui/**` 用户可见文案全部来自 `tui.json` 的 `tui.` 分组（zh-CN/en），无硬编码用户可见字符串；`tui` 分组与 `src/tui/**` 归属由 `scripts/check-i18n.mjs` 校验。
+- `NO_COLOR` 非空时禁用彩色（所有语义色退化为默认色，保留加粗/反显）；`BOT_GLANCE_PROGRAM_STATUS` 控制 OSC 7501 门控（见下）。
 
 **工作区模式（DSH 原生，默认）**
 
@@ -466,7 +463,7 @@
 - 斜杠命令：工作区输入以 `/` 开头的合法命令名时，`Enter` 先匹配本地命令（`/resume` 打开会话选择器并恢复会话、`/new` 新建会话、`/model` 打开模型选择器、`/open [目录]` 打开目录、`/help` 打开帮助、`/quit` 退出），再匹配当前会话的 DSH 命令描述符（进入会话后输入 `/` 时按需调用 `commands/list`，按 `Enter` 经 `commands/execute` 执行并展示结果）；无匹配时按普通消息发送，绝对路径继续作为提示词。输入中的 `/` 命令前缀在提示框上方固定状态行显示匹配命令与说明；`Ctrl+R`/F5 刷新时使命令缓存失效并重新加载。
 - 审批与提问：`$events` waterfall 的 `approval/request` 打开审批模态，`user-questions/request` 打开提问模态；答案通过 `$events/result` 回复 `{clientId,eventId,outcome:{kind:"result",value:...}}`，审批 value 为 `allowed-once`/`rejected`，提问 value 为 `{answers:[{id,selected,custom}]}`。审批支持左/右/Tab/h/l 切换、`y`/`n`/`Esc`、Enter 确认及鼠标点选；提问支持上/下选单选项、追加自定义输入选项并 Enter 提交。多选提问与 `secret`/`browser_hold`/`view` 等非请求 waterfall 能力见限制。
 - 折叠式时间线（工作区模式）：解析真实 DSH 会话事件时，`system/message` 生成默认折叠的 `SystemPrompt` 条目；`user/message` 的 `source.kind == "user"`（或缺失）生成普通用户消息块，其他 producer（如 `runtime-context`/`skill-catalog`/`time-context`）生成默认折叠的 `ContextInjection { label: source.kind }`，不再伪装成用户消息；`assistant/message` 按 content blocks 顺序把 `reasoning` 合入默认折叠的 `Thinking` 条目、把 `text` 合入正常展开的助手回复（`tool-call` block 跳过，由后续 `tool/call` 事件单独呈现）；流式 `assistant-stream` 分别处理 `text-delta` 与 `reasoning-delta`（后者懒创建流式 `Thinking`），结束时由 `assistant/message` 收敛。`tool/call` 按 `callId` 创建默认折叠的 `ToolCall { name, arguments, result }`，随后 `tool/result` 合并到同一条目（无匹配 call 时生成独立 `ToolResult`），失败加 error 标记；`tool/result.meta.diffs`（`write`/`edit`/`patch` 的 DSH 呈现载荷，`path/oldText/newText`）或 `write`/`edit` 参数回退合成为 `CodeEdit` 差异卡片。默认样式：折叠摘要行使用 `▸` + `text_muted` 标签 + `text_faint` 细节（更不起眼的字体，不抢视觉），连续折叠条目之间不留空行；展开显示 `▾` 与缩进 `text_muted` 正文。代码编辑默认展开显示差异卡片但头部之外最多预览 5 行代码（`NATIVE_COLLAPSED_EDIT_PREVIEW_LINES = 5`；`+N/-M` 统计以 success/error 着色，新增 `+` 用 success、删除 `-` 用 error、上下文 muted，按行 LCS 计算并在 >250 行时退化为全删全增），点击条目后展开全部差异（上限 4000 生成 / 2000 渲染行）；所有带 `NativeEntryMeta` 的条目（系统提示、上下文注入、思考、工具调用、工具结果、代码编辑）均注册 `ClickAction::NativeToggleEntry(EntryId)`，展开状态存于 `NativeState.expanded_entries`，点击切换并重渲染；滚动后的可视行区间映射为 `render.rs` 的命中矩形（不依赖固定坐标）。原生折叠条目不走 Bot 的 Markdown 渲染缓存，内容按纯文本安全清理与宽度换行。
-- 界面：工作区模式无顶栏，底部保留 1 行留白；首页沿用 opencode 的布局基准（75 宽居中提示框、页脚（当前目录 + 提示）、末行留白），但 logo 使用 dsh-glance 自有 6 行 ASCII Art 字标（宽 54、`accent` 粗体，替代 opencode 字标；宽度不足 58 列或高度不足 13 行时隐藏）。首页底部左侧（`x=2`、`y=height-2`）绘制“对话 / Bot”两段式模式切换按钮：活动段为 `accent` 粗体 + `surface_high`，非活动段为 `muted` + `surface_high`，两段间 1 列间隔；整块区域注册 `ClickAction::SwitchMode`；与同处 `y=height-2`、右距 2 列的右下版本号左右对称。首页页脚提示不再包含模式切换键（仅 `Ctrl+O 目录` 等提示）。会话视图按 opencode 会话布局绘制用户消息、助手 Markdown、模型与模式元信息、提示框/页脚。宽终端（宽 > 120）右侧停靠 42 列工作区侧栏，窄终端默认隐藏、`Ctrl+B` 打开右侧 42 列浮层与 scrim；侧栏按工作区列出会话及“未分类”，含新建会话、工作区切换、会话点击、底部连接与目录信息。提示框元信息行在会话页显示“当前目录 · 模型 Provider”，仅注册模型按钮的命区（不再注册模式切换）；会话页与 Bot 模式的底部页脚左侧显示可点击的当前模式 chip、连接/目录信息，右侧按键提示。Bot 模式的机器人侧栏恢复为**左侧停靠**：总宽 ≥48 列时按宽度响应式显示 16/20/24 列（48..59/60..71/≥72），`Ctrl+B` 显示/隐藏，顶部为选中 bot 名称/状态、分区标题「机器人」、两行 bot 条目，底部显示连接与端点；窄于 48 列隐藏，不再使用右侧 42 列 Bot 侧栏或 Bot 窄屏浮层。
+- 界面：工作区模式无顶栏，底部保留 1 行留白；首页沿用 opencode 的布局基准（75 宽居中提示框、页脚（当前目录 + 提示）、末行留白），但 logo 使用 bot-glance 自有 6 行 ASCII Art 字标（宽 54、`accent` 粗体，替代 opencode 字标；宽度不足 58 列或高度不足 13 行时隐藏）。首页底部左侧（`x=2`、`y=height-2`）绘制“对话 / Bot”两段式模式切换按钮：活动段为 `accent` 粗体 + `surface_high`，非活动段为 `muted` + `surface_high`，两段间 1 列间隔；整块区域注册 `ClickAction::SwitchMode`；与同处 `y=height-2`、右距 2 列的右下版本号左右对称。首页页脚提示不再包含模式切换键（仅 `Ctrl+O 目录` 等提示）。会话视图按 opencode 会话布局绘制用户消息、助手 Markdown、模型与模式元信息、提示框/页脚。宽终端（宽 > 120）右侧停靠 42 列工作区侧栏，窄终端默认隐藏、`Ctrl+B` 打开右侧 42 列浮层与 scrim；侧栏按工作区列出会话及“未分类”，含新建会话、工作区切换、会话点击、底部连接与目录信息。提示框元信息行在会话页显示“当前目录 · 模型 Provider”，仅注册模型按钮的命区（不再注册模式切换）；会话页与 Bot 模式的底部页脚左侧显示可点击的当前模式 chip、连接/目录信息，右侧按键提示。Bot 模式的机器人侧栏恢复为**左侧停靠**：总宽 ≥48 列时按宽度响应式显示 16/20/24 列（48..59/60..71/≥72），`Ctrl+B` 显示/隐藏，顶部为选中 bot 名称/状态、分区标题「机器人」、两行 bot 条目，底部显示连接与端点；窄于 48 列隐藏，不再使用右侧 42 列 Bot 侧栏或 Bot 窄屏浮层。
 - 键位（工作区模式）：`Enter` 发送，`Shift+Enter`/`Ctrl+Enter`/`Alt+Enter`/`Ctrl+J` 在输入中插入换行，`↑`/`↓` 优先跨视觉行移动光标、到首/末行回落滚动会话；`Ctrl+T` 切换工作区/Bot 模式；`Ctrl+N` 新会话；`Ctrl+S` 会话选择器；`Ctrl+G` 模型选择器；`Ctrl+O` 打开目录；`Ctrl+B` 侧栏显隐/浮层；`Ctrl+X` 取消运行；`Ctrl+C` 运行中首次停止当前生成、第二次退出；`Ctrl+V`/中键粘贴剪贴板文字或路径；`Ctrl+L` 重新加载当前会话；`Ctrl+R`/`F5` 刷新或重连；`Ctrl+Q` 退出（运行中/模态打开时保留并提示）；`F1` 帮助；`/` 开头在输入框上方显示命令提示；`Esc` 关闭侧栏/帮助/可取消模态。
 - 鼠标：进入 TUI 开启鼠标捕获；滚轮滚动会话/侧栏/帮助/模型/会话列表；左键点击侧栏工作区/会话/新建会话、首页底部左下角“对话 / Bot”切换按钮、会话页/Bot 模式底部页脚模式 chip、折叠时间线条目（展开/收起系统提示、思考、工具调用与代码编辑）、提示框模型按钮与输入光标定位（含多行视觉行映射）、模态选项/确认/添加/审批/取消按钮、窄终端侧栏 scrim 与帮助/弹层遮罩关闭。点击命中区由 `render.rs` 注册到 `App::hit_regions`，按绘制后的真实矩形反查，坐标计算不使用硬编码行列；中键点击读取剪贴板并粘贴；不支持拖拽、双击、右键菜单与终端文件拖放。
 
@@ -510,28 +507,28 @@
 
 **Ghostty OSC 7501 Program Status 契约**
 
-- 线格式（实现于 `tui/osc7501.rs`）：`ESC ] 7501 ; body ESC \`（ST 为 `ESC \`，不用 BEL），`body` 为 `:` 分隔的 `key=value`；每条报告整体替换记录，因此每条都必须带 `app=dsh-glance`；规范字段顺序为 `state=<idle|working|blocked|done|error>:app=<app>[:kind=<permission|question|auth>][:progress=<0..100>][:title=<b64>][:msg=<b64>]`（满足 `state=...:app=dsh-glance[:kind=...][:title=...][:msg=...]`；TUI 的 tracker 恒不发送 `progress`）。不做 capability 探测（不发 `state=?`），不实现也不发送 `state=clear`；正常退出、错误、信号退出都不发 clear，done/error 留给用户。
+- 线格式（实现于 `tui/osc7501.rs`）：`ESC ] 7501 ; body ESC \`（ST 为 `ESC \`，不用 BEL），`body` 为 `:` 分隔的 `key=value`；每条报告整体替换记录，因此每条都必须带 `app=bot-glance`；规范字段顺序为 `state=<idle|working|blocked|done|error>:app=<app>[:kind=<permission|question|auth>][:progress=<0..100>][:title=<b64>][:msg=<b64>]`（满足 `state=...:app=bot-glance[:kind=...][:title=...][:msg=...]`；TUI 的 tracker 恒不发送 `progress`）。不做 capability 探测（不发 `state=?`），不实现也不发送 `state=clear`；正常退出、错误、信号退出都不发 clear，done/error 留给用户。
 - 校验与上限：`app` 必须非空、≤32 字节且逐字节匹配 `[A-Za-z0-9_.+-]`；`kind` 仅 `blocked` 允许且仅 `permission`/`question`/`auth`（非 blocked 携带 kind 或非法 kind 值整条拒绝；blocked 可不带 kind 并省略字段）；`progress`（u8）仅 `working`/`blocked` 允许且 `0..=100`（`idle`/`done`/`error` 携带、或 >100 均整条拒绝）；`title` 文本经 sanitize 后按 UTF-8 字符边界截断到解码 192 字节、标准 base64 带 padding，编码后长度 >256 则整条拒绝；`msg` 解码上限 2048 字节、编码上限 2732 字节；空/全空白字段省略；整条序列 UTF-8 字节数 >4096 则整条拒绝；任何非法组合整条返回 `None`，调用方跳过整条写入，绝不截断或输出半条记录。
 - `sanitize_program_text`：把这些字符替换为空格：`U+0000..=U+001F`、`U+007F..=U+009F`、bidi 控制符 `U+202A..=U+202E` 与 `U+2066..=U+2069`；随后把空白连续段折叠为一个 ASCII 空格并去除首尾空白（`split_whitespace().join(" ")`）。`truncate_utf8` 按字符边界累加 UTF-8 长度，不超过预算、不切多字节字符。
 - 状态推导与 kind 映射（`OscTracker`）：`BlockedInfo.kind` 映射 `approval`→`permission`、`question`→`question`、`view`→`question`、`secret`/`browser_hold`→`auth`、未知 kind 按 `can_respond_via_api` 映射 `question`/`auth`；`BlockedInfo.summary` 与 `Failed.msg` 先经 `SecretRedactor` 脱敏后传入，空则省略 msg。优先级：有 `pending` → `blocked`（清旧终态，`msg=summary`）；否则 `busy` 或 live `Working` → `working`；否则按本轮 live 状态：`Completed`/`Failed` 在已观察到本轮 live `Working` 时分别给出 `done`/`error`（`done` 不带 msg，`error` 带脱敏消息），未观察到 live `Working` 的投影/历史状态给出 `idle`；`Stopped`/`Interrupted` 清 latch 与终态并给出 `idle`；无 live 轮次时保持已记录的终态（`done`/`error`）或 `idle`。latch 只在 live 轮次处于 `Working` 时置位（连接、catalog、历史加载等 `busy` 只给出 `working`，不置位）；`begin_round()` 在新发送时清 latch/终态/去重标记并递增轮次 epoch。
 - 终态持久与去重：同一 epoch 内终态一旦写入即保持，重复的 `Completed`/`Failed` 或后续无 `live_round` 的 `sync_osc`（如 `StreamFinished`、其他 UI 变化）不会把 `done`/`error` 改回 `idle`；仅 `begin_round()`、`switch_bot()`、`blocked` 或 `Stopped`/`Interrupted` 清除终态。去重键为 `(round_epoch, 完整序列)`：同一 epoch 相同序列只写一次；编码失败不写入也不改变去重记录；`begin_round()`/`switch_bot()` 递增 epoch 并清去重记录，因此新一轮得到相同 done/error/idle 序列不会被吞掉。切换 bot 时 `switch_bot(bot_key, title)` 重置 latch/终态/去重并固定产出一条带新 `title` 的 `idle`（无选中 bot 时省略 title）。
 - 标题与消息内容：`title` 取当前选中 bot 的显示名（去空白 `name`，空时用 `id`；无选中 bot 省略），`blocked` 的 `msg` 取脱敏后的 `pendingAction.summary`（空省略），`error` 的 `msg` 取脱敏后的失败消息/本地化 fallback，`working`/`idle`/`done` 不带 msg；TUI 不发送 `progress`。配置错误全屏态不产生任何 OSC 序列。
-- 门控与写出：`supports_program_status(stdout_is_tty, env_lookup)` 仅在 stdout 是交互 TTY 且环境变量 `DSH_GLANCE_PROGRAM_STATUS` 未关闭时为真。环境变量语义对齐参考实现 `isEnvTruthy`（**不做 trim**）：未设置或精确空字符串 `""` → 开启；其他非空值转小写后**精确等于** `1`/`true`/`yes`/`on` → 开启；其余（含 `0`/`false`/`no`/`off` 及其大小写、带首尾空白的 `" yes "`、纯空白、未知拼写）→ 关闭。`StatusEmitter` 只在 stdout 为 TTY 且门控开启时写出：`write_sequence` 锁 stdout 执行 `write_all` 与 flush，写入失败忽略不 panic；只能在主事件循环线程、`terminal.draw(...)` 完成之后写出（`ratatui` 的 `draw` 已 flush backend，不得在之后再次调用 `Terminal::flush()`，否则空缓冲会擦屏）；多条序列按产生顺序写出。首次正常启动在进入事件循环首帧后先写出初始 `idle` 与随 catalog 请求的 `working`。OSC 序列写入不受 `NO_COLOR` 影响，不受失焦/重绘影响，退出不额外清理。
+- 门控与写出：`supports_program_status(stdout_is_tty, env_lookup)` 仅在 stdout 是交互 TTY 且环境变量 `BOT_GLANCE_PROGRAM_STATUS` 未关闭时为真。环境变量语义对齐参考实现 `isEnvTruthy`（**不做 trim**）：未设置或精确空字符串 `""` → 开启；其他非空值转小写后**精确等于** `1`/`true`/`yes`/`on` → 开启；其余（含 `0`/`false`/`no`/`off` 及其大小写、带首尾空白的 `" yes "`、纯空白、未知拼写）→ 关闭。`StatusEmitter` 只在 stdout 为 TTY 且门控开启时写出：`write_sequence` 锁 stdout 执行 `write_all` 与 flush，写入失败忽略不 panic；只能在主事件循环线程、`terminal.draw(...)` 完成之后写出（`ratatui` 的 `draw` 已 flush backend，不得在之后再次调用 `Terminal::flush()`，否则空缓冲会擦屏）；多条序列按产生顺序写出。首次正常启动在进入事件循环首帧后先写出初始 `idle` 与随 catalog 请求的 `working`。OSC 序列写入不受 `NO_COLOR` 影响，不受失焦/重绘影响，退出不额外清理。
 
 **模块边界与测试验证**
 
 - `scripts/check-module-boundaries.mjs` 对 15 个领域模块文件（含 `src/ds_bot.rs` 与 `src/i18n/{mod,locale,message}.rs`）检查禁止依赖 GTK/WebKit/GLib/GIO/`gtk4_layer_shell`/widget/main_window/tray；同时递归扫描 `src/tui/**/*.rs`：禁止 `gtk4::`、`webkit6::`、`gtk4_layer_shell`、`gio::`、`glib::` 与 `crate::{main_window,tray,widget,pet,blur,style,onboarding,dsh_client,session_tracker,retry,file_watch,main}`，`crate::` 引用只允许 `crate::{ds_bot,config,i18n,auth,tui}`。`scripts/check-i18n.mjs` 增加 `tui` 字典组与 `src/tui/**` 归属校验。
 - 单元测试（离线、不依赖真实 DS-Bot）：
   - `src/ds_bot.rs`：既有 `list_bots`/`send_message`/`resolve_binding` 测试保留；mock `TcpListener` HTTP 测试覆盖 `health`/`bots`、历史游标编码与 `limit` 夹取、错误体 `{error:{code,message}}` 与 401/403/429/500、SSE 增量解码（单字节/中文多字节跨 chunk、CRLF、注释、多行 data、缺省 event、id 持久、半帧 EOF 丢弃、非法 UTF-8）、run 事件解析（含各 `pendingAction`/`options`/缺失 `canRespondViaApi`/未知事件）、`send_message_stream` 的请求头/body/非 SSE content-type、`subscribe_run_events` 的 `Last-Event-ID`、`fetch_run`/`cancel_run`、`respond_run` 四种载荷形状与 403/409 错误保留 code、token 不进入 Debug/错误文本。
-  - `src/tui/osc7501.rs` 与 `status.rs`：精确 OSC 字节序列、标准 base64、空字段省略、app/kind/progress 校验与整条拒绝、title/msg 解码/编码上限与 UTF-8 字符边界截断、sanitize（控制/bidi/空白折叠）、状态优先级、latch（未观察 live working 不报 done/error）、终态持久（重复 observe 不回到 idle）、`begin_round` 新轮次同结果不被去重吞掉、`switch_bot` 强制 idle 新 title、blocked→resumed→working 与去重、TTY 与 `DSH_GLANCE_PROGRAM_STATUS` 精确真值/不 trim 语义、`StatusEmitter` 禁用不写、启用写完整序列并 flush、写失败不 panic。
+  - `src/tui/osc7501.rs` 与 `status.rs`：精确 OSC 字节序列、标准 base64、空字段省略、app/kind/progress 校验与整条拒绝、title/msg 解码/编码上限与 UTF-8 字符边界截断、sanitize（控制/bidi/空白折叠）、状态优先级、latch（未观察 live working 不报 done/error）、终态持久（重复 observe 不回到 idle）、`begin_round` 新轮次同结果不被去重吞掉、`switch_bot` 强制 idle 新 title、blocked→resumed→working 与去重、TTY 与 `BOT_GLANCE_PROGRAM_STATUS` 精确真值/不 trim 语义、`StatusEmitter` 禁用不写、启用写完整序列并 flush、写失败不 panic。
   - `src/tui/app.rs`：多行输入的 Shift/Ctrl/Alt+Enter 与 Ctrl+J 换行不触发发送、普通 Enter 仍发送保留换行的文本；`Ctrl+B` 在宽终端切换停靠隐藏、在窄终端开关浮层、Esc 关闭浮层；↑/↓ 优先在输入内跨行移动光标；连接/重试/失败映射；bot 首选 id/name/缺失回退/空列表/选中状态来源（未选中不伪造等待/错误）；切 bot 重置与 OSC idle+title；首屏历史完成前禁止发送、历史首屏替换/更早页前置/`Ctrl+L` 去掉已入历史的本地条目/活跃期间 `PageUp` 与 `Ctrl+L` 限制；ActiveRun 各阶段与 `StreamOpened`/`run.started`/`delta`/`human.required`/`run.resumed`/终态/`SendFailed`/`StreamInterrupted`/`StreamFinished`/`CancelFinished`/`RespondFinished` 转移（含请求/epoch 匹配、迟到事件忽略、重复 seq 忽略、无 live working 不报 done/error、`Modal` 各 kind/自定义/不可用/409 清理/403 不伪装成功、`Ctrl+X` 在 modal 中取消、无 runId 本地中止、输入框 `q` 不退出、`Ctrl+Q`/`Ctrl+C` 退出码、`Esc` 语义、OSC 顺序与脱敏）。
   - `src/tui/config.rs` / `error.rs`：配置路径规则、文件缺失回退且不写盘/不创建目录、候选 home 与 token 必需、`pet.ds_bot_enabled=false` 不阻断、端点优先级、非法端点映射且不泄漏原值、坏 TOML 映射 `Config(Invalid)` 且结果/渲染不含 token 源行；`UiError` 各状态/code 到本地化 key 与指引的矩阵、`Config` 无 detail、`SecretRedactor` 已知 token / `dsb_live_` 形状 / `ds_bot_token` 赋值 / 控制与 bidi 清理 / 截断 / 幂等。
   - `src/tui/bridge.rs`：事件 id 解析 `<runId>:<seq>`/`:final` 与重放 seq 去重；catalog 重试分类（仅 Network/429/5xx）；续流错误停止分类（401/403/404）；终态 `RunView` 到合成事件的映射。
   - `src/tui/native.rs` / `native_bridge.rs`：折叠事件分类与归约（`system/message`→SystemPrompt、非用户 source 的 `user/message`→ContextInjection、`assistant/message` reasoning→Thinking 与 text→助手回复、`tool/call`/`tool/result` 按 callId 合并及 `meta.diffs`/write-edit 回退生成 CodeEdit、`reasoning-delta` 流式思考、`entry_meta`/`expanded_entries`/`toggle_entry_expanded`）；ModelCatalog/WorkspaceRegistry/SessionInfo 解析与分组、`is_unclassified`/未分类判定、显式目录确认“是/否”与 `workspace/create`/未分类转移、模型与会话选择、session/follow snapshot/event/assistant-stream 归约与 seq 去重、审批/提问 waterfall 应答载荷与 clientId/eventId 绑定、连接错误脱敏映射与重试分类、命令→RPC 映射（session/create→selectModel→prompt 顺序、cancel、page、workspace/create、commands/list 与 commands/execute 及命令结果 notice）；不连真实 DSH。
-  - `src/tui/render.rs`：截图式布局断言覆盖工作区首页 120×40 基准与自有 6 行 ASCII Art logo（`dsh-glance` 字标、75 宽提示框、页脚、左下“对话 / Bot”两段式切换按钮与右下版本同处 `height-2` 行左右对称、末行留白）、工作区会话视图（用户块/助手 Markdown/模型与模式元信息）、宽终端工作区侧栏分组与未分类、窄终端 `Ctrl+B` 浮层/scrim、工作区各模态（模型/会话/目录/添加工作区/审批/提问）与鼠标命中区；以及 Bot 模式无顶栏的会话布局、170×45 左侧 24 列机器人侧栏停靠及 `Ctrl+B` 隐藏、80×24 左侧 24 列驻留与连接信息、Workspace 80×24 窄终端 `Ctrl+B` 浮层与 Esc 关闭/scrim、提示框左右边框与 `╹▀` 底边、多行输入使提示框从 5 行增长到 6 行并滚动显示文本与元信息行；用户消息预换行后每行保持整行 `raised.base` 背景与 `┃` 边框、宽度等于会话宽；助手消息预换行后每行保持 3 列缩进并带 `bot · DS-Bot` 元信息；生成中提示固定在提示框上方状态行单独断言；颜色断言覆盖侧栏/页面/`raised.high`/边框/底边/placeholder/禁用提示在 `NO_COLOR` 下全部 Reset；渲染缓存 500 条历史第二帧全部命中；流式条目文本变化或流式结束只重渲染该条；宽度、`NO_COLOR` 变化整体失效；表格行宽随会话区宽度变化并换行；单换行保留为独立行。
+  - `src/tui/render.rs`：截图式布局断言覆盖工作区首页 120×40 基准与自有 6 行 ASCII Art logo（`bot-glance` 字标、75 宽提示框、页脚、左下“对话 / Bot”两段式切换按钮与右下版本同处 `height-2` 行左右对称、末行留白）、工作区会话视图（用户块/助手 Markdown/模型与模式元信息）、宽终端工作区侧栏分组与未分类、窄终端 `Ctrl+B` 浮层/scrim、工作区各模态（模型/会话/目录/添加工作区/审批/提问）与鼠标命中区；以及 Bot 模式无顶栏的会话布局、170×45 左侧 24 列机器人侧栏停靠及 `Ctrl+B` 隐藏、80×24 左侧 24 列驻留与连接信息、Workspace 80×24 窄终端 `Ctrl+B` 浮层与 Esc 关闭/scrim、提示框左右边框与 `╹▀` 底边、多行输入使提示框从 5 行增长到 6 行并滚动显示文本与元信息行；用户消息预换行后每行保持整行 `raised.base` 背景与 `┃` 边框、宽度等于会话宽；助手消息预换行后每行保持 3 列缩进并带 `bot · DS-Bot` 元信息；生成中提示固定在提示框上方状态行单独断言；颜色断言覆盖侧栏/页面/`raised.high`/边框/底边/placeholder/禁用提示在 `NO_COLOR` 下全部 Reset；渲染缓存 500 条历史第二帧全部命中；流式条目文本变化或流式结束只重渲染该条；宽度、`NO_COLOR` 变化整体失效；表格行宽随会话区宽度变化并换行；单换行保留为独立行。
   - `src/tui/markdown.rs` / `mermaid/**`：标题/粗体/列表/链接/表格/行内代码/高亮代码块与四类角色的 Markdown 渲染；flowchart/sequence/state/timeline/gitGraph/gantt 至少各一例绘制为多行带色文本；非法语法回退代码块、不完整输入不 panic；移植自 opencode 的核心单测（敌意图表在时限内结束、状态折叠失败保留水平绘制、流式前缀/回退）随 `cargo test` 运行。
   - `src/tui/terminal.rs` / `input.rs` / `render.rs` / `mod.rs` / `src/main.rs`：恢复命令顺序含 `disable_raw_mode`/`DisableBracketedPaste`/`DisableMouseCapture`/`PopKeyboardEnhancementFlags`/`LeaveAlternateScreen`/`Show`/flush（含鼠标与键盘协议开启及日志条目数）；`RestoreOnce` 幂等；进入失败仍恢复一次；Drop/unwind/panic hook 恢复顺序；信号退出码映射；`tui-input` 单行（弹层）与 `MultilineInput` 多行键映射（含中文、`q`、换行键、跨视觉行上下移动、视觉行 Home/End、Backspace 跨行合并、非编辑键/Release 忽略）、`clipboard.rs` 的 file URI/引号路径规整与超时读取、`wrapped_lines` 按显示列宽硬换行与尾随空行、`wrap_line_spans` 拉丁词优先断行、CJK 宽度滚动与 UTF-8 安全光标；`ratatui::backend::TestBackend` 下 80×24 与窄/大尺寸绘制不 panic、各 i18n 文案/模态/帮助/配置错误/滚动渲染；`--tui`/`--tui <目录>` 参数与目录校验（非法目录/以 `-` 开头第二参数退出 2）、注入 env 运行配置解析、DS-Bot 绑定失败不阻断、`is_tui_invocation` 仅首参数识别 `--tui`。离线 mock DSH（RPC + `/api/remote.mux`）PTY 冒烟覆盖：120×40 首页布局与 opencode 基准一致、显式目录添加确认与“否”进入未分类、切到 Bot 配置错误页再经模式 chip 返回工作区、创建会话→prompt→回复、模型与会话列表渲染、鼠标点击侧栏/按钮/输入光标与滚轮。
-- 验收命令（仓库根或经 `just project-task dsh-glance`）：`just project-task dsh-glance code-fmt`、`code-verify`、`ci`（含 `cargo test --all-targets`、`clippy --all-targets -D warnings`、模块边界与 i18n 检查、插件测试与 release 检查）以及根 `just check` 与 `just docs-check` 必须通过；`guix build --dry-run -L modules -e '(@@ (monorepo packages dsh-glance) dsh-glance)'` 可解析（新 crate 已进入 `Cargo.lock`；新增文件需在 Git 索引中才会被 `tracked-file-predicate` 收录）。隔离环境的 PTY 冒烟验证 `env -u DISPLAY -u WAYLAND_DISPLAY target/debug/dsh-glance --tui`：进入/离开 alternate screen（`ESC[?1049h`/`l`）、恢复含 Show 光标（`ESC[?25h`）、出现 `ESC]7501;` 且带 `app=dsh-glance` 且无 `state=clear`、无 token/`Bearer`/`Authorization` 输出；Ctrl-C 退出 130、Ctrl+Q 退出 0、SIGTERM 退出 143、非 TTY 退出 1 且无 ESC、参数错误退出 2；配置缺失但环境变量齐全时带 fallback 提示运行且不创建 `config.toml`；DS-Bot 绑定缺失时默认工作区仍可进入，切到 Bot 显示配置错误页。安全测试不向真实 bot/DSH 会话发送消息或应答 pendingAction。
+- 验收命令（仓库根或经 `just project-task bot-glance`）：`just project-task bot-glance code-fmt`、`code-verify`、`ci`（含 `cargo test --all-targets`、`clippy --all-targets -D warnings`、模块边界与 i18n 检查、插件测试与 release 检查）以及根 `just check` 与 `just docs-check` 必须通过；`guix build --dry-run -L modules -e '(@@ (monorepo packages bot-glance) bot-glance)'` 可解析（新 crate 已进入 `Cargo.lock`；新增文件需在 Git 索引中才会被 `tracked-file-predicate` 收录）。隔离环境的 PTY 冒烟验证 `env -u DISPLAY -u WAYLAND_DISPLAY target/debug/bot-glance --tui`：进入/离开 alternate screen（`ESC[?1049h`/`l`）、恢复含 Show 光标（`ESC[?25h`）、出现 `ESC]7501;` 且带 `app=bot-glance` 且无 `state=clear`、无 token/`Bearer`/`Authorization` 输出；Ctrl-C 退出 130、Ctrl+Q 退出 0、SIGTERM 退出 143、非 TTY 退出 1 且无 ESC、参数错误退出 2；配置缺失但环境变量齐全时带 fallback 提示运行且不创建 `config.toml`；DS-Bot 绑定缺失时默认工作区仍可进入，切到 Bot 显示配置错误页。安全测试不向真实 bot/DSH 会话发送消息或应答 pendingAction。
 
 **非目标与已知限制**
 
@@ -542,19 +539,19 @@
 - 工作区模式仅应答 `approval/request` 与 `user-questions/request` waterfall（`$events` 载荷带 `agentId` 不含 `sessionId`，按事件转发显示，不按当前会话过滤）；不处理 `secret`、`browser_hold`、`view`、隐私/本机审批等其他请求；`user-questions` 多选仅提供单选/自定义文本能力，自定义答案由服务端校验，失败如实显示；不把拒绝/失败伪装为成功或静默重试。
 - Bot 模式不支持 `secret`、`browser_hold`、`view`、隐私/本机审批或 `canRespondViaApi == false` 的 API 应答；不绕过 DS-Bot 403 限制、不把拒绝/失败伪装为成功；`question` 的多选（`multiSelect` 不在 `pendingAction` 载荷中）v1 只发送单选项，自定义答案是否被接受由服务端校验（400 `api/invalid` 如实显示）；`view` 只提示到 DS Bot 界面处理。
 - Bot 模式同一 TUI 同时只允许一个活跃 run；活跃期间禁止再次发送与 `Tab`/`Shift+Tab` 切换 bot；工作区模式允许按 DSH `mode=queue` 排队发送，`Ctrl+Q` 与 `Ctrl+N` 在运行中/活跃运行中按界面提示阻止。取消 run 需要 `message` scope；429 只提示稍后重试（`DsBotApiError` 不携带 `Retry-After`）；可续流中断由 `Ctrl+R` 手动续流，不可续流中断清理活跃 run；取消时若尚未收到 `runId` 只本地中止流，服务端 run 可能仍在运行（UI 系统条目说明）。
-- OSC 7501 不做 capability 探测、不发送 `clear`、不发送 `progress`（tracker 恒 None）、不使用 `id` 分记录、不做 tmux/screen DCS 包装；仅 stdout 为 TTY 且门控开启时写出；`DSH_GLANCE_PROGRAM_STATUS` 不做 trim；不支持通过配置键控制 OSC；正常退出不 clear；无能力终端忽略未知 OSC。
+- OSC 7501 不做 capability 探测、不发送 `clear`、不发送 `progress`（tracker 恒 None）、不使用 `id` 分记录、不做 tmux/screen DCS 包装；仅 stdout 为 TTY 且门控开启时写出；`BOT_GLANCE_PROGRAM_STATUS` 不做 trim；不支持通过配置键控制 OSC；正常退出不 clear；无能力终端忽略未知 OSC。
 - 不新增版本号或发布流程改动；`CHANGELOG.md` 仅记录 `[Unreleased]`。终端 panic 恢复为尽力而为（依赖 panic hook 与 Drop 的幂等恢复）；SIGKILL 无法恢复终端；不引入隐藏 panic 行为开关。工作区模式不写 DSH cookie/配置、不改动 GUI/插件；真实 DSH 会话消息与审批仍依赖用户已有登录凭据与本机 `dsh web`。
 
 
 ## 5. 配置文件规范
 
-配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml`（不进 git；常驻 GUI 首次启动若不存在则自动写入带注释的默认配置；`dsh-glance --tui` 只读已有文件，缺失时不创建、不写盘，回退环境变量与候选 DSH home，见 §4.10）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件；`DSH_GLANCE_LANG` 覆盖界面语言（§4.9）；`DS_BOT_API_ENDPOINT`、DS-Bot token 环境变量、`DSH_GLANCE_PROGRAM_STATUS` 与 `NO_COLOR` 见 §4.10 及 `docs/dsh-glance/CONFIGURATION.md`。DSH 数据根目录优先使用非空 `$DSH_HOME`，未设置时回退到 `~/.dsh`；该路径解析遵循 DSH 源码 `resolveDshHome()` 的规则。此目录不作为 launch token 的来源，也不得把 `.credentials.yaml` 当成 Web 鉴权凭据。各字段的合法范围与热生效规则见 §4.6；`Config::load` 对越界值返回错误（不默默接受）。
+配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/bot-glance/config.toml`（不进 git；常驻 GUI 首次启动若不存在则自动写入带注释的默认配置；`bot-glance --tui` 只读已有文件，缺失时不创建、不写盘，回退环境变量与候选 DSH home，见 §4.10）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件；`BOT_GLANCE_LANG` 覆盖界面语言（§4.9）；`DS_BOT_API_ENDPOINT`、DS-Bot token 环境变量、`BOT_GLANCE_PROGRAM_STATUS` 与 `NO_COLOR` 见 §4.10 及 `docs/bot-glance/CONFIGURATION.md`。DSH 数据根目录优先使用非空 `$DSH_HOME`，未设置时回退到 `~/.dsh`；该路径解析遵循 DSH 源码 `resolveDshHome()` 的规则。此目录不作为 launch token 的来源，也不得把 `.credentials.yaml` 当成 Web 鉴权凭据。各字段的合法范围与热生效规则见 §4.6；`Config::load` 对越界值返回错误（不默默接受）。
 
 `dsh.url` 统一保存为带尾斜杠的基址（如 `http://127.0.0.1:3080/`）：默认配置、Rust 加载（`parse_base_url`）与设置页读出/写回三种路径都归一到这一形态，文件里手写不带斜杠的地址仍可加载。
 
-`[ui].language` 是界面语言：合法值 `"zh-CN"`、`"en"` 或 `"auto"`，默认 `"zh-CN"`（无配置、旧配置缺 `[ui]` 或缺键时按 `"zh-CN"`）；非法值使 `Config::load` 报错、启动回退默认 `zh-CN`。Rust 原生界面**重启生效**（热重载仅记提示重启的日志）；插件宿主每次请求解析，设置页保存后即时刷新。语言优先级为 `DSH_GLANCE_LANG`（非空）> 配置 `ui.language` > 系统/浏览器语言（**仅配置值精确为 `"auto"` 才探测**：Rust 取首个非空 `LC_ALL`/`LC_MESSAGES`/`LANG`，均未设置才看 `LANGUAGE` 的冒号列表；插件宿主先看 `X-DSH-Glance-Locale` 请求头、缺失降级 `Accept-Language`，再看宿主环境）> `zh-CN`；`C`/`POSIX`/未知语言回退 `zh-CN`。完整机制、字典与两端 API 见 §4.9。
+`[ui].language` 是界面语言：合法值 `"zh-CN"`、`"en"` 或 `"auto"`，默认 `"zh-CN"`（无配置、旧配置缺 `[ui]` 或缺键时按 `"zh-CN"`）；非法值使 `Config::load` 报错、启动回退默认 `zh-CN`。Rust 原生界面**重启生效**（热重载仅记提示重启的日志）；插件宿主每次请求解析，设置页保存后即时刷新。语言优先级为 `BOT_GLANCE_LANG`（非空）> 配置 `ui.language` > 系统/浏览器语言（**仅配置值精确为 `"auto"` 才探测**：Rust 取首个非空 `LC_ALL`/`LC_MESSAGES`/`LANG`，均未设置才看 `LANGUAGE` 的冒号列表；插件宿主先看 `X-Bot-Glance-Locale` 请求头、缺失降级 `Accept-Language`，再看宿主环境）> `zh-CN`；`C`/`POSIX`/未知语言回退 `zh-CN`。完整机制、字典与两端 API 见 §4.9。
 
-登录引导 URL 位于 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（`0600`，可整行粘贴 `dsh web` 的启动行）；DSH 签发的会话 cookie 由应用保存在同目录的 `session`（`0600`）。两者都不写入 TOML，也不进 git。
+登录引导 URL 位于 `${XDG_CONFIG_HOME:-~/.config}/bot-glance/launch-url`（`0600`，可整行粘贴 `dsh web` 的启动行）；DSH 签发的会话 cookie 由应用保存在同目录的 `session`（`0600`）。两者都不写入 TOML，也不进 git。
 
 ```toml
 [dsh]
@@ -587,8 +584,8 @@ done_toast_secs = 6
 [pet]
 enabled = true                 # 桌面伴侣总开关：有可用桌宠素材显示桌宠，否则显示默认悬浮窗；false 全部隐藏
 selected = ""                  # 可选：只显示指定 pet id；留空显示全部桌面可见宠物
-assets_dir = ""                # 可选：含 config.jsonc 与 webm/ 的目录；留空先查 dsh-glance 下载目录，再按 DSH profile 查找
-layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace 为 dsh-glance-pet
+assets_dir = ""                # 可选：含 config.jsonc 与 webm/ 的目录；留空先查 bot-glance 下载目录，再按 DSH profile 查找
+layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace 为 bot-glance-pet
 default_cwd = ""               # 可选：桌宠新会话默认工作目录（支持 ~）
 auto_new_session_secs = 3600   # 桌宠绑定会话完成多久后再输入就开新会话（1..=86400）
 ds_bot_enabled = false         # 装了 DS-Bot 插件时让桌宠绑定到某个 bot（不是 TUI 的开关，见 §4.10）
@@ -619,15 +616,15 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - `just`, `git`, `pkg-config`, `gcc-toolchain`
 - `gtk+`, `webkitgtk`, `gtk4-layer-shell`, `wayland`, `wayland-protocols`, `xz`, `libtiff`
 
-### 6.2 `modules/monorepo/packages/dsh-glance.scm`（全栈可复现打包）
+### 6.2 `modules/monorepo/packages/bot-glance.scm`（全栈可复现打包）
 
 - 使用 `(guix build-system cargo)` 与 Guix 新 Rust 打包模型的 `(cargo-inputs-from-lockfile "Cargo.lock")`（**严禁使用已废弃的 `#:cargo-inputs`**）。
 - 源码使用 `(local-file %source-dir #:recursive? #t #:select? (git-predicate %source-dir))`，确保 `target/` 与 `references/` 不会被卷入构建上下文。
 - 在自定义 `install-extras` / `wrap` 构建阶段中：
-  1. 安装 `assets/dsh-glance.desktop` 到 `$out/share/applications/dsh-glance.desktop`，并安装 `assets/dsh-glance.svg` 与 `assets/dsh-glance.png` 到 `$out/share/icons/hicolor/{scalable,512x512}/apps/`。
-  2. `cargo-build-system` 不会自动执行 `glib-or-gtk-wrap`：显式加入 `glib-or-gtk-compile-schemas`、`glib-or-gtk-wrap` 阶段，并追加 `wrap-program` 封装 `$out/bin/dsh-glance`。`XDG_DATA_DIRS`、`GTK_PATH`、`GIO_EXTRA_MODULES` 由 `glib-or-gtk-wrap` 收集；`wrap-program` 里把 `GUIX_LOCPATH` **覆盖**为 `glibc-utf8-locales/lib/locale`（真实目录，见 §2 规则 6），并补 `GUIX_GDK_PIXBUF_MODULE_FILES`（`gdk-pixbuf` 与 `librsvg` 的 `loaders.cache`，PNG 与 SVG 图标才读得出来）。使 `just pkg-build` 产出物可直接脱离 `guix shell` 独立运行。
+  1. 安装 `assets/bot-glance.desktop` 到 `$out/share/applications/bot-glance.desktop`，并安装 `assets/bot-glance.svg` 与 `assets/bot-glance.png` 到 `$out/share/icons/hicolor/{scalable,512x512}/apps/`。
+  2. `cargo-build-system` 不会自动执行 `glib-or-gtk-wrap`：显式加入 `glib-or-gtk-compile-schemas`、`glib-or-gtk-wrap` 阶段，并追加 `wrap-program` 封装 `$out/bin/bot-glance`。`XDG_DATA_DIRS`、`GTK_PATH`、`GIO_EXTRA_MODULES` 由 `glib-or-gtk-wrap` 收集；`wrap-program` 里把 `GUIX_LOCPATH` **覆盖**为 `glibc-utf8-locales/lib/locale`（真实目录，见 §2 规则 6），并补 `GUIX_GDK_PIXBUF_MODULE_FILES`（`gdk-pixbuf` 与 `librsvg` 的 `loaders.cache`，PNG 与 SVG 图标才读得出来）。使 `just pkg-build` 产出物可直接脱离 `guix shell` 独立运行。
   3. 打包的 `inputs` 至少有 `gtk`、`webkitgtk`、`gtk4-layer-shell`、`wayland`、`librsvg`、`glib-networking`、`gdk-pixbuf`、`bash-minimal`、`glibc-utf8-locales`；`native-inputs` 有 `pkg-config`、`wayland-protocols`；`#:tests? #f`（测试要真实显示与 dsh web）。
-- 插件目录在 `install-dsh-glance-plugin` 阶段装入 `$out/share/dsh-glance/plugin/`：除 `cordis.patch.yml`、`package.json` 与既有 `lib/*.js` 外，必须包含 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（或改为 `copy-recursively` 整个 `lib/`；`package.json` 的 `files` 白名单已覆盖 `lib`，§4.9）。
+- 插件目录在 `install-bot-glance-dsh-plugin` 阶段装入 `$out/share/bot-glance/plugin/`：除 `cordis.patch.yml`、`package.json` 与既有 `lib/*.js` 外，必须包含 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（或改为 `copy-recursively` 整个 `lib/`；`package.json` 的 `files` 白名单已覆盖 `lib`，§4.9）。
 
 ### 6.3 `justfile`（Agent 与开发者统一入口）
 
@@ -645,11 +642,11 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 | `just code-test` | 运行全部测试 |
 | `just code-verify` | 提交前检查：格式 + 架构/多语言检查 + lint + 测试 + check（`code-fmt-check`、`code-arch`、`code-lint`、`code-test`、`code-check`） |
 | `just app-build` | 编译 release 二进制 |
-| `just app-run *ARGS` | 构建并运行 debug 版（构建在 Guix 环境里，二进制在普通环境执行；日志只输出 warning 及以上）；加 `--debug` 时停掉现有实例并以 `DSH_GLANCE_DEBUG=1 --open-main` 启动（完整日志、页面 console、崩溃报告），即 `just run --debug` |
+| `just app-run *ARGS` | 构建并运行 debug 版（构建在 Guix 环境里，二进制在普通环境执行；日志只输出 warning 及以上）；加 `--debug` 时停掉现有实例并以 `BOT_GLANCE_DEBUG=1 --open-main` 启动（完整日志、页面 console、崩溃报告），即 `just run --debug` |
 | `just app-run-release *ARGS` | 构建并运行 release 版（同上） |
-| `just app-debug *ARGS` | 调试模式运行 release（`DSH_GLANCE_DEBUG` 默认 `1`，`RUST_LOG` 默认 `debug`；普通终端执行） |
+| `just app-debug *ARGS` | 调试模式运行 release（`BOT_GLANCE_DEBUG` 默认 `1`，`RUST_LOG` 默认 `debug`；普通终端执行） |
 | `just test-blur` | 毛玻璃视觉验收（需要 `grim`） |
-| `just test-live *FILTER` | 真机测试（编译后串行运行匹配 `FILTER`（默认 `live_`）的忽略测试；需要 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`、niri 与可登录的 dsh web；普通终端执行） |
+| `just test-live *FILTER` | 真机测试（编译后串行运行匹配 `FILTER`（默认 `live_`）的忽略测试；需要 `BOT_GLANCE_TEST_LAUNCH_URL_FILE`、niri 与可登录的 dsh web；普通终端执行） |
 | `just pkg-build` | 构建 Guix 包 |
 | `just pkg-install` | 安装 Guix 包到当前 profile |
 
@@ -674,7 +671,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 
 ### Milestone 3：单实例 Application 与 CLI IPC 路由
 - **交付物**：`src/main.rs` 接入 `gtk4::Application` 单实例、日志初始化（含 token 脱敏检查）、`--open-main` / `--open-session` / `--toggle-prompt` / `--quit` 指令分发。
-- **验收**：重复启动 `dsh-glance` 不会产生第二个进程，CLI 子命令能被主进程准确接收并打印日志。`just code-verify` 通过。
+- **验收**：重复启动 `bot-glance` 不会产生第二个进程，CLI 子命令能被主进程准确接收并打印日志。`just code-verify` 通过。
 - **Commit**：`feat(app): add single-instance GtkApplication and CLI IPC routing`
 
 ### Milestone 4：自持毛玻璃模块（GTK 4.24 CSS / Wayland FFI 自适应）
@@ -699,10 +696,10 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 
 ### Milestone 7：DSH 设置插件、快捷输入面板、文件拖放（路径直传）与会话状态提醒
 - **交付物**：
-  1. **DSH 设置插件**：`dsh-glance-plugin/`（纯 JS 无构建），装进 DSH 后在 WebUI 设置里出现「桌面伴侣」页，图形化查看与修改 `config.toml` 的全部配置（DSH 连接、主窗口、悬浮窗）；契约、校验范围与热重载见 §4.6。它落实 §2 规则 7「与 DSH 通信首选做插件」。
+  1. **DSH 设置插件**：`plugins/bot-glance-dsh-plugin/`（纯 JS 无构建），装进 DSH 后在 WebUI 设置里出现「桌面伴侣」页，图形化查看与修改 `config.toml` 的全部配置（DSH 连接、主窗口、悬浮窗）；契约、校验范围与热重载见 §4.6。它落实 §2 规则 7「与 DSH 通信首选做插件」。
   2. `src/widget/{prompt_panel.rs,toast.rs}`：左键短按（及 `--toggle-prompt`）展开/收起原生输入面板（`KeyboardMode::OnDemand`，收起恢复 `None`）、拖入文件自动提取绝对路径并作为标签附加、`Enter` 提交新建 DSH 会话（走连接桥现有的 `QuickPrompt`）、`Esc` 收起、右上角关闭按钮与点击面板外部失焦同样收起；监听 `NeedsInput / Error / Done` 弹出原生提醒条（`Done` 按 `widget.done_toast_secs` 自动淡出，`NeedsInput/Error` 留到点击或关闭），点击提醒条在主窗口直达对应会话。悬浮窗位置考虑 toast 的摆放，不超出屏幕。
 - **验收**：
-  1. 在隔离的 DSH 实例里装上插件：设置页读到全部字段；改一项立即生效的配置（如 `widget.size`）保存后，运行中的 dsh-glance 立刻按新值变化；只影响启动的配置（如 `main_window.open_on_startup`）写进文件、下次启动生效；`config.toml` 同步更新且手写其它键保留；不合法的值在页面里就被拦下，不会把坏配置写进文件；无 cookie 或恶意 Origin 的请求被拒（401/403）。
+  1. 在隔离的 DSH 实例里装上插件：设置页读到全部字段；改一项立即生效的配置（如 `widget.size`）保存后，运行中的 bot-glance 立刻按新值变化；只影响启动的配置（如 `main_window.open_on_startup`）写进文件、下次启动生效；`config.toml` 同步更新且手写其它键保留；不合法的值在页面里就被拦下，不会把坏配置写进文件；无 cookie 或恶意 Origin 的请求被拒（401/403）。
   2. 左键短按悬浮窗弹出输入框并获得焦点，`Esc` 收起且交还焦点；`--toggle-prompt` 也能展开/收起。
   3. 从文件管理器拖入本地文件到悬浮窗，正确显示路径标签，输入提示词提交后 DSH 成功新建会话并开始工作。
   4. 会话触发提问/出错/完成时悬浮窗状态与提醒条准确响应，点击可直达主窗口对应会话；`Done` 提醒按 `done_toast_secs` 自动消失。
@@ -711,7 +708,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - **Commit**：先 `feat(settings): add DSH plugin with a graphical settings page`，再 `feat(widget): add quick-prompt panel, file drop, and session notifications`
 
 ### Milestone 8：全栈 Guix 打包、桌面入口与 README
-- **交付物**：`guix.scm`（`cargo-inputs-from-lockfile` + `wrap-program`）、`assets/dsh-glance.desktop`、`README.md`（安装、Guix 构建、配置说明、niri 快捷键绑定示例）。
+- **交付物**：`guix.scm`（`cargo-inputs-from-lockfile` + `wrap-program`）、`assets/bot-glance.desktop`、`README.md`（安装、Guix 构建、配置说明、niri 快捷键绑定示例）。
 - **验收**：`just code-verify` 通过；`just pkg-build` 构建成功且生成的二进制脱离 `guix shell` 可直接运行；`git status` 干净且无任何凭据或 `references/` 文件被跟踪。
 - **Commit**：`build(guix): add full-stack guix.scm package, desktop entry, and README`
 
@@ -734,7 +731,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
     - 管线：`filesrc ! matroskademux ! video/x-vp9,codec-alpha=true,alignment=super-frame ! vp9alphadecodebin ! videoconvert ! video/x-raw,format=RGBA ! appsink`（`sync=true, max-buffers=2, drop=true`）。解码出的 RGBA 做 `alpha < 8 → 0`（素材透明区残留 alpha=1/255，不修正时亮背景 57.6% 透明区像素暗 1 级），再经 `gdk::MemoryTexture` + `Picture` 画到 layer-shell 窗口，EOS 时 `seek_simple(FLUSH|KEY_UNIT, 0)` 循环。Rust 侧用 `gstreamer` / `gstreamer-app` / `gstreamer-video` 0.25.x（与 gtk4 0.11 匹配），程序化建管线（动画名含中文与标点，不要用 `parse_launch` 拼字符串）。
     - 备选 GTK 4.22 内置 `MediaFile` 能播且透明正确（不需要 `gtk4paintablesink`，Guix `gst-plugins-rs` 也不含它），但实测 `set_loop(true)` 不循环，不采用。
     - 资源实测（debug 构建、GSK 走 Vulkan 软件渲染 lavapipe）：appsink 路径播放中 RSS 105.6 MB、CPU 9–11.5% 单核（其中纯解码 5–6%）、暂停后 CPU 约 1%；MediaFile 路径 RSS 134.5 MB、CPU 10.5%。RSS 大头是 Mesa/Vulkan 软件渲染（约 40–50 MB）与 GTK/GL 依赖，GStreamer 自身 5.8–8.5 MB；发布构建与硬件加速下可能更低。§1「悬浮窗常驻 ~20–40MB」只适用于徽章/回退形态，桌宠模式按实测重定（待机循环动画 24fps 的 CPU 不是「可忽略」）。
-    - 层：探针窗口（namespace `dsh-glance-probe`）放 `Layer::Top` 时被同层全屏 background surface 遮挡，换 `Layer::Overlay` 才可见；而 M6 悬浮窗（`dsh-glance-widget`，Top）真机可见。桌宠窗口的层在 M9.1 真机实测选定（默认 Overlay，可配置，并加 `niri` 层规则说明）。
+    - 层：探针窗口（namespace `bot-glance-probe`）放 `Layer::Top` 时被同层全屏 background surface 遮挡，换 `Layer::Overlay` 才可见；而 M6 悬浮窗（`bot-glance-widget`，Top）真机可见。桌宠窗口的层在 M9.1 真机实测选定（默认 Overlay，可配置，并加 `niri` 层规则说明）。
     - `gtk4-layer-shell 0.9` 没有输入区域绑定：桌宠窗口整窗透明边会吃点击，需用 Wayland FFI 调 `wl_surface.set_input_region` 把输入区限制到角色包围盒（dsh-pet 的 `HIT_BOX` 240×285 画布像素，缩放后），或退化裁剪窗口。
     - 打包：`manifest.scm` 与 `guix.scm` 需加入 `gstreamer`、`gst-plugins-base`、`gst-plugins-good`、`gst-plugins-bad`（`codecalpha` 在其中）；Guix profile/shell 里 `GST_PLUGIN_SYSTEM_PATH` 自动指向合并插件目录，独立二进制要在 `wrap-program` 里设置它。
   - **子里程碑**（每个独立编译、测试、提交；提交消息格式同 M6）：
@@ -744,23 +741,23 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
     4. `feat(pet): add bubbles and DSH work-status animation driver` —— 气泡与六档工作状态（需在既有 mux 上增开 `session/observeEvent` 流；退路是现有四态映射）；碎碎念只做本地气泡与 `whisper` 动画，LLM 文本生成推迟。
     5. `feat(pet): add pet packs, attribution, and Guix packaging` —— pet pack、用户动画覆盖、署名、打包与 wrap 补 GStreamer 路径。
     不做：对话/聊天、语音 TTS/ASR、余额、天气、待办/笔记（推迟）、吃白饭小游戏、Electron/HTTP 通道。
-- **验收**（M9.1–M9.5 已实现并通过 `just code-verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`；`live_pet_pointer_coords` 断言整屏窗口原点 (0,0)、指针局部坐标即全局坐标、位置与镜像合并到同一个子变换，`live_pet_menu_position` 在空工作区断言菜单弹在点击附近）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；改为覆盖主输出整屏的透明窗口后，在嵌套 niri + GSK Cairo 软件渲染下 `live_pet_multi` 基线为 2 只 RSS 234.4MB / 单核 CPU 38.5%（硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just code-verify`、`node --test dsh-glance-plugin/test` 通过。
+- **验收**（M9.1–M9.5 已实现并通过 `just code-verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`；`live_pet_pointer_coords` 断言整屏窗口原点 (0,0)、指针局部坐标即全局坐标、位置与镜像合并到同一个子变换，`live_pet_menu_position` 在空工作区断言菜单弹在点击附近）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；改为覆盖主输出整屏的透明窗口后，在嵌套 niri + GSK Cairo 软件渲染下 `live_pet_multi` 基线为 2 只 RSS 234.4MB / 单核 CPU 38.5%（硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just code-verify`、`node --test plugins/bot-glance-dsh-plugin/test` 通过。
 - **Commit**：`feat(pet): add native desktop pet compatible with dsh-pet assets, no Electron`
 
-### Milestone 10：终端形态（TUI，`dsh-glance --tui`）与 Ghostty OSC 7501
+### Milestone 10：终端形态（TUI，`bot-glance --tui`）与 Ghostty OSC 7501
 
-- **目标**：在现有 `dsh-glance` 中增加 Rust 编写的终端形态，与常驻桌面守护进程共用同一二进制，通过 DS-Bot 本地 API 完成对话、历史、审批/提问与取消/续流，并向支持 Ghostty OSC 7501 的终端上报程序状态；不改动既有 GUI、插件与 web 插件行为。完整契约见 §4.10。
+- **目标**：在现有 `bot-glance` 中增加 Rust 编写的终端形态，与常驻桌面守护进程共用同一二进制，通过 DS-Bot 本地 API 完成对话、历史、审批/提问与取消/续流，并向支持 Ghostty OSC 7501 的终端上报程序状态；不改动既有 GUI、插件与 web 插件行为。完整契约见 §4.10。
 - **交付物**：
   1. `src/tui/{mod.rs,app.rs,bridge.rs,config.rs,error.rs,input.rs,theme.rs,osc7501.rs,render.rs,status.rs,terminal.rs}`：入口校验/事件循环/后台桥、纯状态机与 ratatui 绘制、多行/单行输入、opencode 主题色板、只读配置与错误脱敏、Ghostty OSC 7501 编码/状态推导/门控及终端统一恢复。
   2. `src/main.rs` 的 `--tui` 提前分流（仅首个参数、在 GTK/WebKit 与日志初始化之前进入 `tui::run`，非 TUI 路径不变；`is_tui_invocation` 单测）；`src/ds_bot.rs` 追加 `DsBotApiError`、健康/bot/历史分页、`SseDecoder` 与 `RunEvent` 模型、`send_message_stream`/`subscribe_run_events`/`fetch_run`/`cancel_run`/`respond_run` 及测试（既有 `list_bots`/`send_message` 等语义保持不变，`BotSummary` 仅追加兼容字段，`DsBotEndpoint` 的 Debug 脱敏）。
   3. `src/i18n/locales/{zh-CN,en}/tui.json` 与 `src/i18n/mod.rs` 的 `tui` 分组注册；`scripts/check-i18n.mjs` 的 `tui` 分组/`src/tui/**` 归属；`scripts/check-module-boundaries.mjs` 的 `src/tui/**` 依赖约束（禁止 GTK/WebKit/UI 层，`crate::` 仅允许纯领域模块）。
   4. 依赖：`Cargo.toml`/`Cargo.lock` 增加 `ratatui = "0.30.2"`、`crossterm = "0.29"`、`tui-input = "0.15.6"`，`reqwest` 启用 `stream` 与 `query` feature（不引入 Node 依赖或 C 系统库）。
   5. 文档同步：SPEC/CONFIGURATION/GUIDE/ARCHITECTURE/README×2/CHANGELOG。
-- **硬性契约**：`--tui` 单实例例外与退出码（0/1/2/130/143）；配置只读且缺失回退 env/候选 DSH home、不创建/写盘、`pet.ds_bot_enabled` 非门控；Bot 模式 DS-Bot 本地 API 映射与事件/续流/历史合并语义（历史来自 bot 对话历史，不恢复/伪造 DSH 原生 session；工作区模式契约见 §4.10 工作区模式节）；四项能力（连接与 bot 列表及状态来源、发送/流式/取消/续流、历史分页与合并、审批/提问与 `canRespondViaApi=false`/`secret`/`browser_hold`/`view` 边界）；token scope `read`/`message`/`approval` 与 401/403/409/400/429 错误映射；OSC 7501 线格式/limits/sanitize/状态推导/latch/去重/TTY 与 `DSH_GLANCE_PROGRAM_STATUS` 门控（不 trim、无 clear、无 capability 探测）；所有退出路径恢复 raw mode/alternate screen 与 Show 光标。
+- **硬性契约**：`--tui` 单实例例外与退出码（0/1/2/130/143）；配置只读且缺失回退 env/候选 DSH home、不创建/写盘、`pet.ds_bot_enabled` 非门控；Bot 模式 DS-Bot 本地 API 映射与事件/续流/历史合并语义（历史来自 bot 对话历史，不恢复/伪造 DSH 原生 session；工作区模式契约见 §4.10 工作区模式节）；四项能力（连接与 bot 列表及状态来源、发送/流式/取消/续流、历史分页与合并、审批/提问与 `canRespondViaApi=false`/`secret`/`browser_hold`/`view` 边界）；token scope `read`/`message`/`approval` 与 401/403/409/400/429 错误映射；OSC 7501 线格式/limits/sanitize/状态推导/latch/去重/TTY 与 `BOT_GLANCE_PROGRAM_STATUS` 门控（不 trim、无 clear、无 capability 探测）；所有退出路径恢复 raw mode/alternate screen 与 Show 光标。
 - **验收**：
   - 单元测试覆盖 `ds_bot.rs` 新增 API/SSE/事件/错误/请求形状、`tui/config.rs` 只读回退与不写盘、`tui/error.rs` 矩阵与脱敏、`tui/osc7501.rs`/`tui/status.rs` 精确序列/上限/状态推导/latch/去重/门控、`tui/bridge.rs` 重放去重与重试分类、`tui/app.rs` 全部状态转换与按键/OSC、`tui/terminal.rs` 恢复顺序与幂等/panic/信号、`tui/input.rs` CJK 宽度、`tui/render.rs` `TestBackend` 下 80×24 等尺寸、`main.rs`/`tui/mod.rs` 入口参数与注入 env；不依赖真实 DS-Bot。
-  - `just project-task dsh-glance code-fmt`、`just project-task dsh-glance code-verify`、`just project-task dsh-glance ci` 与仓库根 `just check` 通过；`guix build --dry-run -L modules -e '(@@ (monorepo packages dsh-glance) dsh-glance)'` 可解析（新文件在 Git 索引中以便 `tracked-file-predicate` 收录）。
-  - 隔离环境 PTY 冒烟（`env -u DISPLAY -u WAYLAND_DISPLAY target/debug/dsh-glance --tui`）：alt screen 进出、恢复含 Show 光标、OSC 带 `app=dsh-glance` 且无 `state=clear`、无 token/鉴权头输出；Ctrl-C 130、Ctrl+Q 0、SIGTERM 143、非 TTY 1、用法错误 2；缺失 `config.toml` 时 env 回退并显示提示且不创建文件；不向真实 bot 发送消息或应答。
+  - `just project-task bot-glance code-fmt`、`just project-task bot-glance code-verify`、`just project-task bot-glance ci` 与仓库根 `just check` 通过；`guix build --dry-run -L modules -e '(@@ (monorepo packages bot-glance) bot-glance)'` 可解析（新文件在 Git 索引中以便 `tracked-file-predicate` 收录）。
+  - 隔离环境 PTY 冒烟（`env -u DISPLAY -u WAYLAND_DISPLAY target/debug/bot-glance --tui`）：alt screen 进出、恢复含 Show 光标、OSC 带 `app=bot-glance` 且无 `state=clear`、无 token/鉴权头输出；Ctrl-C 130、Ctrl+Q 0、SIGTERM 143、非 TTY 1、用法错误 2；缺失 `config.toml` 时 env 回退并显示提示且不创建文件；不向真实 bot 发送消息或应答。
 - **说明**：本里程碑仅记录契约与验收，不包含提交动作；实现过程不得执行 `git commit`/`git push`/`git switch`/`git reset`/`git clean` 或删除用户文件（按本轮任务约束）。
 
 ## 8. 当前工程基线（里程碑之后）
@@ -768,21 +765,21 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 以下能力属于 M0–M10 全部落地之后新增并已实现的行为，不改写上面的历史里程碑与验收条款：
 
 - DSH 0.3.0+ 的 `webserver/entry-url` 事件由设置插件自动同步到 `0600` 的 `launch-url`；0.2.2 仍使用手工启动行。
-- DSH 设置插件自动更新：dsh-glance 启动时后台比对已装插件副本与内置插件的 `package.json`、`cordis.patch.yml` 与 `lib/` 文件树；仅当已安装且当前 `dsh --version` 满足内置插件 `engines.dsh` 的 `>=下限` 时执行 `dsh plugin --profile web add file:<内置目录>`，不满足、范围非 `>=下限` 或存在损坏 bundle 时跳过并保留旧副本；未安装不自动补装。单测覆盖内容比较、预发布 semver 门槛与 fake dsh 调用参数。更新成功后若主窗口已挂着页面，在 GTK 主循环里重挂一次 WebView（`MainWindow::reload_after_plugin_update`）——DSH 客户端模块系统只按页面加载时的清单取插件，不向已加载页面推送新代码；插件安装子进程的 `PATH` 由 `prepend_dsh_directory` 组织：`dsh` 自己的目录、系统与 Guix 层（`/run/current-system/profile/bin`、`/run/current-system/sw/bin`、`~/.guix-home/profile/bin`、`~/.guix-profile/bin`），继承的 `PATH` 剔除 `.local/bin`（那里是 DSH Desktop 生成的私有 `pnpm` 包装脚本，其 store 与 profile 不一致，会以 `ERR_PNPM_UNEXPECTED_STORE` 失败）。
+- DSH 设置插件自动更新：bot-glance 启动时后台比对已装插件副本与内置插件的 `package.json`、`cordis.patch.yml` 与 `lib/` 文件树；仅当已安装且当前 `dsh --version` 满足内置插件 `engines.dsh` 的 `>=下限` 时执行 `dsh plugin --profile web add file:<内置目录>`，不满足、范围非 `>=下限` 或存在损坏 bundle 时跳过并保留旧副本；未安装不自动补装。单测覆盖内容比较、预发布 semver 门槛与 fake dsh 调用参数。更新成功后若主窗口已挂着页面，在 GTK 主循环里重挂一次 WebView（`MainWindow::reload_after_plugin_update`）——DSH 客户端模块系统只按页面加载时的清单取插件，不向已加载页面推送新代码；插件安装子进程的 `PATH` 由 `prepend_dsh_directory` 组织：`dsh` 自己的目录、系统与 Guix 层（`/run/current-system/profile/bin`、`/run/current-system/sw/bin`、`~/.guix-home/profile/bin`、`~/.guix-profile/bin`），继承的 `PATH` 剔除 `.local/bin`（那里是 DSH Desktop 生成的私有 `pnpm` 包装脚本，其 store 与 profile 不一致，会以 `ERR_PNPM_UNEXPECTED_STORE` 失败）。
 - 应用监视配置目录里的 `launch-url` 与 `session`：连接桥停在 5 次失败后的等待状态或等待凭据（`NeedsSetup`）状态时，凭据出现或更新会触发一次完整重连；正在重试或已经连接时不打断现有流程。
-- 首次打开引导：首次运行自动打开主窗口显示五步欢迎向导（欢迎 → 带开关的清单安装 dsh-glance 设置插件与 DS Bot 适配插件、推荐安装 DS Bot，并直接下载桌宠素材（不安装 dsh-pet 插件）→ 连接 DSH（自动同步提示 + 手动粘贴启动行）→ 操作说明 → 完成）；引导状态与悬浮窗操作气泡标记记在独立的 `ui-state` 文件里。管理目录 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets` 优先于旧 dsh-pet profile 素材且不叠加其用户主配置；下载完成后文件监视会即时把悬浮徽章换成原生桌宠。凭据缺失/会话失效不进入 5 次退避，直接进入 `NeedsSetup` 连接引导（§4.8）。
-- 多语言支持（§4.9）：Rust 原生界面与 DSH 插件/设置页支持 `zh-CN`（默认）与 `en`；`config.toml` 的 `[ui].language` 合法值 `"zh-CN"`/`"en"`/`"auto"`，`DSH_GLANCE_LANG` 优先级最高；仅配置值精确为 `"auto"` 时探测系统/浏览器语言，缺失/旧配置/非法值按 `zh-CN` 处理；Rust 原生界面重启生效（热重载只记提示重启日志），插件宿主每次请求解析、设置页自动保存后语言变化时强制刷新 `GET /api/dsh-glance/i18n` 即时切换；插件新增该字典路由，`GET /config` 的 `config.ui.language` 与 schema 元数据统一为 `schema.<section>.<name>.label|note|placeholder|option.<norm>`。宿主的字典不再在模块加载时固化：`dsh web` 是常驻进程，`lib/i18n.js` 每次取字典先比对两份 JSON 的修改时间，变了就重读，所以插件更新文案后不重启 `dsh web`、刷新页面即可拿到；重读失败（文件正被编辑、JSON 暂时不合法）沿用上一份有效字典并告警，首次读取失败照旧抛错。`--status` 与 `describe()` 的诊断模板、字段名保持英文不本地化（仅 `NeedsSetup`/`Failed` 失败原因按界面语言渲染并继续脱敏）。设置页显式切换语言后字典与页面立即跟随：保存后的刷新以上一次服务端确认的 `ui.language` 为基线，而不是提交时页面上的值（后者是用户刚选的新值，服务端原样回显时永远相等，会让切换语言后页面纹丝不动，直到重启）。
-- 多语言检查与测试入口：`just code-arch` 在模块边界与私有写入契约检查之外调用 `scripts/check-i18n.mjs`（Node 内置、无第三方依赖，支持 `--self-test`；校验字典对齐、schema 元数据、key 引用与硬编码，精确项放行清单 `scripts/i18n-allowlist.json`，§4.9），经 `just code-verify` 覆盖；插件测试入口 `node --test dsh-glance-plugin/test`（含 `test/i18n.test.mjs`），Rust 测试随 `just code-test`。
-- DS Bot 主题接管（`dsh-glance-plugin/lib/client.dsbot.js`，同包分块；§4.6 第 4 项只留指针）：装了 `ds-bot`（web profile 独立插件，自带一套主题系统）时把它的界面并入同一套配色，免得 DSH 主界面与 DS Bot 各用一套颜色。形态是「为插件做插件」：分块走 DSH 官方的同包分块机制（文件名 `client.<name>.js`、与入口同目录，自己 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', chunk: 'client.dsbot.js', factory })`；入口在 `deps` 里声明 `'./client.dsbot.js'` 后同步 `require`；路由为 `/plugins/dsh-glance-plugin/client.dsbot.js?rev=<rev>`，请求时读盘，新增或修改分块不必重启 `dsh web`），只暴露窄接口 `{ setTheme, clearTheme, toDsBotTheme, accentInk, BUILT_IN_THEME_IDS, HIDE_CSS }`；展示文案一律由主入口传入，分块不调 `t()`。加载器给不出分块（旧版 DSH 不认这种分块）时按「DS Bot 不在场」降级并记一条告警，设置页与配色不受影响。
+- 首次打开引导：首次运行自动打开主窗口显示五步欢迎向导（欢迎 → 带开关的清单安装 bot-glance 设置插件与 DS Bot 适配插件、推荐安装 DS Bot，并直接下载桌宠素材（不安装 dsh-pet 插件）→ 连接 DSH（自动同步提示 + 手动粘贴启动行）→ 操作说明 → 完成）；引导状态与悬浮窗操作气泡标记记在独立的 `ui-state` 文件里。管理目录 `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets` 优先于旧 dsh-pet profile 素材且不叠加其用户主配置；下载完成后文件监视会即时把悬浮徽章换成原生桌宠。凭据缺失/会话失效不进入 5 次退避，直接进入 `NeedsSetup` 连接引导（§4.8）。
+- 多语言支持（§4.9）：Rust 原生界面与 DSH 插件/设置页支持 `zh-CN`（默认）与 `en`；`config.toml` 的 `[ui].language` 合法值 `"zh-CN"`/`"en"`/`"auto"`，`BOT_GLANCE_LANG` 优先级最高；仅配置值精确为 `"auto"` 时探测系统/浏览器语言，缺失/旧配置/非法值按 `zh-CN` 处理；Rust 原生界面重启生效（热重载只记提示重启日志），插件宿主每次请求解析、设置页自动保存后语言变化时强制刷新 `GET /api/bot-glance/i18n` 即时切换；插件新增该字典路由，`GET /config` 的 `config.ui.language` 与 schema 元数据统一为 `schema.<section>.<name>.label|note|placeholder|option.<norm>`。宿主的字典不再在模块加载时固化：`dsh web` 是常驻进程，`lib/i18n.js` 每次取字典先比对两份 JSON 的修改时间，变了就重读，所以插件更新文案后不重启 `dsh web`、刷新页面即可拿到；重读失败（文件正被编辑、JSON 暂时不合法）沿用上一份有效字典并告警，首次读取失败照旧抛错。`--status` 与 `describe()` 的诊断模板、字段名保持英文不本地化（仅 `NeedsSetup`/`Failed` 失败原因按界面语言渲染并继续脱敏）。设置页显式切换语言后字典与页面立即跟随：保存后的刷新以上一次服务端确认的 `ui.language` 为基线，而不是提交时页面上的值（后者是用户刚选的新值，服务端原样回显时永远相等，会让切换语言后页面纹丝不动，直到重启）。
+- 多语言检查与测试入口：`just code-arch` 在模块边界与私有写入契约检查之外调用 `scripts/check-i18n.mjs`（Node 内置、无第三方依赖，支持 `--self-test`；校验字典对齐、schema 元数据、key 引用与硬编码，精确项放行清单 `scripts/i18n-allowlist.json`，§4.9），经 `just code-verify` 覆盖；插件测试入口 `node --test plugins/bot-glance-dsh-plugin/test`（含 `test/i18n.test.mjs`），Rust 测试随 `just code-test`。
+- DS Bot 主题接管（`plugins/bot-glance-dsh-plugin/lib/client.dsbot.js`，同包分块；§4.6 第 4 项只留指针）：装了 `ds-bot`（web profile 独立插件，自带一套主题系统）时把它的界面并入同一套配色，免得 DSH 主界面与 DS Bot 各用一套颜色。形态是「为插件做插件」：分块走 DSH 官方的同包分块机制（文件名 `client.<name>.js`、与入口同目录，自己 `window.__ModuleLoader__.load({ id: 'bot-glance-dsh-plugin', chunk: 'client.dsbot.js', factory })`；入口在 `deps` 里声明 `'./client.dsbot.js'` 后同步 `require`；路由为 `/plugins/bot-glance-dsh-plugin/client.dsbot.js?rev=<rev>`，请求时读盘，新增或修改分块不必重启 `dsh web`），只暴露窄接口 `{ setTheme, clearTheme, toDsBotTheme, accentInk, BUILT_IN_THEME_IDS, HIDE_CSS }`；展示文案一律由主入口传入，分块不调 `t()`。加载器给不出分块（旧版 DSH 不认这种分块）时按「DS Bot 不在场」降级并记一条告警，设置页与配色不受影响。
    - **接入点**：主题经 `ds-bot` 0.4.13+ 的公开注册口 `window.dshBot.registerTheme(id, theme)`（返回注销函数，保留主题的 `css` 字段）与它加载前的队列 `window.dshBotQueue`；设置壳的 `settings-theme` 样式表在 0.4.15 不随注册表更新，分块按同一份变量表同步它（见上「设置壳样式同步」）。DS Bot 不在场时永远是空操作。同一个主题注册到 5 个内置主题 id（`deepseek`/`mono`/`paper`/`moonlight`/`fei`），所以用户在 DS Bot 里选哪个内置主题，看到的都是本插件的配色。
   - **下发**：`applyTheme` 的每个分支都下发——有效方案、`palette = "dsh"`、自定义配色无效、配置读不到；字典重取成功后再下发一次，把主题名（`schema.theme.palette.option.<key>`，字典未到时先落方案 id）与指引文案换成新语言。
   - **映射**（`toDsBotTheme`）：主入口交给分块的是由暗到亮的灰阶坡道 `ramp`（`grayRamp` 各档的颜色）与浅、深两个强调色（取法同「配色注入」：深色界面下 base24 的暗色方案用亮色变体）。浅色界面：`bg = mix(ramp[top], ramp[top-1], 0.25)`、`sidebar = mix(ramp[top], ramp[top-1], 0.5)`、`bubble = ramp[top-1]`、`card = ramp[top]`、`text = user = ramp[0]`、`userText = ramp[top]`、`accent = accentLight`；深色界面：`bg = ramp[0]`、`sidebar = ramp[1]`、`bubble = ramp[2]`、`card = mix(ramp[1], ramp[2], 0.5)`、`text = user = ramp[top]`、`userText = ramp[0]`、`accent = accentDark`；坡道不足时下标两端夹紧。`palette = "dsh"` 原样回填 DS Bot 内置 DeepSeek 主题的值（`label: 'DeepSeek'`），等于不换肤。
   - **兜底**：DS Bot 里手选的强调色会盖过主题自带的，所以每个主题都带 `css` 字段，写入 `html body{--bt-accent;--bt-accent-ink}` 与 `html body[data-ds-dark-theme]{…}`；`--bt-accent-ink` 沿用 DS Bot 的判定（对白字的对比度 ≥ 4.2 用白字，否则按相对亮度在墨色 `#141414` 与白色之间取）。
-  - **隐藏**：`<style data-plugin-css="dsh-glance-dsbot">` 把 DS Bot 外观页的主题网格（`[data-tour="theme-grid"]`）、强调色行（`[data-setting="accent"]`）与「颜色」区块（`.bt-set-section:has([data-setting="color-accent"])`，不波及同样带颜色输入的「窗口背景」）设为 `display: none !important`；字体、字号、密度、窗口背景、消息布局、动效、自定义样式表与顶部预览卡保留，明暗仍由 DSH 的外观设置决定（DS Bot 的 web 设置本来就没有可见的明暗切换控件，`.bt-dsh-item[data-item="appearance"]` 在接管前后高度都为 0）。
-  - **指引**：主题区块后面插一条 `[data-dsh-glance-dsbot-note]`——`ui.dsbot.managed_note` 加按钮 `ui.dsbot.managed_go`，点击跳到本插件的导航项。DS Bot 的导航项没有稳定钩子，只能按文字匹配；那一行只在 DS Bot 自己渲染导航时取一次名字，本插件换了界面语言也不会重画，所以候选名是注册名 `'dsh-glance'` 加上各次下发时的 `t('ui.nav.label')`，点击时读最新的候选名。字典未到时不插入；文案变了原位更新（不重建节点，保住按钮上的焦点）；弹窗已开着且没有 DOM 变化时由下发主动同步。观察方式是 `body` 级 `MutationObserver` 找 `.bt-settings`，出现后再观察它的子树。
+  - **隐藏**：`<style data-plugin-css="bot-glance-dsbot">` 把 DS Bot 外观页的主题网格（`[data-tour="theme-grid"]`）、强调色行（`[data-setting="accent"]`）与「颜色」区块（`.bt-set-section:has([data-setting="color-accent"])`，不波及同样带颜色输入的「窗口背景」）设为 `display: none !important`；字体、字号、密度、窗口背景、消息布局、动效、自定义样式表与顶部预览卡保留，明暗仍由 DSH 的外观设置决定（DS Bot 的 web 设置本来就没有可见的明暗切换控件，`.bt-dsh-item[data-item="appearance"]` 在接管前后高度都为 0）。
+  - **指引**：主题区块后面插一条 `[data-bot-glance-dsbot-note]`——`ui.dsbot.managed_note` 加按钮 `ui.dsbot.managed_go`，点击跳到本插件的导航项。DS Bot 的导航项没有稳定钩子，只能按文字匹配；那一行只在 DS Bot 自己渲染导航时取一次名字，本插件换了界面语言也不会重画，所以候选名是注册名 `'bot-glance'` 加上各次下发时的 `t('ui.nav.label')`，点击时读最新的候选名。字典未到时不插入；文案变了原位更新（不重建节点，保住按钮上的焦点）；弹窗已开着且没有 DOM 变化时由下发主动同步。观察方式是 `body` 级 `MutationObserver` 找 `.bt-settings`，出现后再观察它的子树。
    - **设置壳样式同步（ds-bot 0.4.15 兼容）**：DS Bot 0.4.15 的设置壳在 `shellSheets == 0` 时安装一份静态 `style[data-dsh-bot="settings-theme"]`（`botOwnCss(themeCss(...))`），它只在设置弹窗显示时按当时主题生成一次，不订阅主题注册表；主界面 `theme` 样式订阅注册表，所以切主题后主界面会变而设置弹窗停在旧主题（或弹窗在主题注册前打开时停在 DS Bot 内置主题）。分块按 DS Bot 0.4.15 同一份 `derivePaletteTokens`/`themeVars` 公式生成 `dsBotThemeCss`，在 `setTheme`/`applyPending` 时同步已存在的 `settings-theme`，用 head `MutationObserver` 在弹窗重开/样式重建时立即同步，`clearTheme` 时恢复默认 DeepSeek 主题并断开观察器；没有 `settings-theme` 时不凭空创建（主 shell 路径继续由 DS Bot 自己的注册表更新）。`factory` 额外导出 `dsBotThemeCss` 供单测校验变量表。
    - **清理**：停用本插件时 `clearTheme()` 注销全部主题、撤掉样式与指引、断开观察器；DS Bot 的内置主题原样回来。
-   - **已知限制**：DS Bot 里自建并选中的 `my-*` 主题绕过接管；隐藏依赖 DS Bot 的 `data-setting`/`data-tour` 钩子，DS Bot 大改版后可能要调整；分块地址带的是只随入口 `client.js` 变化的版本号，只改分块不动入口时普通浏览器可能沿用缓存的旧分块（dsh-glance 自己的窗口每次用临时网络会话，不受影响）。这套机制在 DSH 0.3.0-rc.4 与 ds-bot 0.4.13/0.4.15 上验证过；设置壳样式同步依赖 0.4.15 的 `themeVars` 变量表，升级 DS Bot 后需对照其 `themeCss` 变量表复核。
-- DS-Bot 绑定接管会话管理（`pet.ds_bot_enabled` 打开且 `pet.ds_bot_id` 非空，`PetConfig::ds_bot_bound()`）：绑定后快捷输入全部发往 DS-Bot，原生会话的「新建对话」入口随之隐藏——快捷输入面板的 `wt.prompt.new_chat` 按钮（`PromptPanel::show_at` 每次展开按当前配置刷新可见性，热重载即生效）与桌宠右键菜单的 `new-chat` 项（`build_native_menu` 的 `ds_bot_bound` 参数）都不再出现；解绑后恢复。`Actions` 增加 `ds_bot_bound: Rc<dyn Fn() -> bool>` 由应用层现读 `CONFIG`，设置页热重载无需重建界面。绑定配置（开关、bot id、端点、token）**立即生效**：`reload_configuration` 解析出新的 `PromptRouting` 并发送 `BridgeCommand::UpdateRouting`，连接桥收到后更新路由（DS-Bot 路由变化时清空旧的绑定会话）；绑定配置不可用时桥返回明确的本地化错误（`mw.dsbot.endpoint_missing` / `endpoint_invalid` / `token_missing`），不静默回退到原生会话。设置页的 bot 选择是下拉框（来自 `GET /api/dsh-glance/ds-bot/bots`，保存 bot id，带刷新与错误提示）；DS-Bot API 服务默认关闭，需要先在 DS Bot 设置 → 连接 → API 启用并创建访问令牌。
-- 终端形态 `--tui`（§4.10）：`dsh-glance --tui` 在前台终端中通过 DS-Bot 本地 API 提供 bot 列表与连接状态、流式对话、bot 历史分页、审批/提问交互、取消与续流；`main.rs` 在创建 GTK Application 之前按首个参数分流，不初始化 GTK/WebKit、不依赖图形会话、不经 IPC，可与常驻 GUI 并存，退出码 0/1/2/130/143，所有退出路径恢复 raw mode/alternate screen 并发送 Show 光标。配置只读（缺失时回退 env/候选 DSH home 并提示，不创建/改写 `config.toml`），`pet.ds_bot_enabled` 不是 TUI 门控，复用 `pet.ds_bot_id`/`pet.ds_bot_endpoint`/`pet.ds_bot_token`/`dsh.home` 与 `src/ds_bot.rs` 发现顺序。`src/ds_bot.rs` 追加 DS-Bot 本地 API 客户端（health/bots/history/SSE 增量解码与 run 事件/流式发送/续流/查询/respond/cancel），既有 `list_bots`/`send_message` 语义保留；`src/tui/` 以纯状态机 + 后台 Tokio bridge + ratatui 绘制实现，并发送 Ghostty OSC 7501 程序状态（仅 stdout TTY 且 `DSH_GLANCE_PROGRAM_STATUS` 未关闭；不做 capability 探测、退出不 `clear`；§4.10 有完整契约）。i18n 新增 `tui` 双语分组（每语言 6 组、共 12 个 JSON），`check-module-boundaries.mjs` 与 `check-i18n.mjs` 覆盖 `src/tui/**`。
-- 工程治理基线见 `docs/dsh-glance/engineering/`：架构地图、决策记录与任务池持续记录模块边界、重复实现和真机受限项。当前强制校验入口为 `just code-verify`（格式、模块边界与多语言检查、Clippy、测试、check）与 `node --test dsh-glance-plugin/test`。
+   - **已知限制**：DS Bot 里自建并选中的 `my-*` 主题绕过接管；隐藏依赖 DS Bot 的 `data-setting`/`data-tour` 钩子，DS Bot 大改版后可能要调整；分块地址带的是只随入口 `client.js` 变化的版本号，只改分块不动入口时普通浏览器可能沿用缓存的旧分块（bot-glance 自己的窗口每次用临时网络会话，不受影响）。这套机制在 DSH 0.3.0-rc.4 与 ds-bot 0.4.13/0.4.15 上验证过；设置壳样式同步依赖 0.4.15 的 `themeVars` 变量表，升级 DS Bot 后需对照其 `themeCss` 变量表复核。
+- DS-Bot 绑定接管会话管理（`pet.ds_bot_enabled` 打开且 `pet.ds_bot_id` 非空，`PetConfig::ds_bot_bound()`）：绑定后快捷输入全部发往 DS-Bot，原生会话的「新建对话」入口随之隐藏——快捷输入面板的 `wt.prompt.new_chat` 按钮（`PromptPanel::show_at` 每次展开按当前配置刷新可见性，热重载即生效）与桌宠右键菜单的 `new-chat` 项（`build_native_menu` 的 `ds_bot_bound` 参数）都不再出现；解绑后恢复。`Actions` 增加 `ds_bot_bound: Rc<dyn Fn() -> bool>` 由应用层现读 `CONFIG`，设置页热重载无需重建界面。绑定配置（开关、bot id、端点、token）**立即生效**：`reload_configuration` 解析出新的 `PromptRouting` 并发送 `BridgeCommand::UpdateRouting`，连接桥收到后更新路由（DS-Bot 路由变化时清空旧的绑定会话）；绑定配置不可用时桥返回明确的本地化错误（`mw.dsbot.endpoint_missing` / `endpoint_invalid` / `token_missing`），不静默回退到原生会话。设置页的 bot 选择是下拉框（来自 `GET /api/bot-glance/ds-bot/bots`，保存 bot id，带刷新与错误提示）；DS-Bot API 服务默认关闭，需要先在 DS Bot 设置 → 连接 → API 启用并创建访问令牌。
+- 终端形态 `--tui`（§4.10）：`bot-glance --tui` 在前台终端中通过 DS-Bot 本地 API 提供 bot 列表与连接状态、流式对话、bot 历史分页、审批/提问交互、取消与续流；`main.rs` 在创建 GTK Application 之前按首个参数分流，不初始化 GTK/WebKit、不依赖图形会话、不经 IPC，可与常驻 GUI 并存，退出码 0/1/2/130/143，所有退出路径恢复 raw mode/alternate screen 并发送 Show 光标。配置只读（缺失时回退 env/候选 DSH home 并提示，不创建/改写 `config.toml`），`pet.ds_bot_enabled` 不是 TUI 门控，复用 `pet.ds_bot_id`/`pet.ds_bot_endpoint`/`pet.ds_bot_token`/`dsh.home` 与 `src/ds_bot.rs` 发现顺序。`src/ds_bot.rs` 追加 DS-Bot 本地 API 客户端（health/bots/history/SSE 增量解码与 run 事件/流式发送/续流/查询/respond/cancel），既有 `list_bots`/`send_message` 语义保留；`src/tui/` 以纯状态机 + 后台 Tokio bridge + ratatui 绘制实现，并发送 Ghostty OSC 7501 程序状态（仅 stdout TTY 且 `BOT_GLANCE_PROGRAM_STATUS` 未关闭；不做 capability 探测、退出不 `clear`；§4.10 有完整契约）。i18n 新增 `tui` 双语分组（每语言 6 组、共 12 个 JSON），`check-module-boundaries.mjs` 与 `check-i18n.mjs` 覆盖 `src/tui/**`。
+- 工程治理基线见 `docs/bot-glance/engineering/`：架构地图、决策记录与任务池持续记录模块边界、重复实现和真机受限项。当前强制校验入口为 `just code-verify`（格式、模块边界与多语言检查、Clippy、测试、check）与 `node --test plugins/bot-glance-dsh-plugin/test`。
