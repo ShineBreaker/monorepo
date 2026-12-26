@@ -107,9 +107,23 @@ func (a *App) RunPluginAction(id, action string, args map[string]any) error {
 		return errs.ErrNotFound
 	}
 	a.start("插件 "+p.Title.Text(p.ID)+": "+action, false, func(ctx context.Context, out io.Writer) error {
+		jb, hasJob := jobFromWriter(out)
+		if hasJob {
+			jb.initProgress(newJobProgress("plugin", "正在执行插件动作…",
+				stageDef("run", "执行 "+action),
+				stageDef("scan", "刷新插件状态"),
+			))
+			jb.updateProgress(func(p *JobProgress) { p.startStage("run", "正在执行 "+action+"…") })
+		}
 		lock.Lock()
 		defer lock.Unlock()
 		_, err := plugin.Run(ctx, p, action, args, root, out, a.unprivilegedEnv()...)
+		if err == nil && hasJob {
+			jb.updateProgress(func(p *JobProgress) {
+				p.finishStage("run", StageDone, "", 0)
+				p.startStage("scan", "正在刷新插件状态…")
+			})
+		}
 		a.RefreshPlugins()
 		return err
 	})

@@ -54,6 +54,9 @@ type Adapter struct {
 	// it unset and the build still runs through the runner.
 	Tree func(*buildtree.Snapshot)
 
+	// OnStepStart, when set, is called right before each pipeline step runs.
+	OnStepStart func(Step)
+
 	mu      sync.Mutex
 	out     io.Writer
 	session *priv.Session
@@ -66,6 +69,13 @@ type Adapter struct {
 // with an error instead of running.
 func NewRunner(runner *exec.Runner, client *priv.Client) *Adapter {
 	return &Adapter{exec: runner, priv: client}
+}
+
+// StepStart implements StepObserver.
+func (a *Adapter) StepStart(step Step) {
+	if a != nil && a.OnStepStart != nil {
+		a.OnStepStart(step)
+	}
 }
 
 // Output sets where the commands' output lines go and returns the

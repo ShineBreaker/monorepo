@@ -144,6 +144,12 @@ type BuildTreeRunner interface {
 	RunBuildTree(ctx context.Context, title, dir string, argv []string) (Outcome, error)
 }
 
+// StepObserver is an optional Runner capability: the pipeline notifies it
+// right before each step starts so callers can update structured stage UI.
+type StepObserver interface {
+	StepStart(step Step)
+}
+
 // ExitError is the failure of a command that was run: Code is the exit
 // code it ended with, 130 when it was cancelled, 1 when it failed
 // without an exit code of its own (it could not start). A pipeline or

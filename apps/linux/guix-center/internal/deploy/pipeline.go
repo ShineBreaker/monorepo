@@ -59,6 +59,9 @@ func pipeline(ctx context.Context, plan Plan, steps []Step, r Runner, check func
 		if ctx.Err() != nil {
 			return outcomes, fmt.Errorf("%s: %w", stepTitle(s), errs.ErrCancelled)
 		}
+		if obs, ok := r.(StepObserver); ok {
+			obs.StepStart(s)
+		}
 		out, ran, err := runStep(ctx, plan, s, r, check, d)
 		if !ran {
 			if err != nil {

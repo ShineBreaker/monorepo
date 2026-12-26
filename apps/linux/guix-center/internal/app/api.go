@@ -159,6 +159,7 @@ type Job struct {
 	LogPath    string
 	Privileged bool
 	Tree       *buildtree.Snapshot // current build tree of a watched build, nil for plain jobs
+	Progress   *JobProgress        // structured graphical progress snapshot for the UI
 }
 
 // Result is how a job ended when the caller waited for it (RunSync).

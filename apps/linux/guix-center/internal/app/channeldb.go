@@ -49,8 +49,22 @@ func (a *App) RefreshIndexesJob() (string, error) {
 	}
 	a.indexBuilding = true
 	a.mu.Unlock()
-	return a.start("重建频道索引", false, func(ctx context.Context, _ io.Writer) error {
+	return a.start("重建频道索引", false, func(ctx context.Context, out io.Writer) error {
+		jb, hasJob := jobFromWriter(out)
+		if hasJob {
+			jb.initProgress(newJobProgress("index", "正在重建本地频道索引…",
+				stageDef("scan", "扫描频道定义"),
+				stageDef("apply", "更新搜索索引"),
+			))
+			jb.updateProgress(func(p *JobProgress) { p.startStage("scan", "正在读取本地频道并解析软件包与服务…") })
+		}
 		r := a.buildIndexes(ctx)
+		if hasJob {
+			jb.updateProgress(func(p *JobProgress) {
+				p.finishStage("scan", StageDone, fmt.Sprintf("%d 个频道", len(r.data.indexes)), 0)
+				p.startStage("apply", "正在更新本地目录索引…")
+			})
+		}
 		a.mu.Lock()
 		if a.indexRevision != r.rev {
 			// 重建期间又来了请求或模型重载：交给后台循环接着跑最新

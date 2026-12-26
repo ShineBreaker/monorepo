@@ -91,20 +91,42 @@ func (a *App) Apply() (string, error) {
 	steps := applySteps(m)
 	plan := a.Plan()
 	job := a.beginJob("重建系统", true)
+	job.initProgress(newJobProgress("deploy", "正在准备重建系统…", deployStagesFor(true, steps)...))
 	go func() {
 		job.run(func(ctx context.Context, out io.Writer) error {
 			runner := a.deployRunner(out, plan.Dir)
+			runner.OnStepStart = func(st deploy.Step) {
+				job.updateProgress(func(p *JobProgress) {
+					p.startStage(string(st), "正在"+deployStageLabel(st)+"…")
+				})
+			}
 			// 预提权：密码在作业开头、用户在屏幕前时问，半小时的构建
 			// 之后不会再问第二次。用户在这里取消就是取消整个部署，
 			// 恰是正确的语义。
+			job.updateProgress(func(p *JobProgress) {
+				p.startStage("auth", "正在验证管理员权限…")
+			})
 			if err := runner.EnsureSession(ctx); err != nil {
+				job.updateProgress(func(p *JobProgress) {
+					p.finishStage("auth", StageFailed, "认证未通过", 0)
+				})
 				fmt.Fprintf(out, "! 提权失败: %v\n", err)
 				return err
 			}
+			job.updateProgress(func(p *JobProgress) {
+				p.finishStage("auth", StageDone, "已通过", 0)
+			})
 			_, err := deploy.Pipeline(ctx, plan, steps, runner,
 				func(context.Context) deploy.Outcome { return checkStep(plan) },
 				func(o deploy.Outcome) {
 					fmt.Fprintf(out, "── %s 结束 (退出码 %d, %.0f 秒)\n", o.Step, o.ExitCode, o.Seconds.Seconds())
+					job.updateProgress(func(p *JobProgress) {
+						st := StageDone
+						if o.Err != nil || o.ExitCode != 0 {
+							st = StageFailed
+						}
+						p.finishStage(string(o.Step), st, formatStageDur(o.Seconds), o.Seconds)
+					})
 				})
 			if err == nil {
 				a.recordDeployBaseline("system", "home")
@@ -133,16 +155,53 @@ func (a *App) RunStep(step deploy.Step) (string, error) {
 func (a *App) PipelineJob(plan deploy.Plan, steps []deploy.Step) JobSpec {
 	privileged := slices.Contains(steps, deploy.System)
 	run := func(ctx context.Context, out io.Writer) error {
+		jb, hasJob := jobFromWriter(out)
+		if hasJob {
+			jb.initProgress(newJobProgress("deploy", "正在准备部署流程…", deployStagesFor(privileged, steps)...))
+		}
 		runner := a.deployRunner(out, plan.Dir)
+		if hasJob {
+			runner.OnStepStart = func(st deploy.Step) {
+				jb.updateProgress(func(p *JobProgress) {
+					p.startStage(string(st), "正在"+deployStageLabel(st)+"…")
+				})
+			}
+		}
 		if privileged {
+			if hasJob {
+				jb.updateProgress(func(p *JobProgress) {
+					p.startStage("auth", "正在验证管理员权限…")
+				})
+			}
 			if err := runner.EnsureSession(ctx); err != nil {
+				if hasJob {
+					jb.updateProgress(func(p *JobProgress) {
+						p.finishStage("auth", StageFailed, "认证未通过", 0)
+					})
+				}
 				fmt.Fprintf(out, "! 提权失败: %v\n", err)
 				return err
+			}
+			if hasJob {
+				jb.updateProgress(func(p *JobProgress) {
+					p.finishStage("auth", StageDone, "已通过", 0)
+				})
 			}
 		}
 		_, err := deploy.Pipeline(ctx, plan, steps, runner,
 			func(context.Context) deploy.Outcome { return checkStep(plan) },
-			func(o deploy.Outcome) { noteOutcome(out, o) })
+			func(o deploy.Outcome) {
+				noteOutcome(out, o)
+				if hasJob {
+					jb.updateProgress(func(p *JobProgress) {
+						st := StageDone
+						if o.Err != nil || o.ExitCode != 0 {
+							st = StageFailed
+						}
+						p.finishStage(string(o.Step), st, formatStageDur(o.Seconds), o.Seconds)
+					})
+				}
+			})
 		if err == nil {
 			// 成功的部署把基线记入快照链：待应用对比由此能以
 			// 部署时的展开配置为旧侧。记录失败不否定已完成的部署。
@@ -214,11 +273,29 @@ func (a *App) CommandJob(title string, privileged bool, dir string, argv []strin
 		}
 	}
 	run := func(ctx context.Context, out io.Writer) error {
+		jb, hasJob := jobFromWriter(out)
 		runner := a.deployRunner(out, dir)
 		if privileged {
 			if err := runner.EnsureSession(ctx); err != nil {
+				if hasJob {
+					jb.updateProgress(func(p *JobProgress) {
+						if p.stageIndex("auth") >= 0 {
+							p.finishStage("auth", StageFailed, "认证未通过", 0)
+						}
+					})
+				}
 				fmt.Fprintf(out, "! 提权失败: %v\n", err)
 				return err
+			}
+			if hasJob {
+				jb.updateProgress(func(p *JobProgress) {
+					if idx := p.stageIndex("auth"); idx >= 0 {
+						p.finishStage("auth", StageDone, "已通过", 0)
+						if idx+1 < len(p.Stages) {
+							p.startStage(p.Stages[idx+1].ID, "正在"+p.Stages[idx+1].Label+"…")
+						}
+					}
+				})
 			}
 		}
 		o, err := deploy.RunCommand(ctx, runner, privileged, title, dir, argv)
@@ -255,15 +332,41 @@ func (a *App) PrepareRollBack(layer guixstate.Layer, to int) (PreparedJob, error
 	title := fmt.Sprintf("回滚 %s 到第 %d 代", layer, to)
 	return PreparedJob{Argv: slices.Clone(argv), Start: func() string {
 		return a.start(title, privileged, func(ctx context.Context, w io.Writer) error {
+			jb, hasJob := jobFromWriter(w)
+			if hasJob {
+				stages := []JobStage{stageDef("switch", fmt.Sprintf("切换至第 %d 代", to)), stageDef("refresh", "刷新系统状态")}
+				if privileged {
+					stages = append([]JobStage{stageDef("auth", "验证权限")}, stages...)
+				}
+				jb.initProgress(newJobProgress("rollback", "正在准备回滚…", stages...))
+			}
 			runner := a.deployRunner(w, plan.Dir)
 			if privileged {
+				if hasJob {
+					jb.updateProgress(func(p *JobProgress) { p.startStage("auth", "正在验证管理员权限…") })
+				}
 				if err := runner.EnsureSession(ctx); err != nil {
+					if hasJob {
+						jb.updateProgress(func(p *JobProgress) { p.finishStage("auth", StageFailed, "认证未通过", 0) })
+					}
 					fmt.Fprintf(w, "! 提权失败: %v\n", err)
 					return err
 				}
+				if hasJob {
+					jb.updateProgress(func(p *JobProgress) { p.finishStage("auth", StageDone, "已通过", 0) })
+				}
+			}
+			if hasJob {
+				jb.updateProgress(func(p *JobProgress) { p.startStage("switch", fmt.Sprintf("正在切换到第 %d 代…", to)) })
 			}
 			if _, err := deploy.RunCommand(ctx, runner, privileged, title, plan.Dir, argv); err != nil {
 				return err
+			}
+			if hasJob {
+				jb.updateProgress(func(p *JobProgress) {
+					p.finishStage("switch", StageDone, "", 0)
+					p.startStage("refresh", "正在刷新系统状态…")
+				})
 			}
 			a.RefreshSnapshot()
 			return nil
@@ -280,12 +383,41 @@ func (a *App) DeleteGenerations(layer guixstate.Layer, olderThan time.Duration) 
 	if layer == guixstate.Home {
 		root := a.Plan().Dir
 		id := a.start("修剪 Home 世代", false, func(ctx context.Context, out io.Writer) error {
+			if jb, ok := jobFromWriter(out); ok {
+				jb.initProgress(newJobProgress("prune", "正在清理过期 Home 世代…", stageDef("prune", "删除过期世代")))
+				jb.updateProgress(func(p *JobProgress) { p.startStage("prune", "正在清理过期 Home 世代…") })
+			}
 			_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), false, "修剪 Home 世代", "", []string{guixstate.GuixPath(), "home", "delete-generations", spec})
 			return err
 		})
 		return id, nil
 	}
-	return a.runGuixPrivileged("修剪系统世代", "system", "delete-generations", spec)
+	plan := a.Plan()
+	argv := plan.Timemachine("system", "delete-generations", spec)
+	if err := (priv.Request{Argv: argv, Dir: plan.Dir, Env: []string{"GUIX_CONFIG_ROOT=" + plan.Dir}}).Validate(); err != nil {
+		return "", err
+	}
+	return a.start("修剪系统世代", true, func(ctx context.Context, out io.Writer) error {
+		jb, hasJob := jobFromWriter(out)
+		if hasJob {
+			jb.initProgress(newJobProgress("prune", "正在准备修剪系统世代…", stageDef("auth", "验证权限"), stageDef("prune", "删除过期世代")))
+			jb.updateProgress(func(p *JobProgress) { p.startStage("auth", "正在验证管理员权限…") })
+		}
+		runner := a.deployRunner(out, plan.Dir)
+		if err := runner.EnsureSession(ctx); err != nil {
+			fmt.Fprintf(out, "! 提权失败: %v\n", err)
+			return err
+		}
+		if hasJob {
+			jb.updateProgress(func(p *JobProgress) {
+				p.finishStage("auth", StageDone, "已通过", 0)
+				p.startStage("prune", "正在清理过期系统世代…")
+			})
+		}
+		o, err := deploy.RunCommand(ctx, runner, true, "修剪系统世代", plan.Dir, argv)
+		noteOutcome(out, o)
+		return err
+	}), nil
 }
 
 // CollectGarbage runs guix gc; freeSpace like "20G" or "" for -C.
@@ -332,15 +464,32 @@ func (a *App) ServiceAction(layer guixstate.Layer, action, name string) (string,
 	}
 	argv = append(argv, operands...)
 	root := a.Plan().Dir
-	title := "herd " + action + " " + name
+	title := serviceActionTitle(action, name)
 	privileged := layer == guixstate.System
 	id := a.start(title, privileged, func(ctx context.Context, out io.Writer) error {
+		jb, hasJob := jobFromWriter(out)
+		if hasJob {
+			stages := []JobStage{stageDef("exec", title)}
+			if privileged {
+				stages = append([]JobStage{stageDef("auth", "验证权限")}, stages...)
+			}
+			jb.initProgress(newJobProgress("service", "正在"+title+"…", stages...))
+		}
 		runner := a.deployRunner(out, root)
 		if privileged {
+			if hasJob {
+				jb.updateProgress(func(p *JobProgress) { p.startStage("auth", "正在验证管理员权限…") })
+			}
 			if err := runner.EnsureSession(ctx); err != nil {
 				fmt.Fprintf(out, "! 提权失败: %v\n", err)
 				return err
 			}
+			if hasJob {
+				jb.updateProgress(func(p *JobProgress) { p.finishStage("auth", StageDone, "已通过", 0) })
+			}
+		}
+		if hasJob {
+			jb.updateProgress(func(p *JobProgress) { p.startStage("exec", "正在"+title+"…") })
 		}
 		_, err := deploy.RunCommand(ctx, runner, privileged, title, "", argv)
 		return err
@@ -529,8 +678,19 @@ func (a *App) GitCommit(root, message string) (string, error) {
 		return "", err
 	}
 	id := a.start("提交配置", false, func(ctx context.Context, out io.Writer) error {
+		jb, hasJob := jobFromWriter(out)
+		if hasJob {
+			jb.initProgress(newJobProgress("git", "正在提交配置改动…", stageDef("commit", "写入提交"), stageDef("status", "刷新仓库状态")))
+			jb.updateProgress(func(p *JobProgress) { p.startStage("commit", "正在将已暂存改动写入仓库…") })
+		}
 		_, err := g.Commit(ctx, message)
 		if err == nil {
+			if hasJob {
+				jb.updateProgress(func(p *JobProgress) {
+					p.finishStage("commit", StageDone, "", 0)
+					p.startStage("status", "正在刷新仓库状态…")
+				})
+			}
 			a.GitStatus()
 		}
 		return err

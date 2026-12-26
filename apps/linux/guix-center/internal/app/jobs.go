@@ -59,7 +59,13 @@ const jobEventInterval = 100 * time.Millisecond
 
 func (a *App) beginJob(title string, privileged bool) runningJob {
 	ctx, cancel := context.WithCancel(context.Background())
-	j := &Job{StartedAt: time.Now(), Title: title, State: "running", Privileged: privileged}
+	j := &Job{
+		StartedAt:  time.Now(),
+		Title:      title,
+		State:      "running",
+		Privileged: privileged,
+		Progress:   newJobProgress("generic", "正在准备…"),
+	}
 	// 作业日志留下面板看到的一切：特权命令、插件动作与各步的结局行都经
 	// 作业的输出流，这里是它们唯一的汇合处。日志建不出来不挡作业（回滚
 	// 这类救火操作不能因为写不了日志而拒绝执行），面板留一行说明。
@@ -152,10 +158,12 @@ func (j runningJob) Write(p []byte) (int, error) {
 	for _, line := range commits {
 		j.job.appendLine(line)
 		j.logLine(line)
+		j.job.Progress.ingestLine(line)
 	}
 	if open {
 		j.job.appendLine(live)
 		term.pending = true
+		j.job.Progress.ingestLine(live)
 	}
 	out := j.app.Output
 	j.app.mu.Unlock()
@@ -274,6 +282,7 @@ func (j runningJob) run(fn func(context.Context, io.Writer) error) error {
 		j.job.appendLine("! " + err.Error())
 		j.logLine("! " + err.Error())
 	}
+	j.job.Progress.finishJob(j.job.State, err)
 	delete(j.app.cancels, j.job.ID)
 	if j.log != nil {
 		fmt.Fprintf(j.log, "# %s exit %d %s\n", j.job.State, exitCode(j.job.Code, err), time.Now().Format(time.RFC3339))
@@ -298,6 +307,7 @@ func (j runningJob) setTree(snap *buildtree.Snapshot) {
 	}
 	j.app.mu.Lock()
 	j.job.Tree = snap
+	j.job.Progress.applyTree(snap)
 	id := j.job.ID
 	j.app.mu.Unlock()
 	j.app.emit(Event{Kind: JobTree, Err: nil, ID: id, Tree: snap})
@@ -337,6 +347,7 @@ func (a *App) Jobs() []*Job {
 	for _, j := range slices.Backward(a.jobs) {
 		snapshot := *j
 		snapshot.Lines = slices.Clone(j.Lines)
+		snapshot.Progress = j.Progress.Clone()
 		out = append(out, &snapshot)
 	}
 	return out

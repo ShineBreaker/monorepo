@@ -63,6 +63,18 @@ func (a *App) PullChannels(names ...string) (string, error) {
 		title = "更新频道（" + strings.Join(selected, "、") + "）"
 	}
 	return a.start(title, false, func(ctx context.Context, out io.Writer) error {
+		jb, hasJob := jobFromWriter(out)
+		if hasJob {
+			jb.initProgress(newJobProgress("channels", "正在准备更新频道…",
+				stageDef("resolve", "同步频道源码"),
+				stageDef("pull-build", "构建频道环境"),
+				stageDef("lock", "锁定频道版本"),
+				stageDef("index", "刷新本地索引"),
+			))
+			jb.updateProgress(func(p *JobProgress) {
+				p.startStage("resolve", "正在检查待更新的频道清单…")
+			})
+		}
 		channelsFile := repo.Abs(repo.Channels)
 		if len(selected) == 0 {
 			// 全量更新：先枚举 channels.scm 里的全部浮动频道，再并行解析
@@ -101,6 +113,19 @@ func (a *App) PullChannels(names ...string) (string, error) {
 				defer os.Remove(pinned)
 			}
 		} else if len(selected) > 0 {
+			if hasJob {
+				jb.updateProgress(func(p *JobProgress) {
+					p.upsertItem(JobItem{
+						ID:       "ch:" + selected[0],
+						Kind:     "channel",
+						Label:    selected[0],
+						Status:   StageRunning,
+						Detail:   "拉取最新提交",
+						Progress: -1,
+					})
+					p.Summary = "正在同步频道 " + selected[0] + "…"
+				})
+			}
 			pinned, err := synthesizePartialChannels(ctx, a, repo, selected, nil)
 			if err != nil {
 				return err
@@ -110,6 +135,12 @@ func (a *App) PullChannels(names ...string) (string, error) {
 				defer os.Remove(pinned)
 			}
 		}
+		if hasJob {
+			jb.updateProgress(func(p *JobProgress) {
+				p.finishStage("resolve", StageDone, "", 0)
+				p.startStage("pull-build", "正在构建并切换新频道环境…")
+			})
+		}
 		argv := []string{guixstate.GuixPath(), "pull", "-C", channelsFile}
 		if _, err := deploy.RunCommand(ctx, a.deployRunner(out, repo.Root), false, title, repo.Root, argv); err != nil {
 			return err
@@ -117,9 +148,29 @@ func (a *App) PullChannels(names ...string) (string, error) {
 		// 更新成功后自动锁定：部署走 channel.lock，不重新锁定的话
 		// 刚拉到的包能搜到却装不上。锁定失败不掩盖已经成功的更新，
 		// 返回组合错误让两个事实都出现在作业输出里。
+		if hasJob {
+			jb.updateProgress(func(p *JobProgress) {
+				p.finishStage("pull-build", StageDone, "", 0)
+				p.startStage("lock", "正在写入 channel.lock 锁定当前版本…")
+			})
+		}
 		a.RefreshSnapshot()
 		if err := a.lockChannelsInline(ctx, out, repo); err != nil {
+			if hasJob {
+				jb.updateProgress(func(p *JobProgress) {
+					p.finishStage("lock", StageFailed, "自动锁定失败", 0)
+				})
+			}
 			fmt.Fprintf(out, "自动锁定失败: %v（更新本身已成功，可手动锁定）\n", err)
+		} else if hasJob {
+			jb.updateProgress(func(p *JobProgress) {
+				p.finishStage("lock", StageDone, "已锁定", 0)
+			})
+		}
+		if hasJob {
+			jb.updateProgress(func(p *JobProgress) {
+				p.startStage("index", "正在触发本地频道索引更新…")
+			})
 		}
 		a.RefreshIndexes()
 		a.GitStatus()
@@ -463,8 +514,17 @@ func (a *App) LockChannels() error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return a.beginJob("锁定频道", false).run(func(ctx context.Context, _ io.Writer) error {
-		out, _, err := a.runner.Run(ctx, exec.Job{
+	return a.beginJob("锁定频道", false).run(func(ctx context.Context, out io.Writer) error {
+		jb, hasJob := jobFromWriter(out)
+		if hasJob {
+			jb.initProgress(newJobProgress("channels", "正在读取当前频道版本…",
+				stageDef("describe", "读取当前版本"),
+				stageDef("write", "写入 channel.lock"),
+				stageDef("index", "刷新本地索引"),
+			))
+			jb.updateProgress(func(p *JobProgress) { p.startStage("describe", "正在读取当前已部署频道提交…") })
+		}
+		outBytes, _, err := a.runner.Run(ctx, exec.Job{
 			Title: "锁定频道",
 			Dir:   repo.Root,
 			Argv:  []string{guixstate.GuixPath(), "describe", "-f", "channels"},
@@ -473,15 +533,27 @@ func (a *App) LockChannels() error {
 		if err != nil {
 			return err
 		}
-		if _, err := guixstate.ParseChannelLock(out); err != nil {
+		if _, err := guixstate.ParseChannelLock(outBytes); err != nil {
 			return fmt.Errorf("guix describe 的频道锁无效: %w", err)
+		}
+		if hasJob {
+			jb.updateProgress(func(p *JobProgress) {
+				p.finishStage("describe", StageDone, "", 0)
+				p.startStage("write", "正在写入 channel.lock…")
+			})
 		}
 		m := a.Model()
 		if m == nil {
 			return errs.ErrNotFound
 		}
-		if err := a.writeChanges(m, []config.Change{{File: rel, Old: old, New: out, Summary: "锁定频道"}}); err != nil {
+		if err := a.writeChanges(m, []config.Change{{File: rel, Old: old, New: outBytes, Summary: "锁定频道"}}); err != nil {
 			return err
+		}
+		if hasJob {
+			jb.updateProgress(func(p *JobProgress) {
+				p.finishStage("write", StageDone, "", 0)
+				p.startStage("index", "正在刷新本地索引…")
+			})
 		}
 		a.RefreshIndexes()
 		return nil

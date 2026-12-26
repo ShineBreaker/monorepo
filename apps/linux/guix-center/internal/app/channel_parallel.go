@@ -141,6 +141,23 @@ func (a *App) resolveChannelsParallel(ctx context.Context, channelsFile, dir str
 	}
 	defer os.Remove(script)
 	fmt.Fprintf(out, "并行解析 %d 个频道: %s\n", len(names), strings.Join(names, "、"))
+	jb, hasJob := jobFromWriter(out)
+	if hasJob {
+		jb.updateProgress(func(p *JobProgress) {
+			for _, name := range names {
+				p.upsertItem(JobItem{
+					ID:       "ch:" + name,
+					Kind:     "channel",
+					Label:    name,
+					Status:   StageRunning,
+					Detail:   "拉取最新提交",
+					Progress: -1,
+				})
+			}
+			p.Summary = fmt.Sprintf("正在并行同步 %d 个频道（0/%d）…", len(names), len(names))
+			p.Metric = fmt.Sprintf("0 / %d 个频道", len(names))
+		})
+	}
 	type resolved struct {
 		name    string
 		commit  string
@@ -183,18 +200,59 @@ func (a *App) resolveChannelsParallel(ctx context.Context, channelsFile, dir str
 	}
 	commits := make(map[string]string, len(names))
 	var failures []string
+	doneCount := 0
 	for range names {
 		r := <-results
 		if ctx.Err() != nil || errors.Is(r.err, errs.ErrCancelled) {
 			return nil, errs.ErrCancelled
 		}
+		doneCount++
 		if r.err != nil {
 			fmt.Fprintf(out, "✗ %s 解析失败: %s\n", r.name, oneLine(r.err.Error()))
 			failures = append(failures, r.name+"："+oneLine(r.err.Error()))
+			if hasJob {
+				errNote := oneLine(r.err.Error())
+				jb.updateProgress(func(p *JobProgress) {
+					p.upsertItem(JobItem{
+						ID:     "ch:" + r.name,
+						Kind:   "channel",
+						Label:  r.name,
+						Status: StageFailed,
+						Detail: errNote,
+					})
+				})
+			}
 			continue
 		}
 		commits[r.name] = r.commit
 		fmt.Fprintf(out, "✓ %s → %s\n", r.name, shortCommit(r.commit))
+		if hasJob {
+			short := shortCommit(r.commit)
+			dur := formatStageDur(r.seconds)
+			jb.updateProgress(func(p *JobProgress) {
+				detail := "已同步"
+				if dur != "" {
+					detail = "已同步 · " + dur
+				}
+				p.upsertItem(JobItem{
+					ID:       "ch:" + r.name,
+					Kind:     "channel",
+					Label:    r.name,
+					Meta:     short,
+					Status:   StageDone,
+					Detail:   detail,
+					Progress: 1,
+				})
+				frac := float64(doneCount) / float64(len(names))
+				if idx := p.stageIndex("resolve"); idx >= 0 {
+					p.Stages[idx].Progress = frac
+					p.Stages[idx].Detail = fmt.Sprintf("%d/%d", doneCount, len(names))
+				}
+				p.Metric = fmt.Sprintf("%d / %d 个频道", doneCount, len(names))
+				p.Summary = fmt.Sprintf("正在并行同步 %d 个频道（已完成 %d/%d）…", len(names), doneCount, len(names))
+				p.recomputePercent()
+			})
+		}
 	}
 	if len(failures) > 0 {
 		return nil, fmt.Errorf("频道解析失败: %s: %w", strings.Join(failures, "；"), errs.ErrValidation)

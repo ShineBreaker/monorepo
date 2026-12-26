@@ -97,12 +97,38 @@ func (a *App) GarbageJob(freeSpace string) (JobSpec, error) {
 		args = []string{"gc", "--free-space", freeSpace}
 	}
 	plan := a.Plan()
-	return a.CommandJob("垃圾回收", true, plan.Dir, plan.Timemachine(args...))
+	spec, err := a.CommandJob("垃圾回收", true, plan.Dir, plan.Timemachine(args...))
+	if err != nil {
+		return JobSpec{}, err
+	}
+	inner := spec.Run
+	spec.Run = func(ctx context.Context, out io.Writer) error {
+		if jb, ok := jobFromWriter(out); ok {
+			jb.initProgress(newJobProgress("gc", "正在准备垃圾回收…",
+				stageDef("auth", "验证权限"),
+				stageDef("scan", "扫描活动引用"),
+				stageDef("sweep", "清理过期产物"),
+			))
+			jb.updateProgress(func(p *JobProgress) { p.startStage("auth", "正在验证管理员权限…") })
+		}
+		return inner(ctx, out)
+	}
+	return spec, nil
 }
 
 // LocateJob 更新用户的 locate 数据库；不需要特权。
 func (a *App) LocateJob() JobSpec {
 	spec, _ := a.CommandJob("更新 locate 数据库", false, "", []string{guixstate.GuixPath(), "locate", "--update"})
+	inner := spec.Run
+	spec.Run = func(ctx context.Context, out io.Writer) error {
+		if jb, ok := jobFromWriter(out); ok {
+			jb.initProgress(newJobProgress("locate", "正在更新文件检索数据库…",
+				stageDef("locate", "扫描并写入索引"),
+			))
+			jb.updateProgress(func(p *JobProgress) { p.startStage("locate", "正在更新本地文件检索数据库…") })
+		}
+		return inner(ctx, out)
+	}
 	return spec
 }
 
