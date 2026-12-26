@@ -68,6 +68,9 @@ class TodoViewModel
         private val _isWriting = MutableStateFlow(false)
         val isWriting: StateFlow<Boolean> = _isWriting.asStateFlow()
 
+        private val _isRefreshing = MutableStateFlow(false)
+        val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
         private val _filter = MutableStateFlow(TodoFilter.ALL)
         val filter: StateFlow<TodoFilter> = _filter.asStateFlow()
 
@@ -107,19 +110,24 @@ class TodoViewModel
          */
         fun refresh() {
             viewModelScope.launch {
-                _orgFileUri.value = orgRepository.getOrgFileUri()
-                when (val result = orgRepository.readTodos()) {
-                    is OrgTodoRepository.ReadResult.Success ->
-                        _uiState.value =
-                            TodoUiState.Ready(
-                                notes = result.file.notes,
-                                states = result.file.states,
-                                fileName = result.fileName,
-                            )
-                    OrgTodoRepository.ReadResult.NoFile ->
-                        _uiState.value = TodoUiState.NoFile
-                    is OrgTodoRepository.ReadResult.Error ->
-                        _uiState.value = TodoUiState.Error(result.message, result.permissionError)
+                _isRefreshing.value = true
+                try {
+                    _orgFileUri.value = orgRepository.getOrgFileUri()
+                    when (val result = orgRepository.readTodos()) {
+                        is OrgTodoRepository.ReadResult.Success ->
+                            _uiState.value =
+                                TodoUiState.Ready(
+                                    notes = result.file.notes,
+                                    states = result.file.states,
+                                    fileName = result.fileName,
+                                )
+                        OrgTodoRepository.ReadResult.NoFile ->
+                            _uiState.value = TodoUiState.NoFile
+                        is OrgTodoRepository.ReadResult.Error ->
+                            _uiState.value = TodoUiState.Error(result.message, result.permissionError)
+                    }
+                } finally {
+                    _isRefreshing.value = false
                 }
             }
         }
@@ -149,6 +157,28 @@ class TodoViewModel
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "切换待办状态失败", e)
+                    _uiState.value = TodoUiState.Error(e.message ?: "写入失败", e is SecurityException)
+                } finally {
+                    _isWriting.value = false
+                }
+                reloadAfterWrite()
+            }
+        }
+
+        /**
+         * 按行号撤销刚才的完成状态切换（切回原状态后自动重载）
+         */
+        fun undoToggleAtLine(lineIndex: Int) {
+            if (_isWriting.value) return
+            viewModelScope.launch {
+                _isWriting.value = true
+                try {
+                    val ok = orgRepository.toggleNoteAtLine(lineIndex)
+                    if (!ok) {
+                        Log.w(TAG, "撤销切换失败，条目行已失效: line=$lineIndex")
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "撤销切换失败", e)
                     _uiState.value = TodoUiState.Error(e.message ?: "写入失败", e is SecurityException)
                 } finally {
                     _isWriting.value = false

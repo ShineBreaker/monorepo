@@ -1,12 +1,14 @@
 package com.dakala.app.ui.components
 
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,8 +21,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.*
@@ -28,15 +32,24 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import com.dakala.app.R
 import com.dakala.app.data.local.entity.CustomCheckItem
 import com.dakala.app.domain.model.CustomCheckStatus
+import com.dakala.app.domain.model.DailyRhythmSummary
 import com.dakala.app.domain.model.StatusGroup
+import com.dakala.app.ui.util.AppIconCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -47,58 +60,64 @@ private const val CARD_ICON_TARGET_PX = 192
 private const val PREVIEW_ICON_TARGET_PX = 320
 
 /**
- * 采样解码图片图标：先探 bounds 再按目标边长算 2 的幂采样率二次解码，
- * 避免相机原图整张进内存；失败返回 null（调用方回退首字母）。
- */
-private fun decodeSampledIcon(
-    context: Context,
-    uri: Uri,
-    targetPx: Int,
-): Bitmap? =
-    try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, bounds)
-        }
-        var sampleSize = 1
-        while (bounds.outWidth / (sampleSize * 2) >= targetPx && bounds.outHeight / (sampleSize * 2) >= targetPx) {
-            sampleSize *= 2
-        }
-        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
-        }
-    } catch (e: Exception) {
-        null
-    }
-
-/**
  * 自定义打卡列表组件
+ *
+ * 空态给出建设性引导与「添加自定义打卡」按钮；非空时顶部展示每日节奏汇总，
+ * 今日全清时展示庆祝横幅。
  */
 @Composable
 fun CustomCheckList(
     statusGroup: StatusGroup<CustomCheckStatus>,
+    summary: DailyRhythmSummary,
+    celebrationKey: Int,
     onCheckToggle: (Int, Boolean) -> Unit,
     onEdit: (CustomCheckItem) -> Unit,
     onDelete: (Int) -> Unit,
+    onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (statusGroup.isEmpty) {
-        EmptyState(
-            message = "暂无自定义打卡项\n点击下方按钮添加",
-            modifier = modifier,
-        )
+        LazyColumn(modifier = modifier.fillMaxSize()) {
+            item {
+                ConstructiveEmptyState(
+                    icon = Icons.Default.Checklist,
+                    title = stringResource(R.string.no_custom_check_items),
+                    description = stringResource(R.string.empty_custom_description),
+                    actionLabel = stringResource(R.string.add_custom_check),
+                    onAction = onAddClick,
+                    modifier = Modifier.fillParentMaxSize(),
+                )
+            }
+        }
     } else {
+        val subtitlePrefix = stringResource(R.string.tab_custom_check)
         LazyColumn(
             modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (summary.isAllClear) {
+                item(key = "custom_all_clear") {
+                    AllClearCelebrationBanner(
+                        streak = summary.currentAllClearStreak,
+                        celebrationKey = celebrationKey,
+                    )
+                }
+            }
+            if (summary.totalToday > 0) {
+                item(key = "custom_rhythm_summary") {
+                    DailyRhythmSummaryCard(
+                        summary = summary,
+                        subtitlePrefix = subtitlePrefix,
+                    )
+                }
+            }
+
             // 未完成区域
             if (statusGroup.hasIncomplete) {
-                item {
+                item(key = "custom_incomplete_header") {
                     SectionHeader(
-                        title = "未完成",
+                        title = stringResource(R.string.incomplete_section),
                         count = statusGroup.incomplete.size,
                     )
                 }
@@ -111,16 +130,17 @@ fun CustomCheckList(
                         onCheckToggle = { onCheckToggle(status.item.id, true) },
                         onEdit = { onEdit(status.item) },
                         onDelete = { onDelete(status.item.id) },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
 
             // 已完成区域
             if (statusGroup.hasCompleted) {
-                item {
+                item(key = "custom_completed_header") {
                     Spacer(modifier = Modifier.height(16.dp))
                     SectionHeader(
-                        title = "已完成",
+                        title = stringResource(R.string.completed_section),
                         count = statusGroup.completed.size,
                     )
                 }
@@ -133,6 +153,7 @@ fun CustomCheckList(
                         onCheckToggle = { onCheckToggle(status.item.id, false) },
                         onEdit = { onEdit(status.item) },
                         onDelete = { onDelete(status.item.id) },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
@@ -142,6 +163,9 @@ fun CustomCheckList(
 
 /**
  * 自定义打卡卡片组件
+ *
+ * 实心层级（未完成 surfaceContainerLow，已完成 surfaceContainerLowest），
+ * 整卡点击进入编辑；勾选按钮带触感反馈与轻弹簧缩放。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,23 +178,47 @@ fun CustomCheckCard(
 ) {
     val isCompleted = status.isCompleted
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
 
     // 展开菜单状态
     var expanded by remember { mutableStateOf(false) }
+    // 勾选瞬间轻弹一下后回落到 1f，避免已完成态图标长期偏大
+    val checkScale = remember { Animatable(1f) }
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(isCompleted) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        if (isCompleted) {
+            checkScale.animateTo(1.22f, animationSpec = tween(durationMillis = 90))
+            checkScale.animateTo(
+                1f,
+                animationSpec =
+                    spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+            )
+        } else {
+            checkScale.snapTo(1f)
+        }
+    }
 
     Card(
+        onClick = onEdit,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors =
             CardDefaults.cardColors(
                 containerColor =
                     if (isCompleted) {
-                        MaterialTheme.colorScheme.surfaceVariant
+                        MaterialTheme.colorScheme.surfaceContainerLowest
                     } else {
-                        MaterialTheme.colorScheme.surface
+                        MaterialTheme.colorScheme.surfaceContainerLow
                     },
             ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Row(
             modifier =
@@ -189,11 +237,16 @@ fun CustomCheckCard(
                 contentAlignment = Alignment.Center,
             ) {
                 if (status.item.iconType == "image") {
-                    // 显示图片图标：磁盘 IO 与解码移出组合线程
+                    // 图片图标经进程内缓存复用，解码移出组合线程
                     val bitmap by produceState<Bitmap?>(initialValue = null, status.item.iconData) {
                         value =
                             withContext(Dispatchers.IO) {
-                                decodeSampledIcon(context, status.item.iconData.toUri(), CARD_ICON_TARGET_PX)
+                                AppIconCache.getCustomCheckIcon(
+                                    context = context,
+                                    uriString = status.item.iconData,
+                                    targetPx = CARD_ICON_TARGET_PX,
+                                    rounded = false,
+                                )
                             }
                     }
                     bitmap?.let {
@@ -221,17 +274,32 @@ fun CustomCheckCard(
 
             Spacer(modifier = Modifier.width(16.dp))
 
-            // 名称
-            Text(
-                text = status.item.name,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
+            // 名称与近 7 天微节律
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = status.item.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    textDecoration = if (isCompleted) TextDecoration.LineThrough else null,
+                    color =
+                        if (isCompleted) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                MiniRhythmDots(history = status.history)
+            }
 
             // 打钩按钮 - 未完成显示空心圆，已完成显示实心勾
             IconToggleButton(
                 checked = isCompleted,
-                onCheckedChange = { onCheckToggle() },
+                onCheckedChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onCheckToggle()
+                },
             ) {
                 Icon(
                     imageVector =
@@ -247,7 +315,10 @@ fun CustomCheckCard(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                    modifier = Modifier.size(28.dp),
+                    modifier =
+                        Modifier
+                            .size(28.dp)
+                            .scale(checkScale.value),
                 )
             }
 
@@ -255,7 +326,7 @@ fun CustomCheckCard(
             Box {
                 IconButton(onClick = { expanded = true }) {
                     Icon(
-                        imageVector = Icons.Default.Edit,
+                        imageVector = Icons.Default.MoreVert,
                         contentDescription = "更多操作",
                     )
                 }
@@ -483,7 +554,12 @@ fun AddCustomCheckDialog(
                             val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
                                 value =
                                     withContext(Dispatchers.IO) {
-                                        decodeSampledIcon(context, uri, PREVIEW_ICON_TARGET_PX)
+                                        AppIconCache.getCustomCheckIcon(
+                                            context = context,
+                                            uriString = uri.toString(),
+                                            targetPx = PREVIEW_ICON_TARGET_PX,
+                                            rounded = false,
+                                        )
                                     }
                             }
                             bitmap?.let {
@@ -529,7 +605,7 @@ fun AddCustomCheckDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = {
                     if (name.isNotBlank() && iconData.isNotBlank()) {
                         onConfirm(name, iconType, iconData)
@@ -537,7 +613,15 @@ fun AddCustomCheckDialog(
                 },
                 enabled = name.isNotBlank() && iconData.isNotBlank(),
             ) {
-                Text("确定")
+                Text(
+                    stringResource(
+                        if (item == null) {
+                            R.string.custom_check_add_confirm
+                        } else {
+                            R.string.custom_check_save_changes
+                        },
+                    ),
+                )
             }
         },
         dismissButton = {

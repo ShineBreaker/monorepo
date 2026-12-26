@@ -23,11 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dakala.app.data.local.entity.AppItem
-import com.dakala.app.ui.components.drawableToBitmap
 import com.dakala.app.ui.theme.DakalaTheme
+import com.dakala.app.ui.util.AppIconCache
 import com.dakala.app.ui.viewmodel.AppSelectionViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -213,15 +213,11 @@ fun AppSelectionItem(
 ) {
     val context = LocalContext.current
 
-    // 应用图标：包管理器读取与位图转换放 IO 线程，避免滚动期间阻塞组合
+    // 应用图标经进程内缓存复用：包管理器读取与位图转换放 IO 线程，避免滚动期间阻塞组合
     val appIcon by produceState<Bitmap?>(initialValue = null, app.packageName) {
         value =
             withContext(Dispatchers.IO) {
-                try {
-                    drawableToBitmap(context.packageManager.getApplicationIcon(app.packageName))
-                } catch (e: Exception) {
-                    null
-                }
+                AppIconCache.getAppIcon(context, app.packageName, grayscale = false)
             }
     }
 
