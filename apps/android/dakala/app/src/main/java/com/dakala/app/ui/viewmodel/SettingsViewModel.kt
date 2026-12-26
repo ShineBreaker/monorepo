@@ -11,6 +11,7 @@ import com.dakala.app.domain.model.DayResetTime
 import com.dakala.app.domain.model.NotificationTime
 import com.dakala.app.domain.model.WidgetOpacity
 import com.dakala.app.widget.UsageWidgetProvider
+import com.dakala.app.widget.WidgetDataCache
 import com.dakala.app.worker.NotificationWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,8 +27,8 @@ import javax.inject.Inject
  * 设置页ViewModel
  *
  * 聚合展示与修改全部用户设置：通知时间、默认打卡时长、监控应用数、
- * Org 文件、小部件透明度。每项设置修改后立即生效并持久化到
- * app_settings 表；小部件透明度额外触发小部件重绘。
+ * Org 文件、小部件透明度。设置批量快照读取；每项设置修改后立即生效并持久化到
+ * app_settings 表；小部件相关设置写后失效缓存并触发小部件重绘。
  */
 @HiltViewModel
 class SettingsViewModel
@@ -95,12 +96,13 @@ class SettingsViewModel
          */
         fun refresh() {
             viewModelScope.launch {
-                _notificationTime.value = repository.getNotificationTime()
-                _defaultDurationThreshold.value = repository.getDefaultDurationThreshold()
-                _defaultResetTime.value = repository.getDefaultResetTime()
+                val snapshot = repository.getSettingsSnapshot()
+                _notificationTime.value = snapshot.notificationTime
+                _defaultDurationThreshold.value = snapshot.defaultDurationThreshold
+                _defaultResetTime.value = snapshot.defaultResetTime
+                _widgetOpacity.value = snapshot.widgetOpacity
+                _widgetTodoShowAll.value = snapshot.widgetTodoShowAll
                 _orgFilePath.value = orgRepository.getOrgFilePath()
-                _widgetOpacity.value = repository.getWidgetOpacity()
-                _widgetTodoShowAll.value = repository.getWidgetTodoShowAll()
             }
         }
 
@@ -136,6 +138,7 @@ class SettingsViewModel
             viewModelScope.launch {
                 repository.setDefaultResetTime(time)
                 _defaultResetTime.value = time
+                WidgetDataCache.shared.invalidateAll()
                 UsageWidgetProvider.updateWidget(getApplication())
                 Log.d(TAG, "默认重置时间已设置为: ${time.format()}")
             }
@@ -148,6 +151,8 @@ class SettingsViewModel
             viewModelScope.launch {
                 orgRepository.setOrgFile(uri)
                 _orgFilePath.value = orgRepository.getOrgFilePath()
+                WidgetDataCache.shared.invalidateAll()
+                UsageWidgetProvider.updateWidget(getApplication())
             }
         }
 
@@ -160,6 +165,7 @@ class SettingsViewModel
             viewModelScope.launch {
                 repository.setWidgetOpacity(opacity)
                 _widgetOpacity.value = opacity
+                WidgetDataCache.shared.invalidateAll()
                 UsageWidgetProvider.updateWidget(getApplication())
                 Log.d(TAG, "小部件不透明度已设置为: ${opacity.percent}%")
             }
@@ -174,6 +180,7 @@ class SettingsViewModel
             viewModelScope.launch {
                 repository.setWidgetTodoShowAll(showAll)
                 _widgetTodoShowAll.value = showAll
+                WidgetDataCache.shared.invalidateAll()
                 UsageWidgetProvider.updateWidget(getApplication())
                 Log.d(TAG, "小部件待办显示范围已设置为: showAll=$showAll")
             }

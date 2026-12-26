@@ -98,6 +98,18 @@ interface UsageRecordDao {
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdateRecords(records: List<UsageRecord>)
+
+    /**
+     * 获取指定日期（含）之后的使用记录（响应式）
+     */
+    @Query("SELECT * FROM usage_records WHERE date >= :minDate")
+    fun getRecordsSinceFlow(minDate: Int): Flow<List<UsageRecord>>
+
+    /**
+     * 获取指定日期（含）之后的使用记录（一次性查询）
+     */
+    @Query("SELECT * FROM usage_records WHERE date >= :minDate")
+    suspend fun getRecordsSince(minDate: Int): List<UsageRecord>
 }
 
 /**
@@ -118,6 +130,12 @@ interface AppSettingDao {
      */
     @Query("SELECT value FROM app_settings WHERE key = :key LIMIT 1")
     suspend fun getSetting(key: String): String?
+
+    /**
+     * 一次查询批量获取多个设置项
+     */
+    @Query("SELECT * FROM app_settings WHERE key IN (:keys)")
+    suspend fun getSettings(keys: List<String>): List<AppSetting>
 
     /**
      * 删除设置
@@ -188,4 +206,16 @@ interface CustomCheckRecordDao {
      */
     @Query("SELECT * FROM custom_check_records WHERE date = :date")
     fun getRecordsByDateFlow(date: Int): Flow<List<CustomCheckRecord>>
+
+    /**
+     * 获取指定日期（含）之后已完成的打卡记录（响应式）
+     */
+    @Query("SELECT * FROM custom_check_records WHERE date >= :minDate AND isCompleted = 1")
+    fun getCompletedRecordsSinceFlow(minDate: Int): Flow<List<CustomCheckRecord>>
+
+    /**
+     * 获取指定日期（含）之后已完成的打卡记录（一次性查询）
+     */
+    @Query("SELECT * FROM custom_check_records WHERE date >= :minDate AND isCompleted = 1")
+    suspend fun getCompletedRecordsSince(minDate: Int): List<CustomCheckRecord>
 }

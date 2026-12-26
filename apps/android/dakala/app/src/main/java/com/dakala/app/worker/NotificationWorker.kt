@@ -129,14 +129,6 @@ class NotificationWorker
             }
 
             /**
-             * 取消通知任务
-             */
-            fun cancelNotification(context: Context) {
-                WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
-                Log.d(TAG, "通知任务已取消")
-            }
-
-            /**
              * 读取设置表中的通知时间（IO）
              */
             private suspend fun readNotificationTime(context: Context): NotificationTime {
@@ -262,13 +254,11 @@ class NotificationWorker
 
             if (insufficientApps.isNotEmpty()) {
                 if (builder.isNotEmpty()) builder.append("\n")
-                builder.append(
-                    context.getString(
-                        R.string.notification_content_insufficient,
-                        insufficientApps.joinToString("、") { it.appItem.appName },
-                        insufficientApps.first().todayDurationSeconds / 60,
-                    ),
-                )
+                val appsText =
+                    insufficientApps.joinToString("、") { app ->
+                        "${app.appItem.appName}（已用${app.todayDurationFormatted}）"
+                    }
+                builder.append("时长不足：").append(appsText)
             }
 
             return builder.toString()

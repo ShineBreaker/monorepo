@@ -18,6 +18,17 @@ import kotlinx.coroutines.flow.Flow
 import java.time.Clock
 
 /**
+ * 应用设置一次性批量读取结果快照
+ */
+data class SettingsSnapshot(
+    val notificationTime: NotificationTime,
+    val defaultDurationThreshold: Int,
+    val defaultResetTime: DayResetTime,
+    val widgetOpacity: WidgetOpacity,
+    val widgetTodoShowAll: Boolean,
+)
+
+/**
  * 应用使用统计仓库
  *
  * 数据层的核心类，负责协调数据源（数据库）和业务逻辑层之间的数据交互。
@@ -115,6 +126,16 @@ class AppUsageRepository(
         usageRecordDao.insertOrUpdateRecords(records)
     }
 
+    /**
+     * 获取指定日期（含）之后的使用记录（响应式）
+     */
+    fun getUsageRecordsSinceFlow(minDate: Int): Flow<List<UsageRecord>> = usageRecordDao.getRecordsSinceFlow(minDate)
+
+    /**
+     * 获取指定日期（含）之后的使用记录（一次性查询）
+     */
+    suspend fun getUsageRecordsSince(minDate: Int): List<UsageRecord> = usageRecordDao.getRecordsSince(minDate)
+
     // ==================== 应用设置相关操作 ====================
 
     /**
@@ -202,6 +223,28 @@ class AppUsageRepository(
         appSettingDao.setSetting(AppSetting(AppSetting.KEY_WIDGET_TODO_SHOW_ALL, showAll.toString()))
     }
 
+    /**
+     * 一次批量查询并解析全部设置项
+     */
+    suspend fun getSettingsSnapshot(): SettingsSnapshot {
+        val keys =
+            listOf(
+                AppSetting.KEY_NOTIFICATION_TIME,
+                AppSetting.KEY_DEFAULT_DURATION_THRESHOLD,
+                AppSetting.KEY_DEFAULT_RESET_TIME,
+                AppSetting.KEY_WIDGET_OPACITY,
+                AppSetting.KEY_WIDGET_TODO_SHOW_ALL,
+            )
+        val values = appSettingDao.getSettings(keys).associate { it.key to it.value }
+        return SettingsSnapshot(
+            notificationTime = NotificationTime.parse(values[AppSetting.KEY_NOTIFICATION_TIME]),
+            defaultDurationThreshold = values[AppSetting.KEY_DEFAULT_DURATION_THRESHOLD]?.toIntOrNull() ?: 600,
+            defaultResetTime = DayResetTime.parse(values[AppSetting.KEY_DEFAULT_RESET_TIME]),
+            widgetOpacity = WidgetOpacity.parse(values[AppSetting.KEY_WIDGET_OPACITY]),
+            widgetTodoShowAll = values[AppSetting.KEY_WIDGET_TODO_SHOW_ALL].toBoolean(),
+        )
+    }
+
     // ==================== 自定义打卡项相关操作 ====================
 
     /**
@@ -256,4 +299,16 @@ class AppUsageRepository(
         Log.d(TAG, "切换自定义打卡状态: itemId=$itemId, isCompleted=$isCompleted")
         customCheckRecordDao.insertOrUpdateRecord(record)
     }
+
+    /**
+     * 获取指定日期（含）之后已完成的打卡记录（响应式）
+     */
+    fun getCompletedCustomCheckRecordsSinceFlow(minDate: Int): Flow<List<CustomCheckRecord>> =
+        customCheckRecordDao.getCompletedRecordsSinceFlow(minDate)
+
+    /**
+     * 获取指定日期（含）之后已完成的打卡记录（一次性查询）
+     */
+    suspend fun getCompletedCustomCheckRecordsSince(minDate: Int): List<CustomCheckRecord> =
+        customCheckRecordDao.getCompletedRecordsSince(minDate)
 }
