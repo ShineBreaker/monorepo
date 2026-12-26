@@ -191,11 +191,7 @@ func (s *Shell) pageDeployRoute(r *ui.Route) {
 		s.pageFirstRun()
 	}, func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, space0, pagePadding), style.Gap(cardGap)).Children(func() {
-			pageHeader(locales.NavDeploy(), "", func() {
-				iconTextButton(iconBook, "部署手册", func() {
-					s.openDocForCurrentRoute(true)
-				})
-			})
+			pageHeader(locales.NavDeploy(), "", nil)
 			s.deployTabBar(nil)
 			r.View(func(sub *ui.Route) {
 				switch {
@@ -292,11 +288,7 @@ func (s *Shell) deployTabBar(activeTab *ui.Signal[string]) {
 func (s *Shell) pageDeployTabs(tab string) {
 	activeTab := ui.NewSignal(tab)
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, space0, pagePadding), style.Gap(cardGap)).Children(func() {
-		pageHeader(locales.NavDeploy(), "", func() {
-			iconTextButton(iconBook, "部署手册", func() {
-				s.openDocForCurrentRoute(true)
-			})
-		})
+		pageHeader(locales.NavDeploy(), "", nil)
 		s.deployTabBar(activeTab)
 		switch tab {
 		case "history":
@@ -569,7 +561,7 @@ func (s *Shell) tabHistory() {
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Gap(sectionGap)).Children(func() {
 			s.editHistoryCard()
-			card("已部署世代", locales.HistoryHint(), func() {
+			card("已部署世代", "", func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(gapHeading)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
 						ui.Tabs(s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() {
@@ -855,14 +847,16 @@ func (s *Shell) tabChannels() {
 					s.refreshIndexCache()
 				})
 				ui.Row().Style(style.Grow(1))
-				// 勾选的频道决定「更新频道」的范围；没有勾选就是全量。
-				ui.Text(func() string {
+				// 仅在勾选频道后按需披露已选数量（渐进披露）。
+				ui.Show(func() bool {
 					_ = s.deploy.rev.Get()
-					if n := len(s.deploy.chanSel); n > 0 {
-						return locales.BatchSelectedHint(itoa(n))
-					}
-					return locales.ChannelsHint()
-				}).Style(textStyleLabelMuted(), style.SingleLine(true))
+					return len(s.deploy.chanSel) > 0
+				}, func() {
+					ui.Text(func() string {
+						_ = s.deploy.rev.Get()
+						return locales.BatchSelectedHint(itoa(len(s.deploy.chanSel)))
+					}).Style(textStyleLabelMuted(), style.SingleLine(true))
+				})
 			})
 			s.channelDirectory()
 			// 频道表随数据源版本重建；行高按行数算，重建时就地重算。
@@ -949,7 +943,7 @@ func (s *Shell) tabMaintenance() {
 							s.gc()
 						})
 					})
-					desc("需要管理员认证；只回收不再被任何世代引用的构建产物。")
+					desc("回收不再被任何世代引用的构建产物（需要管理员认证）。")
 				})
 			})
 			card(locales.SectionGenerations(), "", func() {
@@ -961,7 +955,7 @@ func (s *Shell) tabMaintenance() {
 						s.locateUpdate()
 					})
 				})
-				desc("修剪需要管理员认证，删除早于 30 天的旧世代（不可回滚）。")
+				desc("删除早于 30 天的旧世代（不可回滚，需要管理员认证）。")
 			})
 			card(locales.SectionFormat(), "", func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
@@ -973,7 +967,7 @@ func (s *Shell) tabMaintenance() {
 						s.formatAllOpen.Set(true)
 					})
 				})
-				desc("不需要管理员权限；每个重写的文件都进快照链，可随时恢复。")
+				desc("按规范格式化全部受管配置并自动留存快照，可随时恢复。")
 			})
 			ui.Column().Style(style.Height(pagePadding))
 		})

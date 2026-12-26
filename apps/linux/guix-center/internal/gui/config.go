@@ -621,11 +621,7 @@ func (s *Shell) catalogPage(kind string, header func(), collections func()) {
 // collections in the scrolling area below.
 func (s *Shell) pageSoftware() {
 	s.catalogPage("packages", func() {
-		pageHeader(locales.NavSoftware(), "", func() {
-			iconTextButton(iconBook, "软件包手册", func() {
-				s.openDocNode(guixdoc.ManualGuix, "Package Management", "", true)
-			})
-		})
+		pageHeader(locales.NavSoftware(), "", nil)
 	}, func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
 			ui.Dynamic(func() {
@@ -663,9 +659,6 @@ func (s *Shell) pageServices() {
 		pageHeader(locales.NavServices(), "", func() {
 			tonalIconButton(iconCode, "添加自定义 / 扩展服务", func() {
 				s.openServiceWizard(config.SimpleFileMap, "home")
-			})
-			iconTextButton(iconBook, "服务手册", func() {
-				s.openDocNode(guixdoc.ManualGuix, "Services", "", true)
 			})
 		})
 	}, func() {
@@ -1220,12 +1213,14 @@ func (s *Shell) collectionCard(col Collection, kind string) {
 					})
 				})
 			})
-			// 集合的元信息收成一行灰字：层级、种类、条目数、频道/分类，直接落在画布上。
+			// 集合的元信息收成一行灰字：同类型专属页省略「包集合/服务集合」重复字样。
 			meta := make([]string, 0, 4)
 			if col.Layer != "" {
 				meta = append(meta, locales.LayerName(col.Layer))
 			}
-			meta = append(meta, locales.KindName(strings.ReplaceAll(col.Kind, "-", "")))
+			if kind != "packages" && kind != "services" {
+				meta = append(meta, locales.KindName(strings.ReplaceAll(col.Kind, "-", "")))
+			}
 			if col.Count > 0 {
 				meta = append(meta, itoa(col.Count)+" 项")
 			}
@@ -2321,11 +2316,7 @@ func (s *Shell) serviceRawConfigEntry(col Collection, it Item, message, raw stri
 func (s *Shell) pageFields(group string) {
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
-			pageHeader(domainLabel(group), "", func() {
-				iconTextButton(iconBook, "配置手册", func() {
-					s.openDocForCurrentRoute(true)
-				})
-			})
+			pageHeader(domainLabel(group), "", nil)
 			// 空状态与内容都随数据版本重算：数据未到时页面不画内容。
 			ui.Show(func() bool {
 				_ = s.srcRev.Get()
@@ -3481,12 +3472,7 @@ func (s *Shell) pageFiles() {
 		s.syncGitWorkspace()
 	})
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
-		pageHeader(locales.NavFiles(), "", func() {
-			textButton(locales.ActionRefresh()).OnClick(func() {
-				s.src.RefreshFiles()
-				s.refresh()
-			})
-		})
+		pageHeader(locales.NavFiles(), "", nil)
 		ui.Split(s.config.fileSplit, func() {
 			ui.Column().Style(
 				style.Width(style.Fill),

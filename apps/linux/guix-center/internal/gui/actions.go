@@ -237,6 +237,7 @@ func (s *Shell) locateUpdate() {
 	s.startJob(locales.ActionLocateUpdate())
 }
 func (s *Shell) refresh() {
+	s.src.RefreshFiles()
 	if a := s.act(); a != nil {
 		a.Refresh()
 	}

@@ -190,25 +190,25 @@ func (msgs Messages) ActionEditSnippet() string {
 	return Catalog.Format(msgs.locale, "actionEditSnippet", nil)
 }
 
-// ActionGC says "清理存储（GC）"
+// ActionGC says "清理存储空间"
 // in the language the app shows.
 func ActionGC() string {
 	return Catalog.Say("actionGC", nil)
 }
 
-// ActionGC says "清理存储（GC）"
+// ActionGC says "清理存储空间"
 // in the language of msgs.
 func (msgs Messages) ActionGC() string {
 	return Catalog.Format(msgs.locale, "actionGC", nil)
 }
 
-// ActionLocateUpdate says "更新 locate 索引"
+// ActionLocateUpdate says "更新文件检索索引"
 // in the language the app shows.
 func ActionLocateUpdate() string {
 	return Catalog.Say("actionLocateUpdate", nil)
 }
 
-// ActionLocateUpdate says "更新 locate 索引"
+// ActionLocateUpdate says "更新文件检索索引"
 // in the language of msgs.
 func (msgs Messages) ActionLocateUpdate() string {
 	return Catalog.Format(msgs.locale, "actionLocateUpdate", nil)

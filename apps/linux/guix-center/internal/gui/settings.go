@@ -141,11 +141,7 @@ func (s *Shell) pageSettings() {
 
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
-			pageHeader(locales.NavSettings(), "", func() {
-				if s.src.Overview().RepoPath != "" {
-					iconTextButton(iconFiles, "浏览仓库文件", func() { s.navigateTo("/config/files") })
-				}
-			})
+			pageHeader(locales.NavSettings(), "", nil)
 			ui.Dynamic(func() {
 				_ = s.srcRev.Get()
 				if s.lastErr != nil {

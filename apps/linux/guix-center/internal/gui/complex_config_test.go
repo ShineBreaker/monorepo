@@ -1210,7 +1210,7 @@ func TestSectionAssetsScriptsAndSecrets(t *testing.T) {
 	tt := ui.NewTester(sh.View, 1280, 900)
 	tt.Frame()
 	for _, want := range []string{
-		"关联脚本（Tooling）",
+		"关联脚本",
 		"演示脚本",
 		"files/scripts/demo.sh",
 		"+x",
@@ -1218,7 +1218,7 @@ func TestSectionAssetsScriptsAndSecrets(t *testing.T) {
 		"缺脚本",
 		"files/scripts/missing.sh",
 		"缺失 · 创建",
-		"密钥与密文材料（Material）",
+		"密钥与凭据材料",
 		"演示密钥",
 		"在位",
 		"未就绪密钥",

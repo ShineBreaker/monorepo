@@ -417,12 +417,12 @@ func TestChannelSearchEmpty(t *testing.T) {
 	}
 }
 
-// TestMaintenanceImpactNotes 三个破坏性或重写动作都说明特权与能否撤销。
+// TestMaintenanceImpactNotes 三个维护动作简明说明影响范围、特权边界与可恢复性。
 func TestMaintenanceImpactNotes(t *testing.T) {
 	tr := renderDeploy(t, New(fakeSource{}), "/deploy/maintenance")
 	wantTexts(t, tr,
-		"需要管理员认证；只回收不再被任何世代引用的构建产物",
-		"修剪需要管理员认证",
-		"不需要管理员权限；每个重写的文件都进快照链",
+		"回收不再被任何世代引用的构建产物（需要管理员认证）。",
+		"删除早于 30 天的旧世代（不可回滚，需要管理员认证）。",
+		"按规范格式化全部受管配置并自动留存快照，可随时恢复。",
 	)
 }

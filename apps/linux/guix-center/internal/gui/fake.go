@@ -42,8 +42,8 @@ func (f fakeSource) Overview() Overview {
 		RepoPath: "~/Projects/dotfiles/guix/Guix-configs", RepoBranch: "main",
 		Jobs: []RecentJob{
 			{Title: "重建系统", State: "done", When: now.Add(-26 * time.Hour), Detail: "第 813 代，用时 6 分 12 秒"},
-			{Title: "预演", State: "done", When: now.Add(-26*time.Hour - 7*time.Minute), Detail: "derivation 2 项待构建"},
-			{Title: "应用 Home", State: "failed", When: now.Add(-30 * time.Hour), Detail: "font-maple-font-nf-cn: substitute 下载失败"},
+			{Title: "预演", State: "done", When: now.Add(-26*time.Hour - 7*time.Minute), Detail: "预演确认 2 项待构建"},
+			{Title: "应用 Home", State: "failed", When: now.Add(-30 * time.Hour), Detail: "font-maple-font-nf-cn 预编译包下载失败"},
 		},
 	}
 }

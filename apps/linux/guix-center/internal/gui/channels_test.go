@@ -19,7 +19,7 @@ func renderChannelsTab(t *testing.T, sh *Shell) *ui.Tester {
 }
 
 // TestChannelsTabToolbar 频道页工具栏：更新、锁定与刷新缓存都在，
-// 未勾选时提示是全量说明。
+// 未勾选时保持清爽无冗长提示（勾选后按需显示已选计数）。
 func TestChannelsTabToolbar(t *testing.T) {
 	sh := New(fakeSource{})
 	tr := renderChannelsTab(t, sh)
@@ -28,8 +28,8 @@ func TestChannelsTabToolbar(t *testing.T) {
 			t.Fatalf("toolbar lacks %q; texts: %q", want, tr.Texts()[:12])
 		}
 	}
-	if !tr.HasText(locales.ChannelsHint()) {
-		t.Errorf("unchecked hint should be the full-update explanation")
+	if tr.HasText(locales.BatchSelectedHint("1")) {
+		t.Errorf("unchecked toolbar should not show selection count")
 	}
 }
 
@@ -67,8 +67,8 @@ func TestChannelsTabRows(t *testing.T) {
 	}
 }
 
-// TestChannelSelectionHint 勾选后工具栏的提示换成已选计数，
-// 取消勾选回到全量说明。
+// TestChannelSelectionHint 勾选后工具栏按需显示已选计数，
+// 取消勾选后自动收起。
 func TestChannelSelectionHint(t *testing.T) {
 	sh := New(fakeSource{})
 	tr := renderChannelsTab(t, sh)
@@ -84,8 +84,8 @@ func TestChannelSelectionHint(t *testing.T) {
 		t.Fatalf("uncheck: %v", err)
 	}
 	tr.Frame()
-	if !tr.HasText(locales.ChannelsHint()) {
-		t.Errorf("hint should return to the full-update explanation")
+	if tr.HasText(locales.BatchSelectedHint("1")) {
+		t.Errorf("selection hint should disappear after unchecking")
 	}
 }
 

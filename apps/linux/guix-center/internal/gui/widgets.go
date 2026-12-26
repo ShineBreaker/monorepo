@@ -1039,19 +1039,19 @@ func prefRowLayout(last bool, label, subtitle string, compactControl bool, onDoc
 			ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
 				ui.Text(label).Style(textStyleBodySemibold(), style.SingleLine(true))
 				if onDoc != nil {
-					btn := ui.ButtonBase().Style(
-						style.Padding(space0, padBadgeX),
-						style.Radius(buttonPillRadius),
-						style.Background(fillTint),
-						style.Hover(style.Background(stateSelected)),
-						style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
+					btn := ui.ButtonBase().Label("文档").Tooltip("查看「"+label+"」文档").Style(
+						style.MinWidth(jobStageCircleSize),
+						style.MinHeight(jobStageCircleSize),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(pillRadius),
+						style.Background(style.Transparent),
+						style.Hover(style.Background(stateHover)),
+						style.Pressed(style.Background(statePressed), style.Scale(0.94)),
 						ui.Animate(trButton),
 					).OnClick(onDoc)
 					btn.Children(func() {
-						ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-							ui.Icon(iconHelp()).Style(iconSize(iconXS), style.TextColor(textAccent))
-							ui.Text("文档").Style(textStyleCaption(), style.TextColor(textAccent), style.NoWrap(true))
-						})
+						ui.Icon(iconHelp()).Style(iconSize(iconSM), style.TextColor(textSecondary))
 					})
 				}
 			})

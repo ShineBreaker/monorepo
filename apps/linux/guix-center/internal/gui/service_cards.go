@@ -460,7 +460,7 @@ func (s *Shell) sectionAssetsPanel(id string) {
 	scripts := adv.SectionScripts(id)
 	secrets := adv.SectionSecrets(id)
 	if len(scripts) > 0 {
-		listCard("关联脚本（Tooling）", "点击可在文件页编辑", func() {
+		listCard("关联脚本", "点击可在文件页编辑", func() {
 			for i, sc := range scripts {
 				script := sc
 				title := pickLangMap(script.Title, script.ID)
@@ -489,7 +489,7 @@ func (s *Shell) sectionAssetsPanel(id string) {
 		})
 	}
 	if len(secrets) > 0 {
-		listCard("密钥与密文材料（Material）", "仅探测文件是否在位", func() {
+		listCard("密钥与凭据材料", "仅探测文件是否在位", func() {
 			for i, sec := range secrets {
 				secret := sec
 				title := pickLangMap(secret.Title, secret.ID)
