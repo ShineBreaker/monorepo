@@ -99,6 +99,18 @@ fun MainScreen(
     val customCheckStatusGroup by viewModel.customCheckStatusGroup.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val todoUiState by todoViewModel.uiState.collectAsStateWithLifecycle()
+    val todoFilter by todoViewModel.filter.collectAsStateWithLifecycle()
+    val todoSelectedTag by todoViewModel.selectedTag.collectAsStateWithLifecycle()
+    val todoSearchQuery by todoViewModel.searchQuery.collectAsStateWithLifecycle()
+    val existingTodoTags =
+        remember(todoUiState) {
+            (todoUiState as? TodoUiState.Ready)
+                ?.notes
+                ?.flatMap { it.tags }
+                ?.distinct()
+                ?.sorted()
+                ?: emptyList()
+        }
     val defaultResetTime by viewModel.defaultResetTime.collectAsStateWithLifecycle()
 
     // 当前选中的Tab
@@ -393,6 +405,13 @@ fun MainScreen(
                             } else {
                                 TodoList(
                                     notes = state.notes,
+                                    filter = todoFilter,
+                                    selectedTag = todoSelectedTag,
+                                    searchQuery = todoSearchQuery,
+                                    onFilterChange = todoViewModel::setFilter,
+                                    onTagChange = todoViewModel::setSelectedTag,
+                                    onSearchQueryChange = todoViewModel::setSearchQuery,
+                                    onClearFilters = todoViewModel::clearFilters,
                                     onToggle = { note -> todoViewModel.toggleNote(note) },
                                     onEdit = { note -> editingTodo = note },
                                     modifier = Modifier.fillMaxSize(),
@@ -489,22 +508,27 @@ fun MainScreen(
 
     // 添加待办对话框
     if (showAddTodoDialog) {
-        AddTodoDialog(
-            onConfirm = { title ->
-                todoViewModel.addTodo(title)
+        val readyState = todoUiState as? TodoUiState.Ready
+        TodoEditorDialog(
+            allStates = readyState?.states?.allKeywords ?: listOf("TODO", "DONE"),
+            defaultState = readyState?.states?.defaultTodo ?: "TODO",
+            existingTags = existingTodoTags,
+            onConfirm = { title, state, priority, tags, scheduled, deadline ->
+                todoViewModel.addTodo(title, state, priority, tags, scheduled, deadline)
                 showAddTodoDialog = false
             },
             onDismiss = { showAddTodoDialog = false },
         )
     }
 
-    // 编辑待办对话框（点卡片进入；删除在其中二次确认）
+    // 编辑待办对话框（点卡片进入；删除在其中触发二次确认）
     editingTodo?.let { note ->
-        EditTodoDialog(
+        val readyState = todoUiState as? TodoUiState.Ready
+        TodoEditorDialog(
             note = note,
-            allStates =
-                (todoUiState as? TodoUiState.Ready)?.states?.allKeywords
-                    ?: listOf("TODO", "DONE"),
+            allStates = readyState?.states?.allKeywords ?: listOf("TODO", "DONE"),
+            defaultState = readyState?.states?.defaultTodo ?: "TODO",
+            existingTags = existingTodoTags,
             onConfirm = { title, state, priority, tags, scheduled, deadline ->
                 todoViewModel.updateTodo(note, title, state, priority, tags, scheduled, deadline)
                 editingTodo = null
