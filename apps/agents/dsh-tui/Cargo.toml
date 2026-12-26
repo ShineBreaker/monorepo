@@ -1,0 +1,36 @@
+[package]
+name = "dsh-tui"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96"
+license-file = "LICENSE"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+url = { version = "2", features = ["serde"] }
+libc = "0.2"
+log = { version = "0.4", features = ["std"] }
+async-channel = "2"
+base64 = "0.23"
+sha2 = "0.11"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "stream"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-tungstenite = { version = "0.30", features = ["connect", "rustls-tls-webpki-roots"] }
+ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
+crossterm = "0.29"
+tui-input = "0.15.6"
+tui-markdown = "0.3.15"
+
+# ohmyrust 工程底线：unsafe 必须带 SAFETY 说明、lint 抑制必须写理由、
+# 禁止 dbg!/todo! 与跨 await 持锁，函数不堆布尔参数。
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+todo = "warn"
+await_holding_lock = "deny"
+fn_params_excessive_bools = "deny"

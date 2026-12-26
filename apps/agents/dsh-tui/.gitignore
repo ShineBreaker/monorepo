@@ -1,0 +1,34 @@
+# Guix / direnv
+.direnv/
+target/
+dist/
+
+# External source references and API research notes
+references/
+.agents/workfile/
+
+# Session plugin scratch directory created by the host tooling
+.video_agent/
+
+# Local configuration and credentials
+web.json
+launch-url
+session
+*.tmp-*
+*.local.toml
+config.toml
+
+# Local environment files
+.env
+.env.*
+!.envrc
+
+# direnv metadata
+.denv
+
+# Editor
+*~
+
+# OS
+.DS_Store
+Thumbs.db
