@@ -3,7 +3,72 @@
 > 由《贡献与改进指南》（`docs/dakala/CONTRIBUTING.md`）维护：审计产出卡片，复核与验收写回同一张卡。
 > 本文件是仓库内唯一候选清单；下轮审计先复核旧卡（重排重要度、剔除已被提交修掉的），再取前 8 张实施。
 
-首轮审计：2026-10-19 —— 分区审计 5 个区域、产出 15 张卡，独立复核 15 张全部通过；8 张当日实施。剩余 6 张于同日第二轮全部实施完毕（见下），清单暂无待办。
+首轮审计：2026-10-19 —— 分区审计 5 个区域、产出 15 张卡，独立复核 15 张全部通过；8 张当日实施。剩余 6 张于同日第二轮全部实施完毕（见下）。
+第二轮全面升级：2026-12-27 —— 面向产品吸引力、小部件交互故障、待办全功能创建与 2026-12-02 性能复审全量落地 4 张需求/缺陷卡（`领域层-2`、`界面层-5`、`后台层-2`、`界面层-6`），并同步建立 `docs/dakala/ARCHITECTURE.md`。
+
+## 界面层-6 | 重要度 高 | 状态：已实施（476ed087）
+
+> 来源：用户需求（提升软件吸引力与日常打开动力）+ 全局设计准则合规整改。
+
+- **位置**：`ui/theme/Theme.kt`、`Typography.kt`、`ui/components/DailyMomentumComponents.kt`（新增）、`AppMonitorCard.kt`、`CustomCheckComponents.kt`、`MainActivity.kt`、`AppSelectionActivity.kt`、`SettingsActivity.kt`、`ui/viewmodel/TodoViewModel.kt`
+- **问题**：应用卡片使用大面积半透明粉红/浅绿底色（违背全局 `DESIGN.md` 第 5 条），深色模式误复用浅色容器色值；主界面无今日总览、无连击与 7 天节律反馈、无全清庆祝、无触感与乐观撤销、无下拉刷新与 Tab 计数，FAB 遮挡末行且顶部刷新按钮不刷新待办页；同时残留 3 条 `hiltViewModel` 废弃告警。
+- **目标形态与验收**：重构为 M3 实心表面层级与 WCAG AA 深色色板，新增 `DailyRhythmSummaryCard`、`MiniRhythmDots`、`AllClearCelebrationBanner`、`ConstructiveEmptyState`，补齐乐观撤销 Snackbar、`PullToRefreshBox`、Tab 未完成 `Badge`、弹窗动词+对象主按钮、`AppIconCache` 接入与 `hiltViewModel` 迁移；验收：`./gradlew :app:ktlintCheck :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug --rerun-tasks --no-configuration-cache` 全绿（159 项单测 0 失败、0 Kotlin 废弃告警）。
+- **代码依据**：原 `AppMonitorCard.kt:94` 调 `DakalaColors.getIncompleteBackground()`；`Theme.kt:105-120` 深色主题复用浅色 container 常量；`MainActivity.kt:200` 顶部刷新只调 `viewModel.refreshUsageStats()`。
+- **收益**：彻底解决界面平淡无动力与深色对比度缺陷；所有列表图标统一走 `AppIconCache` 消除滚动期重复解码。
+- **工作量**：大（10 个文件）。
+- **改动风险**：低-中（纯 UI/交互增强，保留既有业务入口与数据契约）。
+- **重要度**：高（用户首要诉求）。
+
+**复核记录**：2026-12-27 独立复核 —— 修正 3 处细节：`DailyRhythmSummaryCard` 火焰图标改用品牌主色 `primary`、`MiniRhythmDots` 完成格统一用 `DakalaColors.success()`、`CustomCheckCard` 勾选缩放改为 `Animatable` 弹起后回落 `1f`（避免已完成图标长期偏大）。
+**验收记录**：2026-12-27 —— 目标形态逐条达成；全量 `--rerun-tasks` 跑通 `ktlintCheck`、`compileDebugKotlin`（0 废弃告警）、159 项 JVM 单测与 `assembleDebug`；提交：`476ed087`。
+
+## 后台层-2 | 重要度 高 | 状态：已实施（438f6958）
+
+> 来源：用户缺陷反馈（桌面小部件完全无法交互）+ 高频动作增强需求。
+
+- **位置**：`widget/UsageWidgetProvider.kt`、`widget/WidgetService.kt`、`widget/WidgetSummaryFormatter.kt`（新增）、`widget/WidgetPalette.kt`、`res/layout/widget_*.xml`、`res/drawable/ic_add.xml` / `ic_open_in_new.xml` / `widget_progress_horizontal.xml`、`ui/MainActivity.kt`、`AndroidManifest.xml`
+- **问题**：三个 `setPendingIntentTemplate` 均误用 `PendingIntent.FLAG_IMMUTABLE`，导致 Android 12+（`targetSdk=36`）静默丢弃全部 `fillInIntent` 附加参数，应用启动、自定义打卡勾选、待办勾选在小部件上全部无反应；`onReceive` 异步分支缺 `goAsync()`；待办空态判定看全量列表而非过滤后列表导致全清后空白；小部件缺 `+` 快捷新建、直达对应 Tab 与进度概览。
+- **目标形态与验收**：三个列表模板改用显式 Component Intent + `FLAG_MUTABLE`，`onReceive` 全部异步入口统一经 `runAsync` + `goAsync()`，接入 `WidgetDataCache` + `AppIconCache` 消除双倍取数，新增顶部进度条、`+` 快捷新建、标题直达对应 Tab（`MainActivity` `singleTop`）、行内 44dp 热区与连击/紧迫度提示；验收：`WidgetSummaryFormatterTest` + 全量单测与 `ktlintCheck` 通过，逐行核对所有 `RemoteViews` 调用均在 `@RemotableViewMethod` 白名单内。
+- **代码依据**：原 `UsageWidgetProvider.kt:489,558,639` 均为 `PendingIntent.FLAG_IMMUTABLE`；`onReceive` 直接 `CoroutineScope(Dispatchers.IO).launch` 未调用 `goAsync()`。
+- **收益**：修复桌面小部件核心交互失效故障；实现零跳转完成待办勾选/自定义打卡/应用启动与一键快捷新建；消除 Provider 与 Factory 双倍查询。
+- **工作量**：大（15 个文件）。
+- **改动风险**：中（涉及 RemoteViews 反射约束与 PendingIntent 槽位管理，已通过白名单审校与按实例分槽隔离控制风险）。
+- **重要度**：高（核心功能不可用缺陷）。
+
+**复核记录**：2026-12-27 独立复核 —— 修正 3 处细节：`widget_progress_horizontal.xml` 去除 `?android:attr/...` 改用跨宿主安全具体色、小部件 Tab 标签收短为「待办 / 应用 / 打卡」防止 3×2 挤压、`MainActivity` 在 `NoFile`/`Error` 状态同步消费一次性快捷新建动作。
+**验收记录**：2026-12-27 —— 目标形态逐条达成；`WidgetSummaryFormatterTest` 8 条断言与全量门禁全绿；提交：`438f6958`。
+
+## 界面层-5 | 重要度 高 | 状态：已实施（0d348e67）
+
+> 来源：用户需求（创建待办需复用编辑待办的完整窗口）+ 待办筛选增强。
+
+- **位置**：`data/org/OrgDateUtils.kt`（新增）、`data/org/OrgWriter.kt`、`data/repository/OrgTodoRepository.kt`、`ui/viewmodel/TodoViewModel.kt`、`ui/components/TodoComponents.kt`、`ui/MainActivity.kt`、`app/src/test/.../OrgWriterTest.kt`、`OrgDateUtilsTest.kt`（新增）
+- **问题**：新建待办使用仅含单行标题框的 `AddTodoDialog`，无法在创建时设置状态、优先级、标签、计划/截止时间；列表缺乏逾期/今日截止提示与筛选搜索能力。
+- **目标形态与验收**：统一为 `TodoEditorDialog`（创建/编辑同一全功能表单，支持已有标签快捷点选与今天/明天/下周日期预设），`OrgWriter.appendNote` 支持全字段与完成态自动补 `CLOSED`，新增 `OrgDateUtils` 紧迫度与过滤纯函数及紧凑横滑筛选条；验收：`OrgWriterTest` + `OrgDateUtilsTest` 与 `ktlintCheck` 全绿。
+- **代码依据**：原 `TodoComponents.kt:190` `AddTodoDialog` 仅含一个 `OutlinedTextField`。
+- **收益**：消除创建/编辑双份表单分裂，满足用户创建即填全字段的诉求，同时提升 Org 待办检索效率。
+- **工作量**：中（9 个文件）。
+- **改动风险**：低（保留旧 4 参数 `appendNote` 重载，向后兼容）。
+- **重要度**：高（用户明确要求）。
+
+**复核记录**：2026-12-27 独立复核 —— 修正 2 处体验问题：移除 `QuickDateRow` 中与 `PlanningRow` 重复的「自定义日期/清除」按钮，将 `TodoFilterBar` 改为单行横滑 + 按需展开搜索框，避免压缩列表可视高度。
+**验收记录**：2026-12-27 —— 目标形态逐条达成；`OrgWriterTest` 与 `OrgDateUtilsTest` 全绿；提交：`0d348e67`。
+
+## 领域层-2 | 重要度 高 | 状态：已实施（abed18b9）
+
+> 来源：产品吸引力基建（连击/7天节律）+ 2026-12-02 性能专项复审 5 项全量收口 + 通知多应用时长缺陷修复。
+
+- **位置**：`domain/model/CheckInStreak.kt`（新增）、`AppMonitorStatus.kt`、`data/local/dao/AppDao.kt`、`AppUsageRepository.kt`、`ui/util/AppIconCache.kt`（新增）、`widget/WidgetDataCache.kt`（新增）、`MainViewModel.kt`、`SettingsViewModel.kt`、`NotificationWorker.kt`、`CheckInStreakTest.kt`（新增）、`WidgetDataCacheTest.kt`（新增）
+- **问题**：`usage_records` 只写不读，缺少连击与近期节律计算能力；设置页串行发 6 次查询、`MainViewModel.refreshUsageStats` 缺串行合并、图标与小部件缺进程内缓存、`NotificationWorker.cancelNotification` 零调用且多应用时长不足通知只显示首个应用分钟数。
+- **目标形态与验收**：零 Schema 迁移复用 `usage_records`/`custom_check_records` 实现宽限连击与 7 天节律纯函数，新增 `AppIconCache`（4MB LRU）与 `WidgetDataCache`（5s TTL + Epoch），串行合并刷新，单次批量读取设置，清理死代码并修复通知文案；验收：`CheckInStreakTest` + `WidgetDataCacheTest` 与 `ktlintCheck` 全绿。
+- **代码依据**：2026-12-02 性能专项复审 5 项清单与 `NotificationWorker.kt:258`。
+- **收益**：locality + 可测性 + 性能全中，为 Chunk 3/4 提供稳定基建且零数据库迁移风险。
+- **工作量**：大（11 个文件）。
+- **改动风险**：低（纯增量纯函数、只读历史查询与进程内缓存）。
+- **重要度**：高（性能债总收口 + 吸引力基石）。
+
+**复核记录**：2026-12-27 独立复核 —— 修正 `AppIconCache.toRoundedBitmap` 移除多余 `BitmapShader` 并改为居中裁剪避免非方形图片拉伸；清理 `MainViewModel` 未使用导入并在写入变化后立即失效小部件应用缓存。
+**验收记录**：2026-12-27 —— 目标形态逐条达成；`CheckInStreakTest`、`WidgetDataCacheTest` 与全量门禁全绿；提交：`abed18b9`。
 
 ## 界面层-4 | 重要度 - | 状态：已实施（7b2d134）
 
@@ -128,14 +193,11 @@
 | 完成判定 / 打开判定在 widget 与 worker 三处各写一遍 | `WidgetService.kt`、`UsageWidgetProvider.kt`、`NotificationWorker.kt` | `1b531d6`、`be56423` |
 | 今日桶过滤谓词三份实现，锁在 Context 类内无法单测 | `UsageStatsUseCase.kt` | `17fcc62`（并新增 `UsageStatsUseCaseTest`） |
 
-## 后续可提的新候选（本轮发现，未立卡）
+## 2026-12-02 性能专项复审（已全部收口于 `abed18b9` / `438f6958` / `476ed087`）
 
-- `NotificationWorker.cancelNotification`（`NotificationWorker.kt`）：全仓零调用，属同一类投机性接口面，下轮审计确认后可删。
-
-## 2026-12-02 性能专项复审（未立卡）
-
-- **小部件重复取数**：`UsageWidgetProvider.updateAllWidgets` 为判断空状态先查一次 `GetIncompleteAppsUseCase`，随后 `notifyAppWidgetViewDataChanged` 又让 `WidgetRemoteViewsFactory.onDataSetChanged` 查第二次；可加短 TTL 的进程内结果快照，按 Tab 共享给 provider/factory/notification。
-- **应用图标缓存**：主界面与桌面小部件仍会在行重新进入组合/滚动时重新走 PackageManager + Bitmap 转换；可加按字节上限的 `LruCache`，键包含包名与完成态，应用升级后按 `lastUpdateTime` 失效。
-- **只写不读的使用记录**：`usage_records` 每次刷新全量 REPLACE，但当前无任何查询方；若确定不保留历史，可删表并做显式 Room 迁移，否则应补历史查询入口，避免长期无收益写入。
-- **刷新串行化**：`MainViewModel.refreshUsageStats` 仍可被按钮/设置改动并发触发，当前只挡掉了初始化与 onResume 的重复路径；可改单飞 Job 或 Mutex，并在重置时间/阈值改动后合并一次尾随刷新。
-- **设置页读取合并**：`SettingsViewModel.refresh` 串行发 6 次单行查询；可在 DAO 增加一次 `SELECT key, value FROM app_settings WHERE key IN (...)` 后统一解析，减少设置页打开时的往返。
+- **小部件重复取数** → 已解决：`WidgetDataCache`（5s TTL + Epoch）按 Tab 共享给 `UsageWidgetProvider` 与 `WidgetService`（`abed18b9`、`438f6958`）。
+- **应用图标缓存** → 已解决：`AppIconCache`（4MB 字节上限 `LruCache`，按包名 + `lastUpdateTime` + 灰度态失效）统一服务 `AppMonitorCard`、`CustomCheckComponents`、`AppSelectionActivity` 与 `WidgetService`（`abed18b9`、`438f6958`、`476ed087`）。
+- **只写不读的使用记录** → 已解决：新增 60 天区间查询驱动应用打卡连击与 7 天节律条，且无变化时跳过重复写库（`abed18b9`、`476ed087`）。
+- **刷新串行化** → 已解决：`MainViewModel.refreshUsageStats` 改为 `Mutex` + `pendingRefresh`/`pendingForceReset` 尾随合并（`abed18b9`）。
+- **设置页读取合并** → 已解决：`AppSettingDao.getSettings(keys)` + `SettingsSnapshot` 将 6 次串行查询合并为 1 次批量查询（`abed18b9`）。
+- **零调用方法清理** → 已解决：`NotificationWorker.cancelNotification` 已删除（`abed18b9`）。

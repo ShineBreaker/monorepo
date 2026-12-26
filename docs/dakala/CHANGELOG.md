@@ -5,6 +5,27 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
 并且本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+
+- **每日仪式感与正反馈系统**：应用打卡与自定义打卡页新增今日总览卡片（等宽完成计数、平滑波浪进度条、全清连击胶囊与近 7 天节律热力条），卡片内嵌 7 天微点阵与连击天数（宽限规则：今日未打但昨日已打时保留连击）；完成当日最后一项时呈现全清庆祝横幅与一次性克制粒子动效
+- **全功能待办创建与紧迫度筛选**：新建待办与编辑待办统一使用全功能 `TodoEditorDialog`（创建即可设置状态、优先级、复用文件内已有标签以及计划/截止日期的「今天 / 明天 / 下周」快捷预设）；待办页新增紧凑横滑筛选条（全部 / 未完成 / 今日/逾期 / 高优 + 热门标签 + 按需展开搜索框）、逾期/今日截止提示及轻量进度摘要
+- **桌面小部件高频一键交互**：新增顶部今日进度标题与细进度条、Tab 未完成剩余计数、`+` 快捷新建按钮（待办/自定义直达对应新建弹窗，应用直达应用选择页）、点击标题/空态直达主应用对应 Tab（`singleTop`），以及行内剩余时长、启动示能、习惯连击与待办紧迫度展示
+- **交互体验增强**：自定义打卡与待办勾选接入触感反馈、轻弹簧缩放动画与底部乐观撤销 Snackbar；三个 Tab 均支持下拉刷新（`PullToRefreshBox`）与 Tab 未完成计数 `Badge`；空态统一升级为带直接行动按钮的建设性空态
+- **架构文档留档**：新增 `docs/dakala/ARCHITECTURE.md` 记录全模块职责、Mermaid 数据与交互时序图、连击算法、小部件 `FLAG_MUTABLE` / `goAsync()` 红线与缓存失效矩阵
+
+### 修复
+
+- **桌面小部件列表项点击完全失效**：三个列表点击模板由 `PendingIntent.FLAG_IMMUTABLE` 改为显式 Component Intent + `FLAG_MUTABLE`，修复 Android 12+ 静默丢弃 `fillInIntent` 参数导致点击应用、打卡与待办无反应的问题；`onReceive` 全部异步分支统一加 `goAsync()` 保护；修复待办全部完成后未开「显示全部」时小部件空白的问题
+- **深色主题与视觉层级**：修复 `DarkColorScheme` 错误复用浅色容器色值的问题，彻底移除粉彩背景卡片改为 M3 实心表面分层，辅助字号下限提升至 12sp，列表底部留白避免 FAB 遮挡，顶部刷新按钮按当前 Tab 刷新（含 Org 待办）
+- **多应用未达标通知文案**：修复多个应用时长不足时只显示第一个应用分钟数的问题，改为逐应用展示已用时长
+
+### 性能
+
+- **进程内缓存**：新增 4MB 字节上限 `AppIconCache`（按 `lastUpdateTime` 自动失效）消除主界面、应用选择页与小部件滚动时的重复图标解码；新增 5 秒短 TTL + Epoch 防陈旧写回的 `WidgetDataCache` 消除小部件 Provider 与列表工厂双倍取数
+- **数据库与刷新收敛**：复用既有 `usage_records` / `custom_check_records` 表零迁移支持 60 天连击历史查询并在数据无变化时跳过重复写库；`MainViewModel.refreshUsageStats` 改为 `Mutex` 串行合并；`SettingsViewModel.refresh` 改为单次 SQL 批量读取全部设置项；清理零调用 `NotificationWorker.cancelNotification` 与 3 处 `hiltViewModel` 废弃导入告警
+
 ## [1.3.0] - 2026-12-02
 
 ### 改进
