@@ -1065,7 +1065,9 @@ func inferFields(m *Model, envs []*environment) {
 			}
 			path := []string{"define", env.define, head}
 			field := newField(file, path, node, data, nil)
-			field.Opaque = opaque
+			if opaque {
+				field.Opaque = true
+			}
 			if refName != "" {
 				for ci := range m.Collections {
 					cc := &m.Collections[ci]
@@ -1292,9 +1294,11 @@ func newField(file string, path []string, node *sexp.Node, data []byte, options 
 	if node != nil && node.Kind == sexp.Symbol {
 		field.Ref = true
 	}
-	// 计算形式（函数调用、机器引用、local-file 拼接等）编辑会破坏
-	// 计算逻辑：显示原文但只读。append 锚定与纯列表类型例外。
-	if !field.Append && isComputedForm(node) && field.Type == String {
+	// 计算形式（函数调用、机器引用、local-file 拼接等）与未归入纯列表的
+	// 复合结构（嵌套记录列表如 (list (ntp-server …))、向量、quasiquote、
+	// gexp、复杂 datum 引号等）不能当普通字符串行内改写，标只读走代码片段。
+	// append 锚定与纯列表类型例外。
+	if !field.Append && field.Type == String && isOpaqueValueNode(node) {
 		field.Opaque = true
 	}
 	return field
@@ -1338,23 +1342,27 @@ func machineRefOf(n *sexp.Node, data []byte) (key string, required bool, def str
 	return "", false, "", false
 }
 
-// isComputedForm reports the node is a list that computes its value
-// rather than being data: a call form like (machine-required …) or
-// (local-file …). Plain data lists are handled as string or symbol
-// lists before this ever matters.
-func isComputedForm(n *sexp.Node) bool {
-	if n == nil || n.Kind != sexp.List {
+// isOpaqueValueNode reports whether a node that inferValueType left as String
+// is a computed form or compound/nested Scheme structure (a call form like
+// (package …) or (bootloader-configuration …), a nested record list like
+// (list (ntp-server …)), a vector, a quasiquote, a gexp, or a non-scalar
+// quoted datum) rather than a plain editable string literal or quoted symbol.
+// Plain string and symbol lists already classified as StringList or SymbolList
+// before this runs.
+func isOpaqueValueNode(n *sexp.Node) bool {
+	if n == nil {
 		return false
 	}
-	head := n.Head()
-	if head == "" {
-		return false
+	switch n.Kind {
+	case sexp.List:
+		return true
+	case sexp.Quote:
+		if n.Prefix != "'" || len(n.Children) != 1 {
+			return true
+		}
+		return n.Children[0].Kind != sexp.Symbol
 	}
-	switch head {
-	case "list", "quote", "quasiquote":
-		return false
-	}
-	return true
+	return false
 }
 
 func dedupeFieldIDs(fields []Field) {

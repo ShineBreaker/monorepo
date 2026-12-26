@@ -255,3 +255,102 @@ func TestStringListStillQuoted(t *testing.T) {
 		t.Errorf("字符串列表设置后的值不对:\n%s", changes[0].New)
 	}
 }
+
+// TestCompoundAndNestedFieldsStayOpaque verifies that customized package
+// expressions, nested record lists (e.g. ntp-configuration servers), and
+// inherited compound expressions are marked Opaque instead of falling back
+// to editable string fields (which would quote and corrupt Scheme forms).
+func TestCompoundAndNestedFieldsStayOpaque(t *testing.T) {
+	src := `(use-modules (gnu))
+
+(define %base-services-custom
+  (modify-services %desktop-services
+    (ntp-service-type config =>
+      (ntp-configuration
+       (inherit config)
+       (servers (list (ntp-server (type 'pool) (address "cn.pool.ntp.org"))
+                      (ntp-server (type 'pool) (address "ntp.aliyun.com"))))))
+    (elogind-service-type config =>
+      (elogind-configuration
+       (inherit config)
+       (handle-power-key 'lock)
+       (hibernate-mode (list "shutdown"))))))
+
+(define %base-os
+  (operating-system
+   (host-name "base")
+   (kernel (package
+             (inherit linux-cachyos)
+             (properties
+               (acons 'base-initrd-modules
+                      '(("x86_64-linux" . ()))
+                      (package-properties linux-cachyos)))))
+   (bootloader (bootloader-configuration
+                 (bootloader (bootloader (inherit grub-efi-bootloader)))
+                 (targets (list "/boot/efi"))))
+   (services %base-services-custom)))
+
+(define %system
+  (operating-system
+   (inherit %base-os)
+   (host-name "laptop")))
+
+%system
+`
+	m := loadConfigSource(t, src)
+
+	// Inherited custom kernel must stay Opaque (not Enum, not clobbered to false).
+	kernel := fieldByID(t, m, "config.scm#define/%base-os/kernel")
+	if !kernel.Opaque || kernel.Type == Enum {
+		t.Errorf("custom kernel: Type=%s Opaque=%v, want String+Opaque", kernel.Type, kernel.Opaque)
+	}
+	if _, err := m.SetField(kernel.ID, "linux"); !errors.Is(err, errs.ErrUnsupportedShape) {
+		t.Errorf("SetField on custom kernel err = %v, want ErrUnsupportedShape", err)
+	}
+	if changes, err := m.ReplaceFieldSnippet(kernel.ID, "linux-libre"); err != nil {
+		t.Errorf("ReplaceFieldSnippet on custom kernel: %v", err)
+	} else {
+		checkValidChange(t, changes[0])
+	}
+
+	// Custom bootloader-configuration without a bare symbol must stay Opaque.
+	boot := fieldByID(t, m, "config.scm#define/%base-os/bootloader")
+	if !boot.Opaque || boot.Type == Enum {
+		t.Errorf("custom bootloader: Type=%s Opaque=%v, want String+Opaque", boot.Type, boot.Opaque)
+	}
+
+	// Nested record list (list (ntp-server ...)) must be Opaque, while sibling
+	// quoted symbol ('lock) and plain string list stay editable.
+	var servers, powerKey, hibMode *Field
+	for i := range m.Fields {
+		f := &m.Fields[i]
+		switch f.Title {
+		case "servers":
+			servers = f
+		case "handle-power-key":
+			powerKey = f
+		case "hibernate-mode":
+			hibMode = f
+		}
+	}
+	if servers == nil {
+		t.Fatalf("missing servers field: %+v", m.Fields)
+	}
+	if !servers.Opaque {
+		t.Errorf("servers (list (ntp-server ...)) Opaque = false, want true")
+	}
+	if _, err := m.SetField(servers.ID, "x"); !errors.Is(err, errs.ErrUnsupportedShape) {
+		t.Errorf("SetField on servers err = %v, want ErrUnsupportedShape", err)
+	}
+	if changes, err := m.ReplaceFieldSnippet(servers.ID, "(list (ntp-server (type 'pool) (address \"pool.ntp.org\")))"); err != nil {
+		t.Errorf("ReplaceFieldSnippet on servers: %v", err)
+	} else {
+		checkValidChange(t, changes[0])
+	}
+	if powerKey == nil || powerKey.Opaque || powerKey.Type != String || powerKey.Value != "lock" {
+		t.Errorf("quoted symbol handle-power-key should stay editable scalar: %+v", powerKey)
+	}
+	if hibMode == nil || hibMode.Opaque || hibMode.Type != StringList {
+		t.Errorf("string list hibernate-mode should stay editable StringList: %+v", hibMode)
+	}
+}

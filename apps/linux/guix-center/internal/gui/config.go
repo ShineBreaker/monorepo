@@ -2487,29 +2487,7 @@ func (s *Shell) fieldControl(f Field) {
 		return
 	}
 	if f.Opaque {
-		if len(f.Symbols) == 0 && len(f.Assets) == 0 {
-			ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-				ui.Text(f.Value).Style(textStyleCaption(), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(prefValuePillMaxWidth), style.Padding(padBadgeY, padBadgeX), style.Radius(controlRadius), style.Background(fillWell))
-				textButton(locales.ActionViewSnippet()).OnClick(func() {
-					s.openFieldSnippet(f)
-				})
-			})
-			return
-		}
-		ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
-			ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-				ui.Text(f.Value).Style(textStyleLabelMuted(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-				textButton(locales.ActionViewSnippet()).OnClick(func() {
-					s.openFieldSnippet(f)
-				})
-			})
-			if len(f.Symbols) > 0 {
-				s.symbolPillsRow(f.Symbols)
-			}
-			if len(f.Assets) > 0 {
-				s.assetPillsRow(f.Assets)
-			}
-		})
+		s.opaqueFieldControl(f)
 		return
 	}
 	if f.Append {
@@ -2590,43 +2568,75 @@ func (s *Shell) fieldControl(f Field) {
 		}
 		switch kind {
 		case "symbol", "gexp":
-			if len(f.Symbols) == 0 && len(f.Assets) == 0 {
-				ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-					ui.Text(f.Value).Style(textStyleCaption(), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(prefValuePillMaxWidth), style.Padding(padBadgeY, padBadgeX), style.Radius(controlRadius), style.Background(fillWell))
-					textButton(locales.ActionViewSnippet()).OnClick(func() {
-						if f.ID != "" {
-							s.openFieldSnippet(f)
-						} else if f.ServiceColl != "" {
-							s.openSnippet(f.ServiceColl, f.Title)
-						}
-					})
-				})
-			} else {
-				ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
-					ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-						ui.Text(f.Value).Style(textStyleLabelMuted(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-						textButton(locales.ActionViewSnippet()).OnClick(func() {
-							if f.ID != "" {
-								s.openFieldSnippet(f)
-							} else if f.ServiceColl != "" {
-								s.openSnippet(f.ServiceColl, f.Title)
-							}
-						})
-					})
-					if len(f.Symbols) > 0 {
-						s.symbolPillsRow(f.Symbols)
-					}
-					if len(f.Assets) > 0 {
-						s.assetPillsRow(f.Assets)
-					}
-				})
-			}
+			s.opaqueFieldControl(f)
 		default:
 			s.schemeValueEditor("pf#"+f.ID, f.Value, editable, func(v string) {
 				commit(v)
 			})
 		}
 	}
+}
+
+// isStructuredOpaqueValue reports whether an opaque/ref field's raw Scheme text
+// is a compound or multiline expression (list, record, gexp, quasiquote, etc.)
+// rather than a short single-line symbol reference.
+func isStructuredOpaqueValue(value string) bool {
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return false
+	}
+	if strings.ContainsAny(v, "\r\n \t") {
+		return true
+	}
+	return strings.HasPrefix(v, "(") ||
+		strings.HasPrefix(v, "'(") ||
+		strings.HasPrefix(v, "`") ||
+		strings.HasPrefix(v, "#")
+}
+
+// opaqueFieldControl renders a read-only symbol reference or nested Scheme
+// expression with the same calm visual language as alistValueEditor: compound
+// expressions show a「嵌套值」chip +「代码片段」action instead of leaking raw
+// source code into the form row, while bare external symbols show their short
+// name badge +「代码片段」.
+func (s *Shell) opaqueFieldControl(f Field) {
+	openSnippet := func() {
+		if f.ID != "" {
+			s.openFieldSnippet(f)
+		} else if f.ServiceColl != "" {
+			s.openSnippet(f.ServiceColl, f.Title)
+		}
+	}
+	hasSnippet := f.ID != "" || f.ServiceColl != ""
+	headerRow := func(fill bool) {
+		rowStyle := style.Of(style.Align(style.Center), style.Gap(gapTight))
+		if fill {
+			rowStyle = style.Of(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight))
+		}
+		ui.Row().Style(rowStyle).Children(func() {
+			if isStructuredOpaqueValue(f.Value) {
+				chip(locales.AlistValueNested(), "")
+			} else {
+				ui.Text(f.Value).Style(textStyleCaption(), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(prefValuePillMaxWidth), style.Padding(padBadgeY, padBadgeX), style.Radius(controlRadius), style.Background(fillWell))
+			}
+			if hasSnippet {
+				textButton(locales.ActionViewSnippet()).OnClick(openSnippet)
+			}
+		})
+	}
+	if len(f.Symbols) == 0 && len(f.Assets) == 0 {
+		headerRow(!fieldUsesCompactControl(f))
+		return
+	}
+	ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+		headerRow(true)
+		if len(f.Symbols) > 0 {
+			s.symbolPillsRow(f.Symbols)
+		}
+		if len(f.Assets) > 0 {
+			s.assetPillsRow(f.Assets)
+		}
+	})
 }
 
 // fieldUsesCompactControl reports whether a field editor occupies only a
@@ -2639,7 +2649,7 @@ func fieldUsesCompactControl(f Field) bool {
 		return true
 	}
 	if f.Opaque {
-		return len(f.Symbols) == 0 && len(f.Assets) == 0
+		return f.Doc != "" && len(f.Symbols) == 0 && len(f.Assets) == 0
 	}
 	switch f.Kind {
 	case "bool":
@@ -2656,7 +2666,7 @@ func fieldUsesCompactControl(f Field) bool {
 			kind = "string"
 		}
 		if kind == "symbol" || kind == "gexp" {
-			return len(f.Symbols) == 0 && len(f.Assets) == 0
+			return f.Doc != "" && len(f.Symbols) == 0 && len(f.Assets) == 0
 		}
 		return false
 	}

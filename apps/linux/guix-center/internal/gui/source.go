@@ -625,7 +625,11 @@ func (s AppSource) SectionFields(id string) []Field {
 		if f.Descriptor != id {
 			continue
 		}
-		out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Opaque: f.Opaque, Append: f.Append, Anchors: anchorsOf(f), Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite})
+		vm := fieldVM(f)
+		vm.Symbols = fieldSymbols(m, f)
+		vm.Assets = fieldAssets(m, f)
+		s.applyWellKnownFieldOptions(&vm, f)
+		out = append(out, vm)
 	}
 	return out
 }
@@ -765,17 +769,7 @@ func (s AppSource) Fields(group string) []Field {
 				break
 			}
 		}
-		tail := f.Path[len(f.Path)-1]
-		switch tail {
-		case "kernel":
-			vm.Kind = "enum"
-			vm.Options = s.kernelOptions(f.Value)
-		case "timezone":
-			vm.Kind = "enum"
-			vm.Options = tzdata.Zones
-		case "firmware":
-			vm.Options = s.firmwareOptions()
-		}
+		s.applyWellKnownFieldOptions(&vm, f)
 		out = append(out, vm)
 	}
 	if s.cache != nil {
@@ -788,6 +782,32 @@ func (s AppSource) Fields(group string) []Field {
 		s.cache.mu.Unlock()
 	}
 	return out
+}
+
+// applyWellKnownFieldOptions attaches built-in option lists for well-known
+// operating-system fields only when the field has a matching editable shape.
+// A customized expression such as (kernel (package …)) stays opaque instead
+// of being coerced into a dropdown/autocomplete.
+func (s AppSource) applyWellKnownFieldOptions(vm *Field, f config.Field) {
+	if len(f.Path) == 0 {
+		return
+	}
+	switch f.Path[len(f.Path)-1] {
+	case "kernel":
+		if !f.Opaque && f.Type == config.Enum {
+			vm.Kind = "enum"
+			vm.Options = s.kernelOptions(f.Value)
+		}
+	case "timezone":
+		if !f.Opaque && f.Type == config.String {
+			vm.Kind = "enum"
+			vm.Options = tzdata.Zones
+		}
+	case "firmware":
+		if !f.Opaque {
+			vm.Options = s.firmwareOptions()
+		}
+	}
 }
 
 // Plugins 是插件页的数据入口。

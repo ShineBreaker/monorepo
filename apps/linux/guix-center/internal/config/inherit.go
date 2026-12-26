@@ -190,7 +190,9 @@ func inferInheritedFields(m *Model, envs []*environment) {
 				}
 				path := []string{"define", anc.define, head}
 				field := newField(file, path, node, data, nil)
-				field.Opaque = opaque
+				if opaque {
+					field.Opaque = true
+				}
 				if head == "kernel" && isSymbolValue(node) {
 					field.Type = Enum
 				}

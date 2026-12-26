@@ -73,6 +73,7 @@ func TestBootloaderOpaqueShapes(t *testing.T) {
 	}{
 		{"variable", "(bootloader %bootloader)"},
 		{"missing setting", "(bootloader (bootloader-configuration (target \"/dev/sda\")))"},
+		{"custom nested bootloader", "(bootloader (bootloader-configuration (bootloader (bootloader (inherit grub-efi-bootloader))) (targets (list \"/boot/efi\"))))"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -94,6 +95,9 @@ func TestBootloaderOpaqueShapes(t *testing.T) {
 			}
 			if m.Fields[i].Type == Enum {
 				t.Errorf("外层字段类型 = %s", m.Fields[i].Type)
+			}
+			if !m.Fields[i].Opaque {
+				t.Errorf("外层 bootloader 字段 Opaque = false, want true")
 			}
 		})
 	}
