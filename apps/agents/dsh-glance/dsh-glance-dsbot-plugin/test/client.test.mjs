@@ -156,3 +156,64 @@ test('样式只针对完整设置面板，且不再用 data-shortcut-modal 误�
   assert.ok(!css.includes('data-shortcut-modal'));
   assert.ok(!css.includes('[data-dsh-glance-fullpanel'));
 });
+
+test('透明壳层给 DS Bot 左栏叠半透明主题侧栏层，主设置面板改用主画布底色', async () => {
+  const fake = fakeDocument({ sheetPresent: false });
+  const observers = [];
+  class FakeMutationObserver {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe() {}
+    disconnect() {}
+  }
+  const shell = { opacity: 0.9, transparent: true };
+  const { loaded, window } = await loadPlugin(
+    { __dshGlanceShell: shell },
+    { document: fake.document, MutationObserver: FakeMutationObserver },
+  );
+  const plugin = loaded.factory();
+  const dispose = plugin.install(fake.document);
+
+  assert.equal(fake.root.getAttribute(plugin.SKIN_ATTR), '1');
+  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-light-alpha'), '86%');
+  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-dark-alpha'), '56%');
+  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-sidebar-light-alpha'), '59%');
+  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-sidebar-dark-alpha'), '32%');
+
+  const css = plugin.CSS;
+  assert.ok(css.includes("html[data-dsh-glance-shell='1'][data-dsh-glance-dsbot-skin='1'] .bt-leftcol"));
+  assert.ok(css.includes(
+    'background-color: color-mix(in srgb, var(--bt-leftcol-fill, var(--bt-sidebar)) var(--dsh-glance-dsbot-sidebar-light-alpha, 59%), transparent) !important'
+  ));
+  assert.ok(css.includes(
+    "html[data-dsh-glance-shell='1'][data-dsh-glance-dsbot-skin='1'] body[data-ds-dark-theme] .bt-leftcol"
+  ));
+  assert.ok(css.includes(
+    'var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--bt-main, var(--base00, #f9fafb))))'
+  ));
+
+  // 壳层透明度变化（主窗口热更新会改根 style 变量）时重算侧栏层 alpha。
+  window.__dshGlanceShell.opacity = 0.7;
+  observers[1].callback();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-light-alpha'), '67%');
+  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-dark-alpha'), '43%');
+  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-sidebar-light-alpha'), '24%');
+  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-sidebar-dark-alpha'), '25%');
+
+  // 透明样式关闭时撤销覆盖，侧栏回到 DS Bot 自己的实心背景。
+  window.__dshGlanceShell.transparent = false;
+  observers[0].callback();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(fake.root.hasAttribute(plugin.SKIN_ATTR), false);
+  for (const name of [
+    '--dsh-glance-dsbot-light-alpha',
+    '--dsh-glance-dsbot-dark-alpha',
+    '--dsh-glance-dsbot-sidebar-light-alpha',
+    '--dsh-glance-dsbot-sidebar-dark-alpha',
+  ]) {
+    assert.equal(fake.root.style.props.has(name), false);
+  }
+
+  dispose();
+  assert.equal(fake.headNodes.length, 0, '卸载移除样式');
+});

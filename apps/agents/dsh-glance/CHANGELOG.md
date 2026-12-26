@@ -20,6 +20,17 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
   settings host. Opening settings now keeps the current window content visible
   behind the search box, and the "All settings" sheet expands edge to edge
   again (its LiquidSurface wrapper is resized and its centring offsets cleared).
+- Give the DS Bot left column the same frosted-glass treatment as the DSH
+  native main window while keeping sidebar/main contrast: the main canvas uses
+  the theme `bg-base` at the configured translucency, and the sidebar stacks
+  its own `sidebar-fill` layer at a net opacity 8% (light) / 14% (dark) above
+  the canvas, with the same formula applied to the DS Bot adapter plugin's
+  `.bt-leftcol` tint.
+- Align the DSH native main window with the DS Bot page surface hierarchy:
+  the application frame returns to the main-canvas `bg-base` tint while the
+  sidebar carries the separate `sidebar-fill` layer; full-screen settings
+  panels and the DS Bot settings sheet now use the main-canvas color that
+  matches the rest of the window.
 
 ### Changed
 

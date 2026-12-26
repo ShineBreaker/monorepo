@@ -70,19 +70,22 @@ async fn answered<T>(
 /// 经不起壁纸上直接阅读，底色留得很厚；暗色主题下浅色文字宽容得多，可以透出更多。
 /// 主题靠 `<body data-ds-dark-theme>` 判断，这是 DSH 启动脚本维护的契约属性。
 ///
-/// 只给应用框架上色：它直接承载侧栏列的最终底色（原先框架的 bg-base 半透明层叠上侧栏列
-/// 的 sidebar-fill 半透明层，扁平化后一次画在框架上）；侧栏列本身设为透明。中心列的 16px
-/// 左上圆角缺口露出的正是这层框架底色，与左侧侧栏同色。中心会话根、侧栏内容根、底栏、
-/// 输入区底部渐隐与滚动渐隐各自还会再画一层底色，必须一起抹掉，否则半透明层叠加后
-/// 会出现深浅不一的色块。以前按 `_root` 后缀贪心匹配，把欢迎标题、输入卡片、菜单等组件
-/// 自己的 `_root` 也染上了底色，这是那些「块」和背景颜色不一致的原因，不要再这样选。
+/// 主画布（应用框架）用主题的 bg-base 铺一层半透明底色，侧栏列再叠一层只属于侧栏的
+/// sidebar-fill：侧栏按「比主画布高出固定净不透明度」反推第二层 alpha，两层合成后侧栏
+/// 仍然透出毛玻璃但比主画面更实，保留侧栏与主会话之间的层级对比（DS Bot 页面与 DSH
+/// 原生界面用同一套层级）。中心列的 16px 左上圆角缺口露出的仍是框架底色，即主画布色。
+/// 中心会话根、侧栏内容根、底栏、输入区底部渐隐与滚动渐隐各自还会再画一层底色，必须一起
+/// 抹掉，否则半透明层叠加后会出现深浅不一的色块。以前按 `_root` 后缀贪心匹配，把欢迎标题、
+/// 输入卡片、菜单等组件自己的 `_root` 也染上了底色，这是那些「块」和背景颜色不一致的原因，
+/// 不要再这样选。
 /// DSH 0.4.0 把中心会话根包进 `data-slot="main.conversation"` 的 `display: contents` 槽位
 /// 包装层，不再直接挂在 `_centerCol` / `_mainPanel` 下面；旧选择器保留兼容旧版，同时按
 /// slot 标记补一条，只命中会话根那一层。
 /// 类名是「哈希_原名」的 CSS Modules 形式，只有下划线后的原名稳定，所以按后缀匹配；
 /// DSH 改了类名或令牌名时，这些规则要么不再命中、要么回退到写死的主题色，功能不受影响。
 ///
-/// 模板中的 `__LIGHT__` / `__DARK__` 等占位由 [`transparent_css`] 按用户透明度换算后填入；
+/// 模板中的 `__LIGHT__` / `__DARK__` 与 `__LIGHT_SIDEBAR__` / `__DARK_SIDEBAR__` 占位由
+/// [`transparent_css`] 按用户透明度换算后填入；
 /// 外壳只认应用框架本身：DSH 0.4 的聊天视图也用了 `_frame` 后缀（`conversation.view` 内
 /// 的 `EvIC1a_frame`），按 `div[class$="_frame"]` 泛选会给会话内容再盖一层不透明底色。
 /// 不再用根级 `:has()`，避免 DSH React 的任意 DOM 变更触发整棵子树样式失效与重排。
@@ -93,19 +96,19 @@ const TRANSPARENT_CSS_TEMPLATE: &str = r#"html, body { background-color: transpa
 body > div[class$="_frame"],
 body > #root > div[class$="_frame"],
 [data-slot="root"] > div[class$="_frame"] {
-  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #f9fafb))) __LIGHT__%, transparent) !important;
+  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--base00, #ffffff))) __LIGHT__%, transparent) !important;
 }
 div[class$="_sidebarCol"] {
-  background-color: transparent !important;
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #f9fafb))) __LIGHT_SIDEBAR__%, transparent) !important;
 }
 
 body[data-ds-dark-theme] > div[class$="_frame"],
 body[data-ds-dark-theme] > #root > div[class$="_frame"],
 body[data-ds-dark-theme] [data-slot="root"] > div[class$="_frame"] {
-  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #1b1b1c))) __DARK__%, transparent) !important;
+  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--base00, #151517))) __DARK__%, transparent) !important;
 }
 body[data-ds-dark-theme] div[class$="_sidebarCol"] {
-  background-color: transparent !important;
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #1b1b1c))) __DARK_SIDEBAR__%, transparent) !important;
 }
 
 html[data-dsh-glance-fullpanel="1"] div[class$="_frame"],
@@ -140,11 +143,11 @@ html[data-dsh-glance-fullpanel="1"] body > :not([data-dsh-glance-fullpanel-host=
   border-width: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
-  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #f9fafb))) __LIGHT__%, transparent) !important;
+  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--base00, #ffffff))) __LIGHT__%, transparent) !important;
 }
 body[data-ds-dark-theme] [data-dsh-glance-fullpanel-host="1"] > [class$="_panel"],
 body[data-ds-dark-theme] [data-shortcut-modal="settings"][class$="_panel"] {
-  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #1b1b1c))) __DARK__%, transparent) !important;
+  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--base00, #151517))) __DARK__%, transparent) !important;
 }
 
 div[class$="_centerCol"] > div[class$="_root"],
@@ -160,14 +163,31 @@ span[class*="_scrollFade"] { background: none !important; }"#;
 
 /// 用户配置的透明度映射为页面外壳背景不透明度：亮色留得更厚保障深色文字对比度，
 /// 暗色更通透。默认 0.90 对应亮色 86%、暗色 56%（单层直接 alpha，避免嵌套 color-mix 虚高）。
+/// 侧栏列叠在框架底色上，第二层按「净不透明度比主画布高 8%（亮）/14%（暗）」反推，
+/// 默认对应 59% / 32%。
 fn transparent_css(opacity: f64) -> String {
     let light = (opacity * 0.96).clamp(0.35, 0.98);
     let dark = (opacity * 0.62).clamp(0.25, 0.92);
     let light_percent = (light * 100.0).round() as u32;
     let dark_percent = (dark * 100.0).round() as u32;
+    let light_sidebar = sidebar_layer_percent(light, 0.08);
+    let dark_sidebar = sidebar_layer_percent(dark, 0.14);
     TRANSPARENT_CSS_TEMPLATE
         .replace("__LIGHT__", &light_percent.to_string())
         .replace("__DARK__", &dark_percent.to_string())
+        .replace("__LIGHT_SIDEBAR__", &light_sidebar.to_string())
+        .replace("__DARK_SIDEBAR__", &dark_sidebar.to_string())
+}
+
+/// 侧栏的目标净不透明度比框架底色高 `boost`；两层叠加后为
+/// `1 - (1 - base) * (1 - layer)`，反解出第二层自己的 alpha，避免直接叠加成实心。
+fn sidebar_layer_percent(base: f64, boost: f64) -> u32 {
+    if base >= 1.0 {
+        return 0;
+    }
+    let target = (base + boost).min(1.0);
+    let layer = ((target - base) / (1.0 - base)).clamp(0.0, 1.0);
+    (layer * 100.0).round() as u32
 }
 
 /// 壳层握手脚本（文档开始加载时注入）：告诉 DSH 官方插件当前有原生壳层及其透明度/
@@ -1216,9 +1236,10 @@ mod tests {
     }
 
     /// 亮色主题的底色明显比暗色厚：深色文字直接压在壁纸上读不了；
-    /// 且圆角缺口处露出的框架底色必须与左侧侧栏一致（侧栏列不再叠第二层）。
+    /// 主画布（框架）用 bg-base，侧栏列叠一层 sidebar-fill 半透明层，亮/暗分别比主画布
+    /// 高出 8% / 14% 净不透明度，保留侧栏与主会话的层级对比。
     #[test]
-    fn the_light_theme_keeps_much_more_of_its_base_color_than_the_dark_one() {
+    fn the_sidebar_layer_keeps_contrast_over_the_main_canvas() {
         let sheet = super::transparent_css(0.9);
         let (light, dark) = sheet
             .split_once("body[data-ds-dark-theme]")
@@ -1239,46 +1260,72 @@ mod tests {
             .expect("a dark frame block");
         assert!(
             light.contains(
-                "var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #f9fafb))) 86%, transparent"
+                "var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--base00, #ffffff))) 86%, transparent"
             ),
             "{light}"
         );
         assert!(
             dark.contains(
-                "var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #1b1b1c))) 56%, transparent"
+                "var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--base00, #151517))) 56%, transparent"
             ),
             "{dark}"
         );
         assert!(sheet.contains(
-            "div[class$=\"_sidebarCol\"] {\n  background-color: transparent !important;\n}"
+            "div[class$=\"_sidebarCol\"] {\n  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #f9fafb))) 59%, transparent) !important;\n}"
         ));
         assert!(sheet.contains(
-            "body[data-ds-dark-theme] div[class$=\"_sidebarCol\"] {\n  background-color: transparent !important;\n}"
+            "body[data-ds-dark-theme] div[class$=\"_sidebarCol\"] {\n  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #1b1b1c))) 32%, transparent) !important;\n}"
         ));
+        // 两层叠加后的净不透明度高于主画布且不会变成实心：亮 94.4%、暗 70.1%。
+        for (base, layer) in [(0.86_f64, 0.59_f64), (0.56_f64, 0.32_f64)] {
+            let net = 1.0 - (1.0 - base) * (1.0 - layer);
+            assert!(
+                net > base + 0.05 && net < 0.99,
+                "sidebar net opacity {net} must sit above main base {base} and below solid"
+            );
+        }
     }
 
     /// 透明样式表随配置的透明度动态换算，默认亮色 86% / 暗色 56%，极端值夹在可读范围内。
     #[test]
     fn the_transparent_sheet_follows_opacity_and_clamps_to_readable_bounds() {
         let default = super::transparent_css(0.9);
-        assert!(default.contains("var(--base01, #f9fafb))) 86%, transparent"));
-        assert!(default.contains("var(--base01, #1b1b1c))) 56%, transparent"));
+        assert!(default.contains("var(--base00, #ffffff))) 86%, transparent"));
+        assert!(default.contains("var(--base00, #151517))) 56%, transparent"));
+        assert!(default.contains("var(--base01, #f9fafb))) 59%, transparent"));
+        assert!(default.contains("var(--base01, #1b1b1c))) 32%, transparent"));
         let transparent = super::transparent_css(0.0);
         assert!(
-            transparent.contains("var(--base01, #f9fafb))) 35%, transparent"),
+            transparent.contains("var(--base00, #ffffff))) 35%, transparent"),
             "{transparent}"
         );
         assert!(
-            transparent.contains("var(--base01, #1b1b1c))) 25%, transparent"),
+            transparent.contains("var(--base00, #151517))) 25%, transparent"),
+            "{transparent}"
+        );
+        assert!(
+            transparent.contains("var(--base01, #f9fafb))) 12%, transparent"),
+            "{transparent}"
+        );
+        assert!(
+            transparent.contains("var(--base01, #1b1b1c))) 19%, transparent"),
             "{transparent}"
         );
         let opaque = super::transparent_css(2.0);
         assert!(
-            opaque.contains("var(--base01, #f9fafb))) 98%, transparent"),
+            opaque.contains("var(--base00, #ffffff))) 98%, transparent"),
             "{opaque}"
         );
         assert!(
-            opaque.contains("var(--base01, #1b1b1c))) 92%, transparent"),
+            opaque.contains("var(--base00, #151517))) 92%, transparent"),
+            "{opaque}"
+        );
+        assert!(
+            opaque.contains("var(--base01, #f9fafb))) 100%, transparent"),
+            "{opaque}"
+        );
+        assert!(
+            opaque.contains("var(--base01, #1b1b1c))) 100%, transparent"),
             "{opaque}"
         );
     }
@@ -1321,8 +1368,8 @@ mod tests {
             "height: 100% !important;",
             "border-radius: 0 !important;",
             "box-shadow: none !important;",
-            "var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #f9fafb))) 86%, transparent",
-            "var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, var(--base01, #1b1b1c))) 56%, transparent",
+            "var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--base00, #ffffff))) 86%, transparent",
+            "var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--base00, #151517))) 56%, transparent",
         ] {
             assert!(
                 sheet.contains(needle),
@@ -1337,7 +1384,7 @@ mod tests {
         }
     }
 
-    /// 只允许应用框架与全屏设置页带底色，且整张透明样式表严禁出现任何 `:has(` 选择器。
+    /// 只允许应用框架、侧栏列与全屏设置页带底色，且整张透明样式表严禁出现任何 `:has(` 选择器。
     #[test]
     fn only_the_window_shell_containers_get_a_tint() {
         let sheet = super::transparent_css(0.9);
@@ -1353,11 +1400,15 @@ mod tests {
             let frame = selector.contains(r#"div[class$="_frame"]"#);
             let panel = selector.contains(r#"data-dsh-glance-fullpanel-host="1""#)
                 && selector.contains(r#"[class$="_panel"]"#);
-            assert!(frame || panel, "unexpected tinted block: {block}");
+            let sidebar = selector.contains(r#"div[class$="_sidebarCol"]"#);
+            assert!(
+                frame || panel || sidebar,
+                "unexpected tinted block: {block}"
+            );
             assert!(
                 block.contains("--dsw-specific-sidebar-fill")
                     && block.contains("--dsw-alias-bg-base"),
-                "the frame carries the flattened sidebar tint: {block}"
+                "the shell and sidebar layers carry both theme fill tokens: {block}"
             );
         }
     }
