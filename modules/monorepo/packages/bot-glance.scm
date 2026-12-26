@@ -2,16 +2,16 @@
 ;;;
 ;;; SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
-;;; dsh-glance 的开发期包定义（monorepo channel 的模块，源码取当前检出）：
-;;; Rust 二进制、桌面入口与 DSH 设置插件。
+;;; bot-glance 的开发期包定义（monorepo channel 的模块，源码取当前检出）：
+;;; Cargo Workspace 的桌面二进制、桌面入口与 DSH 插件。
 ;;;
 ;;; 在仓库根执行（justfile 的 pkg-build / pkg-install 已封装）：
-;;;   guix build -L modules dsh-glance         构建当前检出
-;;;   guix package -L modules -i dsh-glance    安装到当前 profile
+;;;   guix build -L modules bot-glance         构建当前检出
+;;;   guix package -L modules -i bot-glance    安装到当前 profile
 ;;;
 ;;; 固定版本的正式包定义在 jeans channel。
 
-(define-module (monorepo packages dsh-glance)
+(define-module (monorepo packages bot-glance)
   #:use-module (ice-9 rdelim)
   #:use-module (ice-9 regex)
   #:use-module (guix packages)
@@ -31,30 +31,31 @@
   #:use-module (gnu packages regex)
   #:use-module (gnu packages webkit))
 
-(define %source-dir (project-directory "apps/agents/dsh-glance"))
+(define %source-dir (project-directory "apps/agents/bot-glance"))
 
 (define %cargo-inputs
   (cargo-inputs-from-lockfile (in-vicinity %source-dir "Cargo.lock")))
 
-;; 版本的事实源是 Cargo.toml 的 [package].version，scripts/release.mjs 升版本时改它。
+;; 版本的事实源是 Workspace 根 Cargo.toml 的 [workspace.package].version，
+;; scripts/release.mjs 升版本时改它。
 (define %version
   (call-with-input-file (in-vicinity %source-dir "Cargo.toml")
     (lambda (port)
-      (let loop ((in-package? #f))
+      (let loop ((in-workspace? #f))
         (let ((line (read-line port)))
           (cond
            ((eof-object? line)
-            (error "Cargo.toml 的 [package] 缺少 version"))
-           ((string-match "^\\[package\\]" line) (loop #t))
+            (error "Cargo.toml 的 [workspace.package] 缺少 version"))
+           ((string-match "^\\[workspace\\.package\\]" line) (loop #t))
            ((string-match "^\\[" line) (loop #f))
-           (in-package?
+           (in-workspace?
             (let ((m (string-match "^[ \t]*version *= *\"([^\"]+)\"" line)))
-              (if m (match:substring m 1) (loop in-package?))))
-           (else (loop in-package?))))))))
+              (if m (match:substring m 1) (loop in-workspace?))))
+           (else (loop in-workspace?))))))))
 
-(define-public dsh-glance
+(define-public bot-glance
 (package
- (name "dsh-glance")
+ (name "bot-glance")
  (version %version)
  (source (local-file %source-dir
                      #:recursive? #t
@@ -65,6 +66,8 @@
    #:install-source? #f
    #:tests? #f
    #:cargo-build-flags ''("--release")
+   ;; Workspace 根是虚拟清单，安装目标必须显式指向桌面二进制所在的成员包。
+   #:cargo-install-paths ''("crates/bot-glance")
    ;; cargo-build-system 默认只导入自己的构建模块；自定义 #:modules 用到的
    ;; glib-or-gtk-build-system 必须显式列进 imported-modules，否则构建器找不到它。
    #:imported-modules (append %cargo-build-system-modules
@@ -90,43 +93,43 @@
        (add-after 'install 'install-desktop-file
          (lambda* (#:key outputs #:allow-other-keys)
            (let* ((out (assoc-ref outputs "out"))
-                  (desktop (string-append out "/share/applications/dsh-glance.desktop")))
+                  (desktop (string-append out "/share/applications/bot-glance.desktop")))
              (mkdir-p (dirname desktop))
-             (copy-file "assets/dsh-glance.desktop" desktop)
+             (copy-file "assets/bot-glance.desktop" desktop)
              (substitute* desktop
                (("@out@") out)))))
        (add-after 'install-desktop-file 'install-icons
          (lambda* (#:key outputs #:allow-other-keys)
            (let* ((out (assoc-ref outputs "out"))
-                  (svg (string-append out "/share/icons/hicolor/scalable/apps/dsh-glance.svg"))
-                  (png (string-append out "/share/icons/hicolor/512x512/apps/dsh-glance.png")))
+                  (svg (string-append out "/share/icons/hicolor/scalable/apps/bot-glance.svg"))
+                  (png (string-append out "/share/icons/hicolor/512x512/apps/bot-glance.png")))
              (mkdir-p (dirname svg))
              (mkdir-p (dirname png))
-             (copy-file "assets/dsh-glance.svg" svg)
-             (copy-file "assets/dsh-glance.png" png))))
+             (copy-file "assets/bot-glance.svg" svg)
+             (copy-file "assets/bot-glance.png" png))))
        ;; DSH 设置插件是纯 JS，不需要在构建期跑 Node；只安装运行时文件，测试留在仓库里。
-       (add-after 'install 'install-dsh-glance-plugin
+       (add-after 'install 'install-bot-glance-dsh-plugin
          (lambda* (#:key outputs #:allow-other-keys)
            (let* ((out (assoc-ref outputs "out"))
-                  (plugin (string-append out "/share/dsh-glance/plugin")))
+                  (plugin (string-append out "/share/bot-glance/plugin")))
              (mkdir-p (string-append plugin "/lib"))
             (for-each (lambda (file)
-                        (copy-file (string-append "dsh-glance-plugin/" file)
+                        (copy-file (string-append "plugins/bot-glance-dsh-plugin/" file)
                                    (string-append plugin "/" file)))
                       '("cordis.patch.yml" "package.json"))
-            (copy-recursively "dsh-glance-plugin/lib"
+            (copy-recursively "plugins/bot-glance-dsh-plugin/lib"
                               (string-append plugin "/lib")))))
        ;; DS Bot 适配是包内附带的第二个 DSH 插件：只装运行时文件，测试留在仓库里。
-       (add-after 'install-dsh-glance-plugin 'install-dsh-glance-dsbot-plugin
+       (add-after 'install-bot-glance-dsh-plugin 'install-bot-glance-dsbot-plugin
          (lambda* (#:key outputs #:allow-other-keys)
            (let* ((out (assoc-ref outputs "out"))
-                  (plugin (string-append out "/share/dsh-glance/dsbot-plugin")))
+                  (plugin (string-append out "/share/bot-glance/dsbot-plugin")))
              (mkdir-p (string-append plugin "/lib"))
             (for-each (lambda (file)
-                        (copy-file (string-append "dsh-glance-dsbot-plugin/" file)
+                        (copy-file (string-append "plugins/bot-glance-dsbot-plugin/" file)
                                    (string-append plugin "/" file)))
                       '("cordis.patch.yml" "package.json"))
-            (copy-recursively "dsh-glance-dsbot-plugin/lib"
+            (copy-recursively "plugins/bot-glance-dsbot-plugin/lib"
                               (string-append plugin "/lib")))))
        (add-after 'install 'glib-or-gtk-compile-schemas
          (assoc-ref glib-or-gtk:%standard-phases 'glib-or-gtk-compile-schemas))
@@ -136,9 +139,9 @@
        ;; GIO_EXTRA_MODULES，但不设 locale 与 gdk-pixbuf loader 路径，这里补齐。
        ;; GUIX_LOCPATH 必须覆盖成真实目录：guix shell/profile 的首项是符号链接，
        ;; Guix 的 webkitgtk 补丁用 --ro-bind-try 把它挂进 bwrap 会让 WebKit 沙箱起不来。
-       (add-after 'glib-or-gtk-wrap 'wrap-dsh-glance
+       (add-after 'glib-or-gtk-wrap 'wrap-bot-glance
          (lambda* (#:key inputs outputs #:allow-other-keys)
-           (let ((bin (string-append (assoc-ref outputs "out") "/bin/dsh-glance")))
+           (let ((bin (string-append (assoc-ref outputs "out") "/bin/bot-glance")))
              (wrap-program bin
                `("GUIX_LOCPATH" ":" = (,(string-append #$glibc-utf8-locales "/lib/locale")))
                `("GUIX_GDK_PIXBUF_MODULE_FILES" ":" prefix
@@ -169,6 +172,6 @@
                 glibc-utf8-locales)))
  (native-inputs (list pkg-config wayland-protocols))
  (synopsis "Native GTK4 companion and on-demand WebKit shell for DeepSeek Harness")
- (description "dsh-glance provides a lightweight native GTK4 floating widget and an on-demand WebKitGTK main window for a local DeepSeek Harness web service.")
+ (description "bot-glance provides a lightweight native GTK4 floating widget and an on-demand WebKitGTK main window for a local DeepSeek Harness web service.")
  (home-page #f)
  (license mitnc-1.0)))

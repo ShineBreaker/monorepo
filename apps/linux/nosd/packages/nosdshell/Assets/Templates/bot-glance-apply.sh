@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# 把 nosdshell 渲染的 dsh-glance 自定义配色写进 dsh-glance 的 config.toml。
+# 把 nosdshell 渲染的 bot-glance 自定义配色写进 bot-glance 的 config.toml。
 #
-# dsh-glance 的官方配色接口是 config.toml 的 [theme] 段（--help 与
-# docs/dsh-glance/SPEC.md §4.6）：palette = "custom" 时启用
+# bot-glance 的官方配色接口是 config.toml 的 [theme] 段（--help 与
+# docs/bot-glance/SPEC.md §4.6）：palette = "custom" 时启用
 # custom_colors —— 16 或 24 个 CSS 颜色的 JSON 数组串。主题文件本身
-# 由 nosdshell 模板写到 $XDG_CONFIG_HOME/dsh-glance/nosdshell-theme.json，
+# 由 nosdshell 模板写到 $XDG_CONFIG_HOME/bot-glance/nosdshell-theme.json，
 # 本脚本只维护 [theme] 里的这三个键，保留其它节与其它未知键。
 set -euo pipefail
 
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/dsh-glance"
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/bot-glance"
 config_file="$config_dir/config.toml"
 theme_file="$config_dir/nosdshell-theme.json"
 
-[ -f "$theme_file" ] || { echo "dsh-glance: 缺少渲染出的 $theme_file" >&2; exit 1; }
+[ -f "$theme_file" ] || { echo "bot-glance: 缺少渲染出的 $theme_file" >&2; exit 1; }
 colors="$(tr -d '\n' < "$theme_file")"
 # 空值或未替换的模板占位符不写盘；下次模板渲染成功再重试。
 case "$colors" in
-  ""|*"{{"*) echo "dsh-glance: 配色内容为空或仍含模板占位符，跳过" >&2; exit 0 ;;
+  ""|*"{{"*) echo "bot-glance: 配色内容为空或仍含模板占位符，跳过" >&2; exit 0 ;;
 esac
 
 mkdir -p "$config_dir"
