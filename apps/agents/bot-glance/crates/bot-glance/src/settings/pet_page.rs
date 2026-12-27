@@ -1,11 +1,12 @@
-//! 页 2「宠物与形象」：桌面助手形态、已安装桌宠形象选择、桌宠图层与位置、
-//! 徽章尺寸/透明度/图标，以及脱离 DSH 向导的桌宠素材下载/更新管理。
+//! 页 2「宠物与形象」：桌面助手形态（实时热切换：桌面宠物 / 极简徽章 / 隐藏）、
+//! 已安装桌宠形象与图层位置、极简徽章外观，以及内置 Rust 桌宠素材下载与进度展示。
 
 use super::model::save_error_line;
 use super::{
-    body_label, connect_entry_save, heading_label, inline_label, muted_label,
-    open_with_default_app, page_shell, secondary_button, section_card,
+    body_label, connect_entry_save, flow_box, heading_label, muted_label, open_with_default_app,
+    page_shell, row_divider, secondary_button, section_card, selectable_chip, setting_row,
 };
+use crate::config::CompanionMode;
 use crate::i18n;
 use crate::icons::{self, Icon};
 use bot_glance_core::pet::PetRoots;
@@ -15,14 +16,18 @@ use std::rc::Rc;
 
 pub struct PetPage {
     root: gtk4::Box,
-    pets_card: gtk4::Box,
-    layer_card: gtk4::Box,
+    content: gtk4::Box,
+    form_card: gtk4::Box,
+    pet_details_card: gtk4::Box,
     widget_card: gtk4::Box,
+    assets_card: gtk4::Box,
     updating: Rc<Cell<bool>>,
     form_pet: gtk4::Button,
     form_badge: gtk4::Button,
+    form_hidden: gtk4::Button,
     form_status: gtk4::Label,
-    pets_box: gtk4::Box,
+    pets_flow: gtk4::FlowBox,
+    pets_missing: gtk4::Box,
     pet_layer_overlay: gtk4::Button,
     pet_layer_top: gtk4::Button,
     pet_positions_label: gtk4::Label,
@@ -32,6 +37,7 @@ pub struct PetPage {
     widget_icon: gtk4::Entry,
     reset_widget_position: gtk4::Button,
     assets_status: gtk4::Label,
+    assets_path: gtk4::Label,
     assets_button: gtk4::Button,
     assets_spinner: gtk4::Spinner,
     assets_progress: gtk4::Label,
@@ -47,6 +53,11 @@ struct AssetStatus {
     idle_count: usize,
 }
 
+enum DownloadEvent {
+    Progress(usize, usize),
+    Finished(Result<usize, i18n::LocalizedMessage>),
+}
+
 impl PetPage {
     pub fn new() -> Rc<Self> {
         let updating = Rc::new(Cell::new(false));
@@ -58,112 +69,139 @@ impl PetPage {
                 &i18n::t("wt.settings.pet_description"),
             );
 
-            // 一、桌面助手形态。
+            // 一、桌面助手形态（三态实时热切换，零冗余状态复读）。
             let form_card = section_card();
-            form_card.append(&heading_label(&i18n::t("wt.settings.form_title")));
             let form_segmented = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
             form_segmented.add_css_class("dsh-segmented");
-            form_segmented.set_halign(gtk4::Align::Start);
             let form_pet = gtk4::Button::with_label(&i18n::t("wt.settings.form_pet"));
             let form_badge = gtk4::Button::with_label(&i18n::t("wt.settings.form_badge"));
+            let form_hidden = gtk4::Button::with_label(&i18n::t("wt.settings.form_hidden"));
             form_segmented.append(&form_pet);
             form_segmented.append(&form_badge);
-            form_card.append(&form_segmented);
+            form_segmented.append(&form_hidden);
+            form_card.append(&setting_row(
+                &i18n::t("wt.settings.form_title"),
+                Some(&i18n::t("wt.settings.form_live_note")),
+                &form_segmented,
+            ));
             let form_status = muted_label("");
+            form_status.set_visible(false);
             form_card.append(&form_status);
-            form_card.append(&muted_label(&i18n::t("wt.settings.form_restart_note")));
-            content.append(&form_card);
 
-            // 二、已安装桌宠形象。
-            let pets_card = section_card();
-            pets_card.append(&heading_label(&i18n::t("wt.settings.pets_title")));
-            let pets_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-            pets_box.set_hexpand(true);
-            pets_card.append(&pets_box);
-            let pets_note = muted_label(&i18n::t("wt.settings.pets_restart_note"));
-            pets_card.append(&pets_note);
+            // 二、桌宠形象、图层与位置（宠物模式可见）。
+            let pet_details_card = section_card();
+            pet_details_card.append(&heading_label(&i18n::t("wt.settings.pets_title")));
+            let pets_flow = flow_box();
+            let pets_missing = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+            pets_missing.set_valign(gtk4::Align::Center);
+            pets_missing.append(&icons::widget(Icon::Bot, 14));
+            pets_missing.append(&muted_label(&i18n::t("wt.settings.pets_missing")));
+            pets_missing.set_visible(false);
+            pet_details_card.append(&pets_flow);
+            pet_details_card.append(&pets_missing);
 
-            // 三、桌宠图层与位置。
-            let layer_card = section_card();
-            layer_card.append(&heading_label(&i18n::t("wt.settings.pet_layer_title")));
+            pet_details_card.append(&row_divider());
             let layer_segmented = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
             layer_segmented.add_css_class("dsh-segmented");
-            layer_segmented.set_halign(gtk4::Align::Start);
             let pet_layer_overlay = gtk4::Button::with_label(&i18n::t("wt.settings.layer_overlay"));
             let pet_layer_top = gtk4::Button::with_label(&i18n::t("wt.settings.layer_top"));
             layer_segmented.append(&pet_layer_overlay);
             layer_segmented.append(&pet_layer_top);
-            layer_card.append(&layer_segmented);
-            layer_card.append(&muted_label(&i18n::t("wt.settings.pet_layer_note")));
-            let positions_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+            pet_details_card.append(&setting_row(
+                &i18n::t("wt.settings.pet_layer_title"),
+                None,
+                &layer_segmented,
+            ));
+
+            pet_details_card.append(&row_divider());
+            let positions_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+            positions_row.add_css_class("dsh-settings-switch-row");
+            positions_row.set_valign(gtk4::Align::Center);
             let pet_positions_label = muted_label("");
             pet_positions_label.set_hexpand(true);
             let reset_pet_positions = secondary_button(&i18n::t("wt.settings.reset_pet_positions"));
             positions_row.append(&pet_positions_label);
             positions_row.append(&reset_pet_positions);
-            layer_card.append(&positions_row);
+            pet_details_card.append(&positions_row);
 
-            // 四、徽章形体（极简徽章模式与备用形态）。
+            // 三、极简徽章外观（徽章模式可见）。
             let widget_card = section_card();
             widget_card.append(&heading_label(&i18n::t("wt.settings.widget_title")));
-            let size_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-            size_row.append(&inline_label(&i18n::t("wt.settings.widget_size")));
             let widget_size = gtk4::SpinButton::with_range(32.0, 128.0, 2.0);
             widget_size.set_value(f64::from(config.widget.size));
             widget_size.set_numeric(true);
-            size_row.append(&widget_size);
-            widget_card.append(&size_row);
+            widget_size.set_width_chars(5);
+            widget_size.set_size_request(132, -1);
+            widget_card.append(&setting_row(
+                &i18n::t("wt.settings.widget_size"),
+                None,
+                &widget_size,
+            ));
 
-            let opacity_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-            opacity_row.append(&inline_label(&i18n::t("wt.settings.widget_opacity")));
+            widget_card.append(&row_divider());
             let widget_opacity =
                 gtk4::Scale::with_range(gtk4::Orientation::Horizontal, 0.4, 1.0, 0.02);
             widget_opacity.set_value(config.widget.opacity);
-            widget_opacity.set_hexpand(true);
+            widget_opacity.set_size_request(200, -1);
             widget_opacity.set_draw_value(true);
             widget_opacity.set_digits(2);
-            opacity_row.append(&widget_opacity);
-            widget_card.append(&opacity_row);
+            widget_card.append(&setting_row(
+                &i18n::t("wt.settings.widget_opacity"),
+                None,
+                &widget_opacity,
+            ));
 
-            let icon_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-            icon_row.append(&inline_label(&i18n::t("wt.settings.widget_icon")));
+            widget_card.append(&row_divider());
             let widget_icon = gtk4::Entry::new();
             widget_icon.add_css_class("dsh-settings-entry");
-            widget_icon.set_hexpand(true);
+            widget_icon.set_size_request(260, -1);
             widget_icon.set_text(&config.widget.icon_path);
-            icon_row.append(&widget_icon);
-            widget_card.append(&icon_row);
+            widget_card.append(&setting_row(
+                &i18n::t("wt.settings.widget_icon"),
+                None,
+                &widget_icon,
+            ));
 
-            let widget_layer_note = muted_label(&i18n::t("wt.settings.widget_restart_note"));
-            widget_card.append(&widget_layer_note);
+            widget_card.append(&row_divider());
             let reset_widget_position =
                 secondary_button(&i18n::t("wt.settings.reset_widget_position"));
-            reset_widget_position.set_halign(gtk4::Align::Start);
-            widget_card.append(&reset_widget_position);
-
-            // 五、桌宠素材管理（独立于 DSH 插件，直接调用 Rust 下载器）。
-            let assets_card = section_card();
-            assets_card.append(&heading_label(&i18n::t("wt.settings.assets_title")));
-            let assets_status = body_label("");
-            let assets_version = muted_label(&i18n::t_args(
-                "wt.settings.assets_version",
-                &[("version", crate::pet::download::DSH_PET_VERSION)],
+            widget_card.append(&setting_row(
+                &i18n::t("wt.settings.reset_widget_position"),
+                Some(&i18n::t("wt.settings.widget_restart_note")),
+                &reset_widget_position,
             ));
-            assets_card.append(&assets_status);
-            assets_card.append(&assets_version);
-            let assets_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-            let assets_button =
-                gtk4::Button::with_label(&i18n::t("wt.settings.pet_assets_download"));
-            assets_button.add_css_class("dsh-btn-primary");
-            assets_button.set_size_request(144, -1);
+
+            // 四、桌宠素材管理（缺素材时主 CTA 置顶，已安装时降级为紧凑次按钮）。
+            let assets_card = section_card();
+            let assets_top = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+            assets_top.set_valign(gtk4::Align::Center);
+            let assets_info = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
+            assets_info.set_hexpand(true);
+            assets_info.append(&heading_label(&i18n::t("wt.settings.assets_title")));
+            let assets_status = body_label("");
+            let assets_path = muted_label("");
+            assets_path.add_css_class("dsh-settings-path");
+            assets_info.append(&assets_status);
+            assets_info.append(&assets_path);
+
+            let assets_controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+            assets_controls.set_valign(gtk4::Align::Center);
             let assets_spinner = gtk4::Spinner::new();
             assets_spinner.set_visible(false);
             assets_spinner.set_size_request(16, 16);
+            let assets_button =
+                gtk4::Button::with_label(&i18n::t("wt.settings.pet_assets_download"));
+            assets_button.add_css_class("dsh-btn-primary");
+            assets_button.set_size_request(132, -1);
+            assets_controls.append(&assets_spinner);
+            assets_controls.append(&assets_button);
+            assets_top.append(&assets_info);
+            assets_top.append(&assets_controls);
+            assets_card.append(&assets_top);
+
             let assets_progress = muted_label("");
-            assets_row.append(&assets_button);
-            assets_row.append(&assets_spinner);
-            assets_row.append(&assets_progress);
-            assets_card.append(&assets_row);
+            assets_progress.set_visible(false);
+            assets_card.append(&assets_progress);
 
             let assets_error_box = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
             assets_error_box.add_css_class("dsh-settings-error-box");
@@ -180,22 +218,26 @@ impl PetPage {
             assets_error_box.append(&assets_error_label);
             assets_error_box.append(&err_actions);
             assets_card.append(&assets_error_box);
-            // 素材管理紧跟形态卡片，默认 680px 窗口首屏直接可见；其余卡片按模式渐进披露。
+
+            content.append(&form_card);
             content.append(&assets_card);
-            content.append(&pets_card);
-            content.append(&layer_card);
+            content.append(&pet_details_card);
             content.append(&widget_card);
 
             let page = Rc::new(Self {
                 root: root.clone(),
-                pets_card,
-                layer_card,
+                content,
+                form_card,
+                pet_details_card,
                 widget_card,
+                assets_card,
                 updating,
                 form_pet,
                 form_badge,
+                form_hidden,
                 form_status,
-                pets_box,
+                pets_flow,
+                pets_missing,
                 pet_layer_overlay,
                 pet_layer_top,
                 pet_positions_label,
@@ -205,6 +247,7 @@ impl PetPage {
                 widget_icon,
                 reset_widget_position,
                 assets_status,
+                assets_path,
                 assets_button,
                 assets_spinner,
                 assets_progress,
@@ -224,26 +267,15 @@ impl PetPage {
 
     fn install_interactions(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
-        {
+        for (button, mode) in [
+            (&self.form_pet, CompanionMode::Pet),
+            (&self.form_badge, CompanionMode::Badge),
+            (&self.form_hidden, CompanionMode::Hidden),
+        ] {
             let page = weak.clone();
-            self.form_pet.connect_clicked(move |_| {
+            button.connect_clicked(move |_| {
                 if let Some(page_x) = page.upgrade() {
-                    match crate::update_config(|config| config.pet.enabled = true) {
-                        Ok(_) => page_x.refresh(),
-                        Err(detail) => {
-                            // 先回滚控件视觉状态，再展示错误横幅，避免被 refresh 覆盖。
-                            page_x.refresh();
-                            page_x.show_form_status_error(&detail);
-                        }
-                    }
-                }
-            });
-        }
-        {
-            let page = weak.clone();
-            self.form_badge.connect_clicked(move |_| {
-                if let Some(page_x) = page.upgrade() {
-                    match crate::update_config(|config| config.pet.enabled = false) {
+                    match crate::update_config(|config| config.pet.set_companion_mode(mode)) {
                         Ok(_) => page_x.refresh(),
                         Err(detail) => {
                             page_x.refresh();
@@ -253,29 +285,15 @@ impl PetPage {
                 }
             });
         }
-        {
+        for (button, layer) in [
+            (&self.pet_layer_overlay, "overlay"),
+            (&self.pet_layer_top, "top"),
+        ] {
             let page = weak.clone();
-            self.pet_layer_overlay.connect_clicked(move |_| {
+            let layer = layer.to_owned();
+            button.connect_clicked(move |_| {
                 if let Some(page_x) = page.upgrade() {
-                    match crate::update_config(|config| {
-                        config.pet.layer = "overlay".to_owned();
-                    }) {
-                        Ok(_) => page_x.refresh_layer_controls(),
-                        Err(detail) => {
-                            page_x.refresh_layer_controls();
-                            page_x.show_form_status_error(&detail);
-                        }
-                    }
-                }
-            });
-        }
-        {
-            let page = weak.clone();
-            self.pet_layer_top.connect_clicked(move |_| {
-                if let Some(page_x) = page.upgrade() {
-                    match crate::update_config(|config| {
-                        config.pet.layer = "top".to_owned();
-                    }) {
+                    match crate::update_config(|config| config.pet.layer = layer.clone()) {
                         Ok(_) => page_x.refresh_layer_controls(),
                         Err(detail) => {
                             page_x.refresh_layer_controls();
@@ -339,6 +357,9 @@ impl PetPage {
                     return;
                 };
                 let value = entry.text().trim().to_owned();
+                if crate::current_config().widget.icon_path == value {
+                    return;
+                }
                 if let Err(detail) =
                     crate::update_config(|config| config.widget.icon_path = value.clone())
                 {
@@ -379,45 +400,57 @@ impl PetPage {
     /// 页面显示或配置变更后的整体刷新。
     pub fn refresh(self: &Rc<Self>) {
         let config = crate::current_config();
+        let assets = inspect_assets();
         self.refresh_form_controls(&config);
-        self.refresh_visibility(&config);
+        self.refresh_visibility(&config, &assets);
         self.refresh_layer_controls();
         self.refresh_positions_label();
         self.refresh_widget_controls(&config);
         self.refresh_pets(&config);
-        self.refresh_assets_status();
+        self.refresh_assets_status(&assets);
     }
 
-    /// 按桌面助手形态渐进披露：宠物模式隐藏极简徽章卡片，徽章模式隐藏桌宠专属卡片。
-    fn refresh_visibility(&self, config: &crate::config::Config) {
-        let pet_mode = config.pet.enabled;
-        self.pets_card.set_visible(pet_mode);
-        self.layer_card.set_visible(pet_mode);
-        self.widget_card.set_visible(!pet_mode);
+    fn refresh_visibility(&self, config: &crate::config::Config, assets: &AssetStatus) {
+        let mode = config.pet.resolved_mode();
+        self.pet_details_card
+            .set_visible(mode == CompanionMode::Pet);
+        self.widget_card.set_visible(mode == CompanionMode::Badge);
+        self.assets_card.set_visible(mode != CompanionMode::Hidden);
+        // 已有素材时让「已安装桌宠形象」排在前面；尚未下载素材时让「桌宠素材下载」置顶首屏。
+        if assets.installed {
+            self.content
+                .reorder_child_after(&self.pet_details_card, Some(&self.form_card));
+            self.content
+                .reorder_child_after(&self.assets_card, Some(&self.pet_details_card));
+        } else {
+            self.content
+                .reorder_child_after(&self.assets_card, Some(&self.form_card));
+            self.content
+                .reorder_child_after(&self.pet_details_card, Some(&self.assets_card));
+        }
     }
 
     fn refresh_form_controls(&self, config: &crate::config::Config) {
-        if config.pet.enabled {
-            self.form_pet.add_css_class("is-active");
-            self.form_badge.remove_css_class("is-active");
-        } else {
-            self.form_pet.remove_css_class("is-active");
-            self.form_badge.add_css_class("is-active");
+        let mode = config.pet.resolved_mode();
+        for (button, candidate) in [
+            (&self.form_pet, CompanionMode::Pet),
+            (&self.form_badge, CompanionMode::Badge),
+            (&self.form_hidden, CompanionMode::Hidden),
+        ] {
+            if mode == candidate {
+                button.add_css_class("is-active");
+            } else {
+                button.remove_css_class("is-active");
+            }
         }
-        let status = if config.pet.enabled {
-            i18n::t("wt.settings.form_pet_summary")
-        } else {
-            i18n::t("wt.settings.form_badge_summary")
-        };
-        self.form_status.remove_css_class("dsh-settings-error");
-        self.form_status.add_css_class("dsh-settings-muted");
-        self.form_status.set_label(&status);
+        self.form_status.set_visible(false);
     }
 
     fn set_form_status(&self, text: &str) {
         self.form_status.remove_css_class("dsh-settings-error");
         self.form_status.add_css_class("dsh-settings-muted");
         self.form_status.set_label(text);
+        self.form_status.set_visible(!text.is_empty());
     }
 
     fn show_form_status_error(&self, detail: &str) {
@@ -426,6 +459,7 @@ impl PetPage {
         let section = i18n::t("wt.settings.pet_title");
         self.form_status
             .set_label(&save_error_line(&section, detail));
+        self.form_status.set_visible(true);
     }
 
     fn refresh_layer_controls(&self) {
@@ -492,23 +526,19 @@ impl PetPage {
     }
 
     fn refresh_pets(self: &Rc<Self>, config: &crate::config::Config) {
-        while let Some(child) = self.pets_box.first_child() {
-            self.pets_box.remove(&child);
+        while let Some(child) = self.pets_flow.first_child() {
+            self.pets_flow.remove(&child);
         }
         let Some(pets) = installed_pets(config) else {
-            let status = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-            status.append(&icons::widget(Icon::Bot, 14));
-            status.append(&muted_label(&i18n::t("wt.settings.pets_missing")));
-            self.pets_box.append(&status);
+            self.pets_flow.set_visible(false);
+            self.pets_missing.set_visible(true);
             return;
         };
+        self.pets_missing.set_visible(false);
+        self.pets_flow.set_visible(true);
         let selected = config.pet.selected.trim().to_owned();
         let add_button = |label: &str, value: String| -> gtk4::Button {
-            let button = gtk4::Button::with_label(label);
-            button.add_css_class("dsh-chip-token");
-            if selected == value {
-                button.add_css_class("is-selected");
-            }
+            let button = selectable_chip(label, selected == value);
             let page = Rc::downgrade(self);
             button.clone().connect_clicked(move |_| {
                 let Some(page) = page.upgrade() else {
@@ -520,7 +550,6 @@ impl PetPage {
                         page.refresh_pets(&config);
                     }
                     Err(detail) => {
-                        // 先回滚选中高亮，再展示错误横幅。
                         let config = crate::current_config();
                         page.refresh_pets(&config);
                         page.show_form_status_error(&detail);
@@ -529,35 +558,49 @@ impl PetPage {
             });
             button
         };
-        self.pets_box
-            .append(&add_button(&i18n::t("wt.settings.pets_all"), String::new()));
+        self.pets_flow.insert(
+            &add_button(&i18n::t("wt.settings.pets_all"), String::new()),
+            -1,
+        );
         for pet in pets {
             let label = if pet.name.trim().is_empty() {
                 pet.id.clone()
             } else {
                 pet.name.clone()
             };
-            self.pets_box.append(&add_button(&label, pet.id.clone()));
+            self.pets_flow
+                .insert(&add_button(&label, pet.id.clone()), -1);
         }
     }
 
-    fn refresh_assets_status(self: &Rc<Self>) {
-        let status = inspect_assets();
-        let text = match (&status.root, status.installed) {
-            (Some(root), true) => i18n::t_args(
-                "wt.settings.assets_installed",
+    fn refresh_assets_status(&self, status: &AssetStatus) {
+        let version = crate::pet::download::DSH_PET_VERSION;
+        if status.installed {
+            self.assets_status.set_label(&i18n::t_args(
+                "wt.settings.assets_installed_short",
                 &[
-                    ("path", &root.display().to_string()),
+                    ("version", version),
                     ("count", &status.idle_count.to_string()),
                 ],
-            ),
-            (Some(root), false) => i18n::t_args(
-                "wt.settings.assets_missing",
-                &[("path", &root.display().to_string())],
-            ),
-            (None, _) => i18n::t("wt.settings.assets_root_unavailable"),
-        };
-        self.assets_status.set_label(&text);
+            ));
+            self.assets_button.remove_css_class("dsh-btn-primary");
+            self.assets_button.add_css_class("dsh-btn-secondary");
+        } else {
+            self.assets_status.set_label(&i18n::t_args(
+                "wt.settings.assets_missing_short",
+                &[("version", version)],
+            ));
+            self.assets_button.remove_css_class("dsh-btn-secondary");
+            self.assets_button.add_css_class("dsh-btn-primary");
+        }
+        if let Some(root) = &status.root {
+            self.assets_path.set_label(&root.display().to_string());
+            self.assets_path.set_visible(true);
+        } else {
+            self.assets_path
+                .set_label(&i18n::t("wt.settings.assets_root_unavailable"));
+            self.assets_path.set_visible(true);
+        }
         if !self.downloading.get() {
             let label = if status.installed {
                 i18n::t("wt.settings.pet_assets_update")
@@ -583,16 +626,18 @@ impl PetPage {
         self.assets_spinner.set_visible(true);
         self.assets_spinner.start();
         self.assets_progress.set_label("");
+        self.assets_progress.set_visible(false);
         self.assets_error_box.set_visible(false);
 
-        let (sender, receiver) = async_channel::bounded(1);
+        let (sender, receiver) = async_channel::unbounded::<DownloadEvent>();
         let spawned = std::thread::Builder::new()
             .name("pet-assets-download".to_owned())
             .spawn(move || {
+                let progress_tx = sender.clone();
                 let result = crate::pet::download::download_blocking(&target, |done, total| {
-                    let _ = (done, total);
+                    let _ = progress_tx.try_send(DownloadEvent::Progress(done, total));
                 });
-                let _ = sender.send_blocking(result);
+                let _ = sender.send_blocking(DownloadEvent::Finished(result));
             });
         if let Err(error) = spawned {
             self.downloading.set(false);
@@ -607,23 +652,46 @@ impl PetPage {
         }
         let weak = Rc::downgrade(self);
         glib::MainContext::default().spawn_local(async move {
-            let result = receiver.recv().await;
-            let Some(page) = weak.upgrade() else {
-                return;
-            };
-            page.finish_assets_download(result);
+            let mut finished = false;
+            while let Ok(event) = receiver.recv().await {
+                let Some(page) = weak.upgrade() else {
+                    return;
+                };
+                match event {
+                    DownloadEvent::Progress(done, total) => {
+                        page.assets_progress.remove_css_class("dsh-settings-error");
+                        page.assets_progress
+                            .remove_css_class("dsh-settings-success");
+                        page.assets_progress.set_label(&i18n::t_args(
+                            "wt.settings.pet_assets_progress",
+                            &[("done", &done.to_string()), ("total", &total.to_string())],
+                        ));
+                        page.assets_progress.set_visible(true);
+                    }
+                    DownloadEvent::Finished(result) => {
+                        finished = true;
+                        page.finish_assets_download(Ok(result));
+                        break;
+                    }
+                }
+            }
+            if !finished {
+                if let Some(page) = weak.upgrade() {
+                    page.finish_assets_download(Err(()));
+                }
+            }
         });
     }
 
     fn finish_assets_download(
         self: &Rc<Self>,
-        result: Result<Result<usize, i18n::LocalizedMessage>, async_channel::RecvError>,
+        result: Result<Result<usize, i18n::LocalizedMessage>, ()>,
     ) {
         self.downloading.set(false);
         self.assets_spinner.stop();
         self.assets_spinner.set_visible(false);
         self.assets_button.set_sensitive(true);
-        self.refresh_assets_status();
+        self.refresh();
         match result {
             Ok(Ok(count)) => {
                 self.assets_progress.set_label(&i18n::t_args(
@@ -632,6 +700,7 @@ impl PetPage {
                 ));
                 self.assets_progress.remove_css_class("dsh-settings-error");
                 self.assets_progress.add_css_class("dsh-settings-success");
+                self.assets_progress.set_visible(true);
                 crate::promote_to_native_pet_if_available();
             }
             Ok(Err(reason)) => {
@@ -641,7 +710,7 @@ impl PetPage {
                     &[("reason", &detail)],
                 ));
             }
-            Err(_) => {
+            Err(()) => {
                 let text = i18n::t_args(
                     "wt.settings.pet_assets_failed",
                     &[("reason", &i18n::t("wt.settings.pet_assets_worker_lost"))],
@@ -653,6 +722,7 @@ impl PetPage {
 
     fn show_assets_error(&self, text: &str) {
         self.assets_progress.set_label("");
+        self.assets_progress.set_visible(false);
         self.assets_error_label.set_label(text);
         self.assets_error_box.set_visible(true);
     }

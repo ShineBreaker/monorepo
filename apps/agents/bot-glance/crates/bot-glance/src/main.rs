@@ -279,7 +279,7 @@ fn main() -> glib::ExitCode {
             COMPANION.with(|slot| *slot.borrow_mut() = Some(companion));
         }
         install_tray(application);
-        if backend_runtime::startup_opens_main_window(&config) {
+        if dsh_main_available() && backend_runtime::startup_opens_main_window(&config) {
             main_window(application).show();
         }
         // 多后端运行时：共享一份 BackendManager；DSH bridge 只在 DSH 启用时启动，
@@ -484,10 +484,10 @@ pub(crate) fn runtime() -> Option<Rc<backend_runtime::BackendRuntime>> {
     RUNTIME.with(|slot| slot.borrow().clone())
 }
 
-/// 把配置变更应用到可热生效的窗口、桌宠与 DSH 快捷输入路由。
-fn apply_config_effects(config: &Rc<config::Config>, previous_language: Option<String>) {
-    if previous_language
-        .as_deref()
+/// 把配置变更应用到可热生效的窗口、桌面伴侣与 DSH 快捷输入路由。
+fn apply_config_effects(config: &Rc<config::Config>, previous: Option<&config::Config>) {
+    if previous
+        .map(|old| old.ui.language.as_str())
         .is_some_and(|language| language != config.ui.language.as_str())
     {
         // 原生界面语言在启动时已确定，热重载只更新配置并提示重启。
@@ -498,6 +498,26 @@ fn apply_config_effects(config: &Rc<config::Config>, previous_language: Option<S
     }
     if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
         window.apply_config(&config.main_window);
+    }
+    reconcile_companion(config, previous);
+}
+
+/// 热同步桌面伴侣：切换桌宠/徽章/隐藏或更换已安装形象与图层时即时在桌面生效，无需重启。
+fn reconcile_companion(config: &Rc<config::Config>, previous: Option<&config::Config>) {
+    let mode_changed = previous.is_some_and(|old| {
+        old.pet.resolved_mode() != config.pet.resolved_mode()
+            || old.pet.selected != config.pet.selected
+            || old.pet.layer != config.pet.layer
+            || old.pet.assets_dir != config.pet.assets_dir
+    });
+    if mode_changed {
+        if let Some(application) = APPLICATION.with(|slot| slot.borrow().clone()) {
+            // 先释放旧伴侣窗口再建新伴侣，确保同位置无重影。
+            COMPANION.with(|slot| *slot.borrow_mut() = None);
+            let next = start_companion(&application, config, shared_actions(&application));
+            COMPANION.with(|slot| *slot.borrow_mut() = next);
+            return;
+        }
     }
     if let Some(companion) = COMPANION.with(|slot| slot.borrow().clone()) {
         match companion {
@@ -521,13 +541,9 @@ pub(crate) fn reload_configuration_checked() -> Result<Rc<config::Config>, Strin
         ));
     }
     let config = Rc::new(config::Config::load_from_path(&path).map_err(|error| error.to_string())?);
-    let previous_language = CONFIG.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .map(|current| current.ui.language.clone())
-    });
+    let previous = CONFIG.with(|slot| slot.borrow().clone());
     CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
-    apply_config_effects(&config, previous_language);
+    apply_config_effects(&config, previous.as_deref());
     Ok(config)
 }
 
@@ -582,10 +598,9 @@ pub(crate) fn update_config(
     update(&mut next);
     let path = config::config_path().map_err(|error| error.to_string())?;
     next.save_full(&path).map_err(|error| error.to_string())?;
-    let previous_language = Some(current.ui.language.clone());
     let loaded = Rc::new(config::Config::load().map_err(|error| error.to_string())?);
     CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&loaded)));
-    apply_config_effects(&loaded, previous_language);
+    apply_config_effects(&loaded, Some(&current));
     Ok(loaded)
 }
 
@@ -726,7 +741,7 @@ pub(crate) fn promote_to_native_pet_if_available() -> bool {
     let Some(config) = config else {
         return false;
     };
-    if !config.pet.enabled {
+    if config.pet.resolved_mode() != config::CompanionMode::Pet {
         return false;
     }
     let application = APPLICATION.with(|slot| slot.borrow().clone());
@@ -864,6 +879,13 @@ fn shared_actions(application: &gtk4::Application) -> widget::Actions {
                 runtime.select_prompt_target(target);
             }
         }),
+        refresh_prompt_targets: Rc::new(|on_done| {
+            if let Some(runtime) = runtime() {
+                runtime.refresh_bots_silently(on_done);
+            } else {
+                on_done();
+            }
+        }),
         activate_alma_thread: Rc::new(|thread_id| {
             if let Some(runtime) = runtime() {
                 runtime.activate_alma_thread(thread_id, Rc::new(|_| {}));
@@ -925,24 +947,44 @@ fn refresh_glance_plugin_in_background(dsh_home: std::path::PathBuf) {
     }
 }
 
-/// 桌面伴侣只有一个：总开关有效时优先桌宠形态，没有可用素材就退回默认悬浮徽章。
+/// 桌面伴侣只有一个：按 `pet.resolved_mode()` 决定桌宠、极简徽章或隐藏；
+/// 选桌宠但没有可用素材时自动退回极简悬浮徽章。
 fn start_companion(
     application: &gtk4::Application,
     config: &config::Config,
     actions: widget::Actions,
 ) -> Option<Companion> {
-    if !config.pet.enabled {
-        log::info!("companion: disabled by pet.enabled");
-        return None;
-    }
     let screen = screen_size();
-    if let Some(pet) = pet::PetWorld::try_start_with(application, config, screen, actions.clone()) {
-        log::info!("companion: native pet active: {}", pet.describe());
-        return Some(Companion::Pet(pet));
+    match config.pet.resolved_mode() {
+        config::CompanionMode::Hidden => {
+            log::info!("companion: hidden by pet mode");
+            None
+        }
+        config::CompanionMode::Badge => {
+            log::info!("companion: floating badge active");
+            Some(Companion::Badge(widget::Widget::new(
+                application,
+                &config.widget,
+                screen,
+                actions,
+            )))
+        }
+        config::CompanionMode::Pet => {
+            if let Some(pet) =
+                pet::PetWorld::try_start_with(application, config, screen, actions.clone())
+            {
+                log::info!("companion: native pet active: {}", pet.describe());
+                return Some(Companion::Pet(pet));
+            }
+            log::info!("companion: no usable pet assets; showing the default floating badge");
+            Some(Companion::Badge(widget::Widget::new(
+                application,
+                &config.widget,
+                screen,
+                actions,
+            )))
+        }
     }
-    log::info!("companion: no usable pet assets; showing the default floating badge");
-    let widget = widget::Widget::new(application, &config.widget, screen, actions);
-    Some(Companion::Badge(widget))
 }
 
 /// 主显示器的逻辑尺寸；悬浮窗还没映射时问不到自己的输出，默认位置和活动范围按它算。

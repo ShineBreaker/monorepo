@@ -16,6 +16,8 @@ struct SurfaceTokens {
     surface_subtle: &'static str,
     surface_focus: &'static str,
     surface_hover: &'static str,
+    switch_off: &'static str,
+    switch_off_hover: &'static str,
     divider: &'static str,
     ink: &'static str,
     ink_secondary: &'static str,
@@ -36,6 +38,8 @@ const LIGHT: SurfaceTokens = SurfaceTokens {
     surface_subtle: "#f2f4f8",
     surface_focus: "#ebeff7",
     surface_hover: "#e5e9f2",
+    switch_off: "#cdd5e3",
+    switch_off_hover: "#bcc6d8",
     divider: "alpha(#0f172a, 0.08)",
     ink: "#161920",
     ink_secondary: "#4b5262",
@@ -56,6 +60,8 @@ const DARK: SurfaceTokens = SurfaceTokens {
     surface_subtle: "#252933",
     surface_focus: "#2b303d",
     surface_hover: "#313746",
+    switch_off: "#3d4556",
+    switch_off_hover: "#4a5368",
     divider: "alpha(#ffffff, 0.09)",
     ink: "#f1f3f7",
     ink_secondary: "#b8bfcc",
@@ -489,8 +495,165 @@ entry.dsh-settings-entry:focus-within,
     box-shadow: none;
     background-color: {surface_focus};
 }}
+.dsh-settings-window spinbutton {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    background-color: {surface};
+    color: {ink};
+}}
+.dsh-settings-window spinbutton:focus-within {{
+    border: none;
+    box-shadow: none;
+    background-color: {surface_focus};
+}}
+.dsh-settings-window spinbutton > text {{
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    color: {ink};
+    caret-color: {accent};
+}}
+.dsh-settings-window spinbutton > button {{
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    color: {ink_secondary};
+}}
+.dsh-settings-window spinbutton > button:hover:not(:disabled) {{
+    background-image: none;
+    background-color: {surface_hover};
+    color: {ink};
+}}
+.dsh-settings-window spinbutton > button:active {{
+    background-image: none;
+    background-color: {surface_focus};
+    color: {ink};
+}}
+.dsh-settings-window spinbutton > button:disabled {{
+    color: {ink_muted};
+    opacity: 0.45;
+}}
+switch.dsh-settings-switch {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    background-color: {switch_off};
+    color: transparent;
+}}
+switch.dsh-settings-switch:hover:not(:checked):not(:disabled) {{
+    background-color: {switch_off_hover};
+}}
+switch.dsh-settings-switch:checked {{
+    background-image: none;
+    background-color: {accent};
+}}
+switch.dsh-settings-switch:checked:hover:not(:disabled) {{
+    background-color: {accent_hover};
+}}
+switch.dsh-settings-switch:disabled {{
+    opacity: 0.48;
+}}
+switch.dsh-settings-switch > slider {{
+    background-image: none;
+    border: none;
+    background-color: {surface};
+    box-shadow: 0 1px 3px alpha(#000000, 0.22);
+}}
+switch.dsh-settings-switch:checked > slider {{
+    background-color: {on_accent};
+}}
 button.dsh-route-pill:hover:not(:disabled) {{ background-color: {surface_hover}; }}
 button.dsh-route-pill.is-bot:hover:not(:disabled) {{ background-color: {accent_soft_hover}; }}
+.dsh-target-menu {{
+    background-color: {surface};
+    color: {ink};
+    border: none;
+    box-shadow: 0 10px 26px alpha(#000000, 0.16);
+}}
+button.dsh-target-row,
+.dsh-target-row {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: transparent;
+    color: {ink};
+}}
+button.dsh-target-row:hover,
+.dsh-target-row:hover {{
+    background-image: none;
+    background-color: {surface_hover};
+    color: {ink};
+}}
+button.dsh-target-row.is-selected,
+.dsh-target-row.is-selected {{
+    background-image: none;
+    background-color: {accent_soft};
+    color: {accent_ink};
+}}
+button.dsh-target-row.is-selected:hover,
+.dsh-target-row.is-selected:hover {{
+    background-image: none;
+    background-color: {accent_soft_hover};
+    color: {accent_ink};
+}}
+.dsh-target-badge {{
+    background-color: {surface_subtle};
+    color: {ink_muted};
+}}
+.dsh-target-row.is-selected .dsh-target-badge {{
+    background-color: {surface};
+    color: {accent_ink};
+}}
+.dsh-target-check {{ color: {accent_ink}; }}
+.dsh-target-divider {{ background-color: {divider}; }}
+button.dsh-target-footer,
+.dsh-target-footer {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: transparent;
+    color: {ink_secondary};
+}}
+button.dsh-target-footer:hover,
+.dsh-target-footer:hover {{
+    background-image: none;
+    background-color: {surface_hover};
+    color: {ink};
+}}
+.dsh-settings-brand {{ color: {ink}; }}
+.dsh-settings-version {{ color: {ink_muted}; }}
+.dsh-settings-row-divider {{ background-color: {divider}; }}
+.dsh-status-pill {{
+    background-color: {surface};
+    color: {ink_muted};
+}}
+.dsh-status-pill.is-connected {{
+    background-color: {accent_soft};
+    color: {accent_ink};
+}}
+.dsh-status-pill.is-ready {{
+    background-color: {surface};
+    color: {success};
+}}
+.dsh-status-pill.is-warning {{
+    background-color: {surface};
+    color: {warning};
+}}
+.dsh-settings-flow flowboxchild,
+.dsh-settings-flow flowboxchild:hover,
+.dsh-settings-flow flowboxchild:selected {{
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    outline: none;
+}}
 .dsh-settings-window button:focus-visible,
 .dsh-settings-window entry:focus-visible,
 .dsh-settings-window textview:focus-visible {{
@@ -502,6 +665,8 @@ button.dsh-route-pill.is-bot:hover:not(:disabled) {{ background-color: {accent_s
         surface_subtle = t.surface_subtle,
         surface_focus = t.surface_focus,
         surface_hover = t.surface_hover,
+        switch_off = t.switch_off,
+        switch_off_hover = t.switch_off_hover,
         divider = t.divider,
         ink = t.ink,
         ink_secondary = t.ink_secondary,
@@ -717,25 +882,30 @@ button.dsh-route-pill {
     border: none;
     box-shadow: none;
 }
-.dsh-settings-page { padding: 24px 28px 28px 28px; }
-.dsh-settings-nav { padding: 16px 12px; }
+.dsh-settings-page { padding: 26px 32px 32px 32px; }
+.dsh-settings-nav { padding: 14px 10px; min-width: 196px; }
+.dsh-settings-brand-row { padding: 4px 10px 12px 10px; }
+.dsh-settings-brand { font-size: 14px; font-weight: 700; }
+.dsh-settings-version { font-size: 11px; font-variant-numeric: tabular-nums; }
 .dsh-settings-nav-item {
-    min-height: 44px;
-    padding: 8px 14px;
+    min-height: 36px;
+    padding: 4px 10px;
     border-radius: 10px;
     font-size: 14px;
     font-weight: 500;
 }
 .dsh-settings-dialog { padding: 20px; }
 .dsh-settings-switch-row { min-height: 44px; }
+.dsh-settings-row-divider { min-height: 1px; margin: 2px 0; }
 .dsh-settings-nav-item.is-active { font-weight: 600; }
 .dsh-settings-title { font-size: 20px; font-weight: 700; }
 .dsh-settings-heading { font-size: 15px; font-weight: 600; }
 .dsh-settings-body { font-size: 14px; }
 .dsh-settings-muted { font-size: 12px; }
+.dsh-settings-path { font-size: 12px; }
 .dsh-settings-error,
 .dsh-settings-success { font-size: 12px; }
-.dsh-settings-section { border-radius: 12px; padding: 14px 16px; }
+.dsh-settings-section { border-radius: 14px; padding: 16px 18px; }
 .dsh-settings-error-box { border-radius: 10px; padding: 10px 12px; }
 .dsh-settings-icon-button {
     min-width: 44px;
@@ -744,10 +914,10 @@ button.dsh-route-pill {
     border-radius: 10px;
 }
 .dsh-settings-danger {
-    min-height: 36px;
+    min-height: 34px;
     padding: 4px 14px;
     border-radius: 10px;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 500;
 }
 .dsh-settings-entry {
@@ -757,8 +927,78 @@ button.dsh-route-pill {
     font-size: 13px;
 }
 .dsh-settings-status-row { min-height: 24px; }
-.dsh-settings-actions { min-height: 44px; }
-.dsh-settings-switch { min-width: 46px; min-height: 26px; }
+.dsh-settings-actions { min-height: 36px; }
+switch.dsh-settings-switch {
+    min-width: 44px;
+    min-height: 24px;
+    padding: 2px;
+    border-radius: 999px;
+    font-size: 0;
+    transition: background-color 140ms ease;
+}
+switch.dsh-settings-switch > slider {
+    min-width: 20px;
+    min-height: 20px;
+    margin: 0;
+    border-radius: 999px;
+}
+.dsh-settings-window spinbutton {
+    min-height: 34px;
+    padding: 2px 3px 2px 6px;
+    border-radius: 9px;
+    font-size: 13px;
+    transition: background-color 120ms ease;
+}
+.dsh-settings-window spinbutton > text {
+    min-width: 52px;
+    padding: 0 6px;
+}
+.dsh-settings-window spinbutton > button {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    border-radius: 7px;
+    transition: background-color 120ms ease;
+}
+.dsh-status-pill {
+    min-height: 20px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+}
+.dsh-settings-flow flowboxchild { padding: 0; margin: 0; }
+.dsh-settings-window spinbutton,
+.dsh-settings-window scale value { font-variant-numeric: tabular-nums; }
+.dsh-target-menu {
+    border-radius: 12px;
+    padding: 6px;
+    margin-top: 2px;
+}
+.dsh-target-row {
+    min-height: 34px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+}
+.dsh-target-row.is-selected { font-weight: 600; }
+.dsh-target-badge {
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+}
+.dsh-target-divider { min-height: 1px; margin: 4px 6px; }
+.dsh-target-footer {
+    min-height: 32px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+}
+.dsh-target-empty { padding: 8px 10px; }
+.dsh-target-note { padding: 4px 10px; }
 "#;
     let light = themed_rules(LIGHT);
     let dark = themed_rules(DARK);

@@ -381,8 +381,12 @@ pub(super) struct PromptPanel {
     route_pill: Button,
     route_icon_box: Box,
     route_label: Label,
-    route_popover: gtk4::Popover,
+    route_chevron_box: Box,
+    target_drawer_revealer: gtk4::Revealer,
     target_picker: Box,
+    target_footer: Box,
+    target_open: Cell<bool>,
+    target_refreshing: Cell<bool>,
     target_state: RefCell<PromptTargetState>,
     send: Button,
     /// 「新建对话」图标按钮；绑定 DS-Bot 时整颗隐藏。
@@ -458,19 +462,60 @@ impl PromptPanel {
         route_icon_box.set_valign(Align::Center);
         route_icon_box.append(&icons::widget(Icon::Session, 13));
         let route_label = Label::new(Some(&i18n::t("wt.prompt.route_dsh_session")));
+        let route_chevron_box = Box::new(Orientation::Horizontal, 0);
+        route_chevron_box.set_valign(Align::Center);
+        route_chevron_box.append(&icons::widget(Icon::ChevronDown, 10));
         route_content.append(&route_icon_box);
         route_content.append(&route_label);
-        route_content.append(&icons::widget(Icon::ChevronDown, 10));
+        route_content.append(&route_chevron_box);
         route_pill.set_child(Some(&route_content));
 
-        // 轻量 Bot 切换列表：点芯片弹出，按当前后端状态动态重建内容。
-        let route_popover = gtk4::Popover::new();
-        route_popover.add_css_class("dsh-popover");
-        route_popover.set_parent(&route_pill);
-        route_popover.set_has_arrow(false);
-        route_popover.set_position(gtk4::PositionType::Bottom);
-        let target_picker = Box::new(Orientation::Vertical, 4);
-        route_popover.set_child(Some(&target_picker));
+        // 面板内悬浮 Bot 切换下拉菜单（GtkOverlay + GtkRevealer）：
+        // 避免 Wayland layer-shell 下 GtkPopover 抢走 is-active 焦点导致整张面板瞬间收起。
+        // 列表区限高可滚、底部「管理后端与插件…」固定常显，避免多 Bot 时裁掉操作项。
+        let target_picker = Box::new(Orientation::Vertical, 2);
+        let target_scroller = ScrolledWindow::new();
+        target_scroller.set_policy(PolicyType::Never, PolicyType::Automatic);
+        target_scroller.set_propagate_natural_height(true);
+        target_scroller.set_max_content_height(122);
+        target_scroller.set_child(Some(&target_picker));
+
+        let target_footer = Box::new(Orientation::Vertical, 0);
+        let footer_divider = Box::new(Orientation::Horizontal, 0);
+        footer_divider.add_css_class("dsh-target-divider");
+        target_footer.append(&footer_divider);
+        let manage_row = Box::new(Orientation::Horizontal, 8);
+        manage_row.set_valign(Align::Center);
+        manage_row.append(&icons::widget(Icon::Settings, 13));
+        let manage_label = Label::new(Some(&i18n::t("wt.prompt.target_manage_backends")));
+        manage_label.set_xalign(0.0);
+        manage_label.set_hexpand(true);
+        manage_row.append(&manage_label);
+        let manage_backends = Button::new();
+        manage_backends.add_css_class("dsh-target-footer");
+        manage_backends.set_halign(Align::Fill);
+        manage_backends.set_child(Some(&manage_row));
+        target_footer.append(&manage_backends);
+
+        let target_menu = Box::new(Orientation::Vertical, 0);
+        target_menu.add_css_class("dsh-target-menu");
+        target_menu.set_size_request(252, -1);
+        target_menu.append(&target_scroller);
+        target_menu.append(&target_footer);
+
+        let target_drawer_revealer = gtk4::Revealer::new();
+        target_drawer_revealer.set_transition_type(gtk4::RevealerTransitionType::SlideDown);
+        target_drawer_revealer.set_transition_duration(140);
+        target_drawer_revealer.set_reveal_child(false);
+        target_drawer_revealer.set_visible(false);
+        target_drawer_revealer.set_halign(Align::Start);
+        target_drawer_revealer.set_valign(Align::Start);
+        target_drawer_revealer.set_child(Some(&target_menu));
+        target_drawer_revealer.connect_child_revealed_notify(|revealer| {
+            if !revealer.is_child_revealed() && !revealer.reveals_child() {
+                revealer.set_visible(false);
+            }
+        });
 
         let big_bang = icons::icon_button(
             Icon::BigBang,
@@ -559,13 +604,23 @@ impl PromptPanel {
         header.append(&spacer);
         header.append(&big_bang);
         header.append(&close);
-        card.append(&header);
+
+        let body = Box::new(Orientation::Vertical, 10);
+        body.set_vexpand(true);
         // 附件路径条独占一整行，避免在头排里被压扁。
-        card.append(&path_strip);
-        card.append(&text_scroller);
-        card.append(&one_step_box);
-        card.append(&status);
-        card.append(&actions_row);
+        body.append(&path_strip);
+        body.append(&text_scroller);
+        body.append(&one_step_box);
+        body.append(&status);
+        body.append(&actions_row);
+
+        let body_overlay = gtk4::Overlay::new();
+        body_overlay.set_vexpand(true);
+        body_overlay.set_child(Some(&body));
+        body_overlay.add_overlay(&target_drawer_revealer);
+
+        card.append(&header);
+        card.append(&body_overlay);
         window.set_child(Some(&card));
         application.add_window(&window);
 
@@ -629,7 +684,7 @@ impl PromptPanel {
                 });
                 text_view.add_controller(keys);
             }
-            // 窗口上的按键：非 IME 组词态下，焦点落在哪个控件上都认 Esc；组词态先把 Esc 交给输入法取消候选。
+            // 窗口上的按键：非 IME 组词态下，优先用 Esc 收起展开中的 Bot 下拉菜单，再按一次 Esc 收起面板。
             {
                 let keys = EventControllerKey::new();
                 keys.set_propagation_phase(PropagationPhase::Capture);
@@ -639,7 +694,12 @@ impl PromptPanel {
                         return glib::Propagation::Proceed;
                     };
                     if key_action_for(key, state, panel.composing.get()) == KeyAction::Dismiss {
-                        panel.hide();
+                        if panel.target_open.get() {
+                            panel.close_target_picker();
+                            panel.focus_input();
+                        } else {
+                            panel.hide();
+                        }
                         glib::Propagation::Stop
                     } else {
                         glib::Propagation::Proceed
@@ -649,11 +709,32 @@ impl PromptPanel {
             }
             {
                 let weak = weak.clone();
+                let click_body = gtk4::GestureClick::new();
+                click_body.set_propagation_phase(PropagationPhase::Capture);
+                click_body.connect_pressed(move |_, _, _, _| {
+                    if let Some(panel) = weak.upgrade() {
+                        if panel.target_open.get() {
+                            panel.close_target_picker();
+                        }
+                    }
+                });
+                body.add_controller(click_body);
+            }
+            {
+                let weak = weak.clone();
+                let open_settings = Rc::clone(&actions.open_settings_backends);
+                manage_backends.connect_clicked(move |_| {
+                    open_settings();
+                    if let Some(panel) = weak.upgrade() {
+                        panel.hide();
+                    }
+                });
+            }
+            {
+                let weak = weak.clone();
                 route_pill.connect_clicked(move |_| {
                     if let Some(panel) = weak.upgrade() {
-                        panel.refresh_route_chip();
-                        panel.refresh_target_picker();
-                        panel.route_popover.popup();
+                        panel.toggle_target_picker();
                     }
                 });
             }
@@ -767,8 +848,12 @@ impl PromptPanel {
                 route_pill,
                 route_icon_box,
                 route_label,
-                route_popover,
+                route_chevron_box,
+                target_drawer_revealer,
                 target_picker,
+                target_footer,
+                target_open: Cell::new(false),
+                target_refreshing: Cell::new(false),
                 target_state: RefCell::new(PromptTargetState::default()),
                 send,
                 new_chat,
@@ -797,15 +882,18 @@ impl PromptPanel {
     pub(super) fn show_at(&self, at: (i32, i32)) {
         self.open_gen.set(self.open_gen.get().wrapping_add(1));
         self.composing.set(false);
+        self.close_target_picker();
         // 每次展开都按当前配置刷新：设置页热重载后无需重建面板，按钮状态立刻跟着变。
-        let bound = (self.actions.ds_bot_bound)();
-        self.new_chat.set_visible(!bound);
         self.open_main
             .set_visible((self.actions.dsh_main_available)());
         self.refresh_route_chip();
+        let bound = (self.actions.ds_bot_bound)();
         let hint = i18n::t("wt.prompt.new_chat_done");
         if bound && self.status.label().as_str() == hint.as_str() {
             self.set_status("", false);
+        }
+        if !self.target_state.borrow().is_empty() && self.target_state.borrow().bots.is_empty() {
+            self.trigger_target_refresh();
         }
         self.history_index.set(None);
         self.refresh_one_step_actions();
@@ -818,7 +906,7 @@ impl PromptPanel {
 
     /// 收起：复位输入法状态、取消未落地异步动作并恢复不抢键盘的模式。
     pub(super) fn hide(&self) {
-        self.route_popover.popdown();
+        self.close_target_picker();
         self.open_gen.set(self.open_gen.get().wrapping_add(1));
         self.text_view.reset_im_context();
         self.composing.set(false);
@@ -1047,18 +1135,76 @@ impl PromptPanel {
         }
     }
 
-    /// 刷新芯片显示：空态提示、当前目标文案、图标与 `is-bot` 语义类。
+    fn set_route_chevron(&self, open: bool) {
+        while let Some(child) = self.route_chevron_box.first_child() {
+            self.route_chevron_box.remove(&child);
+        }
+        let icon = if open {
+            Icon::ChevronUp
+        } else {
+            Icon::ChevronDown
+        };
+        self.route_chevron_box.append(&icons::widget(icon, 10));
+    }
+
+    fn toggle_target_picker(&self) {
+        if self.target_open.get() {
+            self.close_target_picker();
+            self.focus_input();
+        } else {
+            self.open_target_picker();
+        }
+    }
+
+    fn open_target_picker(&self) {
+        self.refresh_route_chip();
+        self.refresh_target_picker();
+        self.target_open.set(true);
+        self.set_route_chevron(true);
+        self.target_drawer_revealer.set_visible(true);
+        self.target_drawer_revealer.set_reveal_child(true);
+        if !self.target_state.borrow().is_empty() {
+            self.trigger_target_refresh();
+        }
+    }
+
+    fn close_target_picker(&self) {
+        self.target_open.set(false);
+        self.set_route_chevron(false);
+        self.target_drawer_revealer.set_reveal_child(false);
+        if !self.target_drawer_revealer.is_child_revealed() {
+            self.target_drawer_revealer.set_visible(false);
+        }
+    }
+
+    fn trigger_target_refresh(&self) {
+        if self.target_refreshing.replace(true) {
+            return;
+        }
+        let weak = self.weak.clone();
+        let on_done: Rc<dyn Fn()> = Rc::new(move || {
+            if let Some(panel) = weak.upgrade() {
+                panel.target_refreshing.set(false);
+                panel.refresh_route_chip();
+                if panel.target_open.get() {
+                    panel.refresh_target_picker();
+                }
+            }
+        });
+        (self.actions.refresh_prompt_targets)(on_done);
+    }
+
+    /// 刷新芯片显示：空态提示、当前目标文案、图标、`is-bot` 语义类与「新建对话」显隐。
     fn refresh_route_chip(&self) {
         let state = (self.actions.prompt_target_state)();
         let bound = (self.actions.ds_bot_bound)();
-        let is_bot = bound
-            || matches!(
-                state.selected,
-                PromptTarget::Bot {
-                    backend: bot_glance_core::backend::BackendId::Dsh,
-                    ..
-                }
-            );
+        let is_bot = bound || state.is_bot_selected();
+        let show_new_chat = if state.is_empty() {
+            !bound
+        } else {
+            !bound && state.is_workspace_selected()
+        };
+        self.new_chat.set_visible(show_new_chat);
         while let Some(child) = self.route_icon_box.first_child() {
             self.route_icon_box.remove(&child);
         }
@@ -1086,7 +1232,7 @@ impl PromptPanel {
         *self.target_state.borrow_mut() = state;
     }
 
-    /// 重建点击芯片弹出的轻量列表：空态给原因与唯一入口，否则列出「跟随最近活跃」与各 Bot。
+    /// 重建点击芯片展开的悬浮 Bot 切换列表：空态给原因与直达入口，否则列出自动与全部 Bot。
     fn refresh_target_picker(&self) {
         let state = (self.actions.prompt_target_state)();
         *self.target_state.borrow_mut() = state.clone();
@@ -1094,53 +1240,119 @@ impl PromptPanel {
             self.target_picker.remove(&child);
         }
         if state.is_empty() {
+            self.target_footer.set_visible(false);
+            let empty_box = Box::new(Orientation::Vertical, 8);
+            empty_box.add_css_class("dsh-target-empty");
             let message = Label::new(Some(&i18n::t("wt.prompt.target_empty")));
             message.add_css_class("dsh-popup-muted");
             message.set_xalign(0.0);
             message.set_wrap(true);
             message.set_max_width_chars(28);
-            self.target_picker.append(&message);
+            empty_box.append(&message);
             let open = Button::with_label(&i18n::t("wt.prompt.target_open_settings"));
-            open.add_css_class("dsh-btn-secondary");
+            open.add_css_class("dsh-btn-primary");
+            open.set_halign(Align::Start);
             let weak = self.weak.clone();
             let actions = self.actions.clone();
             open.connect_clicked(move |_| {
                 (actions.open_settings_backends)();
                 if let Some(panel) = weak.upgrade() {
-                    panel.route_popover.popdown();
                     panel.hide();
                 }
             });
-            self.target_picker.append(&open);
+            empty_box.append(&open);
+            self.target_picker.append(&empty_box);
             return;
         }
         let options = state.options();
-        for option in options {
-            let button = Button::with_label(&option.label);
-            button.add_css_class("dsh-chip-token");
-            button.set_halign(Align::Fill);
-            if option.target == state.selected {
+        for (index, option) in options.into_iter().enumerate() {
+            if index == 1 {
+                let divider = Box::new(Orientation::Horizontal, 0);
+                divider.add_css_class("dsh-target-divider");
+                self.target_picker.append(&divider);
+            }
+            let selected = option.target == state.selected;
+            let (icon, primary, badge) = match &option.target {
+                PromptTarget::Auto => {
+                    let hint = state.last_active.as_ref().map(|target| {
+                        crate::backend_runtime::prompt_target_label(target, &state.bots)
+                    });
+                    (Icon::Sparkle, option.label.clone(), hint)
+                }
+                PromptTarget::Bot { backend, bot_id } => {
+                    let is_ws = *backend == bot_glance_core::backend::BackendId::Dsh
+                        && bot_id == bot_glance_core::backend::dsh::WORKSPACE_BOT_ID;
+                    let name = state
+                        .bots
+                        .iter()
+                        .find(|bot| {
+                            bot.backend == *backend
+                                && (bot.bot_id == *bot_id || bot.slug == *bot_id)
+                        })
+                        .map(|bot| bot.name.trim())
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| bot_id.clone());
+                    (
+                        if is_ws { Icon::Session } else { Icon::Bot },
+                        name,
+                        Some(crate::backend_runtime::backend_display_name(*backend).to_owned()),
+                    )
+                }
+            };
+            let row = Box::new(Orientation::Horizontal, 8);
+            row.set_valign(Align::Center);
+            row.append(&icons::widget(icon, 14));
+            let title = Label::new(Some(&primary));
+            title.set_xalign(0.0);
+            title.set_hexpand(true);
+            title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            row.append(&title);
+            if let Some(tag) = badge {
+                let badge_label = Label::new(Some(&tag));
+                badge_label.add_css_class("dsh-target-badge");
+                badge_label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                badge_label.set_max_width_chars(14);
+                row.append(&badge_label);
+            }
+            if selected {
+                let check = icons::widget(Icon::Check, 13);
+                check.add_css_class("dsh-target-check");
+                row.append(&check);
+            }
+            let button = Button::new();
+            button.add_css_class("dsh-target-row");
+            if selected {
                 button.add_css_class("is-selected");
             }
+            button.set_halign(Align::Fill);
+            button.set_child(Some(&row));
             let weak = self.weak.clone();
             let actions = self.actions.clone();
             let target = option.target.clone();
             button.connect_clicked(move |_| {
                 (actions.select_prompt_target)(target.clone());
                 if let Some(panel) = weak.upgrade() {
-                    panel.route_popover.popdown();
+                    panel.close_target_picker();
                     panel.refresh_route_chip();
+                    panel.focus_input();
                 }
             });
             self.target_picker.append(&button);
         }
         if state.bots.is_empty() {
-            let note = Label::new(Some(&i18n::t("wt.prompt.target_no_bots")));
+            let note = Label::new(Some(&if self.target_refreshing.get() {
+                i18n::t("wt.settings.loading_bots")
+            } else {
+                i18n::t("wt.prompt.target_no_bots")
+            }));
             note.add_css_class("dsh-popup-muted");
+            note.add_css_class("dsh-target-note");
             note.set_xalign(0.0);
             note.set_wrap(true);
             self.target_picker.append(&note);
         }
+        self.target_footer.set_visible(true);
     }
 
     /// 点击 One Step 动作胶囊：有草稿或附件时立刻组合清晰指令直发；
@@ -1259,9 +1471,6 @@ impl Drop for PromptPanel {
                 log::debug!("cleanup temp clipboard image {}: {error}", temp.display());
             }
         }
-        // Popover 经 set_parent 挂在芯片按钮上，先摘掉再销毁窗口，避免 GTK 终结告警。
-        self.route_popover.popdown();
-        self.route_popover.unparent();
         // GTK 的顶层窗口表会攥住没销毁的窗口。
         self.window.destroy();
     }
@@ -1344,6 +1553,127 @@ mod tests {
             available.set(false);
             panel.show_at((10, 10));
             assert!(!panel.open_main.get_visible());
+        });
+    }
+
+    /// 点击目标芯片可在面板内展开悬浮 Bot 切换下拉菜单，点选后立即切换目标并更新「新建对话」显隐。
+    #[test]
+    fn clicking_route_pill_opens_dropdown_and_switches_bot_target() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let Some(app) =
+                crate::test_ui::registered_application("org.botglance.App.PromptTest.BotDropdown")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            use crate::backend_runtime::{PromptTarget, PromptTargetState};
+            use bot_glance_core::backend::{BackendId, BotProfile, BotRunState};
+            let selected = Rc::new(std::cell::RefCell::new(PromptTarget::Bot {
+                backend: BackendId::Dsh,
+                bot_id: "ruishu".to_owned(),
+            }));
+            let bots = vec![
+                BotProfile {
+                    backend: BackendId::Alma,
+                    bot_id: "alma-main".to_owned(),
+                    name: "Alma 助手".to_owned(),
+                    slug: "alma".to_owned(),
+                    avatar: None,
+                    color: None,
+                    state: BotRunState::Idle,
+                    dm_thread_id: None,
+                    status: None,
+                },
+                BotProfile {
+                    backend: BackendId::Dsh,
+                    bot_id: "ruishu".to_owned(),
+                    name: "瑞树".to_owned(),
+                    slug: "ruishu".to_owned(),
+                    avatar: None,
+                    color: None,
+                    state: BotRunState::Idle,
+                    dm_thread_id: None,
+                    status: None,
+                },
+                BotProfile {
+                    backend: BackendId::Dsh,
+                    bot_id: "workspace".to_owned(),
+                    name: "工作区".to_owned(),
+                    slug: "workspace".to_owned(),
+                    avatar: None,
+                    color: None,
+                    state: BotRunState::Idle,
+                    dm_thread_id: None,
+                    status: None,
+                },
+            ];
+            let actions = super::Actions {
+                prompt_target_state: {
+                    let selected = Rc::clone(&selected);
+                    let bots = bots.clone();
+                    Rc::new(move || PromptTargetState {
+                        enabled_backends: vec![BackendId::Alma, BackendId::Dsh],
+                        bots: bots.clone(),
+                        selected: selected.borrow().clone(),
+                        last_active: None,
+                    })
+                },
+                select_prompt_target: {
+                    let selected = Rc::clone(&selected);
+                    Rc::new(move |next| *selected.borrow_mut() = next)
+                },
+                ..super::Actions::stub()
+            };
+            let panel = PromptPanel::new(&app, actions, Rc::new(|_| {}));
+            panel.show_at((10, 10));
+            assert!(!panel.target_open.get());
+            assert!(!panel.new_chat.get_visible(), "DS-Bot hides new chat");
+            assert!(panel.route_pill.has_css_class("is-bot"));
+
+            panel.route_pill.emit_clicked();
+            assert!(panel.target_open.get(), "clicking pill opens dropdown");
+            assert!(panel.target_drawer_revealer.reveals_child());
+
+            // 列表中应包含 Auto + 3 个目标行（带分隔线与底部管理入口）。
+            let mut buttons = Vec::new();
+            let mut child = panel.target_picker.first_child();
+            while let Some(widget) = child {
+                let next = widget.next_sibling();
+                if let Ok(button) = widget.downcast::<gtk4::Button>() {
+                    buttons.push(button);
+                }
+                child = next;
+            }
+            // Auto + Alma + 瑞树 + 工作区 = 4 个目标按钮；底部管理入口固定在 target_footer。
+            assert_eq!(buttons.len(), 4);
+            assert!(panel.target_footer.get_visible());
+            // 点选第 2 个按钮（Alma 助手）
+            buttons[1].emit_clicked();
+            assert_eq!(
+                *selected.borrow(),
+                PromptTarget::Bot {
+                    backend: BackendId::Alma,
+                    bot_id: "alma-main".to_owned(),
+                }
+            );
+            assert!(!panel.target_open.get(), "picking target closes dropdown");
+            assert!(!panel.new_chat.get_visible(), "Alma bot hides new chat");
+            assert!(panel.route_pill.has_css_class("is-bot"));
+
+            // 再点芯片切换到 DSH 工作区，验证「新建对话」出现。
+            panel.route_pill.emit_clicked();
+            let mut buttons = Vec::new();
+            let mut child = panel.target_picker.first_child();
+            while let Some(widget) = child {
+                let next = widget.next_sibling();
+                if let Ok(button) = widget.downcast::<gtk4::Button>() {
+                    buttons.push(button);
+                }
+                child = next;
+            }
+            buttons[3].emit_clicked();
+            assert!(panel.new_chat.get_visible(), "DSH workspace shows new chat");
+            assert!(!panel.route_pill.has_css_class("is-bot"));
         });
     }
 

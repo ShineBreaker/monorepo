@@ -137,8 +137,7 @@ pub(crate) fn notice_from_bot(
         BotRunState::NeedsInput => Some(Notice {
             session_id,
             title,
-            status: non_empty(summary)
-                .filter(|text| !text.eq_ignore_ascii_case("needs-input"))
+            status: crate::backend_runtime::sanitize_bot_toast_summary(summary)
                 .unwrap_or_else(|| i18n::t("wt.toast.status_needs_input")),
             kind: NoticeKind::NeedsInput,
             auto_hide: None,
@@ -148,8 +147,7 @@ pub(crate) fn notice_from_bot(
         BotRunState::Error => Some(Notice {
             session_id,
             title,
-            status: non_empty(summary)
-                .filter(|text| !text.eq_ignore_ascii_case("error"))
+            status: crate::backend_runtime::sanitize_bot_toast_summary(summary)
                 .unwrap_or_else(|| i18n::t("wt.toast.status_error")),
             kind: NoticeKind::Error,
             auto_hide: None,

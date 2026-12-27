@@ -1,12 +1,12 @@
 //! 页 4「通用」：界面语言分段选择、DSH 主窗口偏好（仅启用 DSH 且启用 `dsh-webview` 时显示）、
-//! 配置与日志目录只读信息，以及「重新探测后端」「打开日志目录」次操作。
+//! 配置与日志目录操作，以及带实时汇总反馈的后端重探测。
 
-use super::model::{error_line, save_error_line};
+use super::model::{error_line, save_error_line, status_badge};
 use super::{
-    body_label, heading_label, inline_label, muted_label, open_with_default_app, page_shell,
-    secondary_button, section_card,
+    body_label, heading_label, muted_label, open_with_default_app, page_shell, row_divider,
+    secondary_button, section_card, setting_row,
 };
-use crate::backend_runtime::{RuntimeCommand, RuntimeOutcome};
+use crate::backend_runtime::{backend_display_name, RuntimeCommand, RuntimeOutcome};
 use crate::i18n;
 use gtk4::prelude::*;
 use std::cell::Cell;
@@ -18,15 +18,15 @@ pub struct GeneralPage {
     language_auto: gtk4::Button,
     language_zh: gtk4::Button,
     language_en: gtk4::Button,
-    language_note: gtk4::Label,
     dsh_section: gtk4::Box,
     open_on_startup: gtk4::Switch,
     idle_destroy_enabled: gtk4::Switch,
     idle_destroy_secs: gtk4::SpinButton,
     config_path_label: gtk4::Label,
     logs_path_label: gtk4::Label,
-    redetect_button: gtk4::Button,
+    open_config_button: gtk4::Button,
     open_logs_button: gtk4::Button,
+    redetect_button: gtk4::Button,
     feedback: gtk4::Label,
 }
 
@@ -40,74 +40,99 @@ impl GeneralPage {
                 &i18n::t("wt.settings.general_description"),
             );
 
-            // 界面语言。
+            // 一、界面语言。
             let language_card = section_card();
-            language_card.append(&heading_label(&i18n::t("wt.settings.language_title")));
             let language_segmented = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
             language_segmented.add_css_class("dsh-segmented");
-            language_segmented.set_halign(gtk4::Align::Start);
             let language_auto = gtk4::Button::with_label(&i18n::t("wt.settings.language_auto"));
             let language_zh = gtk4::Button::with_label(&i18n::t("wt.settings.language_zh"));
             let language_en = gtk4::Button::with_label(&i18n::t("wt.settings.language_en"));
             language_segmented.append(&language_auto);
             language_segmented.append(&language_zh);
             language_segmented.append(&language_en);
-            language_card.append(&language_segmented);
-            let language_note = muted_label(&i18n::t("wt.settings.language_restart_note"));
-            language_card.append(&language_note);
+            language_card.append(&setting_row(
+                &i18n::t("wt.settings.language_title"),
+                Some(&i18n::t("wt.settings.language_restart_note")),
+                &language_segmented,
+            ));
             content.append(&language_card);
 
-            // DSH 主窗口偏好（仅 dsh-webview 且 DSH 后端启用时显示）。
+            // 二、DSH 主窗口偏好（仅 dsh-webview 且 DSH 后端启用时显示）。
             let dsh_section = section_card();
             dsh_section.append(&heading_label(&i18n::t("wt.settings.dsh_window_title")));
-            let startup_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-            startup_row.add_css_class("dsh-settings-switch-row");
-            let startup_text = body_label(&i18n::t("wt.settings.dsh_open_on_startup"));
-            startup_text.set_hexpand(true);
             let open_on_startup = gtk4::Switch::new();
             open_on_startup.add_css_class("dsh-settings-switch");
             open_on_startup.set_active(config.main_window.open_on_startup);
-            startup_row.append(&startup_text);
-            startup_row.append(&open_on_startup);
-            dsh_section.append(&startup_row);
+            dsh_section.append(&setting_row(
+                &i18n::t("wt.settings.dsh_open_on_startup"),
+                None,
+                &open_on_startup,
+            ));
 
-            let idle_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-            idle_row.add_css_class("dsh-settings-switch-row");
-            let idle_text = body_label(&i18n::t("wt.settings.dsh_idle_destroy"));
-            idle_text.set_hexpand(true);
+            dsh_section.append(&row_divider());
             let idle_destroy_enabled = gtk4::Switch::new();
             idle_destroy_enabled.add_css_class("dsh-settings-switch");
             idle_destroy_enabled.set_active(config.main_window.idle_destroy_enabled);
-            idle_row.append(&idle_text);
-            idle_row.append(&idle_destroy_enabled);
-            dsh_section.append(&idle_row);
+            dsh_section.append(&setting_row(
+                &i18n::t("wt.settings.dsh_idle_destroy"),
+                None,
+                &idle_destroy_enabled,
+            ));
 
-            let secs_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-            secs_row.append(&inline_label(&i18n::t("wt.settings.dsh_idle_secs")));
+            dsh_section.append(&row_divider());
             let idle_destroy_secs = gtk4::SpinButton::with_range(60.0, 86400.0, 60.0);
             idle_destroy_secs.set_value(config.main_window.idle_destroy_secs as f64);
             idle_destroy_secs.set_numeric(true);
-            secs_row.append(&idle_destroy_secs);
-            dsh_section.append(&secs_row);
+            idle_destroy_secs.set_width_chars(5);
+            idle_destroy_secs.set_size_request(132, -1);
+            dsh_section.append(&setting_row(
+                &i18n::t("wt.settings.dsh_idle_secs"),
+                None,
+                &idle_destroy_secs,
+            ));
             content.append(&dsh_section);
 
-            // 配置与日志目录（只读）+ 维护操作。
+            // 三、配置与日志目录 + 诊断动作。
             let info_card = section_card();
             info_card.append(&heading_label(&i18n::t("wt.settings.paths_title")));
-            info_card.append(&muted_label(&i18n::t("wt.settings.config_path_label")));
-            let config_path_label = body_label(&config_path_text());
-            info_card.append(&config_path_label);
-            info_card.append(&muted_label(&i18n::t("wt.settings.logs_path_label")));
-            let logs_path_label = body_label(&logs_path_text());
-            info_card.append(&logs_path_label);
-            let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-            let redetect_button = secondary_button(&i18n::t("wt.settings.redetect_backends"));
+
+            let open_config_button = secondary_button(&i18n::t("wt.settings.open_config_dir"));
+            let config_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+            config_row.set_valign(gtk4::Align::Center);
+            let config_info = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+            config_info.set_hexpand(true);
+            config_info.append(&body_label(&i18n::t("wt.settings.config_path_label")));
+            let config_path_label = muted_label(&config_path_text());
+            config_path_label.add_css_class("dsh-settings-path");
+            config_info.append(&config_path_label);
+            config_row.append(&config_info);
+            config_row.append(&open_config_button);
+            info_card.append(&config_row);
+
+            info_card.append(&row_divider());
             let open_logs_button = secondary_button(&i18n::t("wt.settings.open_logs"));
-            actions.append(&redetect_button);
-            actions.append(&open_logs_button);
-            info_card.append(&actions);
+            let logs_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+            logs_row.set_valign(gtk4::Align::Center);
+            let logs_info = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+            logs_info.set_hexpand(true);
+            logs_info.append(&body_label(&i18n::t("wt.settings.logs_path_label")));
+            let logs_path_label = muted_label(&logs_path_text());
+            logs_path_label.add_css_class("dsh-settings-path");
+            logs_info.append(&logs_path_label);
+            logs_row.append(&logs_info);
+            logs_row.append(&open_logs_button);
+            info_card.append(&logs_row);
+
+            info_card.append(&row_divider());
+            let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+            actions.set_valign(gtk4::Align::Center);
+            let redetect_button = secondary_button(&i18n::t("wt.settings.redetect_backends"));
             let feedback = muted_label("");
-            info_card.append(&feedback);
+            feedback.set_hexpand(true);
+            feedback.set_visible(false);
+            actions.append(&redetect_button);
+            actions.append(&feedback);
+            info_card.append(&actions);
             content.append(&info_card);
 
             let page = Rc::new(Self {
@@ -116,15 +141,15 @@ impl GeneralPage {
                 language_auto,
                 language_zh,
                 language_en,
-                language_note,
                 dsh_section,
                 open_on_startup,
                 idle_destroy_enabled,
                 idle_destroy_secs,
                 config_path_label,
                 logs_path_label,
-                redetect_button,
+                open_config_button,
                 open_logs_button,
+                redetect_button,
                 feedback,
             });
             page.install_interactions();
@@ -236,6 +261,14 @@ impl GeneralPage {
                 }
             });
         }
+        self.open_config_button.connect_clicked(move |_| {
+            if let Ok(path) = crate::config::config_path() {
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                    open_with_default_app(dir);
+                }
+            }
+        });
         self.open_logs_button.connect_clicked(move |_| {
             if let Some(dir) = crate::logging::state_dir() {
                 let _ = std::fs::create_dir_all(&dir);
@@ -260,8 +293,25 @@ impl GeneralPage {
                     };
                     if let Some(error) = &outcome.error {
                         page.set_feedback(&error_line(error), true);
-                    } else {
+                        return;
+                    }
+                    let summary = outcome
+                        .snapshot
+                        .statuses
+                        .iter()
+                        .map(|status| {
+                            let (_, badge) = status_badge(&status.detection, status.enabled);
+                            format!("{} {badge}", backend_display_name(status.id))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    if summary.is_empty() {
                         page.set_feedback(&i18n::t("wt.settings.redetect_done"), false);
+                    } else {
+                        page.set_feedback(
+                            &i18n::t_args("wt.settings.redetect_summary", &[("summary", &summary)]),
+                            false,
+                        );
                     }
                 });
                 runtime.dispatch(RuntimeCommand::DetectAll, callback);
@@ -283,8 +333,6 @@ impl GeneralPage {
                 button.remove_css_class("is-active");
             }
         }
-        self.language_note
-            .set_label(&i18n::t("wt.settings.language_restart_note"));
     }
 
     /// 页面显示时按当前配置刷新。
@@ -309,9 +357,7 @@ impl GeneralPage {
         if self.logs_path_label.label() != logs_text {
             self.logs_path_label.set_label(&logs_text);
         }
-        self.feedback.remove_css_class("dsh-settings-error");
-        self.feedback.add_css_class("dsh-settings-muted");
-        self.feedback.set_label("");
+        self.feedback.set_visible(false);
     }
 
     fn set_feedback(&self, text: &str, error: bool) {
@@ -323,6 +369,7 @@ impl GeneralPage {
             self.feedback.add_css_class("dsh-settings-muted");
         }
         self.feedback.set_label(text);
+        self.feedback.set_visible(!text.is_empty());
     }
 }
 

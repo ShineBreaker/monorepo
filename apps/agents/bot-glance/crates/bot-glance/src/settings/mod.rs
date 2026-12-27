@@ -12,6 +12,7 @@ pub mod pet_page;
 pub use model::SettingsPage;
 
 use crate::i18n;
+use crate::icons::{self, Icon};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -51,16 +52,35 @@ impl SettingsWindow {
         crate::style::install_shared();
         let window = gtk4::Window::new();
         window.set_title(Some(&i18n::t("wt.settings.window_title")));
-        window.set_default_size(940, 680);
-        window.set_size_request(780, 540);
+        window.set_default_size(880, 640);
+        window.set_size_request(760, 520);
         window.add_css_class("dsh-settings-window");
         window.set_hide_on_close(true);
 
         let root = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
         let nav = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
         nav.add_css_class("dsh-settings-nav");
+        // 显式关闭侧栏横向扩展，阻断内部 label 的 hexpand 向上传播，避免侧栏随窗口等比拉宽。
+        nav.set_hexpand(false);
+        nav.set_halign(gtk4::Align::Start);
         nav.set_valign(gtk4::Align::Fill);
         nav.set_size_request(196, -1);
+
+        let brand_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        brand_row.add_css_class("dsh-settings-brand-row");
+        brand_row.set_valign(gtk4::Align::Center);
+        brand_row.append(&icons::widget(Icon::Bot, 16));
+        let brand = gtk4::Label::new(Some(&i18n::t("wt.settings.nav_brand")));
+        brand.add_css_class("dsh-settings-brand");
+        brand.set_xalign(0.0);
+        brand.set_hexpand(true);
+        let pkg_version = env!("CARGO_PKG_VERSION");
+        let version_text = i18n::t_args("wt.settings.brand_version", &[("version", pkg_version)]);
+        let version = gtk4::Label::new(Some(&version_text));
+        version.add_css_class("dsh-settings-version");
+        brand_row.append(&brand);
+        brand_row.append(&version);
+        nav.append(&brand_row);
 
         let stack = gtk4::Stack::new();
         stack.set_hexpand(true);
@@ -84,10 +104,15 @@ impl SettingsWindow {
 
         let mut nav_buttons = Vec::new();
         for page in SettingsPage::ALL {
+            let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+            row.set_valign(gtk4::Align::Center);
+            row.append(&icons::widget(nav_icon(page), 15));
             let label = gtk4::Label::new(Some(&page.title()));
             label.set_xalign(0.0);
+            label.set_hexpand(true);
+            row.append(&label);
             let button = gtk4::Button::new();
-            button.set_child(Some(&label));
+            button.set_child(Some(&row));
             button.add_css_class("dsh-settings-nav-item");
             button.set_halign(gtk4::Align::Fill);
             nav.append(&button);
@@ -224,11 +249,84 @@ pub(crate) fn page_shell(title: &str, description: &str) -> (gtk4::Box, gtk4::Bo
     (page, content)
 }
 
+fn nav_icon(page: SettingsPage) -> Icon {
+    match page {
+        SettingsPage::Backends => Icon::Plug,
+        SettingsPage::Pet => Icon::Sparkle,
+        SettingsPage::Assistant => Icon::Sliders,
+        SettingsPage::General => Icon::Settings,
+    }
+}
+
 /// 实心分层卡片：大区块用 `surface_subtle` 背景，不使用边框套娃。
 pub(crate) fn section_card() -> gtk4::Box {
-    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
     card.add_css_class("dsh-settings-section");
     card
+}
+
+/// 统一左标题/说明 + 右控件的设置行，确保四页垂直对齐节奏一致。
+pub(crate) fn setting_row(
+    title: &str,
+    subtitle: Option<&str>,
+    control: &impl IsA<gtk4::Widget>,
+) -> gtk4::Box {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 16);
+    row.add_css_class("dsh-settings-switch-row");
+    row.set_valign(gtk4::Align::Center);
+    let text = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    text.set_hexpand(true);
+    text.set_valign(gtk4::Align::Center);
+    let title_label = body_label(title);
+    text.append(&title_label);
+    if let Some(sub) = subtitle.filter(|value| !value.trim().is_empty()) {
+        text.append(&muted_label(sub));
+    }
+    control.set_valign(gtk4::Align::Center);
+    row.append(&text);
+    row.append(control);
+    row
+}
+
+/// 卡片内行间细微色阶分隔（纯底色，不使用 CSS 1px 线框）。
+pub(crate) fn row_divider() -> gtk4::Box {
+    let divider = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    divider.add_css_class("dsh-settings-row-divider");
+    divider
+}
+
+/// 自动换行的胶囊流容器（用于多个 Bot / 桌宠形象选择，防止横向撑爆窗口）。
+pub(crate) fn flow_box() -> gtk4::FlowBox {
+    let flow = gtk4::FlowBox::new();
+    flow.add_css_class("dsh-settings-flow");
+    flow.set_selection_mode(gtk4::SelectionMode::None);
+    flow.set_homogeneous(false);
+    flow.set_row_spacing(6);
+    flow.set_column_spacing(6);
+    flow.set_max_children_per_line(12);
+    flow.set_halign(gtk4::Align::Fill);
+    flow
+}
+
+/// 胶囊按钮（带可选勾选图标）。
+pub(crate) fn selectable_chip(label: &str, selected: bool) -> gtk4::Button {
+    let content = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    content.set_valign(gtk4::Align::Center);
+    if selected {
+        content.append(&icons::widget(Icon::Check, 12));
+    }
+    let text = gtk4::Label::new(Some(label));
+    text.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    text.set_max_width_chars(24);
+    content.append(&text);
+    let button = gtk4::Button::new();
+    button.add_css_class("dsh-chip-token");
+    if selected {
+        button.add_css_class("is-selected");
+    }
+    button.set_child(Some(&content));
+    button.update_property(&[gtk4::accessible::Property::Label(label)]);
+    button
 }
 
 pub(crate) fn body_label(text: &str) -> gtk4::Label {
@@ -236,16 +334,6 @@ pub(crate) fn body_label(text: &str) -> gtk4::Label {
     label.add_css_class("dsh-settings-body");
     label.set_xalign(0.0);
     label.set_wrap(true);
-    label
-}
-
-/// 单行行内标签：不换行、垂直居中，用于与控件同一行的字段名。
-pub(crate) fn inline_label(text: &str) -> gtk4::Label {
-    let label = gtk4::Label::new(Some(text));
-    label.add_css_class("dsh-settings-body");
-    label.set_xalign(0.0);
-    label.set_valign(gtk4::Align::Center);
-    label.set_wrap(false);
     label
 }
 
@@ -306,6 +394,22 @@ mod tests {
             connect_entry_save(&entry, move || target.set(target.get() + 1));
             entry.emit_activate();
             assert_eq!(calls.get(), 1);
+        });
+    }
+
+    #[test]
+    fn sidebar_blocks_child_hexpand_propagation() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let nav = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+            nav.set_hexpand(false);
+            nav.set_size_request(196, -1);
+            let label = gtk4::Label::new(Some("bot-glance"));
+            label.set_hexpand(true);
+            nav.append(&label);
+            assert!(
+                !nav.compute_expand(gtk4::Orientation::Horizontal),
+                "settings sidebar must not inherit child hexpand"
+            );
         });
     }
 }

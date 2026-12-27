@@ -43,7 +43,7 @@ use crate::config::Config;
 use crate::dsh_client::{BridgeEvent, BridgeStatus, FallbackUpdate, SessionEvent, WorkStreamMsg};
 use crate::i18n;
 use crate::widget::Actions;
-use bot_glance_core::backend::{BackendId, BotEvent, BotRunState, PetAction, StreamKind};
+use bot_glance_core::backend::{BackendId, BotEvent, BotRunState, PetAction};
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
@@ -508,7 +508,7 @@ impl PetInstance {
         let radius = bubble_font_px * 0.7692;
         let min_width = bubble_font_px * 2.1978;
         let max_width = (bubble_font_px * 10.989).min(config.size.max(1.0));
-        let max_chars = ((max_width / whisper_px).floor() as i32).max(1);
+        let max_chars = ((max_width / whisper_px).floor() as i32).clamp(14, 24);
 
         let mut font_desc = gtk4::pango::FontDescription::new();
         font_desc.set_family(&pet_font::font_family_pango(&config.entry.font.family));
@@ -516,13 +516,7 @@ impl PetInstance {
         let attrs = gtk4::pango::AttrList::new();
         attrs.insert(gtk4::pango::AttrFontDesc::new(&font_desc));
 
-        let bubble_label = gtk4::Label::new(None);
-        bubble_label.set_wrap(true);
-        bubble_label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
-        bubble_label.set_max_width_chars(max_chars);
-        bubble_label.set_attributes(Some(&attrs));
-        bubble_label.set_halign(gtk4::Align::Center);
-        bubble_label.set_can_target(false);
+        let bubble_label = configure_bubble_label(max_chars, &attrs);
 
         let bubble_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         bubble_box.add_css_class("dsh-pet-bubble");
@@ -2364,6 +2358,11 @@ fn default_actions() -> Actions {
     Actions::stub()
 }
 
+/// 非 DSH 后端（如 Alma）长时间运行时，桌宠工作台词的自动轮换间隔。
+const BOT_WORK_ROTATE_INTERVAL: Duration = Duration::from_secs(6);
+/// 非 DSH 后端进入终态（完成/出错）后在桌宠气泡上的停留时长，到期自动回到待机。
+const BOT_TERMINAL_HOLD: Duration = Duration::from_secs(5);
+
 /// 多实例桌宠管理器。
 pub struct PetWorld {
     instances: RefCell<Vec<Rc<PetInstance>>>,
@@ -2382,8 +2381,13 @@ pub struct PetWorld {
     work_machine: RefCell<WorkStatusMachine>,
     work_snapshot: RefCell<WorkStatusSnapshot>,
     work_tick: Cell<u64>,
-    /// `BotEvent::StreamDelta` 接入桌宠气泡的流式工作文本缓冲。
-    bot_stream_buffer: RefCell<String>,
+    /// 非 DSH 后端（如 Alma）当前是否正驱动桌宠工作态与台词轮换。
+    bot_work_active: Cell<bool>,
+    bot_work_state: Cell<Option<WorkState>>,
+    bot_work_session: RefCell<Option<String>>,
+    bot_phrase_rotated_at: Cell<Option<Instant>>,
+    bot_last_phrase: RefCell<Option<String>>,
+    bot_phrase_cursor: Cell<usize>,
 }
 
 /// 解析素材根与用户覆盖根：下载到 bot-glance 管理目录的素材不叠加 dsh-pet 的用户主配置（
@@ -2424,8 +2428,8 @@ impl PetWorld {
         screen: (i32, i32),
         actions: Actions,
     ) -> Option<Rc<Self>> {
-        if !config.pet.enabled {
-            log::debug!("pet: disabled in configuration");
+        if config.pet.resolved_mode() != crate::config::CompanionMode::Pet {
+            log::debug!("pet: companion mode is not native pet");
             return None;
         }
         let roots = asset_roots(config)?;
@@ -2505,7 +2509,12 @@ impl PetWorld {
             work_machine: RefCell::new(WorkStatusMachine::new(automation_silent)),
             work_snapshot: RefCell::new(WorkStatusSnapshot::default()),
             work_tick: Cell::new(0),
-            bot_stream_buffer: RefCell::new(String::new()),
+            bot_work_active: Cell::new(false),
+            bot_work_state: Cell::new(None),
+            bot_work_session: RefCell::new(None),
+            bot_phrase_rotated_at: Cell::new(None),
+            bot_last_phrase: RefCell::new(None),
+            bot_phrase_cursor: Cell::new(0),
         });
         let instances = build_instances(&world, specs, config, &roots, layer, layer_name, screen);
         if instances.is_empty() {
@@ -2624,6 +2633,7 @@ impl PetWorld {
     pub fn tick(self: &Rc<Self>, now: Instant) {
         let outputs = self.work_machine.borrow_mut().poll(now, &NoActivityProbe);
         self.handle_watch_outputs(outputs, now);
+        self.tick_bot_work_rotation(now);
         let instances = self.instances.borrow().clone();
         for instance in &instances {
             instance.tick_frames(now);
@@ -2707,6 +2717,9 @@ impl PetWorld {
         for output in outputs {
             match output {
                 WatchOutput::Publish(snapshot) => {
+                    if snapshot.state.is_some() {
+                        self.clear_bot_work_tracker();
+                    }
                     *self.work_snapshot.borrow_mut() = snapshot;
                     self.work_tick.set(self.work_tick.get().wrapping_add(1));
                     self.dispatch_work_snapshot(now);
@@ -3041,7 +3054,7 @@ impl PetWorld {
         }
     }
 
-    /// 统一 `BotEvent` 入口：跨后端状态驱动工作态动画、流式气泡缓冲与表情/低语联动。
+    /// 统一 `BotEvent` 入口：跨后端状态驱动工作态动画、人性化台词轮询与表情/低语联动。
     pub fn on_bot_event(self: &Rc<Self>, event: &BotEvent) {
         match event {
             BotEvent::StatusChanged {
@@ -3050,18 +3063,17 @@ impl PetWorld {
                 state,
                 summary,
             } => self.on_bot_status(*backend, bot_id, *state, summary),
-            BotEvent::StreamDelta { kind, chunk, .. } => {
-                if *kind == StreamKind::Thinking {
-                    log::debug!(
-                        "pet: thinking delta chunk ({} chars)",
-                        chunk.chars().count()
-                    );
-                }
-                let mut buffer = self.bot_stream_buffer.borrow_mut();
-                if crate::backend_runtime::append_stream_delta(&mut buffer, chunk) {
-                    let text = buffer.clone();
-                    drop(buffer);
-                    self.speak_bubble_all(&text, Some(4_000));
+            BotEvent::StreamDelta { run_id, .. } => {
+                // 不把原始流式回复、文件路径或工具 JSON 倒进桌宠气泡；
+                // 若连接中途才收到增量流且尚未点亮工作态，则柔和切入工作动画并轮询人性化台词。
+                if !self.bot_work_active.get() {
+                    let now = Instant::now();
+                    let session = if run_id.trim().is_empty() {
+                        "alma"
+                    } else {
+                        run_id.as_str()
+                    };
+                    self.publish_bot_work_phrase(WorkState::Working, Some(session), now);
                 }
             }
             BotEvent::PetDirective(action) => self.apply_pet_action(action),
@@ -3069,7 +3081,7 @@ impl PetWorld {
         }
     }
 
-    /// `BotEvent::StatusChanged`：驱动工作态动画（Alma 等统一事件）与提醒条。
+    /// `BotEvent::StatusChanged`：驱动工作态动画（Alma 等统一事件）、人性化台词轮询与提醒条。
     fn on_bot_status(
         self: &Rc<Self>,
         backend: BackendId,
@@ -3081,9 +3093,8 @@ impl PetWorld {
         let host = self.ensure_toast_host();
         let key = crate::widget::bot_notice_key(backend, bot_id);
         if state == BotRunState::Idle {
-            self.bot_stream_buffer.borrow_mut().clear();
             host.dismiss(&key);
-            if backend == BackendId::Alma {
+            if backend != BackendId::Dsh {
                 self.reset_bot_work_status(now);
             }
             return;
@@ -3115,25 +3126,108 @@ impl PetWorld {
         ) {
             host.show_bot_notice(&notice);
         }
-        // DSH 的工作态动画由 bridge 的 WorkStreamMsg 状态机驱动；Alma 等统一事件在此接入。
+        // DSH 的工作态动画由 bridge 的 WorkStreamMsg 状态机驱动；Alma 等统一事件走人性化台词轮询。
         if backend != BackendId::Dsh {
-            let snapshot = match crate::backend_runtime::bot_state_to_work_state(state) {
-                Some(work_state) => WorkStatusSnapshot {
-                    state: Some(work_state),
-                    task: (!summary.trim().is_empty()).then(|| summary.trim().to_owned()),
-                    session_id: Some(bot_id.to_owned()),
-                    ts: 0,
-                },
-                None => WorkStatusSnapshot::default(),
+            let current = self.bot_work_state.get();
+            let Some(next_state) =
+                crate::backend_runtime::bot_event_work_state(state, summary, current)
+            else {
+                self.reset_bot_work_status(now);
+                return;
             };
-            *self.work_snapshot.borrow_mut() = snapshot;
-            self.work_tick.set(self.work_tick.get().wrapping_add(1));
-            self.dispatch_work_snapshot(now);
+            // 同处于进行中档位且距上次换句不足轮询间隔时保持当前台词稳定，避免高频事件把气泡闪成走马灯。
+            if self.bot_work_active.get()
+                && current == Some(next_state)
+                && !next_state.is_terminal()
+                && self
+                    .bot_phrase_rotated_at
+                    .get()
+                    .is_some_and(|prev| now.duration_since(prev) < BOT_WORK_ROTATE_INTERVAL)
+            {
+                return;
+            }
+            self.publish_bot_work_phrase(next_state, Some(bot_id), now);
         }
     }
 
+    fn publish_bot_work_phrase(
+        &self,
+        work_state: WorkState,
+        session_id: Option<&str>,
+        now: Instant,
+    ) {
+        let pack_texts = self
+            .instances
+            .borrow()
+            .first()
+            .map(|instance| instance.config.entry.work_status_texts.clone())
+            .unwrap_or_default();
+        let prev = self.bot_last_phrase.borrow().clone();
+        let cursor = self.bot_phrase_cursor.get();
+        let phrase = crate::backend_runtime::next_rotating_work_phrase(
+            work_state,
+            &pack_texts,
+            prev.as_deref(),
+            cursor,
+        );
+        self.bot_phrase_cursor.set(cursor.wrapping_add(1));
+        self.bot_phrase_rotated_at.set(Some(now));
+        *self.bot_last_phrase.borrow_mut() = Some(phrase.clone());
+        self.bot_work_active.set(true);
+        self.bot_work_state.set(Some(work_state));
+        if let Some(id) = session_id {
+            *self.bot_work_session.borrow_mut() = Some(id.to_owned());
+        }
+        let session = self.bot_work_session.borrow().clone();
+        *self.work_snapshot.borrow_mut() = WorkStatusSnapshot {
+            state: Some(work_state),
+            task: Some(phrase),
+            session_id: session,
+            ts: 0,
+        };
+        self.work_tick.set(self.work_tick.get().wrapping_add(1));
+        self.dispatch_work_snapshot(now);
+    }
+
+    fn tick_bot_work_rotation(&self, now: Instant) {
+        if !self.bot_work_active.get() {
+            return;
+        }
+        let Some(state) = self.bot_work_state.get() else {
+            return;
+        };
+        let Some(rotated_at) = self.bot_phrase_rotated_at.get() else {
+            return;
+        };
+        let elapsed = now.saturating_duration_since(rotated_at);
+        if state.is_terminal() {
+            if elapsed >= BOT_TERMINAL_HOLD {
+                self.reset_bot_work_status(now);
+            }
+            return;
+        }
+        if matches!(
+            state,
+            WorkState::Thinking | WorkState::Working | WorkState::Result
+        ) && elapsed >= BOT_WORK_ROTATE_INTERVAL
+        {
+            // 持续运行期间每 6 秒自动换一句有趣的人性化台词，思考/阶段完成后平滑并入干活态。
+            let next_state = WorkState::Working;
+            self.publish_bot_work_phrase(next_state, None, now);
+        }
+    }
+
+    fn clear_bot_work_tracker(&self) {
+        self.bot_work_active.set(false);
+        self.bot_work_state.set(None);
+        self.bot_phrase_rotated_at.set(None);
+        *self.bot_work_session.borrow_mut() = None;
+    }
+
     fn reset_bot_work_status(&self, now: Instant) {
-        if crate::current_config().backends.dsh.enabled {
+        let was_active = self.bot_work_active.get();
+        self.clear_bot_work_tracker();
+        if !was_active && crate::current_config().backends.dsh.enabled {
             return;
         }
         *self.work_snapshot.borrow_mut() = WorkStatusSnapshot::default();
@@ -3145,14 +3239,14 @@ impl PetWorld {
     fn apply_pet_action(self: &Rc<Self>, action: &PetAction) {
         match action {
             PetAction::Say { text } | PetAction::Remind { text, .. } => {
-                let text = text.trim();
+                let text = crate::backend_runtime::compact_bubble_text(text, 72);
                 if text.is_empty() {
                     return;
                 }
-                self.speak_bubble_all(text, Some(6_000));
+                self.speak_bubble_all(&text, Some(6_000));
                 let host = self.ensure_toast_host();
                 let title = i18n::t("common.backend_notice_title");
-                host.show_hint(&title, text);
+                host.show_hint(&title, &text);
             }
             PetAction::Emote { name } => {
                 match crate::backend_runtime::pet_reaction_behavior(name) {
@@ -3185,12 +3279,11 @@ impl PetWorld {
         }
     }
 
-    /// 后端被关闭：清掉它留下的流式缓冲、工作态与提醒条。
+    /// 后端被关闭：清掉它留下的工作态与提醒条。
     pub fn on_backend_disabled(self: &Rc<Self>, backend: BackendId) {
         if backend != BackendId::Alma {
             return;
         }
-        self.bot_stream_buffer.borrow_mut().clear();
         self.reset_bot_work_status(Instant::now());
         if let Some(host) = self.toast_host.borrow().as_ref() {
             host.hide();
@@ -3691,6 +3784,21 @@ fn rgba_texture(bytes: &[u8], width: i32, height: i32) -> gtk4::gdk::MemoryTextu
     )
 }
 
+/// 构造桌宠气泡文字标签：硬限制最多 3 行并用末尾省略号截断，防止任何来源的长文本
+/// 或未断行路径把桌宠气泡撑成超高竖条。
+fn configure_bubble_label(max_chars: i32, attrs: &gtk4::pango::AttrList) -> gtk4::Label {
+    let bubble_label = gtk4::Label::new(None);
+    bubble_label.set_wrap(true);
+    bubble_label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+    bubble_label.set_max_width_chars(max_chars.clamp(14, 24));
+    bubble_label.set_lines(3);
+    bubble_label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    bubble_label.set_attributes(Some(attrs));
+    bubble_label.set_halign(gtk4::Align::Center);
+    bubble_label.set_can_target(false);
+    bubble_label
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -3711,6 +3819,27 @@ mod tests {
     #[test]
     fn hit_box_scales_to_the_462_window() {
         assert_eq!(scaled_hit_box(), (144, 36, 174, 206));
+    }
+
+    #[test]
+    fn bubble_label_caps_long_raw_path_to_three_lines() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let mut font_desc = gtk4::pango::FontDescription::new();
+            font_desc.set_absolute_size(13.0 * f64::from(gtk4::pango::SCALE));
+            let attrs = gtk4::pango::AttrList::new();
+            attrs.insert(gtk4::pango::AttrFontDesc::new(&font_desc));
+            let label = super::configure_bubble_label(18, &attrs);
+            assert_eq!(label.lines(), 3);
+            assert_eq!(label.ellipsize(), gtk4::pango::EllipsizeMode::End);
+            label.set_text(
+                "glance/src/settings/assistant_page.rs/home/brokenshine/Projects/monorepo/apps/agents/bot-glance/crates/bot-glance/src/settings/general_page.rs/home/brokenshine/Projects/monorepo/apps/agents/bot-glance/crates/bot-glance/src/settings/model.rs/extra/extra/extra/extra/extra/extra/extra",
+            );
+            let (_, nat_h, _, _) = label.measure(gtk4::Orientation::Vertical, 180);
+            assert!(
+                nat_h <= 96,
+                "3-line capped bubble should stay compact instead of growing tall, got {nat_h}px"
+            );
+        });
     }
 
     #[test]

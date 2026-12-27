@@ -52,10 +52,10 @@ pub fn startup_enabled_backends(config: &Config) -> Vec<BackendId> {
     list
 }
 
-/// 启动时是否自动打开 DSH 主窗口：只看 `main_window.open_on_startup`，不再因旧 Onboarding
-/// 未完成而强行拉起主窗口；没有任何后端启用时也能正常常驻。
+/// 启动时是否自动打开 DSH 主窗口：要求 DSH 后端已启用且用户勾选了 `main_window.open_on_startup`，
+/// 不再因旧 Onboarding 未完成而强行拉起主窗口；没有任何后端启用时也能正常常驻。
 pub fn startup_opens_main_window(config: &Config) -> bool {
-    config.main_window.open_on_startup
+    config.backends.dsh.enabled && config.main_window.open_on_startup
 }
 
 // ---------------------------------------------------------------------------
@@ -110,7 +110,32 @@ impl PromptTargetState {
         prompt_target_label(&self.selected, &self.bots)
     }
 
-    /// 下拉列表选项：首项「跟随最近活跃」，随后是各已启用后端的 Bot。
+    /// 当前目标是否是 DSH 原生工作区会话（只有原生工作区需要「新建对话」按钮）。
+    pub fn is_workspace_selected(&self) -> bool {
+        match &self.selected {
+            PromptTarget::Bot { backend, bot_id } => {
+                *backend == BackendId::Dsh && is_workspace_bot(bot_id)
+            }
+            PromptTarget::Auto => match &self.last_active {
+                Some(PromptTarget::Bot { backend, bot_id }) => {
+                    *backend == BackendId::Dsh && is_workspace_bot(bot_id)
+                }
+                _ => {
+                    self.enabled_backends == [BackendId::Dsh]
+                        && self.bots.iter().all(|bot| {
+                            bot.backend != BackendId::Dsh || is_workspace_bot(&bot.bot_id)
+                        })
+                }
+            },
+        }
+    }
+
+    /// 当前目标是否为 Bot 对话（Alma Bot 或 DS-Bot）；用于在 Quick Prompt 芯片上区分图标与强调色。
+    pub fn is_bot_selected(&self) -> bool {
+        !self.is_empty() && !self.is_workspace_selected()
+    }
+
+    /// 下拉列表选项：首项「跟随最近活跃」，随后按 Alma → DSH（Bot 优先、Workspace 在后）排列。
     pub fn options(&self) -> Vec<PromptTargetOption> {
         if self.enabled_backends.is_empty() {
             return Vec::new();
@@ -119,10 +144,20 @@ impl PromptTargetState {
             target: PromptTarget::Auto,
             label: prompt_target_label(&PromptTarget::Auto, &self.bots),
         }];
-        for bot in &self.bots {
-            if !self.enabled_backends.contains(&bot.backend) {
-                continue;
-            }
+        let mut sorted: Vec<&BotProfile> = self
+            .bots
+            .iter()
+            .filter(|bot| self.enabled_backends.contains(&bot.backend))
+            .collect();
+        sorted.sort_by_key(|bot| {
+            let backend_rank = match bot.backend {
+                BackendId::Alma => 0u8,
+                BackendId::Dsh => 1u8,
+            };
+            let ws_rank = u8::from(bot.backend == BackendId::Dsh && is_workspace_bot(&bot.bot_id));
+            (backend_rank, ws_rank, bot.name.to_lowercase())
+        });
+        for bot in sorted {
             let target = PromptTarget::Bot {
                 backend: bot.backend,
                 bot_id: bot.bot_id.clone(),
@@ -178,6 +213,7 @@ pub fn initial_prompt_target(config: &Config) -> PromptTarget {
 // ---------------------------------------------------------------------------
 
 /// `BotEvent::StatusChanged` 的 `BotRunState` 映射到桌宠工作态动画档位。
+#[cfg(test)]
 pub fn bot_state_to_work_state(state: BotRunState) -> Option<WorkState> {
     match state {
         BotRunState::Working => Some(WorkState::Working),
@@ -188,22 +224,202 @@ pub fn bot_state_to_work_state(state: BotRunState) -> Option<WorkState> {
     }
 }
 
-/// 流式工作文本缓冲上限（按字符计，保留尾部最新内容）。
-pub const STREAM_BUFFER_MAX_CHARS: usize = 240;
+/// 将事件摘要归一化为 snake_case 协议标识符，便于匹配内部事件标记。
+fn normalize_event_token(summary: &str) -> String {
+    summary.trim().to_ascii_lowercase().replace([' ', '-'], "_")
+}
 
-/// `BotEvent::StreamDelta` 接入桌宠流式气泡缓冲：追加并截断到上限；空块不改变缓冲。
-pub fn append_stream_delta(buffer: &mut String, chunk: &str) -> bool {
-    if chunk.is_empty() {
-        return false;
+/// 结合当前状态与后端事件摘要，将跨后端状态映射成更自然的桌宠工作档位：
+/// 刚开跑先进入「思考」，进入工具/子代理或后续轮询自然切到「干活」，子代理收尾走「阶段结果」。
+pub fn bot_event_work_state(
+    state: BotRunState,
+    summary: &str,
+    current: Option<WorkState>,
+) -> Option<WorkState> {
+    match state {
+        BotRunState::Idle => None,
+        BotRunState::NeedsInput => Some(WorkState::Waiting),
+        BotRunState::Done => Some(WorkState::Success),
+        BotRunState::Error => Some(WorkState::Error),
+        BotRunState::Working => {
+            let token = normalize_event_token(summary);
+            if token == "subagent_completed" {
+                Some(WorkState::Result)
+            } else if matches!(
+                token.as_str(),
+                "tool_executed" | "subagent_message_added" | "working"
+            ) || matches!(current, Some(WorkState::Working | WorkState::Result))
+            {
+                Some(WorkState::Working)
+            } else {
+                Some(WorkState::Thinking)
+            }
+        }
     }
-    buffer.push_str(chunk);
-    let count = buffer.chars().count();
-    if count > STREAM_BUFFER_MAX_CHARS {
-        let skip = count - STREAM_BUFFER_MAX_CHARS;
-        let tail: String = buffer.chars().skip(skip).collect();
-        *buffer = tail;
+}
+
+/// 内置人性化多语言桌宠工作台词池（每个档位多句轮询，避免冰冷的内部事件名）。
+pub fn humanized_work_phrases(state: WorkState) -> Vec<String> {
+    match state {
+        WorkState::Thinking => vec![
+            i18n::t("wt.pet_work.thinking_1"),
+            i18n::t("wt.pet_work.thinking_2"),
+            i18n::t("wt.pet_work.thinking_3"),
+            i18n::t("wt.pet_work.thinking_4"),
+            i18n::t("wt.pet_work.thinking_5"),
+        ],
+        WorkState::Working => vec![
+            i18n::t("wt.pet_work.working_1"),
+            i18n::t("wt.pet_work.working_2"),
+            i18n::t("wt.pet_work.working_3"),
+            i18n::t("wt.pet_work.working_4"),
+            i18n::t("wt.pet_work.working_5"),
+            i18n::t("wt.pet_work.working_6"),
+        ],
+        WorkState::Result => vec![
+            i18n::t("wt.pet_work.result_1"),
+            i18n::t("wt.pet_work.result_2"),
+            i18n::t("wt.pet_work.result_3"),
+        ],
+        WorkState::Waiting => vec![
+            i18n::t("wt.pet_work.waiting_1"),
+            i18n::t("wt.pet_work.waiting_2"),
+            i18n::t("wt.pet_work.waiting_3"),
+        ],
+        WorkState::Success => vec![
+            i18n::t("wt.pet_work.success_1"),
+            i18n::t("wt.pet_work.success_2"),
+            i18n::t("wt.pet_work.success_3"),
+            i18n::t("wt.pet_work.success_4"),
+        ],
+        WorkState::Error => vec![
+            i18n::t("wt.pet_work.error_1"),
+            i18n::t("wt.pet_work.error_2"),
+            i18n::t("wt.pet_work.error_3"),
+        ],
     }
-    true
+}
+
+/// 合并内置台词池与角色包自有 `workStatusTexts`，按游标轮询抽取下一句，避免相邻两句重复。
+pub fn next_rotating_work_phrase(
+    state: WorkState,
+    pack_texts: &[Vec<String>],
+    prev: Option<&str>,
+    cursor: usize,
+) -> String {
+    let mut pool = humanized_work_phrases(state);
+    // dsh-pet 素材包内置的 workStatusTexts 为中文人设台词；中文界面下并入去重池增加丰富度。
+    if i18n::active() == i18n::Locale::ZhCn {
+        if let Some(group) = pack_texts.get(state.index()) {
+            for line in group {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() && !pool.iter().any(|existing| existing == trimmed) {
+                    pool.push(trimmed.to_owned());
+                }
+            }
+        }
+    }
+    if pool.is_empty() {
+        return i18n::t("wt.bot.state_working");
+    }
+    let idx = cursor % pool.len();
+    if pool.len() > 1 && prev == Some(pool[idx].as_str()) {
+        return pool[(idx + 1) % pool.len()].clone();
+    }
+    pool[idx].clone()
+}
+
+/// 过滤内部事件名/机器噪声，仅把真正可读的错误或提示透传给 Toast，其余回落本地化文案。
+pub fn sanitize_bot_toast_summary(summary: &str) -> Option<String> {
+    let trimmed = summary.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some((head, rest)) = trimmed.split_once(':') {
+        if normalize_event_token(head) == "generation_error" {
+            let detail = rest.trim();
+            if detail.is_empty() || looks_like_machine_noise(detail) {
+                return None;
+            }
+            return Some(compact_bubble_text(detail, 80));
+        }
+    }
+    let token = normalize_event_token(trimmed);
+    if matches!(
+        token.as_str(),
+        "generating"
+            | "idle"
+            | "working"
+            | "done"
+            | "error"
+            | "needs_input"
+            | "message_added"
+            | "subagent_message_added"
+            | "subagent_completed"
+            | "generation_completed"
+            | "generation_stopped"
+            | "generation_error"
+            | "message_will_send"
+            | "message_received"
+            | "tool_executed"
+            | "tool_error"
+            | "thread_activated"
+            | "app_will_quit"
+    ) || looks_like_machine_noise(trimmed)
+    {
+        return None;
+    }
+    Some(compact_bubble_text(trimmed, 80))
+}
+
+/// 折叠空白与换行并按字符上限截断气泡文案，避免过长文本把桌宠气泡撑成高柱。
+pub fn compact_bubble_text(text: &str, max_chars: usize) -> String {
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let count = normalized.chars().count();
+    if count <= max_chars || max_chars <= 1 {
+        return normalized;
+    }
+    let mut out: String = normalized.chars().take(max_chars - 1).collect();
+    out.push('…');
+    out
+}
+
+/// 判断一段文本是否属于原始路径/JSON/工具参数等机器噪声（不应直接塞进桌宠气泡或提醒条）。
+pub fn looks_like_machine_noise(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    // 裸 JSON 对象/数组片段或代码块围栏
+    if trimmed.starts_with("{\"")
+        || trimmed.starts_with("```")
+        || trimmed.contains("\":\"")
+        || trimmed.contains("\":")
+    {
+        return true;
+    }
+    // 典型绝对路径前缀或高密度路径分隔符（例如连续拼接的文件路径）
+    for prefix in [
+        "/home/",
+        "/usr/",
+        "/tmp/",
+        "/var/",
+        "/etc/",
+        "/gnu/store/",
+        "C:\\",
+    ] {
+        if trimmed.contains(prefix) {
+            return true;
+        }
+    }
+    let slash_count = trimmed.chars().filter(|&ch| ch == '/').count();
+    if slash_count >= 3 && trimmed.split_whitespace().count() <= 2 {
+        return true;
+    }
+    // 单个超长无空格标识符（路径拼接、哈希、base64 等）
+    trimmed
+        .split_whitespace()
+        .any(|token| token.chars().count() >= 28 && !token.starts_with("http"))
 }
 
 /// 桌宠表情反应的五种合法情绪名。
@@ -499,16 +715,34 @@ impl BackendRuntime {
         }
     }
 
-    /// 启动时按配置决定是否启用 DSH bridge / Alma 实时流。没有任何后端启用时什么都不做。
+    /// 启动时按配置决定是否启用 DSH bridge / Alma 实时流，并后台预热 Bot 列表供快捷输入立即可选。
     pub fn apply_startup(self: &Rc<Self>) {
         let config = crate::current_config();
-        match startup_enabled_backends(&config).as_slice() {
+        let enabled = startup_enabled_backends(&config);
+        match enabled.as_slice() {
             [] => log::info!(
                 "backend runtime: no backend enabled; running companion without live streams"
             ),
             enabled => log::info!("backend runtime: starting enabled backends: {enabled:?}"),
         }
         self.apply_streams_from_config();
+        if !enabled.is_empty() {
+            self.refresh(RuntimeCommand::DetectAll, Rc::new(|_| {}));
+        }
+    }
+
+    /// 静默刷新已启用后端的 Bot 列表，完成后在 GTK 主线程触发轻量回调（供 Quick Prompt 下拉框实时刷新）。
+    pub fn refresh_bots_silently(self: &Rc<Self>, on_done: Rc<dyn Fn()>) {
+        if self.config_enabled_backends().is_empty() {
+            on_done();
+            return;
+        }
+        self.refresh(
+            RuntimeCommand::ListAllBots,
+            Rc::new(move |_| {
+                on_done();
+            }),
+        );
     }
 
     /// 配置热重载后更新已运行 DSH bridge 的快捷输入路由。
@@ -822,8 +1056,10 @@ impl BackendRuntime {
         self.background(
             async move {
                 let _guard = backend_lock.lock().await;
-                let detection = blocking_detect(manager.clone(), id).await;
-                if !matches!(detection, BackendDetection::Ready { .. }) {
+                let mut detection = blocking_detect(manager.clone(), id).await;
+                let dsh_needs_auth =
+                    id == BackendId::Dsh && matches!(detection, BackendDetection::NeedsAuth);
+                if !matches!(detection, BackendDetection::Ready { .. }) && !dsh_needs_auth {
                     let snapshot = BackendSnapshot {
                         statuses: probe_statuses(&manager, &probe_enabled_on_error, true).await,
                     };
@@ -852,6 +1088,24 @@ impl BackendRuntime {
                         Vec::new(),
                         false,
                     );
+                }
+                if dsh_needs_auth {
+                    detection = blocking_detect(manager.clone(), id).await;
+                    if !matches!(detection, BackendDetection::Ready { .. }) {
+                        let snapshot = BackendSnapshot {
+                            statuses: probe_statuses(&manager, &probe_enabled_on_error, true).await,
+                        };
+                        return (
+                            snapshot,
+                            Some(BackendOpError {
+                                operation: op_for_future,
+                                stage: "connect",
+                                detail: i18n::t("wt.settings.dsh_plugin_installed_needs_auth"),
+                            }),
+                            Vec::new(),
+                            false,
+                        );
+                    }
                 }
                 match manager.list_bots(id).await {
                     Err(error) => {
@@ -1377,6 +1631,8 @@ mod tests {
         assert_eq!(startup_enabled_backends(&config), vec![BackendId::Alma]);
 
         config.main_window.open_on_startup = true;
+        assert!(!startup_opens_main_window(&config));
+        config.backends.dsh.enabled = true;
         assert!(startup_opens_main_window(&config));
     }
 
@@ -1453,19 +1709,95 @@ mod tests {
     }
 
     #[test]
-    fn stream_delta_buffer_appends_and_keeps_the_newest_tail() {
-        let mut buffer = String::new();
-        assert!(!append_stream_delta(&mut buffer, ""));
-        assert!(buffer.is_empty());
-        assert!(append_stream_delta(&mut buffer, "你好"));
-        assert_eq!(buffer, "你好");
-        assert!(append_stream_delta(&mut buffer, "，世界"));
-        assert_eq!(buffer, "你好，世界");
+    fn bot_work_phrases_rotate_without_repeating_and_filter_machine_summaries() {
+        assert_eq!(
+            bot_event_work_state(BotRunState::Working, "message added", None),
+            Some(WorkState::Thinking)
+        );
+        assert_eq!(
+            bot_event_work_state(
+                BotRunState::Working,
+                "tool executed",
+                Some(WorkState::Thinking)
+            ),
+            Some(WorkState::Working)
+        );
+        assert_eq!(
+            bot_event_work_state(
+                BotRunState::Working,
+                "message added",
+                Some(WorkState::Working)
+            ),
+            Some(WorkState::Working)
+        );
+        assert_eq!(
+            bot_event_work_state(
+                BotRunState::Working,
+                "subagent completed",
+                Some(WorkState::Working)
+            ),
+            Some(WorkState::Result)
+        );
 
-        let long = "字".repeat(STREAM_BUFFER_MAX_CHARS + 5);
-        assert!(append_stream_delta(&mut buffer, &long));
-        assert_eq!(buffer.chars().count(), STREAM_BUFFER_MAX_CHARS);
-        assert_eq!(buffer, "字".repeat(STREAM_BUFFER_MAX_CHARS));
+        let first = next_rotating_work_phrase(WorkState::Working, &[], None, 0);
+        let second = next_rotating_work_phrase(WorkState::Working, &[], Some(&first), 0);
+        assert!(!first.is_empty());
+        assert_ne!(
+            first, second,
+            "rotating work phrase must not repeat back-to-back"
+        );
+        assert!(!first.contains("message added"));
+        assert!(!second.contains("message added"));
+
+        // 原始内部事件名和路径噪声在 Toast 摘要里一律过滤，真实错误原因保留。
+        assert_eq!(sanitize_bot_toast_summary("message added"), None);
+        assert_eq!(sanitize_bot_toast_summary("tool error"), None);
+        assert_eq!(sanitize_bot_toast_summary("generation error"), None);
+        assert_eq!(
+            sanitize_bot_toast_summary("generation error: rate limit exceeded"),
+            Some("rate limit exceeded".to_owned())
+        );
+        assert!(looks_like_machine_noise(
+            "glance/src/settings/assistant_page.rs/home/brokenshine/Projects/monorepo/apps/agents/bot-glance/crates/bot-glance/src/settings/general_page.rs"
+        ));
+        assert!(looks_like_machine_noise(
+            r#"{"path":"/tmp/a.rs","line":10}"#
+        ));
+        assert!(!looks_like_machine_noise("正在帮你整理今天的待办事项"));
+
+        let compacted = compact_bubble_text("第一行\n\n第二行   第三行", 10);
+        assert_eq!(compacted.chars().count(), 10);
+        assert!(compacted.ends_with('…'));
+    }
+
+    #[test]
+    fn prompt_target_state_distinguishes_workspace_and_bots() {
+        let state = PromptTargetState {
+            enabled_backends: vec![BackendId::Alma, BackendId::Dsh],
+            bots: vec![
+                profile(BackendId::Dsh, "workspace", "工作区"),
+                profile(BackendId::Dsh, "ruishu", "瑞树"),
+                profile(BackendId::Alma, "alma", "Alma"),
+            ],
+            selected: PromptTarget::Bot {
+                backend: BackendId::Alma,
+                bot_id: "alma".to_owned(),
+            },
+            last_active: None,
+        };
+        assert!(state.is_bot_selected());
+        assert!(!state.is_workspace_selected());
+        // 下拉顺序：自动 -> Alma -> DSH Bot -> DSH Workspace
+        let labels: Vec<String> = state.options().into_iter().map(|opt| opt.label).collect();
+        assert_eq!(
+            labels,
+            vec![
+                i18n::t("wt.prompt.target_auto"),
+                "Alma · Alma".to_owned(),
+                "DSH · 瑞树".to_owned(),
+                "DSH · 工作区".to_owned(),
+            ]
+        );
     }
 
     #[test]

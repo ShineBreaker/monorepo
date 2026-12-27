@@ -1314,9 +1314,19 @@ fn delta_kind(delta: &Value) -> StreamKind {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_ascii_lowercase();
-    if kind.contains("thinking") || delta.get("thinking").is_some() {
+    if kind.contains("thinking")
+        || kind.contains("reasoning")
+        || delta.get("thinking").is_some()
+        || delta.get("reasoning").is_some()
+    {
         StreamKind::Thinking
-    } else if kind.contains("tool") || kind.contains("input_json") {
+    } else if kind.contains("tool")
+        || kind.contains("input_json")
+        || kind.contains("call")
+        || delta.get("partial_json").is_some()
+        || delta.get("toolCallId").is_some()
+        || delta.get("toolName").is_some()
+    {
         StreamKind::ToolProgress
     } else {
         StreamKind::Text
@@ -2328,7 +2338,7 @@ mod tests {
         );
         assert_eq!(
             parse_ws_event(
-                r#"{"type":"message_delta","data":{"threadId":"t1","messageId":"m1","deltas":[{"type":"text_delta","text":"你好"},{"type":"thinking_delta","thinking":"思考"}]}}"#
+                r#"{"type":"message_delta","data":{"threadId":"t1","messageId":"m1","deltas":[{"type":"text_delta","text":"你好"},{"type":"thinking_delta","thinking":"思考"},{"type":"reasoning-delta","delta":"推理"},{"partial_json":"/home/user/a.rs"}]}}"#
             ),
             vec![
                 BotEvent::StreamDelta {
@@ -2340,6 +2350,16 @@ mod tests {
                     run_id: "t1".to_string(),
                     kind: StreamKind::Thinking,
                     chunk: "思考".to_string(),
+                },
+                BotEvent::StreamDelta {
+                    run_id: "t1".to_string(),
+                    kind: StreamKind::Thinking,
+                    chunk: "推理".to_string(),
+                },
+                BotEvent::StreamDelta {
+                    run_id: "t1".to_string(),
+                    kind: StreamKind::ToolProgress,
+                    chunk: "/home/user/a.rs".to_string(),
                 },
             ]
         );

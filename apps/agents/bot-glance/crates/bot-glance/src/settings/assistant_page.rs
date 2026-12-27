@@ -1,9 +1,10 @@
-//! 页 3「助手与交互」：Quick Prompt 默认工作目录、自动新会话间隔、长按拖动阈值、
-//! 完成 Toast 停留时长与 DS-Bot 绑定等助手交互默认项（即时原子写入配置）。
+//! 页 3「助手与交互」：长按拖动阈值、完成提醒停留时长，以及仅在 DSH 启用时渐进披露的
+//! DSH 原生会话默认项（即时原子写入并热生效；Bot 切换已统一收归「后端与插件」与 Quick Prompt）。
 
 use super::model::save_error_line;
 use super::{
-    connect_entry_save, heading_label, inline_label, muted_label, page_shell, section_card,
+    connect_entry_save, heading_label, muted_label, page_shell, row_divider, section_card,
+    setting_row,
 };
 use crate::i18n;
 use gtk4::prelude::*;
@@ -12,15 +13,12 @@ use std::rc::Rc;
 
 pub struct AssistantPage {
     root: gtk4::Box,
-    prompt_card: gtk4::Box,
-    ds_bot_card: gtk4::Box,
+    dsh_prompt_card: gtk4::Box,
     updating: Rc<Cell<bool>>,
     cwd_entry: gtk4::Entry,
     auto_session: gtk4::SpinButton,
     long_press: gtk4::SpinButton,
     done_toast: gtk4::SpinButton,
-    ds_bot_switch: gtk4::Switch,
-    ds_bot_id_entry: gtk4::Entry,
     feedback: gtk4::Label,
 }
 
@@ -34,104 +32,77 @@ impl AssistantPage {
                 &i18n::t("wt.settings.assistant_description"),
             );
 
-            // Quick Prompt 会话默认项。
-            let prompt_card = section_card();
-            prompt_card.append(&heading_label(&i18n::t(
-                "wt.settings.assistant_prompt_title",
-            )));
-
-            let cwd_label = inline_label(&i18n::t("wt.settings.assistant_cwd_label"));
-            let cwd_entry = gtk4::Entry::new();
-            cwd_entry.add_css_class("dsh-settings-entry");
-            cwd_entry.set_placeholder_text(Some(&i18n::t("wt.settings.assistant_cwd_placeholder")));
-            cwd_entry.set_text(&config.pet.default_cwd);
-            prompt_card.append(&cwd_label);
-            prompt_card.append(&cwd_entry);
-            prompt_card.append(&muted_label(&i18n::t("wt.settings.assistant_cwd_note")));
-
-            let session_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-            session_row.append(&inline_label(&i18n::t(
-                "wt.settings.assistant_auto_session_label",
-            )));
-            let auto_session = gtk4::SpinButton::with_range(60.0, 86400.0, 60.0);
-            auto_session.set_value(config.pet.auto_new_session_secs as f64);
-            auto_session.set_numeric(true);
-            session_row.append(&auto_session);
-            prompt_card.append(&session_row);
-            prompt_card.append(&muted_label(&i18n::t(
-                "wt.settings.assistant_auto_session_note",
-            )));
-            content.append(&prompt_card);
-
-            // 交互与提醒。
+            // 一、通用交互与提醒（左标签/说明 + 右对齐控件）。
             let interaction_card = section_card();
             interaction_card.append(&heading_label(&i18n::t(
                 "wt.settings.assistant_interaction_title",
             )));
-            let press_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-            press_row.append(&inline_label(&i18n::t(
-                "wt.settings.assistant_long_press_label",
-            )));
             let long_press = gtk4::SpinButton::with_range(120.0, 1500.0, 10.0);
             long_press.set_value(config.widget.long_press_ms as f64);
             long_press.set_numeric(true);
-            press_row.append(&long_press);
-            interaction_card.append(&press_row);
+            long_press.set_width_chars(5);
+            long_press.set_size_request(132, -1);
+            interaction_card.append(&setting_row(
+                &i18n::t("wt.settings.assistant_long_press_label"),
+                Some(&i18n::t("wt.settings.assistant_long_press_note")),
+                &long_press,
+            ));
 
-            let toast_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-            toast_row.append(&inline_label(&i18n::t(
-                "wt.settings.assistant_done_toast_label",
-            )));
+            interaction_card.append(&row_divider());
             let done_toast = gtk4::SpinButton::with_range(0.0, 60.0, 1.0);
             done_toast.set_value(config.widget.done_toast_secs as f64);
             done_toast.set_numeric(true);
-            toast_row.append(&done_toast);
-            interaction_card.append(&toast_row);
-            interaction_card.append(&muted_label(&i18n::t("wt.settings.assistant_toast_note")));
+            done_toast.set_width_chars(5);
+            done_toast.set_size_request(132, -1);
+            interaction_card.append(&setting_row(
+                &i18n::t("wt.settings.assistant_done_toast_label"),
+                Some(&i18n::t("wt.settings.assistant_toast_note")),
+                &done_toast,
+            ));
             content.append(&interaction_card);
 
-            // DS-Bot 绑定（气泡/交互默认项）。
-            let ds_bot_card = section_card();
-            ds_bot_card.append(&heading_label(&i18n::t(
-                "wt.settings.assistant_ds_bot_title",
+            // 二、DSH 原生会话默认项（仅在 DSH 启用时渐进披露）。
+            let dsh_prompt_card = section_card();
+            dsh_prompt_card.append(&heading_label(&i18n::t(
+                "wt.settings.assistant_dsh_section_title",
             )));
-            let ds_bot_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-            ds_bot_row.add_css_class("dsh-settings-switch-row");
-            let ds_bot_text = inline_label(&i18n::t("wt.settings.assistant_ds_bot_switch"));
-            ds_bot_text.set_hexpand(true);
-            let ds_bot_switch = gtk4::Switch::new();
-            ds_bot_switch.add_css_class("dsh-settings-switch");
-            ds_bot_switch.set_active(config.pet.ds_bot_enabled);
-            ds_bot_row.append(&ds_bot_text);
-            ds_bot_row.append(&ds_bot_switch);
-            ds_bot_card.append(&ds_bot_row);
 
-            let id_label = inline_label(&i18n::t("wt.settings.assistant_ds_bot_id_label"));
-            let ds_bot_id_entry = gtk4::Entry::new();
-            ds_bot_id_entry.add_css_class("dsh-settings-entry");
-            ds_bot_id_entry.set_placeholder_text(Some(&i18n::t(
-                "wt.settings.assistant_ds_bot_id_placeholder",
-            )));
-            ds_bot_id_entry.set_text(&config.pet.ds_bot_id);
-            ds_bot_card.append(&id_label);
-            ds_bot_card.append(&ds_bot_id_entry);
-            ds_bot_card.append(&muted_label(&i18n::t("wt.settings.assistant_ds_bot_note")));
-            content.append(&ds_bot_card);
+            let cwd_entry = gtk4::Entry::new();
+            cwd_entry.add_css_class("dsh-settings-entry");
+            cwd_entry.set_size_request(260, -1);
+            cwd_entry.set_placeholder_text(Some(&i18n::t("wt.settings.assistant_cwd_placeholder")));
+            cwd_entry.set_text(&config.pet.default_cwd);
+            dsh_prompt_card.append(&setting_row(
+                &i18n::t("wt.settings.assistant_cwd_label"),
+                Some(&i18n::t("wt.settings.assistant_cwd_note")),
+                &cwd_entry,
+            ));
 
-            let feedback = muted_label(&i18n::t("wt.settings.assistant_hot_save_note"));
+            dsh_prompt_card.append(&row_divider());
+            let auto_session = gtk4::SpinButton::with_range(60.0, 86400.0, 60.0);
+            auto_session.set_value(config.pet.auto_new_session_secs as f64);
+            auto_session.set_numeric(true);
+            auto_session.set_width_chars(5);
+            auto_session.set_size_request(132, -1);
+            dsh_prompt_card.append(&setting_row(
+                &i18n::t("wt.settings.assistant_auto_session_label"),
+                Some(&i18n::t("wt.settings.assistant_auto_session_note")),
+                &auto_session,
+            ));
+            content.append(&dsh_prompt_card);
+
+            let feedback = muted_label("");
+            feedback.set_visible(false);
             content.append(&feedback);
 
             let page = Rc::new(Self {
                 root: root.clone(),
-                prompt_card,
-                ds_bot_card,
+                dsh_prompt_card,
                 updating,
                 cwd_entry,
                 auto_session,
                 long_press,
                 done_toast,
-                ds_bot_switch,
-                ds_bot_id_entry,
                 feedback,
             });
             page.install_interactions();
@@ -146,7 +117,6 @@ impl AssistantPage {
 
     fn install_interactions(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
-        // 默认工作目录：失焦或回车保存，改动即时进入 DSH 桥路由。
         {
             let page = weak.clone();
             let entry = self.cwd_entry.clone();
@@ -162,7 +132,10 @@ impl AssistantPage {
                     Ok(_) => page.show_saved(),
                     Err(detail) => {
                         entry.set_text(&crate::current_config().pet.default_cwd);
-                        page.show_error(&i18n::t("wt.settings.assistant_prompt_title"), &detail);
+                        page.show_error(
+                            &i18n::t("wt.settings.assistant_dsh_section_title"),
+                            &detail,
+                        );
                     }
                 }
             };
@@ -189,7 +162,10 @@ impl AssistantPage {
                     Err(detail) => {
                         let persistent = crate::current_config();
                         page.revert_spin(spin, persistent.pet.auto_new_session_secs as f64);
-                        page.show_error(&i18n::t("wt.settings.assistant_prompt_title"), &detail);
+                        page.show_error(
+                            &i18n::t("wt.settings.assistant_dsh_section_title"),
+                            &detail,
+                        );
                     }
                 }
             });
@@ -204,7 +180,7 @@ impl AssistantPage {
                 let Some(page) = page.upgrade() else {
                     return;
                 };
-                let value = spin.value().round().clamp(0.0, u64::MAX as f64) as u64;
+                let value = spin.value().round().clamp(50.0, 2000.0) as u64;
                 match crate::update_config(|config| config.widget.long_press_ms = value) {
                     Ok(_) => page.show_saved(),
                     Err(detail) => {
@@ -228,7 +204,7 @@ impl AssistantPage {
                 let Some(page) = page.upgrade() else {
                     return;
                 };
-                let value = spin.value().round().clamp(0.0, 3600.0) as u64;
+                let value = spin.value().round().clamp(0.0, 60.0) as u64;
                 match crate::update_config(|config| config.widget.done_toast_secs = value) {
                     Ok(_) => page.show_saved(),
                     Err(detail) => {
@@ -241,49 +217,6 @@ impl AssistantPage {
                     }
                 }
             });
-        }
-        {
-            let page = weak.clone();
-            self.ds_bot_switch.connect_active_notify(move |switch| {
-                let Some(page) = page.upgrade() else {
-                    return;
-                };
-                if page.updating.get() {
-                    return;
-                }
-                let active = switch.is_active();
-                match crate::update_config(|config| config.pet.ds_bot_enabled = active) {
-                    Ok(_) => page.show_saved(),
-                    Err(detail) => {
-                        page.revert_switch(switch, crate::current_config().pet.ds_bot_enabled);
-                        page.show_error(&i18n::t("wt.settings.assistant_ds_bot_title"), &detail);
-                    }
-                }
-            });
-        }
-        {
-            let page = weak.clone();
-            let entry = self.ds_bot_id_entry.clone();
-            let save = move || {
-                let Some(page) = page.upgrade() else {
-                    return;
-                };
-                let value = entry.text().trim().to_owned();
-                if crate::current_config().pet.ds_bot_id == value {
-                    return;
-                }
-                match crate::update_config(|config| config.pet.ds_bot_id = value.clone()) {
-                    Ok(_) => page.show_saved(),
-                    Err(detail) => {
-                        entry.set_text(&crate::current_config().pet.ds_bot_id);
-                        page.show_error(&i18n::t("wt.settings.assistant_ds_bot_title"), &detail);
-                    }
-                }
-            };
-            connect_entry_save(&self.ds_bot_id_entry, save.clone());
-            let focus = gtk4::EventControllerFocus::new();
-            focus.connect_leave(move |_| save());
-            self.ds_bot_id_entry.add_controller(focus);
         }
     }
 
@@ -300,19 +233,10 @@ impl AssistantPage {
             .set_value(config.widget.long_press_ms as f64);
         self.done_toast
             .set_value(config.widget.done_toast_secs as f64);
-        self.ds_bot_switch.set_active(config.pet.ds_bot_enabled);
-        if self.ds_bot_id_entry.text() != config.pet.ds_bot_id {
-            self.ds_bot_id_entry.set_text(&config.pet.ds_bot_id);
-        }
         self.updating.set(false);
-        // 仅 DSH 启用时展示 DSH / DS-Bot 专属配置，纯 Alma 用户不看到绑定表单。
-        let dsh_enabled = config.backends.dsh.enabled;
-        self.prompt_card.set_visible(dsh_enabled);
-        self.ds_bot_card.set_visible(dsh_enabled);
-        self.feedback.remove_css_class("dsh-settings-error");
-        self.feedback.add_css_class("dsh-settings-muted");
-        self.feedback
-            .set_label(&i18n::t("wt.settings.assistant_hot_save_note"));
+        self.dsh_prompt_card
+            .set_visible(config.backends.dsh.enabled);
+        self.feedback.set_visible(false);
     }
 
     fn revert_spin(&self, spin: &gtk4::SpinButton, value: f64) {
@@ -321,21 +245,17 @@ impl AssistantPage {
         self.updating.set(false);
     }
 
-    fn revert_switch(&self, switch: &gtk4::Switch, active: bool) {
-        self.updating.set(true);
-        switch.set_active(active);
-        self.updating.set(false);
-    }
-
     fn show_saved(&self) {
         self.feedback.remove_css_class("dsh-settings-error");
         self.feedback.add_css_class("dsh-settings-muted");
         self.feedback.set_label(&i18n::t("wt.settings.saved"));
+        self.feedback.set_visible(true);
     }
 
     fn show_error(&self, section: &str, detail: &str) {
         self.feedback.remove_css_class("dsh-settings-muted");
         self.feedback.add_css_class("dsh-settings-error");
         self.feedback.set_label(&save_error_line(section, detail));
+        self.feedback.set_visible(true);
     }
 }

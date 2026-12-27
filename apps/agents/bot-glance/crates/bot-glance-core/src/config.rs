@@ -40,6 +40,7 @@ done_toast_secs = 6
 
 [pet]
 enabled = true
+mode = "pet" # "pet", "badge", or "hidden"
 selected = "" # optional pet id to show; empty shows all desktop pets
 assets_dir = "" # optional directory containing config.jsonc and webm/
 layer = "overlay" # "overlay" or "top"
@@ -111,11 +112,36 @@ pub struct WidgetConfig {
     pub done_toast_secs: u64,
 }
 
-/// 原生桌宠（dsh-pet 素材）的配置；前四个字段只在启动时生效，positions 是运行时写回的位置。
+/// 桌面伴侣的呈现形态：原生桌宠、极简悬浮徽章或仅托盘隐藏。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CompanionMode {
+    Pet,
+    Badge,
+    Hidden,
+}
+
+impl CompanionMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pet => "pet",
+            Self::Badge => "badge",
+            Self::Hidden => "hidden",
+        }
+    }
+}
+
+fn default_pet_mode() -> String {
+    CompanionMode::Pet.as_str().to_owned()
+}
+
+/// 原生桌宠（dsh-pet 素材）的配置；位置支持运行时写回，形态与形象可在原生设置中心热切换。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct PetConfig {
     pub enabled: bool,
+    /// 桌面助手形态：`"pet"`（优先原生桌宠，缺素材退回徽章）、`"badge"`（强制极简徽章）、`"hidden"`（隐藏伴侣，仅留托盘）。
+    #[serde(default = "default_pet_mode")]
+    pub mode: String,
     /// 只显示指定 id 的桌宠；留空显示所有 `display` 为 desktop/both 的已配置宠物。
     pub selected: String,
     /// 显式素材目录（含 `config.jsonc` 与 `webm/`）；留空时按 DSH profile 顺序查找。
@@ -246,6 +272,24 @@ impl Default for MainWindowConfig {
 }
 
 impl PetConfig {
+    /// 解析桌面伴侣最终形态：`enabled = false` 始终视为隐藏；否则按 `mode` 区分桌宠或极简徽章。
+    pub fn resolved_mode(&self) -> CompanionMode {
+        if !self.enabled {
+            return CompanionMode::Hidden;
+        }
+        match self.mode.trim() {
+            "badge" => CompanionMode::Badge,
+            "hidden" => CompanionMode::Hidden,
+            _ => CompanionMode::Pet,
+        }
+    }
+
+    /// 统一切换桌面伴侣形态并同步 `enabled` 与 `mode`，避免两字段语义分叉。
+    pub fn set_companion_mode(&mut self, mode: CompanionMode) {
+        self.mode = mode.as_str().to_owned();
+        self.enabled = !matches!(mode, CompanionMode::Hidden);
+    }
+
     /// 桌宠快捷输入是否交给 DS-Bot：开关打开且指定了 bot。绑定后原生会话管理（新建对话、
     /// 默认工作目录、自动新会话）全部让位给 DS-Bot。
     pub fn ds_bot_bound(&self) -> bool {
@@ -257,6 +301,7 @@ impl Default for PetConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            mode: default_pet_mode(),
             selected: String::new(),
             assets_dir: String::new(),
             layer: "overlay".to_owned(),
@@ -571,6 +616,15 @@ impl Config {
         check_range("widget.done_toast_secs", self.widget.done_toast_secs, 0, 60)?;
         check_range("widget.pos_x", self.widget.pos_x, -1, 32768)?;
         check_range("widget.pos_y", self.widget.pos_y, -1, 32768)?;
+        if !matches!(self.pet.mode.as_str(), "pet" | "badge" | "hidden") {
+            return Err(ConfigError::OutOfRange {
+                field: "pet.mode",
+                message: format!(
+                    "{:?} is not \"pet\", \"badge\", or \"hidden\"",
+                    self.pet.mode
+                ),
+            });
+        }
         if !matches!(self.pet.layer.as_str(), "overlay" | "top") {
             return Err(ConfigError::OutOfRange {
                 field: "pet.layer",
@@ -960,8 +1014,8 @@ fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        clear_pet_position, read_language_setting, save_pet_position, save_widget_position, Config,
-        ConfigError,
+        clear_pet_position, read_language_setting, save_pet_position, save_widget_position,
+        CompanionMode, Config, ConfigError,
     };
     use std::collections::HashMap;
     use std::error::Error;
@@ -1928,5 +1982,40 @@ flag = true
 
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
+    }
+
+    #[test]
+    fn pet_companion_mode_resolution_and_validation() {
+        let mut config = Config::default();
+        assert_eq!(config.pet.resolved_mode(), CompanionMode::Pet);
+
+        config.pet.set_companion_mode(CompanionMode::Badge);
+        assert_eq!(config.pet.mode, "badge");
+        assert!(config.pet.enabled);
+        assert_eq!(config.pet.resolved_mode(), CompanionMode::Badge);
+
+        config.pet.set_companion_mode(CompanionMode::Hidden);
+        assert_eq!(config.pet.mode, "hidden");
+        assert!(!config.pet.enabled);
+        assert_eq!(config.pet.resolved_mode(), CompanionMode::Hidden);
+
+        // 旧配置仅写 enabled = false、未显式写 mode 时，仍按隐藏处理。
+        let legacy_off = load_document("[pet]\nenabled = false\n").expect("legacy off");
+        assert_eq!(legacy_off.pet.resolved_mode(), CompanionMode::Hidden);
+
+        // 显式写 mode = "badge" 时优先按极简徽章运行。
+        let badge = load_document("[pet]\nmode = \"badge\"\n").expect("badge mode");
+        assert_eq!(badge.pet.resolved_mode(), CompanionMode::Badge);
+
+        // 非法 mode 必须被 validate 拒绝。
+        let err =
+            load_document("[pet]\nmode = \"floating\"\n").expect_err("invalid pet.mode must fail");
+        assert!(matches!(
+            err,
+            ConfigError::OutOfRange {
+                field: "pet.mode",
+                ..
+            }
+        ));
     }
 }

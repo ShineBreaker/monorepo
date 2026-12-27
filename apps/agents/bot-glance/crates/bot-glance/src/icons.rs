@@ -35,6 +35,13 @@ pub enum Icon {
     ChevronUp,
     ChevronDown,
     Search,
+    Check,
+    Refresh,
+    Plug,
+    Sparkle,
+    Sliders,
+    Settings,
+    Folder,
 }
 
 /// 构造一枚按 `size`（逻辑像素）渲染的矢量图标，自动跟随父控件当前 CSS 文字色。
@@ -365,6 +372,82 @@ fn paint(cr: &Context, icon: Icon) {
             let _ = cr.stroke();
             cr.move_to(10.4, 10.4);
             cr.line_to(13.4, 13.4);
+            let _ = cr.stroke();
+        }
+        Icon::Check => {
+            cr.move_to(3.2, 8.3);
+            cr.line_to(6.5, 11.6);
+            cr.line_to(13.0, 4.6);
+            let _ = cr.stroke();
+        }
+        Icon::Refresh => {
+            cr.arc(8.0, 8.0, 5.0, 0.25 * PI, 1.78 * PI);
+            let _ = cr.stroke();
+            cr.move_to(10.8, 2.6);
+            cr.line_to(13.2, 4.2);
+            cr.line_to(11.4, 6.4);
+            let _ = cr.stroke();
+        }
+        Icon::Plug => {
+            cr.move_to(5.8, 2.2);
+            cr.line_to(5.8, 5.4);
+            cr.move_to(10.2, 2.2);
+            cr.line_to(10.2, 5.4);
+            let _ = cr.stroke();
+            cr.move_to(3.8, 5.4);
+            cr.line_to(12.2, 5.4);
+            cr.line_to(12.2, 7.6);
+            cr.curve_to(12.2, 9.7, 10.3, 11.0, 8.0, 11.0);
+            cr.curve_to(5.7, 11.0, 3.8, 9.7, 3.8, 7.6);
+            cr.close_path();
+            let _ = cr.stroke();
+            cr.move_to(8.0, 11.0);
+            cr.line_to(8.0, 13.8);
+            let _ = cr.stroke();
+        }
+        Icon::Sparkle => {
+            cr.move_to(8.0, 2.0);
+            cr.curve_to(8.4, 6.0, 10.0, 7.6, 14.0, 8.0);
+            cr.curve_to(10.0, 8.4, 8.4, 10.0, 8.0, 14.0);
+            cr.curve_to(7.6, 10.0, 6.0, 8.4, 2.0, 8.0);
+            cr.curve_to(6.0, 7.6, 7.6, 6.0, 8.0, 2.0);
+            cr.close_path();
+            let _ = cr.stroke();
+        }
+        Icon::Sliders => {
+            cr.move_to(2.4, 4.6);
+            cr.line_to(13.6, 4.6);
+            cr.move_to(2.4, 11.4);
+            cr.line_to(13.6, 11.4);
+            let _ = cr.stroke();
+            cr.arc(6.0, 4.6, 1.7, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+            cr.arc(10.2, 11.4, 1.7, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+        }
+        Icon::Settings => {
+            cr.arc(8.0, 8.0, 2.1, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            cr.arc(8.0, 8.0, 4.4, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            for step in 0..8 {
+                let angle = f64::from(step) * (PI / 4.0);
+                let (sin, cos) = angle.sin_cos();
+                cr.move_to(8.0 + 4.4 * cos, 8.0 + 4.4 * sin);
+                cr.line_to(8.0 + 6.3 * cos, 8.0 + 6.3 * sin);
+            }
+            let _ = cr.stroke();
+        }
+        Icon::Folder => {
+            cr.move_to(2.4, 4.2);
+            cr.line_to(6.2, 4.2);
+            cr.line_to(7.6, 5.8);
+            cr.line_to(13.6, 5.8);
+            cr.line_to(13.6, 12.2);
+            cr.curve_to(13.6, 12.8, 13.2, 13.2, 12.6, 13.2);
+            cr.line_to(3.4, 13.2);
+            cr.curve_to(2.8, 13.2, 2.4, 12.8, 2.4, 12.2);
+            cr.close_path();
             let _ = cr.stroke();
         }
     }

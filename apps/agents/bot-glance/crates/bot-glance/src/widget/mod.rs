@@ -64,6 +64,10 @@ pub type SubmitPromptFn = Rc<dyn Fn(String, Vec<std::path::PathBuf>) -> Result<(
 /// 带多 Bot 目标的快捷输入提交回调。
 pub type SubmitTargetedPromptFn =
     Rc<dyn Fn(String, Vec<std::path::PathBuf>, PromptTarget) -> Result<(), String>>;
+/// 静默刷新 Bot 列表完成后的 UI 回调。
+pub type TargetRefreshDone = Rc<dyn Fn()>;
+/// 静默刷新 Bot 列表回调。
+pub type RefreshPromptTargetsFn = Rc<dyn Fn(TargetRefreshDone)>;
 
 /// 右键菜单里要交给应用层去做的事：它才知道主窗口与连接桥在哪。
 #[derive(Clone)]
@@ -93,6 +97,8 @@ pub struct Actions {
     pub prompt_target_state: Rc<dyn Fn() -> PromptTargetState>,
     /// 切换 Quick Prompt 目标。
     pub select_prompt_target: Rc<dyn Fn(PromptTarget)>,
+    /// 静默刷新已启用后端的 Bot 列表，并在完成后回调 UI 更新下拉项。
+    pub refresh_prompt_targets: RefreshPromptTargetsFn,
     /// 点击 Alma Toast 时激活对应线程。
     pub activate_alma_thread: Rc<dyn Fn(String)>,
 }
@@ -114,6 +120,7 @@ impl Actions {
             dsh_backend_enabled: Rc::new(|| false),
             prompt_target_state: Rc::new(PromptTargetState::default),
             select_prompt_target: Rc::new(|_| {}),
+            refresh_prompt_targets: Rc::new(|done| done()),
             activate_alma_thread: Rc::new(|_| {}),
         }
     }

@@ -60,6 +60,51 @@ pub fn validate_loopback_url(value: &str) -> Result<String, String> {
     Ok(url.to_string())
 }
 
+/// 后端卡片顶部的紧凑状态胶囊样式等级。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StatusBadgeKind {
+    Connected,
+    Ready,
+    Warning,
+    Muted,
+}
+
+impl StatusBadgeKind {
+    pub const fn css_class(self) -> Option<&'static str> {
+        match self {
+            Self::Connected => Some("is-connected"),
+            Self::Ready => Some("is-ready"),
+            Self::Warning => Some("is-warning"),
+            Self::Muted => None,
+        }
+    }
+}
+
+/// 后端卡片右上/名称旁的状态胶囊文案与语义级别（不单靠颜色，文字直说状态）。
+pub fn status_badge(detection: &BackendDetection, enabled: bool) -> (StatusBadgeKind, String) {
+    match (enabled, detection) {
+        (true, BackendDetection::Ready { .. }) => (
+            StatusBadgeKind::Connected,
+            i18n::t("wt.settings.status_connected"),
+        ),
+        (false, BackendDetection::Ready { .. }) => {
+            (StatusBadgeKind::Ready, i18n::t("wt.settings.status_ready"))
+        }
+        (_, BackendDetection::NeedsAuth) => (
+            StatusBadgeKind::Warning,
+            i18n::t("wt.settings.status_needs_auth"),
+        ),
+        (_, BackendDetection::Stopped) => (
+            StatusBadgeKind::Muted,
+            i18n::t("wt.settings.status_stopped"),
+        ),
+        (_, BackendDetection::NotInstalled) => (
+            StatusBadgeKind::Muted,
+            i18n::t("wt.settings.status_missing"),
+        ),
+    }
+}
+
 /// 探测摘要：关闭时同样给出本机实时探测结果。
 pub fn detection_summary(detection: &BackendDetection, enabled: bool) -> String {
     match (enabled, detection) {
@@ -296,6 +341,16 @@ mod tests {
         assert_eq!(
             detection_summary(&BackendDetection::NotInstalled, false),
             i18n::t("wt.settings.backend_detected_missing")
+        );
+        assert_eq!(status_badge(&ready, true).0, StatusBadgeKind::Connected);
+        assert_eq!(status_badge(&ready, false).0, StatusBadgeKind::Ready);
+        assert_eq!(
+            status_badge(&BackendDetection::NeedsAuth, false).0,
+            StatusBadgeKind::Warning
+        );
+        assert_eq!(
+            status_badge(&BackendDetection::NotInstalled, false).0,
+            StatusBadgeKind::Muted
         );
     }
 
