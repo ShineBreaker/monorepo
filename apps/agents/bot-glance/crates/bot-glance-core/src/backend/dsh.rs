@@ -10,7 +10,7 @@ use super::alma::http_get_sync_with_headers;
 use super::{
     ActionResponse, Attachment, BackendAdapter, BackendCapabilities, BackendDetection,
     BackendError, BackendId, BotClient, BotEvent, BotEventStream, BotProfile, BotRunState,
-    HistoryMessage, HistoryPage, MessageRole, PluginInstaller, PluginState,
+    HistoryMessage, HistoryPage, MessageRole, PluginInstaller, PluginState, StreamKind,
 };
 use crate::config::Config;
 use crate::ds_bot::{self, DsBotEndpoint};
@@ -124,6 +124,25 @@ impl DshBackend {
                 subscribers: Mutex::new(Vec::new()),
             }),
         })
+    }
+
+    /// 把连接桥事件广播给当前订阅者；供 `main.rs` 的单一 DSH bridge 调用，不新建第二条连接。
+    pub fn publish_bridge_event(&self, event: &dsh_client::BridgeEvent) {
+        for bot_event in bridge_event_to_bot_events(event) {
+            self.emit(bot_event);
+        }
+    }
+
+    /// 向所有订阅者非阻塞发送一条统一事件，并顺手清理已关闭的接收端。
+    fn emit(&self, event: BotEvent) {
+        let mut subscribers = match self.shared.subscribers.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        subscribers.retain(|sender| !sender.is_closed());
+        for sender in subscribers.iter() {
+            let _ = sender.try_send(event.clone());
+        }
     }
 
     fn environment(&self) -> onboarding::Environment {
@@ -408,17 +427,38 @@ impl BotClient for DshBackend {
                 "target_bot and message payload are required".to_string(),
             ));
         }
-        if target == WORKSPACE_BOT_ID || target == WORKSPACE_ALIAS {
-            return self.send_workspace(text, attachments).await;
+        let workspace = target == WORKSPACE_BOT_ID || target == WORKSPACE_ALIAS;
+        let bot_id = if workspace { WORKSPACE_BOT_ID } else { target };
+        self.emit(status_event(bot_id, BotRunState::Working, "sending"));
+        let result = if workspace {
+            self.send_workspace(text, attachments).await
+        } else {
+            match self.shared.options.ds_bot.as_ref() {
+                Some(endpoint) => {
+                    let payload = compose_message_text(text, attachments);
+                    match ds_bot::send_message(&self.shared.http, endpoint, target, &payload).await
+                    {
+                        Ok(response) => {
+                            if let Some(delta) = ds_bot_response_delta(bot_id, &response) {
+                                self.emit(delta);
+                            }
+                            Ok(())
+                        }
+                        Err(error) => Err(BackendError::Unavailable(format!(
+                            "DS-Bot send failed: {error}"
+                        ))),
+                    }
+                }
+                None => Err(BackendError::Unavailable(
+                    "DS-Bot endpoint is not configured".to_string(),
+                )),
+            }
+        };
+        match &result {
+            Ok(()) => self.emit(status_event(bot_id, BotRunState::Done, "done")),
+            Err(error) => self.emit(status_event(bot_id, BotRunState::Error, error.to_string())),
         }
-        let endpoint = self.shared.options.ds_bot.as_ref().ok_or_else(|| {
-            BackendError::Unavailable("DS-Bot endpoint is not configured".to_string())
-        })?;
-        let payload = compose_message_text(text, attachments);
-        ds_bot::send_message(&self.shared.http, endpoint, target, &payload)
-            .await
-            .map(|_| ())
-            .map_err(|error| BackendError::Unavailable(format!("DS-Bot send failed: {error}")))
+        result
     }
 
     async fn fetch_history(
@@ -566,6 +606,156 @@ impl BotClient for DshBackend {
     }
 }
 
+/// 把连接桥事件映射为统一后端事件；DSH 侧事件由现有单一 bridge 广播进来。
+pub fn bridge_event_to_bot_events(event: &dsh_client::BridgeEvent) -> Vec<BotEvent> {
+    match event {
+        dsh_client::BridgeEvent::Session(session) => vec![session_event_to_bot_event(session)],
+        dsh_client::BridgeEvent::Work(dsh_client::WorkStreamMsg::Event(raw)) => {
+            stream_delta_from_work_event(raw).into_iter().collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn session_event_to_bot_event(event: &dsh_client::SessionEvent) -> BotEvent {
+    let (bot_id, state, summary) = match event {
+        dsh_client::SessionEvent::Working { session_id, .. } => {
+            (session_id, BotRunState::Working, "working")
+        }
+        dsh_client::SessionEvent::NeedsInput {
+            session_id,
+            summary,
+            ..
+        } => {
+            let summary = if summary.trim().is_empty() {
+                "needs-input"
+            } else {
+                summary.as_str()
+            };
+            (session_id, BotRunState::NeedsInput, summary)
+        }
+        dsh_client::SessionEvent::Done { session_id, .. } => {
+            (session_id, BotRunState::Done, "done")
+        }
+        dsh_client::SessionEvent::Error {
+            session_id,
+            message,
+            ..
+        } => {
+            let summary = if message.trim().is_empty() {
+                "error"
+            } else {
+                message.as_str()
+            };
+            (session_id, BotRunState::Error, summary)
+        }
+        dsh_client::SessionEvent::Removed { session_id } => {
+            (session_id, BotRunState::Idle, "removed")
+        }
+    };
+    status_event(bot_id, state, summary)
+}
+
+/// 从 observe 事件中提取可用的文本/流式增量；形状不符时返回 `None`。
+fn stream_delta_from_work_event(raw: &dsh_client::WorkEvent) -> Option<BotEvent> {
+    let event_type = raw.event_type.to_ascii_lowercase();
+    let streaming = event_type.contains("delta")
+        || event_type.contains("chunk")
+        || event_type.contains("stream");
+    let message = event_type == "assistant/message" || event_type == "message";
+    if !streaming && !message {
+        return None;
+    }
+    let chunk = work_event_text(&raw.data)?;
+    let kind = if event_type.contains("thinking") {
+        StreamKind::Thinking
+    } else if event_type.contains("tool") {
+        StreamKind::ToolProgress
+    } else {
+        StreamKind::Text
+    };
+    Some(BotEvent::StreamDelta {
+        run_id: raw.session_id.clone(),
+        kind,
+        chunk,
+    })
+}
+
+fn work_event_text(data: &Value) -> Option<String> {
+    let direct = ["text", "delta", "chunk", "content"]
+        .iter()
+        .find_map(|key| text_from_value(data.get(*key)));
+    let nested = data
+        .get("message")
+        .and_then(|message| message.get("content"))
+        .and_then(|content| text_from_value(Some(content)));
+    direct.or(nested).filter(|text| !text.is_empty())
+}
+
+fn text_from_value(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(text) => (!text.is_empty()).then(|| text.clone()),
+        Value::Array(items) => {
+            let joined = items
+                .iter()
+                .filter_map(|item| match item {
+                    Value::String(text) => Some(text.as_str()),
+                    Value::Object(map) => {
+                        let block_type = map.get("type").and_then(Value::as_str);
+                        let text = match block_type {
+                            Some("text") | None => map.get("text"),
+                            Some("thinking") => map.get("thinking").or_else(|| map.get("text")),
+                            _ => None,
+                        };
+                        text.and_then(Value::as_str)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("");
+            (!joined.is_empty()).then_some(joined)
+        }
+        _ => None,
+    }
+}
+
+fn status_event(bot_id: &str, state: BotRunState, summary: impl Into<String>) -> BotEvent {
+    BotEvent::StatusChanged {
+        backend: BackendId::Dsh,
+        bot_id: bot_id.to_string(),
+        state,
+        summary: summary.into(),
+    }
+}
+
+/// DS-Bot 非流式响应体里若带文本，转成 `StreamDelta` 供统一事件流消费。
+fn ds_bot_response_delta(bot_id: &str, response: &Value) -> Option<BotEvent> {
+    let run_id = ["runId", "run_id"]
+        .iter()
+        .find_map(|key| response.get(*key).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(bot_id)
+        .to_owned();
+    let chunk = ["text", "reply", "content"]
+        .iter()
+        .find_map(|key| response.get(*key).and_then(Value::as_str))
+        .or_else(|| {
+            response
+                .get("message")
+                .and_then(|message| message.get("text"))
+                .and_then(Value::as_str)
+        })
+        .map(str::trim)
+        .filter(|text| !text.is_empty())?
+        .to_owned();
+    Some(BotEvent::StreamDelta {
+        run_id,
+        kind: StreamKind::Text,
+        chunk,
+    })
+}
+
 fn workspace_profile() -> BotProfile {
     BotProfile {
         backend: BackendId::Dsh,
@@ -669,6 +859,13 @@ mod tests {
     use std::io::{Read, Write};
     use std::os::unix::fs::PermissionsExt;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    async fn next_event(stream: &BotEventStream) -> BotEvent {
+        tokio::time::timeout(Duration::from_secs(2), stream.recv())
+            .await
+            .expect("event timeout")
+            .expect("event")
+    }
 
     struct MockDsServer {
         base_url: String,
@@ -802,7 +999,10 @@ mod tests {
             return (200, bots.lock().expect("bots lock").clone());
         }
         if method == "POST" && path.ends_with("/messages") {
-            return (200, serde_json::json!({"ok": true}));
+            return (
+                200,
+                serde_json::json!({"ok": true, "runId": "run-1", "text": "pong"}),
+            );
         }
         if method == "POST" && path.ends_with("/cancel") {
             return (
@@ -1191,6 +1391,249 @@ mod tests {
             missing.enable_backend().await,
             Err(BackendError::PluginInstallFailed(_))
         ));
+    }
+
+    #[test]
+    fn bridge_event_to_bot_events_maps_states_and_stream_deltas() {
+        let session_event = |event: crate::dsh_client::SessionEvent| {
+            bridge_event_to_bot_events(&crate::dsh_client::BridgeEvent::Session(event))
+        };
+        assert_eq!(
+            session_event(crate::dsh_client::SessionEvent::Working {
+                session_id: "s1".to_string(),
+                title: Some("fix".to_string()),
+            }),
+            vec![BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "s1".to_string(),
+                state: BotRunState::Working,
+                summary: "working".to_string(),
+            }]
+        );
+        assert_eq!(
+            session_event(crate::dsh_client::SessionEvent::NeedsInput {
+                session_id: "s1".to_string(),
+                title: None,
+                summary: "choose one".to_string(),
+            }),
+            vec![BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "s1".to_string(),
+                state: BotRunState::NeedsInput,
+                summary: "choose one".to_string(),
+            }]
+        );
+        assert_eq!(
+            session_event(crate::dsh_client::SessionEvent::Done {
+                session_id: "s1".to_string(),
+                title: None,
+            }),
+            vec![BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "s1".to_string(),
+                state: BotRunState::Done,
+                summary: "done".to_string(),
+            }]
+        );
+        assert_eq!(
+            session_event(crate::dsh_client::SessionEvent::Error {
+                session_id: "s1".to_string(),
+                title: None,
+                message: "boom".to_string(),
+            }),
+            vec![BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "s1".to_string(),
+                state: BotRunState::Error,
+                summary: "boom".to_string(),
+            }]
+        );
+        assert_eq!(
+            session_event(crate::dsh_client::SessionEvent::Removed {
+                session_id: "s1".to_string(),
+            }),
+            vec![BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "s1".to_string(),
+                state: BotRunState::Idle,
+                summary: "removed".to_string(),
+            }]
+        );
+
+        let work_event = |event_type: &str, data: Value| {
+            bridge_event_to_bot_events(&crate::dsh_client::BridgeEvent::Work(
+                crate::dsh_client::WorkStreamMsg::Event(crate::dsh_client::WorkEvent {
+                    session_id: "s1".to_string(),
+                    meta: crate::dsh_client::SessionMeta {
+                        session_id: "s1".to_string(),
+                        origin: None,
+                        delegation_depth: None,
+                    },
+                    event_type: event_type.to_string(),
+                    seq: 1,
+                    data,
+                }),
+            ))
+        };
+        assert_eq!(
+            work_event(
+                "assistant/message",
+                serde_json::json!({
+                    "message": {
+                        "content": [
+                            {"type": "text", "text": "hello "},
+                            {"type": "text", "text": "world"}
+                        ]
+                    }
+                })
+            ),
+            vec![BotEvent::StreamDelta {
+                run_id: "s1".to_string(),
+                kind: StreamKind::Text,
+                chunk: "hello world".to_string(),
+            }]
+        );
+        assert_eq!(
+            work_event("message/delta", serde_json::json!({ "delta": "lo" })),
+            vec![BotEvent::StreamDelta {
+                run_id: "s1".to_string(),
+                kind: StreamKind::Text,
+                chunk: "lo".to_string(),
+            }]
+        );
+        assert!(work_event("message/delta", Value::Null).is_empty());
+        assert!(work_event("turn/start", serde_json::json!({})).is_empty());
+        assert!(
+            bridge_event_to_bot_events(&crate::dsh_client::BridgeEvent::Work(
+                crate::dsh_client::WorkStreamMsg::Ready {
+                    session_id: "s1".to_string(),
+                }
+            ))
+            .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn subscribe_receives_published_bridge_events_and_send_message_status() {
+        let server = MockDsServer::start(serde_json::json!({"bots": []}));
+        let backend = backend_for(
+            &server,
+            temp_dir("home"),
+            temp_dir("config").join("launch-url"),
+        );
+        let stream = backend.subscribe().await.expect("subscribe");
+
+        backend.publish_bridge_event(&crate::dsh_client::BridgeEvent::Session(
+            crate::dsh_client::SessionEvent::Working {
+                session_id: "session-live".to_string(),
+                title: None,
+            },
+        ));
+        backend.publish_bridge_event(&crate::dsh_client::BridgeEvent::Work(
+            crate::dsh_client::WorkStreamMsg::Event(crate::dsh_client::WorkEvent {
+                session_id: "session-live".to_string(),
+                meta: crate::dsh_client::SessionMeta {
+                    session_id: "session-live".to_string(),
+                    origin: None,
+                    delegation_depth: None,
+                },
+                event_type: "assistant/message".to_string(),
+                seq: 7,
+                data: serde_json::json!({
+                    "message": {"content": [{"type": "text", "text": "streamed"}]}
+                }),
+            }),
+        ));
+        assert_eq!(
+            next_event(&stream).await,
+            BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "session-live".to_string(),
+                state: BotRunState::Working,
+                summary: "working".to_string(),
+            }
+        );
+        assert_eq!(
+            next_event(&stream).await,
+            BotEvent::StreamDelta {
+                run_id: "session-live".to_string(),
+                kind: StreamKind::Text,
+                chunk: "streamed".to_string(),
+            }
+        );
+
+        backend
+            .send_message("bot-1", "hello", &[])
+            .await
+            .expect("send ds-bot message");
+        assert_eq!(
+            next_event(&stream).await,
+            BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "bot-1".to_string(),
+                state: BotRunState::Working,
+                summary: "sending".to_string(),
+            }
+        );
+        assert_eq!(
+            next_event(&stream).await,
+            BotEvent::StreamDelta {
+                run_id: "run-1".to_string(),
+                kind: StreamKind::Text,
+                chunk: "pong".to_string(),
+            }
+        );
+        assert_eq!(
+            next_event(&stream).await,
+            BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "bot-1".to_string(),
+                state: BotRunState::Done,
+                summary: "done".to_string(),
+            }
+        );
+
+        // 失败路径同样推送 Working → Error；已关闭的订阅者不会阻塞其他订阅者。
+        let no_ds_bot = DshBackend::with_options(DshOptions {
+            home: temp_dir("home"),
+            url: "http://127.0.0.1:3080/".to_string(),
+            launch_url_path: temp_dir("config").join("launch-url"),
+            session_path: temp_dir("session").join("session"),
+            ds_bot: None,
+            dsh_binary: None,
+            glance_bundle: None,
+            installed: Some(true),
+        })
+        .expect("build backend");
+        let closed = no_ds_bot.subscribe().await.expect("closed subscribe");
+        let active = no_ds_bot.subscribe().await.expect("active subscribe");
+        drop(closed);
+        let error = no_ds_bot
+            .send_message("bot-1", "hello", &[])
+            .await
+            .expect_err("missing DS-Bot endpoint");
+        assert!(matches!(error, BackendError::Unavailable(_)));
+        assert_eq!(
+            next_event(&active).await,
+            BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "bot-1".to_string(),
+                state: BotRunState::Working,
+                summary: "sending".to_string(),
+            }
+        );
+        match next_event(&active).await {
+            BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id,
+                state: BotRunState::Error,
+                summary,
+            } => {
+                assert_eq!(bot_id, "bot-1");
+                assert!(summary.contains("DS-Bot endpoint"), "{summary}");
+            }
+            other => panic!("expected an error status event, got {other:?}"),
+        }
     }
 
     #[test]

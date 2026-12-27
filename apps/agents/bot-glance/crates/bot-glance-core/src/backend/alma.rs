@@ -1462,6 +1462,24 @@ async fn handle_unix_client(shared: Weak<AlmaShared>, stream: tokio::net::UnixSt
 
 // ===== 同步 HTTP 探测（detect/plugin_state 为同步 Trait 方法） =====
 
+/// 只接受 `localhost`（大小写不敏感）或 loopback IP 字面量；拒绝内网/公网 IP 与任意域名。
+fn parse_loopback_ip(host: &str) -> Result<IpAddr, String> {
+    if host.eq_ignore_ascii_case("localhost") {
+        return Ok(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    }
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host);
+    let ip: IpAddr = bare
+        .parse()
+        .map_err(|_| "invalid loopback host".to_string())?;
+    if !ip.is_loopback() {
+        return Err("only loopback http is supported".to_string());
+    }
+    Ok(ip)
+}
+
 fn http_get_sync(base: &Url, path: &str, timeout: Duration) -> Result<(u16, Vec<u8>), String> {
     http_get_sync_with_headers(base, path, &[], timeout)
 }
@@ -1479,14 +1497,7 @@ pub(crate) fn http_get_sync_with_headers(
     }
     let host = url.host_str().ok_or_else(|| "missing host".to_string())?;
     let port = url.port_or_known_default().unwrap_or(80);
-    let bare_host = host.trim_start_matches('[').trim_end_matches(']');
-    let ip: IpAddr = if bare_host == "localhost" {
-        IpAddr::V4(Ipv4Addr::LOCALHOST)
-    } else {
-        bare_host
-            .parse()
-            .map_err(|_| "invalid loopback host".to_string())?
-    };
+    let ip = parse_loopback_ip(host)?;
     let address = SocketAddr::new(ip, port);
     let mut stream =
         TcpStream::connect_timeout(&address, timeout).map_err(|error| error.to_string())?;
@@ -1585,15 +1596,21 @@ fn decode_chunked(mut input: &[u8]) -> Result<Vec<u8>, String> {
         let size_text = size_line.split(';').next().unwrap_or("").trim();
         let size =
             usize::from_str_radix(size_text, 16).map_err(|_| "invalid chunk size".to_string())?;
-        input = &input[line_end + 2..];
+        let body_start = line_end
+            .checked_add(2)
+            .ok_or_else(|| "chunk offset overflow".to_string())?;
+        input = &input[body_start..];
         if size == 0 {
             break;
         }
-        if input.len() < size + 2 {
+        let chunk_end = size
+            .checked_add(2)
+            .ok_or_else(|| "chunk size overflow".to_string())?;
+        if input.len() < chunk_end {
             return Err("truncated chunk body".to_string());
         }
         out.extend_from_slice(&input[..size]);
-        input = &input[size + 2..];
+        input = &input[chunk_end..];
     }
     Ok(out)
 }
@@ -2593,6 +2610,44 @@ mod tests {
         }
         assert!(cleaned, "bridge socket should be removed on exit");
         ws_server.abort();
+    }
+
+    #[test]
+    fn loopback_host_guard_accepts_loopback_and_rejects_non_loopback_ips() {
+        let loopback_v4 = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        assert_eq!(parse_loopback_ip("localhost"), Ok(loopback_v4));
+        assert_eq!(parse_loopback_ip("LOCALHOST"), Ok(loopback_v4));
+        assert_eq!(parse_loopback_ip("127.0.0.1"), Ok(loopback_v4));
+        assert_eq!(
+            parse_loopback_ip("[::1]"),
+            Ok(IpAddr::V6(std::net::Ipv6Addr::LOCALHOST))
+        );
+        for host in [
+            "10.0.0.1",
+            "192.168.1.1",
+            "8.8.8.8",
+            "example.com",
+            "[fe80::1]",
+        ] {
+            assert!(parse_loopback_ip(host).is_err(), "{host} must be rejected");
+        }
+        let base = Url::parse("http://10.0.0.1:23001/").expect("parse non-loopback url");
+        let error = http_get_sync_with_headers(&base, "api/health", &[], Duration::from_millis(50))
+            .expect_err("non-loopback host must be rejected before connecting");
+        assert!(error.contains("loopback"), "{error}");
+    }
+
+    #[test]
+    fn decode_chunked_rejects_overflowing_chunk_size_without_panicking() {
+        let error = decode_chunked(b"ffffffffffffffff\r\n").expect_err("huge chunk size");
+        assert!(
+            error.contains("overflow") || error.contains("invalid chunk size"),
+            "{error}"
+        );
+        assert_eq!(
+            decode_chunked(b"2\r\nhi\r\n0\r\n").expect("decode valid chunks"),
+            b"hi"
+        );
     }
 
     #[test]

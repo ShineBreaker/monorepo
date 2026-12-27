@@ -235,6 +235,10 @@ fn main() -> glib::ExitCode {
             main_window(application).show();
         }
         let receiver = start_bridge(config.dsh.url.clone());
+        // 单一 DSH bridge 同时把事件广播给多后端适配器，不额外建第二条连接。
+        let dsh_backend = bot_glance_core::backend::dsh::DshBackend::from_config(&config)
+            .map_err(|error| log::warn!("DSH 后端事件广播不可用：{error}"))
+            .ok();
         glib::MainContext::default().spawn_local(async move {
             while let Ok(event) = receiver.recv().await {
                 if let BridgeEvent::Work(message) = &event {
@@ -245,6 +249,9 @@ fn main() -> glib::ExitCode {
                 log::info!("bridge: {}", summarize(&event));
                 if let BridgeEvent::PromptSubmitted { session_id } = &event {
                     log::info!("prompt submitted to session {session_id}");
+                }
+                if let Some(backend) = &dsh_backend {
+                    backend.publish_bridge_event(&event);
                 }
                 if let Some(companion) = COMPANION.with(|slot| slot.borrow().clone()) {
                     companion.on_bridge_event(&event);

@@ -566,6 +566,12 @@
       "reason": "chunked 响应解码诊断字符串（§3.2 延后本地化）"
     },
     {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "parse_loopback_ip",
+      "rule": "rust.english",
+      "reason": "loopback 主机校验诊断字符串，仅内部探测网络层（§3.2 延后本地化）"
+    },
+    {
       "file": "crates/bot-glance-core/src/backend/dsh.rs",
       "item": "DshBackend::with_options",
       "rule": "rust.english",

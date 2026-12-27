@@ -541,4 +541,63 @@ mod tests {
         );
         server.abort();
     }
+
+    #[tokio::test]
+    async fn subscribe_all_forwards_dsh_bridge_events() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock ws");
+        let address = listener.local_addr().expect("ws address");
+        let server = tokio::spawn(async move {
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
+                return;
+            };
+            while ws.next().await.is_some() {}
+        });
+        let dsh = Arc::new(
+            DshBackend::with_options(DshOptions {
+                home: temp_dir("dsh-home"),
+                url: "http://127.0.0.1:3080/".to_string(),
+                launch_url_path: temp_dir("dsh-config").join("launch-url"),
+                session_path: temp_dir("dsh-session").join("session"),
+                ds_bot: None,
+                dsh_binary: None,
+                glance_bundle: None,
+                installed: Some(true),
+            })
+            .expect("build dsh backend"),
+        );
+        let manager = BackendManager::from_backends(
+            alma_backend(
+                format!("http://{address}/"),
+                true,
+                temp_dir("sock").join("events-dsh.sock"),
+            ),
+            dsh.clone(),
+        );
+        let stream = manager.subscribe_all().await.expect("subscribe all");
+        dsh.publish_bridge_event(&crate::dsh_client::BridgeEvent::Session(
+            crate::dsh_client::SessionEvent::Working {
+                session_id: "session-live".to_string(),
+                title: None,
+            },
+        ));
+        let event = tokio::time::timeout(Duration::from_secs(2), stream.recv())
+            .await
+            .expect("event timeout")
+            .expect("event");
+        assert_eq!(
+            event,
+            BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "session-live".to_string(),
+                state: crate::backend::BotRunState::Working,
+                summary: "working".to_string(),
+            }
+        );
+        server.abort();
+    }
 }

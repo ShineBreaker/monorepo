@@ -189,6 +189,7 @@ language = "en"
 custom_ui_key = "keep"
 `;
   try {
+    const before = parseToml(original);
     writeFileSync(configPath, original);
     const loaded = await loadConfigFile(configPath);
     assert.equal(loaded.ok, true, JSON.stringify(loaded.errors));
@@ -224,6 +225,16 @@ custom_ui_key = "keep"
       alma: { enabled: true, url: 'http://127.0.0.1:23001/' },
       dsh: { enabled: false },
     });
+    // 未知节（含 [backends]、[backends.alma]、[backends.dsh]）保存前后原封不动。
+    for (const section of ['backends', 'dsh', 'pet', 'widget', 'ui']) {
+      assert.deepEqual(
+        parsed[section],
+        before[section],
+        `[${section}] 保存前后应保持不变`,
+      );
+    }
+    assert.deepEqual(parsed.backends.alma, before.backends.alma, '[backends.alma] 保存前后应保持不变');
+    assert.deepEqual(parsed.backends.dsh, before.backends.dsh, '[backends.dsh] 保存前后应保持不变');
     assert.equal(parsed.dsh.custom_dsh_key, 'keep');
     assert.equal(parsed.dsh.url, 'http://127.0.0.1:3080/');
     assert.equal(parsed.main_window.width, 1100);
