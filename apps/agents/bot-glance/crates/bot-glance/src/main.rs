@@ -2,6 +2,7 @@ pub use bot_glance_core::{
     auth, config, ds_bot, dsh_client, i18n, onboarding, retry, session_tracker,
 };
 
+pub mod alma_focus;
 pub mod backend_runtime;
 pub mod blur;
 pub mod debug;
@@ -913,29 +914,64 @@ fn percent_encode_uri_segment(input: &str) -> String {
     out
 }
 
+/// 用通用 XDG 激活流程启动 Alma 深链：通过当前 GDK 显示器的 `GAppLaunchContext`
+/// 申请 xdg-activation token（Wayland 下自动带上最近一次用户输入的 serial），并注入
+/// `XDG_ACTIVATION_TOKEN` / `DESKTOP_STARTUP_ID` 后再交给 GIO 拉起注册的 scheme handler。
+/// Alma 的 URL handler desktop entry 没有声明 `StartupNotify=true`，所以不能依赖
+/// `launch_default_for_uri` 自动申请 token，改为显式调用 `startup_notify_id`。
+fn launch_alma_uri(uri: &str) -> Result<(), String> {
+    let display = gtk4::gdk::Display::default().ok_or_else(|| i18n::t("core.alma.no_display"))?;
+    let context = display.app_launch_context();
+    let app = gtk4::gio::AppInfo::default_for_uri_scheme("alma")
+        .ok_or_else(|| i18n::t("core.alma.no_handler"))?;
+    if let Some(token) = context.startup_notify_id(Some(&app), &[]) {
+        context.setenv("XDG_ACTIVATION_TOKEN", token.as_str());
+        context.setenv("DESKTOP_STARTUP_ID", token.as_str());
+    }
+    app.launch_uris(&[uri], Some(&context))
+        .map_err(|error| error.to_string())
+}
+
 /// 经 XDG scheme handler 唤起并前置 Alma 桌面窗口（`alma.desktop` 注册了 `x-scheme-handler/alma`）。
 /// `alma://thread/<id>` 在 Alma 内部走 `menusDeliverLink`：先前置主窗口再切到对应会话。
 pub(crate) fn open_alma_window(thread_id: Option<&str>) {
     let uri = alma_deep_link(thread_id);
-    let spawned = std::process::Command::new("xdg-open")
-        .arg(&uri)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-    match spawned {
-        Ok(mut child) => {
+    let result: Result<(), String> =
+        launch_alma_uri(&uri).or_else(|gio_error| -> Result<(), String> {
+            log::debug!("GIO launch for {uri} failed ({gio_error}); falling back to xdg-open");
+            let mut child = std::process::Command::new("xdg-open")
+                .arg(&uri)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|error| error.to_string())?;
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
-        }
-        Err(error) => {
-            log::warn!("cannot open Alma window via {uri}: {error}");
-            let reason = error.to_string();
-            let text = i18n::t_args("core.alma.open_failed", &[("reason", &reason)]);
-            announce_companion(&text);
-        }
+            Ok(())
+        });
+    if let Err(error) = result {
+        log::warn!("cannot open Alma window via {uri}: {error}");
+        let text = i18n::t_args("core.alma.open_failed", &[("reason", &error)]);
+        announce_companion(&text);
+        return;
     }
+    // 启动请求发出后，用标准 foreign-toplevel 管理协议再显式激活 Alma 主窗口：
+    // xdg-activation token 在 Alma 的异步单实例回调里会被 GDK 清掉，而该协议由合成器直接
+    // 执行窗口激活（niri / sway / Hyprland 等 wlroots 系合成器均实现），不依赖特定 CLI。
+    std::thread::spawn(|| {
+        for _ in 0..20 {
+            match crate::alma_focus::activate_alma_window() {
+                Ok(true) => return,
+                Ok(false) => std::thread::sleep(Duration::from_millis(150)),
+                Err(error) => {
+                    log::debug!("foreign-toplevel activation unavailable: {error}");
+                    return;
+                }
+            }
+        }
+    });
 }
 
 /// 「打开 DSH 主窗口」入口可用条件：`dsh-webview` feature 编译且 DSH 后端已启用。

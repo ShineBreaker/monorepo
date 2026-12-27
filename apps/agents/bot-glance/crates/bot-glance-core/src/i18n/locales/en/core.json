@@ -13,5 +13,7 @@
   "core.prompt.bridge_not_started": "Not connected yet. Please try again in a moment.",
   "core.config.missing_file": "Cannot reload config: {path} does not exist or is not a regular file",
   "common.backend_notice_title": "Backend notice",
-  "core.alma.open_failed": "Failed to open Alma: {reason}"
+  "core.alma.open_failed": "Failed to open Alma: {reason}",
+  "core.alma.no_display": "No graphical display available",
+  "core.alma.no_handler": "No handler registered for alma://"
 }

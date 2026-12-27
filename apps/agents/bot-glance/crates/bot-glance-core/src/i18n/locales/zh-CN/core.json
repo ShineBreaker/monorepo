@@ -13,5 +13,7 @@
   "core.prompt.bridge_not_started": "尚未连接，请稍后再试",
   "core.config.missing_file": "配置无法重新加载：{path} 不存在或不是普通文件",
   "common.backend_notice_title": "后端提醒",
-  "core.alma.open_failed": "打开 Alma 窗口失败：{reason}"
+  "core.alma.open_failed": "打开 Alma 窗口失败：{reason}",
+  "core.alma.no_display": "没有可用的图形显示",
+  "core.alma.no_handler": "未找到 alma:// 链接处理程序"
 }
