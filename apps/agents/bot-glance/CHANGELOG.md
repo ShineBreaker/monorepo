@@ -8,6 +8,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Changed
 
 - **Breaking:** split the DSH WebKit6 frontend, its appearance plugins and `[main_window]`/`[theme]` configuration out into the standalone `dsh-glance` package. Bot-glance no longer depends on WebKit6; `--open-main`, `--open-session`, Quick Prompt and toast opens now generate `dsh://open` / `dsh://session/<id>` deep links and launch the configured `[dsh].frontend` (currently only `dsh-glance`).
