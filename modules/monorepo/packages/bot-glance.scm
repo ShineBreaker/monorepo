@@ -29,6 +29,7 @@
   #:use-module (gnu packages gnome)
   #:use-module (gnu packages pkg-config)
   #:use-module (gnu packages regex)
+  #:use-module (gnu packages rust)
   #:use-module (gnu packages webkit))
 
 (define %source-dir (project-directory "apps/agents/bot-glance"))
@@ -65,6 +66,7 @@
   (list
    #:install-source? #f
    #:tests? #f
+   #:rust rust
    #:cargo-build-flags ''("--release")
    ;; Workspace 根是虚拟清单，安装目标必须显式指向桌面二进制所在的成员包。
    #:cargo-install-paths ''("crates/bot-glance")

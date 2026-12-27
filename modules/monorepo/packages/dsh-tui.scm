@@ -18,6 +18,9 @@
   #:use-module (guix gexp)
   #:use-module (guix build-system cargo)
   #:use-module (guix import crate)
+  #:use-module (gnu packages pkg-config)
+  #:use-module (gnu packages regex)
+  #:use-module (gnu packages rust)
   #:use-module (monorepo utils))
 
 (define %source-dir (project-directory "apps/agents/dsh-tui"))
@@ -54,8 +57,24 @@
      (list
       #:install-source? #f
       #:tests? #f
-      #:cargo-build-flags ''("--release" "--locked")))
-    (inputs %cargo-inputs)
+      #:rust rust
+      #:cargo-build-flags ''("--release")
+      #:phases
+      #~(modify-phases %standard-phases
+          ;; guix 的 cargo-build-system 总是设置 RUSTONIG_SYSTEM_LIBONIG=1，onig_sys
+          ;; 会经 pkg-config 查找系统 oniguruma；必须让 oniguruma.pc 出现在
+          ;; PKG_CONFIG_PATH 中，否则构建在 build.rs 阶段失败。
+          (add-before 'configure 'set-oniguruma-pkg-config-path
+            (lambda* (#:key inputs #:allow-other-keys)
+              (let ((pkgconfig (string-append (assoc-ref inputs "oniguruma")
+                                              "/lib/pkgconfig")))
+                (setenv "PKG_CONFIG_PATH"
+                        (string-append pkgconfig ":"
+                                       (or (getenv "PKG_CONFIG_PATH") "")))))))))
+    (inputs
+     (append %cargo-inputs
+             (list oniguruma)))
+    (native-inputs (list pkg-config))
     (synopsis "Terminal client for DeepSeek Harness Workspace and DS-Bot")
     (description
      "dsh-tui is a self-contained terminal client for a local DeepSeek Harness
