@@ -1,7 +1,7 @@
 {
   "id": "bot-glance",
   "name": "bot-glance Desktop Pet Bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Bridge Alma bots, chat events and pet directives to the bot-glance desktop pet over a local Unix socket.",
   "author": {
     "name": "BrokenShine"

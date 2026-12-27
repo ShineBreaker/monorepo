@@ -8,6 +8,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-27
+
 ### Fixed
 
 - The DSH main window's torn-down WebView is now actually released: the
