@@ -7,7 +7,7 @@ use super::model::{
 };
 use super::{
     body_label, connect_entry_save, field_label, flow_box, heading_label, icon_tile, muted_label,
-    open_with_default_app, page_shell, row_divider, secondary_button, section_card,
+    open_with_default_app, page_shell_with_action, row_divider, secondary_button, section_card,
     selectable_chip, setting_row, settings_entry, settings_switch,
 };
 use crate::backend_runtime::{
@@ -15,7 +15,7 @@ use crate::backend_runtime::{
     BackendStatusSnapshot, PromptTarget, RuntimeCommand, RuntimeOutcome,
 };
 use crate::i18n;
-use crate::icons::Icon;
+use crate::icons::{self, Icon};
 use bot_glance_core::backend::{BackendDetection, BackendId, BotProfile, PluginState};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -34,6 +34,8 @@ pub struct BackendsPage {
     page_error_label: gtk4::Label,
     page_retry: RefCell<Option<RuntimeCommand>>,
     last_snapshot: RefCell<BackendSnapshot>,
+    refresh_button: gtk4::Button,
+    global_inflight: Cell<u32>,
 }
 
 struct BackendRow {
@@ -54,6 +56,7 @@ struct BackendRow {
     plugin_text: gtk4::Label,
     bots_flow: gtk4::FlowBox,
     bots_empty: gtk4::Label,
+    reconnect_button: gtk4::Button,
     resync_button: gtk4::Button,
     open_main_button: Option<gtk4::Button>,
     advanced: gtk4::Expander,
@@ -69,9 +72,15 @@ impl BackendsPage {
         let initial_config = crate::current_config();
         let page = Rc::new_cyclic(|weak: &Weak<BackendsPage>| {
             let config = &initial_config;
-            let (root, content) = page_shell(
+            let refresh_label = i18n::t("wt.settings.refresh_all");
+            let refresh_button =
+                icons::pill_button(Icon::Refresh, &refresh_label, "dsh-btn-secondary");
+            refresh_button.set_tooltip_text(Some(&i18n::t("wt.settings.refresh_all_tooltip")));
+            refresh_button.update_property(&[gtk4::accessible::Property::Label(&refresh_label)]);
+            let (root, content) = page_shell_with_action(
                 &i18n::t("wt.settings.backends_title"),
                 &i18n::t("wt.settings.backends_description"),
+                &refresh_button,
             );
 
             // 页面级错误条（ReloadConfig / DetectAll 等无单一后端归属的失败）。
@@ -142,8 +151,18 @@ impl BackendsPage {
                 page_error_label,
                 page_retry: RefCell::new(None),
                 last_snapshot: RefCell::new(BackendSnapshot::default()),
+                refresh_button,
+                global_inflight: Cell::new(0),
             };
 
+            {
+                let weak = weak.clone();
+                page.refresh_button.connect_clicked(move |_| {
+                    if let Some(page) = weak.upgrade() {
+                        page.manual_refresh_all();
+                    }
+                });
+            }
             {
                 let weak = weak.clone();
                 page.target_auto.connect_clicked(move |_| {
@@ -188,12 +207,34 @@ impl BackendsPage {
         self.rows.iter().find(|row| row.id == id)
     }
 
-    /// 页面显示 / 手动刷新：不锁定单行开关，记录当前代际后发起全局探测。
+    /// 页面显示：不锁定单行开关，记录当前代际后发起全局探测。
     pub fn refresh(self: &Rc<Self>) {
         for row in &self.rows {
             row.hide_error();
         }
         self.dispatch_command(RuntimeCommand::DetectAll);
+    }
+
+    /// 手动刷新全部：重新探测所有后端并重新拉取已启用后端的 Bot 列表。
+    fn manual_refresh_all(self: &Rc<Self>) {
+        for row in &self.rows {
+            row.hide_error();
+        }
+        self.page_error_box.set_visible(false);
+        self.dispatch_command(RuntimeCommand::ListAllBots);
+    }
+
+    /// 重连单个后端（重启 Alma 订阅 / DSH bridge）并刷新它的 Bot 列表。
+    fn reconnect_backend(self: &Rc<Self>, id: BackendId) {
+        let Some(runtime) = crate::runtime() else {
+            self.show_page_error(&i18n::t("wt.settings.runtime_unavailable"), None);
+            return;
+        };
+        match id {
+            BackendId::Alma => runtime.reconnect_alma(),
+            BackendId::Dsh => runtime.reconnect_dsh(),
+        }
+        self.dispatch_command(RuntimeCommand::RefreshBackend(id));
     }
 
     fn dispatch_command(self: &Rc<Self>, command: RuntimeCommand) {
@@ -208,6 +249,7 @@ impl BackendsPage {
             RuntimeCommand::UninstallPlugin(_) => i18n::t("wt.settings.uninstalling"),
             RuntimeCommand::DetectAll => i18n::t("wt.settings.detecting"),
             RuntimeCommand::ListAllBots => i18n::t("wt.settings.loading_bots"),
+            RuntimeCommand::RefreshBackend(_) => i18n::t("wt.settings.refreshing_bots"),
             RuntimeCommand::ReloadConfig => i18n::t("wt.settings.reloading"),
         };
         let busy = match &command {
@@ -228,6 +270,9 @@ impl BackendsPage {
                 }
             }
             None => {
+                self.global_inflight
+                    .set(self.global_inflight.get().saturating_add(1));
+                self.refresh_button.set_sensitive(false);
                 for row in &self.rows {
                     detect_tickets.push((row.id, row.tracker.borrow().begin_global_detect()));
                     row.set_probing(true, &loading);
@@ -284,6 +329,9 @@ impl BackendsPage {
                 }
             }
             None => {
+                let remaining = self.global_inflight.get().saturating_sub(1);
+                self.global_inflight.set(remaining);
+                self.refresh_button.set_sensitive(remaining == 0);
                 for row in &self.rows {
                     let ticket = detect_tickets
                         .iter()
@@ -533,6 +581,7 @@ impl BackendRow {
         }
         self.switch.set_sensitive(!loading);
         self.resync_button.set_sensitive(!loading);
+        self.reconnect_button.set_sensitive(!loading);
         if let Some(button) = &self.open_main_button {
             button.set_sensitive(!loading);
         }
@@ -651,6 +700,7 @@ fn row_apply_widgets(
     row.spinner.stop();
     row.switch.set_sensitive(true);
     row.resync_button.set_sensitive(true);
+    row.reconnect_button.set_sensitive(true);
 
     let (badge_kind, badge_text) = status_badge(&status.detection, status.enabled);
     row.set_status_pill(badge_kind, &badge_text);
@@ -777,8 +827,14 @@ fn build_row(
     plugin_row.set_valign(gtk4::Align::Center);
     let plugin_text = muted_label("");
     plugin_text.set_hexpand(true);
+    let reconnect_button = secondary_button(&i18n::t("wt.settings.reconnect_backend"));
+    reconnect_button.set_tooltip_text(Some(&i18n::t_args(
+        "wt.settings.reconnect_backend_tooltip",
+        &[("backend", backend_display_name(id))],
+    )));
     let resync_button = secondary_button(&i18n::t("wt.settings.resync_plugin"));
     plugin_row.append(&plugin_text);
+    plugin_row.append(&reconnect_button);
     plugin_row.append(&resync_button);
     let open_main_button = if id == BackendId::Dsh && cfg!(feature = "dsh-webview") {
         let button = secondary_button(&i18n::t("wt.settings.open_dsh_main"));
@@ -957,6 +1013,14 @@ fn build_row(
     logs_button.connect_clicked(move |_| open_log_dir());
     {
         let page = page.clone();
+        reconnect_button.connect_clicked(move |_| {
+            if let Some(page) = page.upgrade() {
+                page.reconnect_backend(id);
+            }
+        });
+    }
+    {
+        let page = page.clone();
         resync_button.connect_clicked(move |_| {
             if let Some(page) = page.upgrade() {
                 page.dispatch_command(RuntimeCommand::ResyncPlugin(id));
@@ -994,6 +1058,7 @@ fn build_row(
         plugin_text,
         bots_flow,
         bots_empty,
+        reconnect_button,
         resync_button,
         open_main_button,
         advanced,
@@ -1293,7 +1358,8 @@ fn backend_of_command(command: &RuntimeCommand) -> Option<BackendId> {
         RuntimeCommand::EnableBackend(id)
         | RuntimeCommand::DisableBackend(id)
         | RuntimeCommand::ResyncPlugin(id)
-        | RuntimeCommand::UninstallPlugin(id) => Some(*id),
+        | RuntimeCommand::UninstallPlugin(id)
+        | RuntimeCommand::RefreshBackend(id) => Some(*id),
         RuntimeCommand::DetectAll | RuntimeCommand::ListAllBots | RuntimeCommand::ReloadConfig => {
             None
         }

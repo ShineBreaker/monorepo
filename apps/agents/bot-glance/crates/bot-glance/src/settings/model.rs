@@ -158,6 +158,10 @@ pub fn operation_label(operation: &BackendOpKind) -> String {
         }
         BackendOpKind::DetectAll => i18n::t("wt.settings.op_detect"),
         BackendOpKind::ListAllBots => i18n::t("wt.settings.op_list_bots"),
+        BackendOpKind::RefreshBackend(id) => i18n::t_args(
+            "wt.settings.op_refresh_backend",
+            &[("backend", backend_arg(*id))],
+        ),
         BackendOpKind::ReloadConfig => i18n::t("wt.settings.op_reload"),
     }
 }
@@ -375,6 +379,7 @@ mod tests {
         assert!(line.contains("Alma"), "{line}");
         assert!(line.contains("boom"), "{line}");
         assert!(!operation_label(&BackendOpKind::DetectAll).is_empty());
+        assert!(!operation_label(&BackendOpKind::RefreshBackend(BackendId::Alma)).is_empty());
         assert!(!stage_label("unknown").is_empty());
     }
 

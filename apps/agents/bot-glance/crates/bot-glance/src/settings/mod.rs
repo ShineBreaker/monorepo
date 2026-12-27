@@ -308,19 +308,44 @@ pub(crate) fn texture_preview(texture: &gtk4::gdk::Texture, size: i32) -> Option
 
 /// 页面骨架：标题 + 单行说明 + 内容容器。
 pub(crate) fn page_shell(title: &str, description: &str) -> (gtk4::Box, gtk4::Box) {
+    page_shell_inner(title, description, None)
+}
+
+/// 带右上角操作按钮的页面骨架（「后端与插件」页的刷新按钮使用）。
+pub(crate) fn page_shell_with_action(
+    title: &str,
+    description: &str,
+    action: &gtk4::Button,
+) -> (gtk4::Box, gtk4::Box) {
+    page_shell_inner(title, description, Some(action))
+}
+
+fn page_shell_inner(
+    title: &str,
+    description: &str,
+    action: Option<&gtk4::Button>,
+) -> (gtk4::Box, gtk4::Box) {
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
     page.add_css_class("dsh-settings-page");
-    let header = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    header.set_valign(gtk4::Align::Start);
+    let heading = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    heading.set_hexpand(true);
     let title_label = gtk4::Label::new(Some(title));
     title_label.add_css_class("dsh-settings-title");
     title_label.set_xalign(0.0);
-    header.append(&title_label);
+    heading.append(&title_label);
     if !description.is_empty() {
         let description_label = gtk4::Label::new(Some(description));
         description_label.add_css_class("dsh-settings-muted");
         description_label.set_xalign(0.0);
         description_label.set_wrap(true);
-        header.append(&description_label);
+        heading.append(&description_label);
+    }
+    header.append(&heading);
+    if let Some(action) = action {
+        action.set_valign(gtk4::Align::Center);
+        header.append(action);
     }
     page.append(&header);
     let content = gtk4::Box::new(gtk4::Orientation::Vertical, 16);

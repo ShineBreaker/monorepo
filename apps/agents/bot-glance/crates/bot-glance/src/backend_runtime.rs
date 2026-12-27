@@ -521,6 +521,7 @@ pub enum RuntimeCommand {
     UninstallPlugin(BackendId),
     DetectAll,
     ListAllBots,
+    RefreshBackend(BackendId),
     ReloadConfig,
 }
 
@@ -533,6 +534,7 @@ pub enum BackendOpKind {
     UninstallPlugin(BackendId),
     DetectAll,
     ListAllBots,
+    RefreshBackend(BackendId),
     ReloadConfig,
 }
 
@@ -1036,6 +1038,7 @@ impl BackendRuntime {
             RuntimeCommand::UninstallPlugin(id) => self.uninstall_plugin(id, callback),
             RuntimeCommand::DetectAll => self.refresh(RuntimeCommand::DetectAll, callback),
             RuntimeCommand::ListAllBots => self.refresh(RuntimeCommand::ListAllBots, callback),
+            RuntimeCommand::RefreshBackend(id) => self.refresh_backend(id, callback),
             RuntimeCommand::ReloadConfig => self.reload_config(callback),
         }
     }
@@ -1102,9 +1105,49 @@ impl BackendRuntime {
         );
     }
 
+    /// 仅重新探测单个后端并刷新它的 Bot 列表（供卡片内「重新连接」与刷新使用）。
+    pub fn refresh_backend(self: &Rc<Self>, id: BackendId, callback: RuntimeCallback) {
+        let manager = self.manager();
+        let enabled = self.config_enabled_backends();
+        let op = BackendOpKind::RefreshBackend(id);
+        let weak = Rc::downgrade(self);
+        let cb = Rc::clone(&callback);
+        self.background(
+            async move {
+                let status = probe_status_for(&manager, &enabled, id, true).await;
+                let error = status.bots_error.as_ref().map(|detail| BackendOpError {
+                    operation: op,
+                    stage: "connect",
+                    detail: detail.clone(),
+                });
+                (
+                    BackendSnapshot {
+                        statuses: vec![status],
+                    },
+                    error,
+                )
+            },
+            move |(snapshot, error)| {
+                if let Some(runtime) = weak.upgrade() {
+                    runtime.absorb_snapshot(&snapshot);
+                }
+                cb(RuntimeOutcome { snapshot, error });
+            },
+        );
+    }
+
     /// 开关打开即连通：探测 → 安装/更新随包插件 → 启用并刷新 → 校验连通 → 写配置 → 起事件流。
     pub fn enable_backend(self: &Rc<Self>, id: BackendId, callback: RuntimeCallback) {
         self.enable_or_resync(id, BackendOpKind::Enable(id), callback);
+    }
+
+    /// 重新建立 Alma 实时订阅（WS `/ws/threads` 与 Unix Socket 宠物桥）。
+    pub fn reconnect_alma(self: &Rc<Self>) {
+        if !self.config_enabled_backends().contains(&BackendId::Alma) {
+            return;
+        }
+        self.stop_alma_stream();
+        self.start_alma_stream();
     }
 
     /// 重新同步插件（要求后端已启用；不改配置开关）。
@@ -1602,32 +1645,41 @@ async fn probe_statuses(
 ) -> Vec<BackendStatusSnapshot> {
     let mut statuses = Vec::new();
     for id in manager.backends() {
-        let worker = manager.clone();
-        let (detection, plugin_state) =
-            tokio::task::spawn_blocking(move || (worker.detect(id), worker.plugin_state(id)))
-                .await
-                .unwrap_or((BackendDetection::Stopped, PluginState::NotInstalled));
-        let capabilities = manager.capabilities(id);
-        let is_enabled = enabled.contains(&id);
-        let mut bots = Vec::new();
-        let mut bots_error = None;
-        if fetch_bots && is_enabled && matches!(detection, BackendDetection::Ready { .. }) {
-            match manager.list_bots(id).await {
-                Ok(list) => bots = list,
-                Err(error) => bots_error = Some(error.to_string()),
-            }
-        }
-        statuses.push(BackendStatusSnapshot {
-            id,
-            enabled: is_enabled,
-            detection,
-            plugin_state,
-            capabilities,
-            bots,
-            bots_error,
-        });
+        statuses.push(probe_status_for(manager, enabled, id, fetch_bots).await);
     }
     statuses
+}
+
+async fn probe_status_for(
+    manager: &BackendManager,
+    enabled: &[BackendId],
+    id: BackendId,
+    fetch_bots: bool,
+) -> BackendStatusSnapshot {
+    let worker = manager.clone();
+    let (detection, plugin_state) =
+        tokio::task::spawn_blocking(move || (worker.detect(id), worker.plugin_state(id)))
+            .await
+            .unwrap_or((BackendDetection::Stopped, PluginState::NotInstalled));
+    let capabilities = manager.capabilities(id);
+    let is_enabled = enabled.contains(&id);
+    let mut bots = Vec::new();
+    let mut bots_error = None;
+    if fetch_bots && is_enabled && matches!(detection, BackendDetection::Ready { .. }) {
+        match manager.list_bots(id).await {
+            Ok(list) => bots = list,
+            Err(error) => bots_error = Some(error.to_string()),
+        }
+    }
+    BackendStatusSnapshot {
+        id,
+        enabled: is_enabled,
+        detection,
+        plugin_state,
+        capabilities,
+        bots,
+        bots_error,
+    }
 }
 
 fn detection_detail(detection: BackendDetection) -> String {
