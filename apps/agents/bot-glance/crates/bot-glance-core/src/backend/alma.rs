@@ -520,9 +520,17 @@ impl BackendAdapter for AlmaBackend {
             approvals: false,
             questions: false,
             workspace_mode: false,
-            webview_host: false,
             pet_control_tool: true,
         }
+    }
+
+    fn shutdown(&self) {
+        self.stop_runtime();
+        let mut subscribers = match self.shared.subscribers.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        subscribers.clear();
     }
 
     fn detect(&self) -> BackendDetection {
@@ -1671,6 +1679,7 @@ fn decode_chunked(mut input: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::BackendPort;
     use crate::config::Config;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1981,8 +1990,32 @@ mod tests {
         assert!(!capabilities.approvals);
         assert!(!capabilities.questions);
         assert!(!capabilities.workspace_mode);
-        assert!(!capabilities.webview_host);
         assert!(capabilities.pet_control_tool);
+    }
+
+    #[tokio::test]
+    async fn alma_adapter_obeys_shared_backend_contract() {
+        let server = MockServer::start(MockState {
+            healthy: true,
+            bots: vec![json!({"id": "bot-1", "name": "Bot One"})],
+            plugin: None,
+            requests: Vec::new(),
+            dm_requests: 0,
+            send_bodies: Vec::new(),
+        });
+        let backend = AlmaBackend::with_options(AlmaOptions {
+            url: server.base_url.clone(),
+            port: None,
+            pid_dir: None,
+            plugin_dir: None,
+            socket_path: temp_dir("conformance").join("bot-glance-alma.sock"),
+            installed: Some(true),
+        })
+        .expect("build Alma backend");
+        let registered: Arc<dyn BackendPort> =
+            Arc::new(crate::backend::BackendRegistration::new(Arc::new(backend)));
+
+        crate::backend::conformance::assert_backend_conformance(registered, BackendId::Alma).await;
     }
 
     #[test]

@@ -135,6 +135,29 @@ for (const path of coreSources) {
   }
 }
 
+// 后端注册表只通过共享 Port 分派，不引用具体适配器或后端标识。
+const backendManagerPath = join(CORE_DIR, 'src/backend/manager.rs');
+if (!existsSync(backendManagerPath)) {
+  violations.push(backendManagerPath + ': 后端注册管理器缺失');
+} else {
+  const production = readFileSync(backendManagerPath, 'utf8').split('#[cfg(test)]')[0];
+  for (const token of [
+    'super::alma::',
+    'super::dsh::',
+    'BackendId::Alma',
+    'BackendId::Dsh',
+    '"alma"',
+    '"dsh"',
+  ]) {
+    if (production.includes(token)) {
+      violations.push(backendManagerPath + ': 管理器禁止绑定具体后端 ' + token);
+    }
+  }
+  if (!production.includes('Vec<Arc<dyn BackendPort>>')) {
+    violations.push(backendManagerPath + ': 后端必须通过 BackendPort 注册');
+  }
+}
+
 // 3. 桌面领域模块不反向依赖 UI/WebKit/托盘。
 for (const path of DOMAIN_MODULES) {
   if (!existsSync(path)) {

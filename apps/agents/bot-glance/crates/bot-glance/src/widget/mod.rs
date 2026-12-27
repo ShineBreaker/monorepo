@@ -89,7 +89,7 @@ pub struct Actions {
     pub open_settings: Rc<dyn Fn()>,
     /// 直接打开原生设置中心的后端设置页。
     pub open_settings_backends: Rc<dyn Fn()>,
-    /// DSH 主窗口是否可用（仅 `dsh-webview` feature 且 DSH 后端已启用）。
+    /// 配置的 DSH 外部前端是否受支持且 DSH 后端已启用。
     pub dsh_main_available: Rc<dyn Fn() -> bool>,
     /// DSH 后端开关是否启用（徽章按它决定是否呈现 DSH 连接态）。
     pub dsh_backend_enabled: Rc<dyn Fn() -> bool>,
@@ -686,7 +686,7 @@ impl Widget {
                     &[
                         (
                             "backend",
-                            crate::backend_runtime::backend_display_name(*backend),
+                            crate::backend_runtime::backend_display_name(backend),
                         ),
                         ("bot", &self.bot_display_name(*backend, bot_id)),
                         ("status", &status),
@@ -845,7 +845,7 @@ impl drag::Host for DragHost {
     }
 }
 
-/// 右键菜单模型：DSH 主窗口项只在 `dsh-webview` 且 DSH 后端启用时出现。
+/// 右键菜单模型：DSH 前端项只在外部 frontend 受支持且 DSH 后端启用时出现。
 fn build_widget_menu(actions: &Actions) -> gtk4::gio::Menu {
     use gtk4::gio;
     let menu = gio::Menu::new();

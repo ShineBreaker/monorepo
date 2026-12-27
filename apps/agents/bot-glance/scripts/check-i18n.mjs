@@ -1735,7 +1735,6 @@ function rustOwnership(file) {
     'src/style.rs',
   ]);
   const mwFiles = new Set([
-    'src/onboarding.rs',
     'src/retry.rs',
     'src/auth.rs',
     'src/dsh_client.rs',
@@ -2699,8 +2698,11 @@ async function runRepositoryCheck() {
     process.exitCode = 1;
     return;
   }
+  const pluginSummary = hasPluginDir
+    ? `、插件 ${PLUGIN_LOCALES.length} 语言（${pluginKeys['zh-CN'].size} keys）、schema 元数据 ${schemaEntriesCount} 项`
+    : '';
   console.log(
-    `i18n 检查通过: Rust ${RUST_GROUPS.length} 组 × ${RUST_LOCALES.length} 语言（${rustKeys['zh-CN'].size} keys）、插件 ${PLUGIN_LOCALES.length} 语言（${pluginKeys['zh-CN'].size} keys）、schema 元数据 ${schemaEntriesCount} 项、源码 ${scannedFiles.size} 个文件（Rust ${rustFiles.length}、JS ${jsFiles.length}），白名单 ${allowlistEntries.length} 条`,
+    `i18n 检查通过: Rust ${RUST_GROUPS.length} 组 × ${RUST_LOCALES.length} 语言（${rustKeys['zh-CN'].size} keys）${pluginSummary}、源码 ${scannedFiles.size} 个文件（Rust ${rustFiles.length}、JS ${jsFiles.length}），白名单 ${allowlistEntries.length} 条`,
   );
 }
 

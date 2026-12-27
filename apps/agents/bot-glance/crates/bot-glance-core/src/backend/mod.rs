@@ -4,29 +4,108 @@
 //! 在实现这些 Trait 时保持外部输入只校验一次，内部传递已定型的类型。
 
 use async_channel::Receiver;
+use serde::de::Error as DeError;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::future::Future;
+use std::sync::Arc;
 
 pub mod alma;
+#[cfg(test)]
+pub(crate) mod conformance;
 pub mod dsh;
 pub mod manager;
 
 /// 支持的后端标识。
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BackendId {
     Dsh,
     Alma,
+    Other(BackendName),
+}
+
+/// Canonical extension identifier, limited to 32 ASCII kebab-case bytes.
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+pub struct BackendName {
+    bytes: [u8; 32],
+    len: u8,
+}
+
+impl BackendName {
+    fn parse(value: &str) -> Option<Self> {
+        let value = value.trim().to_ascii_lowercase();
+        if value.is_empty()
+            || value.len() > 32
+            || value.starts_with('-')
+            || value.ends_with('-')
+            || value.contains("--")
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        {
+            return None;
+        }
+        let mut bytes = [0; 32];
+        bytes[..value.len()].copy_from_slice(value.as_bytes());
+        Some(Self {
+            bytes,
+            len: value.len() as u8,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)])
+            .expect("backend name is validated as ASCII")
+    }
+}
+
+impl fmt::Debug for BackendName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_tuple("BackendName")
+            .field(&self.as_str())
+            .finish()
+    }
 }
 
 impl BackendId {
+    /// 从配置、序列化或注册声明解析稳定的 kebab-case 标识。
+    pub fn parse(value: &str) -> Option<Self> {
+        let normalized = value.trim().to_ascii_lowercase();
+        match normalized.as_str() {
+            "dsh" => Some(Self::Dsh),
+            "alma" => Some(Self::Alma),
+            _ => BackendName::parse(&normalized).map(Self::Other),
+        }
+    }
+
     /// 稳定的字符串标识（配置、日志与序列化共用）。
-    pub const fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             Self::Dsh => "dsh",
             Self::Alma => "alma",
+            Self::Other(value) => value.as_str(),
         }
+    }
+}
+
+impl Serialize for BackendId {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for BackendId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Self::parse(&value)
+            .ok_or_else(|| D::Error::custom(crate::i18n::t("core.backend.invalid_identifier")))
     }
 }
 
@@ -37,14 +116,13 @@ impl fmt::Display for BackendId {
 }
 
 /// 后端能力集合；UI 只按能力开关功能，不按后端名做特例分支。
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct BackendCapabilities {
     pub multi_bot: bool,
     pub streaming: bool,
     pub approvals: bool,
     pub questions: bool,
     pub workspace_mode: bool,
-    pub webview_host: bool,
     pub pet_control_tool: bool,
 }
 
@@ -233,6 +311,13 @@ pub trait BackendAdapter: Send + Sync {
     fn display_name(&self) -> &str;
     fn capabilities(&self) -> BackendCapabilities;
     fn detect(&self) -> BackendDetection;
+    fn can_enable_without_auth(&self) -> bool {
+        false
+    }
+    fn is_workspace_target(&self, _bot_id: &str) -> bool {
+        false
+    }
+    fn shutdown(&self) {}
 }
 
 /// 后端插件的一键启停与安装状态。
@@ -266,6 +351,151 @@ pub trait BotClient: Send + Sync {
     fn subscribe(&self) -> impl Future<Output = Result<BotEventStream, BackendError>> + Send;
 }
 
+/// 已注册后端异步操作的对象安全返回类型。
+pub type BackendFuture<'a, T> = futures_util::future::BoxFuture<'a, T>;
+
+/// 对象安全的已注册后端操作面；把具体适配器的异步实现收敛到一个注册入口。
+pub trait BackendPort: Send + Sync {
+    fn id(&self) -> BackendId;
+    fn display_name(&self) -> &str;
+    fn capabilities(&self) -> BackendCapabilities;
+    fn detect(&self) -> BackendDetection;
+    fn can_enable_without_auth(&self) -> bool;
+    fn is_workspace_target(&self, bot_id: &str) -> bool;
+    fn shutdown(&self);
+    fn plugin_state(&self) -> PluginState;
+    fn enable_backend(&self) -> BackendFuture<'_, Result<(), BackendError>>;
+    fn disable_backend(&self) -> BackendFuture<'_, Result<(), BackendError>>;
+    fn uninstall_plugin(&self) -> BackendFuture<'_, Result<(), BackendError>>;
+    fn list_bots(&self) -> BackendFuture<'_, Result<Vec<BotProfile>, BackendError>>;
+    fn send_message<'a>(
+        &'a self,
+        target_bot: &'a str,
+        text: &'a str,
+        attachments: &'a [Attachment],
+    ) -> BackendFuture<'a, Result<(), BackendError>>;
+    fn fetch_history<'a>(
+        &'a self,
+        target_bot: &'a str,
+        cursor: Option<&'a str>,
+    ) -> BackendFuture<'a, Result<HistoryPage, BackendError>>;
+    fn respond_action<'a>(
+        &'a self,
+        action_id: &'a str,
+        answer: ActionResponse,
+    ) -> BackendFuture<'a, Result<(), BackendError>>;
+    fn cancel_run<'a>(&'a self, run_id: &'a str) -> BackendFuture<'a, Result<(), BackendError>>;
+    fn subscribe(&self) -> BackendFuture<'_, Result<BotEventStream, BackendError>>;
+}
+
+/// 将任意符合领域契约的适配器包装成可放入注册表的对象。
+pub struct BackendRegistration<T>(Arc<T>);
+
+impl<T> BackendRegistration<T> {
+    pub fn new(adapter: Arc<T>) -> Self {
+        Self(adapter)
+    }
+}
+
+impl<T> BackendPort for BackendRegistration<T>
+where
+    T: BackendAdapter + PluginInstaller + BotClient,
+{
+    fn id(&self) -> BackendId {
+        self.0.id()
+    }
+
+    fn display_name(&self) -> &str {
+        self.0.display_name()
+    }
+
+    fn capabilities(&self) -> BackendCapabilities {
+        self.0.capabilities()
+    }
+
+    fn detect(&self) -> BackendDetection {
+        self.0.detect()
+    }
+
+    fn can_enable_without_auth(&self) -> bool {
+        self.0.can_enable_without_auth()
+    }
+
+    fn is_workspace_target(&self, bot_id: &str) -> bool {
+        self.0.is_workspace_target(bot_id)
+    }
+
+    fn shutdown(&self) {
+        BackendAdapter::shutdown(self.0.as_ref());
+    }
+
+    fn plugin_state(&self) -> PluginState {
+        PluginInstaller::plugin_state(self.0.as_ref())
+    }
+
+    fn enable_backend(&self) -> BackendFuture<'_, Result<(), BackendError>> {
+        Box::pin(PluginInstaller::enable_backend(self.0.as_ref()))
+    }
+
+    fn disable_backend(&self) -> BackendFuture<'_, Result<(), BackendError>> {
+        Box::pin(PluginInstaller::disable_backend(self.0.as_ref()))
+    }
+
+    fn uninstall_plugin(&self) -> BackendFuture<'_, Result<(), BackendError>> {
+        Box::pin(PluginInstaller::uninstall_plugin(self.0.as_ref()))
+    }
+
+    fn list_bots(&self) -> BackendFuture<'_, Result<Vec<BotProfile>, BackendError>> {
+        Box::pin(BotClient::list_bots(self.0.as_ref()))
+    }
+
+    fn send_message<'a>(
+        &'a self,
+        target_bot: &'a str,
+        text: &'a str,
+        attachments: &'a [Attachment],
+    ) -> BackendFuture<'a, Result<(), BackendError>> {
+        Box::pin(BotClient::send_message(
+            self.0.as_ref(),
+            target_bot,
+            text,
+            attachments,
+        ))
+    }
+
+    fn fetch_history<'a>(
+        &'a self,
+        target_bot: &'a str,
+        cursor: Option<&'a str>,
+    ) -> BackendFuture<'a, Result<HistoryPage, BackendError>> {
+        Box::pin(BotClient::fetch_history(
+            self.0.as_ref(),
+            target_bot,
+            cursor,
+        ))
+    }
+
+    fn respond_action<'a>(
+        &'a self,
+        action_id: &'a str,
+        answer: ActionResponse,
+    ) -> BackendFuture<'a, Result<(), BackendError>> {
+        Box::pin(BotClient::respond_action(
+            self.0.as_ref(),
+            action_id,
+            answer,
+        ))
+    }
+
+    fn cancel_run<'a>(&'a self, run_id: &'a str) -> BackendFuture<'a, Result<(), BackendError>> {
+        Box::pin(BotClient::cancel_run(self.0.as_ref(), run_id))
+    }
+
+    fn subscribe(&self) -> BackendFuture<'_, Result<BotEventStream, BackendError>> {
+        Box::pin(BotClient::subscribe(self.0.as_ref()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,23 +508,25 @@ mod tests {
             approvals: true,
             questions: true,
             workspace_mode: true,
-            webview_host: true,
             pet_control_tool: false,
         }
     }
 
     struct MockBackend {
+        id: BackendId,
+        display_name: String,
         detection: BackendDetection,
         plugin_state: Mutex<PluginState>,
+        bots: Vec<BotProfile>,
     }
 
     impl BackendAdapter for MockBackend {
         fn id(&self) -> BackendId {
-            BackendId::Alma
+            self.id
         }
 
         fn display_name(&self) -> &str {
-            "Alma"
+            &self.display_name
         }
 
         fn capabilities(&self) -> BackendCapabilities {
@@ -304,7 +536,6 @@ mod tests {
                 approvals: false,
                 questions: false,
                 workspace_mode: false,
-                webview_host: false,
                 pet_control_tool: true,
             }
         }
@@ -349,11 +580,7 @@ mod tests {
         }
     }
 
-    struct MockBotClient {
-        bots: Vec<BotProfile>,
-    }
-
-    impl BotClient for MockBotClient {
+    impl BotClient for MockBackend {
         fn list_bots(&self) -> impl Future<Output = Result<Vec<BotProfile>, BackendError>> + Send {
             let bots = self.bots.clone();
             async move { Ok(bots) }
@@ -423,7 +650,7 @@ mod tests {
         async fn subscribe(&self) -> Result<BotEventStream, BackendError> {
             let (sender, receiver) = async_channel::unbounded();
             let event = BotEvent::StatusChanged {
-                backend: BackendId::Alma,
+                backend: self.id,
                 bot_id: "main".to_string(),
                 state: BotRunState::Working,
                 summary: "working".to_string(),
@@ -441,6 +668,19 @@ mod tests {
         assert_eq!(BackendId::Dsh.as_str(), "dsh");
         assert_eq!(BackendId::Alma.as_str(), "alma");
         assert_eq!(BackendId::Dsh.to_string(), "dsh");
+        let extension = BackendId::parse(" MiniMax-Code ").expect("valid extension id");
+        assert_eq!(extension.as_str(), "minimax-code");
+        assert_eq!(
+            serde_json::to_string(&extension).unwrap(),
+            r#""minimax-code""#
+        );
+        assert_eq!(
+            serde_json::from_str::<BackendId>(r#""minimax-code""#).unwrap(),
+            extension
+        );
+        assert!(BackendId::parse("../minimax").is_none());
+        assert!(BackendId::parse("mini--max").is_none());
+        assert!(BackendId::parse("a-very-long-backend-identifier-exceeding-32").is_none());
     }
 
     #[test]
@@ -533,13 +773,15 @@ mod tests {
     #[tokio::test]
     async fn backend_adapter_and_installer_follow_contract() {
         let backend = MockBackend {
+            id: BackendId::Alma,
+            display_name: "Alma".to_owned(),
             detection: BackendDetection::Ready { bots_count: 2 },
             plugin_state: Mutex::new(PluginState::InstalledDisabled),
+            bots: Vec::new(),
         };
         assert_eq!(backend.id(), BackendId::Alma);
         assert_eq!(backend.display_name(), "Alma");
         assert_eq!(backend.detect(), BackendDetection::Ready { bots_count: 2 });
-        assert!(!backend.capabilities().webview_host);
         assert!(backend.capabilities().pet_control_tool);
         assert_ne!(backend.capabilities(), dsh_capabilities());
 
@@ -570,6 +812,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn registered_adapter_exposes_the_shared_backend_contract() {
+        let id = BackendId::parse("minimax-code").expect("valid extension id");
+        let backend = MockBackend {
+            id,
+            display_name: "MiniMax Code".to_owned(),
+            detection: BackendDetection::Ready { bots_count: 1 },
+            plugin_state: Mutex::new(PluginState::InstalledDisabled),
+            bots: vec![BotProfile {
+                backend: id,
+                bot_id: "main".to_owned(),
+                name: "MiniMax Code".to_owned(),
+                slug: "main".to_owned(),
+                avatar: None,
+                color: None,
+                state: BotRunState::Idle,
+                dm_thread_id: None,
+                status: None,
+            }],
+        };
+        let registered = BackendRegistration::new(Arc::new(backend));
+
+        assert_eq!(registered.id(), id);
+        assert_eq!(registered.display_name(), "MiniMax Code");
+        assert_eq!(
+            registered.detect(),
+            BackendDetection::Ready { bots_count: 1 }
+        );
+        assert_eq!(registered.plugin_state(), PluginState::InstalledDisabled);
+        registered
+            .enable_backend()
+            .await
+            .expect("registered adapter enables");
+        assert_eq!(registered.plugin_state(), PluginState::Active);
+        assert_eq!(registered.list_bots().await.unwrap()[0].backend, id);
+        registered
+            .send_message("main", "hello", &[])
+            .await
+            .expect("registered adapter sends prompts");
+        assert_eq!(
+            registered
+                .fetch_history("main", Some("next"))
+                .await
+                .unwrap()
+                .next_cursor
+                .as_deref(),
+            Some("next")
+        );
+        registered
+            .respond_action("action", ActionResponse::Approve)
+            .await
+            .expect("registered adapter responds to actions");
+        registered
+            .cancel_run("run")
+            .await
+            .expect("registered adapter cancels runs");
+        let stream = registered.subscribe().await.expect("subscribe");
+        let event = stream.recv().await.expect("event");
+        assert!(matches!(event, BotEvent::StatusChanged { backend, .. } if backend == id));
+    }
+
+    #[tokio::test]
     async fn bot_client_lists_bots_and_streams_events() {
         let profile = BotProfile {
             backend: BackendId::Alma,
@@ -582,7 +885,11 @@ mod tests {
             dm_thread_id: None,
             status: None,
         };
-        let client = MockBotClient {
+        let client = MockBackend {
+            id: BackendId::Alma,
+            display_name: "Alma".to_owned(),
+            detection: BackendDetection::Ready { bots_count: 1 },
+            plugin_state: Mutex::new(PluginState::Active),
             bots: vec![profile.clone()],
         };
         let bots = client.list_bots().await.expect("list bots");

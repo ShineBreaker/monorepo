@@ -155,9 +155,9 @@
       "reason": "§4 机器诊断协议：--status 字段与 token 固定，不入字典"
     },
     {
-      "file": "crates/bot-glance-core/src/onboarding.rs",
+      "file": "crates/bot-glance-core/src/ui_state.rs",
       "item": "save_state_to",
-      "reason": "引导状态保存失败文案仅日志诊断，§3.2 明确延后本地化"
+      "reason": "界面提示状态保存失败文案仅用于诊断日志，不面向用户"
     },
     {
       "file": "crates/bot-glance/src/pet/config.rs",

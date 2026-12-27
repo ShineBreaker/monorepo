@@ -70,6 +70,14 @@ impl BackendsPage {
     pub fn new() -> Rc<Self> {
         let updating = Rc::new(Cell::new(false));
         let initial_config = crate::current_config();
+        let mut backend_ids = vec![BackendId::Alma, BackendId::Dsh];
+        if let Some(runtime) = crate::runtime() {
+            for id in runtime.manager().backends() {
+                if !backend_ids.contains(&id) {
+                    backend_ids.push(id);
+                }
+            }
+        }
         let page = Rc::new_cyclic(|weak: &Weak<BackendsPage>| {
             let config = &initial_config;
             let refresh_label = i18n::t("wt.settings.refresh_all");
@@ -100,10 +108,10 @@ impl BackendsPage {
             page_error_box.append(&page_error_actions);
             content.append(&page_error_box);
 
-            let rows = vec![
-                build_row(weak.clone(), BackendId::Alma, config, Rc::clone(&updating)),
-                build_row(weak.clone(), BackendId::Dsh, config, Rc::clone(&updating)),
-            ];
+            let rows: Vec<_> = backend_ids
+                .iter()
+                .map(|id| build_row(weak.clone(), *id, config, Rc::clone(&updating)))
+                .collect();
             for row in &rows {
                 content.append(&row.card);
             }
@@ -233,6 +241,10 @@ impl BackendsPage {
         match id {
             BackendId::Alma => runtime.reconnect_alma(),
             BackendId::Dsh => runtime.reconnect_dsh(),
+            BackendId::Other(_) => {
+                self.dispatch_command(RuntimeCommand::EnableBackend(id));
+                return;
+            }
         }
         self.dispatch_command(RuntimeCommand::RefreshBackend(id));
     }
@@ -482,22 +494,23 @@ impl BackendsPage {
             .filter(|status| status.enabled)
             .flat_map(|status| status.bots.iter().cloned())
             .collect();
+        let manager = crate::runtime().map(|runtime| runtime.manager());
         bots.sort_by_key(|bot| {
-            let backend_rank = match bot.backend {
-                BackendId::Alma => 0u8,
-                BackendId::Dsh => 1u8,
-            };
-            let ws_rank = u8::from(
-                bot.backend == BackendId::Dsh
-                    && bot.bot_id == bot_glance_core::backend::dsh::WORKSPACE_BOT_ID,
-            );
-            (backend_rank, ws_rank, bot.name.to_lowercase())
+            (
+                bot.backend.as_str().to_owned(),
+                u8::from(
+                    manager.as_ref().is_some_and(|manager| {
+                        manager.is_workspace_target(bot.backend, &bot.bot_id)
+                    }),
+                ),
+                bot.name.to_lowercase(),
+            )
         });
         bots
     }
 
     fn refresh_target_section(self: &Rc<Self>, config: &crate::config::Config) {
-        let any_enabled = config.backends.alma.enabled || config.backends.dsh.enabled;
+        let any_enabled = !config.backends.enabled_ids().is_empty();
         self.target_card.set_visible(any_enabled);
         if !any_enabled {
             return;
@@ -758,7 +771,7 @@ fn build_row(
 
     let title_line = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     title_line.set_valign(gtk4::Align::Center);
-    let name_text = backend_display_name(id);
+    let name_text = backend_display_name(&id);
     let name = gtk4::Label::new(Some(name_text));
     name.add_css_class("dsh-settings-heading");
     name.set_xalign(0.0);
@@ -837,7 +850,7 @@ fn build_row(
     let reconnect_button = secondary_button(&i18n::t("wt.settings.reconnect_backend"));
     reconnect_button.set_tooltip_text(Some(&i18n::t_args(
         "wt.settings.reconnect_backend_tooltip",
-        &[("backend", backend_display_name(id))],
+        &[("backend", backend_display_name(&id))],
     )));
     let resync_button = secondary_button(&i18n::t("wt.settings.resync_plugin"));
     plugin_row.append(&plugin_text);
@@ -971,6 +984,7 @@ fn build_row(
             ));
             wire_ds_bot_token_entry(page.clone(), &token_entry, &token_err);
         }
+        BackendId::Other(_) => {}
     }
     let uninstall_button = secondary_button(&i18n::t("wt.settings.uninstall_plugin"));
     uninstall_button.add_css_class("dsh-settings-danger");
@@ -1080,7 +1094,7 @@ impl BackendsPage {
     fn confirm_uninstall(self: &Rc<Self>, id: BackendId, parent: Option<gtk4::Window>) {
         let title_text = i18n::t_args(
             "wt.settings.uninstall_confirm_title",
-            &[("backend", backend_display_name(id))],
+            &[("backend", backend_display_name(&id))],
         );
         let dialog = gtk4::Window::new();
         dialog.set_title(Some(&title_text));
@@ -1329,6 +1343,7 @@ fn backend_icon(id: BackendId) -> Icon {
     match id {
         BackendId::Alma => Icon::Alma,
         BackendId::Dsh => Icon::Dsh,
+        BackendId::Other(_) => Icon::Bot,
     }
 }
 
@@ -1357,6 +1372,11 @@ fn backend_enabled(config: &crate::config::Config, id: BackendId) -> bool {
     match id {
         BackendId::Dsh => config.backends.dsh.enabled,
         BackendId::Alma => config.backends.alma.enabled,
+        BackendId::Other(name) => config
+            .backends
+            .additional
+            .get(name.as_str())
+            .is_some_and(|backend| backend.enabled),
     }
 }
 

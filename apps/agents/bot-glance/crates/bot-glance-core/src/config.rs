@@ -168,6 +168,37 @@ pub struct BackendsConfig {
     pub default_bot_id: String,
     pub alma: AlmaBackendConfig,
     pub dsh: DshBackendConfig,
+    #[serde(flatten)]
+    pub additional: BTreeMap<String, AdditionalBackendConfig>,
+}
+
+/// Registered backend configuration outside the built-in Alma and DSH entries.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct AdditionalBackendConfig {
+    pub enabled: bool,
+    #[serde(flatten)]
+    pub values: BTreeMap<String, toml::Value>,
+}
+
+impl BackendsConfig {
+    /// Enabled identifiers, independent of adapter registration order.
+    pub fn enabled_ids(&self) -> Vec<crate::backend::BackendId> {
+        let mut enabled = Vec::new();
+        if self.dsh.enabled {
+            enabled.push(crate::backend::BackendId::Dsh);
+        }
+        if self.alma.enabled {
+            enabled.push(crate::backend::BackendId::Alma);
+        }
+        enabled.extend(self.additional.iter().filter_map(|(name, config)| {
+            config
+                .enabled
+                .then(|| crate::backend::BackendId::parse(name))
+                .flatten()
+        }));
+        enabled
+    }
 }
 
 /// Alma 本地服务连接配置；`url` 仅允许 loopback `http://` 并规范化为带尾斜杠的基址。
@@ -640,14 +671,25 @@ impl Config {
                 ),
             });
         }
-        if !matches!(self.backends.default_backend.as_str(), "" | "alma" | "dsh") {
+        if !self.backends.default_backend.is_empty()
+            && crate::backend::BackendId::parse(&self.backends.default_backend).is_none()
+        {
             return Err(ConfigError::OutOfRange {
                 field: "backends.default_backend",
-                message: format!(
-                    "{:?} is not \"\", \"alma\" or \"dsh\"",
-                    self.backends.default_backend
-                ),
+                message: "not a valid backend identifier".to_owned(),
             });
+        }
+        for name in self.backends.additional.keys() {
+            let is_canonical_extension = matches!(
+                crate::backend::BackendId::parse(name),
+                Some(crate::backend::BackendId::Other(backend)) if backend.as_str() == name
+            );
+            if !is_canonical_extension {
+                return Err(ConfigError::OutOfRange {
+                    field: "backends",
+                    message: format!("{name:?} is not a canonical extension backend id"),
+                });
+            }
         }
         normalize_alma_url(&self.backends.alma.url)?;
         Ok(())
@@ -908,9 +950,9 @@ fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), ConfigError> {
 mod tests {
     use super::{
         clear_pet_position, read_language_setting, save_pet_position, save_widget_position,
-        CompanionMode, Config, ConfigError,
+        AdditionalBackendConfig, CompanionMode, Config, ConfigError,
     };
-    use std::collections::HashMap;
+    use std::collections::{BTreeMap, HashMap};
     use std::error::Error;
     use std::fs;
     use std::path::PathBuf;
@@ -1698,6 +1740,10 @@ url = "http://localhost:24001"
 
 [backends.dsh]
 enabled = true
+
+[backends.minimax-code]
+enabled = true
+command = "mcode"
 "#,
         )
         .expect("backends parse and normalize trailing slash");
@@ -1706,9 +1752,27 @@ enabled = true
         assert!(config.backends.alma.enabled);
         assert_eq!(config.backends.alma.url, "http://localhost:24001/");
         assert!(config.backends.dsh.enabled);
+        let extension = config
+            .backends
+            .additional
+            .get("minimax-code")
+            .expect("extension settings retained");
+        assert!(extension.enabled);
+        assert_eq!(extension.values["command"].as_str(), Some("mcode"));
+        assert!(config
+            .backends
+            .enabled_ids()
+            .iter()
+            .any(|id| id.as_str() == "minimax-code"));
+
+        let quoted_builtin = load_document("[backends.\"alma\"]\nenabled = true\n")
+            .expect("a quoted TOML key for a built-in id is the same table");
+        assert!(quoted_builtin.backends.alma.enabled);
+        assert!(!quoted_builtin.backends.additional.contains_key("alma"));
 
         for contents in [
-            "[backends]\ndefault_backend = \"minimax\"\n",
+            "[backends]\ndefault_backend = \"minimax/code\"\n",
+            "[backends.\"MiniMax\"]\nenabled = true\n",
             "[backends.alma]\nurl = \"https://127.0.0.1:23001/\"\n",
             "[backends.alma]\nurl = \"http://example.com:23001/\"\n",
             "[backends.alma]\nurl = \"http://user@127.0.0.1:23001/\"\n",
@@ -1746,6 +1810,16 @@ flag = true
         config.backends.alma.enabled = true;
         config.backends.alma.url = "http://127.0.0.1:23001".to_owned();
         config.backends.dsh.enabled = true;
+        config.backends.additional.insert(
+            "minimax-code".to_owned(),
+            AdditionalBackendConfig {
+                enabled: true,
+                values: BTreeMap::from([(
+                    "command".to_owned(),
+                    toml::Value::String("mcode".to_owned()),
+                )]),
+            },
+        );
         config.save_full(&path).expect("save full config");
 
         let document: toml::Value =
@@ -1765,6 +1839,14 @@ flag = true
             Some("http://127.0.0.1:23001/")
         );
         assert_eq!(document["backends"]["dsh"]["enabled"].as_bool(), Some(true));
+        assert_eq!(
+            document["backends"]["minimax-code"]["enabled"].as_bool(),
+            Some(true)
+        );
+        assert_eq!(
+            document["backends"]["minimax-code"]["command"].as_str(),
+            Some("mcode")
+        );
         assert_eq!(document["future"]["flag"].as_bool(), Some(true));
         assert_eq!(
             document["pet"]["positions"]["main"]["x"].as_integer(),
@@ -1778,6 +1860,7 @@ flag = true
         let reloaded = Config::load_from_path_with_env(&path, |_| None).expect("reload");
         assert_eq!(reloaded.backends.default_backend, "alma");
         assert_eq!(reloaded.backends.alma.url, "http://127.0.0.1:23001/");
+        assert!(reloaded.backends.additional["minimax-code"].enabled);
         assert_eq!(reloaded.pet.positions["main"].x, 11);
 
         #[cfg(unix)]

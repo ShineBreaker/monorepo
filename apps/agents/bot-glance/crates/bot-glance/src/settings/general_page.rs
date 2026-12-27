@@ -271,7 +271,7 @@ impl GeneralPage {
                         .iter()
                         .map(|status| {
                             let (_, badge) = status_badge(&status.detection, status.enabled);
-                            format!("{} {badge}", backend_display_name(status.id))
+                            format!("{} {badge}", backend_display_name(&status.id))
                         })
                         .collect::<Vec<_>>()
                         .join(" · ");

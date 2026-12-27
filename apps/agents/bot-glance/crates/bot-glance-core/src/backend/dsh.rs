@@ -1,8 +1,7 @@
-//! DSH / DS-Bot 后端适配器：把既有 `dsh_client`、`ds_bot`、`onboarding` 封装为统一契约。
+//! DSH / DS-Bot 后端适配器：把 DSH bridge 与 DS-Bot 客户端封装为统一契约。
 //!
 //! - 探测：`dsh.home` / `dsh web` TCP 可达性 / `launch-url` 凭据 / DS-Bot 本地端点；
-//! - 插件：复用 `onboarding` 的 `dsh plugin --profile web add/remove` 安装与移除
-//!   `bot-glance-dsh-plugin` 与 `bot-glance-dsbot-plugin`；
+//! - 插件：DSH 外观与 DS-Bot 页面插件由独立 `dsh-glance` 管理，本适配器不安装它们；
 //! - BotClient：列出 DS-Bot 列表并附加默认 DSH Workspace 会话入口；消息按目标路由到
 //!   DS-Bot 本地 API 或 DSH 会话桥。
 
@@ -14,9 +13,10 @@ use super::{
 };
 use crate::config::Config;
 use crate::ds_bot::{self, DsBotEndpoint};
-use crate::{auth, dsh_client, onboarding};
+use crate::{auth, dsh_client};
 use async_channel::Sender;
 use serde_json::Value;
+use std::fs;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 
@@ -44,10 +44,8 @@ pub struct DshOptions {
     pub session_path: PathBuf,
     /// 已解析的 DS-Bot 端点（未配置或未发现时为 `None`）。
     pub ds_bot: Option<DsBotEndpoint>,
-    /// 覆盖 `dsh` 可执行文件查找；`None` 时走 `onboarding::find_dsh`。
+    /// 覆盖 `dsh` 可执行文件查找；`None` 时从 PATH 与常见目录发现。
     pub dsh_binary: Option<PathBuf>,
-    /// 覆盖随包 DSH 设置插件目录；`None` 时走 `onboarding::locate_glance_bundle`。
-    pub glance_bundle: Option<PathBuf>,
     /// 覆盖安装探针；`None` 时按本机痕迹判断。
     pub installed: Option<bool>,
 }
@@ -71,11 +69,42 @@ impl DshOptions {
             launch_url_path,
             session_path,
             ds_bot,
-            dsh_binary: onboarding::find_dsh(),
-            glance_bundle: onboarding::locate_glance_bundle(),
+            dsh_binary: find_dsh(),
             installed: None,
         }
     }
+}
+
+fn find_dsh() -> Option<PathBuf> {
+    let mut candidates = std::env::var_os("PATH")
+        .map(|path| {
+            std::env::split_paths(&path)
+                .map(|directory| directory.join("dsh"))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        candidates.push(home.join(".local/bin/dsh"));
+        candidates.push(home.join(".guix-profile/bin/dsh"));
+    }
+    candidates.push(PathBuf::from("/run/current-system/profile/bin/dsh"));
+    candidates.push(PathBuf::from("/usr/local/bin/dsh"));
+    candidates.into_iter().find(|candidate| {
+        fs::metadata(candidate).is_ok_and(|metadata| {
+            if !metadata.is_file() {
+                return false;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                true
+            }
+        })
+    })
 }
 
 struct DshShared {
@@ -207,7 +236,6 @@ impl BackendAdapter for DshBackend {
             approvals: true,
             questions: true,
             workspace_mode: true,
-            webview_host: true,
             pet_control_tool: false,
         }
     }
@@ -244,6 +272,22 @@ impl BackendAdapter for DshBackend {
             None => 1,
         };
         BackendDetection::Ready { bots_count }
+    }
+
+    fn can_enable_without_auth(&self) -> bool {
+        true
+    }
+
+    fn is_workspace_target(&self, bot_id: &str) -> bool {
+        matches!(bot_id, WORKSPACE_BOT_ID | WORKSPACE_ALIAS)
+    }
+
+    fn shutdown(&self) {
+        let mut subscribers = match self.shared.subscribers.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        subscribers.clear();
     }
 }
 
@@ -720,6 +764,7 @@ fn sync_ds_bot_count(endpoint: &DsBotEndpoint) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::BackendPort;
     use crate::config::Config;
     use std::fs;
     use std::io::{Read, Write};
@@ -934,7 +979,6 @@ mod tests {
                 token: "test-token".to_string(),
             }),
             dsh_binary: None,
-            glance_bundle: None,
             installed: Some(true),
         })
         .expect("build DSH backend")
@@ -963,7 +1007,6 @@ mod tests {
         assert!(backend.capabilities().streaming);
         assert!(backend.capabilities().approvals);
         assert!(backend.capabilities().questions);
-        assert!(backend.capabilities().webview_host);
         assert!(!backend.capabilities().pet_control_tool);
 
         // 没有 launch-url → NeedsAuth。
@@ -988,7 +1031,6 @@ mod tests {
             session_path: temp_dir("session").join("session"),
             ds_bot: None,
             dsh_binary: None,
-            glance_bundle: None,
             installed: Some(true),
         })
         .expect("build stopped backend");
@@ -1028,7 +1070,6 @@ mod tests {
             session_path: temp_dir("session").join("session"),
             ds_bot: None,
             dsh_binary: None,
-            glance_bundle: None,
             installed: Some(true),
         })
         .expect("build backend");
@@ -1328,7 +1369,6 @@ mod tests {
             session_path: temp_dir("session").join("session"),
             ds_bot: None,
             dsh_binary: None,
-            glance_bundle: None,
             installed: Some(true),
         })
         .expect("build backend");
@@ -1361,6 +1401,20 @@ mod tests {
             }
             other => panic!("expected an error status event, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn dsh_adapter_obeys_shared_backend_contract() {
+        let server = MockDsServer::start(serde_json::json!({"bots": []}));
+        let backend = backend_for(
+            &server,
+            temp_dir("conformance-home"),
+            temp_dir("conformance-config").join("launch-url"),
+        );
+        let registered: Arc<dyn BackendPort> =
+            Arc::new(crate::backend::BackendRegistration::new(Arc::new(backend)));
+
+        crate::backend::conformance::assert_backend_conformance(registered, BackendId::Dsh).await;
     }
 
     #[test]

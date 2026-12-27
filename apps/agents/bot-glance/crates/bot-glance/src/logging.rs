@@ -41,15 +41,12 @@ pub fn init() {
     log::set_max_level(level);
 }
 
-/// 日志默认级别：显式的 `RUST_LOG` 优先；其次调试模式的 `log` 开关给 debug、
-/// 只开 `console` 时至少保留 info（页面 console 转发要看得见）；否则只输出 warn。
+/// 日志默认级别：显式的 `RUST_LOG` 优先；其次调试模式的 `log` 开关给 debug；否则只输出 warn。
 fn default_level(rust_log: Option<&str>) -> LevelFilter {
     rust_log.and_then(parse_level).unwrap_or_else(|| {
         let flags = crate::debug::flags();
         if flags.log {
             LevelFilter::Debug
-        } else if flags.console {
-            LevelFilter::Info
         } else {
             LevelFilter::Warn
         }

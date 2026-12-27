@@ -137,7 +137,7 @@ pub fn plugin_state_label(state: PluginState) -> String {
     }
 }
 
-fn backend_arg(id: BackendId) -> &'static str {
+fn backend_arg(id: &BackendId) -> &str {
     backend_display_name(id)
 }
 
@@ -145,22 +145,22 @@ fn backend_arg(id: BackendId) -> &'static str {
 pub fn operation_label(operation: &BackendOpKind) -> String {
     match operation {
         BackendOpKind::Enable(id) => {
-            i18n::t_args("wt.settings.op_enable", &[("backend", backend_arg(*id))])
+            i18n::t_args("wt.settings.op_enable", &[("backend", backend_arg(id))])
         }
         BackendOpKind::Disable(id) => {
-            i18n::t_args("wt.settings.op_disable", &[("backend", backend_arg(*id))])
+            i18n::t_args("wt.settings.op_disable", &[("backend", backend_arg(id))])
         }
         BackendOpKind::ResyncPlugin(id) => {
-            i18n::t_args("wt.settings.op_resync", &[("backend", backend_arg(*id))])
+            i18n::t_args("wt.settings.op_resync", &[("backend", backend_arg(id))])
         }
         BackendOpKind::UninstallPlugin(id) => {
-            i18n::t_args("wt.settings.op_uninstall", &[("backend", backend_arg(*id))])
+            i18n::t_args("wt.settings.op_uninstall", &[("backend", backend_arg(id))])
         }
         BackendOpKind::DetectAll => i18n::t("wt.settings.op_detect"),
         BackendOpKind::ListAllBots => i18n::t("wt.settings.op_list_bots"),
         BackendOpKind::RefreshBackend(id) => i18n::t_args(
             "wt.settings.op_refresh_backend",
-            &[("backend", backend_arg(*id))],
+            &[("backend", backend_arg(id))],
         ),
         BackendOpKind::ReloadConfig => i18n::t("wt.settings.op_reload"),
     }

@@ -1,10 +1,16 @@
 // 固定 config.rs / auth.rs / config-file.js 三处私有文件写入的共同契约：
 // 同目录唯一临时文件、0600、落盘后 rename、失败清理。架构背景见 BACKLOG B03。
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const RUST_CONFIG = readFileSync('crates/bot-glance-core/src/config.rs', 'utf8');
-const RUST_AUTH = readFileSync('crates/bot-glance-core/src/auth.rs', 'utf8');
-const JS_CONFIG = readFileSync('plugins/bot-glance-dsh-plugin/lib/config-file.js', 'utf8');
+const projectDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const RUST_CONFIG = readFileSync(resolve(projectDir, 'crates/bot-glance-core/src/config.rs'), 'utf8');
+const RUST_AUTH = readFileSync(resolve(projectDir, 'crates/bot-glance-core/src/auth.rs'), 'utf8');
+const JS_CONFIG = readFileSync(
+  resolve(projectDir, '../dsh-glance/plugins/dsh-glance-plugin/lib/config-file.js'),
+  'utf8',
+);
 
 const requires = [
   [RUST_CONFIG, 'create_new(true)', 'config.rs 独占创建临时文件'],

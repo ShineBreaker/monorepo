@@ -1,7 +1,7 @@
 //! 原生 GTK4 设置中心：单一窗口、左侧固定四项导航与四页内容。
 //!
 //! 所有页面复用 `style.rs` 的明暗双模 `SurfaceTokens` 令牌（不新造主题系统、不硬编码色值、
-//! 不使用毛玻璃文字容器）。设置中心完全不依赖 WebKit6，关闭 `dsh-webview` feature 也可编译。
+//! 不使用毛玻璃文字容器）。设置中心完全不依赖 WebKit6。
 
 pub mod assistant_page;
 pub mod backends_page;

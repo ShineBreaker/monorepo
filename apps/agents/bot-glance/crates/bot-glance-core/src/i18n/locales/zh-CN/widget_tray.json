@@ -231,7 +231,7 @@
   "wt.settings.alma_url_placeholder": "http://127.0.0.1:23001/",
   "wt.settings.dsh_home_placeholder": "~/.dsh",
   "wt.prompt.target_manage_backends": "管理后端与插件…",
-  "wt.settings.dsh_plugin_installed_needs_auth": "已安装 DSH 插件；请刷新 DSH 页面自动同步凭据，或在下方连接与高级设置中粘贴启动行后重试",
+  "wt.settings.backend_setup_needs_auth": "后端已完成准备，但仍需身份验证。请完成登录后重试。",
   "wt.settings.status_connected": "已连通",
   "wt.settings.status_ready": "已就绪",
   "wt.settings.status_needs_auth": "需登录",

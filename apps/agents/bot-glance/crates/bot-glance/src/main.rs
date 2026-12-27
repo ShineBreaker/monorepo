@@ -1,5 +1,5 @@
 pub use bot_glance_core::{
-    auth, config, ds_bot, dsh_client, i18n, onboarding, retry, session_tracker,
+    auth, config, ds_bot, dsh_client, i18n, retry, session_tracker, ui_state,
 };
 
 pub mod alma_focus;
@@ -145,7 +145,7 @@ pub enum Command {
     BigBang,
     /// 报告主窗口与连接桥此刻的状态，用来排查「窗口怎么没出来」。
     Status,
-    /// 在已加载的页面里执行一段脚本并回显结果；只在调试模式点名 `eval` 时可用。
+    /// 保留历史参数以回报当前不支持页面脚本执行。
     Eval(String),
     Quit,
 }
@@ -388,8 +388,7 @@ fn status_report() -> String {
     )
 }
 
-/// `--eval` 的回答。页面脚本等于在本机已登录的 DSH 会话里动手脚，
-/// 所以常驻进程必须在 `BOT_GLANCE_DEBUG` 里点名 `eval` 才肯执行。
+/// `--eval` 已保留参数形状以返回明确的不可用状态；脚本执行由独立 dsh-glance 持有。
 fn evaluate_in_page(_script: &str) -> String {
     i18n::t("core.cli.eval_unavailable")
 }
@@ -606,6 +605,14 @@ pub(crate) fn set_backend_enabled(
     update_config(|config| match id {
         BackendId::Dsh => config.backends.dsh.enabled = enabled,
         BackendId::Alma => config.backends.alma.enabled = enabled,
+        BackendId::Other(name) => {
+            config
+                .backends
+                .additional
+                .entry(name.as_str().to_owned())
+                .or_default()
+                .enabled = enabled;
+        }
     })?;
     Ok(())
 }
@@ -693,7 +700,7 @@ fn retry_bridge_after_credentials() {
 /// 引导走完且首次连上 dsh web 后，在悬浮窗旁弹一次操作提示。
 /// 只有真的弹出来了（有桌宠或悬浮徽章）才写入一次性标记。
 pub(crate) fn maybe_show_widget_hint() {
-    let state = crate::onboarding::load_state();
+    let state = ui_state::load_state();
     if state.widget_hint_shown {
         return;
     }
@@ -712,9 +719,9 @@ pub(crate) fn maybe_show_widget_hint() {
     if !shown {
         return;
     }
-    let mut state = crate::onboarding::load_state();
+    let mut state = ui_state::load_state();
     state.widget_hint_shown = true;
-    if let Err(error) = crate::onboarding::save_state(&state) {
+    if let Err(error) = ui_state::save_state(&state) {
         log::warn!("cannot save the widget hint state: {error}");
     }
 }

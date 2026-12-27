@@ -27,7 +27,11 @@ taskfile = "apps/agents/bot-glance/justfile"
 kind = "rust"
 ci_profile = "rust-desktop"
 ci_runner = "ubuntu-26.04"
-watch_paths = ["docs/bot-glance", "modules/monorepo/packages/bot-glance.scm"]
+watch_paths = [
+  "docs/bot-glance",
+  "modules/monorepo/packages/bot-glance.scm",
+  "apps/agents/dsh-glance/plugins/dsh-glance-plugin/lib/config-file.js",
+]
 release_profile = "bot-glance"
 release_prefixes = ["bot-glance-v"]
 

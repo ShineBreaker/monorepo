@@ -117,7 +117,7 @@ const MENU_XML: &str = r#"<node>
 /// 菜单动作与主窗口/悬浮窗/连接桥之间的回调。
 pub struct Hooks {
     pub open_main: Rc<dyn Fn()>,
-    /// DSH 主窗口是否应显示（仅 `dsh-webview` 且 DSH 后端启用）。
+    /// DSH 外部前端是否受支持且 DSH 后端已启用。
     pub open_main_visible: Rc<dyn Fn() -> bool>,
     pub toggle_prompt: Rc<dyn Fn()>,
     pub open_settings: Rc<dyn Fn()>,

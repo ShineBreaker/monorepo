@@ -231,7 +231,7 @@
   "wt.settings.alma_url_placeholder": "http://127.0.0.1:23001/",
   "wt.settings.dsh_home_placeholder": "~/.dsh",
   "wt.prompt.target_manage_backends": "Manage backends & plugins…",
-  "wt.settings.dsh_plugin_installed_needs_auth": "DSH plugin installed; refresh DSH Web to sync credentials automatically, or paste a launch line in Connection & advanced below",
+  "wt.settings.backend_setup_needs_auth": "The backend is prepared, but authentication is still required. Complete sign-in and retry.",
   "wt.settings.status_connected": "Connected",
   "wt.settings.status_ready": "Ready",
   "wt.settings.status_needs_auth": "Needs sign-in",

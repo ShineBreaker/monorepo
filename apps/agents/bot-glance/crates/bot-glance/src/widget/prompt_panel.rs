@@ -1307,8 +1307,7 @@ impl PromptPanel {
                     (Icon::Sparkle, option.label.clone(), hint)
                 }
                 PromptTarget::Bot { backend, bot_id } => {
-                    let is_ws = *backend == bot_glance_core::backend::BackendId::Dsh
-                        && bot_id == bot_glance_core::backend::dsh::WORKSPACE_BOT_ID;
+                    let is_ws = state.is_workspace_target(*backend, bot_id);
                     let name = state
                         .bots
                         .iter()
@@ -1323,7 +1322,7 @@ impl PromptPanel {
                     (
                         if is_ws { Icon::Session } else { Icon::Bot },
                         name,
-                        Some(crate::backend_runtime::backend_display_name(*backend).to_owned()),
+                        Some(crate::backend_runtime::backend_display_name(backend).to_owned()),
                     )
                 }
             };
@@ -1597,6 +1596,8 @@ mod tests {
                     bot_id: "alma".to_owned(),
                 },
                 last_active: None,
+                workspace_backends: vec![BackendId::Dsh],
+                workspace_targets: vec![(BackendId::Dsh, "workspace".to_owned())],
             }));
             let opened_dsh = Rc::new(Cell::new(0u32));
             let opened_alma: Rc<std::cell::RefCell<Vec<Option<String>>>> =
@@ -1735,6 +1736,8 @@ mod tests {
                         bots: bots.clone(),
                         selected: selected.borrow().clone(),
                         last_active: None,
+                        workspace_backends: vec![BackendId::Dsh],
+                        workspace_targets: vec![(BackendId::Dsh, "workspace".to_owned())],
                     })
                 },
                 select_prompt_target: {

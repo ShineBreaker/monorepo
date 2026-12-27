@@ -6,7 +6,7 @@
 
 **为本机 [DeepSeek Harness](https://github.com/deepseek-ai)（`dsh web`）与 Alma 打造的极轻量原生 Wayland 桌面伴侣与多后端工作区。**
 
-桌面常驻、随叫随到；原生设置中心统一管理后端、宠物与交互，DSH 毛玻璃主窗口按需启用，闲置自动释放内存。
+桌面常驻、随叫随到；原生设置中心统一管理后端、宠物与交互，DSH 工作区由独立前端处理，bot-glance 通过 `dsh://` 深链唤起。
 
 <p>
   <a href="README.md">English</a> ·
@@ -31,7 +31,7 @@
 
 - **20–40 MB 极轻常驻** —— 以原生 GTK4 悬浮徽章（或原生动画桌宠）贴在桌面上，日常运行零 WebKit 开销。
 - **多后端与快捷派发** —— Quick Prompt 的 Bot 切换芯片可选择「跟随最近活跃」或指定某个 Alma / DSH Bot；短按伴侣或按下全局快捷键即可呼出快捷输入框，把文件直接拖上去就能带上路径派发。
-- **DSH 主窗口按需启用、闲置自动释放** —— 仅在启用 DSH 后端且编译了 `dsh-webview` feature 时提供毛玻璃 WebKit6 窗口；关闭即隐藏，默认闲置 10 分钟后自动销毁 WebView 进程归还内存。Alma 后端完全不需要 WebKit。
+- **可插拔 DSH 前端** —— DSH 工作区与外观设置由独立的 `dsh-glance` 提供；`bot-glance` 只生成 `dsh://open` / `dsh://session/<id>` 深链，本体不依赖 WebKit。
 
 ---
 
@@ -60,9 +60,9 @@
       </p>
     </td>
     <td width="50%" valign="top">
-      <h3>🪟 条件启用的毛玻璃 WebKit 主窗口</h3>
+      <h3>🪟 可插拔 DSH 工作区前端</h3>
       <p>
-        仅在启用 DSH 后端且编译了 <code>dsh-webview</code> feature 时提供延迟加载的 <strong>WebKit6</strong> 工作区，支持 Wayland 原生背景模糊与透明化 DSH 外壳；关闭窗口仅隐藏，超时闲置自动回收 WebKit 内存。未满足条件时 <code>--open-main</code> 会打开设置中心的后端页，Alma 后端完全不需要 WebKit。
+        DSH 工作区由独立的 <strong>dsh-glance</strong> 应用提供。启用 DSH 后端且前端受支持时，<code>bot-glance</code> 通过 <code>dsh://open</code> / <code>dsh://session/&lt;id&gt;</code> 深链唤起前端；不可用时打开后端设置页。WebKit 依赖只属于独立前端。
       </p>
     </td>
   </tr>
@@ -70,13 +70,13 @@
     <td width="50%" valign="top">
       <h3>🎛️ 原生 GTK4 设置中心与随包插件</h3>
       <p>
-        <code>bot-glance --open-settings</code> 打开四页原生设置中心：<strong>后端与插件</strong>（DSH / Alma 探测、热开关、端点与插件修复）、<strong>宠物与形象</strong>（桌宠、形象与 Rust 原生素材下载）、<strong>助手与交互</strong>、<strong>通用</strong>（语言、主窗口偏好、配置与日志路径）。随包附带瘦身后的 DSH 外观插件（7 个外观字段 + <code>launch-url</code> 自动同步）、DS Bot 适配插件与零依赖的 Alma 桥接插件（<code>pet_notify</code> / <code>pet_express</code>）。
+        <code>bot-glance --open-settings</code> 打开四页原生设置中心：<strong>后端与插件</strong>（已注册后端探测、热开关与适配器提供的插件操作）、<strong>宠物与形象</strong>（桌宠、形象与 Rust 原生素材下载）、<strong>助手与交互</strong>、<strong>通用</strong>（语言、前端偏好、配置与日志路径）。本体随包附带零依赖的 Alma 桥接插件（<code>pet_notify</code> / <code>pet_express</code>）；DSH 外观与 DS-Bot UI 插件归独立 <code>dsh-glance</code> 项目。
       </p>
     </td>
     <td width="50%" valign="top">
       <h3>🔔 系统托盘与中英双语</h3>
       <p>
-        提供标准 <code>StatusNotifierItem</code> 托盘图标与菜单（设置中心、快捷输入、立即重连、退出）；「打开主窗口」仅在 <code>dsh-webview</code> 启用且 DSH 后端打开时显示。界面支持<strong>简体中文</strong>与 <strong>English</strong>（可选跟随系统，重启生效）；<code>ui.language</code> 默认值为 <code>zh-CN</code>。
+        提供标准 <code>StatusNotifierItem</code> 托盘图标与菜单（设置中心、快捷输入、立即重连、退出）；「打开 DSH 前端」仅在 DSH 后端打开且所选前端受支持时显示。界面支持<strong>简体中文</strong>与 <strong>English</strong>（可选跟随系统，重启生效）；<code>ui.language</code> 默认值为 <code>zh-CN</code>。
       </p>
     </td>
   </tr>
@@ -107,9 +107,9 @@ bot-glance
 
 启动后先以悬浮徽章或原生桌宠常驻，不会自动打开主窗口（`main_window.open_on_startup` 默认 `false`）。按需配置：
 
-1. 执行 `bot-glance --open-settings` 打开**原生设置中心**：在**后端与插件**页开启 DSH 或 Alma（探测、热开关、自动安装/更新随包插件并连接），在**宠物与形象**页管理桌宠与下载素材（`dsh-pet` v0.4.14，Rust 原生下载），在**助手与交互**页配置快捷输入，在**通用**页切换语言（简体中文 / English / 跟随系统）与主窗口偏好。
-2. 需要 DSH 毛玻璃主窗口时执行 `bot-glance --open-main`；首次连接且引导未完成时会显示**五步欢迎向导**：安装随包附带的 **BOT Glance 设置插件**与 **BOT Glance DS Bot 适配插件**（DSH 0.3.0+ 自动同步登录凭据），推荐一并安装兼容 DSH 0.4 的 DS Bot（`0.4.16-alpha.11` 构建），也可下载桌宠素材，再重启 `dsh web` 自动连接或手动粘贴启动行。
-3. 未编译 `dsh-webview` 或 DSH 后端未开启时，`--open-main` / `--open-session` 会打开设置中心的后端页。
+1. 执行 `bot-glance --open-settings` 打开**原生设置中心**：在**后端与插件**页管理已注册后端（插件安装和刷新由适配器决定），在**宠物与形象**页管理桌宠与下载素材（`dsh-pet` v0.4.14，Rust 原生下载），在**助手与交互**页配置快捷输入，在**通用**页切换语言（简体中文 / English / 跟随系统）与 DSH 前端启动偏好。
+2. 需要 DSH 工作区时执行 `bot-glance --open-main`，或用 `--open-session <ID>` 直达会话；首次配置与登录流程由独立 `dsh-glance` 前端负责。
+3. DSH 后端未开启或所选前端不受支持时，`--open-main` / `--open-session` 会打开设置中心的后端页。
 
 ### 3. 配置全局快捷键（可选，niri 示例）
 
@@ -127,8 +127,8 @@ binds {
 ```sh
 bot-glance                      # 启动常驻进程并显示桌面伴侣
 bot-glance --open-settings      # 打开原生设置中心（后端与插件 / 宠物与形象 / 助手与交互 / 通用）
-bot-glance --open-main          # 打开或前置 DSH 主窗口（不可用时打开后端设置页）
-bot-glance --open-session <ID>  # 打开主窗口并直达指定会话
+bot-glance --open-main          # 通过 dsh:// 唤起 DSH 前端（不可用时打开后端设置页）
+bot-glance --open-session <ID>  # 通过 dsh:// 打开前端并直达指定会话
 bot-glance --toggle-prompt      # 展开或收起快捷输入面板
 bot-glance --big-bang           # 从剪贴板打开大爆炸分词/分句面板
 bot-glance --status             # 查看连接、主窗口与伴侣状态
@@ -143,7 +143,7 @@ bot-glance --quit               # 优雅退出常驻进程
 
 | 文档 | 内容说明 |
 | :--- | :--- |
-| [使用指南（User Guide）](../../../docs/bot-glance/GUIDE.md) | 安装打包、首次引导现状、凭据机制、多后端与设置中心、桌面伴侣操作、CLI 与 Wayland/niri 集成、已知限制 |
+| [使用指南（User Guide）](../../../docs/bot-glance/GUIDE.md) | 安装打包、设置与凭据、多后端与设置中心、桌面伴侣操作、CLI 与 Wayland/niri 集成、已知限制 |
 | [配置与插件参考（Configuration & Plugin）](../../../docs/bot-glance/CONFIGURATION.md) | `config.toml` 全字段表（含 `[backends]`）、热重载规则、语言探测优先级、DSH 外观插件路由 |
 | [原生桌宠说明（Native Desktop Pet）](../../../docs/bot-glance/DESKTOP_PET.md) | 素材查找顺序、pet pack、GStreamer 解码与输入区裁剪、物理交互、资源占用 |
 | [开发与验证（Development & Verification）](../../../docs/bot-glance/DEVELOPMENT.md) | Guix 开发环境、`justfile` 指令、代码门禁、i18n 检查与真机测试 |

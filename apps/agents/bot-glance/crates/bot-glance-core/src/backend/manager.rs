@@ -1,10 +1,8 @@
 //! 多后端统一管理器：注册表、探测、插件启停、Bot 汇总与统一事件流。
 
-use super::alma::AlmaBackend;
-use super::dsh::DshBackend;
 use super::{
-    BackendAdapter, BackendCapabilities, BackendDetection, BackendError, BackendId, BotClient,
-    BotEvent, BotEventStream, BotProfile, PluginInstaller, PluginState,
+    BackendCapabilities, BackendDetection, BackendError, BackendId, BackendPort, BotEvent,
+    BotEventStream, BotProfile, PluginState,
 };
 use crate::config::Config;
 use std::sync::{Arc, Mutex};
@@ -16,44 +14,54 @@ pub struct TargetBot {
     pub bot: BotProfile,
 }
 
-/// 统一管理所有已支持后端（DSH、Alma）。
+/// 统一管理由应用组装并注册的后端适配器。
 #[derive(Clone)]
 pub struct BackendManager {
-    alma: Arc<AlmaBackend>,
-    dsh: Arc<DshBackend>,
+    backends: Vec<Arc<dyn BackendPort>>,
     last_active: Arc<Mutex<Option<BackendId>>>,
 }
 
 impl BackendManager {
-    /// 从应用配置构造两个后端适配器。
-    pub fn from_config(config: &Config) -> Result<Self, BackendError> {
-        let alma = AlmaBackend::from_config(config)?;
-        let dsh = DshBackend::from_config(config)?;
-        Ok(Self::from_backends(Arc::new(alma), Arc::new(dsh)))
-    }
-
-    /// 用现成的适配器构造管理器（测试与自定义注入）。
-    pub fn from_backends(alma: Arc<AlmaBackend>, dsh: Arc<DshBackend>) -> Self {
-        Self {
-            alma,
-            dsh,
-            last_active: Arc::new(Mutex::new(None)),
+    /// 以应用提供的顺序注册适配器；重复标识会在入口处拒绝。
+    pub fn new(backends: Vec<Arc<dyn BackendPort>>) -> Result<Self, BackendError> {
+        let mut registered = Vec::with_capacity(backends.len());
+        for backend in &backends {
+            let id = backend.id();
+            if registered.contains(&id) {
+                return Err(BackendError::InvalidInput(crate::i18n::t_args(
+                    "core.backend.duplicate_registration",
+                    &[("backend", id.as_str())],
+                )));
+            }
+            registered.push(id);
         }
+        Ok(Self {
+            backends,
+            last_active: Arc::new(Mutex::new(None)),
+        })
     }
 
-    /// 已注册的后端列表（固定顺序）。
-    pub fn backends(&self) -> [BackendId; 2] {
-        [BackendId::Dsh, BackendId::Alma]
+    /// 按应用注册顺序返回后端标识。
+    pub fn backends(&self) -> Vec<BackendId> {
+        self.backends.iter().map(|backend| backend.id()).collect()
     }
 
-    /// Alma 适配器引用。
-    pub fn alma(&self) -> &AlmaBackend {
-        self.alma.as_ref()
+    /// 后端展示名，由适配器声明。
+    pub fn display_name(&self, id: &BackendId) -> Result<&str, BackendError> {
+        Ok(self.backend(id)?.display_name())
     }
 
-    /// DSH 适配器引用。
-    pub fn dsh(&self) -> &DshBackend {
-        self.dsh.as_ref()
+    fn backend(&self, id: &BackendId) -> Result<&dyn BackendPort, BackendError> {
+        self.backends
+            .iter()
+            .find(|backend| backend.id() == *id)
+            .map(Arc::as_ref)
+            .ok_or_else(|| {
+                BackendError::InvalidInput(crate::i18n::t_args(
+                    "core.backend.not_registered",
+                    &[("backend", id.as_str())],
+                ))
+            })
     }
 
     /// 记录最近活跃的后端（供 `default_backend` 为空时自动选择）。
@@ -65,70 +73,96 @@ impl BackendManager {
 
     /// 探测单个后端。
     pub fn detect(&self, id: BackendId) -> BackendDetection {
-        match id {
-            BackendId::Dsh => self.dsh.detect(),
-            BackendId::Alma => self.alma.detect(),
+        self.backend(&id)
+            .map(BackendPort::detect)
+            .unwrap_or(BackendDetection::NotInstalled)
+    }
+
+    /// Whether the registered adapter owns this identifier as a workspace target.
+    pub fn is_workspace_target(&self, id: BackendId, bot_id: &str) -> bool {
+        self.backend(&id)
+            .is_ok_and(|backend| backend.is_workspace_target(bot_id))
+    }
+
+    /// 关闭单个适配器持有的事件流与后台监听；之后可通过 subscribe 重新启动。
+    pub fn shutdown_backend(&self, id: BackendId) -> Result<(), BackendError> {
+        self.backend(&id)?.shutdown();
+        Ok(())
+    }
+
+    /// 关闭所有注册适配器的运行时资源。
+    pub fn shutdown_all(&self) {
+        for backend in &self.backends {
+            backend.shutdown();
         }
+    }
+
+    /// Whether setup can proceed when authentication is still missing.
+    pub fn can_enable_without_auth(&self, id: BackendId) -> bool {
+        self.backend(&id)
+            .is_ok_and(BackendPort::can_enable_without_auth)
     }
 
     /// 探测全部后端。
     pub fn detect_all(&self) -> Vec<(BackendId, BackendDetection)> {
         self.backends()
             .into_iter()
-            .map(|id| (id, self.detect(id)))
+            .map(|id| {
+                let detection = self.detect(id);
+                (id, detection)
+            })
             .collect()
     }
 
     /// 后端能力集合。
     pub fn capabilities(&self, id: BackendId) -> BackendCapabilities {
-        match id {
-            BackendId::Dsh => self.dsh.capabilities(),
-            BackendId::Alma => self.alma.capabilities(),
-        }
+        self.backend(&id)
+            .map(BackendPort::capabilities)
+            .unwrap_or_default()
     }
 
     /// 后端插件状态。
     pub fn plugin_state(&self, id: BackendId) -> PluginState {
-        match id {
-            BackendId::Dsh => self.dsh.plugin_state(),
-            BackendId::Alma => self.alma.plugin_state(),
-        }
+        self.backend(&id)
+            .map(BackendPort::plugin_state)
+            .unwrap_or(PluginState::NotInstalled)
     }
 
     /// 一键启用后端插件。
     pub async fn enable_backend(&self, id: BackendId) -> Result<(), BackendError> {
-        match id {
-            BackendId::Dsh => self.dsh.enable_backend().await?,
-            BackendId::Alma => self.alma.enable_backend().await?,
-        }
+        self.backend(&id)?.enable_backend().await?;
         self.mark_active(id);
         Ok(())
     }
 
     /// 停用后端插件。
     pub async fn disable_backend(&self, id: BackendId) -> Result<(), BackendError> {
-        match id {
-            BackendId::Dsh => self.dsh.disable_backend().await,
-            BackendId::Alma => self.alma.disable_backend().await,
-        }
+        self.backend(&id)?.disable_backend().await
     }
 
     /// 卸载后端插件。
     pub async fn uninstall_plugin(&self, id: BackendId) -> Result<(), BackendError> {
-        match id {
-            BackendId::Dsh => self.dsh.uninstall_plugin().await,
-            BackendId::Alma => self.alma.uninstall_plugin().await,
-        }
+        self.backend(&id)?.uninstall_plugin().await
     }
 
     /// 列出单个后端的 Bot。
     pub async fn list_bots(&self, id: BackendId) -> Result<Vec<BotProfile>, BackendError> {
-        let bots = match id {
-            BackendId::Dsh => self.dsh.list_bots().await?,
-            BackendId::Alma => self.alma.list_bots().await?,
-        };
+        let bots = self.backend(&id)?.list_bots().await?;
         self.mark_active(id);
         Ok(bots)
+    }
+
+    /// Send a prompt through the registered adapter.
+    pub async fn send_message(
+        &self,
+        id: BackendId,
+        target_bot: &str,
+        text: &str,
+        attachments: &[super::Attachment],
+    ) -> Result<(), BackendError> {
+        self.backend(&id)?
+            .send_message(target_bot, text, attachments)
+            .await
     }
 
     /// 汇总所有已就绪后端的 Bot；未就绪（未安装/未启动）的后端跳过，已就绪后端的请求失败会原样上报。
@@ -151,10 +185,11 @@ impl BackendManager {
         let backend = if explicit.is_empty() {
             self.pick_auto_backend(config)?
         } else {
-            parse_backend_id(explicit).ok_or_else(|| {
+            BackendId::parse(explicit).ok_or_else(|| {
                 BackendError::InvalidInput(format!("unknown backend {explicit:?}"))
             })?
         };
+        self.backend(&backend)?;
         match self.detect(backend) {
             BackendDetection::Ready { .. } => {}
             BackendDetection::NotInstalled => return Err(BackendError::NotInstalled),
@@ -185,10 +220,9 @@ impl BackendManager {
 
     /// 统一事件汇总流：把每个后端的 `BotEvent` 合并到单条流上。
     pub async fn subscribe_all(&self) -> Result<BotEventStream, BackendError> {
-        let dsh_stream = self.dsh.subscribe().await?;
-        let alma_stream = self.alma.subscribe().await?;
         let (sender, receiver) = async_channel::unbounded::<BotEvent>();
-        for stream in [dsh_stream, alma_stream] {
+        for backend in &self.backends {
+            let stream = backend.subscribe().await?;
             let sender = sender.clone();
             tokio::spawn(async move {
                 while let Ok(event) = stream.recv().await {
@@ -214,44 +248,28 @@ impl BackendManager {
             return Err(BackendError::NotReady);
         }
         if let Ok(last) = self.last_active.lock() {
-            if let Some(last) = *last {
-                if ready.contains(&last) {
-                    return Ok(last);
+            if let Some(last) = last.as_ref() {
+                if ready.contains(last) {
+                    return Ok(*last);
                 }
             }
         }
-        if config.backends.alma.enabled
-            && !config.backends.dsh.enabled
-            && ready.contains(&BackendId::Alma)
-        {
-            return Ok(BackendId::Alma);
-        }
-        if config.backends.dsh.enabled
-            && !config.backends.alma.enabled
-            && ready.contains(&BackendId::Dsh)
-        {
-            return Ok(BackendId::Dsh);
-        }
-        if ready.contains(&BackendId::Dsh) {
-            return Ok(BackendId::Dsh);
+        let enabled = config.backends.enabled_ids();
+        let configured_ready: Vec<&BackendId> =
+            enabled.iter().filter(|id| ready.contains(id)).collect();
+        if let [only] = configured_ready.as_slice() {
+            return Ok(**only);
         }
         Ok(ready[0])
-    }
-}
-
-fn parse_backend_id(value: &str) -> Option<BackendId> {
-    match value.to_ascii_lowercase().as_str() {
-        "alma" => Some(BackendId::Alma),
-        "dsh" => Some(BackendId::Dsh),
-        _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::alma::AlmaOptions;
-    use crate::backend::dsh::DshOptions;
+    use crate::backend::alma::{AlmaBackend, AlmaOptions};
+    use crate::backend::dsh::{DshBackend, DshOptions};
+    use crate::backend::{BackendPort, BackendRegistration};
     use futures_util::{SinkExt, StreamExt};
     use serde_json::{json, Value};
     use std::io::{Read, Write};
@@ -280,7 +298,6 @@ mod tests {
                 session_path: temp_dir("dsh-session").join("session"),
                 ds_bot: None,
                 dsh_binary: None,
-                glance_bundle: None,
                 installed: Some(false),
             })
             .expect("build dsh backend"),
@@ -299,6 +316,38 @@ mod tests {
             })
             .expect("build alma backend"),
         )
+    }
+
+    fn registered_manager(alma: Arc<AlmaBackend>, dsh: Arc<DshBackend>) -> BackendManager {
+        let backends: Vec<Arc<dyn BackendPort>> = vec![
+            Arc::new(BackendRegistration::new(dsh)),
+            Arc::new(BackendRegistration::new(alma)),
+        ];
+        BackendManager::new(backends).expect("register test backends")
+    }
+
+    #[test]
+    fn registry_rejects_duplicate_backend_ids() {
+        let backends: Vec<Arc<dyn BackendPort>> = vec![
+            Arc::new(BackendRegistration::new(disabled_dsh())),
+            Arc::new(BackendRegistration::new(disabled_dsh())),
+        ];
+        assert!(matches!(
+            BackendManager::new(backends),
+            Err(BackendError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn setup_without_auth_is_declared_by_the_adapter() {
+        let alma = alma_backend(
+            "http://127.0.0.1:23001/".to_owned(),
+            false,
+            temp_dir("auth-capability").join("alma.sock"),
+        );
+        let manager = registered_manager(alma, disabled_dsh());
+        assert!(manager.can_enable_without_auth(BackendId::Dsh));
+        assert!(!manager.can_enable_without_auth(BackendId::Alma));
     }
 
     struct MockHttp {
@@ -388,7 +437,7 @@ mod tests {
         let mock = MockHttp::start(bots_payload());
         let alma = alma_backend(mock.url.clone(), true, temp_dir("sock").join("a.sock"));
         let dsh = disabled_dsh();
-        let manager = BackendManager::from_backends(alma.clone(), dsh);
+        let manager = registered_manager(alma.clone(), dsh);
 
         let detections = manager.detect_all();
         assert_eq!(detections.len(), 2);
@@ -401,10 +450,10 @@ mod tests {
         assert_eq!(manager.plugin_state(BackendId::Dsh), PluginState::Active);
         assert_eq!(manager.plugin_state(BackendId::Alma), PluginState::Active);
         assert!(manager.capabilities(BackendId::Alma).pet_control_tool);
-        assert!(manager.capabilities(BackendId::Dsh).webview_host);
+        assert!(manager.capabilities(BackendId::Dsh).workspace_mode);
         assert_eq!(manager.backends(), [BackendId::Dsh, BackendId::Alma]);
         // 未安装的 Alma 启用返回 NotInstalled。
-        let missing = BackendManager::from_backends(
+        let missing = registered_manager(
             alma_backend(mock.url.clone(), false, temp_dir("sock").join("b.sock")),
             disabled_dsh(),
         );
@@ -419,7 +468,7 @@ mod tests {
     #[tokio::test]
     async fn list_all_bots_and_resolve_target_bot_follow_config() {
         let mock = MockHttp::start(bots_payload());
-        let manager = BackendManager::from_backends(
+        let manager = registered_manager(
             alma_backend(mock.url.clone(), true, temp_dir("sock").join("a.sock")),
             disabled_dsh(),
         );
@@ -478,7 +527,7 @@ mod tests {
 
         // 最近活跃记录优先于 enabled 启发。
         let mock2 = MockHttp::start(bots_payload());
-        let dual = BackendManager::from_backends(
+        let dual = registered_manager(
             alma_backend(mock2.url.clone(), true, temp_dir("sock").join("c.sock")),
             disabled_dsh(),
         );
@@ -514,7 +563,7 @@ mod tests {
                 .await;
             while ws.next().await.is_some() {}
         });
-        let manager = BackendManager::from_backends(
+        let manager = registered_manager(
             alma_backend(
                 format!("http://{address}/"),
                 true,
@@ -562,12 +611,11 @@ mod tests {
                 session_path: temp_dir("dsh-session").join("session"),
                 ds_bot: None,
                 dsh_binary: None,
-                glance_bundle: None,
                 installed: Some(true),
             })
             .expect("build dsh backend"),
         );
-        let manager = BackendManager::from_backends(
+        let manager = registered_manager(
             alma_backend(
                 format!("http://{address}/"),
                 true,

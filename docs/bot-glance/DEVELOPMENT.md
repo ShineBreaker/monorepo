@@ -4,9 +4,9 @@
 
 The repository is a Cargo Workspace:
 
-- `crates/bot-glance-core` — GUI-free core library (`config`, `auth`, `retry`, `dsh_client`, `session_tracker`, `ds_bot`, `i18n`, `onboarding`, `status`, `pet`, `pet_assets`, `backend`).
+- `crates/bot-glance-core` — GUI-free core library (`config`, `auth`, `retry`, `dsh_client`, `session_tracker`, `ds_bot`, `i18n`, `ui_state`, `status`, `pet`, `pet_assets`, `backend`).
 - `crates/bot-glance` — GTK4 desktop binary (`bot-glance`): pet/badge, tray, Quick Prompt, native settings, multi-backend runtime and the `dsh://` frontend launcher. The DSH WebKit6 frontend lives in `apps/agents/dsh-glance/`.
-- `plugins/bot-glance-dsh-plugin` and `plugins/bot-glance-dsbot-plugin` — bundled pure-JS DSH plugins. The DSH appearance plugin keeps only 7 appearance fields plus `launch-url` sync; the DS-Bot adapter keeps the DS-Bot settings sheet styling.
+- `apps/agents/dsh-glance/plugins/` — DSH appearance and DS-Bot UI plugins; this separate project owns their WebKit host integration.
 - `plugins/bot-glance-alma-plugin` — zero-third-party-dependency Alma bridge (`manifest.json` + `main.ts`), exposing `pet_notify` / `pet_express` to Alma bots and translating them to core `PetAction::{Say, Emote, Remind}`; it runs on Alma's bundled Bun.
 
 ## Architecture Overview
@@ -15,7 +15,7 @@ See [Architecture Map](engineering/ARCHITECTURE.md) for module boundaries, state
 
 ## Local `dsh web` service
 
-On this host the `dsh web` server (port 3080) is a Guix Shepherd user service named `dsh-web`. Restart it with `herd restart dsh-web` (not `kill`/`pkill`), inspect it with `herd status dsh-web`, and read its log at `~/.local/state/dsh/web.log`. Restart it after updating the installed `bot-glance-dsh-plugin` so the host plugin routes (`/api/bot-glance/*`) reload.
+On this host the `dsh web` server (port 3080) is a Guix Shepherd user service named `dsh-web`. Restart it with `herd restart dsh-web` (not `kill`/`pkill`), inspect it with `herd status dsh-web`, and read its log at `~/.local/state/dsh/web.log`. DSH appearance plugin changes belong to `dsh-glance` and follow that project’s install/restart workflow.
 
 ## Environment Setup
 
@@ -69,11 +69,11 @@ cargo check -p bot-glance --no-default-features --features blur-fallback
 - **Clippy lints (workspace `Cargo.toml` `[workspace.lints.clippy]`)**: Denies `undocumented_unsafe_blocks`, `missing_safety_doc`, `allow_attributes_without_reason`, `dbg_macro`, `await_holding_lock`, and `fn_params_excessive_bools` (`clippy.toml` allows `unwrap`/`expect`/`println` in tests).
 - **Workspace boundaries (`scripts/check-module-boundaries.mjs`)**: Enforces that `crates/bot-glance-core` has zero GTK/WebKit/GStreamer/UI/TUI dependencies and source references, that desktop domain modules (`pet/{config,flow,geometry,physics,watch}.rs`) never depend back on GTK/WebKit/GLib/GIO/`gtk4-layer-shell`/widget/main_window/tray, and that the workspace has no `tui/` directory, TUI dependency, TUI i18n catalog or `crate::tui` references.
 - **Private file writes (`scripts/check-private-write-contract.mjs`)**: Enforces exclusive `0600` temp-file creation, sync, atomic rename, and failure cleanup across Rust and JS config/credential writers.
-- **i18n guard (`scripts/check-i18n.mjs`)**: Verifies bilingual dictionary key/placeholder parity across Rust (`crates/bot-glance-core/src/i18n/locales`, 5 groups × 2 locales, no `tui` group) and the plugin, validates `schema.js` metadata keys, and blocks hardcoded user-facing strings (with exact allowlist entries in `scripts/i18n-allowlist.json`).
+- **i18n guard (`scripts/check-i18n.mjs`)**: Verifies bilingual dictionary key/placeholder parity across Rust (`crates/bot-glance-core/src/i18n/locales`, 5 groups × 2 locales, no `tui` group) and blocks hardcoded user-facing strings (with exact allowlist entries in `scripts/i18n-allowlist.json`). DSH plugin localization is checked by the standalone `dsh-glance` project.
 
 ### Rust test coverage
 
-The offline workspace tests cover `bot-glance-core` domain logic (config/defaults including `[backends]` and `Config::save_full`, auth/permissions, retry backoff, DSH client and mux subscribe/observe/fallback, session tracker events, DS-Bot mock HTTP/SSE, onboarding probe/install/refresh, work-state reduction, pet assets/JSONC, backend contracts, `BackendManager`, `DshBackend` event bridge, and `AlmaBackend` HTTP/WS/Unix-socket adapters with mock servers) and `bot-glance` desktop logic (companion widget, Quick Prompt target routing, pet physics/geometry/flow, tray menu visibility, native settings pages/model and loopback URL validation, file watch, debug flags, style and main-window state tests). Live Wayland/WebKit checks remain `#[ignore]` tests (`just test-live`, `just test-blur`).
+The offline workspace tests cover `bot-glance-core` domain logic (config/defaults including `[backends]` and `Config::save_full`, auth/permissions, retry backoff, DSH client and mux subscribe/observe/fallback, session tracker events, DS-Bot mock HTTP/SSE, UI hint state, work-state reduction, pet assets/JSONC, backend contracts, a shared DSH/Alma conformance suite, `BackendManager`, `DshBackend` event bridge, and `AlmaBackend` HTTP/WS/Unix-socket adapters with mock servers) and `bot-glance` desktop logic (companion widget, Quick Prompt target routing, pet physics/geometry/flow, tray menu visibility, native settings pages/model and loopback URL validation, file watch, debug flags, and style). Live Wayland checks remain `#[ignore]` tests in the appropriate project (`just test-live`, `just test-blur`).
 
 ## Live Desktop Testing
 

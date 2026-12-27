@@ -107,7 +107,7 @@ bot-glance
 
 The companion starts as a floating badge or native desktop pet without opening the DSH frontend (<code>dsh.open_on_startup</code> defaults to <code>false</code>). Configure what you need:
 
-1. Run `bot-glance --open-settings` to open the **native settings center**: enable DSH or Alma on **Backends &amp; Plugins** (probe, hot switch, automatic bundled plugin install/update and connection), manage the pet and download assets (`dsh-pet` v0.4.14, native Rust download) on **Pet &amp; Appearance**, configure Quick Prompt on **Assistant &amp; Interaction**, and pick language (English / 简体中文 / follow system) plus DSH frontend selection and startup toggle on **General**.
+1. Run `bot-glance --open-settings` to open the **native settings center**: enable DSH or Alma on **Backends &amp; Plugins** (probe and hot switch; plugin lifecycle operations are adapter-owned), manage the pet and download assets (`dsh-pet` v0.4.14, native Rust download) on **Pet &amp; Appearance**, configure Quick Prompt on **Assistant &amp; Interaction**, and pick language (English / 简体中文 / follow system) plus DSH frontend selection and startup toggle on **General**.
 2. Run `bot-glance --open-main` to launch the configured DSH frontend via `dsh://open`. First-time DSH plugin onboarding (appearance plugin, DS Bot adapter, launch-url sync) lives in `dsh-glance`.
 3. With the DSH backend disabled or an unsupported frontend, `--open-main` / `--open-session` open the backend page of the settings center instead.
 
@@ -143,8 +143,8 @@ Technical details, configuration keys, and developer workflows live in focused g
 
 | Document | What's Inside |
 | :--- | :--- |
-| [User Guide](../../../docs/bot-glance/GUIDE.md) | Installation, onboarding behavior, DSH login flow, multi-backend settings, controls, CLI flags, Wayland/niri rules, and known limitations |
-| [Configuration & Plugin](../../../docs/bot-glance/CONFIGURATION.md) | Full `config.toml` reference (including `[backends]`), hot-reload vs restart rules, language resolution, and DSH appearance plugin endpoints |
+| [User Guide](../../../docs/bot-glance/GUIDE.md) | Installation, setup flow, DSH login flow, multi-backend settings, controls, CLI flags, Wayland/niri rules, and known limitations |
+| [Configuration & Plugin](../../../docs/bot-glance/CONFIGURATION.md) | Current `config.toml` reference (including `[backends]`), hot-reload vs restart rules, language resolution, and plugin ownership boundaries |
 | [Native Desktop Pet](../../../docs/bot-glance/DESKTOP_PET.md) | Asset discovery, pet packs, GStreamer playback, Wayland input shaping, physics, and resource footprint |
 | [Development & Verification](../../../docs/bot-glance/DEVELOPMENT.md) | Guix dev shell, `justfile` recipes, static gates, i18n checks, and live Wayland testing |
 | [Architecture Map](../../../docs/bot-glance/engineering/ARCHITECTURE.md) | Runtime topology, multi-backend state ownership, and module boundaries |

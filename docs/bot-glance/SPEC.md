@@ -4,7 +4,7 @@
 >
 > 此外，Cargo Workspace 拆包、原生四页设置中心、多后端（DSH + Alma）与 Alma 桌宠桥接已落地；旧 `--tui` 形态拆分为独立顶层项目 [`apps/agents/dsh-tui/`](../../apps/agents/dsh-tui/README.md)，规格见 [`../dsh-tui/SPEC.md`](../dsh-tui/SPEC.md)。
 
-本文档是 `bot-glance` 的唯一权威工程规范。目标面向严格按规范执行的自动化编程 Agent 与人类开发者：**所有架构边界、依赖版本、协议细节、容错参数与分阶段验收标准均已锁定，禁止擅自更改技术栈、臆造 DSH 接口或跳过验收直接合并提交。**
+本文档保留原始 M0–M9 规格与后续实现基线。**§1–§8 的 WebKit 主窗口与 DSH 插件段落属于历史设计，不是当前 bot-glance 行为契约；当前行为以 §9 与代码为准。**持续演进中的多后端边界和门禁见 [BOT_GLANCE_ARCHITECTURE.md](engineering/BOT_GLANCE_ARCHITECTURE.md)，现状地图见 [ARCHITECTURE.md](engineering/ARCHITECTURE.md)，无需为历史规格补回已拆出的功能。
 
 ## 1. 项目定位与核心准则
 
@@ -635,7 +635,9 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - **验收**（M9.1–M9.5 已实现并通过 `just code-verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`；`live_pet_pointer_coords` 断言整屏窗口原点 (0,0)、指针局部坐标即全局坐标、位置与镜像合并到同一个子变换，`live_pet_menu_position` 在空工作区断言菜单弹在点击附近）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；改为覆盖主输出整屏的透明窗口后，在嵌套 niri + GSK Cairo 软件渲染下 `live_pet_multi` 基线为 2 只 RSS 234.4MB / 单核 CPU 38.5%（硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just code-verify`、`node --test plugins/bot-glance-dsh-plugin/test` 通过。
 - **Commit**：`feat(pet): add native desktop pet compatible with dsh-pet assets, no Electron`
 
-## 8. 当前工程基线（里程碑之后）
+## 8. 迁移前工程基线（历史记录）
+
+本节记录迁移前的实现，仅供追溯；当前行为以 §9 与对应项目代码为准。
 
 以下能力属于 M0–M9 全部落地之后新增并已实现的行为，不改写上面的历史里程碑与验收条款：
 
@@ -656,7 +658,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
    - **清理**：停用本插件时 `clearTheme()` 注销全部主题、撤掉样式与指引、断开观察器；DS Bot 的内置主题原样回来。
    - **已知限制**：DS Bot 里自建并选中的 `my-*` 主题绕过接管；隐藏依赖 DS Bot 的 `data-setting`/`data-tour` 钩子，DS Bot 大改版后可能要调整；分块地址带的是只随入口 `client.js` 变化的版本号，只改分块不动入口时普通浏览器可能沿用缓存的旧分块（bot-glance 自己的窗口每次用临时网络会话，不受影响）。这套机制在 DSH 0.3.0-rc.4 与 ds-bot 0.4.13/0.4.15 上验证过；设置壳样式同步依赖 0.4.15 的 `themeVars` 变量表，升级 DS Bot 后需对照其 `themeCss` 变量表复核。
 - DS-Bot 绑定接管会话管理（`pet.ds_bot_enabled` 打开且 `pet.ds_bot_id` 非空，`PetConfig::ds_bot_bound()`）：绑定后快捷输入全部发往 DS-Bot，原生会话的「新建对话」入口随之隐藏——快捷输入面板的 `wt.prompt.new_chat` 按钮（`PromptPanel::show_at` 每次展开按当前配置刷新可见性，热重载即生效）与桌宠右键菜单的 `new-chat` 项（`build_native_menu` 的 `ds_bot_bound` 参数）都不再出现；解绑后恢复。`Actions` 增加 `ds_bot_bound: Rc<dyn Fn() -> bool>` 由应用层现读 `CONFIG`，设置页热重载无需重建界面。绑定配置（开关、bot id、端点、token）**立即生效**：`reload_configuration` 解析出新的 `PromptRouting` 并发送 `BridgeCommand::UpdateRouting`，连接桥收到后更新路由（DS-Bot 路由变化时清空旧的绑定会话）；绑定配置不可用时桥返回明确的本地化错误（`mw.dsbot.endpoint_missing` / `endpoint_invalid` / `token_missing`），不静默回退到原生会话。设置页的 bot 选择是下拉框（来自 `GET /api/bot-glance/ds-bot/bots`，保存 bot id，带刷新与错误提示）；DS-Bot API 服务默认关闭，需要先在 DS Bot 设置 → 连接 → API 启用并创建访问令牌。
-- 工程治理基线见 `docs/bot-glance/engineering/`：架构地图、决策记录与任务池持续记录模块边界、重复实现和真机受限项。当前强制校验入口为 `just code-verify`（格式、模块边界与多语言检查、Clippy、测试、check）与 `node --test plugins/bot-glance-dsh-plugin/test`。
+- 工程治理基线见 `docs/bot-glance/engineering/`：架构地图、决策记录与任务池持续记录模块边界、重复实现和真机受限项。当前强制校验入口为 `just ci bot-glance`（格式、模块边界与多语言检查、Clippy、Rust 测试、Alma 插件测试与 release 检查）。
 
 ## 9. 当前工程基线（多后端、原生设置中心与拆包重构）
 
@@ -664,37 +666,37 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 
 ### 9.1 仓库与模块
 
-- `apps/agents/bot-glance/` 是 Cargo Workspace：`crates/bot-glance-core`（零 GTK/WebKit/GStreamer/UI/TUI 依赖的库，含配置、凭据、DSH/DS-Bot 客户端、i18n、引导、桌宠领域与 `backend/` 多后端契约/实现）、`crates/bot-glance`（GTK4 + Layer-Shell + GStreamer 桌面二进制）、`plugins/`（`bot-glance-dsh-plugin`、`bot-glance-dsbot-plugin`、`bot-glance-alma-plugin`）。
-- WebKit6 主窗口由 `dsh-webview` feature 隔离（`default = ["blur-fallback", "dsh-webview"]`）；`--no-default-features --features blur-fallback` 可在无 WebKit 下编译运行，主窗口走 `main_window_stub.rs`。
+- `apps/agents/bot-glance/` 是 Cargo Workspace：`crates/bot-glance-core`（零 GTK/WebKit/GStreamer/UI/TUI 依赖的库，含配置、凭据、DSH/DS-Bot 协议客户端、i18n、`ui_state.rs`、桌宠领域、通用后端契约及当前 DSH/Alma 内置 adapters）、`crates/bot-glance`（GTK4 + Layer-Shell + GStreamer 桌面二进制）与仅含 `bot-glance-alma-plugin` 的 `plugins/`。
+- DSH WebKit 工作区已独立为 `apps/agents/dsh-glance/`；`bot-glance` 不包含 WebKit crate、主窗口实现或 `dsh-webview` feature，通过配置的 DSH 前端启动器派发 `dsh://` 深链。
 - 原 `--tui` 已拆为独立顶层项目 `apps/agents/dsh-tui/`（零 GTK/WebKit/GStreamer、零 `bot-glance` 依赖，自己的配置命名空间 `~/.config/dsh-tui`、`DSH_TUI_*`、OSC 7501 `app=dsh-tui`、`rust` CI profile 与 `dsh-tui-v*` 源码发布）；`bot-glance` 不再接受 `--tui`，无 TUI crate/依赖/i18n 分组。
 
 ### 9.2 原生 GTK4 设置中心
 
 - `bot-glance --open-settings` 打开不依赖 WebKit 的四页设置中心（`crates/bot-glance/src/settings/`）：**后端与插件**、**宠物与形象**、**助手与交互**、**通用**。
-- 后端与插件页：DSH 与 Alma 各一行探测摘要 + 热开关；开启时幂等执行“探测 → 安装/更新随包插件 → 连接校验”，关闭停止实时连接但保留配置；高级区含默认 Bot、端点（Alma 仅 loopback `http://` 并规范化尾斜杠；DSH home、手动粘贴 `launch-url`）、插件状态/重同步/显式卸载。
+- 后端与插件页：内置 DSH、Alma 与已注册扩展适配器各有一行探测摘要 + 热开关；生命周期操作经统一 Port 分派，但是否安装随包插件由适配器决定（DSH 插件由独立 `dsh-glance` 管理，Alma 适配器可通过 Alma API 管理自己的插件）。扩展字段保存在 `[backends.<id>]`，当前扩展设置 schema / 专属 UI 未统一。
 - 宠物与形象页：桌面宠物/徽章形态、已装桌宠形象、图层、重置位置、徽章尺寸/不透明度/图标，以及 Rust 原生素材下载（`dsh-pet` v0.4.14，npm/jsDelivr → `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`；不依赖 DSH 插件）。
 - 助手与交互页：Quick Prompt 默认目录（仅 DSH 新会话）、自动新会话间隔、长按拖动阈值、完成 Toast 停留、DS-Bot 绑定（开关 + bot id）；修改即时保存生效。
-- 通用页：语言 3 选项（简体中文 `zh-CN`、English `en`、跟随系统 `auto`，重启生效）、重新探测后端、配置/日志路径与 DSH 主窗口偏好（`open_on_startup`、空闲销毁）。
+- 通用页：语言 3 选项（简体中文 `zh-CN`、English `en`、跟随系统 `auto`，重启生效）、重新探测后端、配置/日志路径与 DSH 前端启动偏好（`dsh.open_on_startup`）。
 - 语言默认值现状：`UiConfig::default()` 的 `ui.language = "zh-CN"`（`DEFAULT_LANGUAGE`），合法值仅 `zh-CN`/`en`/`auto`；解析优先级 `BOT_GLANCE_LANG` > `[ui].language` > 系统 locale（仅 `auto`）> `zh-CN`。
-- 配置写回由 `Config::save_full` 保留未知节与既有位置与格式；`[backends]`（`default_backend`、`default_bot_id`、`[backends.dsh]`、`[backends.alma]`）与既有 `[dsh]`、`[pet]`、`[ui]`、`[main_window]` 等共同存在于 `config.toml`。
+- 配置写回由 `Config::save_full` 保留未知节与既有位置与格式；`[backends]` 含默认目标、内置 DSH/Alma 子表及规范化扩展表 `[backends.<id>]`（通用 `enabled` + 适配器字段）。
 
 ### 9.3 多后端架构与插件
 
-- `crates/bot-glance-core/src/backend/`：`mod.rs` 定义 `BackendId`、`BackendCapabilities`、`BackendDetection`、`PluginState`、`BotProfile`、`BotRunState`、`BotEvent`、`PendingAction`、`PetAction::{Emote{name}, Say{text}, Remind{text, after_secs}}`、`ActionResponse` 与 `BackendAdapter`/`BotClient`/`PluginInstaller`；`manager.rs` 提供 `BackendManager`；`dsh.rs` 的 `DshBackend` 桥接既有 DSH bridge 事件；`alma.rs` 的 `AlmaBackend` 实现 HTTP 控制（默认 `127.0.0.1:23001`）+ WS `/ws/threads` 实时事件 + `$XDG_RUNTIME_DIR/bot-glance-alma.sock`（0600）宠物桥。
-- 桌面 `crates/bot-glance/src/backend_runtime.rs` 持有 `BackendManager`、后台 tokio 命令/事件泵、Quick Prompt 多 Bot 目标状态与 Alma 线程激活回调；没有启用任何后端时不建立连接，桌宠/徽章与托盘照常运行。
+- `crates/bot-glance-core/src/backend/`：`mod.rs` 定义领域契约、`BackendPort` 与对象安全 `BackendRegistration`；`manager.rs` 只依赖注册 Port，负责去重、能力查询与统一分派。DSH/Alma adapters 当前与契约同在 core crate；应用启动组合入口固定注册这两个内置 adapter。扩展 id 为最多 32 字节、无连续分隔符的规范小写 ASCII kebab-case，`BackendsConfig.additional` 保留扩展配置。
+- 后端声明多 Bot、流式、工作区等能力，并通过统一 shutdown 生命周期关闭事件流/监听；适配器负责工作区目标识别和缺少认证时是否可准备。共享测试辅助层以同一组黑盒断言覆盖 DSH/Alma 的注册、Bot 归属、输入错误、未声明审批/问题能力降级以及管理器关闭后的事件流关闭；管理器不按后端类型分支，但应用层 DSH frontend 启动、Alma 会话深链和部分设置操作仍有内置后端特例，当前没有动态插件 ABI。
+- 桌面 `crates/bot-glance/src/backend_runtime.rs` 持有 `BackendManager`、后台 tokio 命令/事件泵和 Quick Prompt 目标状态；发送与 Bot 汇总经 Port，打开 DSH/Alma 对应窗口仍在应用侧分发。无启用后端时不建立连接，桌宠/徽章与托盘照常运行。
 - 如实说明 Alma 限制：Alma 不提供 approvals/questions 协议（`BackendCapabilities.approvals` / `questions` 均为 `false`，`respond_action` 返回 `Unavailable`）；取消生成经 WS `/ws/threads` 发送 `stop_generation`；打开 Alma 对应会话经已注册的 `alma://thread/<id>` 桌面链接唤起并置前 Alma 主窗口（Alma 桌面端 `menusDeliverLink` 先 `menusShowWindow` 再切到会话），没有线程 id 时用 `alma://thread` 只前置窗口，不伪造桌面聚焦。
-- `plugins/bot-glance-alma-plugin`（`manifest.json` + `main.ts`）零第三方依赖（仅 Node/Bun 标准库），向 Alma Bot 暴露 `pet_notify` / `pet_express` 工具并映射到 core `PetAction::{Say, Emote, Remind}`（notify → Say；express → Emote + 可选 Say），经 Unix Socket 与 WS 事件桥接；由 `AlmaBackend::enable_backend()` 经 Alma API 安装/启用/刷新。
-- `plugins/bot-glance-dsh-plugin` 已瘦身：只保留 7 个外观字段（`main_window.opacity`、`blur`、`blur_radius`、`inject_transparent_css`、`theme.palette`、`theme.variant`、`theme.custom_colors`）与 `launch-url` 自动同步（`0600`）、损坏 bundle 清理；设置页在 DSH WebUI 中以 `bot-glance` 命名出现。默认值与校验与 `config.rs` 对齐（`theme.palette` 默认 `dsh`，可选 `onedark`/`nord`/`solarized-{dark,light}`/`gruvbox-{dark,light}`/`github`/`default-{dark,light}`/`custom`；`theme.variant` 为 `base24`|`base16`；`custom_colors` 为 16 或 24 项 JSON 颜色数组）。`plugins/bot-glance-dsbot-plugin` 负责 DS Bot 设置面板样式适配。
-- 三个插件随本体版本发布；版本声明为 `Cargo.toml` + 3 个插件清单 + `Cargo.lock` 两个包条目共 5 文件 / 6 处，由 `scripts/release.mjs` 与根 `tooling/release.py` 双方校验/同步。
+- `plugins/bot-glance-alma-plugin`（`manifest.json` + `main.ts`）零第三方依赖（仅 Node/Bun 标准库），向 Alma Bot 暴露 `pet_notify` / `pet_express` 工具并映射到 core `PetAction::{Say, Emote, Remind}`，经 Unix Socket 与 WS 事件桥接；由 `AlmaBackend::enable_backend()` 经 Alma API 安装/启用/刷新。
+- DSH 外观插件、DS-Bot UI 插件与 `[main_window]` / `[theme]` schema 都归独立 `apps/agents/dsh-glance/`；`bot-glance` 不再打包、查找或更新这些插件。bot-glance 版本同步由 `scripts/release.mjs` 管理 Cargo workspace、Alma 插件 manifest 与 `Cargo.lock` 中的两个包条目。
 
 ### 9.4 CLI、主窗口与托盘条件
 
 - 当前 CLI：无参数、`--open-settings`、`--open-main`、`--open-session <ID>`、`--toggle-prompt`、`--big-bang`、`--status`、`--quit`，以及仅调试模式 `BOT_GLANCE_DEBUG` 点名 `eval` 时的 `--eval <SCRIPT>`。
-- DSH 主窗口可用条件：`dsh_main_available()` = 编译期 `dsh-webview` feature 且 `backends.dsh.enabled = true`。不满足时 `--open-main` / `--open-session` 改为打开设置中心的后端页；`--eval` 无活动 WebView 时返回错误。Alma 后端完全不需要 WebKit。
-- 启动只按 `main_window.open_on_startup`（默认 `false`）决定是否打开主窗口；不再因旧 `onboarding_completed` 未完成而强制拉起主窗口。主窗口可用且引导未完成时仍显示 5 步向导（欢迎 → 安装插件/素材 → 连接 DSH → 操作说明 → 完成）；Alma 在设置中心配置，不使用向导。
-- Quick Prompt 顶部有 Bot 切换芯片：默认「跟随最近活跃 Bot」，也可固定某个 `backend · bot`；后端停用后固定目标自动退回“跟随最近活跃”；无启用后端时显示空态并可打开后端设置页。DSH workspace 会话仍走原生会话创建/续流，Alma / DS-Bot 目标经 `BackendManager` 发送。芯片旁的「打开对应窗口」按钮随选中目标切换：Alma 目标通过 `alma://thread/<id>` 打开 Alma 主窗口/私聊线程，DSH 目标仅在 `dsh_main_available()` 时显示并打开 DSH 主窗口。
-- 托盘菜单：设置中心、快捷输入、立即重连、退出；“打开主窗口”仅在 `dsh_main_available()` 时显示。桌宠/徽章右键菜单同样按条件显示“打开主窗口”，并包含设置中心、大爆炸、快捷输入、重连、动作/显示、重载配置、关于、退出（桌宠另有睡觉/起来与重置位置）；DS-Bot 绑定（`pet.ds_bot_enabled` 且 `pet.ds_bot_id` 非空）时隐藏“新建对话”。
-- 超时/悬停等行为不变：主窗口关闭仅隐藏，`main_window.idle_destroy_secs`（默认 600 秒）后销毁 WebView；`UiConfig::default` 与 `main_window.open_on_startup` 等默认值以 `config.rs` 为准。
+ DSH 前端可用条件：`dsh_main_available()` = `backends.dsh.enabled = true` 且 `[dsh].frontend` 受支持。不满足时 `--open-main` / `--open-session` 改为打开设置中心的后端页；`--eval` 因本进程不托管 WebView，返回本地化不可用结果。
+ 启动只按 `dsh.open_on_startup`（默认 `false`）决定是否启动配置的 DSH 前端；不会因旧引导状态强制启动。DSH 的 WebKit 主窗口、快捷键和首次连接向导归独立 `dsh-glance` 所有；Alma 在 `bot-glance` 设置中心配置。
+ Quick Prompt 顶部有 Bot 切换芯片：默认「跟随最近活跃 Bot」，也可固定某个 `backend · bot`；后端停用后固定目标自动退回“跟随最近活跃”；无启用后端时显示空态并可打开后端设置页。工作区目标由适配器声明；内置 DSH workspace 仍经 DSH bridge，其他目标经 `BackendManager` 通用分派。芯片旁的「打开对应窗口」按钮支持 Alma 深链与 DSH 前端；未知扩展前端在没有 launcher 契约时不显示入口。
+ 托盘菜单：设置中心、快捷输入、立即重连、退出；“打开 DSH 前端”仅在 `dsh_main_available()` 时显示。桌宠/徽章右键菜单同样按条件显示该入口，并包含设置中心、大爆炸、快捷输入、重连、动作/显示、重载配置、关于、退出（桌宠另有睡觉/起来与重置位置）；DS-Bot 绑定（`pet.ds_bot_enabled` 且 `pet.ds_bot_id` 非空）时隐藏“新建对话”。
+ DSH 前端窗口生命周期与 `dsh-glance` 的配置和实现一致；`bot-glance` 只保留 `dsh.open_on_startup` 启动偏好，默认值以 `config.rs` 为准。
 
 ### 9.5 里程碑与文档状态
 

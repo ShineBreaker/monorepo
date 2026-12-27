@@ -10,13 +10,16 @@
 use crate::config::Config;
 use crate::dsh_client::{BridgeCommand, BridgeEvent};
 use crate::i18n;
+use bot_glance_core::backend::alma::AlmaBackend;
+use bot_glance_core::backend::dsh::DshBackend;
 use bot_glance_core::backend::manager::{BackendManager, TargetBot};
 use bot_glance_core::backend::{
-    Attachment, BackendCapabilities, BackendDetection, BackendError, BackendId, BotClient,
-    BotEvent, BotProfile, BotRunState, PluginState,
+    Attachment, BackendCapabilities, BackendDetection, BackendError, BackendId, BackendPort,
+    BackendRegistration, BotClient, BotEvent, BotProfile, BotRunState, PluginState,
 };
 use bot_glance_core::status::WorkState;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -24,37 +27,39 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// 稳定展示名（设置中心、Quick Prompt 芯片共用）。
-pub fn backend_display_name(id: BackendId) -> &'static str {
+pub fn backend_display_name(id: &BackendId) -> &str {
     match id {
         BackendId::Dsh => "DSH",
         BackendId::Alma => "Alma",
+        BackendId::Other(name) => name.as_str(),
     }
 }
 
 /// 从配置字符串解析后端标识。
 pub fn parse_backend_str(value: &str) -> Option<BackendId> {
-    match value.trim() {
-        "dsh" => Some(BackendId::Dsh),
-        "alma" => Some(BackendId::Alma),
-        _ => None,
-    }
+    BackendId::parse(value)
 }
 
 /// 启动时依据配置启用的后端列表（固定 DSH → Alma 顺序）。
 pub fn startup_enabled_backends(config: &Config) -> Vec<BackendId> {
-    let mut list = Vec::new();
-    if config.backends.dsh.enabled {
-        list.push(BackendId::Dsh);
-    }
-    if config.backends.alma.enabled {
-        list.push(BackendId::Alma);
-    }
-    list
+    config.backends.enabled_ids()
 }
 
 /// 启动时是否自动打开 DSH 前端：要求 DSH 后端已启用且用户勾选了 `dsh.open_on_startup`。
 pub fn startup_opens_main_window(config: &Config) -> bool {
     config.backends.dsh.enabled && config.dsh.open_on_startup
+}
+
+fn create_backend_registry(
+    config: &Config,
+) -> Result<(BackendManager, Arc<DshBackend>, Arc<AlmaBackend>), BackendError> {
+    let dsh = Arc::new(DshBackend::from_config(config)?);
+    let alma = Arc::new(AlmaBackend::from_config(config)?);
+    let backends: Vec<Arc<dyn BackendPort>> = vec![
+        Arc::new(BackendRegistration::new(Arc::clone(&dsh))),
+        Arc::new(BackendRegistration::new(Arc::clone(&alma))),
+    ];
+    Ok((BackendManager::new(backends)?, dsh, alma))
 }
 
 // ---------------------------------------------------------------------------
@@ -96,6 +101,8 @@ pub struct PromptTargetState {
     pub bots: Vec<BotProfile>,
     pub selected: PromptTarget,
     pub last_active: Option<PromptTarget>,
+    pub workspace_backends: Vec<BackendId>,
+    pub workspace_targets: Vec<(BackendId, String)>,
 }
 
 impl PromptTargetState {
@@ -109,21 +116,24 @@ impl PromptTargetState {
         prompt_target_label(&self.selected, &self.bots)
     }
 
-    /// 当前目标是否是 DSH 原生工作区会话（只有原生工作区需要「新建对话」按钮）。
+    /// 目标 Bot 是否由后端声明为工作区目标。
+    pub fn is_workspace_target(&self, backend: BackendId, bot_id: &str) -> bool {
+        self.workspace_targets
+            .iter()
+            .any(|(target_backend, target_id)| *target_backend == backend && target_id == bot_id)
+    }
+
+    /// 当前目标是否是原生工作区会话（只有原生工作区需要「新建对话」按钮）。
     pub fn is_workspace_selected(&self) -> bool {
         match &self.selected {
-            PromptTarget::Bot { backend, bot_id } => {
-                *backend == BackendId::Dsh && is_workspace_bot(bot_id)
-            }
+            PromptTarget::Bot { backend, bot_id } => self.is_workspace_target(*backend, bot_id),
             PromptTarget::Auto => match &self.last_active {
                 Some(PromptTarget::Bot { backend, bot_id }) => {
-                    *backend == BackendId::Dsh && is_workspace_bot(bot_id)
+                    self.is_workspace_target(*backend, bot_id)
                 }
                 _ => {
-                    self.enabled_backends == [BackendId::Dsh]
-                        && self.bots.iter().all(|bot| {
-                            bot.backend != BackendId::Dsh || is_workspace_bot(&bot.bot_id)
-                        })
+                    self.enabled_backends.len() == 1
+                        && self.workspace_backends.contains(&self.enabled_backends[0])
                 }
             },
         }
@@ -134,7 +144,7 @@ impl PromptTargetState {
         !self.is_empty() && !self.is_workspace_selected()
     }
 
-    /// 下拉列表选项：首项「跟随最近活跃」，随后按 Alma → DSH（Bot 优先、Workspace 在后）排列。
+    /// 下拉列表选项：首项「跟随最近活跃」，随后按后端标识及 Bot/Workspace 排列。
     pub fn options(&self) -> Vec<PromptTargetOption> {
         if self.enabled_backends.is_empty() {
             return Vec::new();
@@ -149,12 +159,11 @@ impl PromptTargetState {
             .filter(|bot| self.enabled_backends.contains(&bot.backend))
             .collect();
         sorted.sort_by_key(|bot| {
-            let backend_rank = match bot.backend {
-                BackendId::Alma => 0u8,
-                BackendId::Dsh => 1u8,
-            };
-            let ws_rank = u8::from(bot.backend == BackendId::Dsh && is_workspace_bot(&bot.bot_id));
-            (backend_rank, ws_rank, bot.name.to_lowercase())
+            (
+                bot.backend.as_str().to_owned(),
+                u8::from(self.is_workspace_target(bot.backend, &bot.bot_id)),
+                bot.name.to_lowercase(),
+            )
         });
         for bot in sorted {
             let target = PromptTarget::Bot {
@@ -186,7 +195,7 @@ pub fn prompt_target_label(target: &PromptTarget, bots: &[BotProfile]) -> String
                 .unwrap_or_else(|| bot_id.clone());
             i18n::t_args(
                 "wt.prompt.target_bot",
-                &[("backend", backend_display_name(*backend)), ("bot", &name)],
+                &[("backend", backend_display_name(backend)), ("bot", &name)],
             )
         }
     }
@@ -197,7 +206,7 @@ pub fn prompt_target_label(target: &PromptTarget, bots: &[BotProfile]) -> String
 pub enum PromptOpenTarget {
     /// Alma 主窗口；`thread_id` 存在时直达该会话。
     Alma { thread_id: Option<String> },
-    /// DSH 主窗口（仅编译了 `dsh-webview` 且 DSH 后端启用时可用）。
+    /// DSH 主窗口（外部 frontend 受支持且 DSH 后端已启用时可用）。
     Dsh,
 }
 
@@ -228,6 +237,7 @@ pub fn resolve_prompt_open_target(
                 Some(PromptOpenTarget::Alma { thread_id })
             }
             BackendId::Dsh => dsh_main_available.then_some(PromptOpenTarget::Dsh),
+            BackendId::Other(_) => None,
         }
     };
     match &state.selected {
@@ -609,29 +619,31 @@ impl Drop for FinishGuard {
 
 /// 每后端独立串行锁：同一后端的 Enable/Disable/Resync/Uninstall 不并发执行。
 struct BackendLocks {
-    dsh: Arc<tokio::sync::Mutex<()>>,
-    alma: Arc<tokio::sync::Mutex<()>>,
+    locks: RefCell<HashMap<BackendId, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl BackendLocks {
     fn new() -> Self {
         Self {
-            dsh: Arc::new(tokio::sync::Mutex::new(())),
-            alma: Arc::new(tokio::sync::Mutex::new(())),
+            locks: RefCell::new(HashMap::new()),
         }
     }
 
     fn for_backend(&self, id: BackendId) -> Arc<tokio::sync::Mutex<()>> {
-        match id {
-            BackendId::Dsh => Arc::clone(&self.dsh),
-            BackendId::Alma => Arc::clone(&self.alma),
-        }
+        Arc::clone(
+            self.locks
+                .borrow_mut()
+                .entry(id)
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
     }
 }
 
 /// 多后端运行时：共享适配器实例、动态事件流与异步操作分发。
 pub struct BackendRuntime {
     manager: Arc<Mutex<BackendManager>>,
+    dsh_backend: RefCell<Arc<DshBackend>>,
+    alma_backend: RefCell<Arc<AlmaBackend>>,
     handle: tokio::runtime::Handle,
     bot_events_tx: async_channel::Sender<BotEvent>,
     bot_events_rx: RefCell<Option<async_channel::Receiver<BotEvent>>>,
@@ -647,20 +659,31 @@ pub struct BackendRuntime {
     bots: RefCell<Vec<BotProfile>>,
 }
 
+impl Drop for BackendRuntime {
+    fn drop(&mut self) {
+        if let Some(subscriber) = self.dsh_subscriber.get_mut().take() {
+            subscriber.task.abort();
+        }
+        if let Some(stream) = self.alma_stream.get_mut().take() {
+            stream.task.abort();
+        }
+        match self.manager.lock() {
+            Ok(manager) => manager.shutdown_all(),
+            Err(poisoned) => poisoned.into_inner().shutdown_all(),
+        }
+    }
+}
+
 impl BackendRuntime {
     /// 用应用配置构造共享适配器与专用 tokio 后台线程。
     pub fn new(config: &Config) -> Result<Rc<Self>, BackendError> {
-        let alma = Arc::new(bot_glance_core::backend::alma::AlmaBackend::from_config(
-            config,
-        )?);
-        let dsh = Arc::new(bot_glance_core::backend::dsh::DshBackend::from_config(
-            config,
-        )?);
-        let manager = Arc::new(Mutex::new(BackendManager::from_backends(alma, dsh)));
+        let (manager, dsh_backend, alma_backend) = create_backend_registry(config)?;
         let handle = spawn_backend_worker();
         let (bot_events_tx, bot_events_rx) = async_channel::unbounded();
         Ok(Rc::new(Self {
-            manager,
+            manager: Arc::new(Mutex::new(manager)),
+            dsh_backend: RefCell::new(dsh_backend),
+            alma_backend: RefCell::new(alma_backend),
             handle,
             bot_events_tx,
             bot_events_rx: RefCell::new(Some(bot_events_rx)),
@@ -721,13 +744,13 @@ impl BackendRuntime {
     /// 用当前 `manager.dsh()` 重建订阅任务；旧任务先取消，事件继续送入同一通道。
     fn restart_dsh_subscriber(&self) {
         self.stop_dsh_subscriber();
-        let dsh = self.manager().dsh().clone();
+        let dsh = Arc::clone(&self.dsh_backend.borrow());
         let sender = self.bot_events_tx.clone();
         let finished = Arc::new(AtomicBool::new(false));
         let guard_flag = Arc::clone(&finished);
         let task = self.handle.spawn(async move {
             let _guard = FinishGuard(guard_flag);
-            match BotClient::subscribe(&dsh).await {
+            match BotClient::subscribe(dsh.as_ref()).await {
                 Ok(stream) => {
                     while let Ok(event) = stream.recv().await {
                         if sender.send(event).await.is_err() {
@@ -856,7 +879,7 @@ impl BackendRuntime {
     }
 
     fn handle_bridge_event(self: &Rc<Self>, event: BridgeEvent) {
-        self.manager().dsh().publish_bridge_event(&event);
+        self.dsh_backend.borrow().publish_bridge_event(&event);
         if let Some(sink) = self.bridge_sink.borrow().as_ref() {
             let sink = Rc::clone(sink);
             sink(event);
@@ -887,7 +910,7 @@ impl BackendRuntime {
         if self.alma_stream.borrow().is_some() {
             return;
         }
-        let alma = self.manager().alma().clone();
+        let alma = self.alma_backend.borrow().clone();
         let sender = self.bot_events_tx.clone();
         let task = self.handle.spawn(async move {
             match alma.subscribe().await {
@@ -910,7 +933,9 @@ impl BackendRuntime {
         if let Some(stream) = self.alma_stream.borrow_mut().take() {
             stream.task.abort();
         }
-        self.manager().alma().stop_runtime();
+        if let Err(error) = self.manager().shutdown_backend(BackendId::Alma) {
+            log::warn!("cannot shut down Alma backend: {error}");
+        }
     }
 
     fn dispatch_bot_event(self: &Rc<Self>, event: BotEvent) {
@@ -978,6 +1003,17 @@ impl BackendRuntime {
             .filter(|bot| enabled_backends.contains(&bot.backend))
             .cloned()
             .collect();
+        let manager = self.manager();
+        let workspace_backends = enabled_backends
+            .iter()
+            .copied()
+            .filter(|id| manager.capabilities(*id).workspace_mode)
+            .collect();
+        let workspace_targets = bots
+            .iter()
+            .filter(|bot| manager.is_workspace_target(bot.backend, &bot.bot_id))
+            .map(|bot| (bot.backend, bot.bot_id.clone()))
+            .collect();
         let selected = self
             .prompt_target
             .borrow()
@@ -991,6 +1027,8 @@ impl BackendRuntime {
             bots,
             selected,
             last_active: self.last_active.borrow().clone(),
+            workspace_backends,
+            workspace_targets,
         }
     }
 
@@ -1182,9 +1220,9 @@ impl BackendRuntime {
             async move {
                 let _guard = backend_lock.lock().await;
                 let mut detection = blocking_detect(manager.clone(), id).await;
-                let dsh_needs_auth =
-                    id == BackendId::Dsh && matches!(detection, BackendDetection::NeedsAuth);
-                if !matches!(detection, BackendDetection::Ready { .. }) && !dsh_needs_auth {
+                let auth_setup = manager.can_enable_without_auth(id)
+                    && matches!(detection, BackendDetection::NeedsAuth);
+                if !matches!(detection, BackendDetection::Ready { .. }) && !auth_setup {
                     let snapshot = BackendSnapshot {
                         statuses: probe_statuses(&manager, &probe_enabled_on_error, true).await,
                     };
@@ -1214,7 +1252,7 @@ impl BackendRuntime {
                         false,
                     );
                 }
-                if dsh_needs_auth {
+                if auth_setup {
                     detection = blocking_detect(manager.clone(), id).await;
                     if !matches!(detection, BackendDetection::Ready { .. }) {
                         let snapshot = BackendSnapshot {
@@ -1225,7 +1263,7 @@ impl BackendRuntime {
                             Some(BackendOpError {
                                 operation: op_for_future,
                                 stage: "connect",
-                                detail: i18n::t("wt.settings.dsh_plugin_installed_needs_auth"),
+                                detail: i18n::t("wt.settings.backend_setup_needs_auth"),
                             }),
                             Vec::new(),
                             false,
@@ -1420,8 +1458,8 @@ impl BackendRuntime {
         };
         // 先构建并校验新 manager，成功后才停旧流并切换；构造失败保留正在运行的旧流。
         let old = self.manager();
-        let new_manager = match BackendManager::from_config(&config) {
-            Ok(manager) => manager,
+        let (new_manager, new_dsh, new_alma) = match create_backend_registry(&config) {
+            Ok(registry) => registry,
             Err(error) => {
                 let enabled = startup_enabled_backends(&config);
                 let op = BackendOpError {
@@ -1447,7 +1485,7 @@ impl BackendRuntime {
             }
         };
         // 停旧流与旧 DSH 订阅任务，再替换共享 manager。
-        old.alma().stop_runtime();
+        old.shutdown_all();
         self.stop_dsh_bridge();
         if let Some(stream) = self.alma_stream.borrow_mut().take() {
             stream.task.abort();
@@ -1456,6 +1494,8 @@ impl BackendRuntime {
         if let Ok(mut guard) = self.manager.lock() {
             *guard = new_manager.clone();
         }
+        *self.dsh_backend.borrow_mut() = new_dsh;
+        *self.alma_backend.borrow_mut() = new_alma;
         // 若启动时已挂载 DSH 统一订阅，则对新 manager 重建订阅并继续转发到同一事件通道。
         if self.dsh_subscriber_started.get() {
             self.restart_dsh_subscriber();
@@ -1544,7 +1584,7 @@ impl BackendRuntime {
                         )))
                     }
                 };
-                if backend == BackendId::Dsh && is_workspace_bot(&bot_id) {
+                if manager.is_workspace_target(backend, &bot_id) {
                     if let Some(commands) = bridge_commands {
                         let sent = commands
                             .try_send(BridgeCommand::QuickPrompt {
@@ -1558,17 +1598,9 @@ impl BackendRuntime {
                         }
                     }
                 }
-                let payload = if backend == BackendId::Alma {
-                    manager
-                        .alma()
-                        .send_message(&bot_id, &text, &attachments)
-                        .await
-                } else {
-                    manager
-                        .dsh()
-                        .send_message(&bot_id, &text, &attachments)
-                        .await
-                };
+                let payload = manager
+                    .send_message(backend, &bot_id, &text, &attachments)
+                    .await;
                 match payload {
                     Ok(()) => PromptDispatch::AsyncResult(Ok(())),
                     Err(error) => PromptDispatch::AsyncResult(Err(i18n::t_args(
@@ -1591,15 +1623,8 @@ enum PromptDispatch {
     AsyncResult(Result<(), String>),
 }
 
-fn is_workspace_bot(bot_id: &str) -> bool {
-    matches!(bot_id, "workspace" | "dsh")
-}
-
-fn backend_sort_key(id: BackendId) -> u8 {
-    match id {
-        BackendId::Dsh => 0,
-        BackendId::Alma => 1,
-    }
+fn backend_sort_key(id: BackendId) -> String {
+    id.as_str().to_owned()
 }
 
 fn paths_to_attachments(paths: &[PathBuf]) -> Vec<Attachment> {
@@ -1748,6 +1773,8 @@ mod tests {
             bots: vec![profile(BackendId::Alma, "helper", "小帮手")],
             selected: PromptTarget::Auto,
             last_active: None,
+            workspace_backends: Vec::new(),
+            workspace_targets: Vec::new(),
         };
         assert!(!state.is_empty());
         let options = state.options();
@@ -1802,7 +1829,13 @@ mod tests {
             }
         );
         config.backends.default_backend = "unknown".to_owned();
-        assert_eq!(initial_prompt_target(&config), PromptTarget::Auto);
+        assert_eq!(
+            initial_prompt_target(&config),
+            PromptTarget::Bot {
+                backend: BackendId::parse("unknown").expect("extension backend id"),
+                bot_id: "helper".to_owned(),
+            }
+        );
     }
 
     #[test]
@@ -1881,6 +1914,8 @@ mod tests {
                 bot_id: "alma".to_owned(),
             },
             last_active: None,
+            workspace_backends: vec![BackendId::Dsh],
+            workspace_targets: vec![(BackendId::Dsh, "workspace".to_owned())],
         };
         assert!(state.is_bot_selected());
         assert!(!state.is_workspace_selected());
@@ -1895,6 +1930,21 @@ mod tests {
                 "DSH · 工作区".to_owned(),
             ]
         );
+
+        let extension = BackendId::parse("custom-workspace").expect("extension backend id");
+        let extension_state = PromptTargetState {
+            enabled_backends: vec![extension],
+            bots: vec![profile(extension, "root", "Custom workspace")],
+            selected: PromptTarget::Bot {
+                backend: extension,
+                bot_id: "root".to_owned(),
+            },
+            last_active: None,
+            workspace_backends: vec![extension],
+            workspace_targets: vec![(extension, "root".to_owned())],
+        };
+        assert!(extension_state.is_workspace_selected());
+        assert!(!extension_state.is_bot_selected());
     }
 
     #[test]
@@ -1915,6 +1965,8 @@ mod tests {
                 bot_id: "alma".to_owned(),
             },
             last_active: None,
+            workspace_backends: vec![BackendId::Dsh],
+            workspace_targets: vec![(BackendId::Dsh, "workspace".to_owned())],
         };
         assert_eq!(
             resolve_prompt_open_target(&alma_selected, true),
@@ -2028,12 +2080,16 @@ mod tests {
 
     #[test]
     fn backend_names_and_parsing_are_stable() {
-        assert_eq!(backend_display_name(BackendId::Alma), "Alma");
-        assert_eq!(backend_display_name(BackendId::Dsh), "DSH");
+        assert_eq!(backend_display_name(&BackendId::Alma), "Alma");
+        assert_eq!(backend_display_name(&BackendId::Dsh), "DSH");
         assert_eq!(parse_backend_str("alma"), Some(BackendId::Alma));
         assert_eq!(parse_backend_str(" dsh "), Some(BackendId::Dsh));
         assert_eq!(parse_backend_str(""), None);
-        assert_eq!(parse_backend_str("minimax"), None);
+        assert_eq!(parse_backend_str("minimax").unwrap().as_str(), "minimax");
+        assert_eq!(
+            parse_backend_str("MiniMax-Code").unwrap().as_str(),
+            "minimax-code"
+        );
     }
 
     #[tokio::test]
@@ -2062,7 +2118,7 @@ mod tests {
             .borrow_mut()
             .take()
             .expect("event receiver");
-        let old_dsh = runtime.manager().dsh().clone();
+        let old_dsh = runtime.dsh_backend.borrow().clone();
         let old_finished = Arc::clone(
             &runtime
                 .dsh_subscriber
@@ -2089,7 +2145,7 @@ mod tests {
 
         let _scope = crate::use_test_config_file(path);
         runtime.dispatch(RuntimeCommand::ReloadConfig, Rc::new(|_| {}));
-        let new_dsh = runtime.manager().dsh().clone();
+        let new_dsh = runtime.dsh_backend.borrow().clone();
         let mut old_exited = false;
         for _ in 0..200 {
             if old_finished.load(Ordering::SeqCst) {

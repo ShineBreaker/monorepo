@@ -10,7 +10,7 @@ This guide covers installation, first-run onboarding, multi-backend usage (DSH a
 Prerequisites for running the app:
 
 - A Wayland compositor supporting `wlr-layer-shell` (verified on **niri**)
-- Optional: a local [DeepSeek Harness](https://github.com/deepseek-ai) (`dsh web`) installation for the DSH backend (the DSH main window requires the `dsh-webview` build feature)
+- Optional: a local [DeepSeek Harness](https://github.com/deepseek-ai) (`dsh web`) installation for the DSH backend; the DSH workspace opens through the configured external frontend.
 - Optional: a local Alma 0.4 service for the Alma backend (never needs WebKit)
 
 ### Release packages (Linux x86_64)
@@ -33,7 +33,7 @@ just pkg-build          # Build Guix package via modules/monorepo/packages/bot-g
 just pkg-install        # Install into your active Guix profile (~/.guix-profile)
 ```
 
-The Guix package installs `$out/bin/bot-glance` (wrapped with GTK, WebKit, locale, GStreamer, and gdk-pixbuf environment paths), `$out/share/applications/bot-glance.desktop` (`Name=BOT Glance`, `Exec` launches the resident companion without forcing the DSH main window), `$out/share/bot-glance/plugin/` (pure-JS DSH appearance plugin), `$out/share/bot-glance/dsbot-plugin/` (pure-JS DS Bot adapter plugin), and `$out/share/bot-glance/alma-plugin/` (zero-dependency Alma bridge plugin).
+The Guix package installs the resident GTK/GStreamer companion and `$out/share/bot-glance/alma-plugin/` (zero-dependency Alma bridge plugin). The external DSH WebKit frontend and its plugins are packaged by `dsh-glance`; bot-glance does not ship WebKit or DSH UI plugins.
 
 ### Build from source
 
@@ -41,38 +41,25 @@ On other modern Linux distributions (Ubuntu 26.04, Fedora 43/44, and similar sta
 
 Packaged binaries run directly in a normal shell without `guix shell`. The package installs the **BOT Glance** desktop entry (`Icon=bot-glance`) and the bundled application icon under `share/icons/hicolor/{scalable,512x512}/apps/`, so launchers show the icon automatically.
 
-## First-Run Onboarding
+## First-Run Setup
 
-`bot-glance` starts as a resident desktop companion (floating badge or native pet) without opening any window by default. Startup only opens the DSH main window when `main_window.open_on_startup = true`; an unfinished legacy onboarding state never forces the main window open. The companion and tray stay usable even when no backend is enabled.
+`bot-glance` starts as a resident desktop companion and does not launch an onboarding wizard. It remains usable without an enabled backend. Use `bot-glance --open-settings` for backend setup, desktop-pet assets and interaction preferences.
 
-Configuration is split between two on-demand entry points:
+- Configure DSH service/authentication in the native **Backends & Plugins** page. The app accepts a pasted launch URL and stores it with private file permissions; it can also read the DSH frontend's shared launch URL when available.
+- Open the DSH workspace with `bot-glance --open-main`; the external `dsh-glance` application owns its WebKit window and connection UI. `--open-session <id>` dispatches a `dsh://session/<id>` link when the frontend is available.
+- The separate `dsh-glance` project owns DSH appearance settings and its plugins. `bot-glance` only ships the Alma bridge plugin.
+- The separate `ui-state` file stores the desktop companion's one-time widget hint; it does not contain onboarding completion state.
 
-- `bot-glance --open-settings` opens the native GTK4 settings center (four pages, no WebKit dependency) for DSH / Alma backends, pets and assets, Quick Prompt interaction, language and main-window preferences. See [Settings Center](#settings-center).
-- `bot-glance --open-main` launches `dsh://open` through the configured DSH frontend (`dsh-glance`); `--open-session <id>` launches `dsh://session/<id>`. With the DSH backend disabled or an unsupported frontend it falls back to the backend page of the settings center.
-
-When the DSH main window is available and onboarding is not completed, the main window shows a 5-step setup wizard:
-
-1. **Welcome**: Introduces the desktop companion and optional DSH workspace window.
-2. **Plugins & Assets**: Auto-detects status and lets you toggle:
-   - **bot-glance DSH appearance plugin**: Exposes only the 7 appearance fields in DSH (window opacity/blur/blur radius/transparent CSS, theme palette/variant/custom colors) and keeps the automatic `launch-url` sync on DSH 0.3.0+. It no longer carries the desktop companion settings panel. If broken local bundle links block installation, a cleanup action removes them first.
-   - **bot-glance DS Bot adapter plugin**: Keeps the current page visible behind DS Bot's settings search and makes its full settings sheet fill the `bot-glance` window.
-   - **DS Bot (recommended)**: Installs the DSH 0.4-compatible `ds-bot` alpha build (`0.4.16-alpha.11`) with theme and UI adaptation included.
-   - **Pet assets**: Downloads `dsh-pet` v0.4.14 artwork natively from npm (via jsDelivr) into `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets` without installing the `dsh-pet` web plugin. The same download is available in the settings center's **Pet & Appearance** page; once present, the native desktop pet activates automatically.
-3. **Connect to DSH**: If the settings plugin is installed, restarting `dsh web` automatically syncs the startup line; click **Check again**, or expand **Paste startup line manually** to paste `dsh web: http://…/?token=…` or the URL. The launch URL can also be saved from the settings center.
-4. **Controls**: Quick overview of badge/pet gestures, system tray, shortcuts, and settings.
-5. **Finish**: Opens DSH immediately if connected, or lands on the standalone connection page waiting for credentials.
-
-One-time UI state (`onboarding_completed` and `widget_hint_shown`) is stored separately in `${XDG_CONFIG_HOME:-~/.config}/bot-glance/ui-state` so `config.toml` stays clean. The Alma backend is configured entirely from the settings center and does not use this wizard.
 
 ## Authentication & Login Flow
 
 `dsh web` generates an ephemeral launch token on startup and prints a startup line (`dsh web: http://127.0.0.1:3080/?token=…`). `bot-glance` authenticates like another browser:
 
-1. **Automatic sync (DSH 0.3.0+ with plugin)**: When `dsh web` starts, the installed `bot-glance` plugin listens to `webserver/entry-url` and atomically writes the launch URL to `${XDG_CONFIG_HOME:-~/.config}/bot-glance/launch-url` (`0600`).
-2. **Manual paste (without plugin or on DSH 0.2.2)**: Paste the startup line into the connection screen, or write it to `${XDG_CONFIG_HOME:-~/.config}/bot-glance/launch-url` (`0600`).
-3. **Persistent session**: `bot-glance` exchanges the launch URL once (`GET` without following redirects) and stores the signed DSH session cookie (`0600`) in `${XDG_CONFIG_HOME:-~/.config}/bot-glance/session`. This cookie remains valid across `dsh web` restarts.
+1. **Automatic sync**: The dsh-glance DSH plugin writes valid DSH startup URLs to `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url` (`0600`). When bot-glance has no private launch URL of its own, the DSH adapter reads this shared file as a fallback.
+2. **Manual paste**: In bot-glance's native **Backends & Plugins** page, paste a startup line or launch URL. It is written to `${XDG_CONFIG_HOME:-~/.config}/bot-glance/launch-url` (`0600`) and takes precedence over the shared frontend file.
+3. **Persistent session**: The DSH bridge exchanges the launch URL once (`GET` without following redirects) and stores the signed session cookie (`0600`) beside the selected launch URL. It reuses this cookie across `dsh web` restarts.
 
-If credentials are missing, unreadable, or rejected (`401`), the main window transitions straight to the connection screen instead of wasting retries, and automatically reconnects as soon as `launch-url` or `session` appears or updates on disk.
+If credentials are missing or rejected, the DSH bridge waits for valid credentials and reconnects when its launch URL or session file changes. `bot-glance` has no DSH connection window; `dsh-glance` owns the WebKit connection UI.
 
 Security boundaries:
 - Never reads `$DSH_HOME/.credentials.yaml` or scrapes `dsh web` logs/stdout.
@@ -90,7 +77,7 @@ Security boundaries:
 | **Drop local files** | Opens Quick Prompt with absolute paths attached as text | Same |
 | **Right-click** | Quick prompt, Settings, Big Bang, Reconnect, Actions/Display, Reload config, About, Quit (plus Sleep/Wake and Reset position on the pet) | Same; *Open main window* appears first only when the DSH main window is available |
 
-The context menu varies with state: **Open main window** is shown only when the `dsh-webview` feature is compiled in and `backends.dsh.enabled = true`; **New chat** is hidden while DS-Bot is bound (`pet.ds_bot_enabled` with a non-empty `pet.ds_bot_id`).
+The context menu varies with state: **Open DSH frontend** is shown only when `backends.dsh.enabled = true` and the configured frontend is supported; **New chat** is hidden while DS-Bot is bound (`pet.ds_bot_enabled` with a non-empty `pet.ds_bot_id`).
 
 ### Quick Prompt Panel
 - A **Bot target chip** in the panel header selects where the prompt goes: **Follow most recently active Bot** (the default) or a fixed `backend · bot` from any enabled backend (Alma or DSH). Disabling a backend automatically resets a fixed target on that backend to *follow most recently active*. With no enabled backend, the chip shows an empty state with a button to open the backend settings page.
@@ -105,18 +92,17 @@ The context menu varies with state: **Open main window** is shown only when the 
 ### Settings Center
 `bot-glance --open-settings` (or *Settings* in the tray/context menu) opens a native GTK4 window with four pages. It does not depend on WebKit and works without any enabled backend:
 
-- **Backends & Plugins**: one illustrated card per backend (DSH, Alma) with a vector backend mark, detection summary, live status pill (ready/states such as connecting/working and connected) and a hot switch. The page header has a **Refresh** button that re-probes all backends and reloads every enabled backend's bot list; each enabled card has a **Reconnect** button that restarts its live subscription/bridge and refreshes that backend's bots. Turning a switch on runs an idempotent enable flow: probe the local service, install/update the bundled plugin, connect and validate. Expanded advanced controls cover the default Bot, endpoints, plugin state / resync / explicit uninstall, and diagnostics. Disabling stops the real-time connection while keeping the configuration. With no backend enabled, no connection is attempted and the companion/tray stay running.
-  - DSH installs `plugins/bot-glance-dsh-plugin` and `plugins/bot-glance-dsbot-plugin` through `dsh plugin --profile web add file:...` from the install prefix (`share/bot-glance/{plugin,dsbot-plugin}`) or source tree; the DSH home and a manually pasted launch line can be set here.
+- **Backends & Plugins**: one card per currently registered backend, with a detection summary, live status and switch. Refresh re-probes registered backends; reconnect restarts supported live subscriptions. Enable/disable operations go through the backend manager; plugin installation and resync are adapter-owned and are available only when that adapter implements them. DSH frontend and appearance settings remain owned by dsh-glance. Extension-specific settings controls are not yet implemented.
+  - DSH launch URL and service settings live here; the DSH UI plugins are installed and updated by dsh-glance.
   - Alma accepts only loopback `http://` endpoints (`127.0.0.1`, `localhost`, `[::1]`, no credentials/query/fragment), normalizes the trailing slash, and installs `plugins/bot-glance-alma-plugin` through the local Alma API.
 - **Pet & Appearance**: desktop form as three illustrated choice cards (desktop pet / minimal badge / hidden), installed pet forms with local preview thumbnails, pet layer, reset stored pet positions, badge size with live circular preview, opacity with transparency swatch + slider + percentage readout, custom icon, reset badge position, and native Rust download/update of `dsh-pet` v0.4.14 assets into `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`.
 - **Assistant & Interaction**: Quick Prompt default working directory (DSH new sessions only), auto-new-session interval, long-press drag threshold, done-toast duration, and the DS-Bot binding (switch + bot id). Edits save and apply immediately.
-- **General**: language selection with 3 options—**简体中文** (`zh-CN`), **English** (`en`), and **跟随系统** (`auto`, follow system locale)—re-detect backends, open the log directory, and DSH main-window preferences (`open_on_startup`, idle destroy). Language changes take effect after restart. `UiConfig::default()` sets `ui.language = "zh-CN"` (`DEFAULT_LANGUAGE`), and `ui.language` accepts only `zh-CN`, `en`, or `auto`; `BOT_GLANCE_LANG` overrides the configured value at runtime.
+- **General**: language selection with 3 options—**简体中文** (`zh-CN`), **English** (`en`), and **跟随系统** (`auto`, follow system locale)—re-detect backends, open the log directory, and DSH frontend startup preference (`open_on_startup`). Language changes take effect after restart. `UiConfig::default()` sets `ui.language = "zh-CN"` (`DEFAULT_LANGUAGE`), and `ui.language` accepts only `zh-CN`, `en`, or `auto`; `BOT_GLANCE_LANG` overrides the configured value at runtime.
 
 ### Main Window & System Tray
-- **DSH main window (conditional)**: Available only when compiled with the `dsh-webview` feature (default on) and `backends.dsh.enabled = true`. It loads WebKit6 lazily on first open; closing (`Ctrl+W` or compositor close) hides the window, and after `main_window.idle_destroy_secs` (default `600` seconds) WebKit processes are destroyed to reclaim memory. When the window is unavailable, `--open-main` / `--open-session` and the menu/tray entry point open the settings center's backend page instead. Alma never uses the WebKit main window.
-- **Main window shortcuts**: `Ctrl+W` hide · `F5` / `Ctrl+R` reload · `Ctrl+=` / `Ctrl+-` / `Ctrl+0` zoom.
-- **System tray**: Exposes a `StatusNotifierItem` + `DBusMenu` icon (`BOT Glance`). Right-click offers *Settings*, *Quick prompt*, *Reconnect*, and *Quit BOT Glance*; *Open main window* is shown only when the DSH main window is available (left-click activates the tray item and routes through the same open-main action, degrading to backend settings when unavailable).
-- **Colors & theme**: In the slimmed `bot-glance` page of DSH settings, the 7 appearance fields are: `main_window.opacity` (0–1), `main_window.blur`, `main_window.blur_radius` (0–128), `main_window.inject_transparent_css`, `theme.palette` (`dsh`, `onedark`, `nord`, `solarized-dark`, `solarized-light`, `gruvbox-dark`, `gruvbox-light`, `github`, `default-dark`, `default-light`, `custom`), `theme.variant` (`base24` or `base16`), and `theme.custom_colors` (a JSON array of 16 or 24 color strings, used with palette `custom`; `dsh` leaves the DSH colors untouched). Saving hot-reloads the theme without restart. The native GTK surfaces (badge / pet / settings center) keep the system theme and do not follow these colors; window-level transparency setup requires a restart.
+- **DSH frontend (conditional)**: `--open-main`, `--open-session`, prompt navigation and toast clicks dispatch `dsh://` links to the configured frontend when DSH is enabled and that frontend is supported. The `dsh-glance` application owns the WebKit window and its shortcuts; `bot-glance` has no WebKit runtime dependency. Unavailable frontends fall back to the backend settings page.
+- **System tray**: Exposes a `StatusNotifierItem` + `DBusMenu` icon (`BOT Glance`). Right-click offers *Settings*, *Quick prompt*, *Reconnect*, and *Quit BOT Glance*; *Open DSH frontend* is shown only when the DSH backend and configured frontend are available.
+- **Colors & theme**: DSH workspace appearance is configured in dsh-glance. Native bot-glance surfaces use the system GTK theme.
 
 ## Terminal UI (`dsh-tui`)
 
@@ -129,25 +115,18 @@ Repeated invocations route over `GApplication` IPC to the running instance:
 ```sh
 bot-glance                      # Start background daemon and show desktop companion
 bot-glance --open-settings      # Open the native settings center (Backends & Plugins / Pet & Appearance / Assistant & Interaction / General)
-bot-glance --open-main          # Open or focus the DSH main window (falls back to backend settings when unavailable)
-bot-glance --open-session <ID>  # Open main window and jump to a specific session (same fallback as --open-main)
+bot-glance --open-main          # Launch the configured DSH frontend (falls back to backend settings when unavailable)
+bot-glance --open-session <ID>  # Launch the DSH frontend at a session (same fallback as --open-main)
 bot-glance --toggle-prompt      # Toggle the Quick Prompt panel (great for keybindings)
 bot-glance --big-bang           # Open Big Bang word/sentence splitter from clipboard
-bot-glance --status             # Print connection, main window, and companion diagnostics
+bot-glance --status             # Print connection, DSH frontend, and companion diagnostics
 bot-glance --quit               # Quit the running daemon gracefully
 ```
 
 By default only `warning` and above is logged (timestamps, level and module target included).
 Debug flags via `BOT_GLANCE_DEBUG` (comma-separated):
-- `1` or `true`: enables `log,console,heartbeat`
-- `log`: defaults `RUST_LOG` to `debug`, records recent log lines and writes a crash report to
-  `~/.local/state/bot-glance/crash-*.log` when the WebKit page process dies (reason, URI, window
-  state, environment and recent log ring buffer)
-- `console`: forwards WebView `console` messages, uncaught exceptions and unhandled rejections to the log
-  (and lets the injected menu script emit placement traces)
-- `heartbeat`: logs main-window state every 2 seconds while visible
+- `1`, `true`, or `log`: defaults `RUST_LOG` to `debug`
 - `wayland`, `gdk`: enables `WAYLAND_DEBUG=client` or `GDK_DEBUG=events,frames`
-- `eval`: enables `bot-glance --eval <SCRIPT>` (executes JS inside the authenticated DSH page; disabled unless explicitly enabled)
 
 From the project directory, `just run --debug` builds the debug binary, stops the running instance
 and starts it with `BOT_GLANCE_DEBUG=1 --open-main`.
@@ -183,7 +162,7 @@ The terminal interface lives in the standalone [`dsh-tui`](../dsh-tui/GUIDE.md) 
 - **Wayland IME & focus**: Quick Prompt uses `KeyboardMode::OnDemand`; real-world IME composition depends on compositor focus behavior.
 - **Desktop entry icon**: The package bundles the BOT Glance application icon (`assets/bot-glance.svg` and 512×512 `assets/bot-glance.png`), installed under `share/icons/hicolor/{scalable,512x512}/apps/` and referenced by `Icon=bot-glance` in `assets/bot-glance.desktop`.
 - **Env var overrides**: `DSH_URL` and `DSH_HOME` overrides take effect at runtime without being shown in the DSH web settings UI.
-- **DSH main window availability**: Requires both the `dsh-webview` Cargo feature and `backends.dsh.enabled = true`. Without either, `--open-main` / `--open-session` and menu entries open the backend settings page; `--eval` is only meaningful with a live WebView.
+- **DSH frontend availability**: Requires `backends.dsh.enabled = true` and a supported `[dsh].frontend`. Otherwise `--open-main` / `--open-session` and menu entries open the backend settings page. `--eval` remains reserved but returns the localized unavailable result because this process does not host a WebView.
 - **Alma backend limits**: Alma exposes no approvals/questions protocol, so its `BackendCapabilities.approvals` / `questions` are `false` and `respond_action` returns `Unavailable`. Cancelling a run sends a `stop_generation` message over the `/ws/threads` WebSocket. Clicking an Alma toast only calls `POST /api/threads/<id>/activate` and shows a hint to switch to Alma—desktop focus is not faked.
 - **Language defaults**: `UiConfig::default()` sets `ui.language = "zh-CN"` (`DEFAULT_LANGUAGE`); the General page offers 3 options (`zh-CN`, `en`, `auto`), applied on restart. Resolution order is `BOT_GLANCE_LANG` env override > `[ui].language` > system locale > `zh-CN`.
 - **Tray watcher restarts**: The tray icon registers with `org.kde.StatusNotifierWatcher` at startup; if your shell/bar restarts later, restart `bot-glance` to re-register.
