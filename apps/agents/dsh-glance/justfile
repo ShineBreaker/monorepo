@@ -1,0 +1,146 @@
+set shell := ["bash", "-cu"]
+
+guix_environment := env_var_or_default("GUIX_ENVIRONMENT", "")
+guix_bin := if guix_environment == "" { if env_var_or_default("DSH_GLANCE_NO_GUIX", "0") != "1" { shell("command -v guix || true") } else { "" } } else { "" }
+guix := if guix_environment == "" { if guix_bin != "" { "guix shell -m manifest.scm --" } else { "" } } else { "" }
+cargo_cmd := "sh -c 'RUSTC=\"$(command -v rustc)\" RUSTDOC=\"$(command -v rustdoc)\" cargo \"$@\"' --"
+debug_flags := env_var_or_default("DSH_GLANCE_DEBUG", "1")
+log_level := env_var_or_default("RUST_LOG", "debug")
+modules := shell("git rev-parse --show-toplevel") + "/modules"
+pkg := "(@@ (monorepo packages dsh-glance) dsh-glance)"
+
+default:
+    @just --list
+
+setup:
+    just env-shell
+
+build:
+    just app-build
+
+run *ARGS:
+    just app-run {{ ARGS }}
+
+test:
+    just code-test
+    just test-plugin
+
+lint:
+    just code-lint
+
+fmt:
+    just code-fmt
+
+fmt-check:
+    just code-fmt-check
+
+check:
+    just code-check
+    just code-arch
+
+ci:
+    just code-verify
+    just test-plugin
+    node scripts/release.mjs check
+
+[group('env')]
+env-shell:
+    guix shell -m manifest.scm
+
+[group('env')]
+env-probe:
+    {{ guix }} sh -c 'printf "rustc "; command -v rustc; rustc -Vv'
+    {{ guix }} cargo --version
+    {{ guix }} sh -c 'printf "clippy-driver "; command -v clippy-driver; clippy-driver -Vv'
+    {{ guix }} sh -c 'printf "gtk4 "; pkg-config --modversion gtk4'
+    {{ guix }} sh -c 'printf "webkitgtk-6.0 "; pkg-config --modversion webkitgtk-6.0'
+
+[group('code')]
+code-check:
+    {{ guix }} {{ cargo_cmd }} check --locked
+
+[group('code')]
+code-clean:
+    {{ guix }} {{ cargo_cmd }} clean
+
+[group('code')]
+code-fmt:
+    {{ guix }} {{ cargo_cmd }} fmt --all
+
+[group('code')]
+code-fmt-check:
+    {{ guix }} {{ cargo_cmd }} fmt --all -- --check
+
+[group('code')]
+code-arch:
+    node scripts/check-i18n.mjs
+
+[group('code')]
+code-lint:
+    {{ guix }} {{ cargo_cmd }} clippy --all-targets --locked -- -D warnings
+
+[group('code')]
+code-test:
+    {{ guix }} {{ cargo_cmd }} test --locked --all-targets
+
+[group('code')]
+code-verify:
+    just code-fmt-check
+    just code-arch
+    just code-lint
+    just code-test
+    just code-check
+
+[group('app')]
+app-build:
+    {{ guix }} {{ cargo_cmd }} build --release --locked
+
+[group('app')]
+app-run *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {{ guix }} {{ cargo_cmd }} build --locked
+    target/debug/dsh-glance ${ARGS[@]+"${ARGS[@]}"}
+
+[group('app')]
+app-run-release *ARGS:
+    {{ guix }} {{ cargo_cmd }} build --release --locked
+    target/release/dsh-glance ${ARGS[@]+"${ARGS[@]}"}
+
+[group('test')]
+test-plugin:
+    node --test plugins/dsh-glance-plugin/test/*.test.mjs
+    node --test plugins/dsh-glance-dsbot-plugin/test/*.test.mjs
+    node scripts/check-i18n.mjs --self-test
+
+[group('app')]
+app-debug *ARGS: outside-guix
+    DSH_GLANCE_DEBUG={{ debug_flags }} RUST_LOG={{ log_level }} target/release/dsh-glance ${ARGS[@]+"${ARGS[@]}"}
+
+[group('pkg')]
+pkg-build:
+    guix build -L "{{ modules }}" -e "{{ pkg }}"
+
+[group('pkg')]
+pkg-install:
+    guix package -L "{{ modules }}" -e "{{ pkg }}"
+
+[group('release')]
+release-check *ARGS:
+    node scripts/release.mjs check {{ ARGS }}
+
+[group('release')]
+release-notes TAG:
+    node scripts/release.mjs notes {{ TAG }}
+
+[group('release')]
+release-bump VERSION:
+    node scripts/release.mjs bump {{ VERSION }}
+
+[private]
+outside-guix:
+    #!/usr/bin/env bash
+    if [ -n "{{ guix_environment }}" ]; then
+        echo "在 Guix 环境（direnv 或 guix shell）里跑不了 WebKit 沙箱。请到普通终端再执行一次。" >&2
+        exit 1
+    fi

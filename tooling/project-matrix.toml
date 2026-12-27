@@ -32,6 +32,17 @@ release_profile = "bot-glance"
 release_prefixes = ["bot-glance-v"]
 
 [[project]]
+name = "dsh-glance"
+path = "apps/agents/dsh-glance"
+taskfile = "apps/agents/dsh-glance/justfile"
+kind = "rust"
+ci_profile = "rust-desktop"
+ci_runner = "ubuntu-26.04"
+watch_paths = ["docs/dsh-glance", "modules/monorepo/packages/dsh-glance.scm"]
+release_profile = "dsh-glance"
+release_prefixes = ["dsh-glance-v"]
+
+[[project]]
 name = "dsh-tui"
 path = "apps/agents/dsh-tui"
 taskfile = "apps/agents/dsh-tui/justfile"

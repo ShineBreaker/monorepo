@@ -44,6 +44,7 @@ NOSD_PACKAGES = frozenset(
 )
 PROJECT_CHANGELOGS = {
     "bot-glance": "apps/agents/bot-glance/CHANGELOG.md",
+    "dsh-glance": "apps/agents/dsh-glance/CHANGELOG.md",
     "dsh-tui": "apps/agents/dsh-tui/CHANGELOG.md",
     "pi-ui": "apps/agents/pi-ui/CHANGELOG.md",
     "crossinbox": "docs/crossinbox/CHANGELOG.md",
@@ -82,7 +83,7 @@ def resolve_version(current: str, spec: str) -> str:
 
 
 def validate_version(name: str, version: str) -> None:
-    if name in {"bot-glance", "dsh-tui", "termux-float-modern"}:
+    if name in {"bot-glance", "dsh-glance", "dsh-tui", "termux-float-modern"}:
         if not SEMVER.fullmatch(version):
             raise ReleaseError(f"{name} 需要 SemVer 版本号（可带预发布后缀）：{version}")
         return
@@ -212,7 +213,7 @@ def _nosd_current(name: str, path: Path) -> str:
 
 
 def _project_current(name: str, path: Path) -> str:
-    if name in {"bot-glance", "dsh-tui"}:
+    if name in {"bot-glance", "dsh-glance", "dsh-tui"}:
         section = "workspace.package" if name == "bot-glance" else "package"
         text = _read(path / "Cargo.toml")
         match = re.search(
@@ -371,8 +372,6 @@ def _update_nosd(name: str, version: str, path: Path) -> dict[Path, str]:
 def _update_project(name: str, version: str, path: Path) -> dict[Path, str]:
     if name == "bot-glance":
         cargo = path / "Cargo.toml"
-        dsh_plugin = path / "plugins/bot-glance-dsh-plugin/package.json"
-        dsbot_plugin = path / "plugins/bot-glance-dsbot-plugin/package.json"
         alma_plugin = path / "plugins/bot-glance-alma-plugin/manifest.json"
         lock = path / "Cargo.lock"
         lock_text = _read(lock)
@@ -390,10 +389,29 @@ def _update_project(name: str, version: str, path: Path) -> dict[Path, str]:
                 lambda match: f"{match.group(1)}{version}{match.group(2)}",
                 "bot-glance/Cargo.toml version",
             ),
-            dsh_plugin: _json_version(dsh_plugin, version),
-            dsbot_plugin: _json_version(dsbot_plugin, version),
             alma_plugin: _json_version(alma_plugin, version),
             lock: lock_text,
+        }
+    if name == "dsh-glance":
+        cargo = path / "Cargo.toml"
+        plugin = path / "plugins/dsh-glance-plugin/package.json"
+        dsbot_plugin = path / "plugins/dsh-glance-dsbot-plugin/package.json"
+        lock = path / "Cargo.lock"
+        return {
+            cargo: _replace_once(
+                _read(cargo),
+                r'(\[package\][\s\S]*?^version\s*=\s*")[^"]+(")',
+                lambda match: f"{match.group(1)}{version}{match.group(2)}",
+                "dsh-glance/Cargo.toml version",
+            ),
+            plugin: _json_version(plugin, version),
+            dsbot_plugin: _json_version(dsbot_plugin, version),
+            lock: _replace_once(
+                _read(lock),
+                r'(\[\[package\]\]\nname = "dsh-glance"\nversion = ")[^"]+(")',
+                lambda match: f"{match.group(1)}{version}{match.group(2)}",
+                "dsh-glance/Cargo.lock version",
+            ),
         }
     if name == "dsh-tui":
         cargo = path / "Cargo.toml"
@@ -551,7 +569,7 @@ def validate_release(
             path.parents[1],
             f"{name} 发布脚本校验",
         )
-    elif name in {"bot-glance", "dsh-tui"}:
+    elif name in {"bot-glance", "dsh-glance", "dsh-tui"}:
         _run(
             ["node", "scripts/release.mjs", "check", "--tag", f"v{version}"],
             path,

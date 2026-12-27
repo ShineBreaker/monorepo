@@ -1,6 +1,8 @@
 # `bot-glance` 工程规格说明书（SPEC）
 
-> **实现现状（优先于历史章节）**：M0–M9、§3.1 目录、§3.2 CLI、§4.5–§4.9、§5、§7 等保留为历史规格；当前实现以 §9 与 [engineering/ARCHITECTURE.md](engineering/ARCHITECTURE.md) 为准：Cargo Workspace 拆包、原生四页设置中心、多后端（DSH + Alma）、DSH 外观插件瘦身。原 `bot-glance --tui` 终端形态已拆分为独立顶层项目 [`apps/agents/dsh-tui/`](../../apps/agents/dsh-tui/README.md)，规格见 [`../dsh-tui/SPEC.md`](../dsh-tui/SPEC.md)；`bot-glance` 不再包含 `--tui` 入口、`src/tui/**` 或 TUI 依赖/i18n 分组。
+> **实现现状（优先于历史章节）**：DSH WebKit6 前端已拆分为独立顶层项目 `apps/agents/dsh-glance/`（规格见 [`../dsh-glance/SPEC.md`](../dsh-glance/SPEC.md)），外观插件、`[main_window]`/`[theme]` 配置与 `~/.config/dsh-glance` 一并迁出。`bot-glance` 现在只保留桌宠/徽章、托盘、Quick Prompt、通知与多后端运行时，不再包含 WebKit6、`dsh-webview` feature 或主窗口代码；`--open-main` / `--open-session <id>` 与所有「打开 DSH 前端」入口统一生成 `dsh://open` / `dsh://session/<id>` 深链，交给 `[dsh].frontend` 配置的前端（目前仅适配 `dsh-glance`）。
+>
+> 此外，Cargo Workspace 拆包、原生四页设置中心、多后端（DSH + Alma）与 Alma 桌宠桥接已落地；旧 `--tui` 形态拆分为独立顶层项目 [`apps/agents/dsh-tui/`](../../apps/agents/dsh-tui/README.md)，规格见 [`../dsh-tui/SPEC.md`](../dsh-tui/SPEC.md)。
 
 本文档是 `bot-glance` 的唯一权威工程规范。目标面向严格按规范执行的自动化编程 Agent 与人类开发者：**所有架构边界、依赖版本、协议细节、容错参数与分阶段验收标准均已锁定，禁止擅自更改技术栈、臆造 DSH 接口或跳过验收直接合并提交。**
 

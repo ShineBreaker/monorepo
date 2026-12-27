@@ -1,0 +1,44 @@
+[package]
+name = "dsh-glance"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96"
+license-file = "LICENSE"
+description = "DSH web frontend shell: native GTK4 + WebKit6 window for DeepSeek Harness"
+
+[features]
+default = ["blur-fallback"]
+# GTK < 4.24 时经 Wayland FFI 自行请求背景模糊；GTK >= 4.24 用原生 CSS，可关掉此项。
+blur-fallback = []
+
+[build-dependencies]
+cc = "1"
+
+[dependencies]
+gtk4 = { version = "0.11", features = ["v4_12", "v4_20"] }
+gdk4-wayland-sys = { version = "0.11", features = ["v4_18"] }
+gio = { version = "0.22", features = ["v2_80"] }
+glib = "0.22"
+webkit6 = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+semver = "1"
+toml = "1"
+url = { version = "2", features = ["serde"] }
+libc = "0.2"
+log = { version = "0.4", features = ["std"] }
+async-channel = "2"
+base64 = "0.23"
+sha2 = "0.11"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "stream"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+todo = "warn"
+await_holding_lock = "deny"
+fn_params_excessive_bools = "deny"

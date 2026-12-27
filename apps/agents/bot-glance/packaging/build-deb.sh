@@ -25,13 +25,13 @@ Priority: optional
 Architecture: $ARCH
 Maintainer: ShineBreaker <102544159+ShineBreaker@users.noreply.github.com>
 Installed-Size: $INSTALLED_SIZE
-Depends: libc6, libgtk-4-1, libwebkitgtk-6.0-4, libgtk4-layer-shell0, libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, bubblewrap, xdg-dbus-proxy
+Depends: libc6, libgtk-4-1, libgtk4-layer-shell0, libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad
 Recommends: gstreamer1.0-gl
 Homepage: https://github.com/ShineBreaker/bot-glance
 Description: Native GTK4 multi-backend desktop companion for Alma and DeepSeek Harness
  A lightweight native GTK4 Wayland companion (desktop pet, floating badge or tray)
  connecting to local Alma and DeepSeek Harness backends, with a native four-page
- settings center and bundled DSH appearance, DS Bot adapter, and Alma bridge plugins.
+ settings center, the pluggable dsh:// frontend launcher, and the Alma bridge plugin.
 EOF
 chmod 0644 "$STAGE/DEBIAN/control"
 

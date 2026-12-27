@@ -210,20 +210,62 @@ pub fn session_path() -> Result<PathBuf, AuthError> {
 /// 应用配置目录：`$XDG_CONFIG_HOME/bot-glance`，未设置时是 `~/.config/bot-glance`。
 /// 空值或相对路径都算没有可用的配置目录：凭据不能落在随当前目录漂移的位置。
 pub fn config_dir() -> Result<PathBuf, AuthError> {
-    config_dir_from(
+    app_config_dir("bot-glance")
+}
+
+/// DSH 前端 dsh-glance 的配置目录：`$XDG_CONFIG_HOME/dsh-glance`。
+/// DSH 外观插件会把登录启动行同步到这里，bot-glance 的 DSH 后端可只读回退到这份凭据。
+pub fn frontend_config_dir() -> Result<PathBuf, AuthError> {
+    app_config_dir("dsh-glance")
+}
+
+fn app_config_dir(name: &str) -> Result<PathBuf, AuthError> {
+    config_dir_named_from(
+        name,
         std::env::var_os("XDG_CONFIG_HOME"),
         std::env::var_os("HOME"),
     )
 }
 
-fn config_dir_from(
+fn config_dir_named_from(
+    name: &str,
     config_home: Option<OsString>,
     home: Option<OsString>,
 ) -> Result<PathBuf, AuthError> {
     absolute_dir(config_home)
         .or_else(|| absolute_dir(home).map(|home| home.join(".config")))
         .ok_or(AuthError::NoConfigDir)
-        .map(|config_home| config_home.join("bot-glance"))
+        .map(|config_home| config_home.join(name))
+}
+
+#[cfg(test)]
+fn config_dir_from(
+    config_home: Option<OsString>,
+    home: Option<OsString>,
+) -> Result<PathBuf, AuthError> {
+    config_dir_named_from("bot-glance", config_home, home)
+}
+
+/// DSH 连接实际读取的 launch-url：优先 bot-glance 自己的凭据；缺失时只读回退到
+/// dsh-glance 的自动同步文件。写操作仍固定落到 bot-glance 自己的路径。
+pub fn resolve_launch_url_path() -> Result<PathBuf, AuthError> {
+    let own = launch_url_path()?;
+    if own.is_file() {
+        return Ok(own);
+    }
+    let frontend = frontend_config_dir()?.join("launch-url");
+    if frontend.is_file() {
+        return Ok(frontend);
+    }
+    Ok(own)
+}
+
+/// 与 [`resolve_launch_url_path`] 选中的配置目录配套的 session 路径。
+pub fn resolve_session_path() -> Result<PathBuf, AuthError> {
+    let Some(directory) = resolve_launch_url_path()?.parent().map(Path::to_path_buf) else {
+        return session_path();
+    };
+    Ok(directory.join("session"))
 }
 
 fn absolute_dir(value: Option<OsString>) -> Option<PathBuf> {

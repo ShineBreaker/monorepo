@@ -6,14 +6,10 @@ pub mod alma_focus;
 pub mod backend_runtime;
 pub mod blur;
 pub mod debug;
+pub mod dsh_frontend;
 pub mod file_watch;
 pub mod icons;
 pub mod logging;
-#[cfg(feature = "dsh-webview")]
-pub mod main_window;
-#[cfg(not(feature = "dsh-webview"))]
-#[path = "main_window_stub.rs"]
-pub mod main_window;
 pub mod pet;
 pub mod settings;
 pub mod style;
@@ -22,9 +18,8 @@ pub mod widget;
 pub mod window_types;
 
 use crate::dsh_client::{BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
-use crate::i18n::Localizable;
+use crate::window_types::BridgeSnapshot;
 use gtk4::prelude::*;
-use main_window::{BridgeSnapshot, MainWindow};
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::rc::Rc;
@@ -42,9 +37,6 @@ thread_local! {
 
     /// 当前 GTK 应用；插件安装完成后重建原生桌宠时需要它。
     static APPLICATION: RefCell<Option<gtk4::Application>> = const { RefCell::new(None) };
-
-    /// 主窗口连同它的 WebView 都在第一次打开时才创建；只能在 UI 线程上访问。
-    static MAIN_WINDOW: RefCell<Option<Rc<MainWindow>>> = const { RefCell::new(None) };
 
     /// 桌面伴侣：有可用桌宠素材时是桌宠，否则是默认形态的悬浮徽章。
     static COMPANION: RefCell<Option<Companion>> = const { RefCell::new(None) };
@@ -280,8 +272,8 @@ fn main() -> glib::ExitCode {
             COMPANION.with(|slot| *slot.borrow_mut() = Some(companion));
         }
         install_tray(application);
-        if dsh_main_available() && backend_runtime::startup_opens_main_window(&config) {
-            main_window(application).show();
+        if dsh_main_available() && config.dsh.open_on_startup {
+            open_dsh_main_window();
         }
         // 多后端运行时：共享一份 BackendManager；DSH bridge 只在 DSH 启用时启动，
         // Alma 实时流只在 Alma 启用时订阅；都关闭时保持静默常驻。
@@ -295,9 +287,6 @@ fn main() -> glib::ExitCode {
                 runtime.apply_startup();
             }
             Err(error) => log::error!("多后端运行时初始化失败，后端能力不可用：{error}"),
-        }
-        if config.backends.dsh.enabled {
-            refresh_glance_plugin_in_background(config.dsh.home.clone());
         }
     });
     application.connect_command_line(|application, command_line| {
@@ -334,10 +323,10 @@ fn dispatch(application: &gtk4::Application, command: Command) -> Option<String>
     match command {
         Command::OpenMain => {
             if dsh_main_available() {
-                main_window(application).show();
+                open_dsh_main_window();
             } else {
                 log::info!(
-                    "--open-main ignored: DSH main window unavailable; opening backend settings"
+                    "--open-main ignored: DSH frontend unavailable; opening backend settings"
                 );
                 settings::open_settings(settings::SettingsPage::Backends);
             }
@@ -345,10 +334,10 @@ fn dispatch(application: &gtk4::Application, command: Command) -> Option<String>
         Command::OpenSettings => settings::open_settings(settings::SettingsPage::Backends),
         Command::OpenSession(session_id) => {
             if dsh_main_available() {
-                main_window(application).open_session(&session_id);
+                open_dsh_session(&session_id);
             } else {
                 log::info!(
-                    "--open-session ignored: DSH main window unavailable; opening backend settings"
+                    "--open-session ignored: DSH frontend unavailable; opening backend settings"
                 );
                 settings::open_settings(settings::SettingsPage::Backends);
             }
@@ -382,38 +371,27 @@ fn dispatch(application: &gtk4::Application, command: Command) -> Option<String>
 /// 所以照日志的规矩先打码，保证这里永远不会出现凭据。
 fn status_report() -> String {
     let bridge = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone());
-    let window = MAIN_WINDOW.with(|slot| slot.borrow().clone());
-    let window = window.map_or_else(
-        || "main window: not created".to_owned(),
-        |window| window.describe(),
-    );
+    let config = current_config();
+    let frontend = if dsh_frontend::supports(&config.dsh.frontend) {
+        format!("dsh frontend: {}", config.dsh.frontend)
+    } else {
+        format!("dsh frontend: unsupported ({})", config.dsh.frontend)
+    };
     let companion = COMPANION.with(|slot| slot.borrow().clone());
     let companion = companion.map_or_else(
         || "companion: not created".to_owned(),
         |companion| companion.describe(),
     );
     format!(
-        "bridge: {}\n{window}\n{companion}",
+        "bridge: {}\n{frontend}\n{companion}",
         auth::redact_text(&format!("{bridge:?}"))
     )
 }
 
 /// `--eval` 的回答。页面脚本等于在本机已登录的 DSH 会话里动手脚，
 /// 所以常驻进程必须在 `BOT_GLANCE_DEBUG` 里点名 `eval` 才肯执行。
-fn evaluate_in_page(script: &str) -> String {
-    if !debug::flags().eval {
-        return i18n::t("core.cli.eval_denied");
-    }
-    let window = MAIN_WINDOW.with(|slot| slot.borrow().clone());
-    let Some(window) = window else {
-        return i18n::t("core.cli.no_main_window");
-    };
-    match window.evaluate(script) {
-        Ok(value) => value,
-        Err(error) => i18n::LocalizedMessage::new("core.cli.eval_failed")
-            .message("error", error.localize())
-            .render(i18n::active()),
-    }
+fn evaluate_in_page(_script: &str) -> String {
+    i18n::t("core.cli.eval_unavailable")
 }
 
 /// 当前 GTK 应用（设置中心窗口等按需创建窗口需要它）。
@@ -436,28 +414,45 @@ fn main_window_request(available: bool) -> MainWindowRequest {
     }
 }
 
-/// 统一守卫的「打开主窗口」入口：菜单/托盘/Quick Prompt 都走这里。
+/// 统一守卫的「打开 DSH 前端」入口：菜单/托盘/Quick Prompt 都走这里。
 pub(crate) fn open_main_or_degrade() {
     match main_window_request(dsh_main_available()) {
         MainWindowRequest::Open => open_dsh_main_window(),
         MainWindowRequest::DegradeToSettings => {
             log::info!(
-                "DSH main window unavailable (feature disabled or backend off); opening backend settings"
+                "DSH frontend unavailable (backend off or unsupported); opening backend settings"
             );
             settings::open_settings(settings::SettingsPage::Backends);
         }
     }
 }
 
-/// 打开 DSH 主窗口（仅 `dsh-webview` feature 且 DSH 后端启用时有入口）。
+/// 通过配置的 DSH 前端打开 `dsh://` 深链；目前只适配 dsh-glance。
+fn open_dsh_frontend_uri(uri: &str) {
+    let config = current_config();
+    let frontend = config.dsh.frontend.trim();
+    if let Err(error) = dsh_frontend::launch(frontend, uri) {
+        log::warn!("cannot open DSH frontend {frontend:?} with {uri}: {error}");
+        announce_companion(&error);
+    }
+}
+
+/// 打开 DSH 前端（上游 `dsh://open`）。
 pub(crate) fn open_dsh_main_window() {
     if !dsh_main_available() {
-        log::debug!("open_dsh_main_window skipped: DSH main window unavailable");
+        log::debug!("open_dsh_main_window skipped: DSH frontend unavailable");
         return;
     }
-    if let Some(application) = gtk_application() {
-        main_window(&application).show();
+    open_dsh_frontend_uri(&bot_glance_core::dsh_link::open_uri());
+}
+
+/// 打开 DSH 前端并直达指定会话（`dsh://session/<id>`，由 DSH 外观插件扩展）。
+pub(crate) fn open_dsh_session(session_id: &str) {
+    if !dsh_main_available() {
+        log::debug!("open_dsh_session skipped: DSH frontend unavailable");
+        return;
     }
+    open_dsh_frontend_uri(&bot_glance_core::dsh_link::session_uri(session_id));
 }
 /// 配置只加载一次；读不出来时用默认值继续，连接比配置文件更要紧。
 fn load_config() -> Rc<config::Config> {
@@ -496,9 +491,6 @@ fn apply_config_effects(config: &Rc<config::Config>, previous: Option<&config::C
     }
     if let Some(runtime) = runtime() {
         runtime.update_dsh_routing(config);
-    }
-    if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
-        window.apply_config(&config.main_window);
     }
     reconcile_companion(config, previous);
 }
@@ -665,11 +657,6 @@ fn handle_bridge_event(event: BridgeEvent) {
     if let BridgeEvent::Status(status) = &event {
         let status = BridgeSnapshot::from(status);
         LAST_BRIDGE_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
-        MAIN_WINDOW.with(|slot| {
-            if let Some(window) = slot.borrow().as_ref() {
-                window.on_bridge_status(&status);
-            }
-        });
         if matches!(status, BridgeSnapshot::Connected) {
             maybe_show_widget_hint();
         }
@@ -763,33 +750,6 @@ pub(crate) fn promote_to_native_pet_if_available() -> bool {
     true
 }
 
-/// 主窗口只有一个，第一次打开时才创建。
-fn main_window(application: &gtk4::Application) -> Rc<MainWindow> {
-    let existing = MAIN_WINDOW.with(|slot| slot.borrow().clone());
-    if let Some(window) = existing {
-        return window;
-    }
-    let config =
-        CONFIG.with(|slot| Rc::clone(slot.borrow().as_ref().expect("配置在激活时已经加载")));
-    let window = MainWindow::new(application, &config, reconnect_bridge);
-    MAIN_WINDOW.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&window)));
-    // 调试模式的 `heartbeat` 开关：主窗口开着时每两秒报一次状态。
-    if debug::flags().heartbeat {
-        let watched = Rc::downgrade(&window);
-        glib::timeout_add_seconds_local(2, move || {
-            if let Some(window) = watched.upgrade().filter(|window| window.is_visible()) {
-                log::debug!("{}", window.describe());
-            }
-            glib::ControlFlow::Continue
-        });
-    }
-    // 连接桥多半早已连上：把它最近的状态补给这个迟到的窗口。
-    if let Some(status) = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone()) {
-        window.on_bridge_status(&status);
-    }
-    window
-}
-
 /// 「立即重试」：让 DSH 连接桥清零重试计数，从头再来。
 fn reconnect_bridge() {
     if let Some(runtime) = runtime() {
@@ -833,7 +793,7 @@ fn install_tray(application: &gtk4::Application) {
 }
 
 /// 徽章与桌宠共用的应用层动作集合。
-fn shared_actions(application: &gtk4::Application) -> widget::Actions {
+fn shared_actions(_application: &gtk4::Application) -> widget::Actions {
     widget::Actions {
         // 右键菜单的「打开主窗口」从这里走；左键短按归输入面板。
         open_main: Rc::new(open_main_or_degrade),
@@ -860,10 +820,7 @@ fn shared_actions(application: &gtk4::Application) -> widget::Actions {
         }),
         // 每次现读 CONFIG：热重载后无需重建界面，绑定开关的状态立即反映到按钮与菜单上。
         ds_bot_bound: Rc::new(|| current_config().pet.ds_bot_bound()),
-        open_session: Rc::new({
-            let application = application.clone();
-            move |session_id| main_window(&application).open_session(&session_id)
-        }),
+        open_session: Rc::new(|session_id| open_dsh_session(&session_id)),
         open_settings: Rc::new(|| settings::open_settings(settings::SettingsPage::Backends)),
         open_settings_backends: Rc::new(|| {
             settings::open_settings(settings::SettingsPage::Backends);
@@ -974,57 +931,10 @@ pub(crate) fn open_alma_window(thread_id: Option<&str>) {
     });
 }
 
-/// 「打开 DSH 主窗口」入口可用条件：`dsh-webview` feature 编译且 DSH 后端已启用。
+/// 「打开 DSH 前端」入口可用条件：DSH 后端已启用且配置的前端受支持。
 fn dsh_main_available() -> bool {
-    cfg!(feature = "dsh-webview") && current_config().backends.dsh.enabled
-}
-
-/// bot-glance 启动后后台刷新已安装的 DSH 设置插件：只更新已装副本，不自动补装，也不阻塞 UI。
-fn refresh_glance_plugin_in_background(dsh_home: std::path::PathBuf) {
-    let spawned = std::thread::Builder::new()
-        .name("dsh-plugin-refresh".to_owned())
-        .spawn(move || match crate::onboarding::refresh_installed_glance_plugin(&dsh_home) {
-            crate::onboarding::PluginRefresh::NotInstalled => {}
-            crate::onboarding::PluginRefresh::UpToDate => {
-                log::debug!("DSH settings plugin is up to date");
-            }
-            crate::onboarding::PluginRefresh::Updated => {
-                log::info!("DSH settings plugin updated from the bundled copy");
-                // 已打开的页面拿不到新插件：DSH 不向已加载的页面推送插件更新。回主循环重挂一次。
-                glib::MainContext::default().invoke(|| {
-                    MAIN_WINDOW.with(|slot| {
-                        if let Some(window) = slot.borrow().clone() {
-                            window.reload_after_plugin_update();
-                        }
-                    });
-                });
-            }
-            crate::onboarding::PluginRefresh::Incompatible {
-                runtime,
-                requirement,
-            } => {
-                log::info!(
-                    "DSH settings plugin update skipped: dsh {runtime} does not satisfy engines.dsh {requirement}; keeping the installed copy"
-                );
-            }
-            crate::onboarding::PluginRefresh::Unavailable => {
-                log::debug!(
-                    "DSH settings plugin update skipped: bundled plugin, dsh, or version requirement unavailable"
-                );
-            }
-            crate::onboarding::PluginRefresh::Failed(detail) => match detail {
-                Some(detail) => {
-                    log::warn!(
-                        "DSH settings plugin update failed: {}",
-                        detail.render(i18n::active())
-                    );
-                }
-                None => log::warn!("DSH settings plugin update failed"),
-            },
-        });
-    if let Err(error) = spawned {
-        log::warn!("cannot start the DSH settings plugin update thread: {error}");
-    }
+    let config = current_config();
+    config.backends.dsh.enabled && dsh_frontend::supports(&config.dsh.frontend)
 }
 
 /// 桌面伴侣只有一个：按 `pet.resolved_mode()` 决定桌宠、极简徽章或隐藏；
@@ -1200,6 +1110,10 @@ fn truncate_text(text: &str) -> String {
 /// 会创建控件或窗口的测试共用的支撑。gtk-rs 要求 GTK 永远只在首次初始化它的那个线程上
 /// 使用，而 libtest 给每个测试各起一个线程；所以进程里只留一个 GTK 线程，测试把闭包交给它。
 #[cfg(test)]
+#[allow(
+    dead_code,
+    reason = "shared GTK test helpers used by different test modules"
+)]
 pub(crate) mod test_ui {
     use gtk4::gio::prelude::*;
     use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -1394,13 +1308,10 @@ pub(crate) mod test_ui {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        main_window_request, parse_command_line, status_report, Command, MainWindowRequest,
-        LAST_BRIDGE_STATUS,
-    };
+    use super::{parse_command_line, status_report, Command, LAST_BRIDGE_STATUS};
     use crate::dsh_client::{BridgeStatus, ConnectError};
     use crate::i18n::{self, Locale, LocalizedMessage};
-    use crate::main_window::BridgeSnapshot;
+    use crate::window_types::BridgeSnapshot;
     use std::collections::HashMap;
     use std::ffi::OsString;
     use std::fs;
@@ -1604,10 +1515,8 @@ mod tests {
         assert!(report.starts_with("bridge: Some(Failed(\""), "{report}");
         assert!(!report.contains("SecretTokenAbCdEfGh"), "{report}");
         assert!(report.contains("token=***EfGh"), "{report}");
-        assert!(
-            report.ends_with("\nmain window: not created\ncompanion: not created"),
-            "{report}"
-        );
+        assert!(report.contains("dsh frontend: dsh-glance"), "{report}");
+        assert!(report.ends_with("\ncompanion: not created"), "{report}");
     }
 
     #[test]
@@ -1672,15 +1581,6 @@ mod tests {
         config.pet.ds_bot_enabled = false;
         let routing = crate::prompt_routing_from_config(&config, &mut |_| None);
         assert_eq!(routing.ds_bot, crate::dsh_client::DsBotRouting::Off);
-    }
-
-    #[test]
-    fn dsh_main_unavailable_degrades_to_settings_instead_of_opening_window() {
-        assert_eq!(
-            main_window_request(false),
-            MainWindowRequest::DegradeToSettings
-        );
-        assert_eq!(main_window_request(true), MainWindowRequest::Open);
     }
 
     #[test]

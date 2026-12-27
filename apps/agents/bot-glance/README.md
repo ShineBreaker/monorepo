@@ -6,7 +6,7 @@
 
 **A featherweight native Wayland companion & multi-backend workspace for [DeepSeek Harness](https://github.com/deepseek-ai) and Alma.**
 
-Always one click away on your desktop. A native settings center manages backends, pets and interaction; the DSH frosted-glass workspace is enabled only on demand and frees its memory when idle.
+Always one click away on your desktop. A native settings center manages backends, pets and interaction; the DSH WebKit workspace now lives in the standalone `dsh-glance` package and is opened through `dsh://` deep links.
 
 <p>
   <a href="README.md"><strong>English</strong></a> ·
@@ -31,7 +31,7 @@ Keeping a full browser window open all day just to check on your local `dsh web`
 
 - **20–40 MB always-on presence** — Lives on your desktop as a minimal translucent badge (or an animated native desktop pet) with zero WebKit overhead.
 - **Multi-backend Quick Prompt from anywhere** — The Quick Prompt target chip follows the most recently active Bot or pins a specific Alma / DSH Bot. Click your companion or hit a global shortcut to send a prompt—or drop files straight onto it—without opening the main window.
-- **DSH main window on demand, auto-freed when idle** — The frosted-glass WebKit6 workspace is available only when the DSH backend is enabled and the `dsh-webview` feature is compiled in. Closing hides it; idle auto-destroy frees WebKit processes after 10 minutes. The Alma backend never needs WebKit.
+- **Pluggable DSH frontend via `dsh://`** — The DSH WebKit6 workspace moved to `dsh-glance` (`apps/agents/dsh-glance/`). Bot-glance generates upstream-compatible `dsh://open` / plugin-extended `dsh://session/<id>` links and launches `[dsh].frontend` (currently only `dsh-glance`). Bot-glance itself has no WebKit dependency.
 
 ---
 
@@ -62,7 +62,7 @@ Keeping a full browser window open all day just to check on your local `dsh web`
     <td width="50%" valign="top">
       <h3>🪟 Conditionally Available Frosted-Glass Main Window</h3>
       <p>
-        Lazy-loaded <strong>WebKit6</strong> DSH workspace with native Wayland background blur and translucent DSH shell styling, available only with the <code>dsh-webview</code> feature and the DSH backend enabled. Closing hides it; idle auto-destroy reclaims WebKit memory. Otherwise <code>--open-main</code> opens the backend page of the settings center; Alma never needs WebKit.
+        Opens the configured DSH frontend (`dsh-glance`) with <code>dsh://open</code> / <code>dsh://session/&lt;id&gt;</code> when the DSH backend is enabled; otherwise opens the backend settings page. WebKit and DSH appearance plugins live in the separate <code>dsh-glance</code> project.
       </p>
     </td>
   </tr>
@@ -70,13 +70,13 @@ Keeping a full browser window open all day just to check on your local `dsh web`
     <td width="50%" valign="top">
       <h3>🎛️ Native GTK4 Settings Center &amp; Bundled Plugins</h3>
       <p>
-        <code>bot-glance --open-settings</code> opens a four-page native settings center: <strong>Backends &amp; Plugins</strong> (DSH / Alma detection, hot switches, endpoints, plugin repair), <strong>Pet &amp; Appearance</strong> (pet selection and native Rust asset download), <strong>Assistant &amp; Interaction</strong>, and <strong>General</strong> (language, main-window preferences, config and log paths). Bundled plugins: the slimmed DSH appearance plugin (7 appearance fields plus <code>launch-url</code> sync), the DS Bot adapter plugin, and the zero-dependency Alma bridge plugin (<code>pet_notify</code> / <code>pet_express</code>).
+        <code>bot-glance --open-settings</code> opens a four-page native settings center: <strong>Backends &amp; Plugins</strong> (DSH / Alma detection, hot switches, endpoints, plugin repair), <strong>Pet &amp; Appearance</strong> (pet selection and native Rust asset download), <strong>Assistant &amp; Interaction</strong>, and <strong>General</strong> (language, DSH frontend selection/startup, config and log paths). Bundled plugin: the zero-dependency Alma bridge plugin (<code>pet_notify</code> / <code>pet_express</code>); DSH appearance plugins moved to <code>dsh-glance</code>.
       </p>
     </td>
     <td width="50%" valign="top">
       <h3>🔔 System Tray &amp; Bilingual UI</h3>
       <p>
-        Registers a native <code>StatusNotifierItem</code> tray icon with Settings, Quick prompt, Reconnect and Quit items; <em>Open main window</em> is shown only when compiled with <code>dsh-webview</code> and the DSH backend is enabled. Ships with <strong>English</strong> and <strong>简体中文</strong> interfaces (or follow the system locale, applied on restart); <code>ui.language</code> defaults to <code>zh-CN</code>.
+        Registers a native <code>StatusNotifierItem</code> tray icon with Settings, Quick prompt, Reconnect and Quit items; <em>Open DSH frontend</em> is shown when the DSH backend is enabled and the configured frontend is supported. Ships with <strong>English</strong> and <strong>简体中文</strong> interfaces (or follow the system locale, applied on restart); <code>ui.language</code> defaults to <code>zh-CN</code>.
       </p>
     </td>
   </tr>
@@ -105,11 +105,11 @@ Run `bot-glance` (or launch it from your app menu):
 bot-glance
 ```
 
-The companion starts as a floating badge or native desktop pet without opening the main window (<code>main_window.open_on_startup</code> defaults to <code>false</code>). Configure what you need:
+The companion starts as a floating badge or native desktop pet without opening the DSH frontend (<code>dsh.open_on_startup</code> defaults to <code>false</code>). Configure what you need:
 
-1. Run `bot-glance --open-settings` to open the **native settings center**: enable DSH or Alma on **Backends &amp; Plugins** (probe, hot switch, automatic bundled plugin install/update and connection), manage the pet and download assets (`dsh-pet` v0.4.14, native Rust download) on **Pet &amp; Appearance**, configure Quick Prompt on **Assistant &amp; Interaction**, and pick language (English / 简体中文 / follow system) plus main-window preferences on **General**.
-2. Run `bot-glance --open-main` when you want the DSH frosted-glass window. On first connection, if onboarding is incomplete, a **5-step wizard** installs the bundled **BOT Glance settings plugin** and **BOT Glance DS Bot adapter plugin** (automatic login sync on DSH 0.3.0+), recommends the DSH 0.4-compatible DS Bot `0.4.16-alpha.11` build, optionally downloads pet assets, and connects by restarting `dsh web` or pasting the startup line once.
-3. Without the `dsh-webview` feature or with the DSH backend disabled, `--open-main` / `--open-session` open the backend page of the settings center instead.
+1. Run `bot-glance --open-settings` to open the **native settings center**: enable DSH or Alma on **Backends &amp; Plugins** (probe, hot switch, automatic bundled plugin install/update and connection), manage the pet and download assets (`dsh-pet` v0.4.14, native Rust download) on **Pet &amp; Appearance**, configure Quick Prompt on **Assistant &amp; Interaction**, and pick language (English / 简体中文 / follow system) plus DSH frontend selection and startup toggle on **General**.
+2. Run `bot-glance --open-main` to launch the configured DSH frontend via `dsh://open`. First-time DSH plugin onboarding (appearance plugin, DS Bot adapter, launch-url sync) lives in `dsh-glance`.
+3. With the DSH backend disabled or an unsupported frontend, `--open-main` / `--open-session` open the backend page of the settings center instead.
 
 ### 3. Add a Wayland Keybinding (Optional, niri example)
 
@@ -127,8 +127,8 @@ binds {
 ```sh
 bot-glance                      # Start background daemon & desktop companion
 bot-glance --open-settings      # Open the native settings center (Backends & Plugins / Pet & Appearance / Assistant & Interaction / General)
-bot-glance --open-main          # Open or focus the DSH main window (falls back to backend settings when unavailable)
-bot-glance --open-session <ID>  # Open main window directly to a session
+bot-glance --open-main          # Open dsh://open via the configured DSH frontend (falls back to backend settings when unavailable)
+bot-glance --open-session <ID>  # Open dsh://session/<ID> in the configured DSH frontend
 bot-glance --toggle-prompt      # Toggle the Quick Prompt panel
 bot-glance --big-bang           # Open Big Bang word/sentence splitter from clipboard
 bot-glance --status             # Print connection, window, and companion status

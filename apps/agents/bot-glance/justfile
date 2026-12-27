@@ -87,7 +87,6 @@ code-fmt-check:
 [group('code')]
 code-arch:
     node scripts/check-module-boundaries.mjs
-    node scripts/check-private-write-contract.mjs
     node scripts/check-i18n.mjs
 
 # 运行 clippy（警告即错误）
@@ -134,7 +133,7 @@ app-run *ARGS:
     {{ guix }} {{ cargo_cmd }} build
     if [ "$debug" = 1 ]; then
       target/debug/bot-glance --quit >/dev/null 2>&1 || true
-      BOT_GLANCE_DEBUG=1 target/debug/bot-glance --open-main ${forwarded[@]+"${forwarded[@]}"}
+      BOT_GLANCE_DEBUG=1 target/debug/bot-glance ${forwarded[@]+"${forwarded[@]}"}
     else
       target/debug/bot-glance ${forwarded[@]+"${forwarded[@]}"}
     fi
@@ -148,8 +147,6 @@ app-run-release *ARGS:
 # 运行插件契约测试与 i18n 自检
 [group('test')]
 test-plugin:
-    node --test plugins/bot-glance-dsh-plugin/test/*.test.mjs
-    node --test plugins/bot-glance-dsbot-plugin/test/*.test.mjs
     node --test plugins/bot-glance-alma-plugin/test/*.test.mjs
     node scripts/check-i18n.mjs --self-test
 

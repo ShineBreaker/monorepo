@@ -1,5 +1,8 @@
 # User Guide
 
+> **拆分说明**：DSH WebKit6 主窗口、DSH 外观插件与 `[main_window]`/`[theme]` 配置已迁至独立项目 [`dsh-glance`](../dsh-glance/GUIDE.md)（`~/.config/dsh-glance`）。本文中涉及内置 WebKit 主窗口/插件的段落为历史说明；bot-glance 现在将 `--open-main` / `--open-session` 与 Quick Prompt/提醒条跳转统一转为 `dsh://open` / `dsh://session/<id>` 深链，交给 `[dsh].frontend` 配置的前端（当前仅 `dsh-glance`）。
+
+
 This guide covers installation, first-run onboarding, multi-backend usage (DSH and Alma), DSH authentication, daily desktop companion controls, the native settings center, CLI commands, and Wayland compositor integration.
 
 ## Installation
@@ -45,7 +48,7 @@ Packaged binaries run directly in a normal shell without `guix shell`. The packa
 Configuration is split between two on-demand entry points:
 
 - `bot-glance --open-settings` opens the native GTK4 settings center (four pages, no WebKit dependency) for DSH / Alma backends, pets and assets, Quick Prompt interaction, language and main-window preferences. See [Settings Center](#settings-center).
-- `bot-glance --open-main` opens the DSH main window when it is available (`dsh-webview` compiled in and `backends.dsh.enabled = true`). Otherwise it opens the backend page of the settings center; `--open-session` falls back the same way.
+- `bot-glance --open-main` launches `dsh://open` through the configured DSH frontend (`dsh-glance`); `--open-session <id>` launches `dsh://session/<id>`. With the DSH backend disabled or an unsupported frontend it falls back to the backend page of the settings center.
 
 When the DSH main window is available and onboarding is not completed, the main window shows a 5-step setup wizard:
 

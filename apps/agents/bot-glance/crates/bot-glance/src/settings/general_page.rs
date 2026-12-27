@@ -1,10 +1,10 @@
-//! 页 4「通用」：界面语言分段选择、DSH 主窗口偏好（仅启用 DSH 且启用 `dsh-webview` 时显示）、
+//! 页 4「通用」：界面语言分段选择、DSH 前端选择与启动行为（DSH 启用时显示）、
 //! 配置与日志目录操作，以及带实时汇总反馈的后端重探测。
 
 use super::model::{error_line, save_error_line, status_badge};
 use super::{
     body_label, heading_label, muted_label, open_with_default_app, page_shell, row_divider,
-    secondary_button, section_card, setting_row, settings_spin_button, settings_switch,
+    secondary_button, section_card, setting_row, settings_switch,
 };
 use crate::backend_runtime::{backend_display_name, RuntimeCommand, RuntimeOutcome};
 use crate::i18n;
@@ -20,8 +20,7 @@ pub struct GeneralPage {
     language_en: gtk4::Button,
     dsh_section: gtk4::Box,
     open_on_startup: gtk4::Switch,
-    idle_destroy_enabled: gtk4::Switch,
-    idle_destroy_secs: gtk4::SpinButton,
+    frontend_dropdown: gtk4::DropDown,
     config_path_label: gtk4::Label,
     logs_path_label: gtk4::Label,
     open_config_button: gtk4::Button,
@@ -57,33 +56,26 @@ impl GeneralPage {
             ));
             content.append(&language_card);
 
-            // 二、DSH 主窗口偏好（仅 dsh-webview 且 DSH 后端启用时显示）。
+            // 二、DSH 前端选择与启动行为（DSH 后端启用时显示）。
             let dsh_section = section_card();
-            dsh_section.append(&heading_label(&i18n::t("wt.settings.dsh_window_title")));
+            dsh_section.append(&heading_label(&i18n::t("wt.settings.dsh_frontend_title")));
+            let frontend_dropdown = gtk4::DropDown::from_strings(crate::dsh_frontend::SUPPORTED);
+            frontend_dropdown.set_valign(gtk4::Align::Center);
+            frontend_dropdown.update_property(&[gtk4::accessible::Property::Label(&i18n::t(
+                "wt.settings.dsh_frontend_label",
+            ))]);
+            dsh_section.append(&setting_row(
+                &i18n::t("wt.settings.dsh_frontend_label"),
+                Some(&i18n::t("wt.settings.dsh_frontend_help")),
+                &frontend_dropdown,
+            ));
+            dsh_section.append(&row_divider());
             let open_on_startup = settings_switch();
-            open_on_startup.set_active(config.main_window.open_on_startup);
+            open_on_startup.set_active(config.dsh.open_on_startup);
             dsh_section.append(&setting_row(
                 &i18n::t("wt.settings.dsh_open_on_startup"),
                 None,
                 &open_on_startup,
-            ));
-
-            dsh_section.append(&row_divider());
-            let idle_destroy_enabled = settings_switch();
-            idle_destroy_enabled.set_active(config.main_window.idle_destroy_enabled);
-            dsh_section.append(&setting_row(
-                &i18n::t("wt.settings.dsh_idle_destroy"),
-                None,
-                &idle_destroy_enabled,
-            ));
-
-            dsh_section.append(&row_divider());
-            let idle_destroy_secs = settings_spin_button(60.0, 86400.0, 60.0);
-            idle_destroy_secs.set_value(config.main_window.idle_destroy_secs as f64);
-            dsh_section.append(&setting_row(
-                &i18n::t("wt.settings.dsh_idle_secs"),
-                None,
-                &idle_destroy_secs,
             ));
             content.append(&dsh_section);
 
@@ -140,8 +132,7 @@ impl GeneralPage {
                 language_en,
                 dsh_section,
                 open_on_startup,
-                idle_destroy_enabled,
-                idle_destroy_secs,
+                frontend_dropdown,
                 config_path_label,
                 logs_path_label,
                 open_config_button,
@@ -194,13 +185,13 @@ impl GeneralPage {
                     return;
                 }
                 let active = switch.is_active();
-                match crate::update_config(|config| config.main_window.open_on_startup = active) {
+                match crate::update_config(|config| config.dsh.open_on_startup = active) {
                     Ok(_) => page.set_feedback(&i18n::t("wt.settings.saved"), false),
                     Err(detail) => {
                         page.updating.set(true);
-                        switch.set_active(crate::current_config().main_window.open_on_startup);
+                        switch.set_active(crate::current_config().dsh.open_on_startup);
                         page.updating.set(false);
-                        let section = i18n::t("wt.settings.dsh_window_title");
+                        let section = i18n::t("wt.settings.dsh_frontend_title");
                         page.set_feedback(&save_error_line(&section, &detail), true);
                     }
                 }
@@ -208,55 +199,37 @@ impl GeneralPage {
         }
         {
             let page = weak.clone();
-            self.idle_destroy_enabled
-                .connect_active_notify(move |switch| {
+            self.frontend_dropdown
+                .connect_selected_notify(move |dropdown| {
                     let Some(page) = page.upgrade() else {
                         return;
                     };
                     if page.updating.get() {
                         return;
                     }
-                    let active = switch.is_active();
-                    match crate::update_config(|config| {
-                        config.main_window.idle_destroy_enabled = active;
-                    }) {
+                    let Some(choice) = crate::dsh_frontend::SUPPORTED
+                        .get(dropdown.selected() as usize)
+                        .copied()
+                    else {
+                        return;
+                    };
+                    let choice = choice.to_owned();
+                    match crate::update_config(|config| config.dsh.frontend = choice.clone()) {
                         Ok(_) => page.set_feedback(&i18n::t("wt.settings.saved"), false),
                         Err(detail) => {
+                            let current = crate::current_config().dsh.frontend.clone();
+                            let index = crate::dsh_frontend::SUPPORTED
+                                .iter()
+                                .position(|item| *item == current)
+                                .unwrap_or(0) as u32;
                             page.updating.set(true);
-                            switch.set_active(
-                                crate::current_config().main_window.idle_destroy_enabled,
-                            );
+                            dropdown.set_selected(index);
                             page.updating.set(false);
-                            let section = i18n::t("wt.settings.dsh_window_title");
+                            let section = i18n::t("wt.settings.dsh_frontend_title");
                             page.set_feedback(&save_error_line(&section, &detail), true);
                         }
                     }
                 });
-        }
-        {
-            let page = weak.clone();
-            let updating = Rc::clone(&self.updating);
-            self.idle_destroy_secs.connect_value_changed(move |spin| {
-                if updating.get() {
-                    return;
-                }
-                let Some(page) = page.upgrade() else {
-                    return;
-                };
-                let value = spin.value().round().clamp(1.0, 86400.0) as u64;
-                match crate::update_config(|config| config.main_window.idle_destroy_secs = value) {
-                    Ok(_) => page.set_feedback(&i18n::t("wt.settings.saved"), false),
-                    Err(detail) => {
-                        updating.set(true);
-                        spin.set_value(
-                            crate::current_config().main_window.idle_destroy_secs as f64,
-                        );
-                        updating.set(false);
-                        let section = i18n::t("wt.settings.dsh_window_title");
-                        page.set_feedback(&save_error_line(&section, &detail), true);
-                    }
-                }
-            });
         }
         self.open_config_button.connect_clicked(move |_| {
             if let Ok(path) = crate::config::config_path() {
@@ -336,15 +309,14 @@ impl GeneralPage {
     pub fn refresh(self: &Rc<Self>) {
         let config = crate::current_config();
         self.refresh_language_controls();
-        let dsh_window_visible = cfg!(feature = "dsh-webview") && config.backends.dsh.enabled;
-        self.dsh_section.set_visible(dsh_window_visible);
+        self.dsh_section.set_visible(config.backends.dsh.enabled);
         self.updating.set(true);
-        self.open_on_startup
-            .set_active(config.main_window.open_on_startup);
-        self.idle_destroy_enabled
-            .set_active(config.main_window.idle_destroy_enabled);
-        self.idle_destroy_secs
-            .set_value(config.main_window.idle_destroy_secs as f64);
+        self.open_on_startup.set_active(config.dsh.open_on_startup);
+        let frontend_index = crate::dsh_frontend::SUPPORTED
+            .iter()
+            .position(|item| *item == config.dsh.frontend.trim())
+            .unwrap_or(0) as u32;
+        self.frontend_dropdown.set_selected(frontend_index);
         self.updating.set(false);
         let config_text = config_path_text();
         if self.config_path_label.label() != config_text {

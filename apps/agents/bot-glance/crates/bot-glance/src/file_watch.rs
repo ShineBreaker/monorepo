@@ -31,12 +31,12 @@ fn touches_path(watched: &Path, file: Option<&Path>, other_file: Option<&Path>) 
 
 /// 凭据文件（launch-url / session）出现或更新时，只有连接桥已经放弃（5 次重试都失败）
 /// 或停在缺凭据的等待状态才需要立即重连；正在重试期间它会自己重新读取凭据，已连接时也不必打断。
-fn should_retry_after_credentials(status: Option<&crate::main_window::BridgeSnapshot>) -> bool {
+fn should_retry_after_credentials(status: Option<&crate::window_types::BridgeSnapshot>) -> bool {
     matches!(
         status,
         Some(
-            crate::main_window::BridgeSnapshot::Failed(_)
-                | crate::main_window::BridgeSnapshot::NeedsSetup(_)
+            crate::window_types::BridgeSnapshot::Failed(_)
+                | crate::window_types::BridgeSnapshot::NeedsSetup(_)
         )
     )
 }
@@ -49,10 +49,16 @@ pub fn install(on_config_changed: Rc<dyn Fn()>, on_credentials_changed: Rc<dyn F
     let Some(directory) = path.parent() else {
         return;
     };
-    let credential_paths: Vec<_> = [auth::launch_url_path().ok(), auth::session_path().ok()]
-        .into_iter()
-        .flatten()
-        .collect();
+    let frontend_dir = auth::frontend_config_dir().ok();
+    let credential_paths: Vec<_> = [
+        auth::launch_url_path().ok(),
+        auth::session_path().ok(),
+        frontend_dir.as_ref().map(|dir| dir.join("launch-url")),
+        frontend_dir.as_ref().map(|dir| dir.join("session")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let monitor = match gio::File::for_path(directory)
         .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
     {
@@ -149,7 +155,7 @@ pub fn watch_pet_assets(on_changed: Rc<dyn Fn()>) {
 
 /// 凭据文件变化且桥已经停在失败状态时，从头再连一次。
 pub fn retry_bridge_after_credentials(
-    status: Option<&crate::main_window::BridgeSnapshot>,
+    status: Option<&crate::window_types::BridgeSnapshot>,
     reconnect: &dyn Fn(),
 ) {
     if should_retry_after_credentials(status) {
@@ -162,7 +168,7 @@ pub fn retry_bridge_after_credentials(
 mod tests {
     use super::{retry_bridge_after_credentials, touches_path};
     use crate::i18n::LocalizedMessage;
-    use crate::main_window::BridgeSnapshot;
+    use crate::window_types::BridgeSnapshot;
     use std::path::Path;
 
     /// 直接写入与原子替换都要触发重载：同目录 rename 在目录监视器里是 RENAMED，

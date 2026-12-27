@@ -330,8 +330,8 @@ impl CredentialPaths {
     /// 应用配置目录下的默认位置；没有可用的配置目录时与读不出凭据同样报告。
     fn resolve() -> Result<Self, ConnectError> {
         Ok(Self {
-            launch_url: auth::launch_url_path()?,
-            session: auth::session_path()?,
+            launch_url: auth::resolve_launch_url_path()?,
+            session: auth::resolve_session_path()?,
         })
     }
 }

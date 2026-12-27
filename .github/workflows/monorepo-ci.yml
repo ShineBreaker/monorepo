@@ -131,7 +131,7 @@ jobs:
       - name: Install Agenote Emacs compiler
         if: matrix.profile == 'python'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends emacs-nox
-      - name: Install bot-glance native dependencies
+      - name: Install desktop native dependencies
         if: matrix.profile == 'rust-desktop'
         run: |
           sudo apt-get update

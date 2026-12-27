@@ -1,0 +1,17 @@
+{
+  "core.cli.invalid_utf8": "命令行参数不是有效的 UTF-8",
+  "core.cli.unknown_argument": "无法识别的参数：{other}",
+  "core.hint.pet_text": "短按：快捷输入 · 长按：拖动 · 右键：菜单",
+  "core.hint.widget_status": "短按输入 · 长按拖动 · 右键菜单",
+  "core.hint.widget_title": "操作提示",
+  "core.prompt.bridge_closed": "连接已断开",
+  "core.prompt.bridge_not_started": "尚未连接，请稍后再试",
+  "core.config.missing_file": "配置无法重新加载：{path} 不存在或不是普通文件",
+  "common.backend_notice_title": "后端提醒",
+  "core.alma.open_failed": "打开 Alma 窗口失败：{reason}",
+  "core.alma.no_display": "没有可用的图形显示",
+  "core.alma.no_handler": "未找到 alma:// 链接处理程序",
+  "core.cli.usage": "用法：dsh-glance [dsh://open | dsh://session/<会话ID>]\n  dsh://open             显示并聚焦主窗口（上游协议）\n  dsh://session/<ID>     打开指定会话\n  --help                 显示帮助\n  --version              显示版本",
+  "core.cli.eval_failed": "页面未响应：{error}",
+  "core.dsh.exchange_failed": "DSH 登录交换返回 HTTP {status}"
+}

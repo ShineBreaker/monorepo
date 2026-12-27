@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=dsh-glance
+Name[zh_CN]=dsh-glance
+Comment=Native GTK4 DSH web frontend shell
+Comment[zh_CN]=原生 GTK4 的 DeepSeek Harness Web 前端外壳
+Icon=dsh-glance
+Exec=@out@/bin/dsh-glance %u
+TryExec=@out@/bin/dsh-glance
+Terminal=false
+Categories=Utility;
+MimeType=x-scheme-handler/dsh;
+StartupNotify=false
+StartupWMClass=org.dsh.Glance
+DBusActivatable=false

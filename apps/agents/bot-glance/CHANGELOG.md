@@ -8,6 +8,10 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+### Changed
+
+- Split the DSH WebKit6 frontend, its appearance plugins and `[main_window]`/`[theme]` configuration out into the standalone `dsh-glance` package. Bot-glance no longer depends on WebKit6; `--open-main`, `--open-session`, Quick Prompt and toast opens now generate `dsh://open` / `dsh://session/<id>` deep links and launch the configured `[dsh].frontend` (currently only `dsh-glance`).
+
 ### Added
 
 - New BOT Glance application icon: a friendly flat teal squircle with a speech-bubble bot face, glancing eyes and a warm amber antenna; rendered to the 512px PNG and 32/64px SNI tray bitmaps.

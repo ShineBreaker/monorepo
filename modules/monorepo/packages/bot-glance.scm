@@ -109,32 +109,8 @@
              (mkdir-p (dirname png))
              (copy-file "assets/bot-glance.svg" svg)
              (copy-file "assets/bot-glance.png" png))))
-       ;; DSH 设置插件是纯 JS，不需要在构建期跑 Node；只安装运行时文件，测试留在仓库里。
-       (add-after 'install 'install-bot-glance-dsh-plugin
-         (lambda* (#:key outputs #:allow-other-keys)
-           (let* ((out (assoc-ref outputs "out"))
-                  (plugin (string-append out "/share/bot-glance/plugin")))
-             (mkdir-p (string-append plugin "/lib"))
-            (for-each (lambda (file)
-                        (copy-file (string-append "plugins/bot-glance-dsh-plugin/" file)
-                                   (string-append plugin "/" file)))
-                      '("cordis.patch.yml" "package.json"))
-            (copy-recursively "plugins/bot-glance-dsh-plugin/lib"
-                              (string-append plugin "/lib")))))
-       ;; DS Bot 适配是包内附带的第二个 DSH 插件：只装运行时文件，测试留在仓库里。
-       (add-after 'install-bot-glance-dsh-plugin 'install-bot-glance-dsbot-plugin
-         (lambda* (#:key outputs #:allow-other-keys)
-           (let* ((out (assoc-ref outputs "out"))
-                  (plugin (string-append out "/share/bot-glance/dsbot-plugin")))
-             (mkdir-p (string-append plugin "/lib"))
-            (for-each (lambda (file)
-                        (copy-file (string-append "plugins/bot-glance-dsbot-plugin/" file)
-                                   (string-append plugin "/" file)))
-                      '("cordis.patch.yml" "package.json"))
-            (copy-recursively "plugins/bot-glance-dsbot-plugin/lib"
-                              (string-append plugin "/lib")))))
        ;; Alma 桌宠桥接插件：纯 JS/TS 文件，不需要构建期 Node。
-       (add-after 'install-bot-glance-dsbot-plugin 'install-bot-glance-alma-plugin
+       (add-after 'install 'install-bot-glance-alma-plugin
          (lambda* (#:key outputs #:allow-other-keys)
            (let* ((out (assoc-ref outputs "out"))
                   (plugin (string-append out "/share/bot-glance/alma-plugin")))
@@ -170,7 +146,6 @@
   (list oniguruma
         (list zstd "lib")
         gtk
-                webkitgtk
                 gtk4-layer-shell
                 wayland
                 librsvg
@@ -183,7 +158,7 @@
                 bash-minimal
                 glibc-utf8-locales)))
  (native-inputs (list pkg-config wayland-protocols))
- (synopsis "Native GTK4 companion and on-demand WebKit shell for DeepSeek Harness")
- (description "bot-glance provides a lightweight native GTK4 floating widget and an on-demand WebKitGTK main window for a local DeepSeek Harness web service.")
+ (synopsis "Native GTK4 desktop companion for Alma and DeepSeek Harness")
+ (description "bot-glance provides a lightweight native GTK4 desktop pet, quick prompt, toasts and multi-backend bot management for Alma and DeepSeek Harness.")
  (home-page #f)
  (license mitnc-1.0)))

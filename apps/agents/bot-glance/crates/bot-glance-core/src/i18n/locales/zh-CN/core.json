@@ -15,5 +15,8 @@
   "common.backend_notice_title": "后端提醒",
   "core.alma.open_failed": "打开 Alma 窗口失败：{reason}",
   "core.alma.no_display": "没有可用的图形显示",
-  "core.alma.no_handler": "未找到 alma:// 链接处理程序"
+  "core.alma.no_handler": "未找到 alma:// 链接处理程序",
+  "core.dsh_frontend.unsupported": "不支持的 DSH 前端：{frontend}",
+  "core.dsh_frontend.open_failed": "打开 DSH 前端失败（{frontend}）：{reason}",
+  "core.cli.eval_unavailable": "DSH 前端已拆分为外部程序，--eval 不再可用"
 }

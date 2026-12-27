@@ -1,6 +1,6 @@
 //! 主窗口类型：连接桥快照与 WebView 操作错误。
 //!
-//! 放在 `main_window` 之外，使关闭 `dsh-webview` feature 时桥状态与错误类型仍然可用。
+//! 供 bot-glance 本体的桥状态展示与文件监视使用。
 
 use crate::dsh_client::BridgeStatus;
 use crate::i18n::{self, Locale, Localizable, LocalizedMessage};

@@ -40,7 +40,7 @@ use crate::backend_runtime::{PromptTarget, PromptTargetState};
 use crate::config::{self, WidgetConfig};
 use crate::dsh_client::SessionEvent;
 use crate::i18n;
-use crate::main_window::BridgeSnapshot;
+use crate::window_types::BridgeSnapshot;
 use bot_glance_core::backend::{BackendId, BotEvent, BotRunState, PetAction};
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -959,7 +959,7 @@ mod tests {
     use crate::config::WidgetConfig;
     use crate::dsh_client::SessionEvent;
     use crate::i18n::{self, Locale, LocalizedMessage};
-    use crate::main_window::BridgeSnapshot;
+    use crate::window_types::BridgeSnapshot;
     use bot_glance_core::backend::BotRunState;
     use gtk4::prelude::*;
     use gtk4_layer_shell::{Edge, Layer, LayerShell};
@@ -1026,11 +1026,11 @@ mod tests {
         );
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.tray.menu_open_main"),
-            "打开主窗口"
+            "打开 DSH 前端"
         );
         assert_eq!(
             i18n::t_in(Locale::En, "wt.tray.menu_open_main"),
-            "Open main window"
+            "Open DSH frontend"
         );
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.tray.menu_quick_prompt"),
@@ -1068,11 +1068,11 @@ mod tests {
         );
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.widget.menu_open_main"),
-            "打开主窗口"
+            "打开 DSH 前端"
         );
         assert_eq!(
             i18n::t_in(Locale::En, "wt.widget.menu_open_main"),
-            "Open main window"
+            "Open DSH frontend"
         );
         assert_eq!(i18n::t_in(Locale::ZhCn, "wt.widget.menu_quit"), "退出");
         assert_eq!(i18n::t_in(Locale::En, "wt.widget.menu_quit"), "Quit");

@@ -32,6 +32,7 @@ class RegistryTests(unittest.TestCase):
                 "agenote-cindy",
                 "agenote-hooks",
                 "bot-glance",
+                "dsh-glance",
                 "dsh-tui",
                 "pi-ui",
                 "crossinbox",

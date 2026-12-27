@@ -398,10 +398,7 @@ mod tests {
         assert!(detections
             .iter()
             .any(|(id, d)| *id == BackendId::Dsh && *d == BackendDetection::NotInstalled));
-        assert_eq!(
-            manager.plugin_state(BackendId::Dsh),
-            PluginState::NotInstalled
-        );
+        assert_eq!(manager.plugin_state(BackendId::Dsh), PluginState::Active);
         assert_eq!(manager.plugin_state(BackendId::Alma), PluginState::Active);
         assert!(manager.capabilities(BackendId::Alma).pet_control_tool);
         assert!(manager.capabilities(BackendId::Dsh).webview_host);

@@ -54,11 +54,13 @@ class VersionTests(unittest.TestCase):
     def test_validate_version_rejects_non_semver_for_rust_projects(self) -> None:
         release.validate_version("bot-glance", "1.2.0-rc.1")
         release.validate_version("dsh-tui", "1.2.0")
+        release.validate_version("dsh-glance", "1.2.0")
         release.validate_version("nosdshell", "1.7.7.4")
         with self.assertRaises(release.ReleaseError):
             release.validate_version("bot-glance", "1.2")
         with self.assertRaises(release.ReleaseError):
             release.validate_version("dsh-tui", "1.2")
+            release.validate_version("dsh-glance", "1.2")
         with self.assertRaises(release.ReleaseError):
             release.validate_version("nosdshell", "1.2.3-beta")
 
@@ -150,8 +152,6 @@ class VersionFileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             pkg = Path(directory) / "apps/agents/bot-glance"
             for rel in (
-                "plugins/bot-glance-dsh-plugin",
-                "plugins/bot-glance-dsbot-plugin",
                 "plugins/bot-glance-alma-plugin",
             ):
                 (pkg / rel).mkdir(parents=True)
@@ -166,13 +166,6 @@ class VersionFileTests(unittest.TestCase):
                 '[[package]]\nname = "serde"\nversion = "1.0.0"\n',
                 encoding="utf-8",
             )
-            (pkg / "plugins/bot-glance-dsh-plugin/package.json").write_text(
-                '{"name": "bot-glance-dsh-plugin", "version": "1.3.2"}\n', encoding="utf-8"
-            )
-            (pkg / "plugins/bot-glance-dsbot-plugin/package.json").write_text(
-                '{"name": "bot-glance-dsbot-plugin", "version": "1.3.2"}\n',
-                encoding="utf-8",
-            )
             (pkg / "plugins/bot-glance-alma-plugin/manifest.json").write_text(
                 '{"id": "bot-glance", "version": "1.3.2"}\n', encoding="utf-8"
             )
@@ -183,8 +176,6 @@ class VersionFileTests(unittest.TestCase):
                 {
                     pkg / "Cargo.toml",
                     pkg / "Cargo.lock",
-                    pkg / "plugins/bot-glance-dsh-plugin/package.json",
-                    pkg / "plugins/bot-glance-dsbot-plugin/package.json",
                     pkg / "plugins/bot-glance-alma-plugin/manifest.json",
                 },
             )
@@ -193,6 +184,39 @@ class VersionFileTests(unittest.TestCase):
                 self.assertIn(expected, text)
             self.assertEqual(changes[pkg / "Cargo.lock"].count('version = "1.3.3"'), 2)
             self.assertIn('name = "serde"\nversion = "1.0.0"', changes[pkg / "Cargo.lock"])
+
+    def test_dsh_glance_updates_package_plugins_and_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            pkg = Path(directory) / "apps/agents/dsh-glance"
+            for rel in ("plugins/dsh-glance-plugin", "plugins/dsh-glance-dsbot-plugin"):
+                (pkg / rel).mkdir(parents=True)
+            (pkg / "Cargo.toml").write_text(
+                '[package]\nname = "dsh-glance"\nversion = "0.1.0"\nedition = "2021"\n',
+                encoding="utf-8",
+            )
+            (pkg / "Cargo.lock").write_text(
+                '[[package]]\nname = "dsh-glance"\nversion = "0.1.0"\n', encoding="utf-8"
+            )
+            (pkg / "plugins/dsh-glance-plugin/package.json").write_text(
+                '{"name": "dsh-glance-plugin", "version": "0.1.0"}\n', encoding="utf-8"
+            )
+            (pkg / "plugins/dsh-glance-dsbot-plugin/package.json").write_text(
+                '{"name": "dsh-glance-dsbot-plugin", "version": "0.1.0"}\n', encoding="utf-8"
+            )
+            self.assertEqual(release._project_current("dsh-glance", pkg), "0.1.0")
+            changes = release._update_project("dsh-glance", "0.1.1", pkg)
+            self.assertEqual(
+                set(changes),
+                {
+                    pkg / "Cargo.toml",
+                    pkg / "Cargo.lock",
+                    pkg / "plugins/dsh-glance-plugin/package.json",
+                    pkg / "plugins/dsh-glance-dsbot-plugin/package.json",
+                },
+            )
+            for path, text in changes.items():
+                expected = '"version": "0.1.1"' if path.suffix == ".json" else 'version = "0.1.1"'
+                self.assertIn(expected, text)
 
     def test_dsh_tui_updates_package_cargo_and_lock(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

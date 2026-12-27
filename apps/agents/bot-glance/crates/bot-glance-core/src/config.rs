@@ -16,17 +16,8 @@ url = "http://127.0.0.1:3080/"
 home = "~/.dsh"
 retry_max_attempts = 5
 retry_step_secs = 5
-
-[main_window]
-width = 1100
-height = 760
-opacity = 0.90
-blur = true
-blur_radius = 20
-inject_transparent_css = true
+frontend = "dsh-glance" # DSH frontend to open; currently only dsh-glance is supported
 open_on_startup = false
-idle_destroy_enabled = true
-idle_destroy_secs = 600
 
 [widget]
 layer = "top" # "top" or "overlay"
@@ -51,11 +42,6 @@ ds_bot_id = "" # bot id or name to bind; empty keeps the native session flow
 ds_bot_endpoint = "" # DS-Bot API base URL; empty auto-discovers from $DSH_HOME/bot/api-endpoint.json
 ds_bot_token = "" # DS-Bot Bearer token; empty reads the DS_BOT_API_TOKEN environment variable
 
-[theme]
-palette = "dsh" # dsh, onedark, nord, solarized-dark, solarized-light, gruvbox-dark, gruvbox-light, github, default-dark, default-light, custom
-variant = "base24" # "base24" or "base16"; base24 adds two darker backgrounds and bright accent variants
-custom_colors = "" # 16 or 24 CSS colors as a JSON array string; used when palette = "custom"
-
 [ui]
 language = "zh-CN"   # "zh-CN", "en", or "auto" (follow system locale)
 "#;
@@ -64,11 +50,8 @@ language = "zh-CN"   # "zh-CN", "en", or "auto" (follow system locale)
 #[serde(default)]
 pub struct Config {
     pub dsh: DshConfig,
-    pub main_window: MainWindowConfig,
     pub widget: WidgetConfig,
     pub pet: PetConfig,
-    #[serde(default)]
-    pub theme: ThemeConfig,
     #[serde(default)]
     pub ui: UiConfig,
     #[serde(default)]
@@ -83,20 +66,10 @@ pub struct DshConfig {
     pub home: PathBuf,
     pub retry_max_attempts: usize,
     pub retry_step_secs: u64,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
-pub struct MainWindowConfig {
-    pub width: i32,
-    pub height: i32,
-    pub opacity: f64,
-    pub blur: bool,
-    pub blur_radius: u32,
-    pub inject_transparent_css: bool,
+    /// 打开 DSH 前端时使用的实现 id；目前只支持 "dsh-glance"。
+    pub frontend: String,
+    /// 启动 bot-glance 时是否自动拉起配置的 DSH 前端。
     pub open_on_startup: bool,
-    pub idle_destroy_enabled: bool,
-    pub idle_destroy_secs: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -172,26 +145,6 @@ pub struct PetPosition {
     pub y: i32,
 }
 
-/// 由 DSH 设置插件注入主界面的配色方案；palette 为预设名，variant 为 base16/base24，
-/// custom_colors 为 16 或 24 色 JSON 数组串。
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
-pub struct ThemeConfig {
-    pub palette: String,
-    pub variant: String,
-    pub custom_colors: String,
-}
-
-impl Default for ThemeConfig {
-    fn default() -> Self {
-        Self {
-            palette: "dsh".to_owned(),
-            variant: "base24".to_owned(),
-            custom_colors: String::new(),
-        }
-    }
-}
-
 /// 界面语言配置：`language` 仅接受 `"zh-CN"`、`"en"` 或 `"auto"`；重启生效。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
@@ -251,22 +204,8 @@ impl Default for DshConfig {
                 .unwrap_or_else(|| PathBuf::from("~/.dsh")),
             retry_max_attempts: crate::retry::MAX_RETRIES,
             retry_step_secs: crate::retry::RETRY_STEP_SECS,
-        }
-    }
-}
-
-impl Default for MainWindowConfig {
-    fn default() -> Self {
-        Self {
-            width: 1100,
-            height: 760,
-            opacity: 0.90,
-            blur: true,
-            blur_radius: 20,
-            inject_transparent_css: true,
+            frontend: "dsh-glance".to_owned(),
             open_on_startup: false,
-            idle_destroy_enabled: true,
-            idle_destroy_secs: 600,
         }
     }
 }
@@ -588,21 +527,6 @@ impl Config {
                 message: "must not be empty".to_owned(),
             });
         }
-        check_range("main_window.width", self.main_window.width, 320, 7680)?;
-        check_range("main_window.height", self.main_window.height, 240, 4320)?;
-        check_range("main_window.opacity", self.main_window.opacity, 0.0, 1.0)?;
-        check_range(
-            "main_window.blur_radius",
-            self.main_window.blur_radius,
-            0,
-            128,
-        )?;
-        check_range(
-            "main_window.idle_destroy_secs",
-            self.main_window.idle_destroy_secs,
-            1,
-            86400,
-        )?;
         if !matches!(self.widget.layer.as_str(), "top" | "overlay") {
             return Err(ConfigError::OutOfRange {
                 field: "widget.layer",
@@ -698,45 +622,14 @@ impl Config {
             check_range("pet.positions", position.x, -32768, 32768)?;
             check_range("pet.positions", position.y, -32768, 32768)?;
         }
-        if !matches!(
-            self.theme.palette.as_str(),
-            "dsh"
-                | "onedark"
-                | "nord"
-                | "solarized-dark"
-                | "solarized-light"
-                | "gruvbox-dark"
-                | "gruvbox-light"
-                | "github"
-                | "default-dark"
-                | "default-light"
-                | "custom"
-        ) {
+        if !matches!(self.dsh.frontend.as_str(), "dsh-glance") {
             return Err(ConfigError::OutOfRange {
-                field: "theme.palette",
-                message: format!("{:?} is not a supported palette", self.theme.palette),
+                field: "dsh.frontend",
+                message: format!(
+                    "{:?} is not a supported DSH frontend (only \"dsh-glance\")",
+                    self.dsh.frontend
+                ),
             });
-        }
-        if !matches!(self.theme.variant.as_str(), "base24" | "base16") {
-            return Err(ConfigError::OutOfRange {
-                field: "theme.variant",
-                message: format!("{:?} is not \"base24\" or \"base16\"", self.theme.variant),
-            });
-        }
-        // 颜色值交给浏览器解析（与主题注入的 CSS 消费方式一致），这里只约束数组结构为 16 或 24 项非空字符串。
-        if !self.theme.custom_colors.is_empty() {
-            let valid = serde_json::from_str::<Vec<String>>(&self.theme.custom_colors)
-                .map(|colors| {
-                    matches!(colors.len(), 16 | 24)
-                        && colors.iter().all(|color| !color.trim().is_empty())
-                })
-                .unwrap_or(false);
-            if !valid {
-                return Err(ConfigError::OutOfRange {
-                    field: "theme.custom_colors",
-                    message: "must be empty or a JSON array of 16 or 24 CSS colors".to_owned(),
-                });
-            }
         }
         if !matches!(self.ui.language.as_str(), "zh-CN" | "en" | "auto") {
             return Err(ConfigError::OutOfRange {
@@ -1325,16 +1218,10 @@ mod tests {
     #[test]
     fn boundary_values_are_accepted() {
         let lower = load_document(
-            "[main_window]\nwidth = 320\nheight = 240\nopacity = 0.0\nblur_radius = 0\n\
-             idle_destroy_secs = 1\n\n[widget]\nlayer = \"overlay\"\nsize = 8\nopacity = 0.0\n\
+            "[widget]\nlayer = \"overlay\"\nsize = 8\nopacity = 0.0\n\
              long_press_ms = 50\ndone_toast_secs = 0\npos_x = -1\npos_y = -1\n\n[pet]\nlayer = \"top\"\n",
         )
         .expect("lower bounds are accepted");
-        assert_eq!(lower.main_window.width, 320);
-        assert_eq!(lower.main_window.height, 240);
-        assert_eq!(lower.main_window.opacity, 0.0);
-        assert_eq!(lower.main_window.blur_radius, 0);
-        assert_eq!(lower.main_window.idle_destroy_secs, 1);
         assert_eq!(lower.widget.layer, "overlay");
         assert_eq!(lower.widget.size, 8);
         assert_eq!(lower.widget.opacity, 0.0);
@@ -1346,16 +1233,10 @@ mod tests {
         assert_eq!(lower.pet.layer, "top");
 
         let upper = load_document(
-            "[main_window]\nwidth = 7680\nheight = 4320\nopacity = 1.0\nblur_radius = 128\n\
-             idle_destroy_secs = 86400\n\n[widget]\nlayer = \"top\"\nsize = 256\nopacity = 1.0\n\
+            "[widget]\nlayer = \"top\"\nsize = 256\nopacity = 1.0\n\
              long_press_ms = 2000\ndone_toast_secs = 60\npos_x = 32768\npos_y = 32768\n",
         )
         .expect("upper bounds are accepted");
-        assert_eq!(upper.main_window.width, 7680);
-        assert_eq!(upper.main_window.height, 4320);
-        assert_eq!(upper.main_window.opacity, 1.0);
-        assert_eq!(upper.main_window.blur_radius, 128);
-        assert_eq!(upper.main_window.idle_destroy_secs, 86400);
         assert_eq!(upper.widget.layer, "top");
         assert_eq!(upper.widget.size, 256);
         assert_eq!(upper.widget.opacity, 1.0);
@@ -1368,26 +1249,6 @@ mod tests {
     fn out_of_range_values_are_rejected_with_the_field_name() {
         for (field, contents) in [
             ("dsh.home", "[dsh]\nhome = \"\"\n"),
-            ("main_window.width", "[main_window]\nwidth = 319\n"),
-            ("main_window.width", "[main_window]\nwidth = 7681\n"),
-            ("main_window.height", "[main_window]\nheight = 239\n"),
-            ("main_window.height", "[main_window]\nheight = 4321\n"),
-            ("main_window.opacity", "[main_window]\nopacity = -0.01\n"),
-            ("main_window.opacity", "[main_window]\nopacity = 1.01\n"),
-            ("main_window.opacity", "[main_window]\nopacity = nan\n"),
-            ("main_window.opacity", "[main_window]\nopacity = inf\n"),
-            (
-                "main_window.blur_radius",
-                "[main_window]\nblur_radius = 129\n",
-            ),
-            (
-                "main_window.idle_destroy_secs",
-                "[main_window]\nidle_destroy_secs = 0\n",
-            ),
-            (
-                "main_window.idle_destroy_secs",
-                "[main_window]\nidle_destroy_secs = 86401\n",
-            ),
             ("widget.layer", "[widget]\nlayer = \"middle\"\n"),
             ("widget.layer", "[widget]\nlayer = \"Top\"\n"),
             ("widget.size", "[widget]\nsize = 7\n"),
@@ -1414,9 +1275,6 @@ mod tests {
     #[test]
     fn wrong_value_types_are_rejected_while_parsing() {
         for contents in [
-            "[main_window]\nwidth = \"wide\"\n",
-            "[main_window]\nblur_radius = -1\n",
-            "[main_window]\nopacity = \"high\"\n",
             "[widget]\nsize = 52.5\n",
             "[widget]\nlayer = 1\n",
             "[pet]\nenabled = \"yes\"\n",
@@ -1432,10 +1290,10 @@ mod tests {
 
     #[test]
     fn out_of_range_errors_name_the_field_and_have_no_source() {
-        let error = load_document("[main_window]\nwidth = 100\n").expect_err("out of range");
+        let error = load_document("[widget]\nsize = 7\n").expect_err("out of range");
         let message = error.to_string();
-        assert!(message.contains("main_window.width"), "{message}");
-        assert!(message.contains("320..=7680"), "{message}");
+        assert!(message.contains("widget.size"), "{message}");
+        assert!(message.contains("8..=256"), "{message}");
         assert!(error.source().is_none());
     }
 
@@ -1730,55 +1588,6 @@ mod tests {
     }
 
     #[test]
-    fn theme_defaults_and_validates_palette_variant_and_custom_colors() {
-        let default = load_document("").expect("default config");
-        assert_eq!(default.theme.palette, "dsh");
-        assert_eq!(default.theme.variant, "base24");
-        assert_eq!(default.theme.custom_colors, "");
-
-        for palette in [
-            "dsh",
-            "onedark",
-            "nord",
-            "solarized-dark",
-            "solarized-light",
-            "gruvbox-dark",
-            "gruvbox-light",
-            "github",
-            "default-dark",
-            "default-light",
-            "custom",
-        ] {
-            let config = load_document(&format!("[theme]\npalette = {palette:?}\n"))
-                .expect("supported palette");
-            assert_eq!(config.theme.palette, palette);
-        }
-        assert_out_of_range("[theme]\npalette = \"dracula\"\n", "theme.palette");
-
-        for variant in ["base24", "base16"] {
-            let config = load_document(&format!("[theme]\nvariant = {variant:?}\n"))
-                .expect("supported variant");
-            assert_eq!(config.theme.variant, variant);
-        }
-        assert_out_of_range("[theme]\nvariant = \"base30\"\n", "theme.variant");
-
-        for count in [16, 24] {
-            let colors = serde_json::to_string(&(0..count).map(|_| "#000000").collect::<Vec<_>>())
-                .expect("serialize colors");
-            let config = load_document(&format!("[theme]\ncustom_colors = {colors:?}\n"))
-                .expect("valid color count");
-            assert_eq!(config.theme.custom_colors, colors);
-        }
-        let twenty = serde_json::to_string(&vec!["#000000"; 20]).expect("serialize colors");
-        for invalid in ["not json", "[]", "[\"#000000\"]", twenty.as_str()] {
-            assert_out_of_range(
-                &format!("[theme]\ncustom_colors = {invalid:?}\n"),
-                "theme.custom_colors",
-            );
-        }
-    }
-
-    #[test]
     fn pet_new_fields_validate_paths_and_idle_seconds() {
         let default = load_document("").expect("default config");
         assert_eq!(default.pet.default_cwd, "");
@@ -1933,7 +1742,6 @@ flag = true
         )
         .expect("write fixture config");
         let mut config = Config::load_from_path_with_env(&path, |_| None).expect("load fixture");
-        config.theme.palette = "nord".to_owned();
         config.backends.default_backend = "alma".to_owned();
         config.backends.alma.enabled = true;
         config.backends.alma.url = "http://127.0.0.1:23001".to_owned();
@@ -1943,7 +1751,7 @@ flag = true
         let document: toml::Value =
             toml::from_str(&fs::read_to_string(&path).expect("read saved config"))
                 .expect("parse saved config");
-        assert_eq!(document["theme"]["palette"].as_str(), Some("nord"));
+        assert_eq!(document["theme"]["palette"].as_str(), Some("dsh"));
         assert_eq!(
             document["backends"]["default_backend"].as_str(),
             Some("alma")
@@ -1968,7 +1776,6 @@ flag = true
         );
 
         let reloaded = Config::load_from_path_with_env(&path, |_| None).expect("reload");
-        assert_eq!(reloaded.theme.palette, "nord");
         assert_eq!(reloaded.backends.default_backend, "alma");
         assert_eq!(reloaded.backends.alma.url, "http://127.0.0.1:23001/");
         assert_eq!(reloaded.pet.positions["main"].x, 11);

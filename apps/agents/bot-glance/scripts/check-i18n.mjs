@@ -2546,25 +2546,31 @@ async function runRepositoryCheck() {
     }
   }
   const rustMaps = validateRustDictionariesFromText(rustTexts, errors);
-  const pluginTexts = {};
-  for (const locale of PLUGIN_LOCALES) {
-    const rel = `${PLUGIN_DIR}/i18n/${locale}.json`;
-    const abs = join(ROOT, rel);
-    if (existsSync(abs)) pluginTexts[rel] = readFileSync(abs, 'utf8');
-  }
-  const pluginMaps = validatePluginDictionariesFromText(pluginTexts, errors);
-  const pluginKeys = {};
-  for (const locale of PLUGIN_LOCALES) {
-    pluginKeys[locale] = new Set(pluginMaps[locale].plugin.keys());
+  // DSH 外观插件已迁到 dsh-glance；bot-glance 只在插件目录存在时校验插件词典。
+  const hasPluginDir = existsSync(join(ROOT, PLUGIN_DIR));
+  const pluginKeys = { 'zh-CN': new Set(), en: new Set() };
+  if (hasPluginDir) {
+    const pluginTexts = {};
+    for (const locale of PLUGIN_LOCALES) {
+      const rel = `${PLUGIN_DIR}/i18n/${locale}.json`;
+      const abs = join(ROOT, rel);
+      if (existsSync(abs)) pluginTexts[rel] = readFileSync(abs, 'utf8');
+    }
+    const pluginMaps = validatePluginDictionariesFromText(pluginTexts, errors);
+    for (const locale of PLUGIN_LOCALES) {
+      pluginKeys[locale] = new Set(pluginMaps[locale].plugin.keys());
+    }
   }
   const rustKeys = dictionaryKeys(rustMaps);
 
   let schemaModule = null;
   let schemaEntriesCount = 0;
-  try {
-    schemaModule = await import(pathToFileURL(join(ROOT, PLUGIN_DIR, 'schema.js')).href);
-  } catch (error) {
-    errors.push(`无法导入 ${PLUGIN_DIR}/schema.js：${error.message}`);
+  if (hasPluginDir) {
+    try {
+      schemaModule = await import(pathToFileURL(join(ROOT, PLUGIN_DIR, 'schema.js')).href);
+    } catch (error) {
+      errors.push(`无法导入 ${PLUGIN_DIR}/schema.js：${error.message}`);
+    }
   }
   if (schemaModule) {
     try {
@@ -2610,7 +2616,7 @@ async function runRepositoryCheck() {
     rustModels.set(file, { src, model });
   }
   const jsModels = new Map();
-  const jsFiles = walkFiles(join(ROOT, PLUGIN_DIR), '.js');
+  const jsFiles = hasPluginDir ? walkFiles(join(ROOT, PLUGIN_DIR), '.js') : [];
   for (const abs of jsFiles) {
     const file = relPath(abs);
     scannedFiles.add(file);

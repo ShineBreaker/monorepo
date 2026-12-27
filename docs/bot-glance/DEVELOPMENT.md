@@ -5,7 +5,7 @@
 The repository is a Cargo Workspace:
 
 - `crates/bot-glance-core` — GUI-free core library (`config`, `auth`, `retry`, `dsh_client`, `session_tracker`, `ds_bot`, `i18n`, `onboarding`, `status`, `pet`, `pet_assets`, `backend`).
-- `crates/bot-glance` — GTK4 desktop binary (`bot-glance`); the DSH WebKit6 main window is behind the optional `dsh-webview` feature.
+- `crates/bot-glance` — GTK4 desktop binary (`bot-glance`): pet/badge, tray, Quick Prompt, native settings, multi-backend runtime and the `dsh://` frontend launcher. The DSH WebKit6 frontend lives in `apps/agents/dsh-glance/`.
 - `plugins/bot-glance-dsh-plugin` and `plugins/bot-glance-dsbot-plugin` — bundled pure-JS DSH plugins. The DSH appearance plugin keeps only 7 appearance fields plus `launch-url` sync; the DS-Bot adapter keeps the DS-Bot settings sheet styling.
 - `plugins/bot-glance-alma-plugin` — zero-third-party-dependency Alma bridge (`manifest.json` + `main.ts`), exposing `pet_notify` / `pet_express` to Alma bots and translating them to core `PetAction::{Say, Emote, Remind}`; it runs on Alma's bundled Bun.
 
@@ -23,7 +23,7 @@ Guix developers can use direnv or `just env-shell`:
 
 ```sh
 direnv allow                  # Automatically loads manifest.scm (or run: just env-shell)
-just env-probe                # Inspect rustc, cargo, clippy, gtk4, webkitgtk-6.0, layer-shell
+just env-probe                # Inspect rustc, cargo, clippy, gtk4, layer-shell
 ```
 
 On a non-Guix system (Ubuntu 26.04, Fedora 43/44, ...) install the native dependencies and Rust 1.96+ stable from [`docs/bot-glance/RELEASE.md`](RELEASE.md). With no `guix` command on `PATH`, `just` uses the system toolchain directly; set `BOT_GLANCE_NO_GUIX=1` to force this on a Guix machine.
@@ -58,7 +58,7 @@ just test-plugin              # node --test plugins/bot-glance-{dsh,dsbot,alma}-
 node scripts/release.mjs check --tag vX.Y.Z
 ```
 
-The `dsh-webview` feature can be disabled for a WebKit-free build:
+The `dsh-webview` feature was removed together with the WebKit frontend split into `dsh-glance`.
 
 ```sh
 cargo check -p bot-glance --no-default-features --features blur-fallback

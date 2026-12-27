@@ -52,10 +52,9 @@ pub fn startup_enabled_backends(config: &Config) -> Vec<BackendId> {
     list
 }
 
-/// 启动时是否自动打开 DSH 主窗口：要求 DSH 后端已启用且用户勾选了 `main_window.open_on_startup`，
-/// 不再因旧 Onboarding 未完成而强行拉起主窗口；没有任何后端启用时也能正常常驻。
+/// 启动时是否自动打开 DSH 前端：要求 DSH 后端已启用且用户勾选了 `dsh.open_on_startup`。
 pub fn startup_opens_main_window(config: &Config) -> bool {
-    config.backends.dsh.enabled && config.main_window.open_on_startup
+    config.backends.dsh.enabled && config.dsh.open_on_startup
 }
 
 // ---------------------------------------------------------------------------
@@ -1728,7 +1727,7 @@ mod tests {
         config.backends.dsh.enabled = false;
         assert_eq!(startup_enabled_backends(&config), vec![BackendId::Alma]);
 
-        config.main_window.open_on_startup = true;
+        config.dsh.open_on_startup = true;
         assert!(!startup_opens_main_window(&config));
         config.backends.dsh.enabled = true;
         assert!(startup_opens_main_window(&config));

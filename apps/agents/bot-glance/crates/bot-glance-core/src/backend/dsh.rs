@@ -14,13 +14,12 @@ use super::{
 };
 use crate::config::Config;
 use crate::ds_bot::{self, DsBotEndpoint};
-use crate::i18n::Locale;
 use crate::{auth, dsh_client, onboarding};
 use async_channel::Sender;
 use serde_json::Value;
-use std::fs;
 use std::net::{TcpStream, ToSocketAddrs};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use url::Url;
@@ -57,8 +56,9 @@ impl DshOptions {
     /// 从应用配置构造选项（读取进程环境、凭据路径与随包插件）。
     pub fn from_config(config: &Config) -> Self {
         let home = config.dsh.home.clone();
-        let launch_url_path = auth::launch_url_path().unwrap_or_else(|_| home.join("launch-url"));
-        let session_path = auth::session_path().unwrap_or_else(|_| home.join("session"));
+        let launch_url_path =
+            auth::resolve_launch_url_path().unwrap_or_else(|_| home.join("launch-url"));
+        let session_path = auth::resolve_session_path().unwrap_or_else(|_| home.join("session"));
         let ds_bot = ds_bot::resolve(
             &config.pet.ds_bot_endpoint,
             &config.pet.ds_bot_token,
@@ -145,14 +145,6 @@ impl DshBackend {
         }
     }
 
-    fn environment(&self) -> onboarding::Environment {
-        onboarding::Environment::probe_with(
-            &self.shared.options.home,
-            self.shared.options.dsh_binary.clone(),
-            self.shared.options.glance_bundle.clone(),
-        )
-    }
-
     async fn send_workspace(
         &self,
         text: &str,
@@ -226,12 +218,12 @@ impl BackendAdapter for DshBackend {
                 return BackendDetection::NotInstalled;
             }
         } else {
-            let environment = self.environment();
-            let any_trace = environment.dsh_home.is_dir()
-                || environment.dsh_binary.is_some()
+            let any_trace = self.shared.options.home.is_dir()
+                || self.shared.options.dsh_binary.is_some()
                 || self.shared.options.ds_bot.is_some()
                 || self.shared.options.launch_url_path.is_file()
-                || self.shared.options.session_path.is_file();
+                || self.shared.options.session_path.is_file()
+                || auth::resolve_launch_url_path().is_ok_and(|path| path.is_file());
             if !any_trace {
                 return BackendDetection::NotInstalled;
             }
@@ -256,123 +248,20 @@ impl BackendAdapter for DshBackend {
 }
 
 impl PluginInstaller for DshBackend {
+    /// DSH 外观插件已随前端迁到 dsh-glance；bot-glance 的 DSH 后端不再安装/管理插件。
     fn plugin_state(&self) -> PluginState {
-        let environment = self.environment();
-        if !environment.status(onboarding::PluginId::Glance).installed {
-            return PluginState::NotInstalled;
-        }
-        let installed_glance = environment
-            .profile_dir
-            .join("node_modules")
-            .join(onboarding::PluginId::Glance.package());
-        if let Some(bundle) = environment.glance_bundle.as_ref() {
-            if package_json(bundle) != package_json(&installed_glance) {
-                return PluginState::Outdated;
-            }
-        }
-        let adapter = onboarding::PluginId::GlanceAdapter;
-        if environment.status(adapter).installed {
-            let installed_adapter = environment
-                .profile_dir
-                .join("node_modules")
-                .join(adapter.package());
-            if let Ok(argument) = environment.install_argument(adapter) {
-                let bundle = PathBuf::from(argument.trim_start_matches("file:"));
-                if package_json(&bundle) != package_json(&installed_adapter) {
-                    return PluginState::Outdated;
-                }
-            }
-        }
         PluginState::Active
     }
 
     async fn enable_backend(&self) -> Result<(), BackendError> {
-        let environment = self.environment();
-        let Some(dsh) = environment.dsh_binary.clone() else {
-            return Err(BackendError::PluginInstallFailed(
-                "dsh executable was not found".to_string(),
-            ));
-        };
-        if !environment.broken_bundles.is_empty() {
-            return Err(BackendError::PluginInstallFailed(format!(
-                "broken DSH bundles must be repaired first: {}",
-                environment.broken_bundles.join(", ")
-            )));
-        }
-        let state = self.plugin_state();
-        if state == PluginState::Active {
-            return Ok(());
-        }
-        let glance_argument = environment
-            .install_argument(onboarding::PluginId::Glance)
-            .map_err(|message| BackendError::PluginInstallFailed(message.render(Locale::En)))?;
-        run_install(dsh.clone(), environment.dsh_home.clone(), glance_argument).await?;
-        if let Ok(adapter_argument) =
-            environment.install_argument(onboarding::PluginId::GlanceAdapter)
-        {
-            if state == PluginState::Outdated
-                || !environment
-                    .status(onboarding::PluginId::GlanceAdapter)
-                    .installed
-            {
-                run_install(dsh, environment.dsh_home.clone(), adapter_argument).await?;
-            }
-        }
         Ok(())
     }
 
     async fn disable_backend(&self) -> Result<(), BackendError> {
-        let environment = self.environment();
-        if !environment.status(onboarding::PluginId::Glance).installed {
-            return Ok(());
-        }
-        let Some(dsh) = environment.dsh_binary.clone() else {
-            return Err(BackendError::Unavailable(
-                "dsh executable was not found".to_string(),
-            ));
-        };
-        let package = onboarding::PluginId::Glance.package().to_owned();
-        let outcome = tokio::task::spawn_blocking(move || {
-            onboarding::remove_plugin(&dsh, &environment.dsh_home, &package)
-        })
-        .await
-        .map_err(|error| BackendError::Unavailable(error.to_string()))?;
-        if outcome.ok {
-            Ok(())
-        } else {
-            Err(BackendError::Unavailable(install_detail(&outcome)))
-        }
+        Ok(())
     }
 
     async fn uninstall_plugin(&self) -> Result<(), BackendError> {
-        let environment = self.environment();
-        let Some(dsh) = environment.dsh_binary.clone() else {
-            if !environment.status(onboarding::PluginId::Glance).installed {
-                return Ok(());
-            }
-            return Err(BackendError::Unavailable(
-                "dsh executable was not found".to_string(),
-            ));
-        };
-        for id in [
-            onboarding::PluginId::Glance,
-            onboarding::PluginId::GlanceAdapter,
-        ] {
-            if !environment.status(id).installed {
-                continue;
-            }
-            let package = id.package().to_owned();
-            let dsh = dsh.clone();
-            let home = environment.dsh_home.clone();
-            let outcome = tokio::task::spawn_blocking(move || {
-                onboarding::remove_plugin(&dsh, &home, &package)
-            })
-            .await
-            .map_err(|error| BackendError::Unavailable(error.to_string()))?;
-            if !outcome.ok {
-                return Err(BackendError::Unavailable(install_detail(&outcome)));
-            }
-        }
         Ok(())
     }
 }
@@ -770,30 +659,6 @@ fn workspace_profile() -> BotProfile {
     }
 }
 
-fn package_json(dir: &Path) -> Option<String> {
-    fs::read_to_string(dir.join("package.json")).ok()
-}
-
-fn install_detail(outcome: &onboarding::InstallOutcome) -> String {
-    outcome
-        .detail
-        .as_ref()
-        .map(|detail| detail.render(Locale::En))
-        .unwrap_or_else(|| "dsh plugin command failed".to_string())
-}
-
-async fn run_install(dsh: PathBuf, home: PathBuf, argument: String) -> Result<(), BackendError> {
-    let outcome =
-        tokio::task::spawn_blocking(move || onboarding::install_plugin(&dsh, &home, &argument))
-            .await
-            .map_err(|error| BackendError::PluginInstallFailed(error.to_string()))?;
-    if outcome.ok {
-        Ok(())
-    } else {
-        Err(BackendError::PluginInstallFailed(install_detail(&outcome)))
-    }
-}
-
 fn compose_message_text(text: &str, attachments: &[Attachment]) -> String {
     if attachments.is_empty() {
         return text.to_owned();
@@ -856,8 +721,9 @@ fn sync_ds_bot_count(endpoint: &DsBotEndpoint) -> usize {
 mod tests {
     use super::*;
     use crate::config::Config;
+    use std::fs;
     use std::io::{Read, Write};
-    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     async fn next_event(stream: &BotEventStream) -> BotEvent {
@@ -1057,17 +923,6 @@ mod tests {
             .expect("write launch url");
     }
 
-    fn create_bundle(root: &Path, name: &str, version: &str) -> PathBuf {
-        let dir = root.join(name);
-        fs::create_dir_all(dir.join("lib")).expect("create bundle");
-        fs::write(
-            dir.join("package.json"),
-            format!(r#"{{"name": "{name}", "version": "{version}"}}"#),
-        )
-        .expect("write bundle manifest");
-        dir
-    }
-
     fn backend_for(server: &MockDsServer, home: PathBuf, launch_url: PathBuf) -> DshBackend {
         DshBackend::with_options(DshOptions {
             home,
@@ -1263,134 +1118,6 @@ mod tests {
 
         let stream = backend.subscribe().await.expect("subscribe");
         assert!(!stream.is_closed());
-    }
-
-    #[test]
-    fn plugin_state_tracks_installed_bundle_versions() {
-        let root = temp_dir("bundles");
-        let glance_bundle = create_bundle(&root, "bot-glance-dsh-plugin", "0.1.0");
-        let dsbot_bundle = create_bundle(&root, "bot-glance-dsbot-plugin", "0.1.0");
-        let home = temp_dir("home");
-        let profile = home.join("profiles").join("web");
-        fs::create_dir_all(profile.join("node_modules/bot-glance-dsh-plugin"))
-            .expect("create profile");
-        fs::create_dir_all(profile.join("node_modules/bot-glance-dsbot-plugin"))
-            .expect("create profile");
-        fs::write(
-            profile.join("package.json"),
-            r#"{"dsh":{"profile":{"bundles":["bot-glance-dsh-plugin","bot-glance-dsbot-plugin"]}}}"#,
-        )
-        .expect("write profile manifest");
-        let server = MockDsServer::start(serde_json::json!({"bots": []}));
-        let build = |glance_version: &str, dsbot_version: &str| {
-            fs::write(
-                profile.join("node_modules/bot-glance-dsh-plugin/package.json"),
-                format!(r#"{{"name": "bot-glance-dsh-plugin", "version": "{glance_version}"}}"#),
-            )
-            .expect("write installed glance");
-            fs::write(
-                profile.join("node_modules/bot-glance-dsbot-plugin/package.json"),
-                format!(r#"{{"name": "bot-glance-dsbot-plugin", "version": "{dsbot_version}"}}"#),
-            )
-            .expect("write installed dsbot");
-            DshBackend::with_options(DshOptions {
-                home: home.clone(),
-                url: format!("{}/", server.base_url),
-                launch_url_path: temp_dir("config").join("launch-url"),
-                session_path: temp_dir("session").join("session"),
-                ds_bot: None,
-                dsh_binary: None,
-                glance_bundle: Some(glance_bundle.clone()),
-                installed: Some(true),
-            })
-            .expect("build backend")
-        };
-        assert_eq!(build("0.1.0", "0.1.0").plugin_state(), PluginState::Active);
-        assert_eq!(
-            build("0.0.9", "0.1.0").plugin_state(),
-            PluginState::Outdated
-        );
-        assert_eq!(
-            build("0.1.0", "0.0.9").plugin_state(),
-            PluginState::Outdated
-        );
-        fs::remove_file(profile.join("package.json")).expect("remove profile manifest");
-        assert_eq!(
-            build("0.1.0", "0.1.0").plugin_state(),
-            PluginState::NotInstalled
-        );
-        let _ = dsbot_bundle;
-    }
-
-    #[tokio::test]
-    async fn enable_backend_invokes_dsh_plugin_add_for_both_bundles() {
-        let root = temp_dir("bundles");
-        let glance_bundle = create_bundle(&root, "bot-glance-dsh-plugin", "0.1.0");
-        create_bundle(&root, "bot-glance-dsbot-plugin", "0.1.0");
-        let home = temp_dir("home");
-        let log = temp_dir("log").join("calls.log");
-        let fake_dsh = temp_dir("bin").join("dsh");
-        fs::write(
-            &fake_dsh,
-            format!(
-                "#!/usr/bin/env bash\necho \"$@\" >> \"{}\"\nexit 0\n",
-                log.display()
-            ),
-        )
-        .expect("write fake dsh");
-        fs::set_permissions(&fake_dsh, fs::Permissions::from_mode(0o755)).expect("chmod fake dsh");
-        let backend = DshBackend::with_options(DshOptions {
-            home: home.clone(),
-            url: "http://127.0.0.1:3080/".to_string(),
-            launch_url_path: temp_dir("config").join("launch-url"),
-            session_path: temp_dir("session").join("session"),
-            ds_bot: None,
-            dsh_binary: Some(fake_dsh),
-            glance_bundle: Some(glance_bundle.clone()),
-            installed: Some(true),
-        })
-        .expect("build backend");
-        assert_eq!(backend.plugin_state(), PluginState::NotInstalled);
-        backend
-            .enable_backend()
-            .await
-            .expect("enable installs plugins");
-        let calls = fs::read_to_string(&log).expect("read fake dsh log");
-        let lines: Vec<&str> = calls.lines().collect();
-        assert_eq!(
-            lines.len(),
-            2,
-            "expected glance and dsbot installs: {lines:?}"
-        );
-        assert!(
-            lines[0].contains("plugin --profile web add file:"),
-            "{}",
-            lines[0]
-        );
-        assert!(
-            lines[0].contains(glance_bundle.to_string_lossy().as_ref()),
-            "{}",
-            lines[0]
-        );
-        assert!(lines[1].contains("bot-glance-dsbot-plugin"), "{}", lines[1]);
-        assert_eq!(backend.plugin_state(), PluginState::NotInstalled);
-
-        // 缺少随包插件目录时干净报错。
-        let missing = DshBackend::with_options(DshOptions {
-            home: home.clone(),
-            url: "http://127.0.0.1:3080/".to_string(),
-            launch_url_path: temp_dir("config").join("launch-url"),
-            session_path: temp_dir("session").join("session"),
-            ds_bot: None,
-            dsh_binary: None,
-            glance_bundle: None,
-            installed: Some(true),
-        })
-        .expect("build backend");
-        assert!(matches!(
-            missing.enable_backend().await,
-            Err(BackendError::PluginInstallFailed(_))
-        ));
     }
 
     #[test]

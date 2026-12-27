@@ -13,19 +13,9 @@
 | `retry_max_attempts` | int (`5`) | Read-only | Fixed at 5 network retries. |
 | `retry_step_secs` | int (`5`) | Read-only | Linear backoff step (`5s`, `10s`, `15s`, `20s`, `25s`). |
 
-### `[main_window]` — WebKit Workspace Window
+### `[main_window]` / `[theme]` — moved to `dsh-glance`
 
-| Key | Type & Default | Effective | Notes |
-| :--- | :--- | :--- | :--- |
-| `width` | int (`1100`, `320..=7680`) | Restart | Initial window width. |
-| `height` | int (`760`, `240..=4320`) | Restart | Initial window height. |
-| `opacity` | float (`0.90`, `0.0..=1.0`) | **Immediate** | Shell background opacity. When `inject_transparent_css = true`, the GTK window stays at `1.0` so text and controls stay crisp while the injected transparent shell CSS and shell marker hot-reload to match; when `inject_transparent_css = false`, it sets whole-window opacity directly. |
-| `blur` | bool (`true`) | Restart | Enables native frosted-glass blur behind the window. |
-| `blur_radius` | int (`20`, `0..=128`) | **Immediate** | Blur radius in pixels (when `blur = true`). |
-| `inject_transparent_css` | bool (`true`) | Restart | Injects light/dark theme-aware transparent shell CSS into DSH WebUI. |
-| `open_on_startup` | bool (`false`) | Restart | Opens the main window automatically on daemon startup. |
-| `idle_destroy_enabled` | bool (`true`) | Restart | Enables lightweight mode (destroys WebView after closing). |
-| `idle_destroy_secs` | int (`600`, `1..=86400`) | Restart | Seconds after hiding before freeing WebKit processes. |
+The WebKit workspace window and its appearance configuration moved to the standalone `dsh-glance` project (`~/.config/dsh-glance/config.toml`). `bot-glance` no longer reads these sections; existing files are preserved as unknown sections on save. See `docs/dsh-glance/SPEC.md`.
 
 ### `[widget]` — Floating Badge & Shared Companion Behavior
 
@@ -124,7 +114,7 @@ The DS-Bot local API remains available to the native DS-Bot backend and to `dsh-
 A missing scope returns 403 `api/scope-required`; other API errors are mapped without pretending success (401 invalid/expired token, 403 forbidden/token paused, 404 missing, 409 stale action, 400 invalid, 429 rate limited, 503 read-only, 5xx/network/protocol errors), and server text is token-redacted before display. In the desktop app, DS-Bot is configured through `pet.ds_bot_enabled` / `pet.ds_bot_id` / `pet.ds_bot_endpoint` / `pet.ds_bot_token` and the native **Assistant & Interaction** settings page. The full Bot-mode API behavior, keys, exit codes and limitations live in [`docs/dsh-tui/SPEC.md`](../dsh-tui/SPEC.md) and [`docs/dsh-tui/GUIDE.md`](../dsh-tui/GUIDE.md).
 ## DSH Settings Plugin (`plugins/bot-glance-dsh-plugin/`)
 
-The DSH plugin is the slimmed appearance plugin: pure ESM/browser JavaScript with zero build steps or third-party dependencies. It exposes only the 7 appearance fields (`main_window.opacity/blur/blur_radius/inject_transparent_css`, `theme.palette/variant/custom_colors`) plus `launch-url` sync; pets, language, asset download and backend settings live in the native settings center (`bot-glance --open-settings`). Its settings page appears as **bot-glance** in DSH Settings.
+The DSH appearance plugins moved to `dsh-glance` (`share/dsh-glance/plugin` and `share/dsh-glance/dsbot-plugin`). Bot-glance only bundles the Alma plugin; the old DSH plugin notes below are historical: pure ESM/browser JavaScript with zero build steps or third-party dependencies. It exposes only the 7 appearance fields (`main_window.opacity/blur/blur_radius/inject_transparent_css`, `theme.palette/variant/custom_colors`) plus `launch-url` sync; pets, language, asset download and backend settings live in the native settings center (`bot-glance --open-settings`). Its settings page appears as **bot-glance** in DSH Settings.
 
 ### Installing Manually
 

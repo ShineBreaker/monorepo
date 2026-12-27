@@ -719,10 +719,17 @@ fn row_apply_widgets(
     row.summary.set_label(&summary);
 
     row.revealer.set_reveal_child(status.enabled);
-    row.plugin_text
-        .set_label(&plugin_state_label(status.plugin_state));
-    row.uninstall_button
-        .set_visible(status.plugin_state != PluginState::NotInstalled);
+    if row.id == BackendId::Dsh {
+        row.plugin_text
+            .set_label(&i18n::t("wt.settings.plugin_managed_by_frontend"));
+        row.resync_button.set_visible(false);
+        row.uninstall_button.set_visible(false);
+    } else {
+        row.plugin_text
+            .set_label(&plugin_state_label(status.plugin_state));
+        row.uninstall_button
+            .set_visible(status.plugin_state != PluginState::NotInstalled);
+    }
     if let Some(button) = &row.open_main_button {
         button.set_visible(row.id == BackendId::Dsh && status.enabled);
         button.set_sensitive(status.enabled);
@@ -836,7 +843,7 @@ fn build_row(
     plugin_row.append(&plugin_text);
     plugin_row.append(&reconnect_button);
     plugin_row.append(&resync_button);
-    let open_main_button = if id == BackendId::Dsh && cfg!(feature = "dsh-webview") {
+    let open_main_button = if id == BackendId::Dsh {
         let button = secondary_button(&i18n::t("wt.settings.open_dsh_main"));
         button.set_visible(false);
         plugin_row.append(&button);

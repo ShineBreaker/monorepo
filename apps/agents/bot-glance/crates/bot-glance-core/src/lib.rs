@@ -5,6 +5,7 @@ pub mod backend;
 pub mod config;
 pub mod ds_bot;
 pub mod dsh_client;
+pub mod dsh_link;
 pub mod i18n;
 pub mod onboarding;
 pub mod pet;
