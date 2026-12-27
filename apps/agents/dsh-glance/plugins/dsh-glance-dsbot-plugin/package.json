@@ -1,6 +1,6 @@
 {
   "name": "dsh-glance-dsbot-plugin",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "license": "SEE LICENSE IN LICENSE",
   "description": "dsh-glance 的 DS Bot 界面适配插件：DS Bot 设置面板全屏，搜索阶段保留窗口背景",
   "type": "module",
