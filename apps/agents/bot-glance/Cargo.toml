@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["crates/bot-glance-core", "crates/bot-glance"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96"
+license-file = "LICENSE"
+
+# ohmyrust 工程底线：unsafe 必须带 SAFETY 说明、lint 抑制必须写理由、
+# 禁止 dbg!/todo! 与跨 await 持锁，函数不堆布尔参数。
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+todo = "warn"
+await_holding_lock = "deny"
+fn_params_excessive_bools = "deny"

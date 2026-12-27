@@ -1,30 +1,30 @@
 ---
 name: debug-main-window
-description: dsh-glance 主窗口、连接桥、WebKit 与原生悬浮窗的排查手册。窗口不出来、空白、不刷新、WebKit 进程不退、dsh web 连不上、悬浮窗看不见/拖不动/样子不对时用：调试开关、--status 判读、隔离实例、GTK 4.22 渲染模型、gdb 探针、合成器截图。
+description: bot-glance 主窗口、连接桥、WebKit 与原生悬浮窗的排查手册。窗口不出来、空白、不刷新、WebKit 进程不退、dsh web 连不上、悬浮窗看不见/拖不动/样子不对时用：调试开关、--status 判读、隔离实例、GTK 4.22 渲染模型、gdb 探针、合成器截图。
 ---
 
-# dsh-glance 主窗口调试
+# bot-glance 主窗口调试
 
-命令与相对路径以 dsh-glance 项目目录（仓库根下的 `apps/agents/dsh-glance`）为工作目录。
+命令与相对路径以 bot-glance 项目目录（仓库根下的 `apps/agents/bot-glance`）为工作目录。
 
 ## 1. 先问常驻进程
 
 ```sh
-just run --debug           # 停掉现有实例，以 DSH_GLANCE_DEBUG=1 --open-main 运行 debug 版（最省事）
-just app-build && just app-debug                          # DSH_GLANCE_DEBUG=1：debug 日志、页面 console、主窗口心跳
-target/release/dsh-glance --open-main
-target/release/dsh-glance --status                # 随时可问，不含任何凭据
-DSH_GLANCE_DEBUG=1,eval just app-debug                # 重开一次后才能在已登录的页面里执行脚本
-target/release/dsh-glance --eval 'document.title'
-target/release/dsh-glance --quit
+just run --debug           # 停掉现有实例，以 BOT_GLANCE_DEBUG=1 --open-main 运行 debug 版（最省事）
+just app-build && just app-debug                          # BOT_GLANCE_DEBUG=1：debug 日志、页面 console、主窗口心跳
+target/release/bot-glance --open-main
+target/release/bot-glance --status                # 随时可问，不含任何凭据
+BOT_GLANCE_DEBUG=1,eval just app-debug                # 重开一次后才能在已登录的页面里执行脚本
+target/release/bot-glance --eval 'document.title'
+target/release/bot-glance --quit
 ```
 
 常规运行（`just run` / `just app-run`）只输出 warning 及以上；每行带本地时间、级别与模块目标。
-`DSH_GLANCE_DEBUG` 是逗号分隔的开关名，`1`/`true` 等于 `log,console,heartbeat`：
+`BOT_GLANCE_DEBUG` 是逗号分隔的开关名，`1`/`true` 等于 `log,console,heartbeat`：
 
 | 开关 | 作用 |
 |---|---|
-| `log` | `RUST_LOG` 没设时日志级别用 debug；WebKit 页面进程终止时写 `~/.local/state/dsh-glance/crash-*.log`（原因、URI、窗口状态、环境、最近 1000 行日志） |
+| `log` | `RUST_LOG` 没设时日志级别用 debug；WebKit 页面进程终止时写 `~/.local/state/bot-glance/crash-*.log`（原因、URI、窗口状态、环境、最近 1000 行日志） |
 | `console` | 页面的 console、未捕获异常与未处理 Promise 拒绝转发到日志（带时间戳）；同时打开菜单定位脚本的 adopt/place trace |
 | `heartbeat` | 主窗口可见时每两秒报告一次状态 |
 | `wayland` | `WAYLAND_DEBUG=client`，看协议往返 |
@@ -55,7 +55,7 @@ target/release/dsh-glance --quit
 ## 2. 隔离
 
 调试要连隔离的 dsh web，不要连自己的正式实例：独立的 `XDG_CONFIG_HOME` 里放
-`dsh-glance/config.toml` 与 `dsh-glance/launch-url`（`0600`）。模拟「dsh web 停了」：
+`bot-glance/config.toml` 与 `bot-glance/launch-url`（`0600`）。模拟「dsh web 停了」：
 把启动行里的地址改成没人监听的端口。启动行里的地址优先于配置里的 `dsh.url`，
 只改配置是没用的。
 
@@ -67,7 +67,7 @@ target/release/dsh-glance --quit
    `gtk_widget_queue_draw` 沿祖先链把 `draw_needed` 置真并清掉缓存；
    `gtk_widget_do_snapshot` 在 `draw_needed` 为假时直接返回，沿用缓存。
 2. 根节点为空时 GTK 不调用 `gsk_renderer_render`，也就不提交 buffer，合成器永远不会映射窗口。
-   窗口背景全透明时尤其如此：首帧必须有内容，所以 dsh-glance 让状态页承担首帧，
+   窗口背景全透明时尤其如此：首帧必须有内容，所以 bot-glance 让状态页承担首帧，
    WebView 加载完成（`load_changed` 的 Finished）、状态页再画过一帧之后才成为可见页；
    窗口关着时没有帧，加载完成的页面要等重开。
 3. 窗口不在视图里时合成器不发帧回调，帧时钟停住，GTK 画不出任何新内容；
@@ -98,7 +98,7 @@ target/release/dsh-glance --quit
 ## 4. gdb 探针
 
 ```sh
-guix shell gdb -- gdb -q -batch -p "$(pidof dsh-glance)" -x "$(git rev-parse --show-toplevel)/.agents/skills/debug-main-window/probe.gdb"
+guix shell gdb -- gdb -q -batch -p "$(pidof bot-glance)" -x "$(git rev-parse --show-toplevel)/.agents/skills/debug-main-window/probe.gdb"
 ```
 
 脚本只依赖导出的符号：`dsh-windows` 列出窗口、帧计数与可见页，
@@ -140,12 +140,12 @@ niri msg action focus-window --id <id>     # id 来自 niri msg --json windows�
   `crate::test_ui::on_gtk_thread`，等待用 `crate::test_ui::spin_until` 或泵主循环的 `wait_until`。
 - 用户样式表（`UserStyleLevel::User`）的 `!important` 高于页内 `<style>` 的 `!important`，
   所以 `--eval` 注入的样式盖不住它：验证透明样式只能改代码重建。
-- 测试二进制直接运行时参数不带 `--`：`target/debug/deps/dsh_glance-<hash> live_ --ignored --nocapture`。
+- 测试二进制直接运行时参数不带 `--`：`target/debug/deps/bot_glance-<hash> live_ --ignored --nocapture`。
 
 ## 7. 真机验收
 
 ```sh
-DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just test-live
+BOT_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just test-live
 ```
 
 五个主窗口测试都用隔离的配置目录（`XDG_CONFIG_HOME` 指到临时目录，启动行复制进去并在那里登录），主窗口走的都是
@@ -162,7 +162,7 @@ DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just test
 
 截图落在 `target/live-shots/`（每次运行覆盖）。需要 niri、grim 与可登录的 dsh web。
 
-`live_widget` 不需要登录，逻辑上也不读 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`（只是 `just test-live` 与其他真机测试
+`live_widget` 不需要登录，逻辑上也不读 `BOT_GLANCE_TEST_LAUNCH_URL_FILE`（只是 `just test-live` 与其他真机测试
 共用一个入口）。**当前活动工作区**里有窗口正好占满整个输出时（见第 8 节「帧不动」）它会打印
 `skipped: a window covers the whole output` 直接跳过——那时悬浮窗被盖在下面，屏幕上的一切都验证不了；
 别的工组区里的满屏窗口不算，跑之前切到有普通窗口的工作区就行（`niri msg action focus-workspace <id>`）。
@@ -186,12 +186,12 @@ DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just test
 ## 8. 悬浮窗
 
 ```sh
-target/release/dsh-glance --status                                   # 看 companion 那一行
-niri msg --json layers | jq '.[] | select(.namespace == "dsh-glance-widget")'
+target/release/bot-glance --status                                   # 看 companion 那一行
+niri msg --json layers | jq '.[] | select(.namespace == "bot-glance-widget")'
 WAYLAND_DEBUG=1 just app-debug 2>&1 | grep 'wl_surface#[0-9]*\.\(set_opaque_region\|frame\|commit\)'
 ```
 
-- `niri msg --json layers` 里找不到 `dsh-glance-widget`：窗口没映射。看日志里有没有 `widget: shown at …`；
+- `niri msg --json layers` 里找不到 `bot-glance-widget`：窗口没映射。看日志里有没有 `widget: shown at …`；
   配置里 `pet.enabled` 是不是 false（桌面伴侣总开关）。找到的话，`keyboard_interactivity` 应为 `None`、`layer` 为 `Top`
   （niri 按协议枚举的原名报，首字母大写），否则是 layer-shell 的属性没赶在 `present()` 之前设。
 - 四角有方块，或者背后的东西透不出来：窗口层不透明。窗口节点要挂 `dsh-widget` 这个 CSS 类，样式表靠它
@@ -212,8 +212,8 @@ WAYLAND_DEBUG=1 just app-debug 2>&1 | grep 'wl_surface#[0-9]*\.\(set_opaque_regi
   想看帧率，在动画状态下数 `frame_clock().frame_counter()` 一秒走了几拍。
 - 贴着屏幕底边时合成器发来的 `configure` 高度比请求的小（底部有 dock 等保留了独占区）：GTK 按最小尺寸
   照常提交，niri 照常显示，不影响功能。想避开就把悬浮窗拖上去，或配置 `widget.pos_y`。
-- 面板与提醒条是另外两个 layer：`dsh-glance-prompt`（展开时 `keyboard_interactivity` 为 `OnDemand`，
-  收起后从 `niri msg --json layers` 消失）与 `dsh-glance-toast`（`None`，优先在徽章上方 36px 处）。
+- 面板与提醒条是另外两个 layer：`bot-glance-prompt`（展开时 `keyboard_interactivity` 为 `OnDemand`，
+  收起后从 `niri msg --json layers` 消失）与 `bot-glance-toast`（`None`，优先在徽章上方 36px 处）。
   它们由 `Widget` 持有，`Widget` 销毁时一并 `destroy()`；`apply_config` 重装样式表后三者的样式一起刷新。
 - 热重载：运行中的进程监视配置目录（`reload_configuration` / `watch_configuration`），
   改 `config.toml`（或设置插件保存）后日志出现 `configuration reloaded`；读不出来时是
@@ -224,8 +224,8 @@ WAYLAND_DEBUG=1 just app-debug 2>&1 | grep 'wl_surface#[0-9]*\.\(set_opaque_regi
 
 ```sh
 # 隔离 profile 里安装/卸载（插件是纯 JS，无构建步骤）：
-dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin
-dsh plugin --profile <profile> remove dsh-glance-plugin
+dsh plugin --profile <profile> add file:<仓库绝对路径>/plugins/bot-glance-dsh-plugin
+dsh plugin --profile <profile> remove plugins/bot-glance-dsh-plugin
 ```
 
 - 本机的 `~/.local/bin/dsh` 是 Desktop 生成的 shim，它会 `export DSH_HOME=~/.local/share/dsh`，并优先
@@ -233,14 +233,14 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
   `DSH_HOME`、`HOME`、`XDG_CONFIG_HOME` 设好），不要用 shim。`dsh plugin ... add` 转发给 pnpm，
   `file:` 安装是**复制**（改完插件代码要重新 add 或 `pnpm install --force`），装进 profile 后要重启
   `dsh web` 才会进启动清单。
-- 路由鉴权：`GET http://127.0.0.1:<port>/api/dsh-glance/config` 不带 cookie → 401；带别的 `Origin` → 403；
-  带 `~/.config/dsh-glance/session` 里的 cookie → 200 JSON。它注册在 `connection.fetch.register`
+- 路由鉴权：`GET http://127.0.0.1:<port>/api/bot-glance/config` 不带 cookie → 401；带别的 `Origin` → 403；
+  带 `~/.config/bot-glance/session` 里的 cookie → 200 JSON。它注册在 `connection.fetch.register`
   （`/api` 精确路由），所以本机 DSH 0.2.2-rc.3 上也有鉴权（`ctx.webServer.register` 路由在那里完全不鉴权）。
-- 设置页看不到「dsh-glance」分组：先看首页 `__DSH_BOOT__.entries` 里有没有 `dsh-glance-plugin`，
-  以及客户端 `__ModuleLoader__.load({ id: ... })` 的 id 是否**等于包名**（写成 `dsh-glance` 就会静默不生效），
-  再看浏览器资源里有没有拉到 `plugins/??dsh-glance-plugin/client.js`。
-- 保存后 dsh-glance 没变：看日志有没有 `configuration reloaded`；插件写的 `config.toml` 路径按
-  `XDG_CONFIG_HOME`/`HOME` 解析，必须与运行中的 dsh-glance 一致；字段是否热生效见 SPEC §4.6 的标注
+- 设置页看不到「bot-glance」分组：先看首页 `__DSH_BOOT__.entries` 里有没有 `plugins/bot-glance-dsh-plugin`，
+  以及客户端 `__ModuleLoader__.load({ id: ... })` 的 id 是否**等于包名**（写成 `bot-glance` 就会静默不生效），
+  再看浏览器资源里有没有拉到 `plugins/??plugins/bot-glance-dsh-plugin/client.js`。
+- 保存后 bot-glance 没变：看日志有没有 `configuration reloaded`；插件写的 `config.toml` 路径按
+  `XDG_CONFIG_HOME`/`HOME` 解析，必须与运行中的 bot-glance 一致；字段是否热生效见 SPEC §4.6 的标注
   （`pet.enabled`、`widget.layer`、`dsh.*` 与大部分 `main_window` 字段要重启）。
 - 设置页布局：主页面只保留四组（顺序：背景模糊 → 桌宠 → 轻量模式 → 悬浮窗），“高级设置”折叠装其余字段
   （当前共 19 项）；桌宠选择来自 `GET` 响应的 `pets`，`pet.selected` 为空=全部桌面可见桌宠。样式对齐 DSH
@@ -257,7 +257,7 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
 ## 10. 原生桌宠（M9）
 
 - 默认 `pet.enabled = true`（桌面伴侣总开关）：启动时先找素材（`pet.assets_dir`，否则 `$DSH_HOME/profiles/web|desktop/node_modules/dsh-pet/assets`
-  与按名排序的 `profiles/*/node_modules/dsh-pet/assets`），找到就显示桌宠窗口（namespace `dsh-glance-pet`，
+  与按名排序的 `profiles/*/node_modules/dsh-pet/assets`），找到就显示桌宠窗口（namespace `bot-glance-pet`，
   `Layer::Overlay` 可配 `top`，`keyboard_interactivity` 为 `None`，透明窗口覆盖主输出整屏、原点 (0,0)），这时不创建 M6 徽章；
   找不到或解析失败时退回默认悬浮徽章（日志 `companion: no usable pet assets; showing the default floating badge`）；`pet.enabled = false` 则关闭整个桌面伴侣。
   `--status` 用 `companion: pet; pet: ...` / `companion: badge; widget: ...` / `companion: not created` 一行报告形态。`[pet]` 的 `enabled/selected/assets_dir/layer` 都是重启生效（桌宠右键「重载配置」会重建并应用 `selected`；找不到已选 id 时告警并退回全部桌面可见宠物）。
@@ -269,7 +269,7 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
   `HIT_BOX`（(144,36) 174x206），在窗口 `map` 时设置并 `gdk_wayland_surface_force_next_commit`；非 Wayland
   或拿不到底层指针时退化为裁剪窗口并记日志。不要动 `build.rs` 里 `gtk4-layer-shell` 排在 `wayland-client`
   之前的链接顺序。
-- 真机测试：`DSH_GLANCE_TEST_PET_ASSETS=<含 config.jsonc 与 webm/ 的目录> just test-live live_pet_playback`
+- 真机测试：`BOT_GLANCE_TEST_PET_ASSETS=<含 config.jsonc 与 webm/ 的目录> just test-live live_pet_playback`
   （不设环境变量会 skipped；活动工作区被满屏窗口占满时也 skipped）。截图在 `target/live-shots/pet-*.png`；
   断言透明（背景与 bare 逐像素相同）、角色可见、1s/2s 两帧有变化、销毁后 layer 消失、无 WebKit 进程。
 - 拖动跑偏/闪烁、可见位置与命中区错位：桌宠窗口固定覆盖主输出整屏（原点 (0,0)、不随角色移动），

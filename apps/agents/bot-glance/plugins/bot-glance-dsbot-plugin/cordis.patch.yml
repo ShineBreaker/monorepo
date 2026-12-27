@@ -1,0 +1,3 @@
+- insert:
+    - id: bot-glance-dsbot
+      name: 'bot-glance-dsbot-plugin'

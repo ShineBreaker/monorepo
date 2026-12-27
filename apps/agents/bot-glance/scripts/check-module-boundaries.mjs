@@ -1,0 +1,208 @@
+// 模块边界与拆分门禁：
+// 1. `crates/bot-glance-core` 零 GTK/WebKit/GStreamer/UI/TUI 依赖与源码引用；
+// 2. 桌面领域模块不反向依赖 UI、WebKit 或托盘层（架构约定见 docs/engineering/ARCHITECTURE.md）；
+// 3. 整个工作区零 TUI 代码目录、依赖与 i18n 目录残留。
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const CORE_DIR = 'crates/bot-glance-core';
+const APP_DIR = 'crates/bot-glance';
+
+const GUI_AND_TUI_DEPENDENCIES = new Set([
+  'gtk4',
+  'gdk4-wayland-sys',
+  'gio',
+  'glib',
+  'gtk4-layer-shell',
+  'gstreamer',
+  'gstreamer-app',
+  'webkit6',
+  'jieba-rs',
+  'ratatui',
+  'crossterm',
+  'tui-input',
+  'tui-markdown',
+]);
+
+const CORE_FORBIDDEN_SOURCE_TOKENS = [
+  'gtk4::',
+  'webkit6::',
+  'gtk4_layer_shell',
+  'gio::',
+  'glib::',
+  'gstreamer::',
+  'gstreamer_app::',
+  'ratatui::',
+  'crossterm::',
+  'tui_input::',
+  'tui_markdown::',
+  'crate::main_window',
+  'crate::widget',
+  'crate::tray',
+  'crate::blur',
+  'crate::style',
+];
+
+const TUI_DEPENDENCIES = ['ratatui', 'crossterm', 'tui-input', 'tui-markdown'];
+
+// 桌面领域模块：允许依赖纯领域逻辑与数据模型，不得反向依赖 UI/WebKit/托盘。
+const DOMAIN_MODULES = [
+  `${APP_DIR}/src/pet/config.rs`,
+  `${APP_DIR}/src/pet/flow.rs`,
+  `${APP_DIR}/src/pet/geometry.rs`,
+  `${APP_DIR}/src/pet/physics.rs`,
+  `${APP_DIR}/src/pet/watch.rs`,
+];
+const GUI_FORBIDDEN_TOKENS = [
+  'gtk4::',
+  'webkit6::',
+  'gtk4_layer_shell',
+  'gio::',
+  'glib::',
+  'crate::widget',
+  'crate::main_window',
+  'crate::tray',
+];
+
+// 原生设置中心属于 UI 层：允许 gtk4/gio/glib，但不得依赖 WebKit6，也不得硬编码十六进制色值。
+const SETTINGS_DIR = `${APP_DIR}/src/settings`;
+const SETTINGS_FORBIDDEN_TOKENS = ['webkit6::', 'crate::main_window'];
+const HEX_COLOR_PATTERN = /#[0-9a-fA-F]{3,8}\b/g;
+
+const violations = [];
+
+function walkFiles(directory, extension, out = []) {
+  if (!existsSync(directory)) return out;
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) walkFiles(path, extension, out);
+    else if (entry.isFile() && path.endsWith(extension)) out.push(path);
+  }
+  return out;
+}
+
+function walkDirectories(directory, out = []) {
+  if (!existsSync(directory)) return out;
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const path = join(directory, entry.name);
+    out.push(path);
+    walkDirectories(path, out);
+  }
+  return out;
+}
+
+function dependencyNames(manifestPath) {
+  const lines = readFileSync(manifestPath, 'utf8').split('\n');
+  const names = [];
+  let section = '';
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (line.startsWith('[')) {
+      section = line;
+      const dependencySection = /^\[dependencies\.([A-Za-z0-9_-]+)\]$/.exec(line);
+      if (dependencySection) names.push(dependencySection[1]);
+      continue;
+    }
+    if (section !== '[dependencies]') continue;
+    const match = /^([A-Za-z0-9_-]+)\s*=/.exec(line);
+    if (match) names.push(match[1]);
+  }
+  return names;
+}
+
+// 1. core 的依赖清单零 GUI/TUI 依赖。
+const coreManifest = join(CORE_DIR, 'Cargo.toml');
+if (!existsSync(coreManifest)) {
+  violations.push(`${coreManifest}: 文件缺失`);
+} else {
+  for (const name of dependencyNames(coreManifest)) {
+    if (GUI_AND_TUI_DEPENDENCIES.has(name)) {
+      violations.push(`${coreManifest}: 禁止依赖 ${name}`);
+    }
+  }
+}
+
+// 2. core 源码零 GUI/TUI 引用。
+const coreSources = walkFiles(join(CORE_DIR, 'src'), '.rs').sort();
+for (const path of coreSources) {
+  const source = readFileSync(path, 'utf8');
+  for (const dependency of CORE_FORBIDDEN_SOURCE_TOKENS) {
+    if (source.includes(dependency)) {
+      violations.push(`${path}: use ${dependency}`);
+    }
+  }
+}
+
+// 3. 桌面领域模块不反向依赖 UI/WebKit/托盘。
+for (const path of DOMAIN_MODULES) {
+  if (!existsSync(path)) {
+    violations.push(`${path}: 文件缺失`);
+    continue;
+  }
+  const source = readFileSync(path, 'utf8');
+  for (const dependency of GUI_FORBIDDEN_TOKENS) {
+    if (source.includes(dependency)) {
+      violations.push(`${path}: use ${dependency}`);
+    }
+  }
+}
+
+// 3.5 原生设置中心 UI 层：零 WebKit6 依赖、零硬编码十六进制色值。
+const settingsSources = walkFiles(SETTINGS_DIR, '.rs').sort();
+if (settingsSources.length === 0) {
+  violations.push(`${SETTINGS_DIR}: 设置中心源码缺失`);
+}
+for (const path of settingsSources) {
+  const source = readFileSync(path, 'utf8');
+  for (const token of SETTINGS_FORBIDDEN_TOKENS) {
+    if (source.includes(token)) {
+      violations.push(`${path}: 设置中心禁止使用 ${token}`);
+    }
+  }
+  const hexColors = source.match(HEX_COLOR_PATTERN) ?? [];
+  if (hexColors.length > 0) {
+    violations.push(`${path}: 设置中心禁止硬编码十六进制色值（${hexColors.slice(0, 3).join(', ')}）`);
+  }
+}
+
+// 4. 工作区零 TUI 残留：目录、Cargo 依赖、i18n 与源码引用。
+const tuiDirectories = [
+  ...walkDirectories('crates'),
+  ...walkDirectories('src'),
+].filter((path) => path.split('/').at(-1) === 'tui');
+for (const path of tuiDirectories) {
+  violations.push(`${path}: 工作区残留 TUI 目录`);
+}
+
+for (const manifest of ['Cargo.toml', join(CORE_DIR, 'Cargo.toml'), join(APP_DIR, 'Cargo.toml')]) {
+  if (!existsSync(manifest)) continue;
+  const names = new Set(dependencyNames(manifest));
+  for (const name of TUI_DEPENDENCIES) {
+    if (names.has(name)) violations.push(`${manifest}: 残留 TUI 依赖 ${name}`);
+  }
+}
+
+for (const locale of ['zh-CN', 'en']) {
+  const legacyLocale = join(CORE_DIR, 'src/i18n/locales', locale, 'tui.json');
+  if (existsSync(legacyLocale)) violations.push(`${legacyLocale}: 残留 TUI 语言目录`);
+}
+
+const rustSources = [...walkFiles(join(CORE_DIR, 'src'), '.rs'), ...walkFiles(join(APP_DIR, 'src'), '.rs')];
+for (const path of rustSources) {
+  const source = readFileSync(path, 'utf8');
+  for (const token of ['crate::tui', 'mod tui;', 'tui::run', 'is_tui_invocation']) {
+    if (source.includes(token)) violations.push(`${path}: 残留 TUI 代码 ${token}`);
+  }
+}
+
+if (violations.length > 0) {
+  console.error(`模块边界违规:\n${violations.join('\n')}`);
+  process.exit(1);
+}
+
+console.log(`core 边界检查通过: ${coreSources.length} 个文件，零 GUI/WebKit/GStreamer/TUI 依赖`);
+console.log(`桌面领域边界检查通过: ${DOMAIN_MODULES.length} 个领域模块`);
+console.log(`原生设置中心边界检查通过: ${settingsSources.length} 个文件，零 WebKit6 与硬编码色值`);
+console.log('工作区 TUI 残留检查通过: 无 tui 目录、依赖或语言目录');

@@ -1,0 +1,32 @@
+Name: bot-glance
+Version: @VERSION@
+Release: 1
+Summary: Native GTK4 companion and on-demand WebKit shell for DeepSeek Harness
+License: LicenseRef-MITNC-1.0
+URL: https://github.com/ShineBreaker/bot-glance
+BuildArch: x86_64
+AutoReqProv: yes
+Requires: gstreamer1-plugins-base, gstreamer1-plugins-good, gstreamer1-plugins-bad-free, bubblewrap, xdg-dbus-proxy
+# 二进制已在容器里预构建，不生成 debuginfo 子包。
+%global debug_package %{nil}
+%global __strip %{nil}
+
+%description
+A lightweight native GTK4 Wayland companion (floating badge or desktop pet)
+and an on-demand WebKitGTK main window for a local DeepSeek Harness web service,
+with built-in DSH settings and Alma desktop pet bridge plugins.
+
+%prep
+
+%build
+
+%install
+cp -a %{stagedir}/. %{buildroot}/
+
+%files
+/usr/bin/bot-glance
+/usr/share/applications/bot-glance.desktop
+/usr/share/icons/hicolor/scalable/apps/bot-glance.svg
+/usr/share/icons/hicolor/512x512/apps/bot-glance.png
+/usr/share/bot-glance
+/usr/share/doc/bot-glance

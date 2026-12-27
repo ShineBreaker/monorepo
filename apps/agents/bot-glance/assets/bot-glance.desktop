@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=DSH Glance
+Comment=Native GTK4 companion for DeepSeek Harness
+Icon=bot-glance
+Exec=@out@/bin/bot-glance --open-main
+TryExec=@out@/bin/bot-glance
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+StartupWMClass=org.botglance.App
+DBusActivatable=false

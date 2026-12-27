@@ -432,23 +432,23 @@ Singleton {
       ]
     },
     {
-      // dsh-glance 的 [theme] 只认 config.toml 里的 palette/custom_colors
-      // （docs/dsh-glance/SPEC.md §4.6）；模板渲染 24 色 base24 数组到
+      // bot-glance 的 [theme] 只认 config.toml 里的 palette/custom_colors
+      // （docs/bot-glance/SPEC.md §4.6）；模板渲染 24 色 base24 数组到
       // nosdshell-theme.json，post hook 把 [theme] 段同步成 palette=custom。
-      "id": "dsh-glance",
-      "name": "dsh-glance",
+      "id": "bot-glance",
+      "name": "bot-glance",
       "category": "ai",
       "detect": {
-        "bins": ["dsh-glance"],
-        "paths": [".config/dsh-glance"]
+        "bins": ["bot-glance"],
+        "paths": [".config/bot-glance"]
       },
-      "input": "dsh-glance-theme.json",
+      "input": "bot-glance-theme.json",
       "outputs": [
         {
-          "path": "$XDG_CONFIG_HOME/dsh-glance/nosdshell-theme.json"
+          "path": "$XDG_CONFIG_HOME/bot-glance/nosdshell-theme.json"
         }
       ],
-      "postProcess": () => `bash '{{ config_dir }}/dsh-glance-apply.sh'`
+      "postProcess": () => `bash '{{ config_dir }}/bot-glance-apply.sh'`
     },
     {
       // Alma 的自定义主题走官方 REST API（api-spec.md / theme-creator
