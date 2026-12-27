@@ -984,11 +984,11 @@ mod tests {
         assert_eq!(i18n::t_in(Locale::En, "wt.prompt.sending"), "Sending…");
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.prompt.window_title"),
-            "bot-glance prompt"
+            "BOT Glance prompt"
         );
         assert_eq!(
             i18n::t_in(Locale::En, "wt.prompt.window_title"),
-            "bot-glance prompt"
+            "BOT Glance prompt"
         );
         assert_eq!(i18n::t_in(Locale::ZhCn, "wt.toast.close_tooltip"), "关闭");
         assert_eq!(i18n::t_in(Locale::En, "wt.toast.close_tooltip"), "Close");
@@ -1014,11 +1014,11 @@ mod tests {
         assert_eq!(i18n::t_in(Locale::En, "wt.toast.title_fallback"), "Session");
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.toast.window_title"),
-            "bot-glance toast"
+            "BOT Glance toast"
         );
         assert_eq!(
             i18n::t_in(Locale::En, "wt.toast.window_title"),
-            "bot-glance toast"
+            "BOT Glance toast"
         );
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.tray.menu_open_main"),
@@ -1038,11 +1038,11 @@ mod tests {
         );
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.tray.menu_quit"),
-            "退出 bot-glance"
+            "退出 BOT Glance"
         );
         assert_eq!(
             i18n::t_in(Locale::En, "wt.tray.menu_quit"),
-            "Quit bot-glance"
+            "Quit BOT Glance"
         );
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.tray.menu_reconnect"),
@@ -1052,15 +1052,15 @@ mod tests {
             i18n::t_in(Locale::En, "wt.tray.menu_reconnect"),
             "Reconnect"
         );
-        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.tray.title"), "bot-glance");
-        assert_eq!(i18n::t_in(Locale::En, "wt.tray.title"), "bot-glance");
+        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.tray.title"), "BOT Glance");
+        assert_eq!(i18n::t_in(Locale::En, "wt.tray.title"), "BOT Glance");
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.tray.tooltip_description"),
-            "DSH 桌面伴侣"
+            "多后端 AI 桌面伴侣"
         );
         assert_eq!(
             i18n::t_in(Locale::En, "wt.tray.tooltip_description"),
-            "DSH desktop companion"
+            "Multi-backend AI desktop companion"
         );
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.widget.menu_open_main"),
@@ -1090,11 +1090,11 @@ mod tests {
         );
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.widget.window_title"),
-            "bot-glance"
+            "BOT Glance"
         );
         assert_eq!(
             i18n::t_in(Locale::En, "wt.widget.window_title"),
-            "bot-glance"
+            "BOT Glance"
         );
     }
 

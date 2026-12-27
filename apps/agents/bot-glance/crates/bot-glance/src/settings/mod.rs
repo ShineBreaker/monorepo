@@ -17,6 +17,8 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+const APP_ICON_PNG: &[u8] = include_bytes!("../../../../assets/bot-glance.png");
+
 thread_local! {
     static SETTINGS_WINDOW: RefCell<Option<Rc<SettingsWindow>>> = const { RefCell::new(None) };
 }
@@ -69,7 +71,7 @@ impl SettingsWindow {
         let brand_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         brand_row.add_css_class("dsh-settings-brand-row");
         brand_row.set_valign(gtk4::Align::Center);
-        brand_row.append(&icons::widget(Icon::Bot, 16));
+        brand_row.append(&brand_icon());
         let brand = gtk4::Label::new(Some(&i18n::t("wt.settings.nav_brand")));
         brand.add_css_class("dsh-settings-brand");
         brand.set_xalign(0.0);
@@ -227,6 +229,23 @@ pub(crate) fn connect_entry_save(entry: &gtk4::Entry, save: impl Fn() + 'static)
 // ---------------------------------------------------------------------------
 // 页面共享构建辅助（全部沿用 style.rs 语义类）
 // ---------------------------------------------------------------------------
+
+/// 品牌行应用图标：内嵌渲染好的 512px PNG，直接裁成 28px 展示；解码失败时退回通用机器人图标。
+fn brand_icon() -> gtk4::Widget {
+    let bytes = glib::Bytes::from_static(APP_ICON_PNG);
+    match gtk4::gdk::Texture::from_bytes(&bytes) {
+        Ok(texture) => {
+            let picture = gtk4::Picture::for_paintable(&texture);
+            picture.set_size_request(28, 28);
+            picture.set_content_fit(gtk4::ContentFit::Contain);
+            picture.set_halign(gtk4::Align::Center);
+            picture.set_valign(gtk4::Align::Center);
+            picture.set_can_target(false);
+            picture.upcast()
+        }
+        Err(_) => icons::widget(Icon::Bot, 20).upcast(),
+    }
+}
 
 /// 页面骨架：标题 + 单行说明 + 内容容器。
 pub(crate) fn page_shell(title: &str, description: &str) -> (gtk4::Box, gtk4::Box) {
@@ -403,7 +422,7 @@ mod tests {
             let nav = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
             nav.set_hexpand(false);
             nav.set_size_request(196, -1);
-            let label = gtk4::Label::new(Some("bot-glance"));
+            let label = gtk4::Label::new(Some("BOT Glance"));
             label.set_hexpand(true);
             nav.append(&label);
             assert!(

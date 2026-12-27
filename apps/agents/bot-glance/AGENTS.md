@@ -1,6 +1,6 @@
 # bot-glance
 
-`bot-glance` is a lightweight native GTK4 desktop companion and on-demand WebKit shell for a local DeepSeek Harness web service.
+**BOT Glance** (`bot-glance`) is a lightweight native GTK4 multi-backend AI desktop companion (Alma and DeepSeek Harness) with a resident pet/badge/tray and an on-demand, conditionally available WebKit DSH main window.
 
 UI/UX design follows the repository [global design guidelines](../../../docs/DESIGN.md); they take precedence over project-specific design rules.
 

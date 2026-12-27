@@ -6,7 +6,7 @@ import { schemaEntries } from '../lib/schema.js';
 import { messagesFor } from '../lib/i18n.js';
 
 const RAMP = ['#000000', '#111111', '#222222', '#333333', '#666666', '#999999', '#cccccc', '#ffffff'];
-const NOTE = { text: '颜色说明', action: '前往', navLabels: ['bot-glance', '桌面伴侣'] };
+const NOTE = { text: '颜色说明', action: '前往', navLabels: ['BOT Glance', '桌面伴侣'] };
 const HEX = /^#[0-9a-f]{6}$/;
 
 // 跨 vm 上下文的对象原型不同，比较前先过一遍 JSON。
@@ -358,7 +358,7 @@ function mountAppearancePage(browser) {
   item.className = 'bt-settings-item';
   const label = new FakeElement('span');
   label.className = 'bt-settings-label';
-  label.textContent = 'bot-glance';
+  label.textContent = 'BOT Glance';
   item.appendChild(label);
   nav.appendChild(item);
   dialog.appendChild(page);
@@ -443,9 +443,9 @@ test('指引：文案没到时不插入；跳转按钮按导航项的两个候�
 test('指引：换了界面语言就原位换文案和按钮文字，不重建节点；按钮点的时候才读导航名', async () => {
   const browser = fakeBrowser();
   const { dsBot } = await loadChunk(browser.globals, { dshBot: fakeHub() });
-  const english = { text: 'Colors follow Desktop Companion', action: 'Open', navLabels: ['bot-glance', 'Desktop Companion'] };
+  const english = { text: 'Colors follow Desktop Companion', action: 'Open', navLabels: ['BOT Glance', 'Desktop Companion'] };
   // 构建按钮时本插件的导航行还叫注册名。
-  dsBot.setTheme(schemeInput({ note: { ...NOTE, navLabels: ['bot-glance'] } }));
+  dsBot.setTheme(schemeInput({ note: { ...NOTE, navLabels: ['BOT Glance'] } }));
   const page = mountAppearancePage(browser);
   browser.fire(browser.document.body);
   const [note] = notesIn(browser);
@@ -647,7 +647,7 @@ test('字典到达后主入口重新下发：主题名换成方案名，指引�
   const [note] = notesIn(browser);
   assert.equal(note.children[0].textContent, messages['ui.dsbot.managed_note']);
   assert.equal(note.children[1].textContent, messages['ui.dsbot.managed_go']);
-  page.label.textContent = 'bot-glance';
+  page.label.textContent = 'BOT Glance';
   let clicked = 0;
   page.item.click = () => {
     clicked += 1;

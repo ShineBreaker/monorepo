@@ -226,7 +226,7 @@ function buildTools(bridge) {
   return {
     pet_notify: {
       description:
-        'Show a short notification bubble (up to 200 characters) on the bot-glance desktop pet.',
+        'Show a short notification bubble (up to 200 characters) on the BOT Glance desktop pet.',
       parameters: {
         type: 'object',
         properties: {
@@ -259,7 +259,7 @@ function buildTools(bridge) {
           mood,
         });
         if (!delivered) {
-          return { delivered: false, note: 'bot-glance desktop pet is not connected' };
+          return { delivered: false, note: 'BOT Glance desktop pet is not connected' };
         }
         return {
           delivered: true,
@@ -269,7 +269,7 @@ function buildTools(bridge) {
     },
     pet_express: {
       description:
-        'Trigger a bot-glance desktop pet reaction/expression with an optional caption.',
+        'Trigger a BOT Glance desktop pet reaction/expression with an optional caption.',
       parameters: {
         type: 'object',
         properties: {
@@ -302,7 +302,7 @@ function buildTools(bridge) {
         const delivered = bridge.send(payload);
         return {
           delivered,
-          note: delivered ? 'sent' : 'bot-glance desktop pet is not connected',
+          note: delivered ? 'sent' : 'BOT Glance desktop pet is not connected',
         };
       },
     },
@@ -328,8 +328,8 @@ export async function activate(context) {
 
   track(
     context.commands.register('ping', {
-      title: 'bot-glance: Ping Pet',
-      description: 'Check the local bot-glance desktop pet bridge connection.',
+      title: 'BOT Glance: Ping Pet',
+      description: 'Check the local BOT Glance desktop pet bridge connection.',
       handler: async () => {
         if (!bridge.connected) bridge.connect();
         const status = bridge.status();
@@ -340,8 +340,8 @@ export async function activate(context) {
 
   track(
     context.commands.register('status', {
-      title: 'bot-glance: Pet Bridge Status',
-      description: 'Report bot-glance bridge connection details and forwarded event count.',
+      title: 'BOT Glance: Pet Bridge Status',
+      description: 'Report BOT Glance bridge connection details and forwarded event count.',
       handler: async () => bridge.status(),
     }),
   );
@@ -351,15 +351,15 @@ export async function activate(context) {
       context.ui.createToolbarButton({
         id: 'pet-status',
         icon: TOOLBAR_ICON,
-        tooltip: 'bot-glance desktop pet bridge',
+        tooltip: 'BOT Glance desktop pet bridge',
         onClick: () => {
           if (!bridge.connected) bridge.connect();
           const status = bridge.status();
           try {
             context.ui.showNotification?.(
               status.connected
-                ? 'bot-glance desktop pet connected'
-                : 'bot-glance desktop pet not connected',
+                ? 'BOT Glance desktop pet connected'
+                : 'BOT Glance desktop pet not connected',
               { type: status.connected ? 'success' : 'info' },
             );
           } catch {

@@ -9,7 +9,7 @@ test('设置页顶部给出原生设置中心说明，只展示外观分组与 7
   const hintZh = messagesFor('zh-CN')['ui.center_hint'];
   const hintEn = messagesFor('en')['ui.center_hint'];
   assert.match(hintZh, /外观设置在当前页面调整/);
-  assert.match(hintZh, /桌宠、素材下载、语言与多后端连接请使用 bot-glance 原生设置中心/);
+  assert.match(hintZh, /桌宠、素材下载、语言与多后端连接请使用 BOT Glance 原生设置中心/);
   assert.match(hintEn, /appearance settings/i);
   assert.match(hintEn, /native settings center/i);
   assert.ok(code.includes("t('ui.center_hint')"), '设置页必须渲染顶部说明');

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/bot-glance.svg" alt="bot-glance icon" width="128" height="128" />
+<img src="assets/bot-glance.svg" alt="BOT Glance icon" width="128" height="128" />
 
-# bot-glance
+# BOT Glance
 
 **A featherweight native Wayland companion & multi-backend workspace for [DeepSeek Harness](https://github.com/deepseek-ai) and Alma.**
 
@@ -23,11 +23,11 @@ Always one click away on your desktop. A native settings center manages backends
 
 ---
 
-## Why `bot-glance`?
+## Why BOT Glance?
 
 Keeping a full browser window open all day just to check on your local `dsh web` or Alma agents burns hundreds of megabytes of RAM and clutters your tiling workspace.
 
-**`bot-glance` flips the model:**
+**BOT Glance flips the model:**
 
 - **20–40 MB always-on presence** — Lives on your desktop as a minimal translucent badge (or an animated native desktop pet) with zero WebKit overhead.
 - **Multi-backend Quick Prompt from anywhere** — The Quick Prompt target chip follows the most recently active Bot or pins a specific Alma / DSH Bot. Click your companion or hit a global shortcut to send a prompt—or drop files straight onto it—without opening the main window.
@@ -108,7 +108,7 @@ bot-glance
 The companion starts as a floating badge or native desktop pet without opening the main window (<code>main_window.open_on_startup</code> defaults to <code>false</code>). Configure what you need:
 
 1. Run `bot-glance --open-settings` to open the **native settings center**: enable DSH or Alma on **Backends &amp; Plugins** (probe, hot switch, automatic bundled plugin install/update and connection), manage the pet and download assets (`dsh-pet` v0.4.14, native Rust download) on **Pet &amp; Appearance**, configure Quick Prompt on **Assistant &amp; Interaction**, and pick language (English / 简体中文 / follow system) plus main-window preferences on **General**.
-2. Run `bot-glance --open-main` when you want the DSH frosted-glass window. On first connection, if onboarding is incomplete, a **5-step wizard** installs the bundled **bot-glance settings plugin** and **bot-glance DS Bot adapter plugin** (automatic login sync on DSH 0.3.0+), recommends the DSH 0.4-compatible DS Bot `0.4.16-alpha.11` build, optionally downloads pet assets, and connects by restarting `dsh web` or pasting the startup line once.
+2. Run `bot-glance --open-main` when you want the DSH frosted-glass window. On first connection, if onboarding is incomplete, a **5-step wizard** installs the bundled **BOT Glance settings plugin** and **BOT Glance DS Bot adapter plugin** (automatic login sync on DSH 0.3.0+), recommends the DSH 0.4-compatible DS Bot `0.4.16-alpha.11` build, optionally downloads pet assets, and connects by restarting `dsh web` or pasting the startup line once.
 3. Without the `dsh-webview` feature or with the DSH backend disabled, `--open-main` / `--open-session` open the backend page of the settings center instead.
 
 ### 3. Add a Wayland Keybinding (Optional, niri example)

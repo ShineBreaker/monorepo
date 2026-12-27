@@ -1,9 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=DSH Glance
-Comment=Native GTK4 companion for DeepSeek Harness
+Name=BOT Glance
+Name[zh_CN]=BOT Glance
+Comment=Multi-backend AI desktop companion for Alma and DeepSeek Harness
+Comment[zh_CN]=多后端 AI 桌面伴侣，连接 Alma 与 DeepSeek Harness
 Icon=bot-glance
-Exec=@out@/bin/bot-glance --open-main
+Exec=@out@/bin/bot-glance
 TryExec=@out@/bin/bot-glance
 Terminal=false
 Categories=Utility;

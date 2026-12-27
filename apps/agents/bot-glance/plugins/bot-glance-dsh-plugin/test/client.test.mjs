@@ -305,7 +305,7 @@ test('入口声明同包分块，工厂导出与 settings.section 注册形状�
   assert.equal(registration.descriptor.id, 'bot-glance');
   assert.equal(registration.descriptor.order, 40);
   // 无浏览器全局时 apply 不抛错，字典未加载前 label 返回品牌兜底。
-  assert.equal(registration.descriptor.label(), 'bot-glance');
+  assert.equal(registration.descriptor.label(), 'BOT Glance');
   assert.equal(typeof registration.descriptor.inject, 'function');
   assert.deepEqual({ ...registration.descriptor.inject() }, {});
   assert.equal(typeof registration.component, 'function');
@@ -318,7 +318,7 @@ test('入口声明同包分块，工厂导出与 settings.section 注册形状�
   assert.match(code, /ensureI18n\(\{ force: true \}\)/);
   assert.match(code, /role: 'status'/);
   assert.match(code, /'aria-busy': 'true'/);
-  assert.match(code, /'aria-label': 'bot-glance'/);
+  assert.match(code, /'aria-label': 'BOT Glance'/);
   assert.match(code, /i18n_error/);
 });
 
@@ -349,7 +349,7 @@ test('apply 预取 /i18n 带语言请求头，字典到达后 label thunk 返回
   assert.equal(calls[0].method, 'GET');
   assert.equal(calls[0].headers['X-Bot-Glance-Locale'], 'en-US,zh-CN');
 
-  await waitFor(() => descriptor.label() !== 'bot-glance', 'translated label');
+  await waitFor(() => descriptor.label() !== 'BOT Glance', 'translated label');
   assert.equal(descriptor.label(), 'Desktop Companion');
 });
 
@@ -499,12 +499,12 @@ test('设置页中性壳、重试加载与外观自动保存', async () => {
   );
   const errorTree = harness.tree();
   const errorText = collectText(errorTree).join('');
-  assert.ok(errorText.includes('bot-glance'));
+  assert.ok(errorText.includes('BOT Glance'));
   assert.ok(errorText.includes('HTTP 403'));
   assert.equal(errorText.includes('ui.'), false);
   assert.equal(errorText.includes('桌面伴侣'), false);
   const retryButton = findAll(errorTree, node => node.type === 'button').find(
-    node => node.props['aria-label'] === 'bot-glance',
+    node => node.props['aria-label'] === 'BOT Glance',
   );
   assert.ok(retryButton, '中性壳应包含无文字重试图标按钮');
   assert.ok(findAll(retryButton.children, node => node.type === 'svg').length > 0);
@@ -734,7 +734,7 @@ test('设置页初始挂载在字典未就绪时只渲染无文字骨架与品�
   harness.mount();
   const tree = harness.tree();
   const text = collectText(tree).join('');
-  assert.equal(text, 'bot-glance');
+  assert.equal(text, 'BOT Glance');
   const statusNodes = findAll(
     tree,
     node => node.props.role === 'status' && node.props['aria-busy'] === 'true',

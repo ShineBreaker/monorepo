@@ -728,7 +728,7 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
       }
 
       // 插件在设置导航里的名字；字典还没到时 DS Bot 的导航行也显示它。
-      const PLUGIN_LABEL = 'bot-glance';
+      const PLUGIN_LABEL = 'BOT Glance';
 
       // 导航行显示过的每一个名字。DS Bot 只在它自己渲染导航时取一次名字，本插件换了界面语言
       // 那一行也不会重画，所以跳转不能只认「现在的名字」。
@@ -1300,7 +1300,7 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
               h(
                 'div',
                 { className: 'bot-glance-heading' },
-                h('h2', { className: 'bot-glance-title' }, 'bot-glance'),
+                h('h2', { className: 'bot-glance-title' }, 'BOT Glance'),
               ),
             ),
             h(
@@ -1314,7 +1314,7 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
                 {
                   type: 'button',
                   className: 'bot-glance-btn is-outline',
-                  'aria-label': 'bot-glance',
+                  'aria-label': 'BOT Glance',
                   onClick: retryI18n,
                 },
                 h(Icon, { name: 'retry' }),
@@ -1333,7 +1333,7 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
               h(
                 'div',
                 { className: 'bot-glance-heading' },
-                h('h2', { className: 'bot-glance-title' }, 'bot-glance'),
+                h('h2', { className: 'bot-glance-title' }, 'BOT Glance'),
               ),
             ),
             h(

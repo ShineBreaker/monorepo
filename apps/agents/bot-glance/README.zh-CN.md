@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/bot-glance.svg" alt="bot-glance icon" width="128" height="128" />
+<img src="assets/bot-glance.svg" alt="BOT Glance 图标" width="128" height="128" />
 
-# bot-glance
+# BOT Glance
 
 **为本机 [DeepSeek Harness](https://github.com/deepseek-ai)（`dsh web`）与 Alma 打造的极轻量原生 Wayland 桌面伴侣与多后端工作区。**
 
@@ -23,11 +23,11 @@
 
 ---
 
-## 为什么选择 `bot-glance`？
+## 为什么选择 BOT Glance？
 
 为了随时查看本机 `dsh web` 或 Alma 的任务进度，长期开着一个完整的浏览器窗口不仅占用数百 MB 内存，还会占满平铺窗口管理器的屏幕空间。
 
-**`bot-glance` 用完全原生的方式解决这件事：**
+**BOT Glance 用完全原生的方式解决这件事：**
 
 - **20–40 MB 极轻常驻** —— 以原生 GTK4 悬浮徽章（或原生动画桌宠）贴在桌面上，日常运行零 WebKit 开销。
 - **多后端与快捷派发** —— Quick Prompt 的 Bot 切换芯片可选择「跟随最近活跃」或指定某个 Alma / DSH Bot；短按伴侣或按下全局快捷键即可呼出快捷输入框，把文件直接拖上去就能带上路径派发。
@@ -108,7 +108,7 @@ bot-glance
 启动后先以悬浮徽章或原生桌宠常驻，不会自动打开主窗口（`main_window.open_on_startup` 默认 `false`）。按需配置：
 
 1. 执行 `bot-glance --open-settings` 打开**原生设置中心**：在**后端与插件**页开启 DSH 或 Alma（探测、热开关、自动安装/更新随包插件并连接），在**宠物与形象**页管理桌宠与下载素材（`dsh-pet` v0.4.14，Rust 原生下载），在**助手与交互**页配置快捷输入，在**通用**页切换语言（简体中文 / English / 跟随系统）与主窗口偏好。
-2. 需要 DSH 毛玻璃主窗口时执行 `bot-glance --open-main`；首次连接且引导未完成时会显示**五步欢迎向导**：安装随包附带的 **bot-glance 设置插件**与 **bot-glance DS Bot 适配插件**（DSH 0.3.0+ 自动同步登录凭据），推荐一并安装兼容 DSH 0.4 的 DS Bot（`0.4.16-alpha.11` 构建），也可下载桌宠素材，再重启 `dsh web` 自动连接或手动粘贴启动行。
+2. 需要 DSH 毛玻璃主窗口时执行 `bot-glance --open-main`；首次连接且引导未完成时会显示**五步欢迎向导**：安装随包附带的 **BOT Glance 设置插件**与 **BOT Glance DS Bot 适配插件**（DSH 0.3.0+ 自动同步登录凭据），推荐一并安装兼容 DSH 0.4 的 DS Bot（`0.4.16-alpha.11` 构建），也可下载桌宠素材，再重启 `dsh web` 自动连接或手动粘贴启动行。
 3. 未编译 `dsh-webview` 或 DSH 后端未开启时，`--open-main` / `--open-session` 会打开设置中心的后端页。
 
 ### 3. 配置全局快捷键（可选，niri 示例）

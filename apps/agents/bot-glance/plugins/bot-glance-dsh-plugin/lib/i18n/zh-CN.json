@@ -51,7 +51,7 @@
   "ui.blur.preview_on": "模糊预览 · {radius}px",
   "ui.blur.radius_label": "模糊程度",
   "ui.blur.radius_note": "拖动即生效（需开启背景模糊）。",
-  "ui.center_hint": "外观设置在当前页面调整；桌宠、素材下载、语言与多后端连接请使用 bot-glance 原生设置中心。",
+  "ui.center_hint": "外观设置在当前页面调整；桌宠、素材下载、语言与多后端连接请使用 BOT Glance 原生设置中心。",
   "ui.dsbot.managed_go": "前往",
   "ui.dsbot.managed_note": "颜色由「桌面伴侣」的配色方案统一管理",
   "ui.error.field_format": "{field}：{message}",

@@ -8,6 +8,14 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+### Added
+
+- New BOT Glance application icon: a friendly flat teal squircle with a speech-bubble bot face, glancing eyes and a warm amber antenna; rendered to the 512px PNG and 32/64px SNI tray bitmaps.
+
+### Changed
+
+- Unified the user-visible brand to **BOT Glance** across the desktop entry (`Name=BOT Glance`, bilingual comments, `Exec` now launches the resident companion instead of forcing `--open-main`), i18n window titles/brand row/tray tooltip/tray quit label, DSH/Alma plugin metadata, package descriptions, READMEs and docs. Technical identifiers (`bot-glance` binary/package, config paths, DBus ids) stay unchanged.
+
 ## [0.1.2] - 2026-12-27
 
 ### Fixed

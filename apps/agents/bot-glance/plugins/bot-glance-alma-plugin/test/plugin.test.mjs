@@ -167,7 +167,7 @@ async function withSocketEnv(socketPath, fn) {
 
 test('manifest.json 符合 Alma 插件 schema 并声明工具、命令与权限', () => {
   assert.equal(MANIFEST.id, 'bot-glance');
-  assert.equal(MANIFEST.name, 'bot-glance Desktop Pet Bridge');
+  assert.equal(MANIFEST.name, 'BOT Glance Desktop Pet Bridge');
   assert.match(MANIFEST.id, /^[@a-z0-9-_./]+$/i);
   assert.match(MANIFEST.version, /^\d+\.\d+\.\d+/);
   assert.ok(WORKSPACE_VERSION, 'the workspace Cargo.toml carries a version');
@@ -372,7 +372,7 @@ test('activate 注册工具/命令/按钮/事件并转发宠物指令与脱敏�
       // 工具栏按钮点击后刷新连接状态并发出通知。
       buttons[0].onClick();
       assert.equal(notifications.length, 1);
-      assert.match(notifications[0].message, /bot-glance desktop pet connected/);
+      assert.match(notifications[0].message, /BOT Glance desktop pet connected/);
     } finally {
       plugin.dispose();
     }

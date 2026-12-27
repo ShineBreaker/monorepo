@@ -2407,9 +2407,9 @@ function collectJsHardcodeViolations({ file, src, model, allowlistIndex, namedRa
       rules.add('js.han');
     }
     const trimmed = text.trim();
-    const brand = trimmed === 'bot-glance' || trimmed === 'bot-glance-dsh-plugin';
+    const brand = trimmed === 'BOT Glance' || trimmed === 'bot-glance' || trimmed === 'bot-glance-dsh-plugin';
     if (!isExcludedEnglishText(text)) {
-      if (looksEnglishSentence(text)) rules.add('js.english');
+      if (!brand && looksEnglishSentence(text)) rules.add('js.english');
       if (visibleTokens.has(k)) {
         const httpToken = token.type === 'template' && token.hasExpr && trimmed === 'HTTP';
         if (!brand && !httpToken) rules.add('js.ui');

@@ -1027,11 +1027,11 @@ mod tests {
         assert_eq!(PluginId::Pet.description().key, "mw.plugin.pet_description");
         assert_eq!(
             PluginId::Glance.title().render(Locale::ZhCn),
-            "bot-glance 设置插件"
+            "BOT Glance 设置插件"
         );
         assert_eq!(
             PluginId::Glance.title().render(Locale::En),
-            "bot-glance settings plugin"
+            "BOT Glance settings plugin"
         );
         assert_eq!(PluginId::Pet.title().render(Locale::ZhCn), "桌宠素材");
         assert_eq!(PluginId::Pet.title().render(Locale::En), "Pet assets");
@@ -1070,7 +1070,7 @@ mod tests {
         assert_eq!(PluginId::DsBot.title().key, "mw.plugin.dsbot_title");
         assert_eq!(
             PluginId::GlanceAdapter.title().render(Locale::ZhCn),
-            "bot-glance DS Bot 适配插件"
+            "BOT Glance DS Bot 适配插件"
         );
         assert_eq!(
             PluginId::DsBot.title().render(Locale::En),

@@ -30,13 +30,13 @@ just pkg-build          # Build Guix package via modules/monorepo/packages/bot-g
 just pkg-install        # Install into your active Guix profile (~/.guix-profile)
 ```
 
-The Guix package installs `$out/bin/bot-glance` (wrapped with GTK, WebKit, locale, GStreamer, and gdk-pixbuf environment paths), `$out/share/applications/bot-glance.desktop` (`Exec` launches `--open-main`), `$out/share/bot-glance/plugin/` (pure-JS DSH appearance plugin), `$out/share/bot-glance/dsbot-plugin/` (pure-JS DS Bot adapter plugin), and `$out/share/bot-glance/alma-plugin/` (zero-dependency Alma bridge plugin).
+The Guix package installs `$out/bin/bot-glance` (wrapped with GTK, WebKit, locale, GStreamer, and gdk-pixbuf environment paths), `$out/share/applications/bot-glance.desktop` (`Name=BOT Glance`, `Exec` launches the resident companion without forcing the DSH main window), `$out/share/bot-glance/plugin/` (pure-JS DSH appearance plugin), `$out/share/bot-glance/dsbot-plugin/` (pure-JS DS Bot adapter plugin), and `$out/share/bot-glance/alma-plugin/` (zero-dependency Alma bridge plugin).
 
 ### Build from source
 
 On other modern Linux distributions (Ubuntu 26.04, Fedora 43/44, and similar stacks with GTK 4.20+ and GStreamer 1.26+), install the dependencies listed in [docs/RELEASE.md](RELEASE.md) and run `just app-build` (or `cargo build --release --locked`). No Guix is required. `just pkg-deb`, `just pkg-rpm`, and `just pkg-appimage` build packages from the release binary on their target systems.
 
-Packaged binaries run directly in a normal shell without `guix shell`. To give your launcher a custom icon, place an icon under `share/icons/hicolor/...` and add `Icon=` to the desktop entry.
+Packaged binaries run directly in a normal shell without `guix shell`. The package installs the **BOT Glance** desktop entry (`Icon=bot-glance`) and the bundled application icon under `share/icons/hicolor/{scalable,512x512}/apps/`, so launchers show the icon automatically.
 
 ## First-Run Onboarding
 
@@ -112,7 +112,7 @@ The context menu varies with state: **Open main window** is shown only when the 
 ### Main Window & System Tray
 - **DSH main window (conditional)**: Available only when compiled with the `dsh-webview` feature (default on) and `backends.dsh.enabled = true`. It loads WebKit6 lazily on first open; closing (`Ctrl+W` or compositor close) hides the window, and after `main_window.idle_destroy_secs` (default `600` seconds) WebKit processes are destroyed to reclaim memory. When the window is unavailable, `--open-main` / `--open-session` and the menu/tray entry point open the settings center's backend page instead. Alma never uses the WebKit main window.
 - **Main window shortcuts**: `Ctrl+W` hide · `F5` / `Ctrl+R` reload · `Ctrl+=` / `Ctrl+-` / `Ctrl+0` zoom.
-- **System tray**: Exposes a `StatusNotifierItem` + `DBusMenu` icon (`bot-glance`). Right-click offers *Settings*, *Quick prompt*, *Reconnect*, and *Quit bot-glance*; *Open main window* is shown only when the DSH main window is available (left-click activates the tray item and routes through the same open-main action, degrading to backend settings when unavailable).
+- **System tray**: Exposes a `StatusNotifierItem` + `DBusMenu` icon (`BOT Glance`). Right-click offers *Settings*, *Quick prompt*, *Reconnect*, and *Quit BOT Glance*; *Open main window* is shown only when the DSH main window is available (left-click activates the tray item and routes through the same open-main action, degrading to backend settings when unavailable).
 - **Colors & theme**: In the slimmed `bot-glance` page of DSH settings, the 7 appearance fields are: `main_window.opacity` (0–1), `main_window.blur`, `main_window.blur_radius` (0–128), `main_window.inject_transparent_css`, `theme.palette` (`dsh`, `onedark`, `nord`, `solarized-dark`, `solarized-light`, `gruvbox-dark`, `gruvbox-light`, `github`, `default-dark`, `default-light`, `custom`), `theme.variant` (`base24` or `base16`), and `theme.custom_colors` (a JSON array of 16 or 24 color strings, used with palette `custom`; `dsh` leaves the DSH colors untouched). Saving hot-reloads the theme without restart. The native GTK surfaces (badge / pet / settings center) keep the system theme and do not follow these colors; window-level transparency setup requires a restart.
 
 ## Terminal UI (`dsh-tui`)
@@ -178,7 +178,7 @@ The terminal interface lives in the standalone [`dsh-tui`](../dsh-tui/GUIDE.md) 
 - **Single primary output**: Floating companion coordinates are clamped to the first monitor reported by GDK at startup; multi-monitor spanning is not implemented.
 - **Fullscreen direct scanout**: When an active workspace has a window filling the entire output, compositors like niri use direct scanout and throttle `Top`-layer surfaces underneath it.
 - **Wayland IME & focus**: Quick Prompt uses `KeyboardMode::OnDemand`; real-world IME composition depends on compositor focus behavior.
-- **Desktop entry icon**: No icon asset is bundled; launchers display a fallback icon unless you provide one.
+- **Desktop entry icon**: The package bundles the BOT Glance application icon (`assets/bot-glance.svg` and 512×512 `assets/bot-glance.png`), installed under `share/icons/hicolor/{scalable,512x512}/apps/` and referenced by `Icon=bot-glance` in `assets/bot-glance.desktop`.
 - **Env var overrides**: `DSH_URL` and `DSH_HOME` overrides take effect at runtime without being shown in the DSH web settings UI.
 - **DSH main window availability**: Requires both the `dsh-webview` Cargo feature and `backends.dsh.enabled = true`. Without either, `--open-main` / `--open-session` and menu entries open the backend settings page; `--eval` is only meaningful with a live WebView.
 - **Alma backend limits**: Alma exposes no approvals/questions protocol, so its `BackendCapabilities.approvals` / `questions` are `false` and `respond_action` returns `Unavailable`. Cancelling a run sends a `stop_generation` message over the `/ws/threads` WebSocket. Clicking an Alma toast only calls `POST /api/threads/<id>/activate` and shows a hint to switch to Alma—desktop focus is not faked.

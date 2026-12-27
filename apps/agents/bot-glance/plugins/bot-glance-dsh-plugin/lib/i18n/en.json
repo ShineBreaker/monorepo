@@ -51,7 +51,7 @@
   "ui.blur.preview_on": "Blur preview · {radius}px",
   "ui.blur.radius_label": "Blur intensity",
   "ui.blur.radius_note": "Applies immediately when background blur is enabled.",
-  "ui.center_hint": "Adjust appearance settings on this page; use the bot-glance native settings center for desktop pets, asset downloads, language, and multi-backend connections.",
+  "ui.center_hint": "Adjust appearance settings on this page; use the BOT Glance native settings center for desktop pets, asset downloads, language, and multi-backend connections.",
   "ui.dsbot.managed_go": "Open",
   "ui.dsbot.managed_note": "Colors follow the color scheme set under Desktop Companion",
   "ui.error.field_format": "{field}: {message}",

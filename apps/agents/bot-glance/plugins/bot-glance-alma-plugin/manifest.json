@@ -1,8 +1,8 @@
 {
   "id": "bot-glance",
-  "name": "bot-glance Desktop Pet Bridge",
+  "name": "BOT Glance Desktop Pet Bridge",
   "version": "0.1.2",
-  "description": "Bridge Alma bots, chat events and pet directives to the bot-glance desktop pet over a local Unix socket.",
+  "description": "Bridge Alma bots, chat events and pet directives to the BOT Glance desktop pet over a local Unix socket.",
   "author": {
     "name": "BrokenShine"
   },
@@ -19,22 +19,22 @@
       {
         "id": "pet_notify",
         "name": "Pet Notify",
-        "description": "Show a short notification bubble (up to 200 characters) on the bot-glance desktop pet."
+        "description": "Show a short notification bubble (up to 200 characters) on the BOT Glance desktop pet."
       },
       {
         "id": "pet_express",
         "name": "Pet Express",
-        "description": "Trigger a bot-glance desktop pet reaction/expression with an optional caption."
+        "description": "Trigger a BOT Glance desktop pet reaction/expression with an optional caption."
       }
     ],
     "commands": [
       {
         "id": "ping",
-        "title": "bot-glance: Ping Pet"
+        "title": "BOT Glance: Ping Pet"
       },
       {
         "id": "status",
-        "title": "bot-glance: Pet Bridge Status"
+        "title": "BOT Glance: Pet Bridge Status"
       }
     ]
   }
