@@ -33,5 +33,6 @@
   "pa.pet.window_title": "bot-glance pet",
   "pa.menu.new_chat": "新建对话",
   "pa.menu.big_bang": "大爆炸",
-  "pa.about.close": "关闭"
+  "pa.about.close": "关闭",
+  "pa.menu.settings": "设置中心"
 }

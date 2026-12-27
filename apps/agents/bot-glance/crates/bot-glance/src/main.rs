@@ -14,6 +14,7 @@ pub mod main_window;
 #[path = "main_window_stub.rs"]
 pub mod main_window;
 pub mod pet;
+pub mod settings;
 pub mod style;
 pub mod tray;
 pub mod widget;
@@ -138,6 +139,8 @@ impl Companion {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     OpenMain,
+    /// 打开（或聚焦）原生设置中心。
+    OpenSettings,
     OpenSession(String),
     TogglePrompt,
     BigBang,
@@ -158,6 +161,7 @@ where
     while let Some(argument) = arguments.next() {
         match argument.to_str() {
             Some("--open-main") => commands.push(Command::OpenMain),
+            Some("--open-settings") => commands.push(Command::OpenSettings),
             Some("--open-session") => {
                 let session_id = arguments
                     .next()
@@ -322,6 +326,7 @@ fn main() -> glib::ExitCode {
 fn dispatch(application: &gtk4::Application, command: Command) -> Option<String> {
     match command {
         Command::OpenMain => main_window(application).show(),
+        Command::OpenSettings => settings::open_settings(settings::SettingsPage::Backends),
         Command::OpenSession(session_id) => main_window(application).open_session(&session_id),
         Command::TogglePrompt => {
             log::info!("command: toggle the quick prompt");
@@ -383,6 +388,21 @@ fn evaluate_in_page(script: &str) -> String {
         Err(error) => i18n::LocalizedMessage::new("core.cli.eval_failed")
             .message("error", error.localize())
             .render(i18n::active()),
+    }
+}
+
+/// 当前 GTK 应用（设置中心窗口等按需创建窗口需要它）。
+pub(crate) fn gtk_application() -> Option<gtk4::Application> {
+    APPLICATION.with(|slot| slot.borrow().clone())
+}
+
+/// 打开 DSH 主窗口（仅 `dsh-webview` feature 且 DSH 后端启用时有入口）。
+pub(crate) fn open_dsh_main_window() {
+    if !dsh_main_available() {
+        return;
+    }
+    if let Some(application) = gtk_application() {
+        main_window(&application).show();
     }
 }
 
@@ -694,7 +714,9 @@ fn install_tray(application: &gtk4::Application) {
             let application = application.clone();
             move || main_window(&application).show()
         }),
+        open_main_visible: Rc::new(dsh_main_available),
         toggle_prompt: Rc::new(toggle_prompt),
+        open_settings: Rc::new(|| settings::open_settings(settings::SettingsPage::Backends)),
         reconnect: Rc::new(reconnect_bridge),
         quit: Rc::new({
             let application = application.clone();
@@ -746,11 +768,9 @@ fn shared_actions(application: &gtk4::Application) -> widget::Actions {
             let application = application.clone();
             move |session_id| main_window(&application).open_session(&session_id)
         }),
-        open_settings: Rc::new(|| {
-            log::debug!("settings center requested");
-        }),
+        open_settings: Rc::new(|| settings::open_settings(settings::SettingsPage::Backends)),
         open_settings_backends: Rc::new(|| {
-            log::debug!("settings center (backends page) requested");
+            settings::open_settings(settings::SettingsPage::Backends);
         }),
         dsh_main_available: Rc::new(dsh_main_available),
         dsh_backend_enabled: Rc::new(|| current_config().backends.dsh.enabled),
@@ -1274,6 +1294,7 @@ mod tests {
             ])
         );
         assert_eq!(parse(&["--open-main"]), Ok(vec![Command::OpenMain]));
+        assert_eq!(parse(&["--open-settings"]), Ok(vec![Command::OpenSettings]));
         assert_eq!(parse(&["--status"]), Ok(vec![Command::Status]));
         assert_eq!(parse(&["--big-bang"]), Ok(vec![Command::BigBang]));
         assert_eq!(

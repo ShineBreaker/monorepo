@@ -62,6 +62,7 @@ pub enum MenuAction {
     BigBang,
     NewChat,
     Reconnect,
+    Settings,
     About,
     Quit,
 }
@@ -89,6 +90,7 @@ impl MenuAction {
             Self::BigBang => "big-bang",
             Self::NewChat => "new-chat",
             Self::Reconnect => "reconnect",
+            Self::Settings => "settings",
             Self::About => "about",
             Self::Quit => "quit",
         }
@@ -348,6 +350,7 @@ pub fn is_sleep_allowed_action(action: Option<&MenuAction>) -> bool {
                 | MenuAction::BigBang
                 | MenuAction::NewChat
                 | MenuAction::Reconnect
+                | MenuAction::Settings
                 | MenuAction::About
                 | MenuAction::Quit
         )
@@ -674,6 +677,7 @@ pub enum MenuCommand {
     BigBang,
     NewChat,
     Reconnect,
+    OpenSettings,
     About,
     Quit,
 }
@@ -704,6 +708,7 @@ pub fn dispatch_menu_action(
             MenuAction::BigBang => vec![MenuCommand::BigBang],
             MenuAction::NewChat => vec![MenuCommand::NewChat],
             MenuAction::Reconnect => vec![MenuCommand::Reconnect],
+            MenuAction::Settings => vec![MenuCommand::OpenSettings],
             MenuAction::About => vec![MenuCommand::About],
             MenuAction::Quit => vec![MenuCommand::Quit],
             MenuAction::OpenSite
@@ -756,27 +761,42 @@ pub fn has_usable_sleep(animations: &Animations) -> bool {
     })
 }
 
+/// 原生菜单的可变开关（避免一长串裸布尔参数）。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NativeMenuFlags {
+    pub sleeping: bool,
+    pub has_sleep: bool,
+    pub ds_bot_bound: bool,
+    pub dsh_main_available: bool,
+}
+
 /// 原生菜单默认项（未套白名单）。绑定 DS-Bot 时不提供「新建对话」：会话由 DS-Bot 管理。
-fn native_menu_defaults(
-    anims: &Animations,
-    sleeping: bool,
-    has_sleep: bool,
-    ds_bot_bound: bool,
-) -> Vec<MenuNode> {
-    let mut nodes = vec![
-        MenuNode::Leaf(MenuLeaf::action(
+fn native_menu_defaults(anims: &Animations, flags: NativeMenuFlags) -> Vec<MenuNode> {
+    let NativeMenuFlags {
+        sleeping,
+        has_sleep,
+        ds_bot_bound,
+        dsh_main_available,
+    } = flags;
+    let mut nodes = Vec::new();
+    if dsh_main_available {
+        nodes.push(MenuNode::Leaf(MenuLeaf::action(
             &i18n::t("pa.menu.open_main"),
             MenuAction::OpenMain,
-        )),
-        MenuNode::Leaf(MenuLeaf::action(
-            &i18n::t("pa.menu.prompt"),
-            MenuAction::Prompt,
-        )),
-        MenuNode::Leaf(MenuLeaf::action(
-            &i18n::t("pa.menu.big_bang"),
-            MenuAction::BigBang,
-        )),
-    ];
+        )));
+    }
+    nodes.push(MenuNode::Leaf(MenuLeaf::action(
+        &i18n::t("pa.menu.prompt"),
+        MenuAction::Prompt,
+    )));
+    nodes.push(MenuNode::Leaf(MenuLeaf::action(
+        &i18n::t("pa.menu.settings"),
+        MenuAction::Settings,
+    )));
+    nodes.push(MenuNode::Leaf(MenuLeaf::action(
+        &i18n::t("pa.menu.big_bang"),
+        MenuAction::BigBang,
+    )));
     if !ds_bot_bound {
         nodes.push(MenuNode::Leaf(MenuLeaf::action(
             &i18n::t("pa.menu.new_chat"),
@@ -821,12 +841,10 @@ fn native_menu_defaults(
 /// （保留退出入口，见规格 D9 推荐方案；纯函数 [`apply_menu_config`] 仍按上游返回空）。
 pub fn build_native_menu(
     anims: &Animations,
-    sleeping: bool,
     menu: Option<&[String]>,
-    has_sleep: bool,
-    ds_bot_bound: bool,
+    flags: NativeMenuFlags,
 ) -> Vec<MenuNode> {
-    let defaults = native_menu_defaults(anims, sleeping, has_sleep, ds_bot_bound);
+    let defaults = native_menu_defaults(anims, flags);
     if menu.is_some_and(|items| !items.is_empty()) {
         let filtered = apply_menu_config(defaults.clone(), menu);
         if filtered.is_empty() {
@@ -1489,12 +1507,22 @@ mod tests {
     fn native_menu_orders_items_and_respects_the_whitelist() {
         let anims = animations();
         assert!(has_usable_sleep(&anims));
-        let tree = build_native_menu(&anims, false, None, true, false);
+        let tree = build_native_menu(
+            &anims,
+            None,
+            NativeMenuFlags {
+                sleeping: false,
+                has_sleep: true,
+                ds_bot_bound: false,
+                dsh_main_available: true,
+            },
+        );
         assert_eq!(
             top_level_labels(&tree),
             [
                 crate::i18n::t("pa.menu.open_main"),
                 crate::i18n::t("pa.menu.prompt"),
+                crate::i18n::t("pa.menu.settings"),
                 crate::i18n::t("pa.menu.big_bang"),
                 crate::i18n::t("pa.menu.new_chat"),
                 crate::i18n::t("pa.menu.reconnect"),
@@ -1506,12 +1534,22 @@ mod tests {
                 crate::i18n::t("pa.menu.quit"),
             ]
         );
-        let sleeping_tree = build_native_menu(&anims, true, None, true, false);
+        let sleeping_tree = build_native_menu(
+            &anims,
+            None,
+            NativeMenuFlags {
+                sleeping: true,
+                has_sleep: true,
+                ds_bot_bound: false,
+                dsh_main_available: true,
+            },
+        );
         assert_eq!(
             top_level_labels(&sleeping_tree),
             [
                 crate::i18n::t("pa.menu.open_main"),
                 crate::i18n::t("pa.menu.prompt"),
+                crate::i18n::t("pa.menu.settings"),
                 crate::i18n::t("pa.menu.big_bang"),
                 crate::i18n::t("pa.menu.new_chat"),
                 crate::i18n::t("pa.menu.reconnect"),
@@ -1531,16 +1569,28 @@ mod tests {
             end: vec!["e".to_owned()],
         }]);
         assert!(!has_usable_sleep(&no_sleep));
-        let no_sleep_tree = build_native_menu(&no_sleep, false, None, false, false);
+        let no_sleep_tree = build_native_menu(
+            &no_sleep,
+            None,
+            NativeMenuFlags {
+                sleeping: false,
+                has_sleep: false,
+                ds_bot_bound: false,
+                dsh_main_available: true,
+            },
+        );
         assert!(!top_level_labels(&no_sleep_tree).contains(&crate::i18n::t("pa.menu.sleep")));
 
         // 白名单按配置顺序裁剪；sleep 键同时选睡眠/起来。
         let filtered = build_native_menu(
             &anims,
-            false,
             Some(&["anim".to_owned(), "sleep".to_owned(), "home".to_owned()]),
-            true,
-            false,
+            NativeMenuFlags {
+                sleeping: false,
+                has_sleep: true,
+                ds_bot_bound: false,
+                dsh_main_available: true,
+            },
         );
         assert_eq!(
             labels_owned(&filtered),
@@ -1553,15 +1603,46 @@ mod tests {
         // 全部未命中：回退完整默认菜单（保留退出入口）。
         let fallback = build_native_menu(
             &anims,
-            false,
             Some(&["chat".to_owned(), "nope".to_owned()]),
-            true,
-            false,
+            NativeMenuFlags {
+                sleeping: false,
+                has_sleep: true,
+                ds_bot_bound: false,
+                dsh_main_available: true,
+            },
         );
         assert_eq!(fallback, tree);
 
         // 绑定 DS-Bot 时会话交给它管理，菜单里不再出现「新建对话」。
-        let bound = build_native_menu(&anims, false, None, true, true);
+        // DSH 主窗口入口仅在 dsh_main_available 时出现；设置中心始终可达。
+        let no_dsh = build_native_menu(
+            &anims,
+            None,
+            NativeMenuFlags {
+                sleeping: false,
+                has_sleep: true,
+                ds_bot_bound: false,
+                dsh_main_available: false,
+            },
+        );
+        let no_dsh_labels = top_level_labels(&no_dsh);
+        assert!(!no_dsh_labels.contains(&crate::i18n::t("pa.menu.open_main")));
+        assert!(no_dsh_labels.contains(&crate::i18n::t("pa.menu.settings")));
+        let settings_leaf = MenuLeaf::action("设置中心", MenuAction::Settings);
+        assert_eq!(
+            dispatch_menu_action(&settings_leaf, false, Facing::Right, &anims, true, false),
+            vec![MenuCommand::OpenSettings]
+        );
+        let bound = build_native_menu(
+            &anims,
+            None,
+            NativeMenuFlags {
+                sleeping: false,
+                has_sleep: true,
+                ds_bot_bound: true,
+                dsh_main_available: true,
+            },
+        );
         let bound_labels = top_level_labels(&bound);
         assert!(!bound_labels.contains(&crate::i18n::t("pa.menu.new_chat")));
         assert_eq!(
@@ -1569,6 +1650,7 @@ mod tests {
             [
                 crate::i18n::t("pa.menu.open_main"),
                 crate::i18n::t("pa.menu.prompt"),
+                crate::i18n::t("pa.menu.settings"),
                 crate::i18n::t("pa.menu.big_bang"),
                 crate::i18n::t("pa.menu.reconnect"),
                 crate::i18n::t("pa.menu.anim"),

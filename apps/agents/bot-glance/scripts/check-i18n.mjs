@@ -1748,6 +1748,7 @@ function rustOwnership(file) {
   if (coreFiles.has(normalized)) return { group: 'core', prefix: 'core.' };
   if (normalized.startsWith('src/main_window/') || mwFiles.has(normalized)) return { group: 'mw', prefix: 'mw.' };
   if (normalized.startsWith('src/widget/') || wtFiles.has(normalized)) return { group: 'wt', prefix: 'wt.' };
+  if (normalized.startsWith('src/settings/')) return { group: 'wt', prefix: 'wt.' };
   if (paFiles.has(normalized)) return { group: 'pa', prefix: 'pa.' };
   if (normalized.startsWith('src/pet/')) return { group: 'pb', prefix: 'pb.' };
   return { group: 'core', prefix: 'core.' };

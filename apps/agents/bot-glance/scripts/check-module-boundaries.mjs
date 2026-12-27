@@ -64,6 +64,11 @@ const GUI_FORBIDDEN_TOKENS = [
   'crate::tray',
 ];
 
+// 原生设置中心属于 UI 层：允许 gtk4/gio/glib，但不得依赖 WebKit6，也不得硬编码十六进制色值。
+const SETTINGS_DIR = `${APP_DIR}/src/settings`;
+const SETTINGS_FORBIDDEN_TOKENS = ['webkit6::', 'crate::main_window'];
+const HEX_COLOR_PATTERN = /#[0-9a-fA-F]{3,8}\b/g;
+
 const violations = [];
 
 function walkFiles(directory, extension, out = []) {
@@ -144,6 +149,24 @@ for (const path of DOMAIN_MODULES) {
   }
 }
 
+// 3.5 原生设置中心 UI 层：零 WebKit6 依赖、零硬编码十六进制色值。
+const settingsSources = walkFiles(SETTINGS_DIR, '.rs').sort();
+if (settingsSources.length === 0) {
+  violations.push(`${SETTINGS_DIR}: 设置中心源码缺失`);
+}
+for (const path of settingsSources) {
+  const source = readFileSync(path, 'utf8');
+  for (const token of SETTINGS_FORBIDDEN_TOKENS) {
+    if (source.includes(token)) {
+      violations.push(`${path}: 设置中心禁止使用 ${token}`);
+    }
+  }
+  const hexColors = source.match(HEX_COLOR_PATTERN) ?? [];
+  if (hexColors.length > 0) {
+    violations.push(`${path}: 设置中心禁止硬编码十六进制色值（${hexColors.slice(0, 3).join(', ')}）`);
+  }
+}
+
 // 4. 工作区零 TUI 残留：目录、Cargo 依赖、i18n 与源码引用。
 const tuiDirectories = [
   ...walkDirectories('crates'),
@@ -181,4 +204,5 @@ if (violations.length > 0) {
 
 console.log(`core 边界检查通过: ${coreSources.length} 个文件，零 GUI/WebKit/GStreamer/TUI 依赖`);
 console.log(`桌面领域边界检查通过: ${DOMAIN_MODULES.length} 个领域模块`);
+console.log(`原生设置中心边界检查通过: ${settingsSources.length} 个文件，零 WebKit6 与硬编码色值`);
 console.log('工作区 TUI 残留检查通过: 无 tui 目录、依赖或语言目录');

@@ -158,5 +158,6 @@
   "mw.dsbot.endpoint_missing": "DS-Bot local API is off or its endpoint is missing; enable the local API in DS Bot Settings → Connect → API",
   "mw.dsbot.endpoint_invalid": "DS-Bot API URL must be a local http address",
   "mw.dsbot.token_missing": "DS-Bot API token is missing; create an access token in DS Bot Settings → Connect → API and fill in the DS-Bot API token (or set DS_BOT_API_TOKEN)",
-  "mw.dsbot.send_failed": "Failed to send to DS-Bot: {detail}"
+  "mw.dsbot.send_failed": "Failed to send to DS-Bot: {detail}",
+  "mw.connect.open_backend_settings": "Open backend settings"
 }

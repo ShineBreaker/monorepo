@@ -277,6 +277,15 @@ impl ConnectionPage {
         card.append(&title(&i18n::t("mw.connect.page_title")));
         card.append(&muted(&i18n::t("mw.connect.page_description")));
         card.append(&panel.widget);
+        // 缺凭据时给出一键直达原生设置中心的 DSH 后端配置入口。
+        let open_backend_settings =
+            Button::with_label(&i18n::t("mw.connect.open_backend_settings"));
+        open_backend_settings.add_css_class("dsh-btn-secondary");
+        open_backend_settings.set_halign(gtk4::Align::Start);
+        open_backend_settings.connect_clicked(|_| {
+            crate::settings::open_settings(crate::settings::SettingsPage::Backends);
+        });
+        card.append(&open_backend_settings);
         let widget = super::scrim_page(&card);
         Rc::new(Self { widget, panel })
     }

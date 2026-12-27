@@ -33,5 +33,6 @@
   "pa.pet.window_title": "bot-glance pet",
   "pa.menu.new_chat": "New chat",
   "pa.menu.big_bang": "Big Bang",
-  "pa.about.close": "Close"
+  "pa.about.close": "Close",
+  "pa.menu.settings": "Settings"
 }

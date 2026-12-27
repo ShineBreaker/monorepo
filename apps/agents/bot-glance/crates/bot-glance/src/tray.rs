@@ -117,7 +117,10 @@ const MENU_XML: &str = r#"<node>
 /// 菜单动作与主窗口/悬浮窗/连接桥之间的回调。
 pub struct Hooks {
     pub open_main: Rc<dyn Fn()>,
+    /// DSH 主窗口是否应显示（仅 `dsh-webview` 且 DSH 后端启用）。
+    pub open_main_visible: Rc<dyn Fn() -> bool>,
     pub toggle_prompt: Rc<dyn Fn()>,
+    pub open_settings: Rc<dyn Fn()>,
     pub reconnect: Rc<dyn Fn()>,
     pub quit: Rc<dyn Fn()>,
 }
@@ -291,6 +294,7 @@ enum Action {
     OpenMain,
     QuickPrompt,
     Reconnect,
+    Settings,
     Quit,
 }
 
@@ -300,18 +304,27 @@ fn action_for(id: i32) -> Option<Action> {
         2 => Some(Action::QuickPrompt),
         3 => Some(Action::Reconnect),
         5 => Some(Action::Quit),
+        6 => Some(Action::Settings),
         _ => None,
     }
 }
 
-fn item_pairs(id: i32) -> Vec<(&'static str, Variant)> {
+fn item_pairs(id: i32, hooks: &Hooks) -> Vec<(&'static str, Variant)> {
     match id {
         0 => vec![
             ("children-display", "submenu".to_variant()),
             ("visible", true.to_variant()),
             ("enabled", true.to_variant()),
         ],
-        1 => label_pairs(&i18n::t("wt.tray.menu_open_main")),
+        1 => {
+            let visible = (hooks.open_main_visible)();
+            vec![
+                ("label", i18n::t("wt.tray.menu_open_main").to_variant()),
+                ("enabled", visible.to_variant()),
+                ("visible", visible.to_variant()),
+                ("type", "standard".to_variant()),
+            ]
+        }
         2 => label_pairs(&i18n::t("wt.tray.menu_quick_prompt")),
         3 => label_pairs(&i18n::t("wt.tray.menu_reconnect")),
         4 => vec![
@@ -319,6 +332,7 @@ fn item_pairs(id: i32) -> Vec<(&'static str, Variant)> {
             ("visible", true.to_variant()),
         ],
         5 => label_pairs(&i18n::t("wt.tray.menu_quit")),
+        6 => label_pairs(&i18n::t("wt.tray.menu_settings")),
         _ => Vec::new(),
     }
 }
@@ -332,9 +346,9 @@ fn label_pairs(label: &str) -> Vec<(&'static str, Variant)> {
     ]
 }
 
-fn filtered_props(id: i32, filter: &[String]) -> Variant {
+fn filtered_props(id: i32, filter: &[String], hooks: &Hooks) -> Variant {
     let dict = VariantDict::new(None);
-    for (name, value) in item_pairs(id) {
+    for (name, value) in item_pairs(id, hooks) {
         if filter.is_empty() || filter.iter().any(|wanted| wanted == name) {
             dict.insert_value(name, &value);
         }
@@ -342,17 +356,18 @@ fn filtered_props(id: i32, filter: &[String]) -> Variant {
     dict.to_variant()
 }
 
-fn layout_variant(id: i32, depth: i32, filter: &[String]) -> Option<Variant> {
+fn layout_variant(id: i32, depth: i32, filter: &[String], hooks: &Hooks) -> Option<Variant> {
     if id != 0 && action_for(id).is_none() && id != 4 {
         return None;
     }
-    let props = filtered_props(id, filter);
+    let props = filtered_props(id, filter, hooks);
     let children: Vec<Variant> = if id == 0 && depth != 0 {
-        [1, 2, 3, 4, 5]
+        [1, 2, 6, 3, 4, 5]
             .into_iter()
+            .filter(|child_id| *child_id != 1 || (hooks.open_main_visible)())
             .filter_map(|child_id| {
                 let child_depth = if depth > 0 { depth - 1 } else { depth };
-                layout_variant(child_id, child_depth, filter)
+                layout_variant(child_id, child_depth, filter, hooks)
                     .map(|child| Variant::from_variant(&child))
             })
             .collect()
@@ -387,7 +402,7 @@ fn menu_method(
                 .child_value(2)
                 .get::<Vec<String>>()
                 .unwrap_or_default();
-            let Some(layout) = layout_variant(parent, depth, &filter) else {
+            let Some(layout) = layout_variant(parent, depth, &filter, hooks) else {
                 invocation.return_dbus_error(
                     "org.freedesktop.DBus.Error.InvalidArgs",
                     "unknown menu parent id",
@@ -406,7 +421,9 @@ fn menu_method(
             let rows: Vec<Variant> = ids
                 .into_iter()
                 .filter(|id| *id == 0 || action_for(*id).is_some() || *id == 4)
-                .map(|id| Variant::tuple_from_iter([id.to_variant(), filtered_props(id, &filter)]))
+                .map(|id| {
+                    Variant::tuple_from_iter([id.to_variant(), filtered_props(id, &filter, hooks)])
+                })
                 .collect();
             let Ok(element) = VariantTy::new("(ia{sv})") else {
                 invocation
@@ -421,7 +438,7 @@ fn menu_method(
             let id = params.child_value(0).get::<i32>().unwrap_or(-1);
             let name = params.child_value(1).get::<String>().unwrap_or_default();
             let known = id == 0 || action_for(id).is_some() || id == 4;
-            let pairs = item_pairs(id);
+            let pairs = item_pairs(id, hooks);
             let found = pairs.into_iter().find(|(key, _)| *key == name);
             match (known, found) {
                 (true, Some((_, value))) => {
@@ -464,6 +481,7 @@ fn dispatch_action(hooks: &Hooks, action: Option<Action>) {
         Some(Action::OpenMain) => (hooks.open_main)(),
         Some(Action::QuickPrompt) => (hooks.toggle_prompt)(),
         Some(Action::Reconnect) => (hooks.reconnect)(),
+        Some(Action::Settings) => (hooks.open_settings)(),
         Some(Action::Quit) => (hooks.quit)(),
         None => {}
     }
@@ -505,10 +523,12 @@ mod tests {
         let hits = Rc::new(std::cell::Cell::new(0));
         let hooks = Hooks {
             open_main: Rc::new(|| {}),
+            open_main_visible: Rc::new(|| true),
             toggle_prompt: Rc::new({
                 let hits = Rc::clone(&hits);
                 move || hits.set(hits.get() + 1)
             }),
+            open_settings: Rc::new(|| {}),
             reconnect: Rc::new(|| {}),
             quit: Rc::new({
                 let hits = Rc::clone(&hits);
@@ -575,13 +595,14 @@ mod tests {
     }
 
     #[test]
-    fn menu_layout_exposes_the_five_entries_in_order() {
-        let layout = layout_variant(0, -1, &[]).expect("root layout");
+    fn menu_layout_exposes_the_settings_entry_in_order() {
+        let (hooks, _) = action_hooks();
+        let layout = layout_variant(0, -1, &[], &hooks).expect("root layout");
         assert_eq!(layout.type_().as_str(), "(ia{sv}av)");
         assert_eq!(child_id(&layout), 0);
         let children = layout.child_value(2);
         assert_eq!(children.type_().as_str(), "av");
-        assert_eq!(children.n_children(), 5);
+        assert_eq!(children.n_children(), 6);
         let labels: Vec<String> = (0..children.n_children())
             .map(|index| {
                 let entry = children
@@ -599,6 +620,7 @@ mod tests {
             [
                 i18n::t("wt.tray.menu_open_main"),
                 i18n::t("wt.tray.menu_quick_prompt"),
+                i18n::t("wt.tray.menu_settings"),
                 i18n::t("wt.tray.menu_reconnect"),
                 "separator".to_owned(),
                 i18n::t("wt.tray.menu_quit"),
@@ -608,9 +630,10 @@ mod tests {
 
     #[test]
     fn layout_depth_zero_hides_children_and_property_filter_limits_keys() {
-        let shallow = layout_variant(0, 0, &[]).expect("root layout");
+        let (hooks, _) = action_hooks();
+        let shallow = layout_variant(0, 0, &[], &hooks).expect("root layout");
         assert_eq!(shallow.child_value(2).n_children(), 0);
-        let filtered = layout_variant(1, 0, &["label".to_owned()]).expect("item layout");
+        let filtered = layout_variant(1, 0, &["label".to_owned()], &hooks).expect("item layout");
         let props = filtered.child_value(1);
         assert_eq!(
             prop_string(&props, "label"),

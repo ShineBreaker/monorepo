@@ -1939,12 +1939,19 @@ impl PetInstance {
             .world
             .upgrade()
             .is_some_and(|world| (world.actions.ds_bot_bound)());
+        let dsh_main_available = self
+            .world
+            .upgrade()
+            .is_some_and(|world| (world.actions.dsh_main_available)());
         menu::build_native_menu(
             &self.config.entry.animations,
-            sleeping,
             self.config.entry.menu.as_deref(),
-            menu::has_usable_sleep(&self.config.entry.animations),
-            ds_bot_bound,
+            menu::NativeMenuFlags {
+                sleeping,
+                has_sleep: menu::has_usable_sleep(&self.config.entry.animations),
+                ds_bot_bound,
+                dsh_main_available,
+            },
         )
     }
 
@@ -2029,6 +2036,11 @@ impl PetInstance {
                 MenuCommand::Reconnect => {
                     if let Some(world) = self.world.upgrade() {
                         (world.actions.reconnect)();
+                    }
+                }
+                MenuCommand::OpenSettings => {
+                    if let Some(world) = self.world.upgrade() {
+                        (world.actions.open_settings)();
                     }
                 }
                 MenuCommand::About => self.show_about(),

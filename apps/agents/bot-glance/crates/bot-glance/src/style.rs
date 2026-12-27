@@ -141,6 +141,14 @@ button.dsh-prompt-new-chat:hover:not(:disabled),
     background-image: none;
     background-color: {surface_hover};
 }}
+button.dsh-btn-secondary:disabled,
+.dsh-btn-secondary:disabled {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {ink_muted};
+}}
 button.dsh-btn-ghost,
 .dsh-btn-ghost {{
     background-image: none;
@@ -381,6 +389,109 @@ entry.dsh-find-entry:focus-within,
     background-color: {surface_focus};
 }}
 .dsh-find-count {{ color: {ink_muted}; }}
+.dsh-settings-window {{ background-color: {surface}; color: {ink}; }}
+.dsh-settings-nav {{ background-color: {surface_subtle}; }}
+.dsh-settings-nav-item {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: transparent;
+    color: {ink_secondary};
+}}
+.dsh-settings-nav-item:hover {{
+    background-color: {surface_hover};
+    color: {ink};
+}}
+.dsh-settings-nav-item.is-active {{
+    background-color: {surface};
+    color: {ink};
+}}
+.dsh-settings-section .dsh-btn-secondary,
+.dsh-settings-section button.dsh-btn-secondary {{
+    background-image: none;
+    background-color: {surface};
+    color: {ink};
+}}
+.dsh-settings-section .dsh-btn-secondary:hover:not(:disabled),
+.dsh-settings-section button.dsh-btn-secondary:hover:not(:disabled) {{
+    background-color: {surface_focus};
+}}
+.dsh-settings-section .dsh-btn-secondary:disabled,
+.dsh-settings-section button.dsh-btn-secondary:disabled {{
+    background-color: {surface};
+    color: {ink_muted};
+}}
+.dsh-settings-section .dsh-segmented {{
+    background-color: {surface_focus};
+}}
+.dsh-settings-section .dsh-segmented button.is-active {{
+    background-color: {surface};
+    color: {ink};
+}}
+.dsh-settings-section .dsh-chip-token,
+.dsh-settings-section button.dsh-chip-token {{
+    background-image: none;
+    background-color: {surface};
+    color: {ink};
+}}
+.dsh-settings-section .dsh-chip-token:hover,
+.dsh-settings-section button.dsh-chip-token:hover {{
+    background-color: {surface_focus};
+}}
+.dsh-settings-section .dsh-chip-token.is-selected,
+.dsh-settings-section button.dsh-chip-token.is-selected {{
+    background-image: none;
+    background-color: {accent};
+    color: {on_accent};
+}}
+.dsh-settings-section {{
+    background-color: {surface_subtle};
+    color: {ink};
+}}
+.dsh-settings-title,
+.dsh-settings-heading,
+.dsh-settings-body {{ color: {ink}; }}
+.dsh-settings-muted {{ color: {ink_muted}; }}
+.dsh-settings-error {{ color: {error}; }}
+.dsh-settings-success {{ color: {success}; }}
+.dsh-settings-error-box {{ background-color: {surface_focus}; }}
+.dsh-settings-danger,
+button.dsh-settings-danger {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {error};
+}}
+button.dsh-settings-danger:hover:not(:disabled) {{
+    background-image: none;
+    background-color: {surface_hover};
+    color: {error};
+}}
+entry.dsh-settings-entry,
+.dsh-settings-entry {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    background-color: {surface};
+    color: {ink};
+    caret-color: {accent};
+}}
+entry.dsh-settings-entry:focus-within,
+.dsh-settings-entry:focus-within {{
+    border: none;
+    box-shadow: none;
+    background-color: {surface_focus};
+}}
+button.dsh-route-pill:hover:not(:disabled) {{ background-color: {surface_hover}; }}
+button.dsh-route-pill.is-bot:hover:not(:disabled) {{ background-color: {accent_soft_hover}; }}
+.dsh-settings-window button:focus-visible,
+.dsh-settings-window entry:focus-visible,
+.dsh-settings-window textview:focus-visible {{
+    outline: 2px solid {accent};
+    outline-offset: 2px;
+}}
 "#,
         surface = t.surface,
         surface_subtle = t.surface_subtle,
@@ -595,6 +706,52 @@ popover.dsh-popover separator { margin: 4px 8px; }
     transition: background-color 120ms ease;
 }
 .dsh-find-count { font-size: 12px; min-width: 44px; }
+
+button.dsh-route-pill {
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+.dsh-settings-page { padding: 24px 28px 28px 28px; }
+.dsh-settings-nav { padding: 16px 12px; }
+.dsh-settings-nav-item {
+    min-height: 44px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+}
+.dsh-settings-nav-item.is-active { font-weight: 600; }
+.dsh-settings-title { font-size: 20px; font-weight: 700; }
+.dsh-settings-heading { font-size: 15px; font-weight: 600; }
+.dsh-settings-body { font-size: 14px; }
+.dsh-settings-muted { font-size: 12px; }
+.dsh-settings-error,
+.dsh-settings-success { font-size: 12px; }
+.dsh-settings-section { border-radius: 12px; padding: 14px 16px; }
+.dsh-settings-error-box { border-radius: 10px; padding: 10px 12px; }
+.dsh-settings-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 10px;
+}
+.dsh-settings-danger {
+    min-height: 36px;
+    padding: 4px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 500;
+}
+.dsh-settings-entry {
+    min-height: 34px;
+    padding: 4px 10px;
+    border-radius: 9px;
+    font-size: 13px;
+}
+.dsh-settings-status-row { min-height: 24px; }
+.dsh-settings-actions { min-height: 44px; }
+.dsh-settings-switch { min-width: 44px; min-height: 44px; }
 "#;
     let light = themed_rules(LIGHT);
     let dark = themed_rules(DARK);
