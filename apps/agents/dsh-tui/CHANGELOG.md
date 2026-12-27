@@ -8,6 +8,8 @@ Versioning and release rules are documented in [docs/dsh-tui/RELEASE.md](../../.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-27
+
 ### Added
 
 - 从 `dsh-glance` 拆分为独立顶层项目 `dsh-tui`（初版版本号 `0.1.0`），二进制直接以 `dsh-tui [DIR]` 进入终端界面，保留 DSH Workspace 与 DS-Bot Bot 双模式、全部 TUI 交互、OSC 7501 与退出码契约。
