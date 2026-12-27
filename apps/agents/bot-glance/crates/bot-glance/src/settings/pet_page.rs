@@ -3,15 +3,16 @@
 
 use super::model::save_error_line;
 use super::{
-    body_label, connect_entry_save, flow_box, heading_label, muted_label, open_with_default_app,
-    page_shell, row_divider, secondary_button, section_card, selectable_chip, setting_row,
+    body_label, choice_card, connect_entry_save, flow_box, heading_label, muted_label,
+    open_with_default_app, page_shell, row_divider, secondary_button, section_card, setting_row,
+    settings_entry, settings_spin_button, settings_value_label, texture_preview,
 };
 use crate::config::CompanionMode;
 use crate::i18n;
 use crate::icons::{self, Icon};
 use bot_glance_core::pet::PetRoots;
 use gtk4::prelude::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 pub struct PetPage {
@@ -22,9 +23,7 @@ pub struct PetPage {
     widget_card: gtk4::Box,
     assets_card: gtk4::Box,
     updating: Rc<Cell<bool>>,
-    form_pet: gtk4::Button,
-    form_badge: gtk4::Button,
-    form_hidden: gtk4::Button,
+    form_choices: Vec<(CompanionMode, gtk4::Button, gtk4::Box)>,
     form_status: gtk4::Label,
     pets_flow: gtk4::FlowBox,
     pets_missing: gtk4::Box,
@@ -33,7 +32,10 @@ pub struct PetPage {
     pet_positions_label: gtk4::Label,
     reset_pet_positions: gtk4::Button,
     widget_size: gtk4::SpinButton,
+    widget_size_preview: gtk4::Box,
     widget_opacity: gtk4::Scale,
+    widget_opacity_swatch: gtk4::Box,
+    widget_opacity_value: gtk4::Label,
     widget_icon: gtk4::Entry,
     reset_widget_position: gtk4::Button,
     assets_status: gtk4::Label,
@@ -44,6 +46,7 @@ pub struct PetPage {
     assets_error_box: gtk4::Box,
     assets_error_label: gtk4::Label,
     downloading: Rc<Cell<bool>>,
+    preview_cache: RefCell<Option<(std::path::PathBuf, gtk4::gdk::Texture)>>,
 }
 
 #[derive(Clone, Default)]
@@ -69,21 +72,58 @@ impl PetPage {
                 &i18n::t("wt.settings.pet_description"),
             );
 
-            // 一、桌面助手形态（三态实时热切换，零冗余状态复读）。
+            // 一、桌面助手形态：三张带图示的可选卡片 + 实时热切换。
             let form_card = section_card();
-            let form_segmented = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-            form_segmented.add_css_class("dsh-segmented");
-            let form_pet = gtk4::Button::with_label(&i18n::t("wt.settings.form_pet"));
-            let form_badge = gtk4::Button::with_label(&i18n::t("wt.settings.form_badge"));
-            let form_hidden = gtk4::Button::with_label(&i18n::t("wt.settings.form_hidden"));
-            form_segmented.append(&form_pet);
-            form_segmented.append(&form_badge);
-            form_segmented.append(&form_hidden);
-            form_card.append(&setting_row(
-                &i18n::t("wt.settings.form_title"),
-                Some(&i18n::t("wt.settings.form_live_note")),
-                &form_segmented,
-            ));
+            form_card.append(&heading_label(&i18n::t("wt.settings.form_title")));
+            form_card.append(&muted_label(&i18n::t("wt.settings.form_live_note")));
+            let form_grid = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+            form_grid.set_homogeneous(true);
+            let mut form_choices = Vec::new();
+            for (mode, icon, title_text, desc_text) in [
+                (
+                    CompanionMode::Pet,
+                    Icon::Companion,
+                    i18n::t("wt.settings.form_pet"),
+                    i18n::t("wt.settings.form_pet_desc"),
+                ),
+                (
+                    CompanionMode::Badge,
+                    Icon::Badge,
+                    i18n::t("wt.settings.form_badge"),
+                    i18n::t("wt.settings.form_badge_desc"),
+                ),
+                (
+                    CompanionMode::Hidden,
+                    Icon::EyeOff,
+                    i18n::t("wt.settings.form_hidden"),
+                    i18n::t("wt.settings.form_hidden_desc"),
+                ),
+            ] {
+                let content = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+                content.set_valign(gtk4::Align::Start);
+                let icon_tile = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+                icon_tile.add_css_class("dsh-choice-icon");
+                icon_tile.set_halign(gtk4::Align::Start);
+                icon_tile.set_valign(gtk4::Align::Center);
+                icon_tile.set_size_request(44, 44);
+                icon_tile.append(&icons::widget(icon, 24));
+                content.append(&icon_tile);
+                let title_label = gtk4::Label::new(Some(&title_text));
+                title_label.add_css_class("dsh-choice-title");
+                title_label.set_xalign(0.0);
+                content.append(&title_label);
+                let desc_label = gtk4::Label::new(Some(&desc_text));
+                desc_label.add_css_class("dsh-choice-desc");
+                desc_label.set_xalign(0.0);
+                desc_label.set_wrap(true);
+                desc_label.set_max_width_chars(24);
+                content.append(&desc_label);
+                let (button, badge) = choice_card(&content, &title_text);
+                button.set_hexpand(true);
+                form_grid.append(&button);
+                form_choices.push((mode, button, badge));
+            }
+            form_card.append(&form_grid);
             let form_status = muted_label("");
             form_status.set_visible(false);
             form_card.append(&form_status);
@@ -92,9 +132,16 @@ impl PetPage {
             let pet_details_card = section_card();
             pet_details_card.append(&heading_label(&i18n::t("wt.settings.pets_title")));
             let pets_flow = flow_box();
-            let pets_missing = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+            pets_flow.set_max_children_per_line(4);
+            let pets_missing = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+            pets_missing.add_css_class("dsh-empty-state");
             pets_missing.set_valign(gtk4::Align::Center);
-            pets_missing.append(&icons::widget(Icon::Bot, 14));
+            let missing_icon = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            missing_icon.add_css_class("dsh-choice-icon");
+            missing_icon.set_valign(gtk4::Align::Center);
+            missing_icon.set_size_request(40, 40);
+            missing_icon.append(&icons::widget(Icon::Companion, 22));
+            pets_missing.append(&missing_icon);
             pets_missing.append(&muted_label(&i18n::t("wt.settings.pets_missing")));
             pets_missing.set_visible(false);
             pet_details_card.append(&pets_flow);
@@ -127,34 +174,57 @@ impl PetPage {
             // 三、极简徽章外观（徽章模式可见）。
             let widget_card = section_card();
             widget_card.append(&heading_label(&i18n::t("wt.settings.widget_title")));
-            let widget_size = gtk4::SpinButton::with_range(32.0, 128.0, 2.0);
+            let widget_size = settings_spin_button(32.0, 128.0, 2.0);
             widget_size.set_value(f64::from(config.widget.size));
-            widget_size.set_numeric(true);
-            widget_size.set_width_chars(5);
-            widget_size.set_size_request(132, -1);
+            let widget_size_preview = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            widget_size_preview.add_css_class("dsh-size-preview");
+            widget_size_preview.set_halign(gtk4::Align::Center);
+            widget_size_preview.set_valign(gtk4::Align::Center);
+            widget_size_preview.set_size_request(20, 20);
+            let size_stage = preview_stage(&widget_size_preview);
+            let size_controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+            size_controls.set_valign(gtk4::Align::Center);
+            size_controls.append(&size_stage);
+            size_controls.append(&widget_size);
             widget_card.append(&setting_row(
                 &i18n::t("wt.settings.widget_size"),
-                None,
-                &widget_size,
+                Some(&i18n::t("wt.settings.widget_size_note")),
+                &size_controls,
             ));
 
             widget_card.append(&row_divider());
             let widget_opacity =
                 gtk4::Scale::with_range(gtk4::Orientation::Horizontal, 0.4, 1.0, 0.02);
             widget_opacity.set_value(config.widget.opacity);
-            widget_opacity.set_size_request(200, -1);
-            widget_opacity.set_draw_value(true);
-            widget_opacity.set_digits(2);
+            widget_opacity.add_css_class("dsh-settings-scale");
+            widget_opacity.set_hexpand(false);
+            widget_opacity.set_size_request(160, -1);
+            widget_opacity.set_draw_value(false);
+            let widget_opacity_swatch = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            widget_opacity_swatch.add_css_class("dsh-opacity-swatch");
+            widget_opacity_swatch.set_halign(gtk4::Align::Center);
+            widget_opacity_swatch.set_valign(gtk4::Align::Center);
+            widget_opacity_swatch.set_size_request(28, 28);
+            widget_opacity_swatch.set_opacity(config.widget.opacity);
+            let opacity_stage = preview_stage(&widget_opacity_swatch);
+            let opacity_percent = opacity_percent_text(config.widget.opacity);
+            let widget_opacity_value = settings_value_label(&i18n::t_args(
+                "wt.settings.widget_opacity_value",
+                &[("percent", &opacity_percent)],
+            ));
+            let opacity_controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+            opacity_controls.set_valign(gtk4::Align::Center);
+            opacity_controls.append(&opacity_stage);
+            opacity_controls.append(&widget_opacity);
+            opacity_controls.append(&widget_opacity_value);
             widget_card.append(&setting_row(
                 &i18n::t("wt.settings.widget_opacity"),
                 None,
-                &widget_opacity,
+                &opacity_controls,
             ));
 
             widget_card.append(&row_divider());
-            let widget_icon = gtk4::Entry::new();
-            widget_icon.add_css_class("dsh-settings-entry");
-            widget_icon.set_size_request(260, -1);
+            let widget_icon = settings_entry();
             widget_icon.set_text(&config.widget.icon_path);
             widget_card.append(&setting_row(
                 &i18n::t("wt.settings.widget_icon"),
@@ -173,9 +243,9 @@ impl PetPage {
 
             // 四、桌宠素材管理（缺素材时主 CTA 置顶，已安装时降级为紧凑次按钮）。
             let assets_card = section_card();
-            let assets_top = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+            let assets_top = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
             assets_top.set_valign(gtk4::Align::Center);
-            let assets_info = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
+            let assets_info = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
             assets_info.set_hexpand(true);
             assets_info.append(&heading_label(&i18n::t("wt.settings.assets_title")));
             let assets_status = body_label("");
@@ -203,7 +273,7 @@ impl PetPage {
             assets_progress.set_visible(false);
             assets_card.append(&assets_progress);
 
-            let assets_error_box = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+            let assets_error_box = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
             assets_error_box.add_css_class("dsh-settings-error-box");
             assets_error_box.set_visible(false);
             let assets_error_label = gtk4::Label::new(None);
@@ -232,9 +302,7 @@ impl PetPage {
                 widget_card,
                 assets_card,
                 updating,
-                form_pet,
-                form_badge,
-                form_hidden,
+                form_choices,
                 form_status,
                 pets_flow,
                 pets_missing,
@@ -243,7 +311,10 @@ impl PetPage {
                 pet_positions_label,
                 reset_pet_positions,
                 widget_size,
+                widget_size_preview,
                 widget_opacity,
+                widget_opacity_swatch,
+                widget_opacity_value,
                 widget_icon,
                 reset_widget_position,
                 assets_status,
@@ -254,6 +325,7 @@ impl PetPage {
                 assets_error_box,
                 assets_error_label,
                 downloading,
+                preview_cache: RefCell::new(None),
             });
             page.install_interactions();
             page.refresh();
@@ -267,12 +339,9 @@ impl PetPage {
 
     fn install_interactions(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
-        for (button, mode) in [
-            (&self.form_pet, CompanionMode::Pet),
-            (&self.form_badge, CompanionMode::Badge),
-            (&self.form_hidden, CompanionMode::Hidden),
-        ] {
+        for (mode, button, _) in &self.form_choices {
             let page = weak.clone();
+            let mode = *mode;
             button.connect_clicked(move |_| {
                 if let Some(page_x) = page.upgrade() {
                     match crate::update_config(|config| config.pet.set_companion_mode(mode)) {
@@ -322,10 +391,13 @@ impl PetPage {
                     return;
                 };
                 let value = spin.value().round() as i32;
+                page_x.update_size_preview(value);
                 if let Err(detail) = crate::update_config(|config| config.widget.size = value) {
+                    let persistent = crate::current_config().widget.size;
                     updating.set(true);
-                    spin.set_value(f64::from(crate::current_config().widget.size));
+                    spin.set_value(f64::from(persistent));
                     updating.set(false);
+                    page_x.update_size_preview(persistent);
                     page_x.show_form_status_error(&detail);
                 }
             });
@@ -341,10 +413,13 @@ impl PetPage {
                     return;
                 };
                 let value = scale.value();
+                page_x.update_opacity_preview(value);
                 if let Err(detail) = crate::update_config(|config| config.widget.opacity = value) {
+                    let persistent = crate::current_config().widget.opacity;
                     updating.set(true);
-                    scale.set_value(crate::current_config().widget.opacity);
+                    scale.set_value(persistent);
                     updating.set(false);
+                    page_x.update_opacity_preview(persistent);
                     page_x.show_form_status_error(&detail);
                 }
             });
@@ -432,16 +507,14 @@ impl PetPage {
 
     fn refresh_form_controls(&self, config: &crate::config::Config) {
         let mode = config.pet.resolved_mode();
-        for (button, candidate) in [
-            (&self.form_pet, CompanionMode::Pet),
-            (&self.form_badge, CompanionMode::Badge),
-            (&self.form_hidden, CompanionMode::Hidden),
-        ] {
-            if mode == candidate {
-                button.add_css_class("is-active");
+        for (candidate, button, badge) in &self.form_choices {
+            let selected = mode == *candidate;
+            if selected {
+                button.add_css_class("is-selected");
             } else {
-                button.remove_css_class("is-active");
+                button.remove_css_class("is-selected");
             }
+            badge.set_visible(selected);
         }
         self.form_status.set_visible(false);
     }
@@ -519,17 +592,51 @@ impl PetPage {
         self.updating.set(true);
         self.widget_size.set_value(f64::from(config.widget.size));
         self.widget_opacity.set_value(config.widget.opacity);
+        self.update_size_preview(config.widget.size);
+        self.update_opacity_preview(config.widget.opacity);
         if self.widget_icon.text() != config.widget.icon_path {
             self.widget_icon.set_text(&config.widget.icon_path);
         }
         self.updating.set(false);
     }
 
+    fn update_size_preview(&self, size: i32) {
+        let clamped = size.clamp(32, 128);
+        let diameter = (12.0 + f64::from(clamped - 32) / 96.0 * 28.0).round() as i32;
+        self.widget_size_preview
+            .set_size_request(diameter, diameter);
+    }
+
+    fn update_opacity_preview(&self, opacity: f64) {
+        let clamped = opacity.clamp(0.0, 1.0);
+        self.widget_opacity_swatch.set_opacity(clamped);
+        let percent = opacity_percent_text(clamped);
+        self.widget_opacity_value.set_label(&i18n::t_args(
+            "wt.settings.widget_opacity_value",
+            &[("percent", &percent)],
+        ));
+    }
+
+    fn preview_texture(&self, root: &std::path::Path) -> Option<gtk4::gdk::Texture> {
+        let candidate = ["logo.png", "main-character.png"]
+            .iter()
+            .map(|name| root.join(name))
+            .find(|path| path.is_file())?;
+        if let Some((path, texture)) = self.preview_cache.borrow().as_ref() {
+            if path == &candidate {
+                return Some(texture.clone());
+            }
+        }
+        let texture = gtk4::gdk::Texture::from_filename(&candidate).ok()?;
+        *self.preview_cache.borrow_mut() = Some((candidate, texture.clone()));
+        Some(texture)
+    }
+
     fn refresh_pets(self: &Rc<Self>, config: &crate::config::Config) {
         while let Some(child) = self.pets_flow.first_child() {
             self.pets_flow.remove(&child);
         }
-        let Some(pets) = installed_pets(config) else {
+        let Some((pets, assets_root)) = installed_pets(config) else {
             self.pets_flow.set_visible(false);
             self.pets_missing.set_visible(true);
             return;
@@ -537,10 +644,41 @@ impl PetPage {
         self.pets_missing.set_visible(false);
         self.pets_flow.set_visible(true);
         let selected = config.pet.selected.trim().to_owned();
-        let add_button = |label: &str, value: String| -> gtk4::Button {
-            let button = selectable_chip(label, selected == value);
+        let preview = self.preview_texture(&assets_root);
+        let add_button = |label: &str,
+                          value: String,
+                          preview: Option<gtk4::gdk::Texture>,
+                          placeholder: Icon|
+         -> gtk4::Button {
+            let content = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+            content.set_valign(gtk4::Align::Start);
+            let thumb = gtk4::CenterBox::new();
+            thumb.add_css_class("dsh-pet-thumb");
+            thumb.set_size_request(64, 64);
+            if let Some(texture) = preview
+                .as_ref()
+                .and_then(|texture| texture_preview(texture, 56))
+            {
+                thumb.set_center_widget(Some(&texture));
+            } else {
+                thumb.set_center_widget(Some(&icons::widget(placeholder, 28)));
+            }
+            content.append(&thumb);
+            let label_widget = gtk4::Label::new(Some(label));
+            label_widget.add_css_class("dsh-pet-card-title");
+            label_widget.set_xalign(0.5);
+            label_widget.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            label_widget.set_max_width_chars(10);
+            content.append(&label_widget);
+            let (button, badge) = choice_card(&content, label);
+            button.add_css_class("dsh-pet-card");
+            button.set_size_request(112, -1);
+            if selected == value {
+                button.add_css_class("is-selected");
+                badge.set_visible(true);
+            }
             let page = Rc::downgrade(self);
-            button.clone().connect_clicked(move |_| {
+            button.connect_clicked(move |_| {
                 let Some(page) = page.upgrade() else {
                     return;
                 };
@@ -559,7 +697,12 @@ impl PetPage {
             button
         };
         self.pets_flow.insert(
-            &add_button(&i18n::t("wt.settings.pets_all"), String::new()),
+            &add_button(
+                &i18n::t("wt.settings.pets_all"),
+                String::new(),
+                None,
+                Icon::Sparkle,
+            ),
             -1,
         );
         for pet in pets {
@@ -568,8 +711,10 @@ impl PetPage {
             } else {
                 pet.name.clone()
             };
-            self.pets_flow
-                .insert(&add_button(&label, pet.id.clone()), -1);
+            self.pets_flow.insert(
+                &add_button(&label, pet.id.clone(), preview.clone(), Icon::Companion),
+                -1,
+            );
         }
     }
 
@@ -728,18 +873,36 @@ impl PetPage {
     }
 }
 
+fn opacity_percent_text(opacity: f64) -> String {
+    ((opacity.clamp(0.0, 1.0) * 100.0).round() as i64).to_string()
+}
+
+fn preview_stage(child: &impl IsA<gtk4::Widget>) -> gtk4::CenterBox {
+    let stage = gtk4::CenterBox::new();
+    stage.add_css_class("dsh-preview-stage");
+    stage.set_size_request(64, 48);
+    stage.set_center_widget(Some(child));
+    stage
+}
+
 fn installed_pets(
     config: &crate::config::Config,
-) -> Option<Vec<crate::pet::config::PetInstanceConfig>> {
+) -> Option<(
+    Vec<crate::pet::config::PetInstanceConfig>,
+    std::path::PathBuf,
+)> {
     let managed = crate::pet::assets::managed_root();
     let assets = crate::pet::assets::locate_with_managed(
         &config.dsh.home,
         &config.pet.assets_dir,
         managed.as_deref(),
     )?;
-    let managed_selected = managed.as_deref().is_some_and(|root| root == assets.root);
+    let root = assets.root;
+    let managed_selected = managed
+        .as_deref()
+        .is_some_and(|managed| managed == root.as_path());
     let user_root = if managed_selected {
-        assets.root.clone()
+        root.clone()
     } else {
         bot_glance_core::pet::user_root(
             &config.dsh.home,
@@ -747,11 +910,11 @@ fn installed_pets(
         )
     };
     let roots = PetRoots {
-        package_root: assets.root,
+        package_root: root.clone(),
         user_root,
     };
     let merged = crate::pet::config::read_all_config(&roots, true).ok()?;
-    Some(crate::pet::config::flatten_pets(&merged))
+    Some((crate::pet::config::flatten_pets(&merged), root))
 }
 
 fn inspect_assets() -> AssetStatus {

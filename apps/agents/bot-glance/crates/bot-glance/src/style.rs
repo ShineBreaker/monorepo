@@ -16,6 +16,9 @@ struct SurfaceTokens {
     surface_subtle: &'static str,
     surface_focus: &'static str,
     surface_hover: &'static str,
+    surface_raised: &'static str,
+    surface_raised_hover: &'static str,
+    segment_track: &'static str,
     switch_off: &'static str,
     switch_off_hover: &'static str,
     divider: &'static str,
@@ -38,8 +41,11 @@ const LIGHT: SurfaceTokens = SurfaceTokens {
     surface_subtle: "#f2f4f8",
     surface_focus: "#ebeff7",
     surface_hover: "#e5e9f2",
-    switch_off: "#cdd5e3",
-    switch_off_hover: "#bcc6d8",
+    surface_raised: "#ffffff",
+    surface_raised_hover: "#f4f6fa",
+    segment_track: "#e8ecf4",
+    switch_off: "#7c879b",
+    switch_off_hover: "#677388",
     divider: "alpha(#0f172a, 0.08)",
     ink: "#161920",
     ink_secondary: "#4b5262",
@@ -60,8 +66,11 @@ const DARK: SurfaceTokens = SurfaceTokens {
     surface_subtle: "#252933",
     surface_focus: "#2b303d",
     surface_hover: "#313746",
-    switch_off: "#3d4556",
-    switch_off_hover: "#4a5368",
+    surface_raised: "#2d323e",
+    surface_raised_hover: "#353b49",
+    segment_track: "#16181e",
+    switch_off: "#6b768d",
+    switch_off_hover: "#75819a",
     divider: "alpha(#ffffff, 0.09)",
     ink: "#f1f3f7",
     ink_secondary: "#b8bfcc",
@@ -409,40 +418,50 @@ entry.dsh-find-entry:focus-within,
     color: {ink};
 }}
 .dsh-settings-nav-item.is-active {{
-    background-color: {surface};
+    background-color: {surface_raised};
     color: {ink};
 }}
 .dsh-settings-section .dsh-btn-secondary,
 .dsh-settings-section button.dsh-btn-secondary {{
     background-image: none;
-    background-color: {surface};
+    background-color: {surface_raised};
     color: {ink};
 }}
 .dsh-settings-section .dsh-btn-secondary:hover:not(:disabled),
 .dsh-settings-section button.dsh-btn-secondary:hover:not(:disabled) {{
-    background-color: {surface_focus};
+    background-color: {surface_raised_hover};
 }}
 .dsh-settings-section .dsh-btn-secondary:disabled,
 .dsh-settings-section button.dsh-btn-secondary:disabled {{
-    background-color: {surface};
+    background-color: {surface_raised};
     color: {ink_muted};
 }}
+.dsh-settings-section .dsh-settings-danger,
+.dsh-settings-section button.dsh-settings-danger {{
+    background-color: {surface_raised};
+    color: {error};
+}}
+.dsh-settings-section .dsh-settings-danger:hover:not(:disabled),
+.dsh-settings-section button.dsh-settings-danger:hover:not(:disabled) {{
+    background-color: {surface_raised_hover};
+    color: {error};
+}}
 .dsh-settings-section .dsh-segmented {{
-    background-color: {surface_focus};
+    background-color: {segment_track};
 }}
 .dsh-settings-section .dsh-segmented button.is-active {{
-    background-color: {surface};
+    background-color: {surface_raised};
     color: {ink};
 }}
 .dsh-settings-section .dsh-chip-token,
 .dsh-settings-section button.dsh-chip-token {{
     background-image: none;
-    background-color: {surface};
+    background-color: {surface_raised};
     color: {ink};
 }}
 .dsh-settings-section .dsh-chip-token:hover,
 .dsh-settings-section button.dsh-chip-token:hover {{
-    background-color: {surface_focus};
+    background-color: {surface_raised_hover};
 }}
 .dsh-settings-section .dsh-chip-token.is-selected,
 .dsh-settings-section button.dsh-chip-token.is-selected {{
@@ -485,7 +504,7 @@ entry.dsh-settings-entry,
     border: none;
     box-shadow: none;
     outline: none;
-    background-color: {surface};
+    background-color: {surface_raised};
     color: {ink};
     caret-color: {accent};
 }}
@@ -500,7 +519,7 @@ entry.dsh-settings-entry:focus-within,
     border: none;
     box-shadow: none;
     outline: none;
-    background-color: {surface};
+    background-color: {surface_raised};
     color: {ink};
 }}
 .dsh-settings-window spinbutton:focus-within {{
@@ -631,7 +650,7 @@ button.dsh-target-footer:hover,
 .dsh-settings-version {{ color: {ink_muted}; }}
 .dsh-settings-row-divider {{ background-color: {divider}; }}
 .dsh-status-pill {{
-    background-color: {surface};
+    background-color: {surface_raised};
     color: {ink_muted};
 }}
 .dsh-status-pill.is-connected {{
@@ -639,12 +658,16 @@ button.dsh-target-footer:hover,
     color: {accent_ink};
 }}
 .dsh-status-pill.is-ready {{
-    background-color: {surface};
+    background-color: {surface_raised};
     color: {success};
 }}
 .dsh-status-pill.is-warning {{
-    background-color: {surface};
+    background-color: {surface_raised};
     color: {warning};
+}}
+.dsh-status-pill.is-busy {{
+    background-color: {accent_soft};
+    color: {accent_ink};
 }}
 .dsh-settings-flow flowboxchild,
 .dsh-settings-flow flowboxchild:hover,
@@ -653,6 +676,82 @@ button.dsh-target-footer:hover,
     border: none;
     box-shadow: none;
     outline: none;
+}}
+.dsh-choice-card {{
+    background-image: none;
+    border: none;
+    outline: none;
+    box-shadow: none;
+    background-color: {surface_raised};
+    color: {ink};
+}}
+.dsh-choice-card:hover {{
+    background-color: {surface_raised_hover};
+}}
+.dsh-choice-card.is-selected {{
+    background-color: {accent_soft};
+    box-shadow: 0 0 0 2px {accent};
+}}
+.dsh-choice-card.is-selected:hover {{
+    background-color: {accent_soft_hover};
+}}
+.dsh-choice-icon {{
+    background-color: {surface_subtle};
+    color: {accent_ink};
+}}
+.dsh-choice-card.is-selected .dsh-choice-icon {{
+    background-color: {surface_raised};
+}}
+.dsh-choice-check {{
+    background-color: {accent};
+    color: {on_accent};
+}}
+.dsh-choice-title {{ color: {ink}; }}
+.dsh-choice-desc {{ color: {ink_muted}; }}
+.dsh-pet-thumb {{
+    background-color: {surface_subtle};
+    color: {ink_muted};
+}}
+.dsh-choice-card.is-selected .dsh-pet-thumb {{
+    background-color: {surface_raised};
+}}
+.dsh-empty-state {{
+    background-color: {surface_raised};
+    color: {ink_muted};
+}}
+.dsh-backend-mark {{
+    background-color: {accent_soft};
+    color: {accent_ink};
+}}
+.dsh-preview-stage {{
+    background-color: {surface_raised};
+}}
+.dsh-size-preview {{ background-color: {accent}; }}
+.dsh-opacity-swatch {{ background-color: {accent}; }}
+.dsh-settings-expander-label {{ color: {ink_secondary}; }}
+.dsh-settings-field-label {{ color: {ink_secondary}; }}
+.dsh-settings-value {{ color: {ink_muted}; }}
+.dsh-settings-window scale.dsh-settings-scale trough {{
+    background-color: {surface_focus};
+    border: none;
+    box-shadow: none;
+    border-radius: 999px;
+    min-height: 4px;
+}}
+.dsh-settings-window scale.dsh-settings-scale highlight {{
+    background-color: {accent};
+    border: none;
+    border-radius: 999px;
+    min-height: 4px;
+}}
+.dsh-settings-window scale.dsh-settings-scale slider {{
+    background-image: none;
+    background-color: {surface_raised};
+    border: 2px solid {accent};
+    border-radius: 999px;
+    box-shadow: none;
+    min-width: 16px;
+    min-height: 16px;
 }}
 .dsh-settings-window button:focus-visible,
 .dsh-settings-window entry:focus-visible,
@@ -665,6 +764,9 @@ button.dsh-target-footer:hover,
         surface_subtle = t.surface_subtle,
         surface_focus = t.surface_focus,
         surface_hover = t.surface_hover,
+        surface_raised = t.surface_raised,
+        surface_raised_hover = t.surface_raised_hover,
+        segment_track = t.segment_track,
         switch_off = t.switch_off,
         switch_off_hover = t.switch_off_hover,
         divider = t.divider,
@@ -882,31 +984,31 @@ button.dsh-route-pill {
     border: none;
     box-shadow: none;
 }
-.dsh-settings-page { padding: 26px 32px 32px 32px; }
-.dsh-settings-nav { padding: 14px 10px; min-width: 196px; }
-.dsh-settings-brand-row { padding: 4px 10px 12px 10px; }
-.dsh-settings-brand { font-size: 14px; font-weight: 700; }
-.dsh-settings-version { font-size: 11px; font-variant-numeric: tabular-nums; }
+.dsh-settings-page { padding: 24px 32px 32px 32px; }
+.dsh-settings-nav { padding: 16px 8px; min-width: 196px; }
+.dsh-settings-brand-row { padding: 4px 12px 12px 12px; }
+.dsh-settings-brand { font-size: 15px; font-weight: 700; }
+.dsh-settings-version { font-size: 12px; font-variant-numeric: tabular-nums; }
 .dsh-settings-nav-item {
-    min-height: 36px;
-    padding: 4px 10px;
+    min-height: 44px;
+    padding: 6px 12px;
     border-radius: 10px;
     font-size: 14px;
     font-weight: 500;
 }
 .dsh-settings-dialog { padding: 20px; }
 .dsh-settings-switch-row { min-height: 44px; }
-.dsh-settings-row-divider { min-height: 1px; margin: 2px 0; }
+.dsh-settings-row-divider { min-height: 1px; margin: 0; }
 .dsh-settings-nav-item.is-active { font-weight: 600; }
 .dsh-settings-title { font-size: 20px; font-weight: 700; }
-.dsh-settings-heading { font-size: 15px; font-weight: 600; }
-.dsh-settings-body { font-size: 14px; }
+.dsh-settings-heading { font-size: 16px; font-weight: 600; }
+.dsh-settings-body { font-size: 14px; font-weight: 500; }
 .dsh-settings-muted { font-size: 12px; }
 .dsh-settings-path { font-size: 12px; }
 .dsh-settings-error,
-.dsh-settings-success { font-size: 12px; }
-.dsh-settings-section { border-radius: 14px; padding: 16px 18px; }
-.dsh-settings-error-box { border-radius: 10px; padding: 10px 12px; }
+.dsh-settings-success { font-size: 12px; font-weight: 500; }
+.dsh-settings-section { border-radius: 16px; padding: 16px; }
+.dsh-settings-error-box { border-radius: 12px; padding: 12px; }
 .dsh-settings-icon-button {
     min-width: 44px;
     min-height: 44px;
@@ -927,10 +1029,10 @@ button.dsh-route-pill {
     font-size: 13px;
 }
 .dsh-settings-status-row { min-height: 24px; }
-.dsh-settings-actions { min-height: 36px; }
+.dsh-settings-actions { min-height: 40px; }
 switch.dsh-settings-switch {
-    min-width: 44px;
-    min-height: 24px;
+    min-width: 40px;
+    min-height: 20px;
     padding: 2px;
     border-radius: 999px;
     font-size: 0;
@@ -962,7 +1064,7 @@ switch.dsh-settings-switch > slider {
 }
 .dsh-status-pill {
     min-height: 20px;
-    padding: 1px 8px;
+    padding: 2px 8px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: 600;
@@ -970,6 +1072,53 @@ switch.dsh-settings-switch > slider {
 .dsh-settings-flow flowboxchild { padding: 0; margin: 0; }
 .dsh-settings-window spinbutton,
 .dsh-settings-window scale value { font-variant-numeric: tabular-nums; }
+.dsh-choice-card {
+    padding: 12px;
+    border-radius: 12px;
+    min-height: 128px;
+    transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+.dsh-choice-icon {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 12px;
+}
+.dsh-choice-check {
+    min-width: 20px;
+    min-height: 20px;
+    border-radius: 999px;
+}
+.dsh-choice-title { font-size: 14px; font-weight: 600; }
+.dsh-choice-desc { font-size: 12px; }
+.dsh-pet-card { min-width: 112px; min-height: 0; padding: 8px; }
+.dsh-pet-thumb {
+    min-width: 64px;
+    min-height: 64px;
+    border-radius: 10px;
+    padding: 4px;
+}
+.dsh-pet-card-title { font-size: 12px; font-weight: 600; }
+.dsh-empty-state { border-radius: 12px; padding: 12px; }
+.dsh-backend-mark {
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 10px;
+}
+.dsh-preview-stage {
+    min-width: 64px;
+    min-height: 48px;
+    border-radius: 10px;
+    padding: 4px;
+}
+.dsh-size-preview { border-radius: 999px; }
+.dsh-opacity-swatch {
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: 8px;
+}
+.dsh-settings-expander-label { font-size: 13px; font-weight: 600; }
+.dsh-settings-field-label { font-size: 12px; font-weight: 600; }
+.dsh-settings-value { font-size: 12px; font-variant-numeric: tabular-nums; }
 .dsh-target-menu {
     border-radius: 12px;
     padding: 6px;
@@ -1133,6 +1282,13 @@ mod tests {
                     "{name} {pair} contrast {ratio:.2}:1 is below WCAG AA 4.5:1"
                 );
             }
+        }
+        for (name, t) in [("light", LIGHT), ("dark", DARK)] {
+            let ratio = contrast(parse_hex(t.switch_off), parse_hex(t.surface_subtle));
+            assert!(
+                ratio >= 3.0,
+                "{name} switch_off/surface_subtle contrast {ratio:.2}:1 is below 3:1"
+            );
         }
     }
 

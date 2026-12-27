@@ -64,6 +64,7 @@ pub fn validate_loopback_url(value: &str) -> Result<String, String> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StatusBadgeKind {
     Connected,
+    Busy,
     Ready,
     Warning,
     Muted,
@@ -73,6 +74,7 @@ impl StatusBadgeKind {
     pub const fn css_class(self) -> Option<&'static str> {
         match self {
             Self::Connected => Some("is-connected"),
+            Self::Busy => Some("is-busy"),
             Self::Ready => Some("is-ready"),
             Self::Warning => Some("is-warning"),
             Self::Muted => None,

@@ -6,14 +6,16 @@ use super::model::{
     DefaultTargetMode, DetectTicket, RowCommandTracker, StatusBadgeKind,
 };
 use super::{
-    body_label, connect_entry_save, flow_box, heading_label, muted_label, open_with_default_app,
-    page_shell, row_divider, secondary_button, section_card, selectable_chip, setting_row,
+    body_label, connect_entry_save, field_label, flow_box, heading_label, muted_label,
+    open_with_default_app, page_shell, row_divider, secondary_button, section_card,
+    selectable_chip, setting_row, settings_entry, settings_switch,
 };
 use crate::backend_runtime::{
     backend_display_name, initial_prompt_target, prompt_target_label, BackendSnapshot,
     BackendStatusSnapshot, PromptTarget, RuntimeCommand, RuntimeOutcome,
 };
 use crate::i18n;
+use crate::icons::{self, Icon};
 use bot_glance_core::backend::{BackendDetection, BackendId, BotProfile, PluginState};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -38,6 +40,7 @@ struct BackendRow {
     id: BackendId,
     card: gtk4::Box,
     status_pill: gtk4::Label,
+    last_badge: RefCell<(StatusBadgeKind, String)>,
     summary: gtk4::Label,
     base_summary: RefCell<String>,
     spinner: gtk4::Spinner,
@@ -207,6 +210,10 @@ impl BackendsPage {
             RuntimeCommand::ListAllBots => i18n::t("wt.settings.loading_bots"),
             RuntimeCommand::ReloadConfig => i18n::t("wt.settings.reloading"),
         };
+        let busy = match &command {
+            RuntimeCommand::EnableBackend(_) => i18n::t("wt.settings.status_connecting"),
+            _ => i18n::t("wt.settings.status_busy"),
+        };
         let mut row_generation = None;
         let mut detect_tickets = Vec::new();
         match backend_of_command(&command) {
@@ -215,7 +222,7 @@ impl BackendsPage {
                     row.hide_error();
                     let generation = row.tracker.borrow_mut().begin_command();
                     row_generation = Some((id, generation));
-                    row.set_loading(true, &loading);
+                    row.set_loading(true, &loading, &busy);
                     *row.retry_command.borrow_mut() = Some(command.clone());
                     *row.default_bot_retry.borrow_mut() = None;
                 }
@@ -258,7 +265,7 @@ impl BackendsPage {
                 if !row.tracker.borrow_mut().finish_command(generation) {
                     return;
                 }
-                row.set_loading(false, "");
+                row.set_loading(false, "", "");
                 row.probing.set(false);
                 if let Some(status) = outcome.snapshot.status(id) {
                     self.record_status(status);
@@ -509,11 +516,12 @@ impl BackendRow {
         row_apply_widgets(self, page, status, config);
     }
 
-    fn set_loading(&self, loading: bool, text: &str) {
+    fn set_loading(&self, loading: bool, text: &str, busy_text: &str) {
         self.spinner.set_visible(loading);
         if loading {
             self.spinner.start();
             self.summary.set_label(text);
+            self.set_busy_pill(busy_text);
         } else {
             self.spinner.stop();
             if !self.probing.get() {
@@ -521,6 +529,7 @@ impl BackendRow {
                 self.summary
                     .set_label(if base.is_empty() { "" } else { &base });
             }
+            self.restore_status_pill();
         }
         self.switch.set_sensitive(!loading);
         self.resync_button.set_sensitive(!loading);
@@ -548,8 +557,8 @@ impl BackendRow {
         }
     }
 
-    fn set_status_pill(&self, kind: StatusBadgeKind, text: &str) {
-        for class in ["is-connected", "is-ready", "is-warning"] {
+    fn render_status_pill(&self, kind: StatusBadgeKind, text: &str) {
+        for class in ["is-connected", "is-ready", "is-warning", "is-busy"] {
             self.status_pill.remove_css_class(class);
         }
         if let Some(class) = kind.css_class() {
@@ -557,6 +566,20 @@ impl BackendRow {
         }
         self.status_pill.set_label(text);
         self.status_pill.set_visible(!text.is_empty());
+    }
+
+    fn set_status_pill(&self, kind: StatusBadgeKind, text: &str) {
+        *self.last_badge.borrow_mut() = (kind, text.to_owned());
+        self.render_status_pill(kind, text);
+    }
+
+    fn set_busy_pill(&self, text: &str) {
+        self.render_status_pill(StatusBadgeKind::Busy, text);
+    }
+
+    fn restore_status_pill(&self) {
+        let (kind, text) = self.last_badge.borrow().clone();
+        self.render_status_pill(kind, &text);
     }
 
     fn hide_error(&self) {
@@ -666,9 +689,16 @@ fn build_row(
     let card = section_card();
 
     // 顶部双行标题区（名称 + 状态胶囊；副标题摘要）+ 右侧固定宽加载槽与开关。
-    let top = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+    let top = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
     top.add_css_class("dsh-settings-switch-row");
     top.set_valign(gtk4::Align::Center);
+
+    let mark = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    mark.add_css_class("dsh-backend-mark");
+    mark.set_valign(gtk4::Align::Center);
+    mark.set_size_request(40, 40);
+    mark.append(&icons::widget(backend_icon(id), 22));
+    top.append(&mark);
 
     let info = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     info.set_hexpand(true);
@@ -695,15 +725,14 @@ fn build_row(
     info.append(&title_line);
     info.append(&summary);
 
-    let right_controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+    let right_controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     right_controls.set_valign(gtk4::Align::Center);
     let spinner = gtk4::Spinner::new();
     spinner.set_visible(false);
     spinner.set_size_request(16, 16);
     spinner.add_css_class("dsh-settings-spinner");
 
-    let switch = gtk4::Switch::new();
-    switch.add_css_class("dsh-settings-switch");
+    let switch = settings_switch();
     switch.set_valign(gtk4::Align::Center);
     switch.set_active(backend_enabled(config, id));
     switch.update_property(&[gtk4::accessible::Property::Label(name_text)]);
@@ -738,7 +767,7 @@ fn build_row(
     revealer.set_transition_type(gtk4::RevealerTransitionType::SlideDown);
     revealer.set_transition_duration(180);
     revealer.set_reveal_child(backend_enabled(config, id));
-    let details = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+    let details = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     details.append(&row_divider());
 
     details.append(&muted_label(&i18n::t("wt.settings.available_bots_label")));
@@ -749,7 +778,7 @@ fn build_row(
     details.append(&bots_empty);
 
     details.append(&row_divider());
-    let plugin_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+    let plugin_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     plugin_row.set_valign(gtk4::Align::Center);
     let plugin_text = muted_label("");
     plugin_text.set_hexpand(true);
@@ -769,59 +798,54 @@ fn build_row(
     card.append(&revealer);
 
     // 始终可达的「连接与高级设置」折叠区：关闭状态下也能改 Alma 自定义端口或粘贴 DSH launch-url，彻底避免死锁。
-    let advanced = gtk4::Expander::new(Some(&i18n::t("wt.settings.advanced_connection")));
-    let advanced_body = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+    let advanced = gtk4::Expander::new(None);
+    advanced.add_css_class("dsh-settings-expander");
+    let advanced_label = gtk4::Label::new(Some(&i18n::t("wt.settings.advanced_connection")));
+    advanced_label.add_css_class("dsh-settings-expander-label");
+    advanced_label.set_xalign(0.0);
+    advanced.set_label_widget(Some(&advanced_label));
+    let advanced_body = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
     advanced_body.set_margin_top(8);
     match id {
         BackendId::Alma => {
-            let label = muted_label(&i18n::t("wt.settings.alma_url_label"));
-            let entry = gtk4::Entry::new();
-            entry.add_css_class("dsh-settings-entry");
+            let entry = settings_entry();
+            entry.set_hexpand(true);
             entry.set_text(&config.backends.alma.url);
             entry.set_placeholder_text(Some(&i18n::t("wt.settings.alma_url_placeholder")));
-            let error = gtk4::Label::new(None);
-            error.add_css_class("dsh-settings-error");
-            error.set_xalign(0.0);
-            error.set_wrap(true);
-            error.set_visible(false);
-            advanced_body.append(&label);
-            advanced_body.append(&entry);
-            advanced_body.append(&error);
+            let error = field_error();
+            advanced_body.append(&field_group(
+                &field_label(&i18n::t("wt.settings.alma_url_label")),
+                &entry,
+                &error,
+            ));
             wire_alma_url_entry(page.clone(), &entry, &error);
         }
         BackendId::Dsh => {
-            let home_label = muted_label(&i18n::t("wt.settings.dsh_home_label"));
-            let home_entry = gtk4::Entry::new();
-            home_entry.add_css_class("dsh-settings-entry");
+            let home_entry = settings_entry();
+            home_entry.set_hexpand(true);
             home_entry.set_text(&config.dsh.home.display().to_string());
             home_entry.set_placeholder_text(Some(&i18n::t("wt.settings.dsh_home_placeholder")));
-            let home_error = gtk4::Label::new(None);
-            home_error.add_css_class("dsh-settings-error");
-            home_error.set_xalign(0.0);
-            home_error.set_wrap(true);
-            home_error.set_visible(false);
-            advanced_body.append(&home_label);
-            advanced_body.append(&home_entry);
-            advanced_body.append(&home_error);
+            let home_error = field_error();
+            advanced_body.append(&field_group(
+                &field_label(&i18n::t("wt.settings.dsh_home_label")),
+                &home_entry,
+                &home_error,
+            ));
             wire_dsh_home_entry(page.clone(), &home_entry, &home_error);
 
-            let launch_label = muted_label(&i18n::t("wt.settings.launch_url_label"));
-            let launch_entry = gtk4::Entry::new();
-            launch_entry.add_css_class("dsh-settings-entry");
+            let launch_entry = settings_entry();
             launch_entry.set_hexpand(true);
             launch_entry.set_placeholder_text(Some(&i18n::t("wt.settings.launch_url_placeholder")));
             let save_launch = secondary_button(&i18n::t("wt.settings.launch_url_save"));
             let launch_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
             launch_row.append(&launch_entry);
             launch_row.append(&save_launch);
-            let launch_err = gtk4::Label::new(None);
-            launch_err.add_css_class("dsh-settings-error");
-            launch_err.set_xalign(0.0);
-            launch_err.set_wrap(true);
-            launch_err.set_visible(false);
-            advanced_body.append(&launch_label);
-            advanced_body.append(&launch_row);
-            advanced_body.append(&launch_err);
+            let launch_err = field_error();
+            advanced_body.append(&field_group(
+                &field_label(&i18n::t("wt.settings.launch_url_label")),
+                &launch_row,
+                &launch_err,
+            ));
             {
                 let page = page.clone();
                 let entry = launch_entry.clone();
@@ -862,37 +886,31 @@ fn build_row(
             });
 
             // DS-Bot 高级连接覆盖（自动发现失败时使用；令牌掩码显示，绝不明文暴露）。
-            let endpoint_label = muted_label(&i18n::t("wt.settings.ds_bot_endpoint_label"));
-            let endpoint_entry = gtk4::Entry::new();
-            endpoint_entry.add_css_class("dsh-settings-entry");
+            let endpoint_entry = settings_entry();
+            endpoint_entry.set_hexpand(true);
             endpoint_entry.set_text(&config.pet.ds_bot_endpoint);
             endpoint_entry
                 .set_placeholder_text(Some(&i18n::t("wt.settings.ds_bot_endpoint_placeholder")));
-            let endpoint_err = gtk4::Label::new(None);
-            endpoint_err.add_css_class("dsh-settings-error");
-            endpoint_err.set_xalign(0.0);
-            endpoint_err.set_wrap(true);
-            endpoint_err.set_visible(false);
-            advanced_body.append(&endpoint_label);
-            advanced_body.append(&endpoint_entry);
-            advanced_body.append(&endpoint_err);
+            let endpoint_err = field_error();
+            advanced_body.append(&field_group(
+                &field_label(&i18n::t("wt.settings.ds_bot_endpoint_label")),
+                &endpoint_entry,
+                &endpoint_err,
+            ));
             wire_ds_bot_endpoint_entry(page.clone(), &endpoint_entry, &endpoint_err);
 
-            let token_label = muted_label(&i18n::t("wt.settings.ds_bot_token_label"));
-            let token_entry = gtk4::Entry::new();
-            token_entry.add_css_class("dsh-settings-entry");
+            let token_entry = settings_entry();
+            token_entry.set_hexpand(true);
             token_entry.set_visibility(false);
             token_entry.set_text(&config.pet.ds_bot_token);
             token_entry
                 .set_placeholder_text(Some(&i18n::t("wt.settings.ds_bot_token_placeholder")));
-            let token_err = gtk4::Label::new(None);
-            token_err.add_css_class("dsh-settings-error");
-            token_err.set_xalign(0.0);
-            token_err.set_wrap(true);
-            token_err.set_visible(false);
-            advanced_body.append(&token_label);
-            advanced_body.append(&token_entry);
-            advanced_body.append(&token_err);
+            let token_err = field_error();
+            advanced_body.append(&field_group(
+                &field_label(&i18n::t("wt.settings.ds_bot_token_label")),
+                &token_entry,
+                &token_err,
+            ));
             wire_ds_bot_token_entry(page.clone(), &token_entry, &token_err);
         }
     }
@@ -967,6 +985,7 @@ fn build_row(
         id,
         card,
         status_pill,
+        last_badge: RefCell::new((StatusBadgeKind::Muted, String::new())),
         summary,
         base_summary: RefCell::new(String::new()),
         spinner,
@@ -1237,6 +1256,34 @@ fn wire_ds_bot_token_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, error:
     let focus = gtk4::EventControllerFocus::new();
     focus.connect_leave(move |_| save());
     entry.add_controller(focus);
+}
+
+fn backend_icon(id: BackendId) -> Icon {
+    match id {
+        BackendId::Alma => Icon::Alma,
+        BackendId::Dsh => Icon::Dsh,
+    }
+}
+
+fn field_error() -> gtk4::Label {
+    let error = gtk4::Label::new(None);
+    error.add_css_class("dsh-settings-error");
+    error.set_xalign(0.0);
+    error.set_wrap(true);
+    error.set_visible(false);
+    error
+}
+
+fn field_group(
+    label: &gtk4::Label,
+    control: &impl IsA<gtk4::Widget>,
+    error: &gtk4::Label,
+) -> gtk4::Box {
+    let group = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    group.append(label);
+    group.append(control);
+    group.append(error);
+    group
 }
 
 fn backend_enabled(config: &crate::config::Config, id: BackendId) -> bool {

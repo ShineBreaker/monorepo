@@ -4,7 +4,7 @@
 use super::model::save_error_line;
 use super::{
     connect_entry_save, heading_label, muted_label, page_shell, row_divider, section_card,
-    setting_row,
+    setting_row, settings_entry, settings_spin_button,
 };
 use crate::i18n;
 use gtk4::prelude::*;
@@ -37,11 +37,8 @@ impl AssistantPage {
             interaction_card.append(&heading_label(&i18n::t(
                 "wt.settings.assistant_interaction_title",
             )));
-            let long_press = gtk4::SpinButton::with_range(120.0, 1500.0, 10.0);
+            let long_press = settings_spin_button(120.0, 1500.0, 10.0);
             long_press.set_value(config.widget.long_press_ms as f64);
-            long_press.set_numeric(true);
-            long_press.set_width_chars(5);
-            long_press.set_size_request(132, -1);
             interaction_card.append(&setting_row(
                 &i18n::t("wt.settings.assistant_long_press_label"),
                 Some(&i18n::t("wt.settings.assistant_long_press_note")),
@@ -49,11 +46,8 @@ impl AssistantPage {
             ));
 
             interaction_card.append(&row_divider());
-            let done_toast = gtk4::SpinButton::with_range(0.0, 60.0, 1.0);
+            let done_toast = settings_spin_button(0.0, 60.0, 1.0);
             done_toast.set_value(config.widget.done_toast_secs as f64);
-            done_toast.set_numeric(true);
-            done_toast.set_width_chars(5);
-            done_toast.set_size_request(132, -1);
             interaction_card.append(&setting_row(
                 &i18n::t("wt.settings.assistant_done_toast_label"),
                 Some(&i18n::t("wt.settings.assistant_toast_note")),
@@ -67,9 +61,7 @@ impl AssistantPage {
                 "wt.settings.assistant_dsh_section_title",
             )));
 
-            let cwd_entry = gtk4::Entry::new();
-            cwd_entry.add_css_class("dsh-settings-entry");
-            cwd_entry.set_size_request(260, -1);
+            let cwd_entry = settings_entry();
             cwd_entry.set_placeholder_text(Some(&i18n::t("wt.settings.assistant_cwd_placeholder")));
             cwd_entry.set_text(&config.pet.default_cwd);
             dsh_prompt_card.append(&setting_row(
@@ -79,11 +71,8 @@ impl AssistantPage {
             ));
 
             dsh_prompt_card.append(&row_divider());
-            let auto_session = gtk4::SpinButton::with_range(60.0, 86400.0, 60.0);
+            let auto_session = settings_spin_button(60.0, 86400.0, 60.0);
             auto_session.set_value(config.pet.auto_new_session_secs as f64);
-            auto_session.set_numeric(true);
-            auto_session.set_width_chars(5);
-            auto_session.set_size_request(132, -1);
             dsh_prompt_card.append(&setting_row(
                 &i18n::t("wt.settings.assistant_auto_session_label"),
                 Some(&i18n::t("wt.settings.assistant_auto_session_note")),

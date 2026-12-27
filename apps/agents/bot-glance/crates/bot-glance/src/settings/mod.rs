@@ -106,9 +106,9 @@ impl SettingsWindow {
 
         let mut nav_buttons = Vec::new();
         for page in SettingsPage::ALL {
-            let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+            let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
             row.set_valign(gtk4::Align::Center);
-            row.append(&icons::widget(nav_icon(page), 15));
+            row.append(&icons::widget(nav_icon(page), 16));
             let label = gtk4::Label::new(Some(&page.title()));
             label.set_xalign(0.0);
             label.set_hexpand(true);
@@ -230,39 +230,100 @@ pub(crate) fn connect_entry_save(entry: &gtk4::Entry, save: impl Fn() + 'static)
 // 页面共享构建辅助（全部沿用 style.rs 语义类）
 // ---------------------------------------------------------------------------
 
-/// 品牌行应用图标：内嵌渲染好的 512px PNG，直接裁成 28px 展示；解码失败时退回通用机器人图标。
+/// 品牌行应用图标：内嵌渲染好的 512px PNG，按逻辑尺寸缩放绘制；解码失败时退回通用机器人图标。
 fn brand_icon() -> gtk4::Widget {
     let bytes = glib::Bytes::from_static(APP_ICON_PNG);
-    match gtk4::gdk::Texture::from_bytes(&bytes) {
-        Ok(texture) => {
-            let picture = gtk4::Picture::for_paintable(&texture);
-            picture.set_size_request(28, 28);
-            picture.set_content_fit(gtk4::ContentFit::Contain);
-            picture.set_halign(gtk4::Align::Center);
-            picture.set_valign(gtk4::Align::Center);
-            picture.set_can_target(false);
-            picture.upcast()
-        }
-        Err(_) => icons::widget(Icon::Bot, 20).upcast(),
+    gtk4::gdk::Texture::from_bytes(&bytes)
+        .ok()
+        .and_then(|texture| texture_preview(&texture, 28))
+        .unwrap_or_else(|| icons::widget(Icon::Bot, 20).upcast())
+}
+
+/// 把任意尺寸的 PNG 纹理按等比缩放绘制成固定尺寸的 Cairo 缩略图，避免 GtkPicture 撑大布局。
+pub(crate) fn texture_preview(texture: &gtk4::gdk::Texture, size: i32) -> Option<gtk4::Widget> {
+    let width = texture.width();
+    let height = texture.height();
+    if width <= 0 || height <= 0 {
+        return None;
     }
+    let stride = width * 4;
+    let mut pixels = vec![0u8; (width * height * 4) as usize];
+    texture.download(&mut pixels, stride as usize);
+    let surface = gtk4::cairo::ImageSurface::create_for_data(
+        pixels,
+        gtk4::cairo::Format::ARgb32,
+        width,
+        height,
+        stride,
+    )
+    .ok()?;
+    let area = gtk4::DrawingArea::new();
+    area.set_content_width(size);
+    area.set_content_height(size);
+    area.set_halign(gtk4::Align::Center);
+    area.set_valign(gtk4::Align::Center);
+    area.set_can_target(false);
+    area.set_draw_func(move |_, cr, w, h| {
+        let w = f64::from(w);
+        let h = f64::from(h);
+        let scale = (w / f64::from(width)).min(h / f64::from(height));
+        let draw_w = f64::from(width) * scale;
+        let draw_h = f64::from(height) * scale;
+        let x = (w - draw_w) * 0.5;
+        let y = (h - draw_h) * 0.5;
+        let radius = f64::from(size) * 0.22;
+        let r = radius.min(draw_w * 0.5).min(draw_h * 0.5);
+        cr.new_sub_path();
+        cr.arc(x + draw_w - r, y + r, r, -std::f64::consts::FRAC_PI_2, 0.0);
+        cr.arc(
+            x + draw_w - r,
+            y + draw_h - r,
+            r,
+            0.0,
+            std::f64::consts::FRAC_PI_2,
+        );
+        cr.arc(
+            x + r,
+            y + draw_h - r,
+            r,
+            std::f64::consts::FRAC_PI_2,
+            std::f64::consts::PI,
+        );
+        cr.arc(
+            x + r,
+            y + r,
+            r,
+            std::f64::consts::PI,
+            1.5 * std::f64::consts::PI,
+        );
+        cr.close_path();
+        cr.clip();
+        cr.translate(x, y);
+        cr.scale(scale, scale);
+        let _ = cr.set_source_surface(&surface, 0.0, 0.0);
+        let _ = cr.paint();
+    });
+    Some(area.upcast())
 }
 
 /// 页面骨架：标题 + 单行说明 + 内容容器。
 pub(crate) fn page_shell(title: &str, description: &str) -> (gtk4::Box, gtk4::Box) {
-    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
+    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
     page.add_css_class("dsh-settings-page");
+    let header = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     let title_label = gtk4::Label::new(Some(title));
     title_label.add_css_class("dsh-settings-title");
     title_label.set_xalign(0.0);
-    page.append(&title_label);
+    header.append(&title_label);
     if !description.is_empty() {
         let description_label = gtk4::Label::new(Some(description));
         description_label.add_css_class("dsh-settings-muted");
         description_label.set_xalign(0.0);
         description_label.set_wrap(true);
-        page.append(&description_label);
+        header.append(&description_label);
     }
-    let content = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
+    page.append(&header);
+    let content = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
     content.set_hexpand(true);
     page.append(&content);
     (page, content)
@@ -279,7 +340,7 @@ fn nav_icon(page: SettingsPage) -> Icon {
 
 /// 实心分层卡片：大区块用 `surface_subtle` 背景，不使用边框套娃。
 pub(crate) fn section_card() -> gtk4::Box {
-    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     card.add_css_class("dsh-settings-section");
     card
 }
@@ -320,8 +381,8 @@ pub(crate) fn flow_box() -> gtk4::FlowBox {
     flow.add_css_class("dsh-settings-flow");
     flow.set_selection_mode(gtk4::SelectionMode::None);
     flow.set_homogeneous(false);
-    flow.set_row_spacing(6);
-    flow.set_column_spacing(6);
+    flow.set_row_spacing(8);
+    flow.set_column_spacing(8);
     flow.set_max_children_per_line(12);
     flow.set_halign(gtk4::Align::Fill);
     flow
@@ -346,6 +407,72 @@ pub(crate) fn selectable_chip(label: &str, selected: bool) -> gtk4::Button {
     button.set_child(Some(&content));
     button.update_property(&[gtk4::accessible::Property::Label(label)]);
     button
+}
+
+/// 可选择的图形卡片：实心表面 + 选中强调色外圈与右上角勾选徽标。
+pub(crate) fn choice_card(
+    content: &impl IsA<gtk4::Widget>,
+    label: &str,
+) -> (gtk4::Button, gtk4::Box) {
+    let button = gtk4::Button::new();
+    button.add_css_class("dsh-choice-card");
+    button.update_property(&[gtk4::accessible::Property::Label(label)]);
+    let overlay = gtk4::Overlay::new();
+    overlay.set_child(Some(content));
+    let check = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    check.add_css_class("dsh-choice-check");
+    check.set_halign(gtk4::Align::End);
+    check.set_valign(gtk4::Align::Start);
+    check.set_size_request(20, 20);
+    check.set_can_target(false);
+    check.append(&icons::widget(Icon::Check, 12));
+    check.set_visible(false);
+    overlay.add_overlay(&check);
+    button.set_child(Some(&overlay));
+    (button, check)
+}
+
+/// 设置页统一的无边框实心 Entry：9px 圆角、5 字符宽、最小 132px。
+pub(crate) fn settings_entry() -> gtk4::Entry {
+    let entry = gtk4::Entry::new();
+    entry.add_css_class("dsh-settings-entry");
+    entry.set_width_chars(5);
+    entry.set_max_width_chars(5);
+    entry.set_size_request(132, -1);
+    entry
+}
+
+/// 设置页统一的数值 SpinButton：5 字符宽、132px 固定宽度、等宽数字。
+pub(crate) fn settings_spin_button(min: f64, max: f64, step: f64) -> gtk4::SpinButton {
+    let spin = gtk4::SpinButton::with_range(min, max, step);
+    spin.set_numeric(true);
+    spin.set_width_chars(5);
+    spin.set_size_request(132, -1);
+    spin
+}
+
+/// 设置页统一的 44×24 胶囊开关。
+pub(crate) fn settings_switch() -> gtk4::Switch {
+    let switch = gtk4::Switch::new();
+    switch.add_css_class("dsh-settings-switch");
+    switch
+}
+
+/// 表单字段的小标签（分组内层级低于设置行标题）。
+pub(crate) fn field_label(text: &str) -> gtk4::Label {
+    let label = gtk4::Label::new(Some(text));
+    label.add_css_class("dsh-settings-field-label");
+    label.set_xalign(0.0);
+    label
+}
+
+/// 数值读数标签（等宽数字，右对齐）。
+pub(crate) fn settings_value_label(text: &str) -> gtk4::Label {
+    let label = gtk4::Label::new(Some(text));
+    label.add_css_class("dsh-settings-value");
+    label.set_xalign(1.0);
+    label.set_size_request(40, -1);
+    label
 }
 
 pub(crate) fn body_label(text: &str) -> gtk4::Label {

@@ -42,6 +42,11 @@ pub enum Icon {
     Sliders,
     Settings,
     Folder,
+    Alma,
+    Dsh,
+    Companion,
+    Badge,
+    EyeOff,
 }
 
 /// 构造一枚按 `size`（逻辑像素）渲染的矢量图标，自动跟随父控件当前 CSS 文字色。
@@ -448,6 +453,60 @@ fn paint(cr: &Context, icon: Icon) {
             cr.line_to(3.4, 13.2);
             cr.curve_to(2.8, 13.2, 2.4, 12.8, 2.4, 12.2);
             cr.close_path();
+            let _ = cr.stroke();
+        }
+        Icon::Alma => {
+            // 圆润拱形 A 字母标记。
+            cr.move_to(3.2, 13.2);
+            cr.line_to(8.0, 3.2);
+            cr.line_to(12.8, 13.2);
+            let _ = cr.stroke();
+            cr.move_to(5.4, 9.6);
+            cr.line_to(10.6, 9.6);
+            let _ = cr.stroke();
+        }
+        Icon::Dsh => {
+            // 鲸尾波浪标记。
+            cr.move_to(2.2, 9.8);
+            cr.curve_to(4.2, 5.4, 6.8, 5.4, 8.2, 8.0);
+            cr.curve_to(9.6, 10.6, 12.0, 10.6, 13.8, 7.4);
+            let _ = cr.stroke();
+            cr.arc(12.6, 4.2, 1.1, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+        }
+        Icon::Companion => {
+            // 圆角机器人面孔 + 天线，呼应 BOT Glance 应用图标。
+            rounded_rect(cr, 2.6, 5.2, 10.8, 8.2, 2.8);
+            let _ = cr.stroke();
+            cr.move_to(8.0, 5.2);
+            cr.line_to(8.0, 2.6);
+            let _ = cr.stroke();
+            cr.arc(8.0, 2.2, 0.8, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+            cr.arc(5.9, 8.8, 0.8, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+            cr.arc(10.1, 8.8, 0.8, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+            cr.move_to(6.6, 11.1);
+            cr.curve_to(7.2, 11.7, 8.8, 11.7, 9.4, 11.1);
+            let _ = cr.stroke();
+        }
+        Icon::Badge => {
+            cr.arc(8.0, 8.0, 5.6, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            cr.arc(8.0, 8.0, 2.1, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+        }
+        Icon::EyeOff => {
+            cr.move_to(2.2, 8.0);
+            cr.curve_to(4.6, 4.4, 11.4, 4.4, 13.8, 8.0);
+            cr.curve_to(11.4, 11.6, 4.6, 11.6, 2.2, 8.0);
+            cr.close_path();
+            let _ = cr.stroke();
+            cr.arc(8.0, 8.0, 2.0, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            cr.move_to(3.2, 3.2);
+            cr.line_to(12.8, 12.8);
             let _ = cr.stroke();
         }
     }

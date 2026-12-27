@@ -4,7 +4,7 @@
 use super::model::{error_line, save_error_line, status_badge};
 use super::{
     body_label, heading_label, muted_label, open_with_default_app, page_shell, row_divider,
-    secondary_button, section_card, setting_row,
+    secondary_button, section_card, setting_row, settings_spin_button, settings_switch,
 };
 use crate::backend_runtime::{backend_display_name, RuntimeCommand, RuntimeOutcome};
 use crate::i18n;
@@ -60,8 +60,7 @@ impl GeneralPage {
             // 二、DSH 主窗口偏好（仅 dsh-webview 且 DSH 后端启用时显示）。
             let dsh_section = section_card();
             dsh_section.append(&heading_label(&i18n::t("wt.settings.dsh_window_title")));
-            let open_on_startup = gtk4::Switch::new();
-            open_on_startup.add_css_class("dsh-settings-switch");
+            let open_on_startup = settings_switch();
             open_on_startup.set_active(config.main_window.open_on_startup);
             dsh_section.append(&setting_row(
                 &i18n::t("wt.settings.dsh_open_on_startup"),
@@ -70,8 +69,7 @@ impl GeneralPage {
             ));
 
             dsh_section.append(&row_divider());
-            let idle_destroy_enabled = gtk4::Switch::new();
-            idle_destroy_enabled.add_css_class("dsh-settings-switch");
+            let idle_destroy_enabled = settings_switch();
             idle_destroy_enabled.set_active(config.main_window.idle_destroy_enabled);
             dsh_section.append(&setting_row(
                 &i18n::t("wt.settings.dsh_idle_destroy"),
@@ -80,11 +78,8 @@ impl GeneralPage {
             ));
 
             dsh_section.append(&row_divider());
-            let idle_destroy_secs = gtk4::SpinButton::with_range(60.0, 86400.0, 60.0);
+            let idle_destroy_secs = settings_spin_button(60.0, 86400.0, 60.0);
             idle_destroy_secs.set_value(config.main_window.idle_destroy_secs as f64);
-            idle_destroy_secs.set_numeric(true);
-            idle_destroy_secs.set_width_chars(5);
-            idle_destroy_secs.set_size_request(132, -1);
             dsh_section.append(&setting_row(
                 &i18n::t("wt.settings.dsh_idle_secs"),
                 None,
@@ -97,7 +92,8 @@ impl GeneralPage {
             info_card.append(&heading_label(&i18n::t("wt.settings.paths_title")));
 
             let open_config_button = secondary_button(&i18n::t("wt.settings.open_config_dir"));
-            let config_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+            let config_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 16);
+            config_row.add_css_class("dsh-settings-switch-row");
             config_row.set_valign(gtk4::Align::Center);
             let config_info = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
             config_info.set_hexpand(true);
@@ -111,7 +107,8 @@ impl GeneralPage {
 
             info_card.append(&row_divider());
             let open_logs_button = secondary_button(&i18n::t("wt.settings.open_logs"));
-            let logs_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+            let logs_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 16);
+            logs_row.add_css_class("dsh-settings-switch-row");
             logs_row.set_valign(gtk4::Align::Center);
             let logs_info = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
             logs_info.set_hexpand(true);
