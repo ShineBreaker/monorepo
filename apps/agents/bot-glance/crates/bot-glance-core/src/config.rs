@@ -70,6 +70,8 @@ pub struct Config {
     pub theme: ThemeConfig,
     #[serde(default)]
     pub ui: UiConfig,
+    #[serde(default)]
+    pub backends: BackendsConfig,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -177,6 +179,40 @@ impl Default for UiConfig {
             language: DEFAULT_LANGUAGE.to_owned(),
         }
     }
+}
+
+/// 多后端选择与每后端连接配置；`default_backend` 为空表示自动选择最近活跃或已连通的后端。
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct BackendsConfig {
+    pub default_backend: String,
+    pub default_bot_id: String,
+    pub alma: AlmaBackendConfig,
+    pub dsh: DshBackendConfig,
+}
+
+/// Alma 本地服务连接配置；`url` 仅允许 loopback `http://` 并规范化为带尾斜杠的基址。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct AlmaBackendConfig {
+    pub enabled: bool,
+    pub url: String,
+}
+
+impl Default for AlmaBackendConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            url: "http://127.0.0.1:23001/".to_owned(),
+        }
+    }
+}
+
+/// DSH 后端总开关；DSH 连接细节仍由既有 `[dsh]` 节承载。
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct DshBackendConfig {
+    pub enabled: bool,
 }
 
 impl Default for DshConfig {
@@ -438,7 +474,53 @@ impl Config {
         // 文件里的值与环境变量在这里一并定型，之后各处拿到的都是可直接拼接的基址。
         self.dsh.url =
             crate::auth::parse_base_url(self.dsh.url.as_str()).map_err(ConfigError::InvalidUrl)?;
+        self.backends.alma.url = normalize_alma_url(&self.backends.alma.url)?;
         Ok(())
+    }
+
+    /// 全量保存配置到 `path`：保留文档中已有的未知表/键（以及运行时写回的 `[pet.positions]`），
+    /// 已知节/字段按当前 `Config` 更新；写入走 0600 独占临时文件 + 原子 rename。
+    pub fn save_full(&self, path: impl AsRef<Path>) -> Result<(), ConfigError> {
+        let path = path.as_ref();
+        let mut config = self.clone();
+        config.backends.alma.url = normalize_alma_url(&config.backends.alma.url)?;
+        config.validate()?;
+        let mut document = match fs::read_to_string(path) {
+            Ok(contents) => toml::from_str::<toml::Value>(&contents)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                toml::Value::Table(toml::map::Map::new())
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let serialized = toml::to_string_pretty(&config)?;
+        let source: toml::Value = toml::from_str(&serialized)?;
+        let root = document
+            .as_table_mut()
+            .ok_or(ConfigError::InvalidDocument("top level must be a table"))?;
+        let source = source.as_table().ok_or(ConfigError::InvalidDocument(
+            "serialized config must be a table",
+        ))?;
+        for (section, value) in source {
+            let target = root
+                .entry(section.clone())
+                .or_insert_with(|| toml::Value::Table(toml::map::Map::new()));
+            let target = target.as_table_mut().ok_or(ConfigError::InvalidDocument(
+                "known section must be a table",
+            ))?;
+            let fields = value.as_table().ok_or(ConfigError::InvalidDocument(
+                "known section must serialize to a table",
+            ))?;
+            for (key, field) in fields {
+                if section == "pet" && key == "positions" {
+                    let is_empty = field.as_table().is_some_and(toml::map::Map::is_empty);
+                    if is_empty || target.contains_key("positions") {
+                        continue;
+                    }
+                }
+                target.insert(key.clone(), field.clone());
+            }
+        }
+        write_document(path, &document)
     }
 
     fn validate_retry_settings(&self) -> Result<(), ConfigError> {
@@ -611,6 +693,16 @@ impl Config {
                 ),
             });
         }
+        if !matches!(self.backends.default_backend.as_str(), "" | "alma" | "dsh") {
+            return Err(ConfigError::OutOfRange {
+                field: "backends.default_backend",
+                message: format!(
+                    "{:?} is not \"\", \"alma\" or \"dsh\"",
+                    self.backends.default_backend
+                ),
+            });
+        }
+        normalize_alma_url(&self.backends.alma.url)?;
         Ok(())
     }
 }
@@ -627,6 +719,41 @@ where
         });
     }
     Ok(())
+}
+
+/// 校验并规范化 `[backends.alma].url`：仅允许 loopback `http://`，自动补齐尾斜杠。
+pub(crate) fn normalize_alma_url(value: &str) -> Result<String, ConfigError> {
+    let trimmed = value.trim();
+    let mut url = Url::parse(trimmed).map_err(|_| ConfigError::OutOfRange {
+        field: "backends.alma.url",
+        message: format!("{trimmed:?} is not a valid loopback http URL"),
+    })?;
+    let loopback = url
+        .host_str()
+        .is_some_and(|host| host == "127.0.0.1" || host == "localhost" || host == "[::1]");
+    if url.scheme() != "http"
+        || !loopback
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || url.query().is_some()
+    {
+        return Err(ConfigError::OutOfRange {
+            field: "backends.alma.url",
+            message: format!(
+                "{trimmed:?} must be a loopback http URL without credentials or query"
+            ),
+        });
+    }
+    if !url.path().ends_with('/') {
+        url.path_segments_mut()
+            .map_err(|_| ConfigError::OutOfRange {
+                field: "backends.alma.url",
+                message: format!("{trimmed:?} cannot be used as a base URL"),
+            })?
+            .push("");
+    }
+    Ok(url.to_string())
 }
 
 /// 应用配置目录（与凭据文件同一个目录）下的 `config.toml`。
@@ -1685,5 +1812,121 @@ mod tests {
             fs::remove_dir_all(path.parent().expect("temporary config parent"))
                 .expect("remove temporary config");
         }
+    }
+
+    #[test]
+    fn backends_defaults_and_normalization() {
+        let config = load_document("");
+        let config = config.expect("empty document uses defaults");
+        assert_eq!(config.backends.default_backend, "");
+        assert_eq!(config.backends.default_bot_id, "");
+        assert!(!config.backends.alma.enabled);
+        assert!(!config.backends.dsh.enabled);
+        assert_eq!(config.backends.alma.url, "http://127.0.0.1:23001/");
+
+        let config = load_document(
+            r#"[backends]
+default_backend = "alma"
+default_bot_id = "helper"
+
+[backends.alma]
+enabled = true
+url = "http://localhost:24001"
+
+[backends.dsh]
+enabled = true
+"#,
+        )
+        .expect("backends parse and normalize trailing slash");
+        assert_eq!(config.backends.default_backend, "alma");
+        assert_eq!(config.backends.default_bot_id, "helper");
+        assert!(config.backends.alma.enabled);
+        assert_eq!(config.backends.alma.url, "http://localhost:24001/");
+        assert!(config.backends.dsh.enabled);
+
+        for contents in [
+            "[backends]\ndefault_backend = \"minimax\"\n",
+            "[backends.alma]\nurl = \"https://127.0.0.1:23001/\"\n",
+            "[backends.alma]\nurl = \"http://example.com:23001/\"\n",
+            "[backends.alma]\nurl = \"http://user@127.0.0.1:23001/\"\n",
+        ] {
+            assert!(load_document(contents).is_err(), "{contents}");
+        }
+    }
+
+    #[test]
+    fn save_full_roundtrips_and_preserves_unknown_sections_and_positions() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(
+            &path,
+            r#"[theme]
+palette = "dsh"
+variant = "base24"
+custom_colors = ""
+
+[pet]
+enabled = true
+
+[pet.positions.main]
+x = 11
+y = 22
+
+[future]
+flag = true
+"#,
+        )
+        .expect("write fixture config");
+        let mut config = Config::load_from_path_with_env(&path, |_| None).expect("load fixture");
+        config.theme.palette = "nord".to_owned();
+        config.backends.default_backend = "alma".to_owned();
+        config.backends.alma.enabled = true;
+        config.backends.alma.url = "http://127.0.0.1:23001".to_owned();
+        config.backends.dsh.enabled = true;
+        config.save_full(&path).expect("save full config");
+
+        let document: toml::Value =
+            toml::from_str(&fs::read_to_string(&path).expect("read saved config"))
+                .expect("parse saved config");
+        assert_eq!(document["theme"]["palette"].as_str(), Some("nord"));
+        assert_eq!(
+            document["backends"]["default_backend"].as_str(),
+            Some("alma")
+        );
+        assert_eq!(
+            document["backends"]["alma"]["enabled"].as_bool(),
+            Some(true)
+        );
+        assert_eq!(
+            document["backends"]["alma"]["url"].as_str(),
+            Some("http://127.0.0.1:23001/")
+        );
+        assert_eq!(document["backends"]["dsh"]["enabled"].as_bool(), Some(true));
+        assert_eq!(document["future"]["flag"].as_bool(), Some(true));
+        assert_eq!(
+            document["pet"]["positions"]["main"]["x"].as_integer(),
+            Some(11)
+        );
+        assert_eq!(
+            document["pet"]["positions"]["main"]["y"].as_integer(),
+            Some(22)
+        );
+
+        let reloaded = Config::load_from_path_with_env(&path, |_| None).expect("reload");
+        assert_eq!(reloaded.theme.palette, "nord");
+        assert_eq!(reloaded.backends.default_backend, "alma");
+        assert_eq!(reloaded.backends.alma.url, "http://127.0.0.1:23001/");
+        assert_eq!(reloaded.pet.positions["main"].x, 11);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).expect("metadata").permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "config must be written 0600");
+        }
+
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
     }
 }

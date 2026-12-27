@@ -462,6 +462,192 @@
       "item": "MainWindow::describe",
       "rule": "rust.english",
       "reason": "§4 机器诊断协议：describe 输出保持稳定英文，不入字典"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::activate_thread",
+      "rule": "rust.english",
+      "reason": "BackendError 协议/HTTP 诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::resolve_dm_thread",
+      "rule": "rust.english",
+      "reason": "BackendError 协议/HTTP 诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::ensure_runtime",
+      "rule": "rust.english",
+      "reason": "BackendError 锁状态诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::enable_backend",
+      "rule": "rust.english",
+      "reason": "Alma 插件安装失败诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::disable_backend",
+      "rule": "rust.english",
+      "reason": "Alma HTTP 诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::uninstall_plugin",
+      "rule": "rust.english",
+      "reason": "Alma HTTP 诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::list_bots",
+      "rule": "rust.english",
+      "reason": "Alma HTTP 诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::send_message",
+      "rule": "rust.english",
+      "reason": "Alma 消息发送校验/HTTP 诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::fetch_history",
+      "rule": "rust.english",
+      "reason": "Alma 历史查询参数/HTTP 诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::respond_action",
+      "rule": "rust.english",
+      "reason": "Alma 不支持审批/提问的诊断字符串（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "AlmaBackend::cancel_run",
+      "rule": "rust.english",
+      "reason": "Alma WS 控制诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "ws_threads_url",
+      "rule": "rust.english",
+      "reason": "Alma URL 检验诊断字符串（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "parse_ws_event",
+      "rule": "rust.english",
+      "reason": "WS 事件摘要（固定状态标签，供 UI 状态通道展示），暂未入词典"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "parse_bridge_line",
+      "rule": "rust.english",
+      "reason": "Alma 插件 hook 事件摘要（固定状态标签，供 UI 状态通道展示），暂未入词典"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "http_get_sync_with_headers",
+      "rule": "rust.english",
+      "reason": "同步 HTTP 探测诊断与请求行模板，仅内部网络层（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "parse_http_response",
+      "rule": "rust.english",
+      "reason": "同步 HTTP 响应解析诊断字符串（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/alma.rs",
+      "item": "decode_chunked",
+      "rule": "rust.english",
+      "reason": "chunked 响应解码诊断字符串（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "DshBackend::with_options",
+      "rule": "rust.english",
+      "reason": "BackendError 构造诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "DshBackend::send_workspace",
+      "rule": "rust.english",
+      "reason": "DSH 会话桥诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "DshBackend::enable_backend",
+      "rule": "rust.english",
+      "reason": "DSH 插件安装失败诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "DshBackend::disable_backend",
+      "rule": "rust.english",
+      "reason": "DSH 插件停用诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "DshBackend::uninstall_plugin",
+      "rule": "rust.english",
+      "reason": "DSH 插件卸载诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "DshBackend::list_bots",
+      "rule": "rust.english",
+      "reason": "DS-Bot 列表诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "DshBackend::send_message",
+      "rule": "rust.english",
+      "reason": "DSH/DS-Bot 发送路由诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "DshBackend::fetch_history",
+      "rule": "rust.english",
+      "reason": "DSH/DS-Bot 历史诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "DshBackend::respond_action",
+      "rule": "rust.english",
+      "reason": "DS-Bot 应答诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "DshBackend::cancel_run",
+      "rule": "rust.english",
+      "reason": "DS-Bot 取消诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/dsh.rs",
+      "item": "workspace_profile",
+      "rule": "rust.english",
+      "reason": "默认 DSH Workspace 会话入口的固定显示名（协议入口标识）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/backend/manager.rs",
+      "item": "BackendManager::resolve_target_bot",
+      "rule": "rust.english",
+      "reason": "BackendError 目标解析诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/config.rs",
+      "item": "Config::save_full",
+      "rule": "rust.english",
+      "reason": "ConfigError 文档结构诊断构造，仅日志（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-core/src/config.rs",
+      "item": "normalize_alma_url",
+      "rule": "rust.english",
+      "reason": "ConfigError::OutOfRange 诊断构造，仅日志（§3.2 延后本地化）"
     }
   ]
 }

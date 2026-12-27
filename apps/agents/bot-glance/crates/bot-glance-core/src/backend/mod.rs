@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::future::Future;
 
+pub mod alma;
+pub mod dsh;
+pub mod manager;
+
 /// 支持的后端标识。
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -85,6 +89,10 @@ pub struct BotProfile {
     pub avatar: Option<String>,
     pub color: Option<String>,
     pub state: BotRunState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dm_thread_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 /// 流式增量类型。
@@ -475,6 +483,8 @@ mod tests {
             avatar: Some("https://example.test/avatar.png".to_string()),
             color: Some("#4f8cc9".to_string()),
             state: BotRunState::Idle,
+            dm_thread_id: None,
+            status: None,
         };
         let decoded: BotProfile =
             serde_json::from_str(&serde_json::to_string(&profile).unwrap()).unwrap();
@@ -569,6 +579,8 @@ mod tests {
             avatar: None,
             color: None,
             state: BotRunState::Idle,
+            dm_thread_id: None,
+            status: None,
         };
         let client = MockBotClient {
             bots: vec![profile.clone()],
