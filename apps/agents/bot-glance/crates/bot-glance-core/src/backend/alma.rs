@@ -254,6 +254,22 @@ impl AlmaBackend {
             .unwrap_or_else(|| Url::parse(DEFAULT_URL).expect("default Alma URL is valid"))
     }
 
+    /// 干净停止实时事件流（WS `/ws/threads` 与 Unix Socket 监听）；关闭后端开关时调用。
+    /// 重复调用无副作用；之后再次 `subscribe()` 会重新拉起监听。
+    pub fn stop_runtime(&self) {
+        let active = match self.shared.runtime.lock() {
+            Ok(mut guard) => guard.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        };
+        if let Some(active) = active {
+            let _ = active.shutdown.send(true);
+            for task in active.tasks {
+                task.abort();
+            }
+            let _ = fs::remove_file(&active.socket_path);
+        }
+    }
+
     /// 激活服务端线程（Alma 唯一可证实的“打开会话”动作，不保证拉起桌面窗口）。
     pub async fn activate_thread(&self, thread_id: &str) -> Result<(), BackendError> {
         let thread = thread_id.trim();

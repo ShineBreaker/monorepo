@@ -55,5 +55,22 @@
   "wt.bigbang.action_summarize": "总结",
   "wt.bigbang.action_polish": "润色",
   "wt.bigbang.action_prompt": "{action}：\n{text}",
-  "wt.bigbang.empty": "没有可用文本"
+  "wt.bigbang.empty": "没有可用文本",
+  "wt.prompt.target_auto": "自动 · 最近活跃",
+  "wt.prompt.target_bot": "{backend} · {bot}",
+  "wt.prompt.target_pick_tooltip": "选择目标 Bot",
+  "wt.prompt.target_empty": "尚未启用任何 Bot 后端",
+  "wt.prompt.target_empty_short": "未启用后端",
+  "wt.prompt.target_open_settings": "打开后端设置",
+  "wt.prompt.target_no_bots": "暂无已连接的 Bot；启用后端后会出现在这里",
+  "wt.prompt.send_failed": "发送失败：{reason}",
+  "wt.bot.state_working": "工作中",
+  "wt.widget.tooltip_bot": "{backend} · {bot} · {status}",
+  "wt.widget.menu_settings": "设置中心",
+  "wt.backend.alma_thread_activated": "已在 Alma 激活对应会话，请切换到 Alma 窗口查看",
+  "wt.backend.alma_thread_activate_failed": "激活 Alma 会话失败：{reason}",
+  "wt.backend.detection_ready": "就绪（{bots_count} 个 Bot）",
+  "wt.backend.detection_not_installed": "未安装后端",
+  "wt.backend.detection_stopped": "后端服务未运行",
+  "wt.backend.detection_needs_auth": "后端缺少登录凭据"
 }

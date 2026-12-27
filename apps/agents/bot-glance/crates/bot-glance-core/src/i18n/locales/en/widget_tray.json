@@ -55,5 +55,22 @@
   "wt.bigbang.action_summarize": "Summarize",
   "wt.bigbang.action_polish": "Polish",
   "wt.bigbang.action_prompt": "{action}:\n{text}",
-  "wt.bigbang.empty": "No text available"
+  "wt.bigbang.empty": "No text available",
+  "wt.prompt.target_auto": "Auto · most recent",
+  "wt.prompt.target_bot": "{backend} · {bot}",
+  "wt.prompt.target_pick_tooltip": "Choose target bot",
+  "wt.prompt.target_empty": "No bot backend is enabled yet",
+  "wt.prompt.target_empty_short": "No backend",
+  "wt.prompt.target_open_settings": "Open backend settings",
+  "wt.prompt.target_no_bots": "No connected bots yet; they appear here once a backend is enabled",
+  "wt.prompt.send_failed": "Send failed: {reason}",
+  "wt.bot.state_working": "Working",
+  "wt.widget.tooltip_bot": "{backend} · {bot} · {status}",
+  "wt.widget.menu_settings": "Settings",
+  "wt.backend.alma_thread_activated": "Activated the thread in Alma; switch to the Alma window to view it",
+  "wt.backend.alma_thread_activate_failed": "Failed to activate the Alma thread: {reason}",
+  "wt.backend.detection_ready": "Ready ({bots_count} bots)",
+  "wt.backend.detection_not_installed": "Backend is not installed",
+  "wt.backend.detection_stopped": "Backend service is not running",
+  "wt.backend.detection_needs_auth": "Backend credentials are missing"
 }

@@ -2,6 +2,7 @@ pub use bot_glance_core::{
     auth, config, ds_bot, dsh_client, i18n, onboarding, retry, session_tracker,
 };
 
+pub mod backend_runtime;
 pub mod blur;
 pub mod debug;
 pub mod file_watch;
@@ -18,7 +19,7 @@ pub mod tray;
 pub mod widget;
 pub mod window_types;
 
-use crate::dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
+use crate::dsh_client::{BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
 use crate::i18n::Localizable;
 use gtk4::prelude::*;
 use main_window::{BridgeSnapshot, MainWindow};
@@ -29,9 +30,6 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 const APPLICATION_ID: &str = "org.botglance.App";
-
-/// UI 线程持有的连接桥命令入口；应用激活后才存在。
-static BRIDGE_COMMANDS: OnceLock<async_channel::Sender<BridgeCommand>> = OnceLock::new();
 
 /// 常驻部分（保活与连接桥）只初始化一次；之后的激活只负责把界面带到前台。
 static RESIDENT: OnceLock<()> = OnceLock::new();
@@ -54,6 +52,9 @@ thread_local! {
 
     /// 桌面通知栏里的托盘图标；有会话总线和 watcher 时才存在。
     static TRAY: RefCell<Option<tray::Tray>> = const { RefCell::new(None) };
+
+    /// 多后端运行时（共享 BackendManager 与事件流）；应用激活后存在。
+    static RUNTIME: RefCell<Option<Rc<backend_runtime::BackendRuntime>>> = const { RefCell::new(None) };
 }
 
 /// 桌面伴侣的两种形态：桌宠是增强形态，悬浮徽章是默认/回退形态。
@@ -90,6 +91,45 @@ impl Companion {
         match self {
             Self::Badge(widget) => format!("companion: badge; {}", widget.describe()),
             Self::Pet(pet) => format!("companion: pet; {}", pet.describe()),
+        }
+    }
+
+    fn on_bot_event(&self, event: &bot_glance_core::backend::BotEvent) {
+        match self {
+            Self::Badge(widget) => widget.on_bot_event(event),
+            Self::Pet(pet) => pet.on_bot_event(event),
+        }
+    }
+
+    fn on_backend_disabled(&self, backend: bot_glance_core::backend::BackendId) {
+        match self {
+            Self::Badge(widget) => widget.on_backend_disabled(backend),
+            Self::Pet(pet) => pet.on_backend_disabled(backend),
+        }
+    }
+
+    fn on_prompt_submitted(&self) {
+        match self {
+            Self::Badge(widget) => widget.on_prompt_submitted(),
+            Self::Pet(pet) => pet.on_prompt_submitted(),
+        }
+    }
+
+    fn on_prompt_failed(&self, reason: &str) {
+        match self {
+            Self::Badge(widget) => widget.on_prompt_failed(reason),
+            Self::Pet(pet) => pet.on_prompt_failed(reason),
+        }
+    }
+
+    fn announce(&self, text: &str) {
+        match self {
+            Self::Badge(widget) => {
+                widget.announce(text);
+            }
+            Self::Pet(pet) => {
+                pet.announce(text);
+            }
         }
     }
 }
@@ -216,7 +256,6 @@ fn main() -> glib::ExitCode {
         // 此时 GDK 已打开默认 display，可以如实报告模糊后端在当前显示服务器上是否可用。
         log::info!("{}", blur::describe(gtk4::gdk::Display::default().as_ref()));
         let config = load_config();
-        refresh_glance_plugin_in_background(config.dsh.home.clone());
         file_watch::install(
             Rc::new(reload_configuration),
             Rc::new(retry_bridge_after_credentials),
@@ -224,52 +263,31 @@ fn main() -> glib::ExitCode {
         file_watch::watch_pet_assets(Rc::new(|| {
             promote_to_native_pet_if_available();
         }));
-        // 桌面伴侣（桌宠或默认悬浮窗）先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
+        // 桌面伴侣（桌宠或默认悬浮窗）与托盘永远先建起来：即使没有任何后端启用也能正常使用。
         let actions = shared_actions(application);
         if let Some(companion) = start_companion(application, &config, actions) {
             COMPANION.with(|slot| *slot.borrow_mut() = Some(companion));
         }
         install_tray(application);
-        let onboarding_incomplete = !crate::onboarding::load_state().onboarding_completed;
-        if config.main_window.open_on_startup || onboarding_incomplete {
+        if backend_runtime::startup_opens_main_window(&config) {
             main_window(application).show();
         }
-        let receiver = start_bridge(config.dsh.url.clone());
-        // 单一 DSH bridge 同时把事件广播给多后端适配器，不额外建第二条连接。
-        let dsh_backend = bot_glance_core::backend::dsh::DshBackend::from_config(&config)
-            .map_err(|error| log::warn!("DSH 后端事件广播不可用：{error}"))
-            .ok();
-        glib::MainContext::default().spawn_local(async move {
-            while let Ok(event) = receiver.recv().await {
-                if let BridgeEvent::Work(message) = &event {
-                    log::debug!("bridge work message: {}", summarize_work(message));
-                } else {
-                    log::debug!("bridge event: {event:?}");
-                }
-                log::info!("bridge: {}", summarize(&event));
-                if let BridgeEvent::PromptSubmitted { session_id } = &event {
-                    log::info!("prompt submitted to session {session_id}");
-                }
-                if let Some(backend) = &dsh_backend {
-                    backend.publish_bridge_event(&event);
-                }
-                if let Some(companion) = COMPANION.with(|slot| slot.borrow().clone()) {
-                    companion.on_bridge_event(&event);
-                }
-                if let BridgeEvent::Status(status) = &event {
-                    let status = BridgeSnapshot::from(status);
-                    LAST_BRIDGE_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
-                    MAIN_WINDOW.with(|slot| {
-                        if let Some(window) = slot.borrow().as_ref() {
-                            window.on_bridge_status(&status);
-                        }
-                    });
-                    if matches!(status, BridgeSnapshot::Connected) {
-                        maybe_show_widget_hint();
-                    }
-                }
+        // 多后端运行时：共享一份 BackendManager；DSH bridge 只在 DSH 启用时启动，
+        // Alma 实时流只在 Alma 启用时订阅；都关闭时保持静默常驻。
+        match backend_runtime::BackendRuntime::new(&config) {
+            Ok(runtime) => {
+                RUNTIME.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&runtime)));
+                runtime.set_bridge_sink(Rc::new(handle_bridge_event));
+                runtime.set_bot_event_sink(Rc::new(handle_bot_event));
+                runtime.start_dsh_subscriber();
+                runtime.start_event_pump();
+                runtime.apply_startup();
             }
-        });
+            Err(error) => log::error!("多后端运行时初始化失败，后端能力不可用：{error}"),
+        }
+        if config.backends.dsh.enabled {
+            refresh_glance_plugin_in_background(config.dsh.home.clone());
+        }
     });
     application.connect_command_line(|application, command_line| {
         let remote = command_line.is_remote();
@@ -382,49 +400,29 @@ fn load_config() -> Rc<config::Config> {
     config
 }
 
-/// 配置重新加载：读不出来就保留当前设置（不能拿默认值盖掉正在用的），能读就换掉内存里的那份
-/// 并让主窗口与悬浮窗应用能热生效的字段。`dsh.*` 与只影响启动的字段不在这里重启。
-fn reload_configuration() {
-    let path = match config::config_path() {
-        Ok(path) => path,
-        Err(error) => {
-            log::error!("配置无法重新加载，保留当前设置：{error}");
-            return;
-        }
-    };
-    // 配置文件被删掉时 `Config::load` 会重新写一份默认配置；热重载不能因此把正在用的设置退回默认值。
-    if !path.is_file() {
-        log::error!(
-            "配置无法重新加载，保留当前设置：{} 不存在或不是普通文件",
-            path.display()
-        );
-        return;
-    }
-    let config = match config::Config::load() {
-        Ok(config) => Rc::new(config),
-        Err(error) => {
-            log::error!("配置无法重新加载，保留当前设置：{error}");
-            return;
-        }
-    };
-    let previous_language = CONFIG.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .map(|current| current.ui.language.clone())
-    });
-    CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
-    // 快捷输入路由（默认工作目录、自动新会话间隔、DS-Bot 绑定）随配置热更新；
-    // 绑定配置不可用时桥会明确报错，而不是静默回退到原生会话。
-    let routing = prompt_routing_from_config(config.as_ref(), &mut |key| std::env::var(key).ok());
-    if let Some(commands) = BRIDGE_COMMANDS.get() {
-        let _ = commands.try_send(BridgeCommand::UpdateRouting(routing));
-    }
+/// 当前配置快照（激活后必有；测试或异常路径退回默认配置）。
+pub(crate) fn current_config() -> Rc<config::Config> {
+    CONFIG
+        .with(|slot| slot.borrow().clone())
+        .unwrap_or_else(|| Rc::new(config::Config::default()))
+}
+
+/// 当前多后端运行时（激活前为 None；单测未激活时为 None）。
+pub(crate) fn runtime() -> Option<Rc<backend_runtime::BackendRuntime>> {
+    RUNTIME.with(|slot| slot.borrow().clone())
+}
+
+/// 把配置变更应用到可热生效的窗口、桌宠与 DSH 快捷输入路由。
+fn apply_config_effects(config: &Rc<config::Config>, previous_language: Option<String>) {
     if previous_language
         .as_deref()
         .is_some_and(|language| language != config.ui.language.as_str())
     {
         // 原生界面语言在启动时已确定，热重载只更新配置并提示重启。
         log::info!("ui.language changed; restart bot-glance to apply it");
+    }
+    if let Some(runtime) = runtime() {
+        runtime.update_dsh_routing(config);
     }
     if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
         window.apply_config(&config.main_window);
@@ -438,7 +436,142 @@ fn reload_configuration() {
             }
         }
     }
-    log::info!("configuration reloaded");
+}
+
+/// 从磁盘读取配置并应用到内存；失败保留现场并返回原因。
+pub(crate) fn reload_configuration_checked() -> Result<Rc<config::Config>, String> {
+    let path = config::config_path().map_err(|error| error.to_string())?;
+    // 配置文件被删掉时 `Config::load` 会重新写一份默认配置；热重载不能因此把正在用的设置退回默认值。
+    if !path.is_file() {
+        return Err(i18n::t_args(
+            "core.config.missing_file",
+            &[("path", &path.display().to_string())],
+        ));
+    }
+    let config = Rc::new(config::Config::load().map_err(|error| error.to_string())?);
+    let previous_language = CONFIG.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|current| current.ui.language.clone())
+    });
+    CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
+    apply_config_effects(&config, previous_language);
+    Ok(config)
+}
+
+/// 配置重新加载（文件监控入口）：读不出来就保留当前设置，能读就换掉内存里的那份。
+fn reload_configuration() {
+    match reload_configuration_checked() {
+        Ok(_) => log::info!("configuration reloaded"),
+        Err(reason) => log::error!("配置无法重新加载，保留当前设置：{reason}"),
+    }
+}
+
+/// 原子更新配置：先写盘成功再替换内存，并让热生效字段立即应用。
+pub(crate) fn update_config(
+    update: impl FnOnce(&mut config::Config),
+) -> Result<Rc<config::Config>, String> {
+    let current = current_config();
+    let mut next = (*current).clone();
+    update(&mut next);
+    let path = config::config_path().map_err(|error| error.to_string())?;
+    next.save_full(&path).map_err(|error| error.to_string())?;
+    let previous_language = Some(current.ui.language.clone());
+    let loaded = Rc::new(config::Config::load().map_err(|error| error.to_string())?);
+    CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&loaded)));
+    apply_config_effects(&loaded, previous_language);
+    Ok(loaded)
+}
+
+/// 写入某个后端的启用开关并落盘；失败保留原配置并返回原因。
+pub(crate) fn set_backend_enabled(
+    id: bot_glance_core::backend::BackendId,
+    enabled: bool,
+) -> Result<(), String> {
+    use bot_glance_core::backend::BackendId;
+    update_config(|config| match id {
+        BackendId::Dsh => config.backends.dsh.enabled = enabled,
+        BackendId::Alma => config.backends.alma.enabled = enabled,
+    })?;
+    Ok(())
+}
+
+/// 快捷输入异步结果回执给当前桌宠/徽章的面板。
+pub(crate) fn notify_prompt_result(result: Result<(), String>) {
+    COMPANION.with(|slot| {
+        if let Some(companion) = slot.borrow().as_ref() {
+            match &result {
+                Ok(()) => companion.on_prompt_submitted(),
+                Err(reason) => companion.on_prompt_failed(reason),
+            }
+        }
+    });
+}
+
+/// 在当前桌宠/徽章上显示一条诚实的跨后端提示。
+pub(crate) fn announce_companion(text: &str) {
+    COMPANION.with(|slot| {
+        if let Some(companion) = slot.borrow().as_ref() {
+            companion.announce(text);
+        }
+    });
+}
+
+/// 后端被关闭时清除它在桌宠/徽章上留下的状态。
+pub(crate) fn clear_companion_backend(backend: bot_glance_core::backend::BackendId) {
+    COMPANION.with(|slot| {
+        if let Some(companion) = slot.borrow().as_ref() {
+            companion.on_backend_disabled(backend);
+        }
+    });
+}
+
+/// 连接桥事件统一入口（由多后端运行时的 DSH bridge 回调）：日志、companion 与主窗口状态。
+fn handle_bridge_event(event: BridgeEvent) {
+    if let BridgeEvent::Work(message) = &event {
+        log::debug!("bridge work message: {}", summarize_work(message));
+    } else {
+        log::debug!("bridge event: {event:?}");
+    }
+    log::info!("bridge: {}", summarize(&event));
+    if let BridgeEvent::PromptSubmitted { session_id } = &event {
+        log::info!("prompt submitted to session {session_id}");
+    }
+    if let Some(companion) = COMPANION.with(|slot| slot.borrow().clone()) {
+        companion.on_bridge_event(&event);
+    }
+    if let BridgeEvent::Status(status) = &event {
+        let status = BridgeSnapshot::from(status);
+        LAST_BRIDGE_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
+        MAIN_WINDOW.with(|slot| {
+            if let Some(window) = slot.borrow().as_ref() {
+                window.on_bridge_status(&status);
+            }
+        });
+        if matches!(status, BridgeSnapshot::Connected) {
+            maybe_show_widget_hint();
+        }
+    }
+}
+
+/// 统一 `BotEvent` 入口：跨后端状态/流式增量/桌宠指令驱动 companion。
+fn handle_bot_event(event: bot_glance_core::backend::BotEvent) {
+    use bot_glance_core::backend::{BackendId, BotEvent};
+    match &event {
+        // DSH 会话与工作事件已由单一 bridge 的 `on_bridge_event` 处理，避免重复提醒条。
+        BotEvent::StatusChanged {
+            backend: BackendId::Dsh,
+            ..
+        } => {}
+        BotEvent::StatusChanged { .. }
+        | BotEvent::StreamDelta { .. }
+        | BotEvent::PetDirective(_) => {
+            if let Some(companion) = COMPANION.with(|slot| slot.borrow().clone()) {
+                companion.on_bot_event(&event);
+            }
+        }
+        BotEvent::ActionRequired(_) => {}
+    }
 }
 
 /// 凭据文件（launch-url / session）出现或更新时，只有连接桥已经放弃（5 次重试都失败）
@@ -452,7 +585,7 @@ fn retry_bridge_after_credentials() {
 /// 只有真的弹出来了（有桌宠或悬浮徽章）才写入一次性标记。
 pub(crate) fn maybe_show_widget_hint() {
     let state = crate::onboarding::load_state();
-    if !state.onboarding_completed || state.widget_hint_shown {
+    if state.widget_hint_shown {
         return;
     }
     let shown = COMPANION.with(|slot| {
@@ -518,9 +651,6 @@ fn main_window(application: &gtk4::Application) -> Rc<MainWindow> {
         CONFIG.with(|slot| Rc::clone(slot.borrow().as_ref().expect("配置在激活时已经加载")));
     let window = MainWindow::new(application, &config, reconnect_bridge);
     MAIN_WINDOW.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&window)));
-    if !crate::onboarding::load_state().onboarding_completed {
-        window.require_onboarding();
-    }
     // 调试模式的 `heartbeat` 开关：主窗口开着时每两秒报一次状态。
     if debug::flags().heartbeat {
         let watched = Rc::downgrade(&window);
@@ -538,10 +668,10 @@ fn main_window(application: &gtk4::Application) -> Rc<MainWindow> {
     window
 }
 
-/// 「立即重试」：让连接桥清零重试计数，从头再来。
+/// 「立即重试」：让 DSH 连接桥清零重试计数，从头再来。
 fn reconnect_bridge() {
-    if let Some(commands) = BRIDGE_COMMANDS.get() {
-        let _ = commands.send_blocking(BridgeCommand::Retry);
+    if let Some(runtime) = runtime() {
+        runtime.reconnect_dsh();
     }
 }
 
@@ -590,33 +720,61 @@ fn shared_actions(application: &gtk4::Application) -> widget::Actions {
             move || main_window(&application).show()
         }),
         reconnect: Rc::new(reconnect_bridge),
+        // 快捷输入按运行时的当前目标（芯片选择）路由；DSH workspace 仍走单一 bridge，
+        // Alma / DS-Bot 经 BackendManager 发送。
         submit_prompt: Rc::new(|prompt, paths| {
-            let commands = BRIDGE_COMMANDS
-                .get()
-                .ok_or_else(|| i18n::t("core.prompt.bridge_not_started"))?;
-            commands
-                .send_blocking(BridgeCommand::QuickPrompt { prompt, paths })
-                .map_err(|_| i18n::t("core.prompt.bridge_closed"))
+            let Some(runtime) = runtime() else {
+                return Err(i18n::t("core.prompt.bridge_not_started"));
+            };
+            let target = runtime.prompt_target_state().selected;
+            runtime.submit_prompt(prompt, paths, target)
+        }),
+        submit_targeted_prompt: Rc::new(|prompt, paths, target| {
+            let Some(runtime) = runtime() else {
+                return Err(i18n::t("core.prompt.bridge_not_started"));
+            };
+            runtime.submit_prompt(prompt, paths, target)
         }),
         new_chat: Rc::new(|| {
-            let Some(commands) = BRIDGE_COMMANDS.get() else {
-                return;
-            };
-            let _ = commands.send_blocking(BridgeCommand::NewChatSession);
+            if let Some(runtime) = runtime() {
+                runtime.new_chat_session();
+            }
         }),
         // 每次现读 CONFIG：热重载后无需重建界面，绑定开关的状态立即反映到按钮与菜单上。
-        ds_bot_bound: Rc::new(|| {
-            CONFIG.with(|slot| {
-                slot.borrow()
-                    .as_ref()
-                    .is_some_and(|config| config.pet.ds_bot_bound())
-            })
-        }),
+        ds_bot_bound: Rc::new(|| current_config().pet.ds_bot_bound()),
         open_session: Rc::new({
             let application = application.clone();
             move |session_id| main_window(&application).open_session(&session_id)
         }),
+        open_settings: Rc::new(|| {
+            log::debug!("settings center requested");
+        }),
+        open_settings_backends: Rc::new(|| {
+            log::debug!("settings center (backends page) requested");
+        }),
+        dsh_main_available: Rc::new(dsh_main_available),
+        dsh_backend_enabled: Rc::new(|| current_config().backends.dsh.enabled),
+        prompt_target_state: Rc::new(|| {
+            runtime()
+                .map(|runtime| runtime.prompt_target_state())
+                .unwrap_or_default()
+        }),
+        select_prompt_target: Rc::new(|target| {
+            if let Some(runtime) = runtime() {
+                runtime.select_prompt_target(target);
+            }
+        }),
+        activate_alma_thread: Rc::new(|thread_id| {
+            if let Some(runtime) = runtime() {
+                runtime.activate_alma_thread(thread_id, Rc::new(|_| {}));
+            }
+        }),
     }
+}
+
+/// 「打开 DSH 主窗口」入口可用条件：`dsh-webview` feature 编译且 DSH 后端已启用。
+fn dsh_main_available() -> bool {
+    cfg!(feature = "dsh-webview") && current_config().backends.dsh.enabled
 }
 
 /// bot-glance 启动后后台刷新已安装的 DSH 设置插件：只更新已装副本，不自动补装，也不阻塞 UI。
@@ -701,7 +859,7 @@ fn screen_size() -> (i32, i32) {
 }
 
 /// 由配置与环境变量解析快捷输入路由；绑定配置有误时保留原因，由桥向用户报告。
-fn prompt_routing_from_config<F>(
+pub(crate) fn prompt_routing_from_config<F>(
     config: &config::Config,
     env_value: &mut F,
 ) -> dsh_client::PromptRouting
@@ -743,34 +901,6 @@ where
         auto_new_session_secs: config.pet.auto_new_session_secs,
         ds_bot,
     }
-}
-
-/// 在独立线程上运行连接桥，返回给 UI 线程消费的事件流。
-fn start_bridge(configured_base: url::Url) -> async_channel::Receiver<BridgeEvent> {
-    let (events, receiver) = async_channel::unbounded();
-    let (commands, command_receiver) = async_channel::unbounded();
-    let _ = BRIDGE_COMMANDS.set(commands);
-    let routing = CONFIG.with(|slot| {
-        let borrowed = slot.borrow();
-        let config = borrowed.as_ref().expect("配置在激活时已经加载");
-        prompt_routing_from_config(config, &mut |key| std::env::var(key).ok())
-    });
-    std::thread::Builder::new()
-        .name("dsh-bridge".to_owned())
-        .spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("the tokio runtime builds");
-            runtime.block_on(dsh_client::run_bridge_with_routing(
-                configured_base,
-                events,
-                command_receiver,
-                routing,
-            ));
-        })
-        .expect("the DSH bridge thread starts");
-    receiver
 }
 
 /// info 级别的摘要只含事件类型与会话 id；标题、错误正文等留给 debug。

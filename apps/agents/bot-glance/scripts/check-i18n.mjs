@@ -1743,7 +1743,7 @@ function rustOwnership(file) {
     'src/window_types.rs',
     'src/main_window_stub.rs',
   ]);
-  const wtFiles = new Set(['src/tray.rs', 'src/file_watch.rs']);
+  const wtFiles = new Set(['src/tray.rs', 'src/file_watch.rs', 'src/backend_runtime.rs']);
   const paFiles = new Set(['src/pet/mod.rs', 'src/pet/menu.rs', 'src/pet/bubble.rs']);
   if (coreFiles.has(normalized)) return { group: 'core', prefix: 'core.' };
   if (normalized.startsWith('src/main_window/') || mwFiles.has(normalized)) return { group: 'mw', prefix: 'mw.' };

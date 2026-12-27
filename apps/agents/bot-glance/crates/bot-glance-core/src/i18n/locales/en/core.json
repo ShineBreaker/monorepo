@@ -10,5 +10,7 @@
   "core.hint.widget_status": "Click: quick prompt · Hold: drag · Right-click: menu",
   "core.hint.widget_title": "Quick tips",
   "core.prompt.bridge_closed": "Connection closed.",
-  "core.prompt.bridge_not_started": "Not connected yet. Please try again in a moment."
+  "core.prompt.bridge_not_started": "Not connected yet. Please try again in a moment.",
+  "core.config.missing_file": "Cannot reload config: {path} does not exist or is not a regular file",
+  "common.backend_notice_title": "Backend notice"
 }

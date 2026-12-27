@@ -38,10 +38,12 @@ use self::sleep::{SleepMachine, SleepPhase, SleepState};
 use self::status::{WorkState, WorkStatusSnapshot};
 use self::walk::{WalkCommit, WalkCtx, WalkDriver};
 use self::watch::{ActivityProbe, NoActivityProbe, WatchInput, WatchOutput, WorkStatusMachine};
+use crate::backend_runtime::PetReactionBehavior;
 use crate::config::Config;
 use crate::dsh_client::{BridgeEvent, BridgeStatus, FallbackUpdate, SessionEvent, WorkStreamMsg};
 use crate::i18n;
 use crate::widget::Actions;
+use bot_glance_core::backend::{BackendId, BotEvent, BotRunState, PetAction, StreamKind};
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
@@ -2347,14 +2349,7 @@ struct InitialInstance {
 
 /// 一个没有真实宿主时的空动作集合（只用于旧单测/离线启动包装）。
 fn default_actions() -> Actions {
-    Actions {
-        open_main: Rc::new(|| {}),
-        reconnect: Rc::new(|| {}),
-        submit_prompt: Rc::new(|_, _| Ok(())),
-        new_chat: Rc::new(|| {}),
-        ds_bot_bound: Rc::new(|| false),
-        open_session: Rc::new(|_| {}),
-    }
+    Actions::stub()
 }
 
 /// 多实例桌宠管理器。
@@ -2375,6 +2370,8 @@ pub struct PetWorld {
     work_machine: RefCell<WorkStatusMachine>,
     work_snapshot: RefCell<WorkStatusSnapshot>,
     work_tick: Cell<u64>,
+    /// `BotEvent::StreamDelta` 接入桌宠气泡的流式工作文本缓冲。
+    bot_stream_buffer: RefCell<String>,
 }
 
 /// 解析素材根与用户覆盖根：下载到 bot-glance 管理目录的素材不叠加 dsh-pet 的用户主配置（
@@ -2496,6 +2493,7 @@ impl PetWorld {
             work_machine: RefCell::new(WorkStatusMachine::new(automation_silent)),
             work_snapshot: RefCell::new(WorkStatusSnapshot::default()),
             work_tick: Cell::new(0),
+            bot_stream_buffer: RefCell::new(String::new()),
         });
         let instances = build_instances(&world, specs, config, &roots, layer, layer_name, screen);
         if instances.is_empty() {
@@ -3029,6 +3027,171 @@ impl PetWorld {
             }
             BridgeEvent::Work(msg) => self.on_work_msg(msg),
         }
+    }
+
+    /// 统一 `BotEvent` 入口：跨后端状态驱动工作态动画、流式气泡缓冲与表情/低语联动。
+    pub fn on_bot_event(self: &Rc<Self>, event: &BotEvent) {
+        match event {
+            BotEvent::StatusChanged {
+                backend,
+                bot_id,
+                state,
+                summary,
+            } => self.on_bot_status(*backend, bot_id, *state, summary),
+            BotEvent::StreamDelta { kind, chunk, .. } => {
+                if *kind == StreamKind::Thinking {
+                    log::debug!(
+                        "pet: thinking delta chunk ({} chars)",
+                        chunk.chars().count()
+                    );
+                }
+                let mut buffer = self.bot_stream_buffer.borrow_mut();
+                if crate::backend_runtime::append_stream_delta(&mut buffer, chunk) {
+                    let text = buffer.clone();
+                    drop(buffer);
+                    self.speak_bubble_all(&text, Some(4_000));
+                }
+            }
+            BotEvent::PetDirective(action) => self.apply_pet_action(action),
+            BotEvent::ActionRequired(_) => {}
+        }
+    }
+
+    /// `BotEvent::StatusChanged`：驱动工作态动画（Alma 等统一事件）与提醒条。
+    fn on_bot_status(
+        self: &Rc<Self>,
+        backend: BackendId,
+        bot_id: &str,
+        state: BotRunState,
+        summary: &str,
+    ) {
+        let now = Instant::now();
+        let host = self.ensure_toast_host();
+        let key = crate::widget::bot_notice_key(backend, bot_id);
+        if state == BotRunState::Idle {
+            self.bot_stream_buffer.borrow_mut().clear();
+            host.dismiss(&key);
+            if backend == BackendId::Alma {
+                self.reset_bot_work_status(now);
+            }
+            return;
+        }
+        let bot_name = crate::runtime()
+            .and_then(|runtime| {
+                runtime
+                    .prompt_target_state()
+                    .bots
+                    .into_iter()
+                    .find(|bot| {
+                        bot.backend == backend && (bot.bot_id == bot_id || bot.slug == bot_id)
+                    })
+                    .map(|bot| bot.name)
+            })
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| bot_id.to_owned());
+        let thread_id = (backend == BackendId::Alma)
+            .then(|| crate::runtime().and_then(|runtime| runtime.dm_thread_for(bot_id)))
+            .flatten();
+        if let Some(notice) = crate::widget::toast_notice_from_bot(
+            backend,
+            &bot_name,
+            bot_id,
+            thread_id.as_deref(),
+            state,
+            summary,
+            self.done_toast_secs.get(),
+        ) {
+            host.show_bot_notice(&notice);
+        }
+        // DSH 的工作态动画由 bridge 的 WorkStreamMsg 状态机驱动；Alma 等统一事件在此接入。
+        if backend != BackendId::Dsh {
+            let snapshot = match crate::backend_runtime::bot_state_to_work_state(state) {
+                Some(work_state) => WorkStatusSnapshot {
+                    state: Some(work_state),
+                    task: (!summary.trim().is_empty()).then(|| summary.trim().to_owned()),
+                    session_id: Some(bot_id.to_owned()),
+                    ts: 0,
+                },
+                None => WorkStatusSnapshot::default(),
+            };
+            *self.work_snapshot.borrow_mut() = snapshot;
+            self.work_tick.set(self.work_tick.get().wrapping_add(1));
+            self.dispatch_work_snapshot(now);
+        }
+    }
+
+    fn reset_bot_work_status(&self, now: Instant) {
+        if crate::current_config().backends.dsh.enabled {
+            return;
+        }
+        *self.work_snapshot.borrow_mut() = WorkStatusSnapshot::default();
+        self.work_tick.set(self.work_tick.get().wrapping_add(1));
+        self.dispatch_work_snapshot(now);
+    }
+
+    /// `PetAction` 联动：Say/Remind 走低语气泡 + 提醒条；Emote 按五种情绪播放动画或进入睡眠。
+    fn apply_pet_action(self: &Rc<Self>, action: &PetAction) {
+        match action {
+            PetAction::Say { text } | PetAction::Remind { text, .. } => {
+                let text = text.trim();
+                if text.is_empty() {
+                    return;
+                }
+                self.speak_bubble_all(text, Some(6_000));
+                let host = self.ensure_toast_host();
+                let title = i18n::t("common.backend_notice_title");
+                host.show_hint(&title, text);
+            }
+            PetAction::Emote { name } => {
+                match crate::backend_runtime::pet_reaction_behavior(name) {
+                    PetReactionBehavior::Sleep => {
+                        for instance in self.instances.borrow().iter() {
+                            let _ = instance.request_sleep();
+                        }
+                    }
+                    PetReactionBehavior::PlayOnce(anim) => {
+                        for instance in self.instances.borrow().iter() {
+                            instance.play_once_anim(&anim);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 让所有桌宠实例用同一段文本弹低语气泡（不依赖素材的 whisper 动画池）。
+    fn speak_bubble_all(&self, text: &str, duration: Option<u64>) {
+        let instances = self.instances.borrow().clone();
+        for instance in instances {
+            instance.say(&LocalSay {
+                text: text.to_owned(),
+                image: None,
+                url: None,
+                duration,
+                anim: Some(false),
+            });
+        }
+    }
+
+    /// 后端被关闭：清掉它留下的流式缓冲、工作态与提醒条。
+    pub fn on_backend_disabled(self: &Rc<Self>, backend: BackendId) {
+        if backend != BackendId::Alma {
+            return;
+        }
+        self.bot_stream_buffer.borrow_mut().clear();
+        self.reset_bot_work_status(Instant::now());
+        if let Some(host) = self.toast_host.borrow().as_ref() {
+            host.hide();
+        }
+    }
+
+    /// 跨后端提示（Alma 激活结果等）：桌宠气泡低语 + 提醒条诚实话语。
+    pub fn announce(self: &Rc<Self>, text: &str) -> bool {
+        self.speak_bubble_all(text, Some(8_000));
+        let host = self.ensure_toast_host();
+        let title = i18n::t("common.backend_notice_title");
+        host.show_hint(&title, text);
+        true
     }
 
     /// 本地 `say` 入口（等价宿主 `pets.<id>.say` 叶子）：说话气泡 + 可选 whisper 动画。
@@ -4249,6 +4412,7 @@ mod tests {
             new_chat: std::rc::Rc::new(|| {}),
             ds_bot_bound: std::rc::Rc::new(|| false),
             open_session: std::rc::Rc::new(|_| {}),
+            ..crate::widget::Actions::stub()
         };
         let widget = crate::widget::Widget::new(app, &config.widget, screen, actions);
         wait_until("fallback widget maps", || {
@@ -5625,6 +5789,7 @@ mod tests {
                 let sessions = std::rc::Rc::clone(&opened_sessions);
                 std::rc::Rc::new(move |session_id| sessions.borrow_mut().push(session_id))
             },
+            ..crate::widget::Actions::stub()
         };
         let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/live-shots");
         std::fs::create_dir_all(&shots).expect("create screenshot directory");
@@ -6083,6 +6248,7 @@ mod tests {
                 let opened_sessions = std::rc::Rc::clone(&opened_sessions);
                 std::rc::Rc::new(move |session_id| opened_sessions.borrow_mut().push(session_id))
             },
+            ..crate::widget::Actions::stub()
         };
         let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/live-shots");
         std::fs::create_dir_all(&shots).expect("create screenshot directory");

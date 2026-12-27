@@ -4,6 +4,7 @@ use super::Actions;
 use crate::dsh_client::SessionEvent;
 use crate::i18n;
 use crate::icons::{self, Icon};
+use bot_glance_core::backend::{BackendId, BotRunState};
 use gtk4::prelude::*;
 use gtk4::{Align, Box, EventControllerMotion, Label, Orientation, Window};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -25,7 +26,7 @@ const SHORT_ID_CHARS: usize = 8;
 
 /// 提醒条的语义状态，决定左侧色条使用哪套统一语义色。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum NoticeKind {
+pub(crate) enum NoticeKind {
     NeedsInput,
     Error,
     Done,
@@ -45,13 +46,17 @@ impl NoticeKind {
 
 /// 一条提醒条要显示的内容与停留规则。
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct Notice {
+pub(crate) struct Notice {
     pub session_id: String,
     pub title: String,
     pub status: String,
     pub kind: NoticeKind,
     /// `Done` 自动淡出的时间；`None` 表示一直留到点击、关闭或替换。
     pub auto_hide: Option<Duration>,
+    /// 多后端事件的来源后端；`None` 表示 DSH 桥的会话提醒。
+    pub backend: Option<BackendId>,
+    /// Alma 私有线程 id；点击提醒条时传给 `activate_thread`。
+    pub thread_id: Option<String>,
 }
 
 /// 把会话事件变成提醒条内容；不该提醒的事件返回 `None`。`Done` 提醒超过 `done_toast_secs`
@@ -68,6 +73,8 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             status: non_empty(summary).unwrap_or_else(|| i18n::t("wt.toast.status_needs_input")),
             kind: NoticeKind::NeedsInput,
             auto_hide: None,
+            backend: None,
+            thread_id: None,
         }),
         SessionEvent::Error {
             session_id,
@@ -79,6 +86,8 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             status: non_empty(message).unwrap_or_else(|| i18n::t("wt.toast.status_error")),
             kind: NoticeKind::Error,
             auto_hide: None,
+            backend: None,
+            thread_id: None,
         }),
         SessionEvent::Done { session_id, title } => (done_toast_secs > 0).then(|| Notice {
             session_id: session_id.clone(),
@@ -86,8 +95,64 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             status: i18n::t("wt.toast.status_done"),
             kind: NoticeKind::Done,
             auto_hide: Some(Duration::from_secs(done_toast_secs)),
+            backend: None,
+            thread_id: None,
         }),
         SessionEvent::Working { .. } | SessionEvent::Removed { .. } => None,
+    }
+}
+
+/// 跨后端 Bot 提醒条的唯一键（去重与收起共用）。
+pub(crate) fn bot_notice_key(backend: BackendId, bot_id: &str) -> String {
+    format!("{backend}:{bot_id}")
+}
+
+/// 把 `BotEvent::StatusChanged` 变成提醒条内容：仅 `NeedsInput` / `Error` / `Done` 会提醒。
+pub(crate) fn notice_from_bot(
+    backend: BackendId,
+    bot_name: &str,
+    bot_id: &str,
+    thread_id: Option<&str>,
+    state: BotRunState,
+    summary: &str,
+    done_toast_secs: u64,
+) -> Option<Notice> {
+    let title = non_empty(bot_name).unwrap_or_else(|| display_title(None, bot_id));
+    let session_id = bot_notice_key(backend, bot_id);
+    let thread_id = thread_id.map(str::to_owned);
+    match state {
+        BotRunState::NeedsInput => Some(Notice {
+            session_id,
+            title,
+            status: non_empty(summary)
+                .filter(|text| !text.eq_ignore_ascii_case("needs-input"))
+                .unwrap_or_else(|| i18n::t("wt.toast.status_needs_input")),
+            kind: NoticeKind::NeedsInput,
+            auto_hide: None,
+            backend: Some(backend),
+            thread_id,
+        }),
+        BotRunState::Error => Some(Notice {
+            session_id,
+            title,
+            status: non_empty(summary)
+                .filter(|text| !text.eq_ignore_ascii_case("error"))
+                .unwrap_or_else(|| i18n::t("wt.toast.status_error")),
+            kind: NoticeKind::Error,
+            auto_hide: None,
+            backend: Some(backend),
+            thread_id,
+        }),
+        BotRunState::Done => (done_toast_secs > 0).then(|| Notice {
+            session_id,
+            title,
+            status: i18n::t("wt.toast.status_done"),
+            kind: NoticeKind::Done,
+            auto_hide: Some(Duration::from_secs(done_toast_secs)),
+            backend: Some(backend),
+            thread_id,
+        }),
+        BotRunState::Working | BotRunState::Idle => None,
     }
 }
 
@@ -231,7 +296,17 @@ impl ToastHost {
             status: status.to_owned(),
             kind: NoticeKind::Info,
             auto_hide: Some(Duration::from_secs(10)),
+            backend: None,
+            thread_id: None,
         });
+    }
+
+    /// 跨后端 Bot 状态提醒：收走同 Bot 旧提醒后按新状态弹出。
+    pub(crate) fn show_bot_notice(&self, notice: &Notice) {
+        if notice.kind != NoticeKind::Done {
+            self.dismiss(&notice.session_id);
+        }
+        self.show_toast(notice);
     }
 
     /// 收起提醒条并清空队列。
@@ -566,13 +641,18 @@ impl Toast {
     }
 
     fn open_session(self: &Rc<Self>) {
-        let session = self
-            .current
-            .borrow()
-            .as_ref()
-            .map(|notice| notice.session_id.clone());
-        if let Some(session_id) = session.filter(|session_id| !session_id.is_empty()) {
-            (self.actions.open_session)(session_id);
+        let notice = self.current.borrow().clone();
+        if let Some(notice) = notice.filter(|notice| !notice.session_id.is_empty()) {
+            match notice.backend {
+                Some(BackendId::Alma) => {
+                    let thread = notice
+                        .thread_id
+                        .clone()
+                        .unwrap_or_else(|| notice.session_id.clone());
+                    (self.actions.activate_alma_thread)(thread);
+                }
+                _ => (self.actions.open_session)(notice.session_id.clone()),
+            }
         }
         self.close_current();
     }
@@ -596,9 +676,10 @@ impl Drop for Toast {
 
 #[cfg(test)]
 mod tests {
-    use super::{notice, place, remaining_at, NoticeKind, SIZE};
+    use super::{bot_notice_key, notice, notice_from_bot, place, remaining_at, NoticeKind, SIZE};
     use crate::dsh_client::SessionEvent;
     use crate::i18n;
+    use bot_glance_core::backend::{BackendId, BotRunState};
     use std::time::{Duration, Instant};
 
     fn needs_input(title: Option<&str>, summary: &str) -> SessionEvent {
@@ -607,6 +688,89 @@ mod tests {
             title: title.map(str::to_owned),
             summary: summary.to_owned(),
         }
+    }
+
+    /// `BotEvent::StatusChanged` 映射：仅 NeedsInput/Error/Done 弹提醒，Alma 携带后端与线程 id。
+    #[test]
+    fn bot_status_notices_cover_reminders_and_ignore_working_or_idle() {
+        assert!(notice_from_bot(
+            BackendId::Alma,
+            "小帮手",
+            "helper",
+            Some("thread-9"),
+            BotRunState::Working,
+            "working",
+            6
+        )
+        .is_none());
+        assert!(notice_from_bot(
+            BackendId::Alma,
+            "小帮手",
+            "helper",
+            None,
+            BotRunState::Idle,
+            "",
+            6
+        )
+        .is_none());
+
+        let waiting = notice_from_bot(
+            BackendId::Alma,
+            "小帮手",
+            "helper",
+            Some("thread-9"),
+            BotRunState::NeedsInput,
+            "选哪个方案？",
+            6,
+        )
+        .expect("needs-input notice");
+        assert_eq!(
+            waiting.session_id,
+            bot_notice_key(BackendId::Alma, "helper")
+        );
+        assert_eq!(waiting.title, "小帮手");
+        assert_eq!(waiting.status, "选哪个方案？");
+        assert_eq!(waiting.kind, NoticeKind::NeedsInput);
+        assert_eq!(waiting.backend, Some(BackendId::Alma));
+        assert_eq!(waiting.thread_id.as_deref(), Some("thread-9"));
+        assert_eq!(waiting.auto_hide, None);
+
+        let error = notice_from_bot(
+            BackendId::Alma,
+            " ",
+            "helper",
+            None,
+            BotRunState::Error,
+            "",
+            6,
+        )
+        .expect("error notice");
+        assert_eq!(error.title, "helper");
+        assert_eq!(error.status, i18n::t("wt.toast.status_error"));
+        assert_eq!(error.kind, NoticeKind::Error);
+
+        let done = notice_from_bot(
+            BackendId::Alma,
+            "小帮手",
+            "helper",
+            None,
+            BotRunState::Done,
+            "done",
+            6,
+        )
+        .expect("done notice");
+        assert_eq!(done.status, i18n::t("wt.toast.status_done"));
+        assert_eq!(done.auto_hide, Some(Duration::from_secs(6)));
+        assert!(notice_from_bot(
+            BackendId::Alma,
+            "小帮手",
+            "helper",
+            None,
+            BotRunState::Done,
+            "done",
+            0
+        )
+        .is_none());
     }
 
     #[test]

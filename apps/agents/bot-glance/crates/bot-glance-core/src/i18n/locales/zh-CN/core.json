@@ -10,5 +10,7 @@
   "core.hint.widget_status": "短按输入 · 长按拖动 · 右键菜单",
   "core.hint.widget_title": "操作提示",
   "core.prompt.bridge_closed": "连接已断开",
-  "core.prompt.bridge_not_started": "尚未连接，请稍后再试"
+  "core.prompt.bridge_not_started": "尚未连接，请稍后再试",
+  "core.config.missing_file": "配置无法重新加载：{path} 不存在或不是普通文件",
+  "common.backend_notice_title": "后端提醒"
 }

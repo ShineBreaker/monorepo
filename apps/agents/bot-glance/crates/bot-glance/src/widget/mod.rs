@@ -8,7 +8,7 @@ mod toast;
 
 pub(crate) use big_bang::read_selection;
 pub(crate) use prompt_panel::PromptHost;
-pub(crate) use toast::ToastHost;
+pub(crate) use toast::{bot_notice_key, notice_from_bot as toast_notice_from_bot, ToastHost};
 
 /// 给桌宠命中区复用文件拖放能力（与徽章/面板同一实现）。
 #[allow(
@@ -36,10 +36,12 @@ pub(crate) fn text_prefers_big_bang(text: &str) -> bool {
     drag::text_prefers_big_bang(text)
 }
 
+use crate::backend_runtime::{PromptTarget, PromptTargetState};
 use crate::config::{self, WidgetConfig};
 use crate::dsh_client::SessionEvent;
 use crate::i18n;
 use crate::main_window::BridgeSnapshot;
+use bot_glance_core::backend::{BackendId, BotEvent, BotRunState, PetAction};
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -57,20 +59,64 @@ const EDGE_MARGIN: i32 = 24;
 /// 会话完成后翠绿高亮停留的时间。
 const DONE_HIGHLIGHT: Duration = Duration::from_secs(3);
 
+/// 快捷输入提交回调（文本 + 附件路径）。
+pub type SubmitPromptFn = Rc<dyn Fn(String, Vec<std::path::PathBuf>) -> Result<(), String>>;
+/// 带多 Bot 目标的快捷输入提交回调。
+pub type SubmitTargetedPromptFn =
+    Rc<dyn Fn(String, Vec<std::path::PathBuf>, PromptTarget) -> Result<(), String>>;
+
 /// 右键菜单里要交给应用层去做的事：它才知道主窗口与连接桥在哪。
 #[derive(Clone)]
 pub struct Actions {
     pub open_main: Rc<dyn Fn()>,
     pub reconnect: Rc<dyn Fn()>,
-    /// 快捷提示词：文本 + 拖入的本地文件，交给连接桥新建会话；连命令通道都没建好时同步报错。
-    /// 真正的结果由连接桥异步回来（`Widget::on_prompt_submitted` / `on_prompt_failed`）。
-    pub submit_prompt: Rc<dyn Fn(String, Vec<std::path::PathBuf>) -> Result<(), String>>,
+    /// 快捷提示词：文本 + 拖入的本地文件，按当前选中目标发送；真正的结果由异步回执回来
+    /// （`Widget::on_prompt_submitted` / `on_prompt_failed`）。
+    pub submit_prompt: SubmitPromptFn,
+    /// 带显式多 Bot 目标的快捷提示词提交（Quick Prompt 芯片选择）。
+    pub submit_targeted_prompt: SubmitTargetedPromptFn,
     /// 清除当前绑定会话，下一条快捷输入将新建会话。
     pub new_chat: Rc<dyn Fn()>,
     /// 当前是否绑定了 DS-Bot；绑定后会话由 DS-Bot 管理，界面不再提供「新建对话」。
     pub ds_bot_bound: Rc<dyn Fn() -> bool>,
     /// 打开主窗口并直达某个会话（点提醒条）。
     pub open_session: Rc<dyn Fn(String)>,
+    /// 打开原生设置中心。
+    pub open_settings: Rc<dyn Fn()>,
+    /// 直接打开原生设置中心的后端设置页。
+    pub open_settings_backends: Rc<dyn Fn()>,
+    /// DSH 主窗口是否可用（仅 `dsh-webview` feature 且 DSH 后端已启用）。
+    pub dsh_main_available: Rc<dyn Fn() -> bool>,
+    /// DSH 后端开关是否启用（徽章按它决定是否呈现 DSH 连接态）。
+    pub dsh_backend_enabled: Rc<dyn Fn() -> bool>,
+    /// Quick Prompt 目标状态（已启用后端、Bot 列表与当前选中目标）。
+    pub prompt_target_state: Rc<dyn Fn() -> PromptTargetState>,
+    /// 切换 Quick Prompt 目标。
+    pub select_prompt_target: Rc<dyn Fn(PromptTarget)>,
+    /// 点击 Alma Toast 时激活对应线程。
+    pub activate_alma_thread: Rc<dyn Fn(String)>,
+}
+
+impl Actions {
+    /// 单测与离线场景使用的空动作集合（调用方只需覆盖关心的字段）。
+    pub fn stub() -> Self {
+        Self {
+            open_main: Rc::new(|| {}),
+            reconnect: Rc::new(|| {}),
+            submit_prompt: Rc::new(|_, _| Ok(())),
+            submit_targeted_prompt: Rc::new(|_, _, _| Ok(())),
+            new_chat: Rc::new(|| {}),
+            ds_bot_bound: Rc::new(|| false),
+            open_session: Rc::new(|_| {}),
+            open_settings: Rc::new(|| {}),
+            open_settings_backends: Rc::new(|| {}),
+            dsh_main_available: Rc::new(|| false),
+            dsh_backend_enabled: Rc::new(|| false),
+            prompt_target_state: Rc::new(PromptTargetState::default),
+            select_prompt_target: Rc::new(|_| {}),
+            activate_alma_thread: Rc::new(|_| {}),
+        }
+    }
 }
 
 /// 单个会话最近一次报告的状态。
@@ -96,6 +142,8 @@ pub struct Widget {
     screen: Cell<(i32, i32)>,
     bridge: RefCell<BridgeSnapshot>,
     sessions: RefCell<HashMap<String, Session>>,
+    /// 统一 `BotEvent::StatusChanged` 维护的跨后端 Bot 状态（键：后端 + bot_id）。
+    bot_states: RefCell<HashMap<(BackendId, String), BotRunState>>,
     /// 翠绿高亮到这个时刻为止。
     done_until: RefCell<Option<Instant>>,
     /// 长按拖动的接线状态：拖动手势要回调悬浮窗，所以得先有悬浮窗、再装它。
@@ -168,6 +216,7 @@ impl Widget {
             screen: Cell::new(screen),
             bridge: RefCell::new(BridgeSnapshot::Connecting { attempt: 0 }),
             sessions: RefCell::new(HashMap::new()),
+            bot_states: RefCell::new(HashMap::new()),
             done_until: RefCell::new(None),
             drag: OnceCell::new(),
             prompt: RefCell::new(None),
@@ -317,6 +366,111 @@ impl Widget {
         self.refresh();
     }
 
+    /// 统一 `BotEvent` 入口：跨后端状态驱动徽章视觉、Tooltip 与提醒条。
+    pub fn on_bot_event(self: &Rc<Self>, event: &BotEvent) {
+        match event {
+            BotEvent::StatusChanged {
+                backend,
+                bot_id,
+                state,
+                summary,
+            } => {
+                let key = (*backend, bot_id.clone());
+                let notice_key = bot_notice_key(*backend, bot_id);
+                let host = self.toast_host();
+                if *state == BotRunState::Idle {
+                    self.bot_states.borrow_mut().remove(&key);
+                    host.dismiss(&notice_key);
+                } else {
+                    self.bot_states.borrow_mut().insert(key, *state);
+                    let bot_name = self.bot_display_name(*backend, bot_id);
+                    let thread_id = (*backend == BackendId::Alma)
+                        .then(|| crate::runtime().and_then(|runtime| runtime.dm_thread_for(bot_id)))
+                        .flatten();
+                    if let Some(notice) = toast::notice_from_bot(
+                        *backend,
+                        &bot_name,
+                        bot_id,
+                        thread_id.as_deref(),
+                        *state,
+                        summary,
+                        self.config.borrow().done_toast_secs,
+                    ) {
+                        host.show_bot_notice(&notice);
+                    }
+                    if *state == BotRunState::Done {
+                        *self.done_until.borrow_mut() = Some(Instant::now() + DONE_HIGHLIGHT);
+                        let weak = Rc::downgrade(self);
+                        glib::timeout_add_local_once(DONE_HIGHLIGHT, move || {
+                            if let Some(widget) = weak.upgrade() {
+                                widget.refresh();
+                            }
+                        });
+                    }
+                }
+                self.refresh();
+            }
+            BotEvent::PetDirective(action) => match action {
+                PetAction::Say { text } | PetAction::Remind { text, .. } => {
+                    let host = self.toast_host();
+                    let title = i18n::t("common.backend_notice_title");
+                    host.show_hint(&title, text);
+                }
+                PetAction::Emote { .. } => {}
+            },
+            BotEvent::StreamDelta { .. } | BotEvent::ActionRequired(_) => {}
+        }
+    }
+
+    fn bot_display_name(&self, backend: BackendId, bot_id: &str) -> String {
+        crate::runtime()
+            .and_then(|runtime| {
+                runtime
+                    .prompt_target_state()
+                    .bots
+                    .into_iter()
+                    .find(|bot| {
+                        bot.backend == backend && (bot.bot_id == bot_id || bot.slug == bot_id)
+                    })
+                    .map(|bot| bot.name)
+            })
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| bot_id.to_owned())
+    }
+
+    /// 后端被关闭：收起它留下的状态、粘滞提醒条与运行计数。
+    pub fn on_backend_disabled(&self, backend: BackendId) {
+        let removed: Vec<(BackendId, String)> = {
+            let mut states = self.bot_states.borrow_mut();
+            let keys: Vec<_> = states
+                .keys()
+                .filter(|(candidate, _)| *candidate == backend)
+                .cloned()
+                .collect();
+            states.retain(|(candidate, _), _| *candidate != backend);
+            keys
+        };
+        if let Some(host) = self.toast.borrow().as_ref() {
+            for (candidate, bot_id) in removed {
+                host.dismiss(&bot_notice_key(candidate, &bot_id));
+            }
+        }
+        if backend == BackendId::Dsh {
+            self.sessions.borrow_mut().clear();
+            self.hide_toast();
+            *self.bridge.borrow_mut() = BridgeSnapshot::Connecting { attempt: 0 };
+        }
+        self.refresh();
+    }
+
+    /// 跨后端提示（Alma 激活结果等）：以提醒条呈现。
+    pub fn announce(self: &Rc<Self>, text: &str) -> bool {
+        let host = self.toast_host();
+        let title = i18n::t("common.backend_notice_title");
+        host.show_hint(&title, text);
+        true
+    }
+
     /// 回到右下角，并记住。
     pub fn reset_position(&self) {
         self.settle(default_position(self.screen.get(), self.size()));
@@ -462,11 +616,19 @@ impl Widget {
     }
 
     fn running(&self) -> usize {
-        self.sessions
+        let sessions = self
+            .sessions
             .borrow()
             .values()
             .filter(|session| **session == Session::Working)
-            .count()
+            .count();
+        let bots = self
+            .bot_states
+            .borrow()
+            .values()
+            .filter(|state| **state == BotRunState::Working)
+            .count();
+        sessions + bots
     }
 
     /// 把桥与会话的状态汇总成徽章此刻的样子，并记下正在跑的会话数。
@@ -475,13 +637,52 @@ impl Widget {
             .done_until
             .borrow()
             .is_some_and(|until| until > Instant::now());
-        let look = aggregate(
-            &self.bridge.borrow(),
+        let dsh_enabled = (self.actions.dsh_backend_enabled)();
+        let bridge = self.bridge.borrow().clone();
+        let bridge = if dsh_enabled {
+            &bridge
+        } else {
+            // DSH 未启用时不让旧连接状态干扰徽章：没有会话就是安静的空闲态。
+            &BridgeSnapshot::Connected
+        };
+        let look = aggregate_with_bots(
+            bridge,
             self.sessions.borrow().values().copied(),
+            self.bot_states.borrow().values().copied(),
             done_fresh,
         );
         self.pill.set_look(look);
         self.pill.set_running(self.running());
+        self.refresh_tooltip();
+    }
+
+    /// 把最近的跨后端 Bot 状态写进徽章 Tooltip（带后端与状态文字，不单靠颜色）。
+    fn refresh_tooltip(&self) {
+        let text = self
+            .bot_states
+            .borrow()
+            .iter()
+            .find_map(|((backend, bot_id), state)| {
+                let status = match state {
+                    BotRunState::Working => i18n::t("wt.bot.state_working"),
+                    BotRunState::NeedsInput => i18n::t("wt.toast.status_needs_input"),
+                    BotRunState::Done => i18n::t("wt.toast.status_done"),
+                    BotRunState::Error => i18n::t("wt.toast.status_error"),
+                    BotRunState::Idle => return None,
+                };
+                Some(i18n::t_args(
+                    "wt.widget.tooltip_bot",
+                    &[
+                        (
+                            "backend",
+                            crate::backend_runtime::backend_display_name(*backend),
+                        ),
+                        ("bot", &self.bot_display_name(*backend, bot_id)),
+                        ("status", &status),
+                    ],
+                ))
+            });
+        self.pill.widget.set_tooltip_text(text.as_deref());
     }
 
     /// 拖动中的一步。
@@ -517,9 +718,20 @@ impl Drop for Widget {
 
 /// 汇总规则：连接断了或有会话出错最要紧，其次是等你回答，再是有活在跑；
 /// 没有要紧事时，刚完成的会话亮一小会儿翠绿；连接中呼吸；其余时候安静。
+#[cfg(test)]
 fn aggregate(
     bridge: &BridgeSnapshot,
     sessions: impl IntoIterator<Item = Session>,
+    done_fresh: bool,
+) -> pill::Look {
+    aggregate_with_bots(bridge, sessions, [], done_fresh)
+}
+
+/// 同时汇总 DSH 会话与跨后端 Bot 状态的徽章样子。
+fn aggregate_with_bots(
+    bridge: &BridgeSnapshot,
+    sessions: impl IntoIterator<Item = Session>,
+    bot_states: impl IntoIterator<Item = BotRunState>,
     done_fresh: bool,
 ) -> pill::Look {
     let mut running = false;
@@ -531,6 +743,14 @@ fn aggregate(
             Session::NeedsInput => needs_input = true,
             Session::Error => error = true,
             Session::Done => {}
+        }
+    }
+    for state in bot_states {
+        match state {
+            BotRunState::Working => running = true,
+            BotRunState::NeedsInput => needs_input = true,
+            BotRunState::Error => error = true,
+            BotRunState::Done | BotRunState::Idle => {}
         }
     }
     if matches!(
@@ -614,7 +834,34 @@ impl drag::Host for DragHost {
     }
 }
 
-/// 右键菜单：打开主窗口、重置到右下角、立即重连、退出。
+/// 右键菜单模型：DSH 主窗口项只在 `dsh-webview` 且 DSH 后端启用时出现。
+fn build_widget_menu(actions: &Actions) -> gtk4::gio::Menu {
+    use gtk4::gio;
+    let menu = gio::Menu::new();
+    if (actions.dsh_main_available)() {
+        menu.append(
+            Some(&i18n::t("wt.widget.menu_open_main")),
+            Some("widget.open-main"),
+        );
+    }
+    menu.append(
+        Some(&i18n::t("wt.prompt.big_bang")),
+        Some("widget.big-bang"),
+    );
+    menu.append(
+        Some(&i18n::t("wt.widget.menu_settings")),
+        Some("widget.open-settings"),
+    );
+    menu.append(Some(&i18n::t("wt.widget.menu_reset")), Some("widget.reset"));
+    menu.append(
+        Some(&i18n::t("wt.widget.menu_reconnect")),
+        Some("widget.reconnect"),
+    );
+    menu.append(Some(&i18n::t("wt.widget.menu_quit")), Some("widget.quit"));
+    menu
+}
+
+/// 右键菜单：打开主窗口（按条件）、设置中心、重置到右下角、立即重连、退出。
 fn install_menu(
     window: &gtk4::Window,
     pill: &pill::Pill,
@@ -623,21 +870,7 @@ fn install_menu(
     application: &gtk4::Application,
 ) {
     use gtk4::gio;
-    let menu = gio::Menu::new();
-    menu.append(
-        Some(&i18n::t("wt.widget.menu_open_main")),
-        Some("widget.open-main"),
-    );
-    menu.append(
-        Some(&i18n::t("wt.prompt.big_bang")),
-        Some("widget.big-bang"),
-    );
-    menu.append(Some(&i18n::t("wt.widget.menu_reset")), Some("widget.reset"));
-    menu.append(
-        Some(&i18n::t("wt.widget.menu_reconnect")),
-        Some("widget.reconnect"),
-    );
-    menu.append(Some(&i18n::t("wt.widget.menu_quit")), Some("widget.quit"));
+    let menu = build_widget_menu(actions);
 
     // 每个菜单项是一个动作：激活时跑一段闭包。
     let group = gio::SimpleActionGroup::new();
@@ -673,6 +906,7 @@ fn install_menu(
         }),
     );
     add("reconnect", Rc::clone(&actions.reconnect));
+    add("open-settings", Rc::clone(&actions.open_settings));
     add(
         "quit",
         Rc::new({
@@ -683,6 +917,13 @@ fn install_menu(
     window.insert_action_group("widget", Some(&group));
 
     let popover = gtk4::PopoverMenu::from_model(Some(&menu));
+    // 每次弹出时按最新的 DSH 启用状态重建模型，设置中心开关热生效。
+    {
+        let actions = actions.clone();
+        popover.connect_show(move |popover| {
+            popover.set_menu_model(Some(&build_widget_menu(&actions)));
+        });
+    }
     popover.set_parent(&pill.widget);
     popover.add_css_class("dsh-popover");
     popover.set_has_arrow(false);
@@ -701,13 +942,14 @@ fn style(config: &WidgetConfig) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        aggregate, bounds_of, default_position, layer, pill::Look, style, Actions, Session, Widget,
-        NAMESPACE,
+        aggregate, aggregate_with_bots, bounds_of, default_position, layer, pill::Look, style,
+        Actions, Session, Widget, NAMESPACE,
     };
     use crate::config::WidgetConfig;
     use crate::dsh_client::SessionEvent;
     use crate::i18n::{self, Locale, LocalizedMessage};
     use crate::main_window::BridgeSnapshot;
+    use bot_glance_core::backend::BotRunState;
     use gtk4::prelude::*;
     use gtk4_layer_shell::{Edge, Layer, LayerShell};
     use std::rc::Rc;
@@ -909,6 +1151,47 @@ mod tests {
             Look::Working
         );
         assert_eq!(aggregate(&CONNECTED, [Session::Done], false), Look::Idle);
+    }
+
+    /// 跨后端 `BotEvent::StatusChanged` 与 DSH 会话同样按紧急度汇总徽章状态。
+    #[test]
+    fn bot_states_rank_the_badge_by_urgency() {
+        assert_eq!(
+            aggregate_with_bots(&CONNECTED, [], [BotRunState::Working], false),
+            Look::Working
+        );
+        assert_eq!(
+            aggregate_with_bots(
+                &CONNECTED,
+                [],
+                [BotRunState::Working, BotRunState::NeedsInput],
+                false
+            ),
+            Look::NeedsInput
+        );
+        assert_eq!(
+            aggregate_with_bots(
+                &CONNECTED,
+                [],
+                [BotRunState::NeedsInput, BotRunState::Error],
+                false
+            ),
+            Look::Error
+        );
+        // Done/Idle 不抢占其它状态；完成高亮仍由 done_fresh 控制。
+        assert_eq!(
+            aggregate_with_bots(&CONNECTED, [], [BotRunState::Done, BotRunState::Idle], true),
+            Look::Done
+        );
+        assert_eq!(
+            aggregate_with_bots(&CONNECTED, [], [BotRunState::Done], false),
+            Look::Idle
+        );
+        // DSH 未启用时桥状态由调用方按 Connected 处理，不会卡在 Connecting。
+        assert_eq!(
+            aggregate_with_bots(&BridgeSnapshot::Connecting { attempt: 1 }, [], [], false),
+            Look::Connecting
+        );
     }
 
     #[test]
@@ -1287,6 +1570,7 @@ mod tests {
             new_chat: Rc::new(|| {}),
             ds_bot_bound: Rc::new(|| false),
             open_session: Rc::new(|_| {}),
+            ..Actions::stub()
         };
         // 悬浮窗出现之前，先把它将要占的那块屏幕截下来。
         let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/live-shots");
