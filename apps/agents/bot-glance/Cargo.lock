@@ -98,7 +98,7 @@ dependencies = [
 
 [[package]]
 name = "bot-glance"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-channel",
  "base64",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "bot-glance-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-channel",
  "base64",
