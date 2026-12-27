@@ -4,9 +4,9 @@
 
 # bot-glance
 
-**A featherweight native Wayland companion & on-demand frosted-glass workspace for [DeepSeek Harness](https://github.com/deepseek-ai).**
+**A featherweight native Wayland companion & multi-backend workspace for [DeepSeek Harness](https://github.com/deepseek-ai) and Alma.**
 
-Always one click away on your desktop. Zero browser bloat when idle.
+Always one click away on your desktop. A native settings center manages backends, pets and interaction; the DSH frosted-glass workspace is enabled only on demand and frees its memory when idle.
 
 <p>
   <a href="README.md"><strong>English</strong></a> ·
@@ -25,13 +25,13 @@ Always one click away on your desktop. Zero browser bloat when idle.
 
 ## Why `bot-glance`?
 
-Keeping a full browser window open all day just to check on your local `dsh web` agent burns hundreds of megabytes of RAM and clutters your tiling workspace.
+Keeping a full browser window open all day just to check on your local `dsh web` or Alma agents burns hundreds of megabytes of RAM and clutters your tiling workspace.
 
 **`bot-glance` flips the model:**
 
 - **20–40 MB always-on presence** — Lives on your desktop as a minimal translucent badge (or an animated native desktop pet) with zero WebKit overhead.
-- **Instant Quick Prompt from anywhere** — Click your companion or hit a global shortcut to fire off a prompt—or drop files straight onto it—without ever opening the main window.
-- **Full DSH WebUI on demand, auto-freed when idle** — Opens a frosted-glass WebKit6 window whenever you need the full workspace, hides it on close, and automatically tears down WebKit processes after 10 minutes of idle time.
+- **Multi-backend Quick Prompt from anywhere** — The Quick Prompt target chip follows the most recently active Bot or pins a specific Alma / DSH Bot. Click your companion or hit a global shortcut to send a prompt—or drop files straight onto it—without opening the main window.
+- **DSH main window on demand, auto-freed when idle** — The frosted-glass WebKit6 workspace is available only when the DSH backend is enabled and the `dsh-webview` feature is compiled in. Closing hides it; idle auto-destroy frees WebKit processes after 10 minutes. The Alma backend never needs WebKit.
 
 ---
 
@@ -54,29 +54,29 @@ Keeping a full browser window open all day just to check on your local `dsh web`
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>⚡ Quick Prompt, One Step &amp; Big Bang</h3>
+      <h3>⚡ Quick Prompt, Multi-Bot Chip &amp; Big Bang</h3>
       <p>
-        Short-click the badge/pet (or bind <code>bot-glance --toggle-prompt</code>) for an instant native prompt bar with <strong>One Step</strong> contextual quick actions. Drop files, URLs, images, or text straight onto the companion, or trigger <strong>Big Bang</strong> (<code>bot-glance --big-bang</code> or middle-click) to split text into word/sentence chips, click or press-and-drag sweep across ranges, and dispatch directly to DSH.
+        Short-click the badge/pet (or bind <code>bot-glance --toggle-prompt</code>) for an instant native prompt bar with a Bot target chip (follow the most recently active Bot or pin an Alma / DSH Bot) and <strong>One Step</strong> contextual quick actions. Drop files, URLs, images, or text straight onto the companion, or trigger <strong>Big Bang</strong> (<code>bot-glance --big-bang</code> or middle-click) to split text into word/sentence chips and dispatch them.
       </p>
     </td>
     <td width="50%" valign="top">
-      <h3>🪟 Frosted-Glass Main Window</h3>
+      <h3>🪟 Conditionally Available Frosted-Glass Main Window</h3>
       <p>
-        Lazy-loaded <strong>WebKit6</strong> window with native Wayland background blur, light/dark theme synchronization, and translucent DSH shell styling. Closing hides it in the background; idle auto-destroy reclaims WebKit memory automatically.
+        Lazy-loaded <strong>WebKit6</strong> DSH workspace with native Wayland background blur and translucent DSH shell styling, available only with the <code>dsh-webview</code> feature and the DSH backend enabled. Closing hides it; idle auto-destroy reclaims WebKit memory. Otherwise <code>--open-main</code> opens the backend page of the settings center; Alma never needs WebKit.
       </p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🧩 Native DSH Settings Integration</h3>
+      <h3>🎛️ Native GTK4 Settings Center &amp; Bundled Plugins</h3>
       <p>
-        Includes zero-dependency <strong>DSH plugins</strong>: the main plugin adds a <em>Desktop Companion</em> page right inside DSH Settings—complete with a live blur preview, pet picker, 1-click asset downloader, hot-reload config, and automatic login sync on DSH 0.3.0+—while the bundled DS Bot adapter plugin keeps the current page visible behind DS Bot's settings search and lets its full settings sheet fill the window.
+        <code>bot-glance --open-settings</code> opens a four-page native settings center: <strong>Backends &amp; Plugins</strong> (DSH / Alma detection, hot switches, endpoints, plugin repair), <strong>Pet &amp; Appearance</strong> (pet selection and native Rust asset download), <strong>Assistant &amp; Interaction</strong>, and <strong>General</strong> (language, main-window preferences, config and log paths). Bundled plugins: the slimmed DSH appearance plugin (7 appearance fields plus <code>launch-url</code> sync), the DS Bot adapter plugin, and the zero-dependency Alma bridge plugin (<code>pet_notify</code> / <code>pet_express</code>).
       </p>
     </td>
     <td width="50%" valign="top">
       <h3>🔔 System Tray &amp; Bilingual UI</h3>
       <p>
-        Registers a native <code>StatusNotifierItem</code> tray icon for quick access, and ships with polished <strong>English</strong> and <strong>简体中文</strong> interfaces across both the native app and DSH settings UI.
+        Registers a native <code>StatusNotifierItem</code> tray icon with Settings, Quick prompt, Reconnect and Quit items; <em>Open main window</em> is shown only when compiled with <code>dsh-webview</code> and the DSH backend is enabled. Ships with <strong>English</strong> and <strong>简体中文</strong> interfaces (or follow the system locale, applied on restart); <code>ui.language</code> defaults to <code>zh-CN</code>.
       </p>
     </td>
   </tr>
@@ -97,7 +97,7 @@ just pkg-install        # Build & install into your active Guix profile (~/.guix
 just app-build          # Compiles release binary to target/release/bot-glance
 ```
 
-### 2. Launch & Guided Setup
+### 2. Launch & Start Using
 
 Run `bot-glance` (or launch it from your app menu):
 
@@ -105,10 +105,11 @@ Run `bot-glance` (or launch it from your app menu):
 bot-glance
 ```
 
-On first launch, a **5-step setup wizard** walks you through everything automatically:
-1. Installs the bundled **bot-glance settings plugin** and **bot-glance DS Bot adapter plugin** into your DSH `web` profile (with automatic login sync on DSH 0.3.0+), and recommends the DSH 0.4-compatible DS Bot `0.4.16-alpha.11` build.
-2. Optionally downloads **desktop pet assets** (`dsh-pet` v0.4.14) directly—no duplicate web-page pet needed.
-3. Connects to `dsh web` (automatically via the plugin, or by pasting the startup line once).
+The companion starts as a floating badge or native desktop pet without opening the main window (<code>main_window.open_on_startup</code> defaults to <code>false</code>). Configure what you need:
+
+1. Run `bot-glance --open-settings` to open the **native settings center**: enable DSH or Alma on **Backends &amp; Plugins** (probe, hot switch, automatic bundled plugin install/update and connection), manage the pet and download assets (`dsh-pet` v0.4.14, native Rust download) on **Pet &amp; Appearance**, configure Quick Prompt on **Assistant &amp; Interaction**, and pick language (English / 简体中文 / follow system) plus main-window preferences on **General**.
+2. Run `bot-glance --open-main` when you want the DSH frosted-glass window. On first connection, if onboarding is incomplete, a **5-step wizard** installs the bundled **bot-glance settings plugin** and **bot-glance DS Bot adapter plugin** (automatic login sync on DSH 0.3.0+), recommends the DSH 0.4-compatible DS Bot `0.4.16-alpha.11` build, optionally downloads pet assets, and connects by restarting `dsh web` or pasting the startup line once.
+3. Without the `dsh-webview` feature or with the DSH backend disabled, `--open-main` / `--open-session` open the backend page of the settings center instead.
 
 ### 3. Add a Wayland Keybinding (Optional, niri example)
 
@@ -125,7 +126,8 @@ binds {
 
 ```sh
 bot-glance                      # Start background daemon & desktop companion
-bot-glance --open-main          # Open or focus the main workspace window
+bot-glance --open-settings      # Open the native settings center (Backends & Plugins / Pet & Appearance / Assistant & Interaction / General)
+bot-glance --open-main          # Open or focus the DSH main window (falls back to backend settings when unavailable)
 bot-glance --open-session <ID>  # Open main window directly to a session
 bot-glance --toggle-prompt      # Toggle the Quick Prompt panel
 bot-glance --big-bang           # Open Big Bang word/sentence splitter from clipboard
@@ -141,11 +143,13 @@ Technical details, configuration keys, and developer workflows live in focused g
 
 | Document | What's Inside |
 | :--- | :--- |
-| [User Guide](../../../docs/bot-glance/GUIDE.md) | Installation, onboarding, DSH login flow, controls, CLI flags, Wayland/niri rules, and known limitations |
-| [Configuration & Plugin](../../../docs/bot-glance/CONFIGURATION.md) | Full `config.toml` reference, hot-reload vs restart rules, language resolution, and DSH plugin endpoints |
+| [User Guide](../../../docs/bot-glance/GUIDE.md) | Installation, onboarding behavior, DSH login flow, multi-backend settings, controls, CLI flags, Wayland/niri rules, and known limitations |
+| [Configuration & Plugin](../../../docs/bot-glance/CONFIGURATION.md) | Full `config.toml` reference (including `[backends]`), hot-reload vs restart rules, language resolution, and DSH appearance plugin endpoints |
 | [Native Desktop Pet](../../../docs/bot-glance/DESKTOP_PET.md) | Asset discovery, pet packs, GStreamer playback, Wayland input shaping, physics, and resource footprint |
 | [Development & Verification](../../../docs/bot-glance/DEVELOPMENT.md) | Guix dev shell, `justfile` recipes, static gates, i18n checks, and live Wayland testing |
-| [Architecture Map](../../../docs/bot-glance/engineering/ARCHITECTURE.md) | Runtime topology, module boundaries, and state ownership |
+| [Architecture Map](../../../docs/bot-glance/engineering/ARCHITECTURE.md) | Runtime topology, multi-backend state ownership, and module boundaries |
+
+The terminal interface lives in the standalone top-level project [`dsh-tui`](../dsh-tui/README.md) (`apps/agents/dsh-tui/`).
 
 ---
 

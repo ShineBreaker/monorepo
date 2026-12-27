@@ -8,6 +8,20 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+### Added
+
+- Native GTK4 settings center (`--open-settings`, four pages: Backends & Plugins, Pet & Appearance, Assistant & Interaction, General), independent of WebKit. Backend hot switches run probe → bundled plugin install/update → connect validation, with default Bot selection, loopback-only Alma URL validation, DSH home and manual launch-url overrides, plugin resync and explicit uninstall. Pet assets download natively from Rust (`dsh-pet` v0.4.14 via npm/jsDelivr) into `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`.
+- Multi-backend runtime (`BackendManager`, `DshBackend` bridge-event adapter, `AlmaBackend` HTTP control + WS `/ws/threads` + Unix Socket pet bridge with 0600 permissions) and `[backends]` / `[backends.dsh]` / `[backends.alma]` configuration with `Config::save_full` preserving unknown sections and positions.
+- Zero-dependency `plugins/bot-glance-alma-plugin` exposing `pet_notify` / `pet_express` and mapping them to core `PetAction::{Say, Emote, Remind}`; `AlmaBackend::enable_backend()` installs, enables and refreshes it through the local Alma API.
+- Quick Prompt multi-Bot target chip: follow the most recently active Bot or pin a `backend · bot`; a fixed target falls back to Auto when its backend is disabled, and the no-backend state points to the backend settings page.
+- Tray/context menu settings entry and conditionally visible *Open main window* (only when compiled with `dsh-webview` and `backends.dsh.enabled = true`); `--open-main` / `--open-session` open the settings backend page when the DSH main window is unavailable.
+
+### Changed
+
+- `plugins/bot-glance-dsh-plugin` is now a 7-field appearance plugin (`main_window.opacity/blur/blur_radius/inject_transparent_css`, `theme.palette/variant/custom_colors`) with `launch-url` sync; pet, language, asset download and backend settings moved to the native settings center. The General page offers the 3 language options (`zh-CN`, `en`, `auto`, applied on restart), while `UiConfig::default()` keeps `ui.language = "zh-CN"`.
+- Startup opens the DSH main window only when `main_window.open_on_startup = true`; the 5-step wizard remains only in the available DSH main window when onboarding is incomplete. With no backend enabled, no connection is created while the companion/tray stay usable.
+- Alma toast clicks call `AlmaBackend::activate_thread` (`POST /api/threads/:id/activate`) and show a localized hint to switch to Alma instead of faking desktop focus. Alma exposes no approvals/questions (`respond_action` returns `Unavailable`) and cancels runs via WS `stop_generation`.
+
 ## [0.1.0] - 2026-12-27
 
 ### Changed

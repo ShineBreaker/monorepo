@@ -7,7 +7,7 @@ When `pet.enabled = true` and valid pet assets are available, `bot-glance` autom
 `bot-glance` does **not** bundle or redistribute any pet artwork. At runtime, it locates assets in the following order:
 
 1. **Explicit path (`pet.assets_dir`)**: If non-empty (must be absolute or start with `~`), reads only that directory. If invalid, falls back to the floating badge without searching further.
-2. **Managed assets (`${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`)**: Downloaded directly from npm (`dsh-pet@0.4.14` via jsDelivr) from the onboarding wizard or DSH Settings. Reads only the package's `config.jsonc` and `webm/` without applying legacy `dsh-pet` web-plugin `display` overrides.
+2. **Managed assets (`${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`)**: Downloaded directly from npm (`dsh-pet@0.4.14` via jsDelivr) from the onboarding wizard or the native settings center (Pet & Appearance). Reads only the package's `config.jsonc` and `webm/` without applying legacy `dsh-pet` web-plugin `display` overrides.
 3. **Existing `dsh-pet` installations**: Falls back to `$DSH_HOME/profiles/web/node_modules/dsh-pet/assets`, `desktop/...`, and sorted `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets`.
 
 ### User Data Root & Pet Packs

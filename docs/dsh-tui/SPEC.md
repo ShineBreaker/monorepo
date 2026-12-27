@@ -19,7 +19,7 @@ dsh-tui -V | --version
 ```
 
 - 不带参数或带一个目录参数 `DIR` 时进入终端界面；`DIR` 支持 `~` 与相对路径，展开后必须是已存在目录，否则在进入 raw mode 前报错退出。
-- `--tui` 不是本应用的选项（旧 `dsh-glance --tui` 入口保留在 `dsh-glance` 中）。
+- `--tui` 不是本应用的选项；旧 `dsh-glance` 的 `--tui` 入口已随本次拆分从桌面本体移除，`dsh-tui` 直接以无参数或目录参数启动。
 - stdin 与 stdout 必须都是交互式 TTY，否则报错 `1`，不写 OSC 序列、不进入 raw mode。
 - 退出码契约：
 

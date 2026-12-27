@@ -18,26 +18,31 @@ automation; `docs/bot-glance/SPEC.md` remains the authority for product behavior
 Rules:
 
 - Git tags are `bot-glance-v` + the SemVer version (the monorepo prefixes
-  every release tag with the project name): `bot-glance-v1.0.0`,
-  `bot-glance-v1.1.0`, `bot-glance-v1.0.0-rc.1`. Annotated tags
-  (`git tag -a`) are required. Tags up to `bot-glance-v1.0.0` were carried
-  over from the standalone repository.
+  every release tag with the project name): `bot-glance-v0.1.0`,
+  `bot-glance-v1.0.0`, `bot-glance-v1.0.0-rc.1`. Annotated tags
+  (`git tag -a`) are required. Legacy `dsh-glance-v*` tags keep their old
+  prefix for history; after the rename and workspace split the clean-switch
+  series restarted at `0.1.0` (D24).
 - The workspace root `Cargo.toml` `[workspace.package].version` is the single
   source of truth. The following files must always carry the same version:
-  - `Cargo.toml` (workspace root)
+  - `Cargo.toml` (workspace root `[workspace.package].version`)
   - `Cargo.lock` (`bot-glance` and `bot-glance-core` package entries)
   - `plugins/bot-glance-dsh-plugin/package.json`
   - `plugins/bot-glance-dsbot-plugin/package.json`
+  - `plugins/bot-glance-alma-plugin/manifest.json`
 
-  The Guix package definition (`modules/monorepo/packages/bot-glance.scm` in
-  the monorepo root) reads the version from `Cargo.toml`'s
-  `[workspace.package]`, so it carries no copy.
-- The bundled DSH plugins (`bot-glance-dsh-plugin` and `bot-glance-dsbot-plugin`)
-  follow the application version; neither has an independent release cadence.
+  This is 5 files with 6 version declarations; `scripts/release.mjs check`
+  validates all of them. The Guix package definition
+  (`modules/monorepo/packages/bot-glance.scm` in the monorepo root) reads the
+  version from `Cargo.toml`'s `[workspace.package]`, so it carries no copy.
+- The bundled plugins (`bot-glance-dsh-plugin`, `bot-glance-dsbot-plugin` and
+  `bot-glance-alma-plugin`) follow the application version; none has an
+  independent release cadence.
 - Tags are immutable once pushed. Never delete, move or force-push a released
   tag; publish a new patch (or pre-release) version instead.
-- `v1.0.0` was the first stable release (promoted from the `0.1.x` development
-  series).
+- `v1.0.0` was the first stable release of the pre-split line (promoted from
+  the `0.1.x` development series). The renamed/split `bot-glance` workspace
+  starts a fresh `0.1.0` series.
 
 ## Changelog
 
@@ -55,8 +60,20 @@ Rules:
 ## Release procedure
 
 1. Start from a clean `main` branch whose CI workflow is green.
-2. Update `CHANGELOG.md`.
-3. Set and synchronize the version:
+2. Update `CHANGELOG.md` with an `## [Unreleased]` section or the target
+   `## [X.Y.Z]` section.
+3. Set and synchronize the version. The monorepo root entry point delegates to
+   `tooling/release.py`, which calls `scripts/release.mjs` for validation and
+   syncs `Cargo.toml`, the 3 plugin manifests, `Cargo.lock` (`bot-glance` and
+   `bot-glance-core`), and the changelog; add `--dry-run` to preview and
+   `--no-push` to stop before pushing:
+
+   ```sh
+   just release bot-glance X.Y.Z --dry-run
+   just release bot-glance X.Y.Z          # commits, tags and pushes unless --no-push
+   ```
+
+   The project-local helpers remain available for verification:
 
    ```sh
    just release-bump X.Y.Z
@@ -73,14 +90,20 @@ Rules:
 
    Packaging changes should also be exercised in the supported environments
    below (at least Ubuntu 26.04 and Fedora 44).
-5. Commit the release preparation with a Conventional Commit such as
+5. If you used the root `just release` entry point instead of the manual
+   steps, it already created the `chore(release): bot-glance vX.Y.Z` commit,
+   annotated tag and (unless `--no-push`) the push. Otherwise commit the release
+   preparation with a Conventional Commit such as
    `chore(release): prepare vX.Y.Z`, then push `main`.
-6. Tag the release commit and push the tag:
+6. For the manual path, tag the release commit and push the tag:
 
    ```sh
    git tag -a bot-glance-vX.Y.Z -m "bot-glance vX.Y.Z"
    git push origin main bot-glance-vX.Y.Z
    ```
+
+   Pushing and publishing require explicit user authorization; do not push in
+   local verification runs.
 
 7. The monorepo's single `.github/workflows/release.yml` routes the
    `bot-glance-v*` tag to this project's release profile. It runs `preflight`,
@@ -143,7 +166,9 @@ the same workflow is reusable by the central Release entry point.
 `.github/workflows/release.yml` is the only release trigger. Its bot-glance
 profile validates the SemVer tag, manifest versions and changelog, calls the
 project CI gate, builds the Ubuntu `.deb` / `.AppImage` and Fedora `.rpm`, then
-creates the source archive, `SHA256SUMS` and GitHub Release.
+creates the source archive, `SHA256SUMS` and GitHub Release. The standalone
+`dsh-tui` project has its own lightweight `rust` CI profile and source-only
+`dsh-tui-v*` release profile (see [`docs/dsh-tui/RELEASE.md`](../dsh-tui/RELEASE.md)).
 
 The release job has `contents: write` only; all other jobs are read-only.
 `scripts/release.mjs` is the only version-sync/check implementation:
@@ -234,3 +259,9 @@ just pkg-appimage       # Ubuntu 26.04: dist/bot-glance-<version>-x86_64.AppImag
 The Guix package definition (`modules/monorepo/packages/bot-glance.scm` in
 the monorepo root) remains a supported reproducible build path (`just
 pkg-build`, `just pkg-install`); it reads the version from `Cargo.toml`.
+
+## Related projects
+
+The terminal client is maintained separately as
+[`apps/agents/dsh-tui/`](../../apps/agents/dsh-tui/README.md); its release policy
+lives in [`docs/dsh-tui/RELEASE.md`](../dsh-tui/RELEASE.md).

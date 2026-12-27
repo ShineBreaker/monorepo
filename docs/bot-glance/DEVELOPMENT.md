@@ -6,11 +6,12 @@ The repository is a Cargo Workspace:
 
 - `crates/bot-glance-core` — GUI-free core library (`config`, `auth`, `retry`, `dsh_client`, `session_tracker`, `ds_bot`, `i18n`, `onboarding`, `status`, `pet`, `pet_assets`, `backend`).
 - `crates/bot-glance` — GTK4 desktop binary (`bot-glance`); the DSH WebKit6 main window is behind the optional `dsh-webview` feature.
-- `plugins/bot-glance-dsh-plugin` and `plugins/bot-glance-dsbot-plugin` — bundled pure-JS DSH plugins.
+- `plugins/bot-glance-dsh-plugin` and `plugins/bot-glance-dsbot-plugin` — bundled pure-JS DSH plugins. The DSH appearance plugin keeps only 7 appearance fields plus `launch-url` sync; the DS-Bot adapter keeps the DS-Bot settings sheet styling.
+- `plugins/bot-glance-alma-plugin` — zero-third-party-dependency Alma bridge (`manifest.json` + `main.ts`), exposing `pet_notify` / `pet_express` to Alma bots and translating them to core `PetAction::{Say, Emote, Remind}`; it runs on Alma's bundled Bun.
 
 ## Architecture Overview
 
-See [Architecture Map](engineering/ARCHITECTURE.md) for module boundaries, state ownership, and data flow, [`BOT_GLANCE_ARCHITECTURE.md`](engineering/BOT_GLANCE_ARCHITECTURE.md) for the Workspace and multi-backend target contract, and [`SPEC.md`](SPEC.md) for detailed protocol contracts.
+See [Architecture Map](engineering/ARCHITECTURE.md) for module boundaries, state ownership, and data flow, [`BOT_GLANCE_ARCHITECTURE.md`](engineering/BOT_GLANCE_ARCHITECTURE.md) for the Workspace and multi-backend contract, and [`SPEC.md`](SPEC.md) for detailed protocol contracts. The terminal interface is a separate top-level project at [`apps/agents/dsh-tui/`](../../apps/agents/dsh-tui/README.md) with its own [development guide](../dsh-tui/DEVELOPMENT.md); `bot-glance` no longer ships a TUI.
 
 ## Local `dsh web` service
 
@@ -47,13 +48,13 @@ just pkg-rpm                   # Build an .rpm on Fedora 44
 just pkg-appimage              # Build an AppImage on Ubuntu 26.04
 just release-check             # Verify workspace version across Cargo.toml/Cargo.lock/plugins
 just release-bump X.Y.Z        # Synchronize workspace version, plugins and Cargo.lock
-just test-plugin               # Both bundled plugins' contract tests + i18n self-test
+just test-plugin               # All three bundled plugins' contract tests + i18n self-test
 ```
 
 Plugin tests and the release metadata checker (also used by CI):
 
 ```sh
-just test-plugin              # node --test plugins/bot-glance-dsh-plugin/test/*.test.mjs plugins/bot-glance-dsbot-plugin/test/*.test.mjs + i18n self-test
+just test-plugin              # node --test plugins/bot-glance-{dsh,dsbot,alma}-plugin/test/*.test.mjs + i18n self-test
 node scripts/release.mjs check --tag vX.Y.Z
 ```
 
@@ -72,7 +73,7 @@ cargo check -p bot-glance --no-default-features --features blur-fallback
 
 ### Rust test coverage
 
-The offline workspace tests cover `bot-glance-core` domain logic (config/defaults, auth/permissions, retry backoff, DSH client and mux subscribe/observe/fallback, session tracker events, DS-Bot mock HTTP/SSE, onboarding probe/install/refresh, work-state reduction, pet assets/JSONC, backend contracts) and `bot-glance` desktop logic (companion widget, pet physics/geometry/flow, tray, file watch, debug flags, style and main-window state tests). Live Wayland/WebKit checks remain `#[ignore]` tests (`just test-live`, `just test-blur`).
+The offline workspace tests cover `bot-glance-core` domain logic (config/defaults including `[backends]` and `Config::save_full`, auth/permissions, retry backoff, DSH client and mux subscribe/observe/fallback, session tracker events, DS-Bot mock HTTP/SSE, onboarding probe/install/refresh, work-state reduction, pet assets/JSONC, backend contracts, `BackendManager`, `DshBackend` event bridge, and `AlmaBackend` HTTP/WS/Unix-socket adapters with mock servers) and `bot-glance` desktop logic (companion widget, Quick Prompt target routing, pet physics/geometry/flow, tray menu visibility, native settings pages/model and loopback URL validation, file watch, debug flags, style and main-window state tests). Live Wayland/WebKit checks remain `#[ignore]` tests (`just test-live`, `just test-blur`).
 
 ## Live Desktop Testing
 
@@ -91,4 +92,4 @@ just test-live
 
 ## CI & Release
 
-The monorepo's central CI runs `just ci bot-glance` on pushes and pull requests that touch this directory, using Ubuntu 26.04 system packages (no Guix). Pushing a `bot-glance-v*` tag is routed by the central Release workflow and publishes `.deb`, `.rpm`, `.AppImage`, source archive and `SHA256SUMS` assets; see [`docs/bot-glance/RELEASE.md`](RELEASE.md) for the complete procedure.
+The monorepo's central CI runs `just ci bot-glance` on pushes and pull requests that touch this directory or its registered watch paths (`docs/bot-glance`, `modules/monorepo/packages/bot-glance.scm`), using Ubuntu 26.04 system packages (no Guix). Pushing a `bot-glance-v*` tag is routed by the central Release workflow and publishes `.deb`, `.rpm`, `.AppImage`, source archive and `SHA256SUMS` assets; see [`docs/bot-glance/RELEASE.md`](RELEASE.md) for the complete procedure. The standalone `dsh-tui` project has its own lightweight `rust` CI profile and source-only `dsh-tui-v*` release profile.
