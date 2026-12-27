@@ -886,11 +886,55 @@ fn shared_actions(application: &gtk4::Application) -> widget::Actions {
                 on_done();
             }
         }),
-        activate_alma_thread: Rc::new(|thread_id| {
-            if let Some(runtime) = runtime() {
-                runtime.activate_alma_thread(thread_id, Rc::new(|_| {}));
-            }
+        open_alma_thread: Rc::new(|thread_id| {
+            open_alma_window(thread_id.as_deref());
         }),
+    }
+}
+
+/// 构造 Alma 桌面深度链接：有线程 id 时直达该会话，否则只唤起并前置 Alma 主窗口。
+pub(crate) fn alma_deep_link(thread_id: Option<&str>) -> String {
+    match thread_id.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => format!("alma://thread/{}", percent_encode_uri_segment(id)),
+        None => "alma://thread".to_owned(),
+    }
+}
+
+/// RFC 3986 非保留字符以外的字节做百分号编码，供 URI 单个 path segment 使用。
+fn percent_encode_uri_segment(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// 经 XDG scheme handler 唤起并前置 Alma 桌面窗口（`alma.desktop` 注册了 `x-scheme-handler/alma`）。
+/// `alma://thread/<id>` 在 Alma 内部走 `menusDeliverLink`：先前置主窗口再切到对应会话。
+pub(crate) fn open_alma_window(thread_id: Option<&str>) {
+    let uri = alma_deep_link(thread_id);
+    let spawned = std::process::Command::new("xdg-open")
+        .arg(&uri)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match spawned {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(error) => {
+            log::warn!("cannot open Alma window via {uri}: {error}");
+            let reason = error.to_string();
+            let text = i18n::t_args("core.alma.open_failed", &[("reason", &reason)]);
+            announce_companion(&text);
+        }
     }
 }
 
@@ -1601,5 +1645,19 @@ mod tests {
             MainWindowRequest::DegradeToSettings
         );
         assert_eq!(main_window_request(true), MainWindowRequest::Open);
+    }
+
+    #[test]
+    fn alma_deep_link_encodes_thread_ids_and_targets_the_home_window_without_one() {
+        assert_eq!(
+            crate::alma_deep_link(Some("thread-123")),
+            "alma://thread/thread-123"
+        );
+        assert_eq!(
+            crate::alma_deep_link(Some(" thread/a b?c ")),
+            "alma://thread/thread%2Fa%20b%3Fc"
+        );
+        assert_eq!(crate::alma_deep_link(Some("  ")), "alma://thread");
+        assert_eq!(crate::alma_deep_link(None), "alma://thread");
     }
 }

@@ -654,12 +654,10 @@ impl Toast {
         let notice = self.current.borrow().clone();
         if let Some(notice) = notice.filter(|notice| !notice.session_id.is_empty()) {
             match notice.backend {
+                // Alma：直接通过 `alma://thread/<id>` 唤起并前置 Alma 窗口；没有线程 id 时只前置主窗口，
+                // 绝不把 `alma:<bot>` 会话键当成线程 id。
                 Some(BackendId::Alma) => {
-                    let thread = notice
-                        .thread_id
-                        .clone()
-                        .unwrap_or_else(|| notice.session_id.clone());
-                    (self.actions.activate_alma_thread)(thread);
+                    (self.actions.open_alma_thread)(notice.thread_id.clone());
                 }
                 _ => (self.actions.open_session)(notice.session_id.clone()),
             }

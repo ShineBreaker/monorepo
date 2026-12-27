@@ -12,5 +12,6 @@
   "core.prompt.bridge_closed": "Connection closed.",
   "core.prompt.bridge_not_started": "Not connected yet. Please try again in a moment.",
   "core.config.missing_file": "Cannot reload config: {path} does not exist or is not a regular file",
-  "common.backend_notice_title": "Backend notice"
+  "common.backend_notice_title": "Backend notice",
+  "core.alma.open_failed": "Failed to open Alma: {reason}"
 }

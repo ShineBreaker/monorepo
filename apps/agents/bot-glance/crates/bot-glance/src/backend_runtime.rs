@@ -193,6 +193,61 @@ pub fn prompt_target_label(target: &PromptTarget, bots: &[BotProfile]) -> String
     }
 }
 
+/// Quick Prompt「打开」按钮当前应打开的目标窗口。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PromptOpenTarget {
+    /// Alma 主窗口；`thread_id` 存在时直达该会话。
+    Alma { thread_id: Option<String> },
+    /// DSH 主窗口（仅编译了 `dsh-webview` 且 DSH 后端启用时可用）。
+    Dsh,
+}
+
+/// 解析当前选中目标对应的可打开窗口：Alma 目标优先直达对应 Bot 的私聊线程，
+/// DSH 目标要求主窗口可用；`Auto` 跟随最近活跃目标，尚未活跃时回落到可用窗口。
+pub fn resolve_prompt_open_target(
+    state: &PromptTargetState,
+    dsh_main_available: bool,
+) -> Option<PromptOpenTarget> {
+    if state.is_empty() {
+        return None;
+    }
+    let from_bot = |backend: BackendId, bot_id: Option<&str>| -> Option<PromptOpenTarget> {
+        if !state.enabled_backends.contains(&backend) {
+            return None;
+        }
+        match backend {
+            BackendId::Alma => {
+                let thread_id = bot_id
+                    .and_then(|bot_id| {
+                        state.bots.iter().find(|bot| {
+                            bot.backend == BackendId::Alma
+                                && (bot.bot_id == bot_id || bot.slug == bot_id)
+                        })
+                    })
+                    .and_then(|bot| bot.dm_thread_id.clone())
+                    .filter(|thread| !thread.trim().is_empty());
+                Some(PromptOpenTarget::Alma { thread_id })
+            }
+            BackendId::Dsh => dsh_main_available.then_some(PromptOpenTarget::Dsh),
+        }
+    };
+    match &state.selected {
+        PromptTarget::Bot { backend, bot_id } => from_bot(*backend, Some(bot_id.as_str())),
+        PromptTarget::Auto => {
+            if let Some(PromptTarget::Bot { backend, bot_id }) = &state.last_active {
+                if let Some(target) = from_bot(*backend, Some(bot_id.as_str())) {
+                    return Some(target);
+                }
+            }
+            if dsh_main_available && state.enabled_backends.contains(&BackendId::Dsh) {
+                Some(PromptOpenTarget::Dsh)
+            } else {
+                from_bot(BackendId::Alma, None)
+            }
+        }
+    }
+}
+
 /// 配置里固定的默认目标；`default_backend` 为空或无效时返回 `Auto`。
 pub fn initial_prompt_target(config: &Config) -> PromptTarget {
     let Some(backend) = parse_backend_str(&config.backends.default_backend) else {
@@ -866,9 +921,24 @@ impl BackendRuntime {
         } = &event
         {
             if *state != BotRunState::Idle {
+                // Alma 插件事件把 threadId 放在 bot 标识里：按 dm_thread_id 反查真实 bot_id，
+                // 让「跟随最近活跃」仍指向可读的 Bot 目标。
+                let canonical_bot_id = self
+                    .bots
+                    .borrow()
+                    .iter()
+                    .find(|bot| {
+                        bot.backend == *backend
+                            && (bot.bot_id == *bot_id
+                                || bot.slug == *bot_id
+                                || (*backend == BackendId::Alma
+                                    && bot.dm_thread_id.as_deref() == Some(bot_id.as_str())))
+                    })
+                    .map(|bot| bot.bot_id.clone())
+                    .unwrap_or_else(|| bot_id.clone());
                 *self.last_active.borrow_mut() = Some(PromptTarget::Bot {
                     backend: *backend,
-                    bot_id: bot_id.clone(),
+                    bot_id: canonical_bot_id,
                 });
                 self.manager().mark_active(*backend);
             }
@@ -929,15 +999,28 @@ impl BackendRuntime {
         *self.prompt_target.borrow_mut() = target.normalized(&enabled);
     }
 
-    /// 查找 Alma 某个 bot 已知的私聊 thread id（用于 Toast 点击激活会话）。
+    /// 解析 Alma 某个标识对应的私聊线程 id：支持真实 bot_id / slug，也支持插件事件
+    /// 直接把 threadId 当 bot 标识传上来的情况，避免点击 Toast 时丢掉目标会话。
     pub fn dm_thread_for(&self, bot_id: &str) -> Option<String> {
-        self.bots
-            .borrow()
-            .iter()
-            .find(|bot| {
-                bot.backend == BackendId::Alma && (bot.bot_id == bot_id || bot.slug == bot_id)
-            })
-            .and_then(|bot| bot.dm_thread_id.clone())
+        let trimmed = bot_id.trim();
+        if trimmed.is_empty() || trimmed == "alma" {
+            return None;
+        }
+        let bots = self.bots.borrow();
+        if let Some(bot) = bots.iter().find(|bot| {
+            bot.backend == BackendId::Alma && (bot.bot_id == bot_id || bot.slug == bot_id)
+        }) {
+            return bot
+                .dm_thread_id
+                .clone()
+                .filter(|thread| !thread.trim().is_empty());
+        }
+        if bots.iter().any(|bot| {
+            bot.backend == BackendId::Alma && bot.dm_thread_id.as_deref() == Some(bot_id)
+        }) {
+            return Some(bot_id.to_owned());
+        }
+        Some(trimmed.to_owned())
     }
 
     // -----------------------------------------------------------------------
@@ -1459,43 +1542,6 @@ impl BackendRuntime {
         );
         Ok(())
     }
-
-    /// 点击 Alma Toast：调用 `AlmaBackend::activate_thread(thread_id)`，结果回调 UI 展示诚实话语。
-    pub fn activate_alma_thread(
-        self: &Rc<Self>,
-        thread_id: String,
-        callback: Rc<dyn Fn(Result<(), String>)>,
-    ) {
-        let manager = self.manager();
-        let weak = Rc::downgrade(self);
-        let cb = Rc::clone(&callback);
-        self.background(
-            async move {
-                manager
-                    .alma()
-                    .activate_thread(&thread_id)
-                    .await
-                    .map_err(|error| error.to_string())
-            },
-            move |result| {
-                if let Some(runtime) = weak.upgrade() {
-                    runtime.announce_alma_activation(&result);
-                }
-                cb(result);
-            },
-        );
-    }
-
-    fn announce_alma_activation(&self, result: &Result<(), String>) {
-        let text = match result {
-            Ok(()) => i18n::t("wt.backend.alma_thread_activated"),
-            Err(detail) => i18n::t_args(
-                "wt.backend.alma_thread_activate_failed",
-                &[("reason", detail)],
-            ),
-        };
-        crate::announce_companion(&text);
-    }
 }
 
 enum PromptDispatch {
@@ -1798,6 +1844,80 @@ mod tests {
                 "DSH · 工作区".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn prompt_open_target_prefers_selected_backend_and_resolves_alma_thread() {
+        let mut alma = profile(BackendId::Alma, "alma", "Alma");
+        alma.dm_thread_id = Some("thread-alma-dm".to_owned());
+        let bots = vec![
+            alma,
+            profile(BackendId::Dsh, "ruishu", "瑞树"),
+            profile(BackendId::Dsh, "workspace", "工作区"),
+        ];
+
+        let alma_selected = PromptTargetState {
+            enabled_backends: vec![BackendId::Alma, BackendId::Dsh],
+            bots: bots.clone(),
+            selected: PromptTarget::Bot {
+                backend: BackendId::Alma,
+                bot_id: "alma".to_owned(),
+            },
+            last_active: None,
+        };
+        assert_eq!(
+            resolve_prompt_open_target(&alma_selected, true),
+            Some(PromptOpenTarget::Alma {
+                thread_id: Some("thread-alma-dm".to_owned())
+            })
+        );
+        // 即使 DSH 主窗口不可用，选中 Alma 仍应打开 Alma 窗口。
+        assert_eq!(
+            resolve_prompt_open_target(&alma_selected, false),
+            Some(PromptOpenTarget::Alma {
+                thread_id: Some("thread-alma-dm".to_owned())
+            })
+        );
+
+        let dsh_selected = PromptTargetState {
+            selected: PromptTarget::Bot {
+                backend: BackendId::Dsh,
+                bot_id: "ruishu".to_owned(),
+            },
+            ..alma_selected.clone()
+        };
+        assert_eq!(
+            resolve_prompt_open_target(&dsh_selected, true),
+            Some(PromptOpenTarget::Dsh)
+        );
+        assert_eq!(resolve_prompt_open_target(&dsh_selected, false), None);
+
+        let auto_follow_alma = PromptTargetState {
+            selected: PromptTarget::Auto,
+            last_active: Some(PromptTarget::Bot {
+                backend: BackendId::Alma,
+                bot_id: "alma".to_owned(),
+            }),
+            ..alma_selected.clone()
+        };
+        assert_eq!(
+            resolve_prompt_open_target(&auto_follow_alma, false),
+            Some(PromptOpenTarget::Alma {
+                thread_id: Some("thread-alma-dm".to_owned())
+            })
+        );
+
+        // 尚无最近活跃且 DSH 主窗口不可用时回落到 Alma 窗口。
+        let auto_empty = PromptTargetState {
+            selected: PromptTarget::Auto,
+            last_active: None,
+            ..alma_selected.clone()
+        };
+        assert_eq!(
+            resolve_prompt_open_target(&auto_empty, false),
+            Some(PromptOpenTarget::Alma { thread_id: None })
+        );
+        assert!(resolve_prompt_open_target(&PromptTargetState::default(), true).is_none());
     }
 
     #[test]

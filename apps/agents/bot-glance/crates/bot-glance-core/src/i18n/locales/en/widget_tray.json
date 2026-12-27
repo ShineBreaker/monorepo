@@ -1,6 +1,8 @@
 {
   "wt.prompt.close_tooltip": "Close",
   "wt.prompt.open_in_main": "Open in main window",
+  "wt.prompt.open_in_alma": "Open in Alma",
+  "wt.prompt.open_in_dsh": "Open in DSH main window",
   "wt.prompt.path_chip": "{path} ×",
   "wt.prompt.send": "Send",
   "wt.prompt.sending": "Sending…",
@@ -67,8 +69,6 @@
   "wt.bot.state_working": "Working",
   "wt.widget.tooltip_bot": "{backend} · {bot} · {status}",
   "wt.widget.menu_settings": "Settings",
-  "wt.backend.alma_thread_activated": "Activated the thread in Alma; switch to the Alma window to view it",
-  "wt.backend.alma_thread_activate_failed": "Failed to activate the Alma thread: {reason}",
   "wt.backend.detection_ready": "Ready ({bots_count} bots)",
   "wt.backend.detection_not_installed": "Backend is not installed",
   "wt.backend.detection_stopped": "Backend service is not running",

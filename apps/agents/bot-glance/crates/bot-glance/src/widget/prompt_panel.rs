@@ -3,7 +3,9 @@
 use super::big_bang::{self, BigBangHost, ClipboardContent};
 use super::drag;
 use super::Actions;
-use crate::backend_runtime::{PromptTarget, PromptTargetState};
+use crate::backend_runtime::{
+    resolve_prompt_open_target, PromptOpenTarget, PromptTarget, PromptTargetState,
+};
 use crate::i18n;
 use crate::icons::{self, Icon};
 use gtk4::prelude::*;
@@ -391,7 +393,7 @@ pub(super) struct PromptPanel {
     send: Button,
     /// 「新建对话」图标按钮；绑定 DS-Bot 时整颗隐藏。
     new_chat: Button,
-    /// 「在主窗口打开」按钮；仅 DSH 主窗口可用时显示。
+    /// 「打开对应窗口」按钮；选中 Alma 或可用 DSH 主窗口时显示。
     open_main: Button,
     /// 发送中/发送失败的提示；空字符串时隐藏。
     status: Label,
@@ -578,7 +580,7 @@ impl PromptPanel {
             "dsh-btn-icon",
         );
         open.set_halign(Align::Start);
-        open.set_visible((actions.dsh_main_available)());
+        open.set_visible(false);
         let send = icons::icon_button(
             Icon::Send,
             16,
@@ -759,11 +761,10 @@ impl PromptPanel {
                 });
             }
             {
-                let open_main = Rc::clone(&actions.open_main);
                 let weak = weak.clone();
                 open.connect_clicked(move |_| {
-                    open_main();
                     if let Some(panel) = weak.upgrade() {
+                        panel.open_selected_target();
                         panel.hide();
                     }
                 });
@@ -884,8 +885,6 @@ impl PromptPanel {
         self.composing.set(false);
         self.close_target_picker();
         // 每次展开都按当前配置刷新：设置页热重载后无需重建面板，按钮状态立刻跟着变。
-        self.open_main
-            .set_visible((self.actions.dsh_main_available)());
         self.refresh_route_chip();
         let bound = (self.actions.ds_bot_bound)();
         let hint = i18n::t("wt.prompt.new_chat_done");
@@ -1230,6 +1229,34 @@ impl PromptPanel {
             self.route_pill.remove_css_class("is-bot");
         }
         *self.target_state.borrow_mut() = state;
+        self.refresh_open_button();
+    }
+
+    /// 刷新「打开对应窗口」按钮的显隐与提示：Alma 目标直达其主窗口/会话，DSH 目标要求主窗口可用。
+    fn refresh_open_button(&self) {
+        let state = (self.actions.prompt_target_state)();
+        let target = resolve_prompt_open_target(&state, (self.actions.dsh_main_available)());
+        let tooltip = match &target {
+            Some(PromptOpenTarget::Alma { .. }) => i18n::t("wt.prompt.open_in_alma"),
+            Some(PromptOpenTarget::Dsh) => i18n::t("wt.prompt.open_in_dsh"),
+            None => i18n::t("wt.prompt.open_in_main"),
+        };
+        self.open_main.set_visible(target.is_some());
+        self.open_main.set_tooltip_text(Some(&tooltip));
+        self.open_main
+            .update_property(&[gtk4::accessible::Property::Label(&tooltip)]);
+    }
+
+    /// 点击「打开对应窗口」：按当前选中的目标打开 Alma 或 DSH 窗口，而不是固定走 DSH。
+    fn open_selected_target(&self) {
+        let state = (self.actions.prompt_target_state)();
+        match resolve_prompt_open_target(&state, (self.actions.dsh_main_available)()) {
+            Some(PromptOpenTarget::Alma { thread_id }) => {
+                (self.actions.open_alma_thread)(thread_id);
+            }
+            Some(PromptOpenTarget::Dsh) => (self.actions.open_main)(),
+            None => {}
+        }
     }
 
     /// 重建点击芯片展开的悬浮 Bot 切换列表：空态给原因与直达入口，否则列出自动与全部 Bot。
@@ -1525,34 +1552,126 @@ mod tests {
         });
     }
 
-    /// DSH 主窗口不可用时隐藏「在主窗口打开」，启用后每次展开立即浮现。
+    /// 「打开对应窗口」跟随选中目标：Alma 直达其主窗口/私聊线程，DSH 要求主窗口可用。
     #[test]
-    fn open_main_button_follows_dsh_main_available() {
+    fn open_button_follows_selected_backend_and_opens_matching_window() {
         let _ = crate::test_ui::on_gtk_thread(|| {
             let Some(app) = crate::test_ui::registered_application(
-                "org.botglance.App.PromptTest.OpenMainGuard",
+                "org.botglance.App.PromptTest.OpenTargetGuard",
             ) else {
                 eprintln!("skipped: no D-Bus session bus");
                 return;
             };
-            let available = Rc::new(Cell::new(false));
+            use crate::backend_runtime::{PromptTarget, PromptTargetState};
+            use bot_glance_core::backend::{BackendId, BotProfile, BotRunState};
+            let dsh_available = Rc::new(Cell::new(true));
+            let bots = vec![
+                BotProfile {
+                    backend: BackendId::Alma,
+                    bot_id: "alma".to_owned(),
+                    name: "Alma".to_owned(),
+                    slug: "alma".to_owned(),
+                    avatar: None,
+                    color: None,
+                    state: BotRunState::Idle,
+                    dm_thread_id: Some("thread-alma".to_owned()),
+                    status: None,
+                },
+                BotProfile {
+                    backend: BackendId::Dsh,
+                    bot_id: "ruishu".to_owned(),
+                    name: "瑞树".to_owned(),
+                    slug: "ruishu".to_owned(),
+                    avatar: None,
+                    color: None,
+                    state: BotRunState::Idle,
+                    dm_thread_id: Some("sess-ruishu".to_owned()),
+                    status: None,
+                },
+            ];
+            let state = Rc::new(std::cell::RefCell::new(PromptTargetState {
+                enabled_backends: vec![BackendId::Alma, BackendId::Dsh],
+                bots,
+                selected: PromptTarget::Bot {
+                    backend: BackendId::Alma,
+                    bot_id: "alma".to_owned(),
+                },
+                last_active: None,
+            }));
+            let opened_dsh = Rc::new(Cell::new(0u32));
+            let opened_alma: Rc<std::cell::RefCell<Vec<Option<String>>>> =
+                Rc::new(std::cell::RefCell::new(Vec::new()));
             let actions = super::Actions {
                 dsh_main_available: {
-                    let available = Rc::clone(&available);
+                    let available = Rc::clone(&dsh_available);
                     Rc::new(move || available.get())
+                },
+                prompt_target_state: {
+                    let state = Rc::clone(&state);
+                    Rc::new(move || state.borrow().clone())
+                },
+                open_main: {
+                    let opened = Rc::clone(&opened_dsh);
+                    Rc::new(move || opened.set(opened.get() + 1))
+                },
+                open_alma_thread: {
+                    let opened = Rc::clone(&opened_alma);
+                    Rc::new(move |thread| opened.borrow_mut().push(thread))
                 },
                 ..super::Actions::stub()
             };
             let panel = PromptPanel::new(&app, actions, Rc::new(|_| {}));
-            assert!(!panel.open_main.get_visible());
-            panel.show_at((10, 10));
-            assert!(!panel.open_main.get_visible());
-            available.set(true);
+
+            // 选中 Alma：即使 DSH 主窗口不可用，打开按钮仍可见并直达 Alma 线程。
+            dsh_available.set(false);
             panel.show_at((10, 10));
             assert!(panel.open_main.get_visible());
-            available.set(false);
+            assert_eq!(
+                panel.open_main.tooltip_text().as_deref(),
+                Some(crate::i18n::t("wt.prompt.open_in_alma").as_str())
+            );
+            panel.open_main.emit_clicked();
+            assert_eq!(opened_dsh.get(), 0);
+            assert_eq!(
+                opened_alma.borrow().as_slice(),
+                [Some("thread-alma".to_owned())]
+            );
+
+            // 切换到 DSH Bot：按钮随 DSH 主窗口可用性显隐，点击走 DSH。
+            state.borrow_mut().selected = PromptTarget::Bot {
+                backend: BackendId::Dsh,
+                bot_id: "ruishu".to_owned(),
+            };
             panel.show_at((10, 10));
             assert!(!panel.open_main.get_visible());
+            dsh_available.set(true);
+            panel.show_at((10, 10));
+            assert!(panel.open_main.get_visible());
+            assert_eq!(
+                panel.open_main.tooltip_text().as_deref(),
+                Some(crate::i18n::t("wt.prompt.open_in_dsh").as_str())
+            );
+            panel.open_main.emit_clicked();
+            assert_eq!(opened_dsh.get(), 1);
+            assert_eq!(opened_alma.borrow().len(), 1);
+
+            // 自动模式跟随最近活跃的 Alma Bot，不回退成 DSH。
+            state.borrow_mut().selected = PromptTarget::Auto;
+            state.borrow_mut().last_active = Some(PromptTarget::Bot {
+                backend: BackendId::Alma,
+                bot_id: "alma".to_owned(),
+            });
+            dsh_available.set(false);
+            panel.show_at((10, 10));
+            assert!(panel.open_main.get_visible());
+            panel.open_main.emit_clicked();
+            assert_eq!(
+                opened_alma.borrow().as_slice(),
+                [
+                    Some("thread-alma".to_owned()),
+                    Some("thread-alma".to_owned())
+                ]
+            );
         });
     }
 

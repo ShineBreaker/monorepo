@@ -49,7 +49,7 @@ Workspace 边界：`crates/bot-glance-core` 是零 GUI 库，只包含配置、�
 | 目标架构与阶段契约 | `docs/bot-glance/engineering/BOT_GLANCE_ARCHITECTURE.md` | Workspace 拆分、多后端契约与验收门禁 |
 | 配置字段、默认值、校验、位置写回 | `crates/bot-glance-core/src/config.rs` + `crates/bot-glance/src/settings/` + `plugins/bot-glance-dsh-plugin/lib/schema.js` | 原生设置页与 DSH 外观插件共用 `config.toml`；`Config::save_full` 保留未知节与既有位置；DSH 插件只读写 7 个外观字段 |
 | 配置目录与私有文件权限 | `crates/bot-glance-core/src/auth.rs` 的 `config_dir` + `plugins/bot-glance-dsh-plugin/lib/config-file.js` 的 `resolveConfigDirectory` | 两侧都实现 XDG/HOME 规则，目录统一为 `bot-glance` |
-| 多后端契约与实现 | `crates/bot-glance-core/src/backend/{mod,manager,dsh,alma}.rs` | 契约（`BackendId`、`BackendCapabilities`、`BackendDetection`、`PluginState`、`BotProfile`、`BotRunState`、`BotEvent`、`PendingAction`、`PetAction::{Say,Emote,Remind}` 与 `BackendAdapter`/`BotClient`/`PluginInstaller`）及 `BackendManager`、`DshBackend`（DSH bridge 事件桥接）、`AlmaBackend`（HTTP 控制 + WS `/ws/threads` + Unix Socket 宠物桥；`activate_thread` 仅激活线程） |
+| 多后端契约与实现 | `crates/bot-glance-core/src/backend/{mod,manager,dsh,alma}.rs` | 契约（`BackendId`、`BackendCapabilities`、`BackendDetection`、`PluginState`、`BotProfile`、`BotRunState`、`BotEvent`、`PendingAction`、`PetAction::{Say,Emote,Remind}` 与 `BackendAdapter`/`BotClient`/`PluginInstaller`）及 `BackendManager`、`DshBackend`（DSH bridge 事件桥接）、`AlmaBackend`（HTTP 控制 + WS `/ws/threads` + Unix Socket 宠物桥；打开 Alma 会话走 `alma://thread/<id>` 桌面深链） |
 | 多后端运行时与 Quick Prompt 目标路由 | `crates/bot-glance/src/backend_runtime.rs` | `BackendManager` 事件泵、动态启停后端、Quick Prompt 多 Bot 目标状态（`Auto` / 固定 `backend + bot_id`）与 Alma 线程激活回调 |
 | DSH API 与事件契约 | `references/DSH_API_NOTES.md` | 忽略在 git 外，源自本机 DSH 源码快照 |
 | 登录 URL、cookie 形状与 authority | `crates/bot-glance-core/src/auth.rs` | WebView 与原生桥都消费这里的解析结果 |

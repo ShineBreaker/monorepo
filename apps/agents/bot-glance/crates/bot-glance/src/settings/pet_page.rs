@@ -3,7 +3,7 @@
 
 use super::model::save_error_line;
 use super::{
-    body_label, choice_card, connect_entry_save, flow_box, heading_label, muted_label,
+    body_label, choice_card, connect_entry_save, flow_box, heading_label, icon_tile, muted_label,
     open_with_default_app, page_shell, row_divider, secondary_button, section_card, setting_row,
     settings_entry, settings_spin_button, settings_value_label, texture_preview,
 };
@@ -23,7 +23,7 @@ pub struct PetPage {
     widget_card: gtk4::Box,
     assets_card: gtk4::Box,
     updating: Rc<Cell<bool>>,
-    form_choices: Vec<(CompanionMode, gtk4::Button, gtk4::Box)>,
+    form_choices: Vec<(CompanionMode, gtk4::Button, gtk4::CenterBox)>,
     form_status: gtk4::Label,
     pets_flow: gtk4::FlowBox,
     pets_missing: gtk4::Box,
@@ -101,13 +101,7 @@ impl PetPage {
             ] {
                 let content = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
                 content.set_valign(gtk4::Align::Start);
-                let icon_tile = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-                icon_tile.add_css_class("dsh-choice-icon");
-                icon_tile.set_halign(gtk4::Align::Start);
-                icon_tile.set_valign(gtk4::Align::Center);
-                icon_tile.set_size_request(44, 44);
-                icon_tile.append(&icons::widget(icon, 24));
-                content.append(&icon_tile);
+                content.append(&icon_tile(icon, 24, 44, "dsh-choice-icon"));
                 let title_label = gtk4::Label::new(Some(&title_text));
                 title_label.add_css_class("dsh-choice-title");
                 title_label.set_xalign(0.0);
@@ -136,12 +130,7 @@ impl PetPage {
             let pets_missing = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
             pets_missing.add_css_class("dsh-empty-state");
             pets_missing.set_valign(gtk4::Align::Center);
-            let missing_icon = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-            missing_icon.add_css_class("dsh-choice-icon");
-            missing_icon.set_valign(gtk4::Align::Center);
-            missing_icon.set_size_request(40, 40);
-            missing_icon.append(&icons::widget(Icon::Companion, 22));
-            pets_missing.append(&missing_icon);
+            pets_missing.append(&icon_tile(Icon::Companion, 22, 40, "dsh-choice-icon"));
             pets_missing.append(&muted_label(&i18n::t("wt.settings.pets_missing")));
             pets_missing.set_visible(false);
             pet_details_card.append(&pets_flow);

@@ -97,7 +97,7 @@ The context menu varies with state: **Open main window** is shown only when the 
 ### Session Notifications (Toasts)
 - **Needs input / Error**: Sticky native toast beside the companion until dismissed or clicked.
 - **Done**: Auto-dismisses after `widget.done_toast_secs` (default `6` seconds; `0` disables).
-- Clicking a DSH toast opens the main window and jumps straight to that session. Clicking an Alma toast calls `POST /api/threads/<id>/activate` through `AlmaBackend::activate_thread` and shows a localized hint to switch to the Alma window; it does not fake desktop focus.
+- Clicking a DSH toast opens the main window and jumps straight to that session. Clicking an Alma toast opens the Alma desktop window on that thread through the registered `alma://thread/<id>` URL scheme (with no thread id it only brings Alma to the front). The Quick Prompt open button follows the selected target: an Alma Bot opens Alma's window/thread, while a DSH target opens the DSH main window when available.
 
 ### Settings Center
 `bot-glance --open-settings` (or *Settings* in the tray/context menu) opens a native GTK4 window with four pages. It does not depend on WebKit and works without any enabled backend:

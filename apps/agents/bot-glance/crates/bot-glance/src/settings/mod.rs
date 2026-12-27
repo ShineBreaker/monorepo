@@ -409,23 +409,40 @@ pub(crate) fn selectable_chip(label: &str, selected: bool) -> gtk4::Button {
     button
 }
 
+/// 固定尺寸的矢量图标底座：用 `CenterBox` 让图标在两轴上真正居中。
+/// 普通 `GtkBox` 的主轴按起点排布非扩展子项，会把图标挤出方块中心。
+pub(crate) fn icon_tile(
+    icon: Icon,
+    icon_size: i32,
+    tile_size: i32,
+    css_class: &str,
+) -> gtk4::CenterBox {
+    let tile = gtk4::CenterBox::new();
+    tile.add_css_class(css_class);
+    tile.set_size_request(tile_size, tile_size);
+    tile.set_halign(gtk4::Align::Start);
+    tile.set_valign(gtk4::Align::Center);
+    tile.set_center_widget(Some(&icons::widget(icon, icon_size)));
+    tile
+}
+
 /// 可选择的图形卡片：实心表面 + 选中强调色外圈与右上角勾选徽标。
 pub(crate) fn choice_card(
     content: &impl IsA<gtk4::Widget>,
     label: &str,
-) -> (gtk4::Button, gtk4::Box) {
+) -> (gtk4::Button, gtk4::CenterBox) {
     let button = gtk4::Button::new();
     button.add_css_class("dsh-choice-card");
     button.update_property(&[gtk4::accessible::Property::Label(label)]);
     let overlay = gtk4::Overlay::new();
     overlay.set_child(Some(content));
-    let check = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    let check = gtk4::CenterBox::new();
     check.add_css_class("dsh-choice-check");
     check.set_halign(gtk4::Align::End);
     check.set_valign(gtk4::Align::Start);
     check.set_size_request(20, 20);
     check.set_can_target(false);
-    check.append(&icons::widget(Icon::Check, 12));
+    check.set_center_widget(Some(&icons::widget(Icon::Check, 12)));
     check.set_visible(false);
     overlay.add_overlay(&check);
     button.set_child(Some(&overlay));

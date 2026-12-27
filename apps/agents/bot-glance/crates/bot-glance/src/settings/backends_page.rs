@@ -6,7 +6,7 @@ use super::model::{
     DefaultTargetMode, DetectTicket, RowCommandTracker, StatusBadgeKind,
 };
 use super::{
-    body_label, connect_entry_save, field_label, flow_box, heading_label, muted_label,
+    body_label, connect_entry_save, field_label, flow_box, heading_label, icon_tile, muted_label,
     open_with_default_app, page_shell, row_divider, secondary_button, section_card,
     selectable_chip, setting_row, settings_entry, settings_switch,
 };
@@ -15,7 +15,7 @@ use crate::backend_runtime::{
     BackendStatusSnapshot, PromptTarget, RuntimeCommand, RuntimeOutcome,
 };
 use crate::i18n;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use bot_glance_core::backend::{BackendDetection, BackendId, BotProfile, PluginState};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -693,12 +693,7 @@ fn build_row(
     top.add_css_class("dsh-settings-switch-row");
     top.set_valign(gtk4::Align::Center);
 
-    let mark = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    mark.add_css_class("dsh-backend-mark");
-    mark.set_valign(gtk4::Align::Center);
-    mark.set_size_request(40, 40);
-    mark.append(&icons::widget(backend_icon(id), 22));
-    top.append(&mark);
+    top.append(&icon_tile(backend_icon(id), 22, 40, "dsh-backend-mark"));
 
     let info = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     info.set_hexpand(true);

@@ -1,6 +1,8 @@
 {
   "wt.prompt.close_tooltip": "关闭",
   "wt.prompt.open_in_main": "在主窗口打开",
+  "wt.prompt.open_in_alma": "在 Alma 中打开",
+  "wt.prompt.open_in_dsh": "在 DSH 主窗口中打开",
   "wt.prompt.path_chip": "{path} ×",
   "wt.prompt.send": "发送",
   "wt.prompt.sending": "发送中…",
@@ -67,8 +69,6 @@
   "wt.bot.state_working": "工作中",
   "wt.widget.tooltip_bot": "{backend} · {bot} · {status}",
   "wt.widget.menu_settings": "设置中心",
-  "wt.backend.alma_thread_activated": "已在 Alma 激活对应会话，请切换到 Alma 窗口查看",
-  "wt.backend.alma_thread_activate_failed": "激活 Alma 会话失败：{reason}",
   "wt.backend.detection_ready": "就绪（{bots_count} 个 Bot）",
   "wt.backend.detection_not_installed": "未安装后端",
   "wt.backend.detection_stopped": "后端服务未运行",

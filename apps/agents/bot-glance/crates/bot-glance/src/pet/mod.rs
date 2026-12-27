@@ -3099,17 +3099,19 @@ impl PetWorld {
             }
             return;
         }
-        let bot_name = crate::runtime()
-            .and_then(|runtime| {
-                runtime
-                    .prompt_target_state()
-                    .bots
-                    .into_iter()
-                    .find(|bot| {
-                        bot.backend == backend && (bot.bot_id == bot_id || bot.slug == bot_id)
-                    })
-                    .map(|bot| bot.name)
+        // Alma 插件事件里的 bot 标识可能是 threadId：同时按 bot_id / slug / dm_thread_id 匹配 Bot。
+        let profile = crate::runtime().and_then(|runtime| {
+            runtime.prompt_target_state().bots.into_iter().find(|bot| {
+                bot.backend == backend
+                    && (bot.bot_id == bot_id
+                        || bot.slug == bot_id
+                        || (backend == BackendId::Alma
+                            && bot.dm_thread_id.as_deref() == Some(bot_id)))
             })
+        });
+        let bot_name = profile
+            .as_ref()
+            .map(|bot| bot.name.clone())
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| bot_id.to_owned());
         let thread_id = (backend == BackendId::Alma)

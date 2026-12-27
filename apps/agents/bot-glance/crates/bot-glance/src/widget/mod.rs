@@ -99,8 +99,8 @@ pub struct Actions {
     pub select_prompt_target: Rc<dyn Fn(PromptTarget)>,
     /// 静默刷新已启用后端的 Bot 列表，并在完成后回调 UI 更新下拉项。
     pub refresh_prompt_targets: RefreshPromptTargetsFn,
-    /// 点击 Alma Toast 时激活对应线程。
-    pub activate_alma_thread: Rc<dyn Fn(String)>,
+    /// 打开 Alma 主窗口并前置；带线程 id 时直达对应会话（Toast 与 Quick Prompt 共用）。
+    pub open_alma_thread: Rc<dyn Fn(Option<String>)>,
 }
 
 impl Actions {
@@ -121,7 +121,7 @@ impl Actions {
             prompt_target_state: Rc::new(PromptTargetState::default),
             select_prompt_target: Rc::new(|_| {}),
             refresh_prompt_targets: Rc::new(|done| done()),
-            activate_alma_thread: Rc::new(|_| {}),
+            open_alma_thread: Rc::new(|_| {}),
         }
     }
 }
@@ -437,7 +437,11 @@ impl Widget {
                     .bots
                     .into_iter()
                     .find(|bot| {
-                        bot.backend == backend && (bot.bot_id == bot_id || bot.slug == bot_id)
+                        bot.backend == backend
+                            && (bot.bot_id == bot_id
+                                || bot.slug == bot_id
+                                || (backend == BackendId::Alma
+                                    && bot.dm_thread_id.as_deref() == Some(bot_id)))
                     })
                     .map(|bot| bot.name)
             })
