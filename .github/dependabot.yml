@@ -44,6 +44,7 @@ updates:
   - package-ecosystem: "cargo"
     directories:
       - "/apps/agents/bot-glance"
+      - "/apps/agents/dsh-tui"
       - "/apps/games/termania"
     schedule:
       interval: "weekly"

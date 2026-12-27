@@ -25,9 +25,10 @@ export const MENU = [
 export const DOC_ROOTS = [
   { id: 'repo', label: 'REPO', title: '仓库级', path: '' },
   { id: 'agenote', label: 'AGENOTE', title: 'agenote', path: 'agenote' },
+  { id: 'bot-glance', label: 'BOT-GLANCE', title: 'bot-glance', path: 'bot-glance' },
   { id: 'crossinbox', label: 'CROSSINBOX', title: 'crossinbox', path: 'crossinbox' },
   { id: 'dakala', label: 'DAKALA', title: 'dakala', path: 'dakala' },
-  { id: 'dsh-glance', label: 'DSH-GLANCE', title: 'dsh-glance', path: 'dsh-glance' },
+  { id: 'dsh-tui', label: 'DSH-TUI', title: 'dsh-tui', path: 'dsh-tui' },
   { id: 'guix-center', label: 'GUIX-CENTER', title: 'guix-center', path: 'guix-center' },
   { id: 'lzsync', label: 'LZSYNC', title: 'LZSync', path: 'lzsync' },
   { id: 'nosd', label: 'NOSD', title: 'nosd', path: 'nosd-monorepo' },

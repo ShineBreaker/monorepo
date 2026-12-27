@@ -131,7 +131,7 @@ jobs:
       - name: Install Agenote Emacs compiler
         if: matrix.profile == 'python'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends emacs-nox
-      - name: Install dsh-glance native dependencies
+      - name: Install bot-glance native dependencies
         if: matrix.profile == 'rust-desktop'
         run: |
           sudo apt-get update
@@ -141,12 +141,12 @@ jobs:
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             wayland-protocols libwayland-dev libwayland-bin
       - name: Set up Rust toolchain
-        if: matrix.profile == 'rust-desktop' || matrix.profile == 'rust-audio'
+        if: matrix.profile == 'rust' || matrix.profile == 'rust-desktop' || matrix.profile == 'rust-audio'
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - name: Cache Rust build dependencies
-        if: matrix.profile == 'rust-desktop' || matrix.profile == 'rust-audio'
+        if: matrix.profile == 'rust' || matrix.profile == 'rust-desktop' || matrix.profile == 'rust-audio'
         uses: actions/cache@v6
         with:
           path: |

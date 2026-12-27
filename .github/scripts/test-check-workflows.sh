@@ -46,8 +46,8 @@ jobs:
       - run: cp app.apk resources/windows-amd64/
       - run: echo "see CHANGELOG.md" > CHANGELOG.md
       - run: bash packaging/build-rpm.sh
-        working-directory: apps/agents/dsh-glance
-      - run: cd ../../agents/dsh-glance && bash packaging/build-rpm.sh
+        working-directory: apps/agents/bot-glance
+      - run: cd ../../agents/bot-glance && bash packaging/build-rpm.sh
       - run: bash .github/scripts/release.sh
         working-directory: ${{ github.workspace }}
       - run: ./gradlew assembleRelease

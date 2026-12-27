@@ -364,34 +364,34 @@ jobs:
             create "$TAG" "$PROJECT $version" android-release-assets/release-notes.md false false \
             android-release-assets/$PROJECT-$version.apk
 
-  dsh-glance-preflight:
+  bot-glance-preflight:
     needs: route
-    if: needs.route.outputs.profile == 'dsh-glance'
+    if: needs.route.outputs.profile == 'bot-glance'
     runs-on: ubuntu-26.04
     env:
       TAG: ${{  needs.route.outputs.tag }}
     defaults:
       run:
-        working-directory: apps/agents/dsh-glance
+        working-directory: apps/agents/bot-glance
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{  needs.route.outputs.tag }}
           persist-credentials: false
       - name: Validate tag, versions and changelog
-        run: node scripts/release.mjs check --tag "${TAG#dsh-glance-}"
+        run: node scripts/release.mjs check --tag "${TAG#bot-glance-}"
 
-  dsh-glance-verify:
-    needs: [route, dsh-glance-preflight]
-    if: needs.route.outputs.profile == 'dsh-glance'
+  bot-glance-verify:
+    needs: [route, bot-glance-preflight]
+    if: needs.route.outputs.profile == 'bot-glance'
     uses: ./.github/workflows/monorepo-ci.yml
     with:
-      project: dsh-glance
+      project: bot-glance
       ref: ${{  needs.route.outputs.tag }}
 
-  dsh-glance-package-linux:
-    needs: [route, dsh-glance-preflight, dsh-glance-verify]
-    if: needs.route.outputs.profile == 'dsh-glance'
+  bot-glance-package-linux:
+    needs: [route, bot-glance-preflight, bot-glance-verify]
+    if: needs.route.outputs.profile == 'bot-glance'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -417,29 +417,29 @@ jobs:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/src
-            apps/agents/dsh-glance/target
-          key: cargo-${{  runner.os }}-dsh-glance-${{  hashFiles('apps/agents/dsh-glance/Cargo.lock') }}
-          restore-keys: cargo-${{  runner.os }}-dsh-glance-
+            apps/agents/bot-glance/target
+          key: cargo-${{  runner.os }}-bot-glance-${{  hashFiles('apps/agents/bot-glance/Cargo.lock') }}
+          restore-keys: cargo-${{  runner.os }}-bot-glance-
       - name: Build release binary
-        working-directory: apps/agents/dsh-glance
+        working-directory: apps/agents/bot-glance
         run: cargo build --release --locked
       - name: Build Debian package
-        working-directory: apps/agents/dsh-glance
+        working-directory: apps/agents/bot-glance
         run: bash packaging/build-deb.sh
       - name: Build AppImage
-        working-directory: apps/agents/dsh-glance
+        working-directory: apps/agents/bot-glance
         run: bash packaging/build-appimage.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: dsh-glance-package-linux
+          name: bot-glance-package-linux
           path: |
-            apps/agents/dsh-glance/dist/*.deb
-            apps/agents/dsh-glance/dist/*.AppImage
+            apps/agents/bot-glance/dist/*.deb
+            apps/agents/bot-glance/dist/*.AppImage
           if-no-files-found: error
 
-  dsh-glance-package-rpm:
-    needs: [route, dsh-glance-preflight, dsh-glance-verify]
-    if: needs.route.outputs.profile == 'dsh-glance'
+  bot-glance-package-rpm:
+    needs: [route, bot-glance-preflight, bot-glance-verify]
+    if: needs.route.outputs.profile == 'bot-glance'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -447,7 +447,7 @@ jobs:
           ref: ${{  needs.route.outputs.tag }}
           persist-credentials: false
       - name: Build RPM inside Fedora 44
-        working-directory: apps/agents/dsh-glance
+        working-directory: apps/agents/bot-glance
         run: |
           docker run --rm -v "$PWD:/src" -w /src registry.fedoraproject.org/fedora:44 bash -c '
             set -eux
@@ -465,13 +465,13 @@ jobs:
           '
       - uses: actions/upload-artifact@v7
         with:
-          name: dsh-glance-package-rpm
-          path: apps/agents/dsh-glance/dist/*.rpm
+          name: bot-glance-package-rpm
+          path: apps/agents/bot-glance/dist/*.rpm
           if-no-files-found: error
 
-  dsh-glance-release-build:
-    needs: [route, dsh-glance-preflight, dsh-glance-verify, dsh-glance-package-linux, dsh-glance-package-rpm]
-    if: needs.route.outputs.profile == 'dsh-glance'
+  bot-glance-release-build:
+    needs: [route, bot-glance-preflight, bot-glance-verify, bot-glance-package-linux, bot-glance-package-rpm]
+    if: needs.route.outputs.profile == 'bot-glance'
     runs-on: ubuntu-26.04
     env:
       TAG: ${{  needs.route.outputs.tag }}
@@ -482,32 +482,32 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: dsh-glance-package-*
+          pattern: bot-glance-package-*
           path: dist
           merge-multiple: true
       - name: Assemble packages, source and release notes
         working-directory: ${{  github.workspace }}
         run: |
           set -euo pipefail
-          VERSION="${TAG#dsh-glance-v}"
+          VERSION="${TAG#bot-glance-v}"
           mkdir -p release-assets
           mv dist/* release-assets/
-          git archive --format=tar.gz --prefix="dsh-glance-${VERSION}/" \
-            -o "release-assets/dsh-glance-${VERSION}.tar.gz" HEAD:apps/agents/dsh-glance
+          git archive --format=tar.gz --prefix="bot-glance-${VERSION}/" \
+            -o "release-assets/bot-glance-${VERSION}.tar.gz" HEAD:apps/agents/bot-glance
           (cd release-assets && sha256sum * > SHA256SUMS)
-          node apps/agents/dsh-glance/scripts/release.mjs notes "${TAG#dsh-glance-}" > release-notes.md
+          node apps/agents/bot-glance/scripts/release.mjs notes "${TAG#bot-glance-}" > release-notes.md
           mkdir -p release-output/assets
           mv release-assets/* release-output/assets/
           mv release-notes.md release-output/release-notes.md
       - uses: actions/upload-artifact@v7
         with:
-          name: dsh-glance-release
+          name: bot-glance-release
           path: release-output/
           if-no-files-found: error
 
-  dsh-glance-publish:
-    needs: [route, dsh-glance-release-build]
-    if: needs.route.outputs.profile == 'dsh-glance'
+  bot-glance-publish:
+    needs: [route, bot-glance-release-build]
+    if: needs.route.outputs.profile == 'bot-glance'
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -521,7 +521,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: dsh-glance-release
+          name: bot-glance-release
           path: release-output
       - name: Create GitHub Release
         env:
@@ -529,11 +529,97 @@ jobs:
           GH_REPO: ${{  github.repository }}
         run: |
           set -euo pipefail
-          VERSION="${TAG#dsh-glance-v}"
+          VERSION="${TAG#bot-glance-v}"
           prerelease=false
           if [[ "$VERSION" == *-* ]]; then prerelease=true; fi
           bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
-            create "$TAG" "dsh-glance v${VERSION}" release-output/release-notes.md true "$prerelease" \
+            create "$TAG" "bot-glance v${VERSION}" release-output/release-notes.md true "$prerelease" \
+            release-output/assets/*
+
+  dsh-tui-preflight:
+    needs: route
+    if: needs.route.outputs.profile == 'dsh-tui'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    defaults:
+      run:
+        working-directory: apps/agents/dsh-tui
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Validate tag, versions and changelog
+        run: node scripts/release.mjs check --tag "${TAG#dsh-tui-}"
+
+  dsh-tui-verify:
+    needs: [route, dsh-tui-preflight]
+    if: needs.route.outputs.profile == 'dsh-tui'
+    uses: ./.github/workflows/monorepo-ci.yml
+    with:
+      project: dsh-tui
+      ref: ${{  needs.route.outputs.tag }}
+
+  dsh-tui-release-build:
+    needs: [route, dsh-tui-preflight, dsh-tui-verify]
+    if: needs.route.outputs.profile == 'dsh-tui'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
+      - name: Assemble source and release notes
+        working-directory: ${{  github.workspace }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#dsh-tui-v}"
+          mkdir -p release-output/assets
+          git archive --format=tar.gz --prefix="dsh-tui-${VERSION}/" \
+            -o "release-output/assets/dsh-tui-${VERSION}.tar.gz" HEAD:apps/agents/dsh-tui
+          (cd release-output/assets && sha256sum "dsh-tui-${VERSION}.tar.gz" > SHA256SUMS)
+          node apps/agents/dsh-tui/scripts/release.mjs notes "${TAG#dsh-tui-}" > release-output/release-notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dsh-tui-release
+          path: release-output/
+          if-no-files-found: error
+
+  dsh-tui-publish:
+    needs: [route, dsh-tui-release-build]
+    if: needs.route.outputs.profile == 'dsh-tui'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.event.repository.default_branch }}
+          path: .monorepo-tools
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: dsh-tui-release
+          path: release-output
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{  github.token }}
+          GH_REPO: ${{  github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#dsh-tui-v}"
+          prerelease=false
+          if [[ "$VERSION" == *-* ]]; then prerelease=true; fi
+          bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
+            create "$TAG" "dsh-tui v${VERSION}" release-output/release-notes.md true "$prerelease" \
             release-output/assets/*
 
   guix-center-release-build:

@@ -21,14 +21,25 @@ packages = [
 ]
 
 [[project]]
-name = "dsh-glance"
-path = "apps/agents/dsh-glance"
-taskfile = "apps/agents/dsh-glance/justfile"
+name = "bot-glance"
+path = "apps/agents/bot-glance"
+taskfile = "apps/agents/bot-glance/justfile"
 kind = "rust"
 ci_profile = "rust-desktop"
 ci_runner = "ubuntu-26.04"
-release_profile = "dsh-glance"
-release_prefixes = ["dsh-glance-v"]
+watch_paths = ["docs/bot-glance", "modules/monorepo/packages/bot-glance.scm"]
+release_profile = "bot-glance"
+release_prefixes = ["bot-glance-v"]
+
+[[project]]
+name = "dsh-tui"
+path = "apps/agents/dsh-tui"
+taskfile = "apps/agents/dsh-tui/justfile"
+kind = "rust"
+ci_profile = "rust"
+watch_paths = ["docs/dsh-tui", "modules/monorepo/packages/dsh-tui.scm"]
+release_profile = "dsh-tui"
+release_prefixes = ["dsh-tui-v"]
 
 [[project]]
 name = "pi-ui"
