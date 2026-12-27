@@ -7,25 +7,24 @@
 
   <g clip-path="url(#squircleClip)">
     <rect x="24" y="24" width="464" height="464" fill="#0E9C8B" />
-    <circle cx="256" cy="282" r="186" fill="#16AD9A" />
+    <circle cx="256" cy="256" r="194" fill="#16AD9A" />
   </g>
 
-  <!-- Friendly bot-bubble companion: antenna -->
-  <rect x="248" y="120" width="16" height="72" rx="8" fill="#FFF7E6" />
-  <circle cx="256" cy="106" r="28" fill="#FFC24B" />
+  <!-- 居中对话气泡伙伴：主体以 (256,256) 为视觉重心 -->
+  <rect x="108" y="150" width="296" height="212" rx="92" fill="#FFF7E6" />
+  <path d="M188 346 C170 372 158 394 174 392 C196 390 220 372 244 352 Z" fill="#FFF7E6" />
 
-  <!-- Speech-bubble head with a soft bottom-left tail -->
-  <path d="M156 366 C148 394 142 412 156 410 C170 408 196 394 224 380 Z" fill="#FFF7E6" />
-  <rect x="108" y="176" width="296" height="212" rx="92" fill="#FFF7E6" />
+  <!-- 目光与微笑整体对齐中心 -->
+  <rect x="204" y="216" width="44" height="64" rx="22" fill="#123B3A" />
+  <rect x="264" y="216" width="44" height="64" rx="22" fill="#123B3A" />
+  <circle cx="219" cy="234" r="9" fill="#FFF7E6" />
+  <circle cx="279" cy="234" r="9" fill="#FFF7E6" />
 
-  <!-- Glancing eyes: both shifted right toward the next conversation -->
-  <rect x="204" y="242" width="46" height="64" rx="23" fill="#123B3A" />
-  <rect x="278" y="242" width="46" height="64" rx="23" fill="#123B3A" />
-  <circle cx="220" cy="260" r="9" fill="#FFF7E6" />
-  <circle cx="294" cy="260" r="9" fill="#FFF7E6" />
+  <circle cx="172" cy="300" r="14" fill="#FF9B84" />
+  <circle cx="340" cy="300" r="14" fill="#FF9B84" />
+  <path d="M238 300 Q256 320 274 300" stroke="#123B3A" stroke-width="12" stroke-linecap="round" fill="none" />
 
-  <!-- Warm cheeks and a small smile -->
-  <circle cx="176" cy="326" r="15" fill="#FF9B84" />
-  <circle cx="370" cy="326" r="15" fill="#FF9B84" />
-  <path d="M240 326 Q260 346 280 326" stroke="#123B3A" stroke-width="12" stroke-linecap="round" fill="none" />
+  <!-- 小天线对称居中，点亮视觉焦点 -->
+  <rect x="248" y="108" width="16" height="42" rx="8" fill="#FFF7E6" />
+  <circle cx="256" cy="96" r="22" fill="#FFC24B" />
 </svg>
