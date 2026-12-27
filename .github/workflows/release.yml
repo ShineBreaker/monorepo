@@ -622,6 +622,92 @@ jobs:
             create "$TAG" "dsh-tui v${VERSION}" release-output/release-notes.md true "$prerelease" \
             release-output/assets/*
 
+  dsh-glance-preflight:
+    needs: route
+    if: needs.route.outputs.profile == 'dsh-glance'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    defaults:
+      run:
+        working-directory: apps/agents/dsh-glance
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Validate tag, versions and changelog
+        run: node scripts/release.mjs check --tag "${TAG#dsh-glance-}"
+
+  dsh-glance-verify:
+    needs: [route, dsh-glance-preflight]
+    if: needs.route.outputs.profile == 'dsh-glance'
+    uses: ./.github/workflows/monorepo-ci.yml
+    with:
+      project: dsh-glance
+      ref: ${{  needs.route.outputs.tag }}
+
+  dsh-glance-release-build:
+    needs: [route, dsh-glance-preflight, dsh-glance-verify]
+    if: needs.route.outputs.profile == 'dsh-glance'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
+      - name: Assemble source and release notes
+        working-directory: ${{  github.workspace }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#dsh-glance-v}"
+          mkdir -p release-output/assets
+          git archive --format=tar.gz --prefix="dsh-glance-${VERSION}/" \
+            -o "release-output/assets/dsh-glance-${VERSION}.tar.gz" HEAD:apps/agents/dsh-glance
+          (cd release-output/assets && sha256sum "dsh-glance-${VERSION}.tar.gz" > SHA256SUMS)
+          node apps/agents/dsh-glance/scripts/release.mjs notes "${TAG#dsh-glance-}" > release-output/release-notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dsh-glance-release
+          path: release-output/
+          if-no-files-found: error
+
+  dsh-glance-publish:
+    needs: [route, dsh-glance-release-build]
+    if: needs.route.outputs.profile == 'dsh-glance'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.event.repository.default_branch }}
+          path: .monorepo-tools
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: dsh-glance-release
+          path: release-output
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{  github.token }}
+          GH_REPO: ${{  github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#dsh-glance-v}"
+          prerelease=false
+          if [[ "$VERSION" == *-* ]]; then prerelease=true; fi
+          bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
+            create "$TAG" "dsh-glance v${VERSION}" release-output/release-notes.md true "$prerelease" \
+            release-output/assets/*
+
   guix-center-release-build:
     needs: route
     if: needs.route.outputs.profile == 'guix-center'
