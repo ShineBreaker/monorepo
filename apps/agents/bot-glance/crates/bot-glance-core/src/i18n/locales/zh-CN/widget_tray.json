@@ -141,6 +141,7 @@
   "wt.settings.error_line": "{action}失败（{stage}）：{detail}",
   "wt.settings.runtime_unavailable": "多后端运行时尚未就绪",
   "wt.settings.save_failed": "保存配置失败：{reason}",
+  "wt.settings.save_action": "保存{section}",
   "wt.settings.saved": "已保存并热生效",
   "wt.settings.pet_title": "宠物与形象",
   "wt.settings.pet_description": "设置桌面助手形态、桌宠形象与徽章外观；素材下载不依赖 DSH 插件。",

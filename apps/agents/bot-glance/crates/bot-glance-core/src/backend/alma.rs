@@ -28,6 +28,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -149,6 +150,8 @@ struct AlmaShared {
     dm_cache: Mutex<HashMap<String, String>>,
     subscribers: Mutex<Vec<Sender<BotEvent>>>,
     runtime: Mutex<Option<ActiveRuntime>>,
+    /// 每次启停都会递增；任务只在代际仍属于自己时才清理 socket 文件。
+    runtime_generation: Arc<AtomicU64>,
 }
 
 impl AlmaShared {
@@ -201,15 +204,16 @@ impl AlmaShared {
 
 impl Drop for AlmaShared {
     fn drop(&mut self) {
+        self.runtime_generation.fetch_add(1, Ordering::SeqCst);
         let Ok(mut runtime) = self.runtime.lock() else {
             return;
         };
         if let Some(active) = runtime.take() {
+            let _ = fs::remove_file(&active.socket_path);
             let _ = active.shutdown.send(true);
             for task in active.tasks {
                 task.abort();
             }
-            let _ = fs::remove_file(&active.socket_path);
         }
     }
 }
@@ -242,6 +246,7 @@ impl AlmaBackend {
                 dm_cache: Mutex::new(HashMap::new()),
                 subscribers: Mutex::new(Vec::new()),
                 runtime: Mutex::new(None),
+                runtime_generation: Arc::new(AtomicU64::new(0)),
             }),
         })
     }
@@ -257,19 +262,29 @@ impl AlmaBackend {
     /// 干净停止实时事件流（WS `/ws/threads` 与 Unix Socket 监听）；关闭后端开关时调用。
     /// 重复调用无副作用；之后再次 `subscribe()` 会重新拉起监听。
     pub fn stop_runtime(&self) {
-        let active = match self.shared.runtime.lock() {
-            Ok(mut guard) => guard.take(),
-            Err(poisoned) => poisoned.into_inner().take(),
+        let active = {
+            let mut guard = match self.shared.runtime.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            // 先递增代际：上一代任务退出时失去 socket 清理权，不会误删新监听。
+            self.shared
+                .runtime_generation
+                .fetch_add(1, Ordering::SeqCst);
+            let active = guard.take();
+            if let Some(active) = &active {
+                // 持锁删除旧代际 socket，避免新 ensure_runtime 在删除前绑定同一路径。
+                let _ = fs::remove_file(&active.socket_path);
+            }
+            active
         };
         if let Some(active) = active {
             let _ = active.shutdown.send(true);
             for task in active.tasks {
                 task.abort();
             }
-            let _ = fs::remove_file(&active.socket_path);
         }
     }
-
     /// 激活服务端线程（Alma 唯一可证实的“打开会话”动作，不保证拉起桌面窗口）。
     pub async fn activate_thread(&self, thread_id: &str) -> Result<(), BackendError> {
         let thread = thread_id.trim();
@@ -440,7 +455,7 @@ impl AlmaBackend {
     }
 
     fn ensure_runtime(&self) -> Result<(), BackendError> {
-        let runtime = self
+        let mut runtime = self
             .shared
             .runtime
             .lock()
@@ -449,19 +464,27 @@ impl AlmaBackend {
             return Ok(());
         }
         let ws_url = ws_threads_url(&self.base_url())?;
+        let generation = self
+            .shared
+            .runtime_generation
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_add(1);
         let (shutdown, shutdown_rx) = watch::channel(false);
         let socket_path = self.shared.options.socket_path.clone();
         let weak = Arc::downgrade(&self.shared);
+        let runtime_generation = Arc::clone(&self.shared.runtime_generation);
         let tasks = vec![
             tokio::spawn(run_ws_loop(weak.clone(), ws_url, shutdown_rx.clone())),
-            tokio::spawn(run_unix_socket(weak, socket_path.clone(), shutdown_rx)),
+            tokio::spawn(run_unix_socket(
+                weak,
+                socket_path.clone(),
+                shutdown_rx,
+                generation,
+                runtime_generation,
+            )),
         ];
-        drop(runtime);
-        let mut runtime = self
-            .shared
-            .runtime
-            .lock()
-            .map_err(|_| BackendError::Unavailable("Alma runtime lock poisoned".to_string()))?;
+        // 检查与登记在同一临界区内完成：并发 subscribe 只创建一个 runtime，
+        // 且 stop_runtime 不会落在两次取锁之间留下关不掉的孤儿任务。
         *runtime = Some(ActiveRuntime {
             shutdown,
             tasks,
@@ -1430,6 +1453,8 @@ async fn run_unix_socket(
     shared: Weak<AlmaShared>,
     socket_path: PathBuf,
     mut shutdown: watch::Receiver<bool>,
+    generation: u64,
+    runtime_generation: Arc<AtomicU64>,
 ) {
     if let Some(parent) = socket_path.parent() {
         if !parent.as_os_str().is_empty() && fs::create_dir_all(parent).is_err() {
@@ -1458,7 +1483,9 @@ async fn run_unix_socket(
             }
         }
     }
-    let _ = fs::remove_file(&socket_path);
+    if runtime_generation.load(Ordering::SeqCst) == generation {
+        let _ = fs::remove_file(&socket_path);
+    }
 }
 
 async fn handle_unix_client(shared: Weak<AlmaShared>, stream: tokio::net::UnixStream) {
@@ -2626,6 +2653,118 @@ mod tests {
         }
         assert!(cleaned, "bridge socket should be removed on exit");
         ws_server.abort();
+    }
+
+    async fn wait_for_socket(path: &Path) {
+        for _ in 0..200 {
+            if path.exists() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("unix socket was not created: {}", path.display());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn concurrent_subscribe_and_stop_keep_new_socket_isolated() {
+        use tokio::io::AsyncWriteExt;
+        let socket_dir = temp_dir("runtime-restart");
+        let socket_path = socket_dir.join("bot-glance-alma.sock");
+        let backend = AlmaBackend::with_options(AlmaOptions {
+            url: "http://127.0.0.1:9/".to_owned(),
+            port: None,
+            pid_dir: None,
+            plugin_dir: None,
+            socket_path: socket_path.clone(),
+            installed: Some(true),
+        })
+        .expect("build backend");
+
+        // 并发 subscribe 只应创建一个 ActiveRuntime 与一份 Unix Socket 监听。
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+        let first = {
+            let backend = backend.clone();
+            let barrier = Arc::clone(&barrier);
+            tokio::spawn(async move {
+                barrier.wait().await;
+                backend.subscribe().await
+            })
+        };
+        let second = {
+            let backend = backend.clone();
+            let barrier = Arc::clone(&barrier);
+            tokio::spawn(async move {
+                barrier.wait().await;
+                backend.subscribe().await
+            })
+        };
+        let _stream_a = first.await.expect("join first").expect("first subscribe");
+        let _stream_b = second
+            .await
+            .expect("join second")
+            .expect("second subscribe");
+        wait_for_socket(&socket_path).await;
+        assert!(
+            backend
+                .shared
+                .runtime
+                .lock()
+                .expect("runtime lock")
+                .is_some(),
+            "subscribe should install exactly one runtime"
+        );
+
+        // 停止后 socket 必须清理，且再次订阅建立新代际监听。
+        backend.stop_runtime();
+        assert!(
+            !socket_path.exists(),
+            "stop_runtime must remove the bridge socket"
+        );
+        assert!(
+            backend
+                .shared
+                .runtime
+                .lock()
+                .expect("runtime lock")
+                .is_none(),
+            "stop_runtime must take the active runtime"
+        );
+
+        let stream_c = backend.subscribe().await.expect("resubscribe after stop");
+        wait_for_socket(&socket_path).await;
+        // 留出时间让上一代任务完成退出：代际保护阻止它删除新 socket。
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert!(
+            socket_path.exists(),
+            "old task must not delete the new generation socket"
+        );
+
+        let mut client = tokio::net::UnixStream::connect(&socket_path)
+            .await
+            .expect("connect new socket");
+        let line = json!({"type":"pet_directive","action":"notify","message":"新代际"}).to_string();
+        client
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .expect("write bridge line");
+        client.flush().await.expect("flush bridge line");
+        let event = tokio::time::timeout(Duration::from_secs(2), stream_c.recv())
+            .await
+            .expect("new socket event timeout")
+            .expect("new socket event");
+        assert_eq!(
+            event,
+            BotEvent::PetDirective(PetAction::Say {
+                text: "新代际".to_string(),
+            })
+        );
+
+        backend.stop_runtime();
+        assert!(
+            !socket_path.exists(),
+            "final stop must remove the bridge socket"
+        );
+        let _ = fs::remove_dir_all(&socket_dir);
     }
 
     #[test]

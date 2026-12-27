@@ -24,6 +24,9 @@ const GAP: i32 = 36;
 /// 没有标题时用会话 id 的前几字符代替。
 const SHORT_ID_CHARS: usize = 8;
 
+/// 粘滞提醒队列上限：超出时淘汰最旧条目，避免异常事件洪峰无限增长。
+const MAX_STICKY_NOTICES: usize = 16;
+
 /// 提醒条的语义状态，决定左侧色条使用哪套统一语义色。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum NoticeKind {
@@ -57,6 +60,16 @@ pub(crate) struct Notice {
     pub backend: Option<BackendId>,
     /// Alma 私有线程 id；点击提醒条时传给 `activate_thread`。
     pub thread_id: Option<String>,
+}
+
+/// 把一条粘滞提醒压入队列（同 session 去重），超限时淘汰最旧条目。
+fn enqueue_sticky(sticky: &mut Vec<Notice>, notice: &Notice) {
+    sticky.retain(|kept| kept.session_id != notice.session_id);
+    sticky.push(notice.clone());
+    if sticky.len() > MAX_STICKY_NOTICES {
+        let overflow = sticky.len() - MAX_STICKY_NOTICES;
+        sticky.drain(..overflow);
+    }
 }
 
 /// 把会话事件变成提醒条内容；不该提醒的事件返回 `None`。`Done` 提醒超过 `done_toast_secs`
@@ -501,8 +514,7 @@ impl Toast {
         }
         {
             let mut sticky = self.sticky.borrow_mut();
-            sticky.retain(|kept| kept.session_id != notice.session_id);
-            sticky.push(notice.clone());
+            enqueue_sticky(&mut sticky, notice);
         }
         self.display(notice, at);
     }
@@ -676,7 +688,10 @@ impl Drop for Toast {
 
 #[cfg(test)]
 mod tests {
-    use super::{bot_notice_key, notice, notice_from_bot, place, remaining_at, NoticeKind, SIZE};
+    use super::{
+        bot_notice_key, enqueue_sticky, notice, notice_from_bot, place, remaining_at, Notice,
+        NoticeKind, MAX_STICKY_NOTICES, SIZE,
+    };
     use crate::dsh_client::SessionEvent;
     use crate::i18n;
     use bot_glance_core::backend::{BackendId, BotRunState};
@@ -910,6 +925,34 @@ mod tests {
             remaining_at(deadline, now + Duration::from_millis(4000)),
             Duration::ZERO
         );
+    }
+
+    #[test]
+    fn sticky_queue_caps_oldest_notices_beyond_limit() {
+        let make = |id: usize| Notice {
+            session_id: format!("s-{id}"),
+            title: format!("t-{id}"),
+            status: "waiting".to_owned(),
+            kind: NoticeKind::NeedsInput,
+            auto_hide: None,
+            backend: None,
+            thread_id: None,
+        };
+        let mut sticky = Vec::new();
+        for id in 0..(MAX_STICKY_NOTICES + 4) {
+            enqueue_sticky(&mut sticky, &make(id));
+        }
+        assert_eq!(sticky.len(), MAX_STICKY_NOTICES);
+        assert_eq!(sticky.first().expect("oldest kept").session_id, "s-4");
+        assert_eq!(
+            sticky.last().expect("newest").session_id,
+            format!("s-{}", MAX_STICKY_NOTICES + 3)
+        );
+        // 同 session 重入只保留一条并移到队尾，不占新格。
+        let repeat = make(4);
+        enqueue_sticky(&mut sticky, &repeat);
+        assert_eq!(sticky.len(), MAX_STICKY_NOTICES);
+        assert_eq!(sticky.last().expect("moved to tail").session_id, "s-4");
     }
 
     #[test]

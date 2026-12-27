@@ -468,6 +468,11 @@ button.dsh-settings-danger:hover:not(:disabled) {{
     background-color: {surface_hover};
     color: {error};
 }}
+.dsh-settings-dialog button.dsh-settings-danger {{
+    background-image: none;
+    background-color: {error};
+    color: {surface};
+}}
 entry.dsh-settings-entry,
 .dsh-settings-entry {{
     background-image: none;
@@ -721,6 +726,8 @@ button.dsh-route-pill {
     font-size: 14px;
     font-weight: 500;
 }
+.dsh-settings-dialog { padding: 20px; }
+.dsh-settings-switch-row { min-height: 44px; }
 .dsh-settings-nav-item.is-active { font-weight: 600; }
 .dsh-settings-title { font-size: 20px; font-weight: 700; }
 .dsh-settings-heading { font-size: 15px; font-weight: 600; }
@@ -751,7 +758,7 @@ button.dsh-route-pill {
 }
 .dsh-settings-status-row { min-height: 24px; }
 .dsh-settings-actions { min-height: 44px; }
-.dsh-settings-switch { min-width: 44px; min-height: 44px; }
+.dsh-settings-switch { min-width: 46px; min-height: 26px; }
 "#;
     let light = themed_rules(LIGHT);
     let dark = themed_rules(DARK);

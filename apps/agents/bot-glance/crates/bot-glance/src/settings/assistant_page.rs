@@ -1,7 +1,10 @@
 //! 页 3「助手与交互」：Quick Prompt 默认工作目录、自动新会话间隔、长按拖动阈值、
 //! 完成 Toast 停留时长与 DS-Bot 绑定等助手交互默认项（即时原子写入配置）。
 
-use super::{heading_label, inline_label, muted_label, page_shell, section_card};
+use super::model::save_error_line;
+use super::{
+    connect_entry_save, heading_label, inline_label, muted_label, page_shell, section_card,
+};
 use crate::i18n;
 use gtk4::prelude::*;
 use std::cell::Cell;
@@ -9,6 +12,8 @@ use std::rc::Rc;
 
 pub struct AssistantPage {
     root: gtk4::Box,
+    prompt_card: gtk4::Box,
+    ds_bot_card: gtk4::Box,
     updating: Rc<Cell<bool>>,
     cwd_entry: gtk4::Entry,
     auto_session: gtk4::SpinButton,
@@ -91,6 +96,7 @@ impl AssistantPage {
                 "wt.settings.assistant_ds_bot_title",
             )));
             let ds_bot_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+            ds_bot_row.add_css_class("dsh-settings-switch-row");
             let ds_bot_text = inline_label(&i18n::t("wt.settings.assistant_ds_bot_switch"));
             ds_bot_text.set_hexpand(true);
             let ds_bot_switch = gtk4::Switch::new();
@@ -117,6 +123,8 @@ impl AssistantPage {
 
             let page = Rc::new(Self {
                 root: root.clone(),
+                prompt_card,
+                ds_bot_card,
                 updating,
                 cwd_entry,
                 auto_session,
@@ -127,6 +135,7 @@ impl AssistantPage {
                 feedback,
             });
             page.install_interactions();
+            page.refresh();
             page
         }
     }
@@ -151,11 +160,13 @@ impl AssistantPage {
                 }
                 match crate::update_config(|config| config.pet.default_cwd = value.clone()) {
                     Ok(_) => page.show_saved(),
-                    Err(detail) => page.show_error(&detail),
+                    Err(detail) => {
+                        entry.set_text(&crate::current_config().pet.default_cwd);
+                        page.show_error(&i18n::t("wt.settings.assistant_prompt_title"), &detail);
+                    }
                 }
             };
-            let save_activate = save.clone();
-            self.cwd_entry.connect_activate(move |_| save_activate());
+            connect_entry_save(&self.cwd_entry, save.clone());
             let focus = gtk4::EventControllerFocus::new();
             focus.connect_leave(move |_| save());
             self.cwd_entry.add_controller(focus);
@@ -175,7 +186,11 @@ impl AssistantPage {
                     config.pet.auto_new_session_secs = value;
                 }) {
                     Ok(_) => page.show_saved(),
-                    Err(detail) => page.show_error(&detail),
+                    Err(detail) => {
+                        let persistent = crate::current_config();
+                        page.revert_spin(spin, persistent.pet.auto_new_session_secs as f64);
+                        page.show_error(&i18n::t("wt.settings.assistant_prompt_title"), &detail);
+                    }
                 }
             });
         }
@@ -192,7 +207,14 @@ impl AssistantPage {
                 let value = spin.value().round().clamp(0.0, u64::MAX as f64) as u64;
                 match crate::update_config(|config| config.widget.long_press_ms = value) {
                     Ok(_) => page.show_saved(),
-                    Err(detail) => page.show_error(&detail),
+                    Err(detail) => {
+                        let persistent = crate::current_config();
+                        page.revert_spin(spin, persistent.widget.long_press_ms as f64);
+                        page.show_error(
+                            &i18n::t("wt.settings.assistant_interaction_title"),
+                            &detail,
+                        );
+                    }
                 }
             });
         }
@@ -209,7 +231,14 @@ impl AssistantPage {
                 let value = spin.value().round().clamp(0.0, 3600.0) as u64;
                 match crate::update_config(|config| config.widget.done_toast_secs = value) {
                     Ok(_) => page.show_saved(),
-                    Err(detail) => page.show_error(&detail),
+                    Err(detail) => {
+                        let persistent = crate::current_config();
+                        page.revert_spin(spin, persistent.widget.done_toast_secs as f64);
+                        page.show_error(
+                            &i18n::t("wt.settings.assistant_interaction_title"),
+                            &detail,
+                        );
+                    }
                 }
             });
         }
@@ -225,7 +254,10 @@ impl AssistantPage {
                 let active = switch.is_active();
                 match crate::update_config(|config| config.pet.ds_bot_enabled = active) {
                     Ok(_) => page.show_saved(),
-                    Err(detail) => page.show_error(&detail),
+                    Err(detail) => {
+                        page.revert_switch(switch, crate::current_config().pet.ds_bot_enabled);
+                        page.show_error(&i18n::t("wt.settings.assistant_ds_bot_title"), &detail);
+                    }
                 }
             });
         }
@@ -242,12 +274,13 @@ impl AssistantPage {
                 }
                 match crate::update_config(|config| config.pet.ds_bot_id = value.clone()) {
                     Ok(_) => page.show_saved(),
-                    Err(detail) => page.show_error(&detail),
+                    Err(detail) => {
+                        entry.set_text(&crate::current_config().pet.ds_bot_id);
+                        page.show_error(&i18n::t("wt.settings.assistant_ds_bot_title"), &detail);
+                    }
                 }
             };
-            let save_activate = save.clone();
-            self.ds_bot_id_entry
-                .connect_activate(move |_| save_activate());
+            connect_entry_save(&self.ds_bot_id_entry, save.clone());
             let focus = gtk4::EventControllerFocus::new();
             focus.connect_leave(move |_| save());
             self.ds_bot_id_entry.add_controller(focus);
@@ -272,10 +305,26 @@ impl AssistantPage {
             self.ds_bot_id_entry.set_text(&config.pet.ds_bot_id);
         }
         self.updating.set(false);
+        // 仅 DSH 启用时展示 DSH / DS-Bot 专属配置，纯 Alma 用户不看到绑定表单。
+        let dsh_enabled = config.backends.dsh.enabled;
+        self.prompt_card.set_visible(dsh_enabled);
+        self.ds_bot_card.set_visible(dsh_enabled);
         self.feedback.remove_css_class("dsh-settings-error");
         self.feedback.add_css_class("dsh-settings-muted");
         self.feedback
             .set_label(&i18n::t("wt.settings.assistant_hot_save_note"));
+    }
+
+    fn revert_spin(&self, spin: &gtk4::SpinButton, value: f64) {
+        self.updating.set(true);
+        spin.set_value(value);
+        self.updating.set(false);
+    }
+
+    fn revert_switch(&self, switch: &gtk4::Switch, active: bool) {
+        self.updating.set(true);
+        switch.set_active(active);
+        self.updating.set(false);
     }
 
     fn show_saved(&self) {
@@ -284,12 +333,9 @@ impl AssistantPage {
         self.feedback.set_label(&i18n::t("wt.settings.saved"));
     }
 
-    fn show_error(&self, detail: &str) {
+    fn show_error(&self, section: &str, detail: &str) {
         self.feedback.remove_css_class("dsh-settings-muted");
         self.feedback.add_css_class("dsh-settings-error");
-        self.feedback.set_label(&i18n::t_args(
-            "wt.settings.save_failed",
-            &[("reason", detail)],
-        ));
+        self.feedback.set_label(&save_error_line(section, detail));
     }
 }

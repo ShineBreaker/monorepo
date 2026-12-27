@@ -156,6 +156,68 @@ impl DefaultTargetMode {
     }
 }
 
+/// 表单保存失败的三要素文案：什么操作失败 + 阶段 + 具体原因。
+pub fn save_error_line(section: &str, detail: &str) -> String {
+    let action = i18n::t_args("wt.settings.save_action", &[("section", section)]);
+    i18n::t_args(
+        "wt.settings.error_line",
+        &[
+            ("action", &action),
+            ("stage", &i18n::t("wt.settings.stage_config")),
+            ("detail", detail),
+        ],
+    )
+}
+
+/// 一次全局探测发起时，对某一行后端代际与装载状态的快照。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DetectTicket {
+    generation: u64,
+    loading: bool,
+}
+
+/// 单行后端的命令代际与装载状态机：隔离全局探测与单行启停的异步竞态。
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RowCommandTracker {
+    generation: u64,
+    loading: bool,
+}
+
+impl RowCommandTracker {
+    /// 开始一次单行命令（Enable/Disable/Resync/Uninstall）：递增代际并锁定该行。
+    pub fn begin_command(&mut self) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.loading = true;
+        self.generation
+    }
+
+    pub fn is_loading(&self) -> bool {
+        self.loading
+    }
+
+    /// 单行命令完成：仅代际仍然最新时解锁并返回 true；过期回调不得解锁。
+    pub fn finish_command(&mut self, generation: u64) -> bool {
+        if generation != self.generation {
+            return false;
+        }
+        self.loading = false;
+        true
+    }
+
+    /// 全局探测（DetectAll 等）发起时的行状态快照。
+    pub fn begin_global_detect(&self) -> DetectTicket {
+        DetectTicket {
+            generation: self.generation,
+            loading: self.loading,
+        }
+    }
+
+    /// 全局探测结果是否可应用到本行：行当前不在单行命令中，且代际未落后。
+    pub fn accepts_global_detect(&self, ticket: DetectTicket) -> bool {
+        !self.loading && !ticket.loading && ticket.generation == self.generation
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,5 +335,35 @@ mod tests {
             DefaultTargetMode::from_config_values("", "helper"),
             DefaultTargetMode::FixedBot
         );
+    }
+
+    #[test]
+    fn stale_detect_all_does_not_overwrite_completed_enable() {
+        let mut tracker = RowCommandTracker::default();
+        // 1. 打开页面发起 DetectAll：快照代际 0、非 loading。
+        let stale_detect = tracker.begin_global_detect();
+        // 2. 用户打开开关发起 Enable：代际递增到 1 并锁定；完成后解锁。
+        let enable_generation = tracker.begin_command();
+        assert_eq!(enable_generation, 1);
+        assert!(tracker.finish_command(enable_generation));
+        // 3. 旧 DetectAll 晚到：代际落后，不得把已启用状态盖回旧快照。
+        assert!(!tracker.accepts_global_detect(stale_detect));
+        // 4. 同代际且非 loading 的新 DetectAll 结果仍可应用。
+        let fresh = tracker.begin_global_detect();
+        assert!(tracker.accepts_global_detect(fresh));
+        // 5. 单行命令进行中拒绝任何探测结果，且过期回调不能提前解锁。
+        let generation = tracker.begin_command();
+        assert!(!tracker.accepts_global_detect(fresh));
+        assert!(!tracker.finish_command(enable_generation));
+        assert!(tracker.finish_command(generation));
+        assert!(tracker.accepts_global_detect(tracker.begin_global_detect()));
+    }
+
+    #[test]
+    fn save_error_line_contains_action_stage_and_detail() {
+        let line = save_error_line("测试区", "磁盘只读");
+        assert!(line.contains("测试区"), "{line}");
+        assert!(line.contains("保存配置"), "{line}");
+        assert!(line.contains("磁盘只读"), "{line}");
     }
 }

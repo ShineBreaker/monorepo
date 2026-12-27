@@ -1,7 +1,7 @@
 //! 页 4「通用」：界面语言分段选择、DSH 主窗口偏好（仅启用 DSH 且启用 `dsh-webview` 时显示）、
 //! 配置与日志目录只读信息，以及「重新探测后端」「打开日志目录」次操作。
 
-use super::model::error_line;
+use super::model::{error_line, save_error_line};
 use super::{
     body_label, heading_label, inline_label, muted_label, open_with_default_app, page_shell,
     secondary_button, section_card,
@@ -61,6 +61,7 @@ impl GeneralPage {
             let dsh_section = section_card();
             dsh_section.append(&heading_label(&i18n::t("wt.settings.dsh_window_title")));
             let startup_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+            startup_row.add_css_class("dsh-settings-switch-row");
             let startup_text = body_label(&i18n::t("wt.settings.dsh_open_on_startup"));
             startup_text.set_hexpand(true);
             let open_on_startup = gtk4::Switch::new();
@@ -71,6 +72,7 @@ impl GeneralPage {
             dsh_section.append(&startup_row);
 
             let idle_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+            idle_row.add_css_class("dsh-settings-switch-row");
             let idle_text = body_label(&i18n::t("wt.settings.dsh_idle_destroy"));
             idle_text.set_hexpand(true);
             let idle_destroy_enabled = gtk4::Switch::new();
@@ -153,10 +155,10 @@ impl GeneralPage {
                         page.refresh_language_controls();
                         page.set_feedback(&i18n::t("wt.settings.language_restart_note"), false);
                     }
-                    Err(detail) => page.set_feedback(
-                        &i18n::t_args("wt.settings.save_failed", &[("reason", &detail)]),
-                        true,
-                    ),
+                    Err(detail) => {
+                        let section = i18n::t("wt.settings.language_title");
+                        page.set_feedback(&save_error_line(&section, &detail), true);
+                    }
                 }
             });
         }
@@ -172,10 +174,13 @@ impl GeneralPage {
                 let active = switch.is_active();
                 match crate::update_config(|config| config.main_window.open_on_startup = active) {
                     Ok(_) => page.set_feedback(&i18n::t("wt.settings.saved"), false),
-                    Err(detail) => page.set_feedback(
-                        &i18n::t_args("wt.settings.save_failed", &[("reason", &detail)]),
-                        true,
-                    ),
+                    Err(detail) => {
+                        page.updating.set(true);
+                        switch.set_active(crate::current_config().main_window.open_on_startup);
+                        page.updating.set(false);
+                        let section = i18n::t("wt.settings.dsh_window_title");
+                        page.set_feedback(&save_error_line(&section, &detail), true);
+                    }
                 }
             });
         }
@@ -194,10 +199,15 @@ impl GeneralPage {
                         config.main_window.idle_destroy_enabled = active;
                     }) {
                         Ok(_) => page.set_feedback(&i18n::t("wt.settings.saved"), false),
-                        Err(detail) => page.set_feedback(
-                            &i18n::t_args("wt.settings.save_failed", &[("reason", &detail)]),
-                            true,
-                        ),
+                        Err(detail) => {
+                            page.updating.set(true);
+                            switch.set_active(
+                                crate::current_config().main_window.idle_destroy_enabled,
+                            );
+                            page.updating.set(false);
+                            let section = i18n::t("wt.settings.dsh_window_title");
+                            page.set_feedback(&save_error_line(&section, &detail), true);
+                        }
                     }
                 });
         }
@@ -214,10 +224,15 @@ impl GeneralPage {
                 let value = spin.value().round().clamp(1.0, 86400.0) as u64;
                 match crate::update_config(|config| config.main_window.idle_destroy_secs = value) {
                     Ok(_) => page.set_feedback(&i18n::t("wt.settings.saved"), false),
-                    Err(detail) => page.set_feedback(
-                        &i18n::t_args("wt.settings.save_failed", &[("reason", &detail)]),
-                        true,
-                    ),
+                    Err(detail) => {
+                        updating.set(true);
+                        spin.set_value(
+                            crate::current_config().main_window.idle_destroy_secs as f64,
+                        );
+                        updating.set(false);
+                        let section = i18n::t("wt.settings.dsh_window_title");
+                        page.set_feedback(&save_error_line(&section, &detail), true);
+                    }
                 }
             });
         }

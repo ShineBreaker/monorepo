@@ -1,9 +1,10 @@
 //! 页 2「宠物与形象」：桌面助手形态、已安装桌宠形象选择、桌宠图层与位置、
 //! 徽章尺寸/透明度/图标，以及脱离 DSH 向导的桌宠素材下载/更新管理。
 
+use super::model::save_error_line;
 use super::{
-    body_label, heading_label, inline_label, muted_label, open_with_default_app, page_shell,
-    secondary_button, section_card,
+    body_label, connect_entry_save, heading_label, inline_label, muted_label,
+    open_with_default_app, page_shell, secondary_button, section_card,
 };
 use crate::i18n;
 use crate::icons::{self, Icon};
@@ -14,6 +15,9 @@ use std::rc::Rc;
 
 pub struct PetPage {
     root: gtk4::Box,
+    pets_card: gtk4::Box,
+    layer_card: gtk4::Box,
+    widget_card: gtk4::Box,
     updating: Rc<Cell<bool>>,
     form_pet: gtk4::Button,
     form_badge: gtk4::Button,
@@ -78,7 +82,6 @@ impl PetPage {
             pets_card.append(&pets_box);
             let pets_note = muted_label(&i18n::t("wt.settings.pets_restart_note"));
             pets_card.append(&pets_note);
-            content.append(&pets_card);
 
             // 三、桌宠图层与位置。
             let layer_card = section_card();
@@ -99,7 +102,6 @@ impl PetPage {
             positions_row.append(&pet_positions_label);
             positions_row.append(&reset_pet_positions);
             layer_card.append(&positions_row);
-            content.append(&layer_card);
 
             // 四、徽章形体（极简徽章模式与备用形态）。
             let widget_card = section_card();
@@ -138,7 +140,6 @@ impl PetPage {
                 secondary_button(&i18n::t("wt.settings.reset_widget_position"));
             reset_widget_position.set_halign(gtk4::Align::Start);
             widget_card.append(&reset_widget_position);
-            content.append(&widget_card);
 
             // 五、桌宠素材管理（独立于 DSH 插件，直接调用 Rust 下载器）。
             let assets_card = section_card();
@@ -179,10 +180,17 @@ impl PetPage {
             assets_error_box.append(&assets_error_label);
             assets_error_box.append(&err_actions);
             assets_card.append(&assets_error_box);
+            // 素材管理紧跟形态卡片，默认 680px 窗口首屏直接可见；其余卡片按模式渐进披露。
             content.append(&assets_card);
+            content.append(&pets_card);
+            content.append(&layer_card);
+            content.append(&widget_card);
 
             let page = Rc::new(Self {
                 root: root.clone(),
+                pets_card,
+                layer_card,
+                widget_card,
                 updating,
                 form_pet,
                 form_badge,
@@ -220,10 +228,14 @@ impl PetPage {
             let page = weak.clone();
             self.form_pet.connect_clicked(move |_| {
                 if let Some(page_x) = page.upgrade() {
-                    if let Err(detail) = crate::update_config(|config| config.pet.enabled = true) {
-                        page_x.show_form_status_error(&detail);
+                    match crate::update_config(|config| config.pet.enabled = true) {
+                        Ok(_) => page_x.refresh(),
+                        Err(detail) => {
+                            // 先回滚控件视觉状态，再展示错误横幅，避免被 refresh 覆盖。
+                            page_x.refresh();
+                            page_x.show_form_status_error(&detail);
+                        }
                     }
-                    page_x.refresh();
                 }
             });
         }
@@ -231,10 +243,13 @@ impl PetPage {
             let page = weak.clone();
             self.form_badge.connect_clicked(move |_| {
                 if let Some(page_x) = page.upgrade() {
-                    if let Err(detail) = crate::update_config(|config| config.pet.enabled = false) {
-                        page_x.show_form_status_error(&detail);
+                    match crate::update_config(|config| config.pet.enabled = false) {
+                        Ok(_) => page_x.refresh(),
+                        Err(detail) => {
+                            page_x.refresh();
+                            page_x.show_form_status_error(&detail);
+                        }
                     }
-                    page_x.refresh();
                 }
             });
         }
@@ -242,12 +257,15 @@ impl PetPage {
             let page = weak.clone();
             self.pet_layer_overlay.connect_clicked(move |_| {
                 if let Some(page_x) = page.upgrade() {
-                    if let Err(detail) = crate::update_config(|config| {
+                    match crate::update_config(|config| {
                         config.pet.layer = "overlay".to_owned();
                     }) {
-                        page_x.show_form_status_error(&detail);
+                        Ok(_) => page_x.refresh_layer_controls(),
+                        Err(detail) => {
+                            page_x.refresh_layer_controls();
+                            page_x.show_form_status_error(&detail);
+                        }
                     }
-                    page_x.refresh_layer_controls();
                 }
             });
         }
@@ -255,12 +273,15 @@ impl PetPage {
             let page = weak.clone();
             self.pet_layer_top.connect_clicked(move |_| {
                 if let Some(page_x) = page.upgrade() {
-                    if let Err(detail) = crate::update_config(|config| {
+                    match crate::update_config(|config| {
                         config.pet.layer = "top".to_owned();
                     }) {
-                        page_x.show_form_status_error(&detail);
+                        Ok(_) => page_x.refresh_layer_controls(),
+                        Err(detail) => {
+                            page_x.refresh_layer_controls();
+                            page_x.show_form_status_error(&detail);
+                        }
                     }
-                    page_x.refresh_layer_controls();
                 }
             });
         }
@@ -269,7 +290,6 @@ impl PetPage {
             self.reset_pet_positions.connect_clicked(move |_| {
                 if let Some(page_x) = page.upgrade() {
                     page_x.clear_pet_positions();
-                    page_x.refresh_positions_label();
                 }
             });
         }
@@ -285,6 +305,9 @@ impl PetPage {
                 };
                 let value = spin.value().round() as i32;
                 if let Err(detail) = crate::update_config(|config| config.widget.size = value) {
+                    updating.set(true);
+                    spin.set_value(f64::from(crate::current_config().widget.size));
+                    updating.set(false);
                     page_x.show_form_status_error(&detail);
                 }
             });
@@ -301,6 +324,9 @@ impl PetPage {
                 };
                 let value = scale.value();
                 if let Err(detail) = crate::update_config(|config| config.widget.opacity = value) {
+                    updating.set(true);
+                    scale.set_value(crate::current_config().widget.opacity);
+                    updating.set(false);
                     page_x.show_form_status_error(&detail);
                 }
             });
@@ -316,11 +342,11 @@ impl PetPage {
                 if let Err(detail) =
                     crate::update_config(|config| config.widget.icon_path = value.clone())
                 {
+                    entry.set_text(&crate::current_config().widget.icon_path);
                     page_x.show_form_status_error(&detail);
                 }
             };
-            let save_activate = save.clone();
-            self.widget_icon.connect_activate(move |_| save_activate());
+            connect_entry_save(&self.widget_icon, save.clone());
             let focus = gtk4::EventControllerFocus::new();
             focus.connect_leave(move |_| save());
             self.widget_icon.add_controller(focus);
@@ -354,11 +380,20 @@ impl PetPage {
     pub fn refresh(self: &Rc<Self>) {
         let config = crate::current_config();
         self.refresh_form_controls(&config);
+        self.refresh_visibility(&config);
         self.refresh_layer_controls();
         self.refresh_positions_label();
         self.refresh_widget_controls(&config);
         self.refresh_pets(&config);
         self.refresh_assets_status();
+    }
+
+    /// 按桌面助手形态渐进披露：宠物模式隐藏极简徽章卡片，徽章模式隐藏桌宠专属卡片。
+    fn refresh_visibility(&self, config: &crate::config::Config) {
+        let pet_mode = config.pet.enabled;
+        self.pets_card.set_visible(pet_mode);
+        self.layer_card.set_visible(pet_mode);
+        self.widget_card.set_visible(!pet_mode);
     }
 
     fn refresh_form_controls(&self, config: &crate::config::Config) {
@@ -388,10 +423,9 @@ impl PetPage {
     fn show_form_status_error(&self, detail: &str) {
         self.form_status.remove_css_class("dsh-settings-muted");
         self.form_status.add_css_class("dsh-settings-error");
-        self.form_status.set_label(&i18n::t_args(
-            "wt.settings.save_failed",
-            &[("reason", detail)],
-        ));
+        let section = i18n::t("wt.settings.pet_title");
+        self.form_status
+            .set_label(&save_error_line(&section, detail));
     }
 
     fn refresh_layer_controls(&self) {
@@ -421,15 +455,28 @@ impl PetPage {
         }
     }
 
-    fn clear_pet_positions(&self) {
+    fn clear_pet_positions(self: &Rc<Self>) {
         let Ok(path) = crate::config::config_path() else {
+            self.show_form_status_error(&i18n::t("wt.settings.path_unavailable"));
             return;
         };
         let config = crate::current_config();
         let ids: Vec<String> = config.pet.positions.keys().cloned().collect();
         for id in ids {
             if let Err(error) = crate::config::clear_pet_position(&path, &id) {
-                log::warn!("clear pet position `{id}` failed: {error}");
+                self.refresh_positions_label();
+                self.show_form_status_error(&error.to_string());
+                return;
+            }
+        }
+        match crate::reload_configuration_checked() {
+            Ok(_) => {
+                self.refresh_positions_label();
+                self.set_form_status(&i18n::t("wt.settings.saved"));
+            }
+            Err(detail) => {
+                self.refresh_positions_label();
+                self.show_form_status_error(&detail);
             }
         }
     }
@@ -467,13 +514,18 @@ impl PetPage {
                 let Some(page) = page.upgrade() else {
                     return;
                 };
-                if let Err(detail) =
-                    crate::update_config(|config| config.pet.selected = value.clone())
-                {
-                    page.show_form_status_error(&detail);
+                match crate::update_config(|config| config.pet.selected = value.clone()) {
+                    Ok(_) => {
+                        let config = crate::current_config();
+                        page.refresh_pets(&config);
+                    }
+                    Err(detail) => {
+                        // 先回滚选中高亮，再展示错误横幅。
+                        let config = crate::current_config();
+                        page.refresh_pets(&config);
+                        page.show_form_status_error(&detail);
+                    }
                 }
-                let config = crate::current_config();
-                page.refresh_pets(&config);
             });
             button
         };

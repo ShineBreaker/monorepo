@@ -58,6 +58,12 @@ thread_local! {
     static RUNTIME: RefCell<Option<Rc<backend_runtime::BackendRuntime>>> = const { RefCell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// 单测用配置路径覆盖：线程局部，避免改动进程环境变量影响并行测试。
+    static TEST_CONFIG_PATH: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
+}
+
 /// 桌面伴侣的两种形态：桌宠是增强形态，悬浮徽章是默认/回退形态。
 /// 对连接桥事件、快捷输入、提示条与状态报告的入口都在这里统一分发。
 #[derive(Clone)]
@@ -325,9 +331,27 @@ fn main() -> glib::ExitCode {
 /// 执行一条指令；需要回显给调用方的文本作为返回值。
 fn dispatch(application: &gtk4::Application, command: Command) -> Option<String> {
     match command {
-        Command::OpenMain => main_window(application).show(),
+        Command::OpenMain => {
+            if dsh_main_available() {
+                main_window(application).show();
+            } else {
+                log::info!(
+                    "--open-main ignored: DSH main window unavailable; opening backend settings"
+                );
+                settings::open_settings(settings::SettingsPage::Backends);
+            }
+        }
         Command::OpenSettings => settings::open_settings(settings::SettingsPage::Backends),
-        Command::OpenSession(session_id) => main_window(application).open_session(&session_id),
+        Command::OpenSession(session_id) => {
+            if dsh_main_available() {
+                main_window(application).open_session(&session_id);
+            } else {
+                log::info!(
+                    "--open-session ignored: DSH main window unavailable; opening backend settings"
+                );
+                settings::open_settings(settings::SettingsPage::Backends);
+            }
+        }
         Command::TogglePrompt => {
             log::info!("command: toggle the quick prompt");
             toggle_prompt();
@@ -396,16 +420,44 @@ pub(crate) fn gtk_application() -> Option<gtk4::Application> {
     APPLICATION.with(|slot| slot.borrow().clone())
 }
 
+/// 打开 DSH 主窗口的守卫结果：不可用时温和降级到后端设置页，不强拉空 WebKit 窗口。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum MainWindowRequest {
+    Open,
+    DegradeToSettings,
+}
+
+fn main_window_request(available: bool) -> MainWindowRequest {
+    if available {
+        MainWindowRequest::Open
+    } else {
+        MainWindowRequest::DegradeToSettings
+    }
+}
+
+/// 统一守卫的「打开主窗口」入口：菜单/托盘/Quick Prompt 都走这里。
+pub(crate) fn open_main_or_degrade() {
+    match main_window_request(dsh_main_available()) {
+        MainWindowRequest::Open => open_dsh_main_window(),
+        MainWindowRequest::DegradeToSettings => {
+            log::info!(
+                "DSH main window unavailable (feature disabled or backend off); opening backend settings"
+            );
+            settings::open_settings(settings::SettingsPage::Backends);
+        }
+    }
+}
+
 /// 打开 DSH 主窗口（仅 `dsh-webview` feature 且 DSH 后端启用时有入口）。
 pub(crate) fn open_dsh_main_window() {
     if !dsh_main_available() {
+        log::debug!("open_dsh_main_window skipped: DSH main window unavailable");
         return;
     }
     if let Some(application) = gtk_application() {
         main_window(&application).show();
     }
 }
-
 /// 配置只加载一次；读不出来时用默认值继续，连接比配置文件更要紧。
 fn load_config() -> Rc<config::Config> {
     let config = match config::Config::load() {
@@ -460,7 +512,7 @@ fn apply_config_effects(config: &Rc<config::Config>, previous_language: Option<S
 
 /// 从磁盘读取配置并应用到内存；失败保留现场并返回原因。
 pub(crate) fn reload_configuration_checked() -> Result<Rc<config::Config>, String> {
-    let path = config::config_path().map_err(|error| error.to_string())?;
+    let path = reload_config_path().map_err(|error| error.to_string())?;
     // 配置文件被删掉时 `Config::load` 会重新写一份默认配置；热重载不能因此把正在用的设置退回默认值。
     if !path.is_file() {
         return Err(i18n::t_args(
@@ -468,7 +520,7 @@ pub(crate) fn reload_configuration_checked() -> Result<Rc<config::Config>, Strin
             &[("path", &path.display().to_string())],
         ));
     }
-    let config = Rc::new(config::Config::load().map_err(|error| error.to_string())?);
+    let config = Rc::new(config::Config::load_from_path(&path).map_err(|error| error.to_string())?);
     let previous_language = CONFIG.with(|slot| {
         slot.borrow()
             .as_ref()
@@ -477,6 +529,40 @@ pub(crate) fn reload_configuration_checked() -> Result<Rc<config::Config>, Strin
     CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
     apply_config_effects(&config, previous_language);
     Ok(config)
+}
+
+fn reload_config_path() -> Result<std::path::PathBuf, config::ConfigError> {
+    #[cfg(test)]
+    if let Some(path) = TEST_CONFIG_PATH.with(|slot| slot.borrow().clone()) {
+        return Ok(path);
+    }
+    config::config_path()
+}
+
+/// 单测用：把配置路径临时重定向到指定文件，退出作用域时恢复线程局部路径与 CONFIG。
+#[cfg(test)]
+pub(crate) struct TestConfigScope {
+    path: Option<std::path::PathBuf>,
+    config: Option<Rc<config::Config>>,
+}
+
+#[cfg(test)]
+impl Drop for TestConfigScope {
+    fn drop(&mut self) {
+        TEST_CONFIG_PATH.with(|slot| *slot.borrow_mut() = self.path.take());
+        CONFIG.with(|slot| *slot.borrow_mut() = self.config.take());
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn use_test_config_file(path: std::path::PathBuf) -> TestConfigScope {
+    let previous = TEST_CONFIG_PATH.with(|slot| slot.borrow().clone());
+    TEST_CONFIG_PATH.with(|slot| *slot.borrow_mut() = Some(path));
+    let config = CONFIG.with(|slot| slot.borrow().clone());
+    TestConfigScope {
+        path: previous,
+        config,
+    }
 }
 
 /// 配置重新加载（文件监控入口）：读不出来就保留当前设置，能读就换掉内存里的那份。
@@ -710,10 +796,7 @@ fn install_tray(application: &gtk4::Application) {
         return;
     }
     let hooks = tray::Hooks {
-        open_main: Rc::new({
-            let application = application.clone();
-            move || main_window(&application).show()
-        }),
+        open_main: Rc::new(open_main_or_degrade),
         open_main_visible: Rc::new(dsh_main_available),
         toggle_prompt: Rc::new(toggle_prompt),
         open_settings: Rc::new(|| settings::open_settings(settings::SettingsPage::Backends)),
@@ -737,10 +820,7 @@ fn install_tray(application: &gtk4::Application) {
 fn shared_actions(application: &gtk4::Application) -> widget::Actions {
     widget::Actions {
         // 右键菜单的「打开主窗口」从这里走；左键短按归输入面板。
-        open_main: Rc::new({
-            let application = application.clone();
-            move || main_window(&application).show()
-        }),
+        open_main: Rc::new(open_main_or_degrade),
         reconnect: Rc::new(reconnect_bridge),
         // 快捷输入按运行时的当前目标（芯片选择）路由；DSH workspace 仍走单一 bridge，
         // Alma / DS-Bot 经 BackendManager 发送。
@@ -1192,7 +1272,10 @@ pub(crate) mod test_ui {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_command_line, status_report, Command, LAST_BRIDGE_STATUS};
+    use super::{
+        main_window_request, parse_command_line, status_report, Command, MainWindowRequest,
+        LAST_BRIDGE_STATUS,
+    };
     use crate::dsh_client::{BridgeStatus, ConnectError};
     use crate::i18n::{self, Locale, LocalizedMessage};
     use crate::main_window::BridgeSnapshot;
@@ -1467,5 +1550,14 @@ mod tests {
         config.pet.ds_bot_enabled = false;
         let routing = crate::prompt_routing_from_config(&config, &mut |_| None);
         assert_eq!(routing.ds_bot, crate::dsh_client::DsBotRouting::Off);
+    }
+
+    #[test]
+    fn dsh_main_unavailable_degrades_to_settings_instead_of_opening_window() {
+        assert_eq!(
+            main_window_request(false),
+            MainWindowRequest::DegradeToSettings
+        );
+        assert_eq!(main_window_request(true), MainWindowRequest::Open);
     }
 }

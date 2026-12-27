@@ -387,6 +387,8 @@ pub(super) struct PromptPanel {
     send: Button,
     /// 「新建对话」图标按钮；绑定 DS-Bot 时整颗隐藏。
     new_chat: Button,
+    /// 「在主窗口打开」按钮；仅 DSH 主窗口可用时显示。
+    open_main: Button,
     /// 发送中/发送失败的提示；空字符串时隐藏。
     status: Label,
     /// 上下文 One Step 动作胶囊条。
@@ -531,6 +533,7 @@ impl PromptPanel {
             "dsh-btn-icon",
         );
         open.set_halign(Align::Start);
+        open.set_visible((actions.dsh_main_available)());
         let send = icons::icon_button(
             Icon::Send,
             16,
@@ -769,6 +772,7 @@ impl PromptPanel {
                 target_state: RefCell::new(PromptTargetState::default()),
                 send,
                 new_chat,
+                open_main: open,
                 status,
                 one_step_box,
                 open_big_bang,
@@ -796,6 +800,8 @@ impl PromptPanel {
         // 每次展开都按当前配置刷新：设置页热重载后无需重建面板，按钮状态立刻跟着变。
         let bound = (self.actions.ds_bot_bound)();
         self.new_chat.set_visible(!bound);
+        self.open_main
+            .set_visible((self.actions.dsh_main_available)());
         self.refresh_route_chip();
         let hint = i18n::t("wt.prompt.new_chat_done");
         if bound && self.status.label().as_str() == hint.as_str() {
@@ -1307,6 +1313,37 @@ mod tests {
             bound.set(true);
             panel.show_at((10, 10));
             assert!(!panel.new_chat.get_visible(), "re-bound hides it again");
+        });
+    }
+
+    /// DSH 主窗口不可用时隐藏「在主窗口打开」，启用后每次展开立即浮现。
+    #[test]
+    fn open_main_button_follows_dsh_main_available() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let Some(app) = crate::test_ui::registered_application(
+                "org.botglance.App.PromptTest.OpenMainGuard",
+            ) else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let available = Rc::new(Cell::new(false));
+            let actions = super::Actions {
+                dsh_main_available: {
+                    let available = Rc::clone(&available);
+                    Rc::new(move || available.get())
+                },
+                ..super::Actions::stub()
+            };
+            let panel = PromptPanel::new(&app, actions, Rc::new(|_| {}));
+            assert!(!panel.open_main.get_visible());
+            panel.show_at((10, 10));
+            assert!(!panel.open_main.get_visible());
+            available.set(true);
+            panel.show_at((10, 10));
+            assert!(panel.open_main.get_visible());
+            available.set(false);
+            panel.show_at((10, 10));
+            assert!(!panel.open_main.get_visible());
         });
     }
 

@@ -20,6 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// 稳定展示名（设置中心、Quick Prompt 芯片共用）。
@@ -318,6 +319,44 @@ struct AlmaStream {
     task: tokio::task::JoinHandle<()>,
 }
 
+/// 可取消、可重建的 DSH 统一事件订阅任务。
+struct DshSubscriber {
+    task: tokio::task::JoinHandle<()>,
+    #[cfg_attr(not(test), allow(dead_code, reason = "仅回归测试读取订阅任务退出标记"))]
+    finished: Arc<AtomicBool>,
+}
+
+/// 任务被取消或自然退出时（drop）置位，供回归测试确认旧订阅任务已退出。
+struct FinishGuard(Arc<AtomicBool>);
+
+impl Drop for FinishGuard {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// 每后端独立串行锁：同一后端的 Enable/Disable/Resync/Uninstall 不并发执行。
+struct BackendLocks {
+    dsh: Arc<tokio::sync::Mutex<()>>,
+    alma: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl BackendLocks {
+    fn new() -> Self {
+        Self {
+            dsh: Arc::new(tokio::sync::Mutex::new(())),
+            alma: Arc::new(tokio::sync::Mutex::new(())),
+        }
+    }
+
+    fn for_backend(&self, id: BackendId) -> Arc<tokio::sync::Mutex<()>> {
+        match id {
+            BackendId::Dsh => Arc::clone(&self.dsh),
+            BackendId::Alma => Arc::clone(&self.alma),
+        }
+    }
+}
+
 /// 多后端运行时：共享适配器实例、动态事件流与异步操作分发。
 pub struct BackendRuntime {
     manager: Arc<Mutex<BackendManager>>,
@@ -326,6 +365,8 @@ pub struct BackendRuntime {
     bot_events_rx: RefCell<Option<async_channel::Receiver<BotEvent>>>,
     bot_event_sink: Rc<RefCell<Option<BotEventSink>>>,
     dsh_subscriber_started: Cell<bool>,
+    dsh_subscriber: RefCell<Option<DshSubscriber>>,
+    backend_locks: BackendLocks,
     bridge_sink: Rc<RefCell<Option<BridgeSink>>>,
     bridge: RefCell<Option<DshBridge>>,
     alma_stream: RefCell<Option<AlmaStream>>,
@@ -353,6 +394,8 @@ impl BackendRuntime {
             bot_events_rx: RefCell::new(Some(bot_events_rx)),
             bot_event_sink: Rc::new(RefCell::new(None)),
             dsh_subscriber_started: Cell::new(false),
+            dsh_subscriber: RefCell::new(None),
+            backend_locks: BackendLocks::new(),
             bridge_sink: Rc::new(RefCell::new(None)),
             bridge: RefCell::new(None),
             alma_stream: RefCell::new(None),
@@ -399,12 +442,19 @@ impl BackendRuntime {
     /// 挂载共享 `DshBackend` 的内存订阅者：不新建网络连接，仅把 `publish_bridge_event`
     /// 转出的统一事件送入 UI 事件泵。
     pub fn start_dsh_subscriber(self: &Rc<Self>) {
-        if self.dsh_subscriber_started.replace(true) {
-            return;
-        }
+        self.dsh_subscriber_started.set(true);
+        self.restart_dsh_subscriber();
+    }
+
+    /// 用当前 `manager.dsh()` 重建订阅任务；旧任务先取消，事件继续送入同一通道。
+    fn restart_dsh_subscriber(&self) {
+        self.stop_dsh_subscriber();
         let dsh = self.manager().dsh().clone();
         let sender = self.bot_events_tx.clone();
-        self.handle.spawn(async move {
+        let finished = Arc::new(AtomicBool::new(false));
+        let guard_flag = Arc::clone(&finished);
+        let task = self.handle.spawn(async move {
+            let _guard = FinishGuard(guard_flag);
             match BotClient::subscribe(&dsh).await {
                 Ok(stream) => {
                     while let Ok(event) = stream.recv().await {
@@ -416,6 +466,13 @@ impl BackendRuntime {
                 Err(error) => log::warn!("DSH 统一事件订阅不可用：{error}"),
             }
         });
+        *self.dsh_subscriber.borrow_mut() = Some(DshSubscriber { task, finished });
+    }
+
+    fn stop_dsh_subscriber(&self) {
+        if let Some(previous) = self.dsh_subscriber.borrow_mut().take() {
+            previous.task.abort();
+        }
     }
 
     /// 按当前配置启动或停止各后端的实时事件流。
@@ -676,6 +733,13 @@ impl BackendRuntime {
         self.handle.spawn(async move {
             let _ = sender.send(future.await).await;
         });
+        #[cfg(test)]
+        {
+            // 单测环境没有 GTK 主循环线程，丢弃回调通道，避免抢占 GLib 默认主上下文。
+            drop(receiver);
+            drop(on_done);
+        }
+        #[cfg(not(test))]
         glib::MainContext::default().spawn_local(async move {
             if let Ok(value) = receiver.recv().await {
                 on_done(value);
@@ -738,6 +802,7 @@ impl BackendRuntime {
         callback: RuntimeCallback,
     ) {
         let manager = self.manager();
+        let backend_lock = self.backend_locks.for_backend(id);
         let old_enabled = self.config_enabled_backends();
         let mut new_enabled = old_enabled.clone();
         if !new_enabled.contains(&id) {
@@ -756,6 +821,7 @@ impl BackendRuntime {
         let cb = Rc::clone(&callback);
         self.background(
             async move {
+                let _guard = backend_lock.lock().await;
                 let detection = blocking_detect(manager.clone(), id).await;
                 if !matches!(detection, BackendDetection::Ready { .. }) {
                     let snapshot = BackendSnapshot {
@@ -849,6 +915,7 @@ impl BackendRuntime {
     /// 关闭后端：本地先干净停流并落盘 `enabled = false`，远端插件停用失败照实上报。
     pub fn disable_backend(self: &Rc<Self>, id: BackendId, callback: RuntimeCallback) {
         let manager = self.manager();
+        let backend_lock = self.backend_locks.for_backend(id);
         let mut new_enabled = self.config_enabled_backends();
         new_enabled.retain(|backend| *backend != id);
         let enabled_for_probe = new_enabled.clone();
@@ -856,6 +923,7 @@ impl BackendRuntime {
         let cb = Rc::clone(&callback);
         self.background(
             async move {
+                let _guard = backend_lock.lock().await;
                 let remote = manager.disable_backend(id).await;
                 let statuses = probe_statuses(&manager, &enabled_for_probe, true).await;
                 (statuses, remote)
@@ -889,6 +957,7 @@ impl BackendRuntime {
     /// 卸载随包插件：成功后关闭该后端并保存配置；失败保留开关状态并返回原因。
     pub fn uninstall_plugin(self: &Rc<Self>, id: BackendId, callback: RuntimeCallback) {
         let manager = self.manager();
+        let backend_lock = self.backend_locks.for_backend(id);
         let old_enabled = self.config_enabled_backends();
         let mut new_enabled = old_enabled.clone();
         new_enabled.retain(|backend| *backend != id);
@@ -898,6 +967,7 @@ impl BackendRuntime {
         let cb = Rc::clone(&callback);
         self.background(
             async move {
+                let _guard = backend_lock.lock().await;
                 match manager.uninstall_plugin(id).await {
                     Ok(()) => {
                         let statuses = probe_statuses(&manager, &new_enabled_for_probe, true).await;
@@ -969,13 +1039,8 @@ impl BackendRuntime {
                 return;
             }
         };
-        // 旧适配器先停流，再重建共享 manager。
+        // 先构建并校验新 manager，成功后才停旧流并切换；构造失败保留正在运行的旧流。
         let old = self.manager();
-        old.alma().stop_runtime();
-        self.stop_dsh_bridge();
-        if let Some(stream) = self.alma_stream.borrow_mut().take() {
-            stream.task.abort();
-        }
         let new_manager = match BackendManager::from_config(&config) {
             Ok(manager) => manager,
             Err(error) => {
@@ -985,12 +1050,11 @@ impl BackendRuntime {
                     stage: "config",
                     detail: error.to_string(),
                 };
-                let old_manager = old;
                 let outcome_cb = Rc::clone(&cb);
                 self.background(
                     async move {
                         BackendSnapshot {
-                            statuses: probe_statuses(&old_manager, &enabled, true).await,
+                            statuses: probe_statuses(&old, &enabled, true).await,
                         }
                     },
                     move |snapshot| {
@@ -1003,8 +1067,19 @@ impl BackendRuntime {
                 return;
             }
         };
+        // 停旧流与旧 DSH 订阅任务，再替换共享 manager。
+        old.alma().stop_runtime();
+        self.stop_dsh_bridge();
+        if let Some(stream) = self.alma_stream.borrow_mut().take() {
+            stream.task.abort();
+        }
+        self.stop_dsh_subscriber();
         if let Ok(mut guard) = self.manager.lock() {
             *guard = new_manager.clone();
+        }
+        // 若启动时已挂载 DSH 统一订阅，则对新 manager 重建订阅并继续转发到同一事件通道。
+        if self.dsh_subscriber_started.get() {
+            self.restart_dsh_subscriber();
         }
         let enabled = startup_enabled_backends(&config);
         let weak_apply = Rc::downgrade(self);
@@ -1456,5 +1531,106 @@ mod tests {
         assert_eq!(parse_backend_str(" dsh "), Some(BackendId::Dsh));
         assert_eq!(parse_backend_str(""), None);
         assert_eq!(parse_backend_str("minimax"), None);
+    }
+
+    #[tokio::test]
+    async fn backend_locks_serialize_same_backend_and_not_others() {
+        let locks = BackendLocks::new();
+        let alma = locks.for_backend(BackendId::Alma);
+        let guard = alma.lock().await;
+        assert!(locks.for_backend(BackendId::Alma).try_lock().is_err());
+        assert!(locks.for_backend(BackendId::Dsh).try_lock().is_ok());
+        drop(guard);
+        assert!(locks.for_backend(BackendId::Alma).try_lock().is_ok());
+    }
+
+    #[test]
+    fn reload_config_rebuilds_dsh_subscriber_and_stops_old_task() {
+        let dir =
+            std::env::temp_dir().join(format!("bot-glance-runtime-reload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("config.toml");
+        let initial = crate::config::Config::load_from_path_with_env(&path, |_| None)
+            .expect("initial config");
+        let runtime = BackendRuntime::new(&initial).expect("backend runtime");
+        runtime.start_dsh_subscriber();
+        let receiver = runtime
+            .bot_events_rx
+            .borrow_mut()
+            .take()
+            .expect("event receiver");
+        let old_dsh = runtime.manager().dsh().clone();
+        let old_finished = Arc::clone(
+            &runtime
+                .dsh_subscriber
+                .borrow()
+                .as_ref()
+                .expect("subscriber")
+                .finished,
+        );
+        let probe = BridgeEvent::Session(crate::dsh_client::SessionEvent::Working {
+            session_id: "old".to_owned(),
+            title: None,
+        });
+        let mut seeded = false;
+        for _ in 0..200 {
+            old_dsh.publish_bridge_event(&probe);
+            if receiver.try_recv().is_ok() {
+                seeded = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(seeded, "initial DSH subscriber should receive events");
+        while receiver.try_recv().is_ok() {}
+
+        let _scope = crate::use_test_config_file(path);
+        runtime.dispatch(RuntimeCommand::ReloadConfig, Rc::new(|_| {}));
+        let new_dsh = runtime.manager().dsh().clone();
+        let mut old_exited = false;
+        for _ in 0..200 {
+            if old_finished.load(Ordering::SeqCst) {
+                old_exited = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(old_exited, "old DSH subscriber task must exit after reload");
+        while receiver.try_recv().is_ok() {}
+
+        let fresh = BridgeEvent::Session(crate::dsh_client::SessionEvent::Done {
+            session_id: "new".to_owned(),
+            title: None,
+        });
+        let mut received = None;
+        for _ in 0..200 {
+            new_dsh.publish_bridge_event(&fresh);
+            if let Ok(event) = receiver.try_recv() {
+                received = Some(event);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(
+            received,
+            Some(BotEvent::StatusChanged {
+                backend: BackendId::Dsh,
+                bot_id: "new".to_owned(),
+                state: BotRunState::Done,
+                summary: "done".to_owned(),
+            })
+        );
+
+        // 等新订阅任务把重复探测产生的余量排空，再验证旧 manager 不再投递。
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        while receiver.try_recv().is_ok() {}
+        old_dsh.publish_bridge_event(&probe);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(
+            receiver.try_recv().is_err(),
+            "old DSH manager must not deliver events after reload"
+        );
+        drop(runtime);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

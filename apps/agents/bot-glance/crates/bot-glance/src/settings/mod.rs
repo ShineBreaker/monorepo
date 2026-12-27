@@ -84,7 +84,10 @@ impl SettingsWindow {
 
         let mut nav_buttons = Vec::new();
         for page in SettingsPage::ALL {
-            let button = gtk4::Button::with_label(&page.title());
+            let label = gtk4::Label::new(Some(&page.title()));
+            label.set_xalign(0.0);
+            let button = gtk4::Button::new();
+            button.set_child(Some(&label));
             button.add_css_class("dsh-settings-nav-item");
             button.set_halign(gtk4::Align::Fill);
             nav.append(&button);
@@ -119,10 +122,16 @@ impl SettingsWindow {
             });
         }
         let keys = gtk4::EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let weak = Rc::downgrade(self);
         keys.connect_key_pressed(move |_, key, _, _| {
             if key == gtk4::gdk::Key::Escape {
                 if let Some(settings) = weak.upgrade() {
+                    let composing = gtk4::prelude::GtkWindowExt::focus(&settings.window)
+                        .is_some_and(|focus| widget_ime_composing(&focus));
+                    if !ime_allows_commit(composing) {
+                        return glib::Propagation::Proceed;
+                    }
                     settings.window.set_visible(false);
                 }
                 glib::Propagation::Stop
@@ -150,6 +159,44 @@ impl SettingsWindow {
         }
         self.window.present();
     }
+}
+
+/// IME 组词态下禁止触发保存 / 关窗；未组词时正常提交。
+pub(crate) fn ime_allows_commit(composing: bool) -> bool {
+    !composing
+}
+
+/// 判断 Entry 自带的 GtkIMContext 是否处于 preedit 组词态。
+pub(crate) fn widget_ime_composing(widget: &gtk4::Widget) -> bool {
+    let Some(entry) = widget.downcast_ref::<gtk4::Entry>() else {
+        return false;
+    };
+    let controllers = entry.observe_controllers();
+    (0..controllers.n_items()).any(|index| {
+        controllers
+            .item(index)
+            .and_downcast::<gtk4::EventControllerKey>()
+            .and_then(|controller| controller.im_context())
+            .is_some_and(|context| !context.preedit_string().0.is_empty())
+    })
+}
+
+/// 为设置页 Entry 接线回车保存：IME 组词时按回车选词不误触发保存。
+pub(crate) fn connect_entry_save(entry: &gtk4::Entry, save: impl Fn() + 'static) {
+    entry.connect_activate(move |entry| {
+        let controllers = entry.observe_controllers();
+        let composing = (0..controllers.n_items()).any(|index| {
+            controllers
+                .item(index)
+                .and_downcast::<gtk4::EventControllerKey>()
+                .and_then(|controller| controller.im_context())
+                .is_some_and(|context| !context.preedit_string().0.is_empty())
+        });
+        if !ime_allows_commit(composing) {
+            return;
+        }
+        save();
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -236,5 +283,29 @@ pub(crate) fn wrap_scrolled(child: &gtk4::Box) -> gtk4::ScrolledWindow {
 pub(crate) fn open_with_default_app(path: &std::path::Path) {
     if let Err(error) = std::process::Command::new("xdg-open").arg(path).spawn() {
         log::warn!("cannot open {}: {error}", path.display());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ime_composition_blocks_commit_and_escape() {
+        assert!(ime_allows_commit(false));
+        assert!(!ime_allows_commit(true));
+    }
+
+    #[test]
+    fn plain_entry_activate_triggers_save_without_composition() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let entry = gtk4::Entry::new();
+            assert!(!widget_ime_composing(entry.upcast_ref()));
+            let calls = Rc::new(std::cell::Cell::new(0u32));
+            let target = Rc::clone(&calls);
+            connect_entry_save(&entry, move || target.set(target.get() + 1));
+            entry.emit_activate();
+            assert_eq!(calls.get(), 1);
+        });
     }
 }

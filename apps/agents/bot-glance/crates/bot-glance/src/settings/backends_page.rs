@@ -1,13 +1,17 @@
 //! 页 1「后端与插件」：Alma 与 DSH / DS-Bot 的一键开关（自动安装/更新插件并校验连通）、
 //! 默认 Bot 选择、端点高级覆盖、插件修复/卸载与快捷输入默认目标。
 
-use super::model::{detection_summary, error_line, plugin_state_label, DefaultTargetMode};
+use super::model::{
+    detection_summary, error_line, plugin_state_label, save_error_line, DefaultTargetMode,
+    DetectTicket, RowCommandTracker,
+};
 use super::{
-    heading_label, muted_label, open_with_default_app, page_shell, secondary_button, section_card,
+    connect_entry_save, heading_label, muted_label, open_with_default_app, page_shell,
+    secondary_button, section_card,
 };
 use crate::backend_runtime::{
-    backend_display_name, initial_prompt_target, prompt_target_label, BackendOpKind,
-    BackendSnapshot, BackendStatusSnapshot, PromptTarget, RuntimeCommand, RuntimeOutcome,
+    backend_display_name, initial_prompt_target, prompt_target_label, BackendSnapshot,
+    BackendStatusSnapshot, PromptTarget, RuntimeCommand, RuntimeOutcome,
 };
 use crate::i18n;
 use crate::icons::{self, Icon};
@@ -32,12 +36,14 @@ struct BackendRow {
     id: BackendId,
     card: gtk4::Box,
     summary: gtk4::Label,
+    base_summary: RefCell<String>,
     spinner: gtk4::Spinner,
     switch: gtk4::Switch,
     error_box: gtk4::Box,
     error_label: gtk4::Label,
     retry_button: gtk4::Button,
     retry_command: Rc<RefCell<Option<RuntimeCommand>>>,
+    default_bot_retry: Rc<RefCell<Option<String>>>,
     revealer: gtk4::Revealer,
     status_text: gtk4::Label,
     plugin_text: gtk4::Label,
@@ -45,6 +51,8 @@ struct BackendRow {
     resync_button: gtk4::Button,
     open_main_button: Option<gtk4::Button>,
     updating: Rc<Cell<bool>>,
+    tracker: RefCell<RowCommandTracker>,
+    probing: Cell<bool>,
 }
 
 impl BackendsPage {
@@ -75,8 +83,8 @@ impl BackendsPage {
             content.append(&page_error_box);
 
             let rows = vec![
-                build_row(weak.clone(), BackendId::Dsh, &config, Rc::clone(&updating)),
                 build_row(weak.clone(), BackendId::Alma, &config, Rc::clone(&updating)),
+                build_row(weak.clone(), BackendId::Dsh, &config, Rc::clone(&updating)),
             ];
             for row in &rows {
                 content.append(&row.card);
@@ -95,6 +103,7 @@ impl BackendsPage {
             segmented.append(&target_auto);
             segmented.append(&target_fixed);
             let target_summary = muted_label("");
+            target_summary.set_visible(false);
             target_card.append(&segmented);
             target_card.append(&target_summary);
             content.append(&target_card);
@@ -154,23 +163,12 @@ impl BackendsPage {
         self.rows.iter().find(|row| row.id == id)
     }
 
-    /// 页面显示 / 手动刷新：重新探测全部后端并拉取 Bot 列表。
+    /// 页面显示 / 手动刷新：不锁定单行开关，记录当前代际后发起全局探测。
     pub fn refresh(self: &Rc<Self>) {
-        let Some(runtime) = crate::runtime() else {
-            self.show_page_error(&i18n::t("wt.settings.runtime_unavailable"), None);
-            return;
-        };
         for row in &self.rows {
             row.hide_error();
-            row.set_loading(true, &i18n::t("wt.settings.detecting"));
         }
-        let weak = Rc::downgrade(self);
-        let callback: Rc<dyn Fn(RuntimeOutcome)> = Rc::new(move |outcome| {
-            if let Some(page) = weak.upgrade() {
-                page.finish_command(&RuntimeCommand::DetectAll, outcome);
-            }
-        });
-        runtime.dispatch(RuntimeCommand::DetectAll, callback);
+        self.dispatch_command(RuntimeCommand::DetectAll);
     }
 
     fn dispatch_command(self: &Rc<Self>, command: RuntimeCommand) {
@@ -187,17 +185,23 @@ impl BackendsPage {
             RuntimeCommand::ListAllBots => i18n::t("wt.settings.loading_bots"),
             RuntimeCommand::ReloadConfig => i18n::t("wt.settings.reloading"),
         };
+        let mut row_generation = None;
+        let mut detect_tickets = Vec::new();
         match backend_of_command(&command) {
             Some(id) => {
                 if let Some(row) = self.row(id) {
                     row.hide_error();
+                    let generation = row.tracker.borrow_mut().begin_command();
+                    row_generation = Some((id, generation));
                     row.set_loading(true, &loading);
                     *row.retry_command.borrow_mut() = Some(command.clone());
+                    *row.default_bot_retry.borrow_mut() = None;
                 }
             }
             None => {
                 for row in &self.rows {
-                    row.set_loading(true, &loading);
+                    detect_tickets.push((row.id, row.tracker.borrow().begin_global_detect()));
+                    row.set_probing(true, &loading);
                 }
             }
         }
@@ -205,49 +209,98 @@ impl BackendsPage {
         let command_for_callback = command.clone();
         let callback: Rc<dyn Fn(RuntimeOutcome)> = Rc::new(move |outcome| {
             if let Some(page) = weak.upgrade() {
-                page.finish_command(&command_for_callback, outcome);
+                page.finish_command(
+                    &command_for_callback,
+                    outcome,
+                    row_generation,
+                    detect_tickets.clone(),
+                );
             }
         });
         runtime.dispatch(command, callback);
     }
 
-    fn finish_command(self: &Rc<Self>, command: &RuntimeCommand, outcome: RuntimeOutcome) {
-        for row in &self.rows {
-            row.set_loading(false, "");
-        }
-        self.apply_snapshot(&outcome.snapshot);
-        if let Some(error) = outcome.error {
-            let text = error_line(&error);
-            let target =
-                backend_of_operation(&error.operation).or_else(|| backend_of_command(command));
-            if let Some(id) = target {
-                if let Some(row) = self.row(id) {
-                    *row.retry_command.borrow_mut() = Some(command.clone());
-                    row.show_error(&text);
-                }
-            } else {
-                self.show_page_error(&text, Some(command.clone()));
-            }
-        } else {
-            self.page_error_box.set_visible(false);
-            let target = backend_of_command(command);
-            for row in &self.rows {
-                if target.is_none() || target == Some(row.id) {
-                    row.hide_error();
-                }
-            }
-        }
-        // 默认目标摘要随最新启用后端/Bot 列表一起刷新。
+    fn finish_command(
+        self: &Rc<Self>,
+        command: &RuntimeCommand,
+        outcome: RuntimeOutcome,
+        row_generation: Option<(BackendId, u64)>,
+        detect_tickets: Vec<(BackendId, DetectTicket)>,
+    ) {
         let config = crate::current_config();
+        match row_generation {
+            Some((id, generation)) => {
+                let Some(row) = self.row(id) else {
+                    return;
+                };
+                if !row.tracker.borrow_mut().finish_command(generation) {
+                    return;
+                }
+                row.set_loading(false, "");
+                row.probing.set(false);
+                if let Some(status) = outcome.snapshot.status(id) {
+                    self.record_status(status);
+                    row.apply(self, status, &config);
+                }
+                if let Some(error) = outcome.error {
+                    *row.retry_command.borrow_mut() = Some(command.clone());
+                    row.show_error(&error_line(&error));
+                } else {
+                    row.hide_error();
+                    self.page_error_box.set_visible(false);
+                }
+            }
+            None => {
+                for row in &self.rows {
+                    let ticket = detect_tickets
+                        .iter()
+                        .find(|(row_id, _)| *row_id == row.id)
+                        .map(|(_, ticket)| *ticket);
+                    row.set_probing(false, "");
+                    let accepted = ticket
+                        .is_some_and(|ticket| row.tracker.borrow().accepts_global_detect(ticket));
+                    if accepted {
+                        if let Some(status) = outcome.snapshot.status(row.id) {
+                            self.record_status(status);
+                            row.apply(self, status, &config);
+                        }
+                    }
+                }
+                if let Some(error) = outcome.error {
+                    self.show_page_error(&error_line(&error), Some(command.clone()));
+                } else {
+                    self.page_error_box.set_visible(false);
+                    let target = backend_of_command(command);
+                    for row in &self.rows {
+                        if target.is_none() || target == Some(row.id) {
+                            row.hide_error();
+                        }
+                    }
+                }
+            }
+        }
         self.refresh_target_section(&config);
     }
 
-    fn apply_snapshot(self: &Rc<Self>, snapshot: &BackendSnapshot) {
-        *self.last_snapshot.borrow_mut() = snapshot.clone();
+    fn record_status(&self, status: &BackendStatusSnapshot) {
+        let mut snapshot = self.last_snapshot.borrow_mut();
+        if let Some(existing) = snapshot
+            .statuses
+            .iter_mut()
+            .find(|entry| entry.id == status.id)
+        {
+            *existing = status.clone();
+        } else {
+            snapshot.statuses.push(status.clone());
+        }
+    }
+
+    fn refresh_default_bot_pickers(self: &Rc<Self>) {
         let config = crate::current_config();
+        let snapshot = self.last_snapshot.borrow().clone();
         for row in &self.rows {
             if let Some(status) = snapshot.status(row.id) {
-                row.apply(self, status, &config);
+                row.refresh_bot_picker(self, status, &config);
             }
         }
     }
@@ -270,15 +323,15 @@ impl BackendsPage {
                 if let Some(runtime) = crate::runtime() {
                     runtime.select_prompt_target(PromptTarget::Bot { backend, bot_id });
                 }
-                let snapshot = self.last_snapshot.borrow().clone();
-                self.apply_snapshot(&snapshot);
+                self.refresh_default_bot_pickers();
                 let config = crate::current_config();
                 self.refresh_target_section(&config);
             }
             Err(detail) => {
-                let text = i18n::t_args("wt.settings.save_failed", &[("reason", &detail)]);
+                let text = save_error_line(&i18n::t("wt.settings.default_bot_label"), &detail);
                 if let Some(row) = self.row(backend) {
                     *row.retry_command.borrow_mut() = None;
+                    *row.default_bot_retry.borrow_mut() = Some(bot_id);
                     row.show_error(&text);
                 }
             }
@@ -302,7 +355,7 @@ impl BackendsPage {
                     }
                     Err(detail) => {
                         self.show_page_error(
-                            &i18n::t_args("wt.settings.save_failed", &[("reason", &detail)]),
+                            &save_error_line(&i18n::t("wt.settings.default_target_title"), &detail),
                             None,
                         );
                     }
@@ -327,6 +380,7 @@ impl BackendsPage {
                     None => {
                         self.target_summary
                             .set_label(&i18n::t("wt.settings.target_pick_bot_first"));
+                        self.target_summary.set_visible(true);
                         return;
                     }
                 }
@@ -357,16 +411,21 @@ impl BackendsPage {
             .collect();
         let target = initial_prompt_target(config);
         let text = match &target {
-            PromptTarget::Auto => {
-                if mode == DefaultTargetMode::FixedBot {
-                    i18n::t("wt.settings.target_pick_bot_first")
-                } else {
-                    i18n::t("wt.settings.target_follow_recent_summary")
-                }
-            }
-            PromptTarget::Bot { .. } => prompt_target_label(&target, &all_bots),
+            // 跟随最近活跃：分段按钮本身已表达当前模式，不再重复展示同一行文案。
+            PromptTarget::Auto if mode == DefaultTargetMode::FollowRecent => None,
+            PromptTarget::Auto => Some(i18n::t("wt.settings.target_pick_bot_first")),
+            PromptTarget::Bot { .. } => Some(prompt_target_label(&target, &all_bots)),
         };
-        self.target_summary.set_label(&text);
+        match text {
+            Some(text) => {
+                self.target_summary.set_label(&text);
+                self.target_summary.set_visible(true);
+            }
+            None => {
+                self.target_summary.set_label("");
+                self.target_summary.set_visible(false);
+            }
+        }
     }
 }
 
@@ -387,12 +446,35 @@ impl BackendRow {
             self.summary.set_label(text);
         } else {
             self.spinner.stop();
-            self.summary.set_label("");
+            if !self.probing.get() {
+                let base = self.base_summary.borrow();
+                self.summary
+                    .set_label(if base.is_empty() { "" } else { &base });
+            }
         }
         self.switch.set_sensitive(!loading);
         self.resync_button.set_sensitive(!loading);
         if let Some(button) = &self.open_main_button {
             button.set_sensitive(!loading);
+        }
+    }
+
+    /// 全局探测的忙碌状态：不锁单行开关，也不覆盖正在进行的单行命令显示。
+    fn set_probing(&self, probing: bool, text: &str) {
+        self.probing.set(probing);
+        let command_loading = self.tracker.borrow().is_loading();
+        if probing {
+            if !command_loading {
+                self.spinner.set_visible(true);
+                self.spinner.start();
+                self.summary.set_label(text);
+            }
+        } else if !command_loading {
+            self.spinner.stop();
+            self.spinner.set_visible(false);
+            let base = self.base_summary.borrow();
+            self.summary
+                .set_label(if base.is_empty() { "" } else { &base });
         }
     }
 
@@ -403,7 +485,8 @@ impl BackendRow {
     fn show_error(&self, text: &str) {
         self.error_label.set_label(text);
         self.error_box.set_visible(true);
-        let has_retry = self.retry_command.borrow().is_some();
+        let has_retry =
+            self.retry_command.borrow().is_some() || self.default_bot_retry.borrow().is_some();
         self.retry_button.set_visible(has_retry);
     }
 
@@ -498,11 +581,12 @@ fn row_apply_widgets(
     row.spinner.stop();
     row.switch.set_sensitive(true);
     row.resync_button.set_sensitive(true);
-    row.summary
-        .set_label(&detection_summary(&status.detection, status.enabled));
+    let summary = detection_summary(&status.detection, status.enabled);
+    *row.base_summary.borrow_mut() = summary.clone();
+    row.probing.set(false);
+    row.summary.set_label(&summary);
     row.revealer.set_reveal_child(status.enabled);
-    row.status_text
-        .set_label(&detection_summary(&status.detection, status.enabled));
+    row.status_text.set_label(&summary);
     row.plugin_text
         .set_label(&plugin_state_label(status.plugin_state));
     if let Some(button) = &row.open_main_button {
@@ -521,13 +605,13 @@ fn build_row(
     let card = section_card();
     let top = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
     top.add_css_class("dsh-settings-row");
+    top.add_css_class("dsh-settings-switch-row");
     top.set_valign(gtk4::Align::Center);
 
     let name_text = backend_display_name(id);
     let name = gtk4::Label::new(Some(name_text));
     name.add_css_class("dsh-settings-heading");
     name.set_xalign(0.0);
-    name.set_size_request(56, -1);
 
     let spinner = gtk4::Spinner::new();
     spinner.set_visible(false);
@@ -687,9 +771,9 @@ fn build_row(
                     }
                 });
             }
-            launch_entry.connect_activate({
+            connect_entry_save(&launch_entry, {
                 let button = save_launch.clone();
-                move |_| button.emit_clicked()
+                move || button.emit_clicked()
             });
         }
     }
@@ -702,6 +786,7 @@ fn build_row(
     card.append(&revealer);
 
     let retry_command: Rc<RefCell<Option<RuntimeCommand>>> = Rc::new(RefCell::new(None));
+    let default_bot_retry: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
     {
         let page = page.clone();
@@ -725,11 +810,14 @@ fn build_row(
     {
         let page = page.clone();
         let retry_command = Rc::clone(&retry_command);
+        let default_bot_retry = Rc::clone(&default_bot_retry);
         retry_button.connect_clicked(move |_| {
             if let Some(page) = page.upgrade() {
                 let command = retry_command.borrow().clone();
                 if let Some(command) = command {
                     page.dispatch_command(command);
+                } else if let Some(bot_id) = default_bot_retry.borrow().clone() {
+                    page.select_default_bot(id, bot_id);
                 }
             }
         });
@@ -760,12 +848,14 @@ fn build_row(
         id,
         card,
         summary,
+        base_summary: RefCell::new(String::new()),
         spinner,
         switch,
         error_box,
         error_label,
         retry_button,
         retry_command,
+        default_bot_retry,
         revealer,
         status_text,
         plugin_text,
@@ -773,37 +863,76 @@ fn build_row(
         resync_button,
         open_main_button,
         updating,
+        tracker: RefCell::new(RowCommandTracker::default()),
+        probing: Cell::new(false),
     })
 }
 
 impl BackendsPage {
     fn confirm_uninstall(self: &Rc<Self>, id: BackendId, parent: Option<gtk4::Window>) {
-        let dialog = gtk4::AlertDialog::builder()
-            .modal(true)
-            .message(i18n::t_args(
-                "wt.settings.uninstall_confirm_title",
-                &[("backend", backend_display_name(id))],
-            ))
-            .detail(i18n::t("wt.settings.uninstall_confirm_detail"))
-            .buttons([
-                i18n::t("wt.settings.cancel"),
-                i18n::t("wt.settings.uninstall_action"),
-            ])
-            .cancel_button(0)
-            .default_button(0)
-            .build();
-        let weak = Rc::downgrade(self);
-        dialog.choose(
-            parent.as_ref(),
-            None::<&gtk4::gio::Cancellable>,
-            move |result| {
-                if result == Ok(1) {
-                    if let Some(page) = weak.upgrade() {
-                        page.dispatch_command(RuntimeCommand::UninstallPlugin(id));
-                    }
-                }
-            },
+        let title_text = i18n::t_args(
+            "wt.settings.uninstall_confirm_title",
+            &[("backend", backend_display_name(id))],
         );
+        let dialog = gtk4::Window::new();
+        dialog.set_title(Some(&title_text));
+        dialog.set_modal(true);
+        dialog.set_resizable(false);
+        dialog.set_default_size(380, -1);
+        dialog.add_css_class("dsh-settings-window");
+        if let Some(parent) = parent.as_ref() {
+            dialog.set_transient_for(Some(parent));
+        }
+        let root = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+        root.add_css_class("dsh-settings-dialog");
+        root.append(&heading_label(&title_text));
+        root.append(&super::body_label(&i18n::t(
+            "wt.settings.uninstall_confirm_detail",
+        )));
+        let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        actions.set_halign(gtk4::Align::End);
+        let cancel = secondary_button(&i18n::t("wt.settings.cancel"));
+        let confirm = secondary_button(&i18n::t("wt.settings.uninstall_action"));
+        confirm.add_css_class("dsh-settings-danger");
+        actions.append(&cancel);
+        actions.append(&confirm);
+        root.append(&actions);
+        dialog.set_child(Some(&root));
+        // 默认焦点与 Enter 都落在「取消」；Esc 也取消，避免误触高危操作。
+        dialog.set_default_widget(Some(&cancel));
+        let keys = gtk4::EventControllerKey::new();
+        keys.connect_key_pressed(move |controller, key, _, _| {
+            if key == gtk4::gdk::Key::Escape {
+                if let Some(dialog) = controller
+                    .widget()
+                    .and_then(|widget| widget.downcast::<gtk4::Window>().ok())
+                {
+                    dialog.destroy();
+                }
+                gtk4::glib::Propagation::Stop
+            } else {
+                gtk4::glib::Propagation::Proceed
+            }
+        });
+        dialog.add_controller(keys);
+        cancel.connect_clicked(move |button| {
+            if let Some(dialog) = button.root().and_downcast::<gtk4::Window>() {
+                dialog.destroy();
+            }
+        });
+        {
+            let weak = Rc::downgrade(self);
+            confirm.connect_clicked(move |button| {
+                if let Some(dialog) = button.root().and_downcast::<gtk4::Window>() {
+                    dialog.destroy();
+                }
+                if let Some(page) = weak.upgrade() {
+                    page.dispatch_command(RuntimeCommand::UninstallPlugin(id));
+                }
+            });
+        }
+        dialog.present();
+        cancel.grab_focus();
     }
 }
 
@@ -840,9 +969,9 @@ fn wire_alma_url_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, error: &gt
                             }
                         }
                         Err(detail) => {
-                            error.set_label(&i18n::t_args(
-                                "wt.settings.save_failed",
-                                &[("reason", &detail)],
+                            error.set_label(&save_error_line(
+                                &i18n::t("wt.settings.alma_url_label"),
+                                &detail,
                             ));
                             error.set_visible(true);
                         }
@@ -851,10 +980,7 @@ fn wire_alma_url_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, error: &gt
             }
         }
     };
-    {
-        let save = save.clone();
-        entry.connect_activate(move |_| save());
-    }
+    connect_entry_save(entry, save.clone());
     let focus = gtk4::EventControllerFocus::new();
     focus.connect_leave(move |_| save());
     entry.add_controller(focus);
@@ -891,19 +1017,16 @@ fn wire_dsh_home_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, error: &gt
                     }
                 }
                 Err(detail) => {
-                    error.set_label(&i18n::t_args(
-                        "wt.settings.save_failed",
-                        &[("reason", &detail)],
+                    error.set_label(&save_error_line(
+                        &i18n::t("wt.settings.dsh_home_label"),
+                        &detail,
                     ));
                     error.set_visible(true);
                 }
             }
         }
     };
-    {
-        let save = save.clone();
-        entry.connect_activate(move |_| save());
-    }
+    connect_entry_save(entry, save.clone());
     let focus = gtk4::EventControllerFocus::new();
     focus.connect_leave(move |_| save());
     entry.add_controller(focus);
@@ -925,16 +1048,6 @@ fn backend_of_command(command: &RuntimeCommand) -> Option<BackendId> {
         RuntimeCommand::DetectAll | RuntimeCommand::ListAllBots | RuntimeCommand::ReloadConfig => {
             None
         }
-    }
-}
-
-fn backend_of_operation(operation: &BackendOpKind) -> Option<BackendId> {
-    match operation {
-        BackendOpKind::Enable(id)
-        | BackendOpKind::Disable(id)
-        | BackendOpKind::ResyncPlugin(id)
-        | BackendOpKind::UninstallPlugin(id) => Some(*id),
-        BackendOpKind::DetectAll | BackendOpKind::ListAllBots | BackendOpKind::ReloadConfig => None,
     }
 }
 

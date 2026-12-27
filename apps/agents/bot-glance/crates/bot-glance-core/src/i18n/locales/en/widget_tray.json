@@ -141,6 +141,7 @@
   "wt.settings.error_line": "{action} failed ({stage}): {detail}",
   "wt.settings.runtime_unavailable": "Backend runtime is not ready yet",
   "wt.settings.save_failed": "Failed to save configuration: {reason}",
+  "wt.settings.save_action": "Save {section}",
   "wt.settings.saved": "Saved and applied live",
   "wt.settings.pet_title": "Pet & Appearance",
   "wt.settings.pet_description": "Choose the desktop companion form, pet character and badge appearance; pet assets download works without the DSH plugin.",
