@@ -1156,12 +1156,17 @@ impl Shell {
         }
         let origin = Rc::new(RefCell::new(None));
         watch_navigation(&view, &origin);
+        // 闭包挂在 `content` 上、而 `content` 又是 `view` 的 UserContentManager：强捕获 view
+        // 就是引用环，撤下页面后 WebView 与它的 WebKitWebProcess 永远释放不掉。只留弱引用。
         content.connect_script_message_received(Some(PASTE_HANDLER), {
-            let view = view.clone();
+            let view = view.downgrade();
             move |_, value| {
                 if !value.is_number() {
                     return;
                 }
+                let Some(view) = view.upgrade() else {
+                    return;
+                };
                 deliver_clipboard_image(&view, value.to_int32());
             }
         });

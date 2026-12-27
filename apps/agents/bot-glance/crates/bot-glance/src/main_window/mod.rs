@@ -2915,4 +2915,33 @@ mod tests {
             destroy_window(main);
         });
     }
+
+    /// 真机验收（手动）：`Shell` 一丢，旧 WebView 必须真的释放、WebKit 的进程跟着退出。
+    /// 以前 PASTE_HANDLER 的闭包强捕获 `view`，而它挂在属于 `view` 的 UserContentManager 上，
+    /// 引用环让每次重挂（插件更新 / 重试）都多留一个页面进程。
+    /// `cargo test live_discarded_shell_releases_its_web_view -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_discarded_shell_releases_its_web_view() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            assert!(
+                webkit_processes().is_empty(),
+                "an earlier test left WebKit processes behind"
+            );
+            let shell = super::webview::Shell::new(&crate::config::MainWindowConfig::default());
+            let view = shell.view.downgrade();
+            assert!(view.upgrade().is_some());
+            drop(shell);
+            wait_until(
+                Duration::from_secs(15),
+                "the discarded WebView is released",
+                || view.upgrade().is_none(),
+            );
+            wait_until(
+                Duration::from_secs(15),
+                "WebKit's helper processes exit with it",
+                || webkit_processes().is_empty(),
+            );
+        });
+    }
 }

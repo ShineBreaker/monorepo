@@ -8,6 +8,14 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+### Fixed
+
+- The DSH main window's torn-down WebView is now actually released: the
+  paste-bridge handler connected to its own `UserContentManager` captured the
+  `WebView` strongly, a reference cycle that kept the old page and its
+  `WebKitWebProcess` alive after every remount (settings-plugin refresh, page
+  retry or idle teardown).
+
 ## [0.1.0] - 2026-12-27
 
 ### Added
