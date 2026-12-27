@@ -22,6 +22,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_DIR = path.resolve(HERE, '..');
 const MANIFEST = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'manifest.json'), 'utf8'));
 const MAIN_SOURCE = readFileSync(path.join(PLUGIN_DIR, 'main.ts'), 'utf8');
+// 版本跟着 workspace 走：写死成某个版本号会在发版时让整条 release 流水线失败。
+const WORKSPACE_CARGO = readFileSync(path.join(PLUGIN_DIR, '..', '..', 'Cargo.toml'), 'utf8');
+const WORKSPACE_VERSION = WORKSPACE_CARGO.match(
+  /\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m,
+)?.[1];
 
 function createMockContext() {
   const tools = new Map();
@@ -165,7 +170,12 @@ test('manifest.json 符合 Alma 插件 schema 并声明工具、命令与权限'
   assert.equal(MANIFEST.name, 'bot-glance Desktop Pet Bridge');
   assert.match(MANIFEST.id, /^[@a-z0-9-_./]+$/i);
   assert.match(MANIFEST.version, /^\d+\.\d+\.\d+/);
-  assert.equal(MANIFEST.version, '0.1.0');
+  assert.ok(WORKSPACE_VERSION, 'the workspace Cargo.toml carries a version');
+  assert.equal(
+    MANIFEST.version,
+    WORKSPACE_VERSION,
+    'manifest version follows the workspace version',
+  );
   assert.ok(MANIFEST.description.length > 0);
   assert.ok(
     typeof MANIFEST.author === 'string' ||

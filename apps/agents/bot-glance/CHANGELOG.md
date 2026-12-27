@@ -8,7 +8,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-12-27
+## [0.1.2] - 2026-12-27
 
 ### Fixed
 
@@ -17,6 +17,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
   `WebView` strongly, a reference cycle that kept the old page and its
   `WebKitWebProcess` alive after every remount (settings-plugin refresh, page
   retry or idle teardown).
+- The Alma plugin manifest test now follows the workspace version instead of
+  a hard-coded `0.1.0`, so version bumps no longer fail the release gate.
 
 ## [0.1.0] - 2026-12-27
 
