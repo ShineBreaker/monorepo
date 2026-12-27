@@ -131,6 +131,16 @@
                       '("cordis.patch.yml" "package.json"))
             (copy-recursively "plugins/bot-glance-dsbot-plugin/lib"
                               (string-append plugin "/lib")))))
+       ;; Alma 桌宠桥接插件：纯 JS/TS 文件，不需要构建期 Node。
+       (add-after 'install-bot-glance-dsbot-plugin 'install-bot-glance-alma-plugin
+         (lambda* (#:key outputs #:allow-other-keys)
+           (let* ((out (assoc-ref outputs "out"))
+                  (plugin (string-append out "/share/bot-glance/alma-plugin")))
+             (mkdir-p plugin)
+             (for-each (lambda (file)
+                         (copy-file (string-append "plugins/bot-glance-alma-plugin/" file)
+                                    (string-append plugin "/" file)))
+                       '("manifest.json" "main.ts" "LICENSE")))))
        (add-after 'install 'glib-or-gtk-compile-schemas
          (assoc-ref glib-or-gtk:%standard-phases 'glib-or-gtk-compile-schemas))
        (add-after 'install 'glib-or-gtk-wrap

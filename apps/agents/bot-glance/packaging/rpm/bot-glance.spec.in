@@ -14,7 +14,7 @@ Requires: gstreamer1-plugins-base, gstreamer1-plugins-good, gstreamer1-plugins-b
 %description
 A lightweight native GTK4 Wayland companion (floating badge or desktop pet)
 and an on-demand WebKitGTK main window for a local DeepSeek Harness web service,
-with a built-in DSH settings plugin.
+with built-in DSH settings and Alma desktop pet bridge plugins.
 
 %prep
 

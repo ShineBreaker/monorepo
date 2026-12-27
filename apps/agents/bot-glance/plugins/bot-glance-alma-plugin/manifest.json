@@ -1,0 +1,41 @@
+{
+  "id": "bot-glance",
+  "name": "bot-glance Desktop Pet Bridge",
+  "version": "0.1.0",
+  "description": "Bridge Alma bots, chat events and pet directives to the bot-glance desktop pet over a local Unix socket.",
+  "author": {
+    "name": "BrokenShine"
+  },
+  "main": "main.ts",
+  "license": "LicenseRef-MITNC-1.0",
+  "engines": {
+    "alma": ">=0.1.0"
+  },
+  "type": ["tool", "ui", "integration"],
+  "permissions": ["tools:register", "chat:read", "notifications", "network:localhost"],
+  "activationEvents": ["onStartup"],
+  "contributes": {
+    "tools": [
+      {
+        "id": "pet_notify",
+        "name": "Pet Notify",
+        "description": "Show a short notification bubble (up to 200 characters) on the bot-glance desktop pet."
+      },
+      {
+        "id": "pet_express",
+        "name": "Pet Express",
+        "description": "Trigger a bot-glance desktop pet reaction/expression with an optional caption."
+      }
+    ],
+    "commands": [
+      {
+        "id": "ping",
+        "title": "bot-glance: Ping Pet"
+      },
+      {
+        "id": "status",
+        "title": "bot-glance: Pet Bridge Status"
+      }
+    ]
+  }
+}

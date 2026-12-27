@@ -31,7 +31,7 @@ Homepage: https://github.com/ShineBreaker/bot-glance
 Description: Native GTK4 companion and on-demand WebKit shell for DeepSeek Harness
  A lightweight native GTK4 Wayland companion (floating badge or desktop pet)
  and an on-demand WebKitGTK main window for a local DeepSeek Harness web service,
- with a built-in DSH settings plugin.
+ with built-in DSH settings and Alma desktop pet bridge plugins.
 EOF
 chmod 0644 "$STAGE/DEBIAN/control"
 

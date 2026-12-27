@@ -16,6 +16,7 @@ const files = {
   cargo: join(ROOT, 'Cargo.toml'),
   plugin: join(ROOT, 'plugins', 'bot-glance-dsh-plugin', 'package.json'),
   dsbotPlugin: join(ROOT, 'plugins', 'bot-glance-dsbot-plugin', 'package.json'),
+  almaPlugin: join(ROOT, 'plugins', 'bot-glance-alma-plugin', 'manifest.json'),
   lock: join(ROOT, 'Cargo.lock'),
   changelog: join(ROOT, 'CHANGELOG.md'),
 };
@@ -51,6 +52,10 @@ function readDsbotPluginVersion() {
   return JSON.parse(readFileSync(files.dsbotPlugin, 'utf8')).version;
 }
 
+function readAlmaPluginVersion() {
+  return JSON.parse(readFileSync(files.almaPlugin, 'utf8')).version;
+}
+
 function readLockVersion(name) {
   const source = readFileSync(files.lock, 'utf8');
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -66,6 +71,7 @@ function checkVersions() {
     'Cargo.toml': readCargoVersion(),
     'plugins/bot-glance-dsh-plugin/package.json': readPluginVersion(),
     'plugins/bot-glance-dsbot-plugin/package.json': readDsbotPluginVersion(),
+    'plugins/bot-glance-alma-plugin/manifest.json': readAlmaPluginVersion(),
     'Cargo.lock (bot-glance)': readLockVersion('bot-glance'),
     'Cargo.lock (bot-glance-core)': readLockVersion('bot-glance-core'),
   };
@@ -138,13 +144,18 @@ function bump(version) {
     json.version = version;
     return `${JSON.stringify(json, null, 2)}\n`;
   });
+  updateFile(files.almaPlugin, (source) => {
+    const json = JSON.parse(source);
+    json.version = version;
+    return `${JSON.stringify(json, null, 2)}\n`;
+  });
   for (const name of ['bot-glance', 'bot-glance-core']) {
     const pattern = new RegExp(
       `(\\[\\[package\\]\\]\\nname = "${name}"\\nversion = ")[^"]+(")`,
     );
     updateFile(files.lock, (source) => source.replace(pattern, `$1${version}$2`));
   }
-  console.log(`已将 Cargo.toml、两个插件 package.json 与 Cargo.lock (bot-glance, bot-glance-core) 更新为 ${version}`);
+  console.log(`已将 Cargo.toml、两个 DSH 插件 package.json、Alma 插件 manifest.json 与 Cargo.lock (bot-glance, bot-glance-core) 更新为 ${version}`);
 }
 
 function parseArgs(argv) {
