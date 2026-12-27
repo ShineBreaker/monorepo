@@ -10,20 +10,23 @@
 
 ## [Unreleased]
 
-补齐本机已安装的可自定义主题软件的内置模板，并按官方接口修正 Flea 与 Emacs：Flea 的配色/界面配方改走官方读取路径与键名，Emacs 主题统一落到 `$XDG_CONFIG_HOME/emacs/theme/`；新增 Guix Center、dsh-glance、Alma、Pi Agent、GitUI、fish 与 Atuin 模板，社区目录同步本机探测规则。
+## [1.8.4] - 2026-12-27
+
+补齐本机已安装的可自定义主题软件的内置模板，并按官方接口修正 Flea 与 Emacs：Flea 的配色/界面配方改走官方读取路径与键名，Emacs 主题统一落到 `$XDG_CONFIG_HOME/emacs/theme/`；新增 Guix Center、bot-glance、Alma、Pi Agent、GitUI、fish 与 Atuin 模板，社区目录同步本机探测规则，并补上 Alma 的 REST 主题落地。
 
 ---
 
 ### 新功能
 
-- **内置模板扩展**：Guix Center 的 MD3 角色注入、dsh-glance 的 base24 自定义配色、Alma 的 base30/base16 深浅自定义主题（经 REST API 落地）、Pi Agent 的用户主题（XDG 路径）、GitUI 的 RON/tmTheme、fish 主题与 Atuin 用户主题。
-- **社区模板探测**：ungoogled-chromium 兼容 Guix 的 `chromium` 二进制与 `~/.config/chromium`；pi-agent 由内置 XDG 版本接替。
+- **内置模板扩展**：Guix Center 的 MD3 角色注入、bot-glance 的 base24 自定义配色、Alma 的 base30/base16 深浅自定义主题（经 REST API 落地）、Pi Agent 的用户主题（XDG 路径）、GitUI 的 RON/tmTheme、fish 主题与 Atuin 用户主题（01e55131、f369f6ba）。
+- **社区模板探测**：ungoogled-chromium 兼容 Guix 的 `chromium` 二进制与 `~/.config/chromium`；pi-agent 由内置 XDG 版本接替（01e55131）。
 
 ### 修复
 
-- **Flea 主题接口**：`colors.toml` 走 `$XDG_CONFIG_HOME/flea/colors.toml`（Omarchy 状态缺失时的官方首选），`shell.toml` 改写到 Flea 实际读取的用户级 `~/.config/omarchy/shell.toml`；删除解析器不认识的 wash 键，只保留 `[font]` / `[controls]` 官方键。
-- **Emacs 主题落点**：主题固定输出到 `$XDG_CONFIG_HOME/emacs/theme/nosdshell-theme.el`，不再按 doom/modern/traditional 客户端目录分发；`emacs-apply.sh` 同时支持 `emacsclient` 与 `neomacsclient`。
-- **测试环境**：Guix 后端的 `guix shell` 增加 `-L modules`——`quickshell-nosd-git` 是 monorepo `modules/` 里的公开开发包，jeans channel 中的同名 fork 定义是私有的；`verify.sh` 场景恢复可运行。
+- **Flea 主题接口**：`colors.toml` 走 `$XDG_CONFIG_HOME/flea/colors.toml`（Omarchy 状态缺失时的官方首选），`shell.toml` 改写到 Flea 实际读取的用户级 `~/.config/omarchy/shell.toml`；删除解析器不认识的 wash 键，只保留 `[font]` / `[controls]` 官方键（01e55131）。
+- **Emacs 主题落点**：主题固定输出到 `$XDG_CONFIG_HOME/emacs/theme/nosdshell-theme.el`，不再按 doom/modern/traditional 客户端目录分发；`emacs-apply.sh` 同时支持 `emacsclient` 与 `neomacsclient`（01e55131）。
+- **bot-glance 模板更名**：模板 id、输出路径与 apply 脚本从 dsh-glance 同步为 bot-glance（aa92bae9）。
+- **测试环境**：Guix 后端的 `guix shell` 增加 `-L modules`——`quickshell-nosd-git` 是 monorepo `modules/` 里的公开开发包，jeans channel 中的同名 fork 定义是私有的；`verify.sh` 场景恢复可运行（f369f6ba）。
 
 ## [1.8.3] - 2026-12-22
 
