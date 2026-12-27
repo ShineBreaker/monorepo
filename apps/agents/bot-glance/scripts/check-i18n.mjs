@@ -345,7 +345,18 @@ function optionSlug(value) {
 
 const SCHEMA_KEY_PATTERN = /^schema\.[a-z0-9_]+\.[a-z0-9_]+\.(label|note|placeholder|option\.[a-z0-9_]+)$/;
 
-function validateSchemaMetadata({ module, pluginKeys, rustConfigSource, errors }) {
+const APPEARANCE_FIELDS = [
+  'main_window.opacity',
+  'main_window.blur',
+  'main_window.blur_radius',
+  'main_window.inject_transparent_css',
+  'theme.palette',
+  'theme.variant',
+  'theme.custom_colors',
+];
+const APPEARANCE_SECTIONS = ['main_window', 'theme'];
+
+function validateSchemaMetadata({ module, pluginKeys, errors }) {
   const entries = module.schemaEntries();
   if (!Array.isArray(entries)) {
     errors.push('schema.js: schemaEntries() 必须返回数组');
@@ -365,12 +376,13 @@ function validateSchemaMetadata({ module, pluginKeys, rustConfigSource, errors }
     }
     requireKey(key, where);
   };
-  let uiLanguage = null;
+  const seen = new Set();
   for (const entry of entries) {
     if (!entry || typeof entry.key !== 'string' || !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(entry.key)) {
       errors.push(`schema 元数据: 非法条目 key ${JSON.stringify(entry && entry.key)}`);
       continue;
     }
+    seen.add(entry.key);
     const [section, name] = entry.key.split('.');
     if (entry.section !== section) {
       errors.push(`schema 元数据: ${entry.key} 的 section=${JSON.stringify(entry.section)} 与 key 不一致`);
@@ -423,54 +435,27 @@ function validateSchemaMetadata({ module, pluginKeys, rustConfigSource, errors }
     } else if (entry.optionKeys !== undefined) {
       errors.push(`schema 元数据: ${entry.key} 有 optionKeys 但缺少 options`);
     }
-    if (entry.key === 'ui.language') uiLanguage = entry;
   }
-
-  const fixedKeys = [
-    'schema.ui.language.label',
-    'schema.ui.language.note',
-    'schema.ui.language.option.zh_cn',
-    'schema.ui.language.option.en',
-    'schema.ui.language.option.auto',
-    'schema.widget.layer.option.top',
-    'schema.widget.layer.option.overlay',
-    'schema.pet.layer.option.overlay',
-    'schema.pet.layer.option.top',
-    'schema.pet.assets_dir.placeholder',
-    'schema.widget.icon_path.placeholder',
-    'schema.main_window.width.label',
-  ];
-  for (const key of fixedKeys) {
-    if (!SCHEMA_KEY_PATTERN.test(key)) continue;
-    requireKey(key, '固定元数据 key');
+  const expectedFields = new Set(APPEARANCE_FIELDS);
+  const missing = APPEARANCE_FIELDS.filter((key) => !seen.has(key));
+  const unexpected = [...seen].filter((key) => !expectedFields.has(key)).sort();
+  if (missing.length > 0) {
+    errors.push(`schema 元数据: 缺少外观字段 ${missing.join(', ')}`);
   }
-
-  if (!uiLanguage) {
-    errors.push('schema 元数据: 缺少 ui.language 字段');
-  } else {
-    if (uiLanguage.kind !== 'enum') errors.push('schema 元数据: ui.language.kind 必须是 enum');
-    if (uiLanguage.hot !== false) errors.push('schema 元数据: ui.language.hot 必须是 false（重启生效）');
-    if (JSON.stringify(uiLanguage.options) !== JSON.stringify(['zh-CN', 'en', 'auto'])) {
-      errors.push(`schema 元数据: ui.language.options=${JSON.stringify(uiLanguage.options)}，与 Rust 不一致`);
-    }
+  if (unexpected.length > 0) {
+    errors.push(`schema 元数据: 只允许 7 个外观字段，发现多余字段 ${unexpected.join(', ')}`);
   }
-  if (module.DEFAULT_CONFIG?.ui?.language !== 'zh-CN') {
-    errors.push(`schema.js: DEFAULT_CONFIG.ui.language=${JSON.stringify(module.DEFAULT_CONFIG?.ui?.language)}，期待 "zh-CN"`);
+  if (!Array.isArray(module.SECTION_ORDER) || module.SECTION_ORDER.join(',') !== APPEARANCE_SECTIONS.join(',')) {
+    errors.push([
+      `schema.js: SECTION_ORDER=${JSON.stringify(module.SECTION_ORDER)}，`,
+      `期待 ${JSON.stringify(APPEARANCE_SECTIONS)}`,
+    ].join(''));
   }
-  if (!Array.isArray(module.SECTION_ORDER) || module.SECTION_ORDER.at(-1) !== 'ui') {
-    errors.push('schema.js: SECTION_ORDER 末尾必须是 "ui"');
-  }
-  const configSource = rustConfigSource;
-  if (typeof configSource === 'string') {
-    const configText = configSource;
-    if (!/\[ui\]\s*\n\s*language\s*=\s*"zh-CN"/.test(configText)) {
-      errors.push('crates/bot-glance-core/src/config.rs: DEFAULT_CONFIG 缺少 [ui] language = "zh-CN"');
-    }
-    if (!/const DEFAULT_LANGUAGE:\s*&str\s*=\s*"zh-CN"/.test(configText)) {
-      errors.push('crates/bot-glance-core/src/config.rs: DEFAULT_LANGUAGE 必须是 "zh-CN"');
-    }
-    if (!/matches!\(\s*self\.ui\.language\.as_str\(\)\s*,\s*"zh-CN"\s*\|\s*"en"\s*\|\s*"auto"\s*\)/.test(configText)) {
-      errors.push('crates/bot-glance-core/src/config.rs: ui.language 允许值必须与 schema 一致（"zh-CN"、"en"、"auto"）');
+  const defaults = module.DEFAULT_CONFIG || {};
+  for (const key of APPEARANCE_FIELDS) {
+    const [section, name] = key.split('.');
+    if (!defaults[section] || !Object.prototype.hasOwnProperty.call(defaults[section], name)) {
+      errors.push(`schema.js: DEFAULT_CONFIG 缺少 ${key} 的默认值`);
     }
   }
 }
@@ -2818,46 +2803,67 @@ function runSelfTests() {
 
   // schema 元数据夹具
   {
-    const fixedExampleKeys = [
-      'schema.ui.language.label',
-      'schema.ui.language.note',
-      'schema.ui.language.option.zh_cn',
-      'schema.ui.language.option.en',
-      'schema.ui.language.option.auto',
-      'schema.widget.layer.option.top',
-      'schema.widget.layer.option.overlay',
-      'schema.pet.layer.option.overlay',
-      'schema.pet.layer.option.top',
-      'schema.pet.assets_dir.placeholder',
-      'schema.widget.icon_path.placeholder',
-      'schema.main_window.width.label',
+    const fieldDefs = [
+      ['main_window.opacity', 'main_window', 'float', true],
+      ['main_window.blur', 'main_window', 'bool', false],
+      ['main_window.blur_radius', 'main_window', 'int', true],
+      ['main_window.inject_transparent_css', 'main_window', 'bool', false],
+      ['theme.palette', 'theme', 'enum', true],
+      ['theme.variant', 'theme', 'enum', true],
+      ['theme.custom_colors', 'theme', 'string', true],
     ];
-    const dictKeys = new Set(fixedExampleKeys);
-    const validEntry = {
-      key: 'ui.language',
-      section: 'ui',
-      kind: 'enum',
-      hot: false,
-      options: ['zh-CN', 'en', 'auto'],
-      labelKey: 'schema.ui.language.label',
-      noteKey: 'schema.ui.language.note',
-      optionKeys: {
-        'zh-CN': 'schema.ui.language.option.zh_cn',
-        en: 'schema.ui.language.option.en',
-        auto: 'schema.ui.language.option.auto',
-      },
-    };
-    const configSource =
-      'const DEFAULT_LANGUAGE: &str = "zh-CN";\nconst DEFAULT_CONFIG: &str = r#"[ui]\nlanguage = "zh-CN"   # x\n"#;\nif !matches!(self.ui.language.as_str(), "zh-CN" | "en" | "auto") {}';
+    const entriesFor = fieldDefs.map(([key, section, kind, hot]) => {
+      const [, name] = key.split('.');
+      const entry = {
+        key,
+        section,
+        kind,
+        hot,
+        labelKey: `schema.${section}.${name}.label`,
+      };
+      if (key === 'theme.palette' || key === 'theme.variant') {
+        entry.options = key === 'theme.palette' ? ['dsh', 'custom'] : ['base24', 'base16'];
+        entry.noteKey = `schema.${section}.${name}.note`;
+        entry.optionKeys = {};
+        for (const option of entry.options) {
+          const slug = option.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+          entry.optionKeys[option] = `schema.${section}.${name}.option.${slug}`;
+        }
+      }
+      if (key === 'theme.custom_colors') {
+        entry.noteKey = `schema.${section}.${name}.note`;
+        entry.placeholderKey = `schema.${section}.${name}.placeholder`;
+      }
+      if (key === 'main_window.inject_transparent_css') {
+        entry.noteKey = `schema.${section}.${name}.note`;
+      }
+      return entry;
+    });
+    const dictKeys = new Set();
+    for (const entry of entriesFor) {
+      dictKeys.add(entry.labelKey);
+      if (entry.noteKey) dictKeys.add(entry.noteKey);
+      if (entry.placeholderKey) dictKeys.add(entry.placeholderKey);
+      if (entry.optionKeys) for (const value of Object.values(entry.optionKeys)) dictKeys.add(value);
+    }
     const makeModule = (entries, overrides = {}) => ({
       schemaEntries: () => entries,
-      DEFAULT_CONFIG: { ui: { language: 'zh-CN' } },
-      SECTION_ORDER: ['widget', 'ui'],
+      DEFAULT_CONFIG: {
+        main_window: {
+          opacity: 0.9,
+          blur: true,
+          blur_radius: 20,
+          inject_transparent_css: true,
+        },
+        theme: { palette: 'dsh', variant: 'base24', custom_colors: '' },
+      },
+      SECTION_ORDER: ['main_window', 'theme'],
       ...overrides,
     });
+    const configSource = 'const DEFAULT_CONFIG: &str = r#"[theme]\npalette = \"dsh\"\n"#;';
     const schemaOkErrors = [];
     validateSchemaMetadata({
-      module: makeModule([validEntry]),
+      module: makeModule(entriesFor),
       pluginKeys: { 'zh-CN': dictKeys, en: new Set(dictKeys) },
       rustConfigSource: configSource,
       errors: schemaOkErrors,
@@ -2869,7 +2875,10 @@ function runSelfTests() {
 
     const badNameErrors = [];
     validateSchemaMetadata({
-      module: makeModule([{ ...validEntry, labelKey: 'schema.ui_language.label' }]),
+      module: makeModule([
+        { ...entriesFor[0], labelKey: 'schema.main_window_opacity.label' },
+        ...entriesFor.slice(1),
+      ]),
       pluginKeys: { 'zh-CN': dictKeys, en: new Set(dictKeys) },
       rustConfigSource: configSource,
       errors: badNameErrors,
@@ -2880,9 +2889,11 @@ function runSelfTests() {
     );
 
     const missingKeyErrors = [];
-    const missingZh = new Set([...dictKeys].filter((key) => key !== 'schema.ui.language.option.auto'));
+    const missingZh = new Set(
+      [...dictKeys].filter((key) => key !== 'schema.theme.palette.option.custom'),
+    );
     validateSchemaMetadata({
-      module: makeModule([validEntry]),
+      module: makeModule(entriesFor),
       pluginKeys: { 'zh-CN': missingZh, en: new Set(dictKeys) },
       rustConfigSource: configSource,
       errors: missingKeyErrors,
@@ -2892,30 +2903,31 @@ function runSelfTests() {
       '自检: schema 元数据引用缺失 key 必须报错',
     );
 
-    const mismatchErrors = [];
+    const fieldSetErrors = [];
     validateSchemaMetadata({
       module: makeModule([
+        ...entriesFor.slice(0, 6),
         {
-          ...validEntry,
-          hot: true,
-          options: ['zh-CN', 'en'],
-          optionKeys: {
-            'zh-CN': 'schema.ui.language.option.zh_cn',
-            en: 'schema.ui.language.option.en',
-          },
+          ...entriesFor[0],
+          key: 'ui.language',
+          section: 'ui',
+          labelKey: 'schema.ui.language.label',
         },
       ]),
-      pluginKeys: { 'zh-CN': dictKeys, en: new Set(dictKeys) },
+      pluginKeys: {
+        'zh-CN': new Set([...dictKeys, 'schema.ui.language.label']),
+        en: new Set([...dictKeys, 'schema.ui.language.label']),
+      },
       rustConfigSource: configSource,
-      errors: mismatchErrors,
+      errors: fieldSetErrors,
     });
     expect(
-      mismatchErrors.some((e) => e.includes('hot 必须是 false')),
-      '自检: ui.language hot 必须与 Rust 一致',
+      fieldSetErrors.some((e) => e.includes('缺少外观字段')),
+      '自检: 缺失外观字段必须报错',
     );
     expect(
-      mismatchErrors.some((e) => e.includes('options=')),
-      '自检: ui.language options 必须与 Rust 一致',
+      fieldSetErrors.some((e) => e.includes('多余字段')),
+      '自检: 多余非外观字段必须报错',
     );
   }
 

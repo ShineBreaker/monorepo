@@ -1,8 +1,10 @@
-// bot-glance 配置的字段元数据、默认值与校验规则（与 SPEC §4.6 / §5 及 src/config.rs 对齐）。
+// bot-glance DSH 设置页的字段元数据、默认值与校验规则：只保留 7 个外观字段。
+// 桌宠、素材下载、语言与多后端连接由 bot-glance 原生设置中心管理；这里不再暴露那些字段，
+// 保存时由 config-file.js 原样保留 config.toml 中的未知节/键。
 
 import { DEFAULT_LOCALE, localizeError } from './i18n.js';
 
-export const SECTION_ORDER = ['dsh', 'main_window', 'widget', 'pet', 'theme', 'ui'];
+export const SECTION_ORDER = ['main_window', 'theme'];
 
 function deepFreeze(object) {
   for (const value of Object.values(object)) {
@@ -12,63 +14,23 @@ function deepFreeze(object) {
 }
 
 export const DEFAULT_CONFIG = deepFreeze({
-  dsh: {
-    url: 'http://127.0.0.1:3080/',
-    home: '~/.dsh',
-    retry_max_attempts: 5,
-    retry_step_secs: 5,
-  },
   main_window: {
-    width: 1100,
-    height: 760,
     opacity: 0.9,
     blur: true,
     blur_radius: 20,
     inject_transparent_css: true,
-    open_on_startup: false,
-    idle_destroy_enabled: true,
-    idle_destroy_secs: 600,
-  },
-  widget: {
-    layer: 'top',
-    size: 52,
-    opacity: 0.92,
-    long_press_ms: 280,
-    pos_x: -1,
-    pos_y: -1,
-    icon_path: '',
-    done_toast_secs: 6,
-  },
-  pet: {
-    enabled: true,
-    selected: '',
-    assets_dir: '',
-    layer: 'overlay',
-    default_cwd: '',
-    auto_new_session_secs: 3600,
-    ds_bot_enabled: false,
-    ds_bot_id: '',
-    ds_bot_endpoint: '',
-    ds_bot_token: '',
   },
   theme: {
     palette: 'dsh',
     variant: 'base24',
     custom_colors: '',
   },
-  ui: {
-    language: 'zh-CN',
-  },
 });
 
 export function defaultConfig() {
   return {
-    dsh: { ...DEFAULT_CONFIG.dsh },
     main_window: { ...DEFAULT_CONFIG.main_window },
-    widget: { ...DEFAULT_CONFIG.widget },
-    pet: { ...DEFAULT_CONFIG.pet },
     theme: { ...DEFAULT_CONFIG.theme },
-    ui: { ...DEFAULT_CONFIG.ui },
   };
 }
 
@@ -81,7 +43,7 @@ function hasOwn(object, key) {
 }
 
 function integerValidator(min, max) {
-  return (value) => {
+  return value => {
     if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value)) {
       return { key: 'validation.integer' };
     }
@@ -91,7 +53,7 @@ function integerValidator(min, max) {
 }
 
 function floatValidator(min, max) {
-  return (value) => {
+  return value => {
     if (typeof value !== 'number' || !Number.isFinite(value)) return { key: 'validation.number' };
     if (value < min || value > max) return { key: 'validation.range', params: { min, max } };
     return null;
@@ -100,79 +62,6 @@ function floatValidator(min, max) {
 
 function booleanValidator(value) {
   return typeof value === 'boolean' ? null : { key: 'validation.boolean' };
-}
-
-function stringValidator(value) {
-  return typeof value === 'string' ? null : { key: 'validation.string' };
-}
-
-function fixedValidator(expected) {
-  return (value) =>
-    value === expected ? null : { key: 'validation.fixed', params: { expected } };
-}
-
-function validateDshUrl(value) {
-  if (typeof value !== 'string') return { key: 'validation.string' };
-  const trimmed = value.trim();
-  if (trimmed === '') return { key: 'validation.not_empty' };
-  let url;
-  try {
-    url = new URL(trimmed);
-  } catch {
-    return { key: 'validation.url_invalid' };
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return { key: 'validation.url_scheme' };
-  if (url.hostname === '') return { key: 'validation.url_missing_host' };
-  if (url.username !== '' || url.password !== '') return { key: 'validation.url_userinfo' };
-  if (url.hash !== '' || trimmed.includes('#')) return { key: 'validation.url_fragment' };
-  return null;
-}
-
-// 与 Rust `parse_base_url` 同一保存形态：能解析的 URL 规范化为带尾斜杠的基址；
-// 解析不了或类型不对的值原样返回，由 validateDshUrl 报错。
-export function normalizeDshUrl(value) {
-  if (typeof value !== 'string') return value;
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return value;
-  }
-  if (!url.pathname.endsWith('/')) url.pathname += '/';
-  return url.href;
-}
-
-function validateHome(value) {
-  if (typeof value !== 'string') return { key: 'validation.string' };
-  if (value.trim() === '') return { key: 'validation.not_empty' };
-  return null;
-}
-
-function validatePetAssetsDir(value) {
-  if (typeof value !== 'string') return { key: 'validation.string' };
-  if (value === '') return null;
-  if (value === '~' || value.startsWith('~/') || value.startsWith('/')) return null;
-  return { key: 'validation.pet_assets_dir_path' };
-}
-
-function validatePetSelected(value) {
-  if (typeof value !== 'string') return { key: 'validation.string' };
-  if (value === '') return null;
-  if (value === '.' || value === '..' || value.length > 64 || /[/\\:\u0000-\u001f]/.test(value)) {
-    return { key: 'validation.pet_id_invalid' };
-  }
-  return null;
-}
-
-function anyString(value) {
-  return typeof value === 'string' ? null : { key: 'validation.string' };
-}
-
-function validateUiLanguage(value) {
-  if (typeof value !== 'string' || !['zh-CN', 'en', 'auto'].includes(value)) {
-    return { key: 'validation.ui_language' };
-  }
-  return null;
 }
 
 // 预设 id 与 lib/client.js 的 SCHEMES 键一致（dsh = 不换肤，沿用 DSH 原配色）。
@@ -219,74 +108,17 @@ function validateThemeColors(value) {
     return { key: 'validation.theme_colors_invalid' };
   }
   if (
-    !Array.isArray(colors)
-    || (colors.length !== 16 && colors.length !== 24)
-    || colors.some(color => typeof color !== 'string' || color.trim() === '')
+    !Array.isArray(colors) ||
+    (colors.length !== 16 && colors.length !== 24) ||
+    colors.some(color => typeof color !== 'string' || color.trim() === '')
   ) {
     return { key: 'validation.theme_colors_invalid' };
   }
   return null;
 }
 
+// 仅 7 个外观字段；默认值与边界必须与 crates/bot-glance-core/src/config.rs 完全一致。
 const FIELD_DEFS = [
-  {
-    key: 'dsh.url',
-    section: 'dsh',
-    name: 'url',
-    kind: 'string',
-    hot: false,
-    hasNote: true,
-    validate: validateDshUrl,
-  },
-  {
-    key: 'dsh.home',
-    section: 'dsh',
-    name: 'home',
-    kind: 'string',
-    hot: false,
-    hasNote: true,
-    validate: validateHome,
-  },
-  {
-    key: 'dsh.retry_max_attempts',
-    section: 'dsh',
-    name: 'retry_max_attempts',
-    kind: 'int',
-    readOnly: true,
-    hot: false,
-    hasNote: true,
-    validate: fixedValidator(5),
-  },
-  {
-    key: 'dsh.retry_step_secs',
-    section: 'dsh',
-    name: 'retry_step_secs',
-    kind: 'int',
-    readOnly: true,
-    hot: false,
-    hasNote: true,
-    validate: fixedValidator(5),
-  },
-  {
-    key: 'main_window.width',
-    section: 'main_window',
-    name: 'width',
-    kind: 'int',
-    min: 320,
-    max: 7680,
-    hot: false,
-    validate: integerValidator(320, 7680),
-  },
-  {
-    key: 'main_window.height',
-    section: 'main_window',
-    name: 'height',
-    kind: 'int',
-    min: 240,
-    max: 4320,
-    hot: false,
-    validate: integerValidator(240, 4320),
-  },
   {
     key: 'main_window.opacity',
     section: 'main_window',
@@ -325,216 +157,6 @@ const FIELD_DEFS = [
     validate: booleanValidator,
   },
   {
-    key: 'main_window.open_on_startup',
-    section: 'main_window',
-    name: 'open_on_startup',
-    kind: 'bool',
-    hot: false,
-    validate: booleanValidator,
-  },
-  {
-    key: 'main_window.idle_destroy_enabled',
-    section: 'main_window',
-    name: 'idle_destroy_enabled',
-    kind: 'bool',
-    hot: false,
-    validate: booleanValidator,
-  },
-  {
-    key: 'main_window.idle_destroy_secs',
-    section: 'main_window',
-    name: 'idle_destroy_secs',
-    kind: 'int',
-    min: 1,
-    max: 86400,
-    hot: false,
-    hasNote: true,
-    validate: integerValidator(1, 86400),
-  },
-  {
-    key: 'widget.layer',
-    section: 'widget',
-    name: 'layer',
-    kind: 'enum',
-    options: ['top', 'overlay'],
-    hot: false,
-    validate: value => {
-      if (typeof value !== 'string') return { key: 'validation.string' };
-      if (!['top', 'overlay'].includes(value)) return { key: 'validation.widget_layer_enum' };
-      return null;
-    },
-  },
-  {
-    key: 'widget.size',
-    section: 'widget',
-    name: 'size',
-    kind: 'int',
-    min: 8,
-    max: 256,
-    hot: true,
-    validate: integerValidator(8, 256),
-  },
-  {
-    key: 'widget.opacity',
-    section: 'widget',
-    name: 'opacity',
-    kind: 'float',
-    min: 0,
-    max: 1,
-    hot: true,
-    validate: floatValidator(0, 1),
-  },
-  {
-    key: 'widget.long_press_ms',
-    section: 'widget',
-    name: 'long_press_ms',
-    kind: 'int',
-    min: 50,
-    max: 2000,
-    hot: true,
-    validate: integerValidator(50, 2000),
-  },
-  {
-    key: 'widget.pos_x',
-    section: 'widget',
-    name: 'pos_x',
-    kind: 'int',
-    min: -1,
-    max: 32768,
-    hot: true,
-    hasNote: true,
-    validate: integerValidator(-1, 32768),
-  },
-  {
-    key: 'widget.pos_y',
-    section: 'widget',
-    name: 'pos_y',
-    kind: 'int',
-    min: -1,
-    max: 32768,
-    hot: true,
-    hasNote: true,
-    validate: integerValidator(-1, 32768),
-  },
-  {
-    key: 'widget.icon_path',
-    section: 'widget',
-    name: 'icon_path',
-    kind: 'string',
-    hot: true,
-    hasNote: true,
-    hasPlaceholder: true,
-    validate: stringValidator,
-  },
-  {
-    key: 'widget.done_toast_secs',
-    section: 'widget',
-    name: 'done_toast_secs',
-    kind: 'int',
-    min: 0,
-    max: 60,
-    hot: true,
-    validate: integerValidator(0, 60),
-  },
-  {
-    key: 'pet.enabled',
-    section: 'pet',
-    name: 'enabled',
-    kind: 'bool',
-    hot: false,
-    hasNote: true,
-    validate: booleanValidator,
-  },
-  {
-    key: 'pet.selected',
-    section: 'pet',
-    name: 'selected',
-    kind: 'string',
-    hot: false,
-    hasNote: true,
-    validate: validatePetSelected,
-  },
-  {
-    key: 'pet.assets_dir',
-    section: 'pet',
-    name: 'assets_dir',
-    kind: 'string',
-    hot: false,
-    hasNote: true,
-    hasPlaceholder: true,
-    validate: validatePetAssetsDir,
-  },
-  {
-    key: 'pet.layer',
-    section: 'pet',
-    name: 'layer',
-    kind: 'enum',
-    options: ['overlay', 'top'],
-    hot: false,
-    validate: value => {
-      if (typeof value !== 'string') return { key: 'validation.string' };
-      if (!['overlay', 'top'].includes(value)) return { key: 'validation.pet_layer_enum' };
-      return null;
-    },
-  },
-  {
-    key: 'pet.default_cwd',
-    section: 'pet',
-    name: 'default_cwd',
-    kind: 'string',
-    hot: true,
-    hasNote: true,
-    hasPlaceholder: true,
-    validate: validatePetAssetsDir,
-  },
-  {
-    key: 'pet.auto_new_session_secs',
-    section: 'pet',
-    name: 'auto_new_session_secs',
-    kind: 'int',
-    min: 1,
-    max: 86400,
-    hot: true,
-    validate: integerValidator(1, 86400),
-  },
-  {
-    key: 'pet.ds_bot_enabled',
-    section: 'pet',
-    name: 'ds_bot_enabled',
-    kind: 'bool',
-    hot: true,
-    validate: booleanValidator,
-  },
-  {
-    key: 'pet.ds_bot_id',
-    section: 'pet',
-    name: 'ds_bot_id',
-    kind: 'string',
-    hot: true,
-    hasNote: true,
-    hasPlaceholder: true,
-    validate: anyString,
-  },
-  {
-    key: 'pet.ds_bot_endpoint',
-    section: 'pet',
-    name: 'ds_bot_endpoint',
-    kind: 'string',
-    hot: true,
-    hasNote: true,
-    hasPlaceholder: true,
-    validate: anyString,
-  },
-  {
-    key: 'pet.ds_bot_token',
-    section: 'pet',
-    name: 'ds_bot_token',
-    kind: 'string',
-    hot: true,
-    hasNote: true,
-    validate: anyString,
-  },
-  {
     key: 'theme.palette',
     section: 'theme',
     name: 'palette',
@@ -564,16 +186,6 @@ const FIELD_DEFS = [
     hasPlaceholder: true,
     validate: validateThemeColors,
   },
-  {
-    key: 'ui.language',
-    section: 'ui',
-    name: 'language',
-    kind: 'enum',
-    options: ['zh-CN', 'en', 'auto'],
-    hot: false,
-    hasNote: true,
-    validate: validateUiLanguage,
-  },
 ];
 
 function optionKeySlug(value) {
@@ -584,7 +196,7 @@ function optionKeySlug(value) {
 
 // 给浏览器设置页的字段元数据：只给字典 key 引用，不含任何展示文案。
 export function schemaEntries() {
-  return FIELD_DEFS.map((field) => {
+  return FIELD_DEFS.map(field => {
     const entry = {
       key: field.key,
       section: field.section,
@@ -608,7 +220,7 @@ export function schemaEntries() {
   });
 }
 
-// 校验完整配置对象（补全默认值后的形态）；返回全部字段错误，一次报全。
+// 校验外观配置对象（补全默认值后的形态）；返回全部字段错误，一次报全。
 export function validateConfig(config, { locale = DEFAULT_LOCALE } = {}) {
   const errorFor = (field, descriptor) => ({
     field,
@@ -641,8 +253,8 @@ export function validateConfig(config, { locale = DEFAULT_LOCALE } = {}) {
   return errors;
 }
 
-// 从解析后的 TOML 文档提取已知字段并补齐默认值；未知键由调用方保留在原始文档里。
-// 这里只检查表结构，不检查取值范围（POST 时允许用户提交合法值修复文件里的旧越界值）。
+// 从解析后的完整 config.toml 文档中只提取 7 个外观字段并补齐默认值；
+// 其它节（[dsh]/[pet]/[widget]/[ui]/[backends] 等）与未知键由调用方保留在原始文档里。
 export function configFromDocument(document, { locale = DEFAULT_LOCALE } = {}) {
   const errorFor = (field, descriptor) => ({
     field,
@@ -668,12 +280,10 @@ export function configFromDocument(document, { locale = DEFAULT_LOCALE } = {}) {
       if (hasOwn(table, field.name)) config[section][field.name] = table[field.name];
     }
   }
-  config.dsh.url = normalizeDshUrl(config.dsh.url);
   return { config, errors };
 }
 
-// 把客户端提交的 config 覆盖到现有有效配置上：未知键忽略，缺失键沿用现有值/默认值。
-// 只读字段原样覆盖进结果，由 validateConfig 统一拒绝被修改的固定值。
+// 把客户端提交的外观配置覆盖到现有有效外观配置上：未知键忽略，缺失键沿用现有值/默认值。
 export function mergeSubmittedConfig(baseConfig, submitted, { locale = DEFAULT_LOCALE } = {}) {
   const errorFor = (field, descriptor) => ({
     field,
@@ -683,12 +293,8 @@ export function mergeSubmittedConfig(baseConfig, submitted, { locale = DEFAULT_L
     return { config: null, errors: [errorFor('', { key: 'validation.config_object' })] };
   }
   const config = {
-    dsh: { ...baseConfig.dsh },
-    main_window: { ...baseConfig.main_window },
-    widget: { ...baseConfig.widget },
-    pet: { ...baseConfig.pet },
-    theme: { ...(baseConfig.theme ?? DEFAULT_CONFIG.theme) },
-    ui: { ...(baseConfig.ui ?? DEFAULT_CONFIG.ui) },
+    main_window: { ...(baseConfig?.main_window ?? DEFAULT_CONFIG.main_window) },
+    theme: { ...(baseConfig?.theme ?? DEFAULT_CONFIG.theme) },
   };
   const errors = [];
   for (const section of SECTION_ORDER) {
@@ -704,6 +310,7 @@ export function mergeSubmittedConfig(baseConfig, submitted, { locale = DEFAULT_L
     }
   }
   if (errors.length > 0) return { config: null, errors };
-  config.dsh.url = normalizeDshUrl(config.dsh.url);
-  return { config, errors: validateConfig(config, { locale }) };
+  const validated = validateConfig(config, { locale });
+  if (validated.length > 0) return { config: null, errors: validated };
+  return { config, errors: [] };
 }

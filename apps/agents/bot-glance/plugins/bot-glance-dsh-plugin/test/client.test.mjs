@@ -293,11 +293,7 @@ test('入口声明同包分块，工厂导出与 settings.section 注册形状�
     loaded,
     simpleReactStub(),
   );
-  assert.deepEqual(requested, [
-    'react',
-    '@deepseek-ai/dsh-client-ui-primitives',
-    './client.dsbot.js',
-  ]);
+  assert.deepEqual(requested, ['react', './client.dsbot.js']);
   assert.equal(plugin.name, 'bot-glance-dsh-plugin');
   assert.deepEqual([...plugin.inject], ['slots', 'theme']);
   assert.equal(typeof plugin.apply, 'function');
@@ -415,55 +411,45 @@ test('加载器给不出同包分块时降级为「DS Bot 不在场」：设置�
   assert.match(warnings[0], /DS Bot chunk unavailable \(no such chunk\)/);
 });
 
-test('设置页中性壳、重试加载与保存切换语言强制刷新字典', async () => {
+test('设置页中性壳、重试加载与外观自动保存', async () => {
   const calls = [];
-  const enMessages = messagesFor('en');
   const zhMessages = messagesFor('zh-CN');
-  let i18nFailures = 1;
-  let currentMessages = enMessages;
+  let i18nAttempts = 0;
+  const postedConfigs = [];
   const fetchStub = async (url, init = {}) => {
-    const method = init.method ?? 'GET';
-    calls.push({ url, method, headers: init.headers ?? {}, body: init.body });
+    const method = (init.method ?? 'GET').toUpperCase();
+    const headers = init.headers ?? {};
+    calls.push({ url, method, headers, body: init.body });
     if (url.endsWith('/api/bot-glance/i18n')) {
-      if (i18nFailures > 0) {
-        i18nFailures -= 1;
+      i18nAttempts += 1;
+      if (i18nAttempts === 1) {
         return { ok: false, status: 403, json: async () => ({ ok: false }) };
       }
       return {
         ok: true,
         status: 200,
-        json: async () => ({
-          ok: true,
-          locale: currentMessages === zhMessages ? 'zh-CN' : 'en',
-          messages: currentMessages,
-        }),
+        json: async () => ({ ok: true, locale: 'en', messages: messagesFor('en') }),
       };
     }
     if (url.endsWith('/api/bot-glance/config')) {
       if (method === 'GET') {
-        const config = defaultConfig();
-        config.ui.language = 'auto';
         return {
           ok: true,
           status: 200,
           json: async () => ({
             ok: true,
             path: '/tmp/bot-glance/config.toml',
-            config,
+            config: defaultConfig(),
             schema: schemaEntries(),
-            pets: [],
-            hiddenPets: [],
-            managedAssets: false,
           }),
         };
       }
+      const submitted = JSON.parse(init.body).config;
+      postedConfigs.push(submitted);
       return {
         ok: true,
         status: 200,
-        json: async () => ({
-          ok: true,
-          config: { ...defaultConfig(), ui: { language: 'zh-CN' } },
-        }),
+        json: async () => ({ ok: true, config: submitted }),
       };
     }
     return { ok: false, status: 404, json: async () => null };
@@ -530,7 +516,8 @@ test('设置页中性壳、重试加载与保存切换语言强制刷新字典',
     'english settings page',
   );
   const readyText = collectText(harness.tree()).join('');
-  assert.ok(readyText.includes('Advanced settings'));
+  assert.ok(readyText.includes('native settings center'), '顶部说明指向原生设置中心');
+  assert.equal(readyText.includes('Advanced settings'), false);
   // 改动即自动保存：页面上不再有保存 / 重新加载按钮，也不显示配置文件路径。
   const buttonTexts = () =>
     findAll(harness.tree(), node => node.type === 'button').map(node =>
@@ -539,7 +526,6 @@ test('设置页中性壳、重试加载与保存切换语言强制刷新字典',
   assert.equal(buttonTexts().includes('Save settings'), false);
   assert.equal(buttonTexts().includes('Reload'), false);
   assert.equal(readyText.includes('Config: '), false);
-  assert.equal(readyText.includes('桌面伴侣'), false);
   assert.ok(
     calls.some(
       call =>
@@ -557,39 +543,37 @@ test('设置页中性壳、重试加载与保存切换语言强制刷新字典',
   );
   const i18nCallCount = calls.filter(call => call.url.endsWith('/api/bot-glance/i18n')).length;
 
-  // 拨一下开关就立刻提交自动保存；服务端把语言从 auto 换成 zh-CN，字典随之强制刷新。
-  currentMessages = zhMessages;
-  const petSwitch = findAll(
+  // 拨一下外观开关就立刻提交自动保存，且提交体只有外观字段。
+  const blurSwitch = findAll(
     harness.tree(),
-    node => node.type === 'button' && node.props['data-glance-switch'] === 'pet.enabled',
+    node => node.type === 'button' && node.props['data-glance-switch'] === 'main_window.blur',
   )[0];
-  assert.ok(petSwitch, '就绪页应包含显示桌面伴侣开关');
-  await petSwitch.props.onClick();
+  assert.ok(blurSwitch, '就绪页应包含模糊开关');
+  await blurSwitch.props.onClick();
   await waitFor(
     () => calls.some(call => call.url.endsWith('/api/bot-glance/config') && call.method === 'POST'),
     'autosave POST',
   );
-  await waitFor(
-    () => collectText(harness.tree()).join('').includes('桌面伴侣'),
-    'chinese settings page after refresh',
-  );
-  const switchedText = collectText(harness.tree()).join('');
-  assert.ok(switchedText.includes('高级设置'));
-  assert.equal(buttonTexts().includes('保存设置'), false);
-  assert.equal(buttonTexts().includes('重新加载'), false);
-  assert.equal(switchedText.includes('配置文件：'), false);
-  assert.ok(switchedText.includes('已保存'), '保存成功后标题旁给出回执');
-  const nextI18nCalls = calls.filter(call => call.url.endsWith('/api/bot-glance/i18n'));
-  assert.equal(nextI18nCalls.length, i18nCallCount + 1);
   const postCall = calls.find(
     call => call.url.endsWith('/api/bot-glance/config') && call.method === 'POST',
   );
   assert.ok(postCall);
   assert.equal(postCall.headers['content-type'], 'application/json');
   assert.equal(postCall.headers['X-Bot-Glance-Locale'], 'en-US');
-  const posted = JSON.parse(postCall.body).config;
-  assert.equal(posted.ui.language, 'auto');
-  assert.equal(posted.pet.enabled, !defaultConfig().pet.enabled);
+  assert.equal(postedConfigs.length, 1);
+  assert.deepEqual(Object.keys(postedConfigs[0]).sort(), ['main_window', 'theme']);
+  assert.equal(postedConfigs[0].main_window.blur, false);
+  assert.equal(postedConfigs[0].pet, undefined);
+  assert.equal(postedConfigs[0].ui, undefined);
+  assert.equal(postedConfigs[0].dsh, undefined);
+  await waitFor(
+    () => collectText(harness.tree()).join('').includes('Saved'),
+    'saved receipt',
+  );
+  // 保存外观配置不再强制重取 /i18n 字典。
+  assert.equal(calls.filter(call => call.url.endsWith('/api/bot-glance/i18n')).length, i18nCallCount);
+  // 中文文案保持可切换（由 /i18n 决定），这里只确认字典表本身未被破坏。
+  assert.equal(zhMessages['ui.page.title'].length > 0, true);
 });
 
 // 挂起一个中文设置页：钩子走 createHookHarness，React 经代理转发到同一套钩子实现。
@@ -640,14 +624,7 @@ test('自动保存串行提交：在途期间的新改动不被服务端结果�
         return {
           ok: true,
           status: 200,
-          json: async () => ({
-            ok: true,
-            config,
-            schema: schemaEntries(),
-            pets: [],
-            hiddenPets: [],
-            managedAssets: false,
-          }),
+          json: async () => ({ ok: true, config, schema: schemaEntries() }),
         };
       }
       const body = JSON.parse(init.body);
@@ -659,7 +636,14 @@ test('自动保存串行提交：在途期间的新改动不被服务端结果�
   const harness = await mountZhSettingsPage(fetchStub);
   harness.mount();
   const pageText = () => collectText(harness.tree()).join('');
-  await waitFor(() => pageText().includes('高级设置'), 'settings page ready');
+  await waitFor(
+    () =>
+      findAll(
+        harness.tree(),
+        item => item.type === 'button' && item.props['data-glance-switch'] === 'main_window.blur',
+      ).length > 0,
+    'settings page ready',
+  );
   const toggle = name => {
     const node = findAll(
       harness.tree(),
@@ -681,122 +665,37 @@ test('自动保存串行提交：在途期间的新改动不被服务端结果�
     });
 
   // 第一处改动立刻发出保存；请求挂着不应答，页面先显示「保存中」。
-  toggle('pet.enabled');
+  toggle('main_window.blur');
   await waitFor(() => posts.length === 1, 'first save request');
   assert.ok(pageText().includes('保存中'));
-  assert.equal(posts[0].body.config.pet.enabled, !config.pet.enabled);
+  assert.equal(posts[0].body.config.main_window.blur, !config.main_window.blur);
 
   // 请求在途时再拨一个开关：不能并发发第二个请求。
-  toggle('main_window.blur');
+  toggle('main_window.inject_transparent_css');
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(posts.length, 1, '同一时刻只允许一个保存在途');
-  assert.equal(switchOn('main_window.blur'), !config.main_window.blur);
+  assert.equal(
+    switchOn('main_window.inject_transparent_css'),
+    !config.main_window.inject_transparent_css,
+  );
 
   // 第一个应答只带第一处改动：第二处必须原样留在页面上，并触发补发。
   reply(0);
   await waitFor(() => posts.length === 2, 'follow-up save request');
-  assert.equal(switchOn('main_window.blur'), !config.main_window.blur, '在途期间的改动不被盖掉');
-  assert.equal(posts[1].body.config.pet.enabled, !config.pet.enabled);
+  assert.equal(
+    switchOn('main_window.inject_transparent_css'),
+    !config.main_window.inject_transparent_css,
+    '在途期间的改动不被盖掉',
+  );
   assert.equal(posts[1].body.config.main_window.blur, !config.main_window.blur);
+  assert.equal(
+    posts[1].body.config.main_window.inject_transparent_css,
+    !config.main_window.inject_transparent_css,
+  );
   reply(1);
   await waitFor(() => pageText().includes('已保存'), 'saved receipt');
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(posts.length, 2, '没有新改动就不再提交');
-});
-
-test('设置页下载失败直接显示服务端已本地化错误，不重复叠加下载失败前缀', async () => {
-  const messages = messagesFor('zh-CN');
-  const config = defaultConfig();
-  config.pet.enabled = true;
-  const fetchStub = async (url, init = {}) => {
-    const method = init.method ?? 'GET';
-    if (url.endsWith('/api/bot-glance/i18n')) {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ ok: true, locale: 'zh-CN', messages }),
-      };
-    }
-    if (url.endsWith('/api/bot-glance/config')) {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          ok: true,
-          path: '/tmp/bot-glance/config.toml',
-          config,
-          schema: schemaEntries(),
-          pets: [],
-          hiddenPets: [],
-          managedAssets: false,
-        }),
-      };
-    }
-    if (url.endsWith('/api/bot-glance/pet-assets') && method === 'POST') {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          ok: true,
-          status: 'error',
-          error: '下载失败：network down',
-        }),
-      };
-    }
-    return { ok: false, status: 404, json: async () => null };
-  };
-
-  const { loaded } = await loadClient({
-    document: { baseURI: 'http://example.test/', head: null, getElementById: () => null },
-    navigator: { languages: ['zh-CN'] },
-    fetch: fetchStub,
-  });
-  let activeReactImpl = null;
-  const ReactProxy = {
-    createElement: (...args) => activeReactImpl.createElement(...args),
-    useState: (...args) => activeReactImpl.useState(...args),
-    useEffect: (...args) => activeReactImpl.useEffect(...args),
-    useCallback: (...args) => activeReactImpl.useCallback(...args),
-    useRef: (...args) => activeReactImpl.useRef(...args),
-  };
-  let captured = null;
-  loaded
-    .factory(specifier => (specifier === './client.dsbot.js' ? dsBotStub() : ReactProxy))
-    .apply({
-      slots: {
-        inject(_key, callback) {
-          const iterator = callback();
-          iterator.next();
-          return callback;
-        },
-        register(_descriptor, component) {
-          captured = component;
-          return () => {};
-        },
-      },
-    });
-  const harness = createHookHarness(captured);
-  activeReactImpl = harness.ReactImpl;
-  harness.mount();
-
-  await waitFor(
-    () => collectText(harness.tree()).join('').includes('下载桌宠素材'),
-    'settings page ready',
-  );
-  const downloadButton = findAll(
-    harness.tree(),
-    node =>
-      node.type === 'button' &&
-      collectText(node).join('').includes('下载桌宠素材'),
-  )[0];
-  assert.ok(downloadButton, '没有可用桌宠时应显示下载按钮');
-  await downloadButton.props.onClick();
-  await waitFor(
-    () => collectText(harness.tree()).join('').includes('下载失败：network down'),
-    'download error rendered',
-  );
-  const text = collectText(harness.tree()).join('');
-  assert.equal(text.split('下载失败：').length - 1, 1, text);
 });
 
 test('设置页初始挂载在字典未就绪时只渲染无文字骨架与品牌名', async () => {
@@ -873,6 +772,12 @@ async function themePlugin() {
     schemeColors: colors => plain(plugin.schemeColors(colors)),
     buildThemeOverrides: (...args) => plain(plugin.buildThemeOverrides(...args)),
   };
+}
+
+function luminanceOf(color) {
+  const channels = [1, 3, 5].map(offset => Number.parseInt(color.slice(offset, offset + 2), 16) / 255);
+  const linear = channels.map(value => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+  return Number((0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]).toFixed(4));
 }
 
 test('预设与 schema 的 palette 枚举一致，16 色方案按 base24 回退表补足后 8 色', async () => {
@@ -1055,188 +960,6 @@ test('启动时主题样式表还没装上就稍后重试，读到调色板原�
   assert.ok(calls[0]['--dsw-static-neutral-bluish-950'], '覆盖层含 DSH 调色板重映射');
 });
 
-test('高级设置里的枚举字段用 DSH 自带的 Menu 下拉：胶囊按钮带出浮层，选中一项即回调并自动保存', async () => {
-  const messages = messagesFor('zh-CN');
-  const config = defaultConfig();
-  config.ui.language = 'auto';
-  const posts = [];
-  const fetchStub = async (url, init = {}) => {
-    if (url.endsWith('/api/bot-glance/i18n')) {
-      return { ok: true, status: 200, json: async () => ({ ok: true, locale: 'zh-CN', messages }) };
-    }
-    if (url.endsWith('/api/bot-glance/config')) {
-      if ((init.method ?? 'GET') === 'GET') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            ok: true,
-            config,
-            schema: schemaEntries(),
-            pets: [],
-            hiddenPets: [],
-            managedAssets: false,
-          }),
-        };
-      }
-      posts.push(JSON.parse(init.body));
-      // 服务端保持 auto 不变：语言没换，字典不刷新，页面继续用中文。
-      return { ok: true, status: 200, json: async () => ({ ok: true, config }) };
-    }
-    return { ok: false, status: 404, json: async () => null };
-  };
-
-  const harness = await mountZhSettingsPage(fetchStub);
-  harness.mount();
-  await waitFor(() => collectText(harness.tree()).includes('高级设置'), 'settings page ready');
-  // 页面上不再有原生下拉。
-  assert.equal(findAll(harness.tree(), node => node.type === 'select').length, 0);
-  assert.equal(findAll(harness.tree(), node => node.type === 'dsh-menu').length, 0);
-
-  const toggle = findAll(
-    harness.tree(),
-    node => node.type === 'button' && String(node.props.className).includes('bot-glance-advanced-toggle'),
-  )[0];
-  assert.ok(toggle, '应有高级设置折叠按钮');
-  toggle.props.onClick();
-
-  const menus = () => findAll(harness.tree(), node => node.type === 'dsh-menu');
-  assert.deepEqual(
-    menus().map(menu => menu.props.anchor.props['data-glance-dropdown']),
-    ['widget.layer', 'pet.layer', 'ui.language'],
-    '高级组里的枚举字段都换成 DSH Menu',
-  );
-
-  const trigger = menus()[2].props.anchor;
-  // 锚点是还没展开的 vnode（文字挂在 props.children 上），不能走展开后树的 collectText；
-  // 每次重渲染后都是新的 vnode，所以每次从最新的树上取。
-  const triggerText = () => {
-    const text = node => {
-      if (node === null || node === undefined || typeof node === 'boolean') return '';
-      if (Array.isArray(node)) return node.map(text).join('');
-      if (typeof node !== 'object') return String(node);
-      if (typeof node.type === 'function') return text(node.type(node.props));
-      return text(node.props.children);
-    };
-    return text(menus()[2].props.anchor);
-  };
-  assert.equal(trigger.type, 'button', 'DSH Menu 的锚点是胶囊按钮');
-  assert.equal(trigger.props['aria-haspopup'], 'menu');
-  assert.equal(trigger.props['aria-expanded'], false);
-  assert.equal(triggerText(), '跟随系统', '按钮显示当前值的文案');
-  assert.deepEqual(
-    menus()[2].props.items.map(item => [item.id, item.label]),
-    [
-      ['zh-CN', '简体中文'],
-      ['en', 'English'],
-      ['auto', '跟随系统'],
-    ],
-  );
-  assert.equal(menus()[2].props.selectedId, 'auto');
-  assert.equal(menus()[2].props.open, false);
-
-  trigger.props.onClick();
-  assert.equal(menus()[2].props.open, true, '点按钮展开菜单');
-  menus()[2].props.onSelect('en');
-  assert.equal(menus()[2].props.open, false, '选中后收起');
-  assert.equal(triggerText(), 'English', '按钮随即显示新值');
-
-  await waitFor(() => posts.length === 1, 'autosave after picking an option');
-  assert.equal(posts[0].config.ui.language, 'en');
-});
-
-test('显式切换界面语言后服务端原样回显：字典照样重取，页面与下发给 DS Bot 的文案一起换成新语言；语言没变的保存不重取', async () => {
-  const zh = messagesFor('zh-CN');
-  const en = messagesFor('en');
-  const i18nCalls = [];
-  const posts = [];
-  let saved = defaultConfig();
-  const fetchStub = async (url, init = {}) => {
-    if (url.endsWith('/api/bot-glance/i18n')) {
-      i18nCalls.push(init.headers['X-Bot-Glance-Locale']);
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          ok: true,
-          locale: saved.ui.language,
-          messages: saved.ui.language === 'en' ? en : zh,
-        }),
-      };
-    }
-    if (url.endsWith('/api/bot-glance/config')) {
-      if ((init.method ?? 'GET') === 'GET') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            ok: true,
-            config: saved,
-            schema: schemaEntries(),
-            pets: [],
-            hiddenPets: [],
-            managedAssets: false,
-          }),
-        };
-      }
-      // 真实服务端：校验后原样回显提交的 ui.language，不会替用户换成别的值。
-      saved = JSON.parse(init.body).config;
-      posts.push(saved);
-      return { ok: true, status: 200, json: async () => ({ ok: true, config: saved }) };
-    }
-    return { ok: false, status: 404, json: async () => null };
-  };
-  const dsBot = dsBotStub();
-  const harness = await mountZhSettingsPage(fetchStub, dsBot);
-  harness.mount();
-  await waitFor(() => collectText(harness.tree()).includes('高级设置'), 'chinese settings page ready');
-  const i18nCount = () => i18nCalls.length;
-  const loaded = i18nCount();
-
-  // 与语言无关的保存：字典不动。
-  const petSwitch = findAll(
-    harness.tree(),
-    node => node.type === 'button' && node.props['data-glance-switch'] === 'pet.enabled',
-  )[0];
-  assert.ok(petSwitch);
-  petSwitch.props.onClick();
-  await waitFor(() => posts.length === 1, 'autosave of an unrelated field');
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(posts[0].ui.language, 'zh-CN');
-  assert.equal(i18nCount(), loaded, '语言没变就不重取字典');
-
-  // 高级设置里的界面语言选 English：提交 en，应答也是 en。
-  const toggle = findAll(
-    harness.tree(),
-    node => node.type === 'button' && String(node.props.className).includes('bot-glance-advanced-toggle'),
-  )[0];
-  assert.ok(toggle);
-  toggle.props.onClick();
-  const languageMenu = () => findAll(harness.tree(), node => node.type === 'dsh-menu')[2];
-  languageMenu().props.onSelect('en');
-  await waitFor(() => posts.length === 2, 'autosave of the language');
-  assert.equal(posts[1].ui.language, 'en');
-  await waitFor(
-    () => collectText(harness.tree()).includes('Advanced settings'),
-    'english settings page after an explicit switch',
-  );
-  assert.equal(i18nCount(), loaded + 1, '提交值与应答值相同也要重取字典');
-  assert.equal(collectText(harness.tree()).join('').includes('高级设置'), false);
-
-  // DS Bot 外观页那条指引跟着新字典走。DS Bot 的导航行不会重画，可能还挂着切换前的名字，
-  // 所以交给跳转按钮的是注册名加上两种语言下显示过的名字。
-  const lastNote = JSON.parse(JSON.stringify(dsBot.calls.set.at(-1).note));
-  assert.equal(lastNote.text, en['ui.dsbot.managed_note']);
-  assert.equal(lastNote.action, en['ui.dsbot.managed_go']);
-  assert.deepEqual([...lastNote.navLabels], ['bot-glance', zh['ui.nav.label'], en['ui.nav.label']]);
-});
-
-function luminanceOf(color) {
-  const channels = [1, 3, 5].map(offset => Number.parseInt(color.slice(offset, offset + 2), 16) / 255);
-  const linear = channels.map(value => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
-  return Number((0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]).toFixed(4));
-}
-
 test('apply 注入 uiWorkspace 后把页面会话切换入口挂到 window 上，卸载时撤掉', async () => {
   const { loaded, context } = await loadClient();
   const plugin = loaded.factory(hostRequire(simpleReactStub()).require);
@@ -1278,114 +1001,6 @@ test('旧版 DSH 没有 ctx.inject/uiWorkspace 时 apply 不抛错，也不挂�
     },
   });
   assert.equal('__botGlanceOpenSession' in context.window, false);
-});
-
-test('设置页绑定 DS-Bot：bot 列表来自本地 API 下拉选择并保存 id，支持刷新与错误提示', async () => {
-  const messages = messagesFor('zh-CN');
-  const config = defaultConfig();
-  config.pet.ds_bot_enabled = true;
-  config.pet.ds_bot_id = '';
-  const posts = [];
-  let botsCalls = 0;
-  let botsReply = {
-    ok: true,
-    bots: [{ id: 'bot_1', name: '瑞树', role: 'main', busy: false, isMain: true }],
-  };
-  const fetchStub = async (url, init = {}) => {
-    if (url.endsWith('/api/bot-glance/i18n')) {
-      return { ok: true, status: 200, json: async () => ({ ok: true, locale: 'zh-CN', messages }) };
-    }
-    if (url.endsWith('/api/bot-glance/ds-bot/bots')) {
-      botsCalls += 1;
-      return { ok: true, status: 200, json: async () => botsReply };
-    }
-    if (url.endsWith('/api/bot-glance/config')) {
-      if ((init.method ?? 'GET') === 'GET') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            ok: true,
-            config,
-            schema: schemaEntries(),
-            pets: [],
-            hiddenPets: [],
-            managedAssets: false,
-            dsBot: { installed: true },
-          }),
-        };
-      }
-      const body = JSON.parse(init.body);
-      posts.push(body);
-      return { ok: true, status: 200, json: async () => ({ ok: true, config: body.config }) };
-    }
-    return { ok: false, status: 404, json: async () => null };
-  };
-
-  const harness = await mountZhSettingsPage(fetchStub);
-  harness.mount();
-  const pageText = () => collectText(harness.tree()).join('');
-  const botMenu = () =>
-    findAll(
-      harness.tree(),
-      node =>
-        node.type === 'dsh-menu' &&
-        node.props.anchor &&
-        node.props.anchor.props &&
-        node.props.anchor.props['data-glance-dropdown'] === 'pet.ds_bot_id',
-    )[0];
-  const refreshButton = () =>
-    findAll(
-      harness.tree(),
-      node =>
-        node.type === 'button' &&
-        collectText(node).join('') === messages['ui.pet.ds_bot_refresh'],
-    )[0];
-
-  await waitFor(() => pageText().includes(messages['ui.pet.ds_bot_refresh']), 'bot picker ready');
-  await waitFor(() => botsCalls >= 1, 'bots fetched');
-  await waitFor(() => botMenu() !== undefined, 'bot dropdown rendered');
-
-  let menu = botMenu();
-  assert.equal(menu.props.selectedId, '__bot_glance_unbound__');
-  assert.deepEqual(
-    plain(menu.props.items.map(item => item.id)),
-    ['__bot_glance_unbound__', 'bot_1'],
-  );
-  assert.equal(menu.props.items[1].label, '瑞树 (bot_1)');
-  assert.equal(
-    botMenu().props.anchor.props.children[0].props.children,
-    messages['ui.pet.ds_bot_unbound'],
-  );
-
-  // 选中 bot：立即保存 id（而不是显示名）。
-  menu.props.onSelect('bot_1');
-  await waitFor(() => posts.length === 1, 'selection saved');
-  assert.equal(posts[0].config.pet.ds_bot_id, 'bot_1');
-  await waitFor(() => botMenu().props.selectedId === 'bot_1', 'selected bot shown');
-  assert.equal(botMenu().props.anchor.props.children[0].props.children, '瑞树 (bot_1)');
-
-  // 手动刷新重新拉取列表；当前值不在新列表时仍作为选项保留。
-  const beforeRefresh = botsCalls;
-  botsReply = { ok: true, bots: [{ id: 'bot_2', name: 'Other' }] };
-  refreshButton().props.onClick();
-  await waitFor(() => botsCalls > beforeRefresh, 'refresh refetched bots');
-  await waitFor(() => botMenu().props.items.some(item => item.id === 'bot_2'), 'new bot listed');
-  menu = botMenu();
-  assert.ok(menu.props.items.some(item => item.id === 'bot_1'), '当前值不在列表时保留在下拉里');
-  assert.equal(menu.props.selectedId, 'bot_1');
-
-  // API 错误显示在绑定项下方，恢复后再次刷新可恢复列表。
-  botsReply = { ok: false, error: '缺少 DS-Bot API token' };
-  refreshButton().props.onClick();
-  await waitFor(() => pageText().includes('缺少 DS-Bot API token'), 'error shown');
-  botsReply = { ok: true, bots: [{ id: 'bot_1', name: '瑞树' }] };
-  refreshButton().props.onClick();
-  await waitFor(() => !pageText().includes('缺少 DS-Bot API token'), 'error cleared');
-  await waitFor(
-    () => botMenu().props.items.some(item => item.id === 'bot_1' && item.label === '瑞树 (bot_1)'),
-    'bot list restored',
-  );
 });
 
 test('普通浏览器（无 window.__botGlanceShell）不注册 bot-glance:shell 令牌层与壳层样式', async () => {

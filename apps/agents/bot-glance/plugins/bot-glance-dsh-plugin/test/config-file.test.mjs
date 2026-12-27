@@ -94,27 +94,28 @@ test('保存时创建 0700 目录与 0600 文件，浮点字段写成 1.0 / 0.0'
   const path = join(base, 'xdg', 'bot-glance', 'config.toml');
   const config = defaultConfig();
   config.main_window.opacity = 1;
-  config.widget.opacity = 0;
-  config.widget.size = 128;
 
   await saveConfigFile(path, {}, config);
 
   assert.equal((await stat(path)).mode & 0o777, 0o600);
   assert.equal((await stat(join(base, 'xdg', 'bot-glance'))).mode & 0o777, 0o700);
 
-  const text = await readFile(path, 'utf8');
+  let text = await readFile(path, 'utf8');
   assert.match(text, /\[main_window\][\s\S]*opacity = 1\.0\n/);
-  assert.match(text, /\[widget\][\s\S]*opacity = 0\.0\n/);
-  assert.match(text, /size = 128\n/);
-  assert.ok(text.indexOf('[dsh]') < text.indexOf('[main_window]'));
-  assert.ok(text.indexOf('[main_window]') < text.indexOf('[widget]'));
+  assert.match(text, /\[theme\][\s\S]*palette = "dsh"\n/);
+  assert.ok(text.indexOf('[main_window]') < text.indexOf('[theme]'));
 
   const loaded = await loadConfigFile(path);
   assert.equal(loaded.ok, true);
   assert.deepEqual(loaded.config, config);
-  assert.equal(loaded.config.ui.language, 'zh-CN');
-  assert.match(text, /\[ui\]\nlanguage = "zh-CN"\n/);
   assert.deepEqual(await readdir(join(base, 'xdg', 'bot-glance')), ['config.toml']);
+
+  // 0 也按浮点写回（0.0），避免被误读为整数。
+  const zero = defaultConfig();
+  zero.main_window.opacity = 0;
+  await saveConfigFile(path, loaded.document, zero);
+  text = await readFile(path, 'utf8');
+  assert.match(text, /\[main_window\][\s\S]*opacity = 0\.0\n/);
 });
 
 test('保存保留手写的未知键与未知表，并把已有文件权限收口为 0600', async () => {
@@ -142,25 +143,25 @@ handwritten = true
 
   const loaded = await loadConfigFile(path);
   assert.equal(loaded.ok, true);
-  assert.equal(loaded.config.widget.size, 10);
+  assert.equal(loaded.config.main_window.opacity, 0.9);
 
   const updated = loaded.config;
-  updated.widget.size = 64;
+  updated.main_window.opacity = 0.5;
   await saveConfigFile(path, loaded.document, updated);
 
   assert.equal((await stat(path)).mode & 0o777, 0o600);
   const text = await readFile(path, 'utf8');
   const parsed = parseToml(text);
   assert.equal(parsed.top, 'root');
-  // 读出时规范化为带尾斜杠的基址，写回后文件与 Rust 运行时形态一致。
-  assert.equal(parsed.dsh.url, 'http://127.0.0.1:3080/');
+  // 未知节保持原样（不再被外观设置改写或规范化）。
+  assert.equal(parsed.dsh.url, 'http://127.0.0.1:3080');
   assert.equal(parsed.dsh.custom, 'keep me');
   assert.equal(parsed.widget.handwritten, true);
   assert.equal(parsed.widget.pos_x, 5);
-  assert.equal(parsed.widget.size, 64);
+  assert.equal(parsed.widget.size, 10);
   assert.deepEqual(parsed.extra.foo, [1, 2]);
-  assert.match(text, /\[main_window\][\s\S]*opacity = 0\.9\n/);
-  assert.match(text, /\[widget\][\s\S]*opacity = 0\.92\n/);
+  assert.match(text, /\[main_window\][\s\S]*opacity = 0\.5\n/);
+  assert.match(text, /\[theme\][\s\S]*palette = "dsh"\n/);
   assert.deepEqual(await readdir(base), ['config.toml']);
 });
 
@@ -180,7 +181,7 @@ list = [2.0, 3]
   const loaded = await loadConfigFile(path);
   assert.equal(loaded.ok, true);
   const updated = loaded.config;
-  updated.widget.size = 60;
+  updated.theme.palette = 'nord';
   await saveConfigFile(path, loaded.document, updated);
 
   const text = await readFile(path, 'utf8');
@@ -190,7 +191,7 @@ list = [2.0, 3]
   const parsed = parseToml(text);
   assert.equal(parsed.extra.ratio, 1);
   assert.deepEqual(parsed.extra.list, [2, 3]);
-  assert.equal(parsed.widget.size, 60);
+  assert.equal(parsed.theme.palette, 'nord');
 });
 
 test('解析失败与越界值在加载时报告，不修改文件', async () => {
@@ -204,19 +205,19 @@ test('解析失败与越界值在加载时报告，不修改文件', async () =>
   assert.match(parseFailed.errors[0].message, /TOML 解析失败/);
 
   const outOfRange = join(base, 'range.toml');
-  await writeFile(outOfRange, '[widget]\nsize = 1\n');
+  await writeFile(outOfRange, '[main_window]\nopacity = 2.0\n');
   const rangeFailed = await loadConfigFile(outOfRange);
   assert.equal(rangeFailed.ok, false);
   assert.deepEqual(rangeFailed.errors, [
-    { field: 'widget.size', message: '必须在 8 到 256 之间' },
+    { field: 'main_window.opacity', message: '必须在 0 到 1 之间' },
   ]);
 
   const wrongSection = join(base, 'section.toml');
-  await writeFile(wrongSection, 'dsh = 5\n');
+  await writeFile(wrongSection, 'theme = 5\n');
   const sectionFailed = await loadConfigFile(wrongSection);
   assert.equal(sectionFailed.ok, false);
   assert.deepEqual(sectionFailed.errors, [
-    { field: 'dsh', message: '必须是表对象' },
+    { field: 'theme', message: '必须是表对象' },
   ]);
 });
 
@@ -227,9 +228,9 @@ test('保存时缺少某节会补上表，未知空目录不会被意外创建',
   await saveConfigFile(path, { only: { value: 1 } }, defaultConfig());
   const parsed = parseToml(await readFile(path, 'utf8'));
   assert.equal(parsed.only.value, 1);
-  assert.equal(parsed.dsh.retry_max_attempts, 5);
-  assert.equal(parsed.main_window.width, 1100);
-  assert.equal(parsed.widget.size, 52);
+  assert.equal(parsed.main_window.opacity, 0.9);
+  assert.equal(parsed.main_window.blur_radius, 20);
+  assert.equal(parsed.theme.palette, 'dsh');
   assert.deepEqual(await readdir(join(base, 'nested')), ['config.toml']);
 });
 
@@ -263,12 +264,13 @@ foo = 1
   const loaded = await loadConfigFile(path);
   assert.equal(loaded.ok, true);
   const updated = loaded.config;
-  updated.pet.layer = 'overlay';
+  updated.theme.palette = 'nord';
   await saveConfigFile(path, loaded.document, updated);
 
   const text = await readFile(path, 'utf8');
   const parsed = parseToml(text);
-  assert.equal(parsed.pet.layer, 'overlay');
+  assert.equal(parsed.pet.layer, 'top');
+  assert.equal(parsed.theme.palette, 'nord');
   assert.equal(parsed.pet.positions.main.x, 10);
   assert.equal(parsed.pet.positions.main.y, 20);
   assert.equal(parsed.pet.positions['蓝毛小女仆'].x, -5);
@@ -336,17 +338,17 @@ test('loadConfigFile 的错误消息支持英文 locale', async () => {
   assert.match(parseFailed.errors[0].message, /^Failed to parse TOML: line 1, column \d+:/);
 
   const outOfRange = join(base, 'range.toml');
-  await writeFile(outOfRange, '[widget]\nsize = 1\n');
+  await writeFile(outOfRange, '[main_window]\nopacity = 2.0\n');
   const rangeFailed = await loadConfigFile(outOfRange, { locale: 'en' });
   assert.deepEqual(rangeFailed.errors, [
-    { field: 'widget.size', message: 'Must be between 8 and 256' },
+    { field: 'main_window.opacity', message: 'Must be between 0 and 1' },
   ]);
 
   const wrongSection = join(base, 'section.toml');
-  await writeFile(wrongSection, 'dsh = 5\n');
+  await writeFile(wrongSection, 'theme = 5\n');
   const sectionFailed = await loadConfigFile(wrongSection, { locale: 'en' });
   assert.deepEqual(sectionFailed.errors, [
-    { field: 'dsh', message: 'Must be a table object' },
+    { field: 'theme', message: 'Must be a table object' },
   ]);
 });
 
@@ -379,7 +381,7 @@ test('saveConfigFile 抛结构化 LocalizedError 且写盘失败支持双语', a
   );
 });
 
-test('保存保留未知的 [ui] 键并写入 language 字段', async () => {
+test('保存不改写未知的 [ui] 节与 language 字段', async () => {
   const base = await makeTempDir();
   const path = join(base, 'config.toml');
   await writeFile(
@@ -391,7 +393,8 @@ custom_ui_key = "keep me"
   );
   const loaded = await loadConfigFile(path, { locale: 'en' });
   assert.equal(loaded.ok, true);
-  assert.equal(loaded.config.ui.language, 'en');
+  assert.equal(loaded.config.ui, undefined);
+  assert.equal(await readConfigLanguage(path), 'en');
   await saveConfigFile(path, loaded.document, loaded.config);
   const parsed = parseToml(await readFile(path, 'utf8'));
   assert.equal(parsed.ui.language, 'en');

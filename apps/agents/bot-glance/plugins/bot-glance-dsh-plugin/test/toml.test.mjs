@@ -9,36 +9,16 @@ import {
   schemaEntries,
 } from '../lib/schema.js';
 
-const DEFAULT_TEXT = `[dsh]
-url = "http://127.0.0.1:3080"
-home = "~/.dsh"
-retry_max_attempts = 5
-retry_step_secs = 5
-
-[main_window]
-width = 1100
-height = 760
+const DEFAULT_TEXT = `[main_window]
 opacity = 0.90
 blur = true
 blur_radius = 20
 inject_transparent_css = true
-open_on_startup = false
-idle_destroy_enabled = true
-idle_destroy_secs = 600
 
-[widget]
-enabled = true
-layer = "top" # "top" or "overlay"
-size = 52
-opacity = 0.92
-long_press_ms = 280
-pos_x = -1 # -1 aligns to the lower-right corner on first launch
-pos_y = -1
-icon_path = ""
-done_toast_secs = 6
-
-[ui]
-language = "zh-CN"
+[theme]
+palette = "dsh"
+variant = "base24"
+custom_colors = ""
 `;
 
 const KEYS_BY_SECTION = Object.fromEntries(
@@ -53,39 +33,19 @@ const FLOAT_PATHS = schemaEntries()
   .filter(entry => entry.kind === 'float')
   .map(entry => entry.key);
 
-test('默认配置文本解析后与 Rust 默认值一致，并能写回再读', () => {
+test('默认配置文本解析后与外观默认值一致，并能写回再读', () => {
   const parsed = parseToml(DEFAULT_TEXT);
   assert.deepEqual(parsed, {
-    dsh: {
-      url: 'http://127.0.0.1:3080',
-      home: '~/.dsh',
-      retry_max_attempts: 5,
-      retry_step_secs: 5,
-    },
     main_window: {
-      width: 1100,
-      height: 760,
       opacity: 0.9,
       blur: true,
       blur_radius: 20,
       inject_transparent_css: true,
-      open_on_startup: false,
-      idle_destroy_enabled: true,
-      idle_destroy_secs: 600,
     },
-    widget: {
-      enabled: true,
-      layer: 'top',
-      size: 52,
-      opacity: 0.92,
-      long_press_ms: 280,
-      pos_x: -1,
-      pos_y: -1,
-      icon_path: '',
-      done_toast_secs: 6,
-    },
-    ui: {
-      language: 'zh-CN',
+    theme: {
+      palette: 'dsh',
+      variant: 'base24',
+      custom_colors: '',
     },
   });
 
@@ -100,10 +60,8 @@ test('默认配置文本解析后与 Rust 默认值一致，并能写回再读',
   });
   assert.deepEqual(parseToml(text), parsed);
   assert.match(text, /opacity = 0\.9\n/);
-  assert.match(text, /opacity = 0\.92\n/);
-  assert.ok(text.indexOf('[dsh]') < text.indexOf('[main_window]'));
-  assert.ok(text.indexOf('[main_window]') < text.indexOf('[widget]'));
-  assert.ok(text.indexOf('[widget]') < text.indexOf('[ui]'));
+  assert.match(text, /custom_colors = ""\n/);
+  assert.ok(text.indexOf('[main_window]') < text.indexOf('[theme]'));
 });
 
 test('注释、字符串转义、字面量字符串与带引号的键', () => {
@@ -178,9 +136,9 @@ test('未知键与未知表的值和顺序都被保留，已知表按固定顺�
   const source = `top = "root"
 [zeta]
 a = 1
-[dsh]
-url = "http://127.0.0.1:3080"
-custom = "keep me"
+[pet]
+enabled = true
+custom_pet = "keep me"
 [widget]
 size = 52
 custom_widget = true
@@ -188,7 +146,9 @@ custom_widget = true
 [alpha.beta]
 k = "v"
 [main_window]
-width = 1100
+opacity = 0.9
+[backends.alma]
+enabled = true
 `;
   const parsed = parseToml(source);
   const text = serializeToml(parsed, {
@@ -198,16 +158,18 @@ width = 1100
   });
   const reparsed = parseToml(text);
   assert.deepEqual(reparsed, parsed);
-  assert.equal(reparsed.dsh.custom, 'keep me');
+  assert.equal(reparsed.pet.custom_pet, 'keep me');
   assert.equal(reparsed.widget.custom_widget, true);
   assert.equal(reparsed.alpha.beta.k, 'v');
   assert.equal(reparsed.zeta.a, 1);
   assert.equal(reparsed.top, 'root');
-  assert.ok(text.indexOf('top = "root"') < text.indexOf('[dsh]'));
-  assert.ok(text.indexOf('[dsh]') < text.indexOf('[main_window]'));
-  assert.ok(text.indexOf('[main_window]') < text.indexOf('[widget]'));
-  assert.ok(text.indexOf('[widget]') < text.indexOf('[zeta]'));
-  assert.ok(text.indexOf('[zeta]') < text.indexOf('[alpha.beta]'));
+  assert.equal(reparsed.backends.alma.enabled, true);
+  assert.ok(text.indexOf('top = "root"') < text.indexOf('[main_window]'));
+  assert.ok(text.indexOf('[main_window]') < text.indexOf('[zeta]'));
+  assert.ok(text.indexOf('[zeta]') < text.indexOf('[pet]'));
+  assert.ok(text.indexOf('[pet]') < text.indexOf('[widget]'));
+  assert.ok(text.indexOf('[widget]') < text.indexOf('[alpha.beta]'));
+  assert.ok(text.indexOf('[alpha.beta]') < text.indexOf('[backends.alma]'));
 });
 
 test('CRLF 与 BOM 可以解析', () => {

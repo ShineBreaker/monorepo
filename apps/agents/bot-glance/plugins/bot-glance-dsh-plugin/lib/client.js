@@ -26,8 +26,6 @@
       const React = require('react');
       const h = React.createElement;
       const { useState, useEffect, useCallback, useRef } = React;
-      // DSH 自带的菜单与图标，和原生设置行用的是同一套组件。
-      const { Menu, IconChevronDownOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives');
       // DS Bot 的适配单独成一个包内分块：这里只把算好的配色交给它，不关心 DS Bot 的细节。
       const dsBot = loadDsBotChunk(require);
 
@@ -462,6 +460,7 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
 .bot-glance-group-title{margin:0;font-size:13px;line-height:22px;font-weight:500;color:var(--glance-label)}
 .bot-glance-group-hint{margin-left:4px;font-size:12px;line-height:18px;color:var(--glance-tertiary)}
 .bot-glance-card{min-width:0;padding:0 16px;border:0.5px solid var(--glance-card-stroke);border-radius:var(--glance-radius-card);background:var(--glance-card-bg)}
+.bot-glance-center-hint{margin:0;padding:9px 12px;border:0.5px solid var(--glance-border);border-radius:var(--glance-radius-md);background:var(--glance-hover);color:var(--glance-secondary);font-size:12px;line-height:18px}
 .bot-glance-row{padding:14px 0}
 .bot-glance-row + .bot-glance-row{border-top:0.5px solid var(--glance-border)}
 .bot-glance-row-inline{display:flex;align-items:center;gap:14px;justify-content:space-between}
@@ -508,22 +507,6 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
 .bot-glance-chip:hover:not(:disabled){background:var(--glance-hover);color:var(--glance-label)}
 .bot-glance-chip.is-active{border-color:var(--glance-accent);color:var(--glance-accent);background:color-mix(in srgb,var(--glance-accent) 10%,transparent)}
 .bot-glance-chip:disabled{opacity:.45;cursor:default}
-.bot-glance-pets{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;padding:2px 0 4px}
-.bot-glance-pet{box-sizing:border-box;display:flex;align-items:center;gap:10px;min-width:0;padding:9px 10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;text-align:left;cursor:pointer}
-.bot-glance-pet:hover{background:var(--glance-hover)}
-.bot-glance-pet.is-selected{border-color:var(--glance-accent);box-shadow:inset 0 0 0 1px var(--glance-accent);background:color-mix(in srgb,var(--glance-accent) 7%,var(--glance-field-bg))}
-.bot-glance-pet:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
-.bot-glance-pet-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border-radius:50%;corner-shape:round;background:color-mix(in srgb,var(--glance-accent) 12%,transparent);color:var(--glance-accent)}
-.bot-glance-pet-mark.is-initial{font-size:14px;font-weight:600;line-height:18px}
-.bot-glance-pet-copy{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
-.bot-glance-pet-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;font-weight:500}
-.bot-glance-pet-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:16px;color:var(--glance-secondary)}
-.bot-glance-pet-check{display:inline-flex;flex:none;color:var(--glance-accent);opacity:0}
-.bot-glance-pet.is-selected .bot-glance-pet-check{opacity:1}
-.bot-glance-empty{margin:2px 0 6px;padding:10px 12px;border:0.5px dashed var(--glance-border);border-radius:var(--glance-radius-md);color:var(--glance-tertiary);font-size:12px;line-height:18px}
-.bot-glance-detail-link{display:inline-flex;align-items:center;gap:5px;margin:4px 0 16px;padding:4px 0;border:0;background:none;color:var(--glance-accent);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
-.bot-glance-detail-link:hover{text-decoration:underline}
-.bot-glance-detail-link:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:2px;border-radius:4px}
 .bot-glance-schemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:8px;padding:2px 0 4px}
 .bot-glance-scheme{box-sizing:border-box;display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;text-align:left;cursor:pointer;-webkit-user-select:none;user-select:none}
 .bot-glance-scheme:hover{background:var(--glance-hover)}
@@ -549,54 +532,19 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
 .bot-glance-slot input{box-sizing:border-box;width:100%;height:30px;padding:0;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-sm);background:none;cursor:pointer}
 .bot-glance-slot input:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
 .bot-glance-slot-name{font-size:11px;line-height:16px;color:var(--glance-secondary);font-variant-numeric:tabular-nums}
-.bot-glance-flow{padding:2px 0 6px}
-.bot-glance-flow-steps{display:flex;align-items:center;gap:10px}
-.bot-glance-flow-node{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:12px;line-height:18px;color:var(--glance-secondary)}
-.bot-glance-flow-node.is-end{color:var(--glance-label)}
-.bot-glance-flow-rail{position:relative;flex:1;height:6px;min-width:24px;border-radius:999px;background:var(--glance-track);overflow:hidden}
-.bot-glance-flow-rail-fill{position:absolute;inset:0;border-radius:999px;background:linear-gradient(90deg,var(--glance-accent),color-mix(in srgb,var(--glance-accent) 45%,transparent));opacity:1;transition:opacity .15s ease}
-.bot-glance-flow.is-off .bot-glance-flow-rail-fill{opacity:.25}
-.bot-glance-flow-caption{margin-top:7px;font-size:12px;line-height:18px;color:var(--glance-secondary)}
-.bot-glance-attribution{margin-top:2px;padding:10px 0 12px;border-top:0.5px solid var(--glance-border);font-size:11px;line-height:16px;color:var(--glance-secondary)}
-.bot-glance-link{color:var(--glance-accent);text-decoration:none}
-.bot-glance-link:hover{text-decoration:underline}
-.bot-glance-advanced{display:flex;flex-direction:column;gap:10px;min-width:0}
-.bot-glance-advanced-toggle{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:11px 14px;border:0.5px solid var(--glance-card-stroke);border-radius:var(--glance-radius-md);background:var(--glance-card-bg);color:var(--glance-label);font:inherit;text-align:left;cursor:pointer}
-.bot-glance-advanced-toggle:hover{background:var(--glance-hover)}
-.bot-glance-advanced-toggle:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
-.bot-glance-advanced-chevron{display:inline-flex;flex:none;color:var(--glance-secondary);transition:transform 120ms ease}
-.bot-glance-advanced-toggle[aria-expanded="true"] .bot-glance-advanced-chevron{transform:rotate(90deg)}
-.bot-glance-advanced-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-.bot-glance-advanced-title{font-size:13px;line-height:20px;font-weight:500}
-.bot-glance-advanced-sub{font-size:12px;line-height:18px;color:var(--glance-secondary)}
-.bot-glance-advanced-count{flex:none;font-size:11px;line-height:16px;color:var(--glance-secondary)}
-.bot-glance-advanced-body{display:flex;flex-direction:column;gap:18px;padding:2px 0 2px}
-.bot-glance-adv-group{display:flex;flex-direction:column;gap:7px;min-width:0}
-.bot-glance-adv-title{margin:0;font-size:12px;line-height:18px;font-weight:500;color:var(--glance-secondary)}
-.bot-glance-adv-card{min-width:0;padding:0 16px;border:0.5px solid var(--glance-card-stroke);border-radius:var(--glance-radius-card);background:var(--glance-card-bg)}
 .bot-glance-field{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:16px;min-width:0;padding:12px 0}
 .bot-glance-field + .bot-glance-field{border-top:0.5px solid var(--glance-border)}
 .bot-glance-field-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .bot-glance-field-head-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .bot-glance-field-control{display:flex;align-items:center;justify-content:flex-end;flex:0 0 auto;max-width:45%;min-width:0}
 .bot-glance-field-label{font-size:13px;line-height:20px;font-weight:500;color:var(--glance-label)}
-.bot-glance-key{font-size:11px;line-height:16px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:400;color:var(--glance-secondary)}
 .bot-glance-field-note{margin:0;font-size:12px;line-height:18px;color:var(--glance-secondary)}
-.bot-glance-input{box-sizing:border-box;width:100%;max-width:420px;height:34px;padding:0 10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;font-size:13px;line-height:20px;outline:none}
-.bot-glance-input.is-short{max-width:160px}
-.bot-glance-input:focus{border-color:var(--glance-accent)}
-.bot-glance-input:disabled{color:var(--glance-tertiary);opacity:.7;cursor:default}
 .bot-glance-dropdown{display:inline-flex;align-items:center;gap:12px;height:36px;padding:0 14px;border:0;border-radius:var(--dsw-radius-md,var(--glance-radius-md));background:var(--dsw-alias-bg-module-platform,var(--glance-field-bg));color:var(--dsw-alias-label-primary,var(--glance-label));font:inherit;font-size:14px;line-height:22px;cursor:pointer;white-space:nowrap}
 .bot-glance-dropdown:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--glance-hover))}
 .bot-glance-dropdown:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:2px}
 .bot-glance-dropdown:disabled{color:var(--dsw-alias-label-tertiary,var(--glance-tertiary));cursor:default}
 .bot-glance-dropdown-value{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .bot-glance-dropdown-chevron{display:inline-flex;flex:none;color:var(--dsw-alias-label-tertiary,var(--glance-tertiary))}
-.bot-glance-field-control .bot-glance-input{width:240px;max-width:100%}
-.bot-glance-field-control .bot-glance-input.is-short{width:120px}
-.bot-glance-field-slider{flex-direction:column;align-items:stretch;gap:5px;padding-top:2px}
-.bot-glance-field-slider .bot-glance-slider{padding-top:0;border-top:0}
-.bot-glance-field-slider-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .bot-glance-field-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#dc2626)}
 .bot-glance-note{font-size:11px;line-height:16px;color:var(--glance-secondary)}
 .bot-glance-alert{display:flex;flex-direction:column;gap:4px;padding:9px 11px;border:0.5px solid transparent;border-radius:var(--glance-radius-md);font-size:12px;line-height:18px}
@@ -616,9 +564,7 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
   .bot-glance-row-inline{align-items:flex-start}
   .bot-glance-field{flex-direction:column;align-items:stretch;gap:8px}
   .bot-glance-field-control{max-width:100%;justify-content:flex-start}
-  .bot-glance-pets{grid-template-columns:minmax(0,1fr)}
   .bot-glance-schemes{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .bot-glance-advanced-toggle{align-items:flex-start}
 }
 `;
 
@@ -649,11 +595,6 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
         const tags = browserLanguageTags();
         return tags.length > 0 ? { 'X-Bot-Glance-Locale': tags.join(',') } : {};
       }
-
-      function languageOf(value) {
-        return value && value.ui && typeof value.ui.language === 'string' ? value.ui.language : undefined;
-      }
-
       function interpolate(template, params) {
         if (typeof template !== 'string') return template;
         if (params === null || typeof params !== 'object') return template;
@@ -730,79 +671,10 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
       }
 
       // 主面板直接承载的字段；条件显示的也列在这里，免得落进「其他」高级组。
-      const VISIBLE_KEYS = [
-        'main_window.blur',
-        'main_window.blur_radius',
-        'pet.enabled',
-        'pet.selected',
-        'main_window.idle_destroy_enabled',
-        'main_window.idle_destroy_secs',
-        'pet.default_cwd',
-        'pet.auto_new_session_secs',
-        'pet.ds_bot_enabled',
-        'pet.ds_bot_id',
-        'theme.palette',
-        'theme.variant',
-        'theme.custom_colors',
-      ];
-
-      const ADVANCED_GROUPS = [
-        {
-          id: 'main_window',
-          title: () => t('advanced.group.main_window'),
-          keys: [
-            'main_window.width',
-            'main_window.height',
-            'main_window.opacity',
-            'main_window.inject_transparent_css',
-            'main_window.open_on_startup',
-          ],
-        },
-        {
-          id: 'companion',
-          title: () => t('advanced.group.companion'),
-          keys: [
-            'widget.layer',
-            'widget.size',
-            'widget.opacity',
-            'widget.long_press_ms',
-            'widget.pos_x',
-            'widget.pos_y',
-            'widget.icon_path',
-            'widget.done_toast_secs',
-            'pet.assets_dir',
-            'pet.layer',
-            // 只在装了 DS-Bot 时出现，见 SettingsSection 里的 hiddenAdvancedKeys。
-            'pet.ds_bot_endpoint',
-            'pet.ds_bot_token',
-          ],
-        },
-        {
-          id: 'dsh',
-          title: () => t('advanced.group.dsh'),
-          keys: ['dsh.url', 'dsh.home', 'dsh.retry_max_attempts', 'dsh.retry_step_secs'],
-        },
-        {
-          id: 'ui',
-          title: () => t('advanced.group.ui'),
-          keys: ['ui.language'],
-        },
-      ];
-
       const SLIDER_FIELDS = {
         'main_window.opacity': {
           step: 0.01,
           format: value => t('ui.unit.percent', { value: Math.round(value * 100) }),
-        },
-        'widget.size': { step: 1, format: value => t('ui.unit.px', { value }) },
-        'widget.opacity': {
-          step: 0.01,
-          format: value => t('ui.unit.percent', { value: Math.round(value * 100) }),
-        },
-        'widget.long_press_ms': { step: 10, format: value => t('ui.unit.ms', { value }) },
-        'widget.done_toast_secs': {
-          step: 1,
-          format: value => t('ui.duration.seconds', { value }),
         },
       };
 
@@ -812,8 +684,6 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
         { label: () => t('ui.blur.preset.strong'), value: 48 },
         { label: () => t('ui.blur.preset.extra_strong'), value: 96 },
       ];
-
-      const TIME_PRESETS = [60, 300, 600, 1800, 3600];
 
       function ensureStyle() {
         if (typeof document === 'undefined' || !document.head) return;
@@ -989,42 +859,8 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
         return new URL('api/bot-glance/config', document.baseURI).toString();
       }
 
-      function petAssetsUrl() {
-        return new URL('api/bot-glance/pet-assets', document.baseURI).toString();
-      }
-
-      // 设置页的 bot 下拉选项：哨兵值代表不绑定（保存为空串）。
-      const DS_BOT_UNBOUND_OPTION = '__bot_glance_unbound__';
-
-      function dsBotBotsUrl() {
-        return new URL('api/bot-glance/ds-bot/bots', document.baseURI).toString();
-      }
-
       function i18nUrl() {
         return new URL('api/bot-glance/i18n', document.baseURI).toString();
-      }
-
-      function formatDuration(seconds) {
-        const total = Math.max(1, Math.min(86400, Math.round(Number(seconds) || 1)));
-        if (total < 60) return t('ui.duration.seconds', { value: total });
-        const hours = Math.floor(total / 3600);
-        const minutes = Math.floor((total % 3600) / 60);
-        const rest = total % 60;
-        const parts = [];
-        if (hours > 0) parts.push(t('ui.duration.hours', { value: hours }));
-        if (minutes > 0) parts.push(t('ui.duration.minutes', { value: minutes }));
-        if (rest > 0 && hours === 0) parts.push(t('ui.duration.seconds', { value: rest }));
-        return parts.join(' ') || t('ui.duration.seconds', { value: total });
-      }
-
-      function secondsToSlider(seconds) {
-        const clamped = Math.max(1, Math.min(86400, Number(seconds) || 1));
-        return Math.round((Math.log(clamped) / Math.log(86400)) * 100);
-      }
-
-      function sliderToSeconds(value) {
-        const ratio = Math.max(0, Math.min(100, Number(value) || 0)) / 100;
-        return Math.max(1, Math.min(86400, Math.round(Math.exp(Math.log(86400) * ratio))));
       }
 
       function Icon(props) {
@@ -1041,33 +877,6 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
           strokeLinejoin: 'round',
           'aria-hidden': 'true',
         };
-        if (name === 'blur') {
-          return h(
-            'svg',
-            common,
-            h('path', { d: 'M8 1.8C5.5 5 3.5 7.2 3.5 9.4a4.5 4.5 0 0 0 9 0C12.5 7.2 10.5 5 8 1.8Z' }),
-            h('path', { d: 'M6.2 10.1a1.9 1.9 0 0 0 1.8 1.5' }),
-          );
-        }
-        if (name === 'pet') {
-          return h(
-            'svg',
-            common,
-            h('circle', { cx: 5.2, cy: 5.2, r: 1.3 }),
-            h('circle', { cx: 10.8, cy: 5.2, r: 1.3 }),
-            h('circle', { cx: 2.9, cy: 8.7, r: 1.1 }),
-            h('circle', { cx: 13.1, cy: 8.7, r: 1.1 }),
-            h('path', { d: 'M8 8.2c-2.2 0-3.8 1.7-3.8 3.2 0 1 .9 1.7 2.1 1.7.8 0 1.2-.3 1.7-.3s.9.3 1.7.3c1.2 0 2.1-.7 2.1-1.7 0-1.5-1.6-3.2-3.8-3.2Z' }),
-          );
-        }
-        if (name === 'light') {
-          return h(
-            'svg',
-            common,
-            h('path', { d: 'M12.8 10.2A5.5 5.5 0 0 1 5.8 3.2a5.5 5.5 0 1 0 7 7Z' }),
-            h('path', { d: 'M11.4 3.1v2.2M10.3 4.2h2.2' }),
-          );
-        }
         if (name === 'palette') {
           return h(
             'svg',
@@ -1094,31 +903,8 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
             ),
           );
         }
-        if (name === 'widget') {
-          return h(
-            'svg',
-            common,
-            h('circle', { cx: 8, cy: 8, r: 5.6 }),
-            h('circle', { cx: 8, cy: 8, r: 1.5, fill: 'currentColor', stroke: 'none' }),
-          );
-        }
         if (name === 'check') {
           return h('svg', { ...common, width: 14, height: 14 }, h('path', { d: 'M3.2 8.4 6.4 11.4 12.8 4.8' }));
-        }
-        if (name === 'chevron') {
-          return h('svg', { ...common, width: 14, height: 14 }, h('path', { d: 'M6 3.2 10.8 8 6 12.8' }));
-        }
-        if (name === 'sliders') {
-          return h(
-            'svg',
-            common,
-            h('path', { d: 'M2.2 4.8h6.2M11.4 4.8h2.4M2.2 11.2h2.4M7.6 11.2h6.2' }),
-            h('circle', { cx: 10, cy: 4.8, r: 1.4 }),
-            h('circle', { cx: 6, cy: 11.2, r: 1.4 }),
-          );
-        }
-        if (name === 'arrow') {
-          return h('svg', { ...common, width: 13, height: 13 }, h('path', { d: 'M3 8h9.5M9 4.5 12.5 8 9 11.5' }));
         }
         if (name === 'retry') {
           return h(
@@ -1284,212 +1070,15 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
         );
       }
 
-      // DSH 原生设置行同款的下拉：胶囊按钮，点开是 portal 到 body 的 Menu，当前项带对勾。
-      function Dropdown(props) {
-        const [open, setOpen] = useState(false);
-        const trigger = useRef(null);
-        const valueId = `${props.id}-value`;
-        // 只读字段即便菜单开着也不能再展开。
-        const shown = open && !props.disabled;
-        return h(Menu, {
-          open: shown,
-          onClose: () => setOpen(false),
-          items: props.options.map(option => ({ id: option, label: props.optionLabel(option) })),
-          selectedId: props.value,
-          onSelect: id => {
-            if (trigger.current) trigger.current.focus({ preventScroll: true });
-            setOpen(false);
-            if (id !== props.value) props.onSelect(id);
-          },
-          portal: true,
-          autoFocus: true,
-          minWidthFromAnchor: true,
-          anchor: h(
-            'button',
-            {
-              ref: trigger,
-              id: props.id,
-              type: 'button',
-              className: 'bot-glance-dropdown',
-              'data-glance-dropdown': props.name,
-              'aria-haspopup': 'menu',
-              'aria-expanded': shown,
-              'aria-labelledby': `${props.labelledBy} ${valueId}`,
-              disabled: props.disabled,
-              onClick: () => setOpen(value => !value),
-            },
-            h('span', { id: valueId, className: 'bot-glance-dropdown-value' }, props.valueLabel),
-            h(IconChevronDownOutlineRegular, { className: 'bot-glance-dropdown-chevron' }),
-          ),
-        });
-      }
-
-      function AdvancedField(props) {
-        const entry = props.entry;
-        const readOnly = entry.readOnly === true;
-        const inputId = `bot-glance-${entry.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
-        const value = props.value;
-        const label = t(entry.labelKey);
-        const note = entry.noteKey ? t(entry.noteKey) : null;
-        const placeholder = entry.placeholderKey ? t(entry.placeholderKey) : undefined;
-        const commonHead = h(
-          'div',
-          { className: 'bot-glance-field-head-top' },
-          h(
-            'label',
-            { className: 'bot-glance-field-label', htmlFor: inputId, id: `${inputId}-label` },
-            label,
-          ),
-          h(StatusTag, { hot: entry.hot === true, readOnly }),
-          h('code', { className: 'bot-glance-key' }, entry.key),
-        );
-
-        if (entry.kind === 'bool') {
-          return h(
-            'div',
-            { className: 'bot-glance-field' },
-            h(
-              'div',
-              { className: 'bot-glance-field-copy' },
-              commonHead,
-              note ? h('div', { className: 'bot-glance-field-note' }, note) : null,
-              h(FieldErrors, { errors: props.errors }),
-            ),
-            h(
-              'div',
-              { className: 'bot-glance-field-control' },
-              h(Switch, {
-                checked: value === true,
-                disabled: readOnly,
-                label,
-                name: entry.key,
-                onChange: next => props.onChange(entry, next),
-              }),
-            ),
-          );
-        }
-
-        let control;
-        const sliderMeta = SLIDER_FIELDS[entry.key];
-        if (sliderMeta) {
-          const min = entry.min === undefined ? 0 : entry.min;
-          const max = entry.max === undefined ? 100 : entry.max;
-          const numeric = Number.isFinite(Number(value)) ? Number(value) : min;
-          const display = sliderMeta.format(numeric);
-          control = h(RangeField, {
-            id: inputId,
-            label,
-            badge: { hot: entry.hot === true, readOnly },
-            value: numeric,
-            min,
-            max,
-            step: sliderMeta.step,
-            display,
-            disabled: readOnly,
-            note,
-            errors: props.errors,
-            onChange: next => props.onChange(entry, next, 400),
-          });
-          return h('div', { className: 'bot-glance-field bot-glance-field-slider' }, control);
-        }
-
-        if (entry.kind === 'enum') {
-          const current = value === undefined || value === null ? '' : String(value);
-          const optionLabel = option => {
-            if (entry.optionKeys && entry.optionKeys[option]) {
-              return t(entry.optionKeys[option]);
-            }
-            return option;
-          };
-          control = h(Dropdown, {
-            id: inputId,
-            name: entry.key,
-            labelledBy: `${inputId}-label`,
-            options: Array.isArray(entry.options) ? entry.options : [],
-            value: current,
-            valueLabel: optionLabel(current),
-            disabled: readOnly,
-            optionLabel,
-            onSelect: next => props.onChange(entry, next),
-          });
-        } else if (entry.kind === 'int' || entry.kind === 'float') {
-          const step = entry.kind === 'float' ? 'any' : 1;
-          control = h('input', {
-            id: inputId,
-            className: 'bot-glance-input is-short',
-            type: 'number',
-            value: value === undefined || value === null ? '' : String(value),
-            min: entry.min,
-            max: entry.max,
-            step,
-            disabled: readOnly,
-            onChange: event => props.onChange(entry, event.target.value, 500),
-          });
-        } else {
-          control = h('input', {
-            id: inputId,
-            className: 'bot-glance-input',
-            type: 'text',
-            value: value === undefined || value === null ? '' : String(value),
-            placeholder,
-            disabled: readOnly,
-            onChange: event => props.onChange(entry, event.target.value, 500),
-          });
-        }
-
-        return h(
-          'div',
-          { className: 'bot-glance-field' },
-          h(
-            'div',
-            { className: 'bot-glance-field-copy' },
-            commonHead,
-            note ? h('div', { className: 'bot-glance-field-note' }, note) : null,
-            h(FieldErrors, { errors: props.errors }),
-          ),
-          h('div', { className: 'bot-glance-field-control' }, control),
-        );
-      }
-
-      function PetAttribution() {
-        return h(
-          'div',
-          { className: 'bot-glance-attribution' },
-          t('ui.attribution.prefix'),
-          h(
-            'a',
-            {
-              className: 'bot-glance-link',
-              href: 'https://github.com/PC2005-cloud/dsh-pet',
-              target: '_blank',
-              rel: 'noopener noreferrer',
-            },
-            'https://github.com/PC2005-cloud/dsh-pet',
-          ),
-          t('ui.attribution.suffix'),
-        );
-      }
-
       function SettingsSection() {
         const [phase, setPhase] = useState('boot');
         const [i18nErrorStatus, setI18nErrorStatus] = useState(null);
         const [loadError, setLoadError] = useState('');
         const [config, setConfig] = useState(null);
         const [schema, setSchema] = useState([]);
-        const [pets, setPets] = useState([]);
-        const [hiddenPets, setHiddenPets] = useState([]);
-        const [managedAssets, setManagedAssets] = useState(false);
-        const [petDownload, setPetDownload] = useState({ status: 'idle', done: 0, total: 0, error: '' });
         const [errors, setErrors] = useState([]);
         // 自动保存对外只暴露三种状态：保存中、已保存（片刻后隐去）、保存失败。
         const [saveState, setSaveState] = useState({ status: 'idle' });
-        // 界面语言改掉后字典在模块里换了，靠它让设置页重新取文案。
-        const [, setI18nTick] = useState(0);
-        const [advancedOpen, setAdvancedOpen] = useState(false);
-        const [dsBotInstalled, setDsBotInstalled] = useState(false);
-        const [dsBotBots, setDsBotBots] = useState([]);
-        const [dsBotBotsError, setDsBotBotsError] = useState('');
-        const [dsBotBotsLoading, setDsBotBotsLoading] = useState(false);
 
         useEffect(() => {
           ensureStyle();
@@ -1509,33 +1098,28 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
         );
 
         const load = useCallback(async () => {
-            setPhase('loading');
-            setLoadError('');
-            setErrors([]);
-            try {
-              const response = await fetch(configUrl(), {
-                method: 'GET',
-                headers: { ...localeHeaders() },
-              });
-              const data = await readJson(response);
-              if (!response.ok) {
-                throw new Error(
-                  formatErrors(data && data.errors) ||
-                    t('ui.error.request_failed', { status: response.status }),
-                );
-              }
-              if (!data || data.ok !== true) {
-                throw new Error(formatErrors(data && data.errors) || t('ui.error.invalid_response'));
-              }
-              latest.current.config = data.config;
-              setConfig(data.config);
-              saveCtl.current.language = languageOf(data.config);
-              savedTheme = data.config.theme;
-              setDsBotInstalled(Boolean(data.dsBot && data.dsBot.installed));
-              setSchema(Array.isArray(data.schema) ? data.schema : []);
-              setPets(Array.isArray(data.pets) ? data.pets : []);
-            setHiddenPets(Array.isArray(data.hiddenPets) ? data.hiddenPets : []);
-            setManagedAssets(data.managedAssets === true);
+          setPhase('loading');
+          setLoadError('');
+          setErrors([]);
+          try {
+            const response = await fetch(configUrl(), {
+              method: 'GET',
+              headers: { ...localeHeaders() },
+            });
+            const data = await readJson(response);
+            if (!response.ok) {
+              throw new Error(
+                formatErrors(data && data.errors) ||
+                  t('ui.error.request_failed', { status: response.status }),
+              );
+            }
+            if (!data || data.ok !== true) {
+              throw new Error(formatErrors(data && data.errors) || t('ui.error.invalid_response'));
+            }
+            latest.current.config = data.config;
+            setConfig(data.config);
+            savedTheme = data.config.theme;
+            setSchema(Array.isArray(data.schema) ? data.schema : []);
             setPhase('ready');
           } catch (error) {
             setLoadError(error && error.message ? error.message : String(error));
@@ -1576,160 +1160,90 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
           await load();
         }, [load]);
 
-        const downloadPets = useCallback(async () => {
-          setPetDownload({ status: 'downloading', done: 0, total: 0, error: '' });
-          try {
-            const startResponse = await fetch(petAssetsUrl(), {
-              method: 'POST',
-              headers: { ...localeHeaders() },
-            });
-            const startData = await readJson(startResponse);
-            if (!startResponse.ok || !startData || startData.ok !== true) {
-              throw new Error(
-                formatErrors(startData && startData.errors) ||
-                  t('ui.error.download_start_failed', { status: startResponse.status }),
-              );
-            }
-            let status = startData;
-            while (status.status === 'downloading') {
-              await new Promise(resolve => setTimeout(resolve, 1000));
-              const response = await fetch(petAssetsUrl(), {
-                method: 'GET',
-                headers: { ...localeHeaders() },
-              });
-              const data = await readJson(response);
-              if (!response.ok || !data || data.ok !== true) {
-                throw new Error(
-                  formatErrors(data && data.errors) ||
-                    t('ui.error.download_status_failed', { status: response.status }),
-                );
-              }
-              status = data;
-              setPetDownload({
-                status: status.status,
-                done: Number(status.done) || 0,
-                total: Number(status.total) || 0,
-                error: typeof status.error === 'string' ? status.error : '',
-              });
-            }
-            if (status.status === 'ready') {
-              setPetDownload({
-                status: 'ready',
-                done: Number(status.total) || 0,
-                total: Number(status.total) || 0,
-                error: '',
-              });
-              await load();
-            } else if (status.status === 'error') {
-              throw new Error(status.error || t('ui.error.download_failed'));
-            }
-          } catch (error) {
-            setPetDownload({
-              status: 'error',
-              done: 0,
-              total: 0,
-              error: error && error.message ? error.message : String(error),
-            });
-          }
-        }, [load]);
-
         // 自动保存：每次改动给 edited 加一，保存成功的应答回来时把 saved 记到提交时的版本。
         const latest = useRef({ config: null, schema: [] });
-        // language 是上一次服务端确认的界面语言，保存后据此判断字典要不要重取。
         const saveCtl = useRef({
           timer: null,
           inflight: false,
           again: false,
           edited: 0,
           saved: 0,
-          language: undefined,
         });
         const mounted = useRef(true);
         latest.current = { config, schema };
 
         // 同一时刻只放一个保存请求在途：两个请求并发写同一个配置文件，后发的可能先落盘。
         // silent 用于离开设置页时的收尾提交——那时已经没有人看保存状态了。
-        const persist = useCallback(
-          async silent => {
-            const ctl = saveCtl.current;
-            if (ctl.inflight) {
-              ctl.again = true;
-              return;
-            }
-            const current = latest.current;
-            if (!current.config || ctl.edited === ctl.saved) return;
-            const announce = next => {
-              if (!silent && mounted.current) setSaveState(next);
-            };
-            const submitted = ctl.edited;
-            // 基线取上一次确认的语言，不取页面上的值：页面上的值是用户刚选的新值，
-            // 服务端原样应答时两边永远相等，显式切换语言就不会刷新字典。
-            const confirmedLanguage = ctl.language;
-            ctl.inflight = true;
-            announce({ status: 'saving' });
-            try {
-              const response = await fetch(configUrl(), {
-                method: 'POST',
-                headers: {
-                  'content-type': 'application/json',
-                  ...localeHeaders(),
-                },
-                body: JSON.stringify({
-                  config: prepareConfigForSubmit(current.config, current.schema),
-                }),
-              });
-              const data = await readJson(response);
-              if (!response.ok) {
-                announce({
-                  status: 'error',
-                  text:
-                    formatErrors(data && data.errors) ||
-                    t('ui.error.save_http_failed', { status: response.status }),
-                });
-                return;
-              }
-              if (!data || data.ok !== true) {
-                if (!silent) {
-                  setErrors(
-                    data && Array.isArray(data.errors) && data.errors.length > 0
-                      ? data.errors
-                      : [{ field: '', message: t('ui.error.save_failed') }],
-                  );
-                }
-                announce({ status: 'error', text: t('ui.error.save_failed') });
-                return;
-              }
-              ctl.saved = submitted;
-              ctl.language = languageOf(data.config);
-              savedTheme = data.config.theme;
-              // 保存期间用户又改了别的字段：不能拿服务端结果盖掉那些改动，它们由下一轮保存带上。
-              if (ctl.edited === submitted) {
-                latest.current.config = data.config;
-                if (!silent) setConfig(data.config);
-              }
-              if (!silent) setErrors([]);
-              announce({ status: 'saved' });
-              if (ctl.language !== confirmedLanguage) {
-                await ensureI18n({ force: true });
-                if (!silent && mounted.current) setI18nTick(tick => tick + 1);
-              }
-            } catch (error) {
+        const persist = useCallback(async silent => {
+          const ctl = saveCtl.current;
+          if (ctl.inflight) {
+            ctl.again = true;
+            return;
+          }
+          const current = latest.current;
+          if (!current.config || ctl.edited === ctl.saved) return;
+          const announce = next => {
+            if (!silent && mounted.current) setSaveState(next);
+          };
+          const submitted = ctl.edited;
+          ctl.inflight = true;
+          announce({ status: 'saving' });
+          try {
+            const response = await fetch(configUrl(), {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                ...localeHeaders(),
+              },
+              body: JSON.stringify({
+                config: prepareConfigForSubmit(current.config, current.schema),
+              }),
+            });
+            const data = await readJson(response);
+            if (!response.ok) {
               announce({
                 status: 'error',
-                text: t('ui.error.save_exception', {
-                  error: error && error.message ? error.message : String(error),
-                }),
+                text:
+                  formatErrors(data && data.errors) ||
+                  t('ui.error.save_http_failed', { status: response.status }),
               });
-            } finally {
-              ctl.inflight = false;
-              if (ctl.again) {
-                ctl.again = false;
-                persist(silent);
-              }
+              return;
             }
-          },
-          [],
-        );
+            if (!data || data.ok !== true) {
+              if (!silent) {
+                setErrors(
+                  data && Array.isArray(data.errors) && data.errors.length > 0
+                    ? data.errors
+                    : [{ field: '', message: t('ui.error.save_failed') }],
+                );
+              }
+              announce({ status: 'error', text: t('ui.error.save_failed') });
+              return;
+            }
+            ctl.saved = submitted;
+            savedTheme = data.config.theme;
+            // 保存期间用户又改了别的字段：不能拿服务端结果盖掉那些改动，它们由下一轮保存带上。
+            if (ctl.edited === submitted) {
+              latest.current.config = data.config;
+              if (!silent) setConfig(data.config);
+            }
+            if (!silent) setErrors([]);
+            announce({ status: 'saved' });
+          } catch (error) {
+            announce({
+              status: 'error',
+              text: t('ui.error.save_exception', {
+                error: error && error.message ? error.message : String(error),
+              }),
+            });
+          } finally {
+            ctl.inflight = false;
+            if (ctl.again) {
+              ctl.again = false;
+              persist(silent);
+            }
+          }
+        }, []);
 
         // 「已保存」只在标题旁停一小会儿。
         useEffect(() => {
@@ -1775,50 +1289,6 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
           },
           [persist],
         );
-
-        const dsBotEndpointValue =
-          config && config.pet && typeof config.pet.ds_bot_endpoint === 'string'
-            ? config.pet.ds_bot_endpoint
-            : '';
-        const dsBotTokenValue =
-          config && config.pet && typeof config.pet.ds_bot_token === 'string'
-            ? config.pet.ds_bot_token
-            : '';
-        const loadDsBotBots = useCallback(async () => {
-          setDsBotBotsLoading(true);
-          setDsBotBotsError('');
-          try {
-            const response = await fetch(dsBotBotsUrl(), {
-              method: 'GET',
-              headers: { ...localeHeaders() },
-            });
-            const data = await readJson(response);
-            if (!response.ok || !data || data.ok !== true) {
-              throw new Error(
-                (data && (data.error || formatErrors(data.errors))) ||
-                  t('ui.error.request_failed', { status: response.status }),
-              );
-            }
-            setDsBotBots(
-              Array.isArray(data.bots)
-                ? data.bots.filter(bot => bot && typeof bot.id === 'string' && bot.id !== '')
-                : [],
-            );
-          } catch (error) {
-            setDsBotBots([]);
-            setDsBotBotsError(error && error.message ? error.message : String(error));
-          } finally {
-            setDsBotBotsLoading(false);
-          }
-        }, []);
-        useEffect(() => {
-          if (!dsBotInstalled) {
-            setDsBotBots([]);
-            setDsBotBotsError('');
-            return;
-          }
-          loadDsBotBots();
-        }, [dsBotInstalled, dsBotEndpointValue, dsBotTokenValue, loadDsBotBots]);
 
         if (phase === 'i18n_error') {
           return h(
@@ -1969,49 +1439,16 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
           }
         }
 
-        const visibleSet = new Set(VISIBLE_KEYS);
-        const covered = new Set(VISIBLE_KEYS);
-        for (const group of ADVANCED_GROUPS) for (const key of group.keys) covered.add(key);
-        const extraEntries = entries.filter(entry => entry && !covered.has(entry.key));
-        const advancedGroups = extraEntries.length > 0
-          ? [
-              ...ADVANCED_GROUPS,
-              {
-                id: 'other',
-                title: () => t('advanced.group.other'),
-                entries: extraEntries,
-              },
-            ]
-          : ADVANCED_GROUPS;
-        // DS-Bot 的连接字段只在装了该插件时才有意义；开关与绑定项在主面板，不进高级组。
-        const dsBotKeys = ['pet.ds_bot_enabled', 'pet.ds_bot_id'];
-        const hiddenAdvancedKeys = new Set(
-          dsBotInstalled ? dsBotKeys : dsBotKeys.concat(['pet.ds_bot_endpoint', 'pet.ds_bot_token']),
-        );
-        const advancedCount = entries.filter(
-          entry => entry && !visibleSet.has(entry.key) && !hiddenAdvancedKeys.has(entry.key),
-        ).length;
-
-        const revealAdvanced = (sectionId) => {
-          setAdvancedOpen(true);
-          if (typeof window !== 'undefined' && window.setTimeout) {
-            window.setTimeout(() => {
-              const target =
-                (typeof document !== 'undefined' && document.getElementById(sectionId)) ||
-                (typeof document !== 'undefined' && document.getElementById('bot-glance-advanced'));
-              if (target && target.scrollIntoView) {
-                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              }
-            }, 30);
-          }
-        };
-
         const blurEntry = entriesByKey.get('main_window.blur');
         const radiusEntry = entriesByKey.get('main_window.blur_radius');
+        const opacityEntry = entriesByKey.get('main_window.opacity');
+        const transparentEntry = entriesByKey.get('main_window.inject_transparent_css');
         const blurOn = valueOf('main_window.blur') === true;
         const blurRadius = Number.isFinite(Number(valueOf('main_window.blur_radius')))
           ? Number(valueOf('main_window.blur_radius'))
           : 20;
+        const opacityValue = Number(valueOf('main_window.opacity'));
+        const opacity = Number.isFinite(opacityValue) ? opacityValue : 0.9;
         const previewBlur = blurOn ? Math.min(blurRadius, 48) * 0.7 : 0;
 
         const paletteEntry = entriesByKey.get('theme.palette');
@@ -2043,92 +1480,7 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
           updateField(customColorsEntry, JSON.stringify(next), 400);
         };
 
-        const petEnabledEntry = entriesByKey.get('pet.enabled');
-        const petSelectedEntry = entriesByKey.get('pet.selected');
-        const petCwdEntry = entriesByKey.get('pet.default_cwd');
-        const petNewSessionEntry = entriesByKey.get('pet.auto_new_session_secs');
-        // 没装 DS-Bot 就不显示开关；装了且开启后，原生会话的工作区与新会话间隔设置让位给插件。
-        const dsBotEnabledEntry = entriesByKey.get('pet.ds_bot_enabled');
-        const dsBotIdEntry = entriesByKey.get('pet.ds_bot_id');
-        const dsBotOn = dsBotInstalled && valueOf('pet.ds_bot_enabled') === true;
-        const dsBotIdValue =
-          valueOf('pet.ds_bot_id') === undefined ? '' : String(valueOf('pet.ds_bot_id'));
-        const dsBotBotOptions = [DS_BOT_UNBOUND_OPTION];
-        for (const bot of dsBotBots) {
-          if (bot && typeof bot.id === 'string' && bot.id !== '' && !dsBotBotOptions.includes(bot.id)) {
-            dsBotBotOptions.push(bot.id);
-          }
-        }
-        if (dsBotIdValue !== '' && !dsBotBotOptions.includes(dsBotIdValue)) {
-          dsBotBotOptions.push(dsBotIdValue);
-        }
-        const dsBotBotLabel = option => {
-          if (option === DS_BOT_UNBOUND_OPTION) return t('ui.pet.ds_bot_unbound');
-          const bot = dsBotBots.find(item => item && item.id === option);
-          if (bot) {
-            const name = typeof bot.name === 'string' && bot.name.trim() !== '' ? bot.name.trim() : '';
-            return name !== '' && name !== bot.id ? `${name} (${bot.id})` : bot.id;
-          }
-          return option;
-        };
-        const petEnabled = valueOf('pet.enabled') === true;
-        const selectedPet = typeof valueOf('pet.selected') === 'string' ? valueOf('pet.selected') : '';
-        const petChoices = [];
-        if (pets.length > 0) {
-          petChoices.push({
-            id: '',
-            name: t('ui.pet.choice.all_name'),
-            meta: t('ui.pet.choice.all_meta'),
-            all: true,
-          });
-          for (const pet of pets) {
-            if (!pet || typeof pet.id !== 'string' || pet.id === '') continue;
-            petChoices.push({
-              id: pet.id,
-              name: typeof pet.name === 'string' && pet.name.trim() ? pet.name : pet.id,
-              meta: t('ui.pet.choice.meta', {
-                id: pet.id,
-                source:
-                  pet.source && pet.source !== 'main'
-                    ? t('ui.pet.choice.source_pack', { source: pet.source })
-                    : t('ui.pet.choice.source_main'),
-              }),
-            });
-          }
-        }
-        if (selectedPet && !petChoices.some(choice => choice.id === selectedPet)) {
-          petChoices.push({
-            id: selectedPet,
-            name: selectedPet,
-            meta: t('ui.pet.choice.missing_meta'),
-          });
-        }
-        const petEmptyNotice =
-          petChoices.length > 0
-            ? ''
-            : hiddenPets.length > 0
-              ? t('ui.pet.empty.hidden', {
-                  hidden: hiddenPets
-                    .map(pet =>
-                      t('ui.pet.empty.hidden_item', {
-                        name: pet.name || pet.id,
-                        display: pet.display,
-                      }),
-                    )
-                    .join(t('ui.pet.empty.hidden_separator')),
-                })
-              : managedAssets
-                ? t('ui.pet.empty.managed')
-                : t('ui.pet.empty.none');
-        const showPetDownload = !managedAssets && petChoices.length === 0;
-
-        const idleEntry = entriesByKey.get('main_window.idle_destroy_enabled');
-        const idleSecsEntry = entriesByKey.get('main_window.idle_destroy_secs');
-        const idleOn = valueOf('main_window.idle_destroy_enabled') === true;
-        const idleSecsValue = Number(valueOf('main_window.idle_destroy_secs'));
-        const idleSecs = Number.isFinite(idleSecsValue) && idleSecsValue >= 1 ? idleSecsValue : 600;
-
-        const renderSwitchRow = (opts) =>
+        const renderSwitchRow = opts =>
           h(
             'div',
             { className: 'bot-glance-row bot-glance-row-inline' },
@@ -2139,7 +1491,9 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
                 'div',
                 { className: 'bot-glance-label-line' },
                 h('span', { className: 'bot-glance-label' }, opts.label),
-                opts.tag !== false ? h(StatusTag, { hot: opts.hot === true, readOnly: opts.readOnly === true }) : null,
+                opts.tag !== false
+                  ? h(StatusTag, { hot: opts.hot === true, readOnly: opts.readOnly === true })
+                  : null,
               ),
               opts.description ? h('div', { className: 'bot-glance-desc' }, opts.description) : null,
               h(FieldErrors, { errors: opts.errors || [] }),
@@ -2165,6 +1519,11 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
                 topErrors.map((error, index) => h('div', { key: index }, error.message)),
               )
             : null,
+          h(
+            'p',
+            { className: 'bot-glance-center-hint', 'data-glance-center-hint': '' },
+            t('ui.center_hint'),
+          ),
 
           h(
             'section',
@@ -2255,6 +1614,38 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
                     }),
                   )
                 : null,
+              opacityEntry
+                ? h(
+                    'div',
+                    { className: 'bot-glance-row', 'data-glance-opacity': '' },
+                    h(RangeField, {
+                      id: 'bot-glance-main_window-opacity',
+                      label: t('schema.main_window.opacity.label'),
+                      badge: { hot: opacityEntry.hot === true },
+                      value: opacity,
+                      min: opacityEntry.min === undefined ? 0 : opacityEntry.min,
+                      max: opacityEntry.max === undefined ? 1 : opacityEntry.max,
+                      step: 0.01,
+                      display: t('ui.unit.percent', { value: Math.round(opacity * 100) }),
+                      disabled: opacityEntry.readOnly === true,
+                      errors: errorsByField.get('main_window.opacity') || [],
+                      onChange: next =>
+                        setValue('main_window.opacity', Math.round(next * 100) / 100, 250),
+                    }),
+                  )
+                : null,
+              transparentEntry
+                ? renderSwitchRow({
+                    label: t('schema.main_window.inject_transparent_css.label'),
+                    description: t('schema.main_window.inject_transparent_css.note'),
+                    checked: valueOf('main_window.inject_transparent_css') === true,
+                    disabled: transparentEntry.readOnly === true,
+                    hot: false,
+                    name: 'main_window.inject_transparent_css',
+                    errors: errorsByField.get('main_window.inject_transparent_css') || [],
+                    onChange: next => setValue('main_window.inject_transparent_css', next),
+                  })
+                : null,
             ),
             paletteEntry
               ? h(
@@ -2277,7 +1668,11 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
                   ),
                   h(
                     'div',
-                    { className: 'bot-glance-schemes', role: 'radiogroup', 'aria-label': t('ui.theme.palette_label') },
+                    {
+                      className: 'bot-glance-schemes',
+                      role: 'radiogroup',
+                      'aria-label': t('ui.theme.palette_label'),
+                    },
                     paletteEntry.options.map(option => {
                       const { optionKeys } = paletteEntry;
                       const colors = schemeFor(option);
@@ -2319,21 +1714,42 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
                                 onToggle: () =>
                                   setValue('theme.variant', useBase24 ? 'base16' : 'base24'),
                               })
-                            : h('span', { className: 'bot-glance-scheme-check' }, h(Icon, { name: 'check' })),
+                            : h(
+                                'span',
+                                { className: 'bot-glance-scheme-check' },
+                                h(Icon, { name: 'check' }),
+                              ),
                         ),
                       );
                     }),
                   ),
                   h(FieldErrors, { errors: errorsByField.get('theme.palette') || [] }),
+                  variantEntry
+                    ? h(FieldErrors, { errors: errorsByField.get('theme.variant') || [] })
+                    : null,
                   paletteId === 'custom' && customColorsEntry
                     ? h(
                         'div',
                         { className: 'bot-glance-custom', 'data-glance-theme-custom': '' },
-                        h('div', { className: 'bot-glance-label-line' }, h('span', { className: 'bot-glance-label' }, t('ui.theme.custom_label'))),
+                        h(
+                          'div',
+                          { className: 'bot-glance-label-line' },
+                          h('span', { className: 'bot-glance-label' }, t('ui.theme.custom_label')),
+                        ),
                         h('div', { className: 'bot-glance-desc' }, t('ui.theme.custom_note')),
                         [
-                          [t('ui.theme.slot_group.gray'), useBase24 ? [16, 17, 0, 1, 2, 3, 4, 5, 6, 7] : [0, 1, 2, 3, 4, 5, 6, 7]],
-                          [t('ui.theme.slot_group.accent'), useBase24 ? [8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 20, 21, 22, 23] : [8, 9, 10, 11, 12, 13, 14, 15]],
+                          [
+                            t('ui.theme.slot_group.gray'),
+                            useBase24
+                              ? [16, 17, 0, 1, 2, 3, 4, 5, 6, 7]
+                              : [0, 1, 2, 3, 4, 5, 6, 7],
+                          ],
+                          [
+                            t('ui.theme.slot_group.accent'),
+                            useBase24
+                              ? [8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 20, 21, 22, 23]
+                              : [8, 9, 10, 11, 12, 13, 14, 15],
+                          ],
                         ].map(([groupTitle, slots]) =>
                           h(
                             'div',
@@ -2358,428 +1774,14 @@ html[data-bot-glance-paused='1'] *,html[data-bot-glance-paused='1'] *::before,ht
                             ),
                           ),
                         ),
-                        h(FieldErrors, { errors: errorsByField.get('theme.custom_colors') || [] }),
+                        h(FieldErrors, {
+                          errors: errorsByField.get('theme.custom_colors') || [],
+                        }),
                       )
                     : null,
                 )
               : null,
           ),
-
-          h(
-            'section',
-            { className: 'bot-glance-group', 'data-glance-section': 'pet' },
-            h(
-              'div',
-              { className: 'bot-glance-group-head' },
-              h('span', { className: 'bot-glance-group-icon' }, h(Icon, { name: 'pet' })),
-              h('h3', { className: 'bot-glance-group-title' }, t('ui.pet.group_title')),
-              h('span', { className: 'bot-glance-group-hint' }, t('ui.pet.group_hint')),
-            ),
-            h(
-              'div',
-              { className: 'bot-glance-card' },
-              petEnabledEntry
-                ? renderSwitchRow({
-                    label: t('ui.pet.enabled_label'),
-                    description: t('ui.pet.enabled_description'),
-                    checked: petEnabled,
-                    disabled: petEnabledEntry.readOnly === true,
-                    hot: false,
-                    name: 'pet.enabled',
-                    errors: errorsByField.get('pet.enabled') || [],
-                    onChange: next => setValue('pet.enabled', next),
-                  })
-                : null,
-              petSelectedEntry
-                ? h(
-                    'div',
-                    { className: 'bot-glance-row', 'data-glance-pet-picker': '' },
-                    h(
-                      'div',
-                      { className: 'bot-glance-label-line', style: { marginBottom: '8px' } },
-                      h('span', { className: 'bot-glance-label' }, t('ui.pet.picker_label')),
-                      h(StatusTag, { hot: false }),
-                    ),
-                    petChoices.length > 0
-                      ? h(
-                          'div',
-                          {
-                            className: 'bot-glance-pets',
-                            role: 'radiogroup',
-                            'aria-label': t('ui.pet.picker_aria'),
-                          },
-                          petChoices.map(choice =>
-                            h(
-                              'button',
-                              {
-                                key: choice.id || 'all',
-                                type: 'button',
-                                role: 'radio',
-                                'aria-checked': selectedPet === choice.id,
-                                className: `bot-glance-pet${selectedPet === choice.id ? ' is-selected' : ''}`,
-                                onClick: () => setValue('pet.selected', choice.id),
-                              },
-                              h(
-                                'span',
-                                { className: `bot-glance-pet-mark${choice.all ? '' : ' is-initial'}` },
-                                choice.all ? h(Icon, { name: 'widget', size: 15 }) : choice.name.trim().slice(0, 1) || '?',
-                              ),
-                              h(
-                                'span',
-                                { className: 'bot-glance-pet-copy' },
-                                h('span', { className: 'bot-glance-pet-name' }, choice.name),
-                                h('span', { className: 'bot-glance-pet-meta' }, choice.meta),
-                              ),
-                              h('span', { className: 'bot-glance-pet-check' }, h(Icon, { name: 'check' })),
-                            ),
-                          ),
-                        )
-                      : h('div', { className: 'bot-glance-empty' }, petEmptyNotice),
-                    showPetDownload
-                      ? h(
-                          'div',
-                          { 'data-glance-pet-download': '' },
-                          h(
-                            'div',
-                            { className: 'bot-glance-actions' },
-                            h(
-                              'button',
-                              {
-                                type: 'button',
-                                className: 'bot-glance-btn is-outline',
-                                disabled: petDownload.status === 'downloading',
-                                onClick: downloadPets,
-                              },
-                              petDownload.status === 'downloading'
-                                ? petDownload.total > 0
-                                  ? t('ui.pet.downloading_progress', {
-                                      done: petDownload.done,
-                                      total: petDownload.total,
-                                    })
-                                  : t('ui.pet.downloading')
-                                : t('ui.pet.download_button'),
-                            ),
-                            petDownload.status === 'error' && petDownload.error
-                              ? h(
-                                  'span',
-                                  { className: 'bot-glance-save-error' },
-                                  petDownload.error,
-                                )
-                              : null,
-                          ),
-                        )
-                      : null,
-                    h(FieldErrors, { errors: errorsByField.get('pet.selected') || [] }),
-                  )
-                : null,
-              dsBotInstalled && dsBotEnabledEntry
-                ? renderSwitchRow({
-                    label: t('schema.pet.ds_bot_enabled.label'),
-                    description: t('schema.pet.ds_bot_enabled.note'),
-                    checked: dsBotOn,
-                    disabled: dsBotEnabledEntry.readOnly === true,
-                    hot: true,
-                    name: 'pet.ds_bot_enabled',
-                    errors: errorsByField.get('pet.ds_bot_enabled') || [],
-                    onChange: next => setValue('pet.ds_bot_enabled', next),
-                  })
-                : null,
-              dsBotOn && dsBotIdEntry
-                ? h(
-                    'div',
-                    { className: 'bot-glance-row', 'data-glance-pet-ds-bot': '' },
-                    h(
-                      'div',
-                      { className: 'bot-glance-field' },
-                      h(
-                        'div',
-                        { className: 'bot-glance-field-copy' },
-                        h(
-                          'label',
-                          {
-                            className: 'bot-glance-label',
-                            id: 'bot-glance-pet-ds-bot-label',
-                            htmlFor: 'bot-glance-pet-ds-bot-id',
-                          },
-                          t('schema.pet.ds_bot_id.label'),
-                        ),
-                        h('div', { className: 'bot-glance-field-note' }, t('schema.pet.ds_bot_id.note')),
-                      ),
-                      h(
-                        'div',
-                        { className: 'bot-glance-field-control' },
-                        h(Dropdown, {
-                          id: 'bot-glance-pet-ds-bot-id',
-                          name: 'pet.ds_bot_id',
-                          labelledBy: 'bot-glance-pet-ds-bot-label',
-                          value: dsBotIdValue === '' ? DS_BOT_UNBOUND_OPTION : dsBotIdValue,
-                          valueLabel: dsBotBotLabel(
-                            dsBotIdValue === '' ? DS_BOT_UNBOUND_OPTION : dsBotIdValue,
-                          ),
-                          options: dsBotBotOptions,
-                          optionLabel: dsBotBotLabel,
-                          disabled: dsBotIdEntry.readOnly === true,
-                          onSelect: next =>
-                            setValue('pet.ds_bot_id', next === DS_BOT_UNBOUND_OPTION ? '' : next),
-                        }),
-                        h(
-                          'button',
-                          {
-                            type: 'button',
-                            className: 'bot-glance-chip',
-                            disabled: dsBotBotsLoading,
-                            onClick: () => loadDsBotBots(),
-                          },
-                          t('ui.pet.ds_bot_refresh'),
-                        ),
-                      ),
-                    ),
-                    dsBotBotsLoading
-                      ? h('div', { className: 'bot-glance-field-note' }, t('ui.pet.ds_bot_loading'))
-                      : dsBotBotsError
-                        ? h('div', { className: 'bot-glance-save-error' }, dsBotBotsError)
-                        : dsBotBots.length === 0
-                          ? h('div', { className: 'bot-glance-field-note' }, t('ui.pet.ds_bot_empty'))
-                          : null,
-                    h(FieldErrors, { errors: errorsByField.get('pet.ds_bot_id') || [] }),
-                  )
-                : null,
-              petCwdEntry && !dsBotOn
-                ? h(
-                    'div',
-                    { className: 'bot-glance-row', 'data-glance-pet-cwd': '' },
-                    h(
-                      'label',
-                      { className: 'bot-glance-field', htmlFor: 'bot-glance-pet-cwd' },
-                      h(
-                        'div',
-                        { className: 'bot-glance-field-copy' },
-                        h('span', { className: 'bot-glance-label' }, t('schema.pet.default_cwd.label')),
-                        h('div', { className: 'bot-glance-field-note' }, t('schema.pet.default_cwd.note')),
-                      ),
-                      h(
-                        'div',
-                        { className: 'bot-glance-field-control' },
-                        h('input', {
-                          id: 'bot-glance-pet-cwd',
-                          className: 'bot-glance-input',
-                          type: 'text',
-                          value: valueOf('pet.default_cwd') === undefined ? '' : String(valueOf('pet.default_cwd')),
-                          placeholder: t('schema.pet.default_cwd.placeholder'),
-                          onChange: event => setValue('pet.default_cwd', event.target.value, 500),
-                        }),
-                      ),
-                    ),
-                    h(FieldErrors, { errors: errorsByField.get('pet.default_cwd') || [] }),
-                  )
-                : null,
-              petNewSessionEntry && !dsBotOn
-                ? h(
-                    'div',
-                    { className: 'bot-glance-row', 'data-glance-pet-new-session': '' },
-                    h(
-                      'label',
-                      { className: 'bot-glance-field', htmlFor: 'bot-glance-pet-new-session' },
-                      h(
-                        'div',
-                        { className: 'bot-glance-field-copy' },
-                        h('span', { className: 'bot-glance-label' }, t('schema.pet.auto_new_session_secs.label')),
-                        h('div', { className: 'bot-glance-field-note' }, t('schema.pet.auto_new_session_secs.note')),
-                      ),
-                      h(
-                        'div',
-                        { className: 'bot-glance-field-control' },
-                        h('input', {
-                          id: 'bot-glance-pet-new-session',
-                          className: 'bot-glance-input is-short',
-                          type: 'number',
-                          min: petNewSessionEntry.min,
-                          max: petNewSessionEntry.max,
-                          step: 1,
-                          value: valueOf('pet.auto_new_session_secs') === undefined ? '' : String(valueOf('pet.auto_new_session_secs')),
-                          onChange: event => setValue('pet.auto_new_session_secs', event.target.value, 500),
-                        }),
-                      ),
-                    ),
-                    h(FieldErrors, { errors: errorsByField.get('pet.auto_new_session_secs') || [] }),
-                  )
-                : null,
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'bot-glance-detail-link',
-                  onClick: () => revealAdvanced('bot-glance-advanced-companion'),
-                },
-                h(Icon, { name: 'sliders' }),
-                t('ui.pet.details_link'),
-                h(Icon, { name: 'arrow' }),
-              ),
-              h(PetAttribution),
-            ),
-          ),
-
-          h(
-            'section',
-            { className: 'bot-glance-group', 'data-glance-section': 'light' },
-            h(
-              'div',
-              { className: 'bot-glance-group-head' },
-              h('span', { className: 'bot-glance-group-icon' }, h(Icon, { name: 'light' })),
-              h('h3', { className: 'bot-glance-group-title' }, t('ui.light.title')),
-              h('span', { className: 'bot-glance-group-hint' }, t('ui.light.group_hint')),
-            ),
-            h(
-              'div',
-              { className: 'bot-glance-card' },
-              idleEntry
-                ? renderSwitchRow({
-                    label: t('ui.light.enabled_label'),
-                    description: t('ui.light.enabled_description'),
-                    checked: idleOn,
-                    disabled: idleEntry.readOnly === true,
-                    hot: false,
-                    name: 'main_window.idle_destroy_enabled',
-                    errors: errorsByField.get('main_window.idle_destroy_enabled') || [],
-                    onChange: next => setValue('main_window.idle_destroy_enabled', next),
-                  })
-                : null,
-              h(
-                'div',
-                { className: 'bot-glance-row' },
-                h(
-                  'div',
-                  { className: `bot-glance-flow${idleOn ? '' : ' is-off'}` },
-                  h(
-                    'div',
-                    { className: 'bot-glance-flow-steps' },
-                    h(
-                      'span',
-                      { className: 'bot-glance-flow-node' },
-                      h(Icon, { name: 'widget', size: 14 }),
-                      t('ui.light.flow_close'),
-                    ),
-                    h(
-                      'span',
-                      { className: 'bot-glance-flow-rail' },
-                      h('span', { className: 'bot-glance-flow-rail-fill' }),
-                    ),
-                    h(
-                      'span',
-                      { className: 'bot-glance-flow-node is-end' },
-                      h(Icon, { name: 'light', size: 14 }),
-                      t('ui.light.flow_release'),
-                    ),
-                  ),
-                  h(
-                    'div',
-                    { className: 'bot-glance-flow-caption' },
-                    idleOn
-                      ? t('ui.light.flow_wait', { duration: formatDuration(idleSecs) })
-                      : t('ui.light.flow_off'),
-                  ),
-                ),
-              ),
-              idleSecsEntry
-                ? h(
-                    'div',
-                    { className: 'bot-glance-row' },
-                    h(RangeField, {
-                      id: 'bot-glance-main_window-idle_destroy_secs',
-                      label: t('ui.light.trigger_label'),
-                      badge: { hot: idleSecsEntry.hot === true },
-                      value: secondsToSlider(idleSecs),
-                      min: 0,
-                      max: 100,
-                      step: 1,
-                      display: formatDuration(idleSecs),
-                      ariaValueText: formatDuration(idleSecs),
-                      ticks: [
-                        t('ui.duration.seconds', { value: 1 }),
-                        t('ui.duration.hours', { value: 24 }),
-                      ],
-                      presets: TIME_PRESETS.map(value => ({
-                        label: formatDuration(value),
-                        active: idleSecs === value,
-                        onClick: () => setValue('main_window.idle_destroy_secs', value),
-                      })),
-                      note: t('ui.light.slider_note'),
-                      disabled: idleSecsEntry.readOnly === true,
-                      errors: errorsByField.get('main_window.idle_destroy_secs') || [],
-                      onChange: next =>
-                        setValue('main_window.idle_destroy_secs', sliderToSeconds(next), 400),
-                    }),
-                  )
-                : null,
-            ),
-          ),
-
-          h(
-            'div',
-            { className: 'bot-glance-advanced', id: 'bot-glance-advanced' },
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'bot-glance-advanced-toggle',
-                'aria-expanded': advancedOpen,
-                'aria-controls': 'bot-glance-advanced-body',
-                onClick: () => setAdvancedOpen(open => !open),
-              },
-              h('span', { className: 'bot-glance-advanced-chevron' }, h(Icon, { name: 'chevron' })),
-              h(
-                'span',
-                { className: 'bot-glance-advanced-copy' },
-                h('span', { className: 'bot-glance-advanced-title' }, t('ui.advanced.title')),
-                h('span', { className: 'bot-glance-advanced-sub' }, t('ui.advanced.subtitle')),
-              ),
-              h(
-                'span',
-                { className: 'bot-glance-advanced-count' },
-                t('ui.advanced.count', { count: advancedCount }),
-              ),
-            ),
-            advancedOpen
-              ? h(
-                  'div',
-                  { className: 'bot-glance-advanced-body', id: 'bot-glance-advanced-body' },
-                  advancedGroups.map(group => {
-                    const groupEntries = group.entries
-                      ? group.entries
-                      : group.keys
-                          .map(key => entriesByKey.get(key))
-                          .filter(entry => entry !== undefined);
-                    return h(
-                      'div',
-                      {
-                        key: group.id,
-                        className: 'bot-glance-adv-group',
-                        id: `bot-glance-advanced-${group.id}`,
-                      },
-                      h('h4', { className: 'bot-glance-adv-title' }, group.title()),
-                      h(
-                        'div',
-                        { className: 'bot-glance-adv-card' },
-                        groupEntries
-                          .filter(entry => entry !== undefined && !hiddenAdvancedKeys.has(entry.key))
-                          .map(entry => {
-                          const name = keyName(entry);
-                          const value = config && config[entry.section] ? config[entry.section][name] : undefined;
-                          return h(AdvancedField, {
-                            key: entry.key,
-                            entry,
-                            value,
-                            errors: errorsByField.get(entry.key) || [],
-                            onChange: updateField,
-                          });
-                        }),
-                      ),
-                    );
-                  }),
-                )
-              : null,
-          ),
-
         );
       }
 

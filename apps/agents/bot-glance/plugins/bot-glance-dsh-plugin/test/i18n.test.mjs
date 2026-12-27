@@ -67,8 +67,8 @@ test('字典双语 key 对齐、扁平非空且占位符一致', () => {
     assert.equal(typeof zh, 'string', key);
   }
   assert.deepEqual(Object.keys(messagesFor('zh-CN')).sort(), zhKeys);
-  assert.equal(messagesFor('zh-CN')['schema.ui.language.label'], '界面语言');
-  assert.equal(messagesFor('en')['schema.ui.language.label'], 'Interface language');
+  assert.equal(messagesFor('zh-CN')['schema.theme.palette.label'], '配色方案');
+  assert.equal(messagesFor('en')['schema.theme.palette.label'], 'Color palette');
   assert.equal(messagesFor('fr')['validation.integer'], '必须是整数');
 });
 
@@ -92,45 +92,37 @@ test('normalizeTag 归一化语言标签，未知或 C/POSIX 返回 null', () =>
 });
 
 test('t 插值、回退、缺参原样与嵌套 LocalizedError 渲染', () => {
-  assert.equal(
-    t('en', 'ui.pet.downloading_progress', { done: 3, total: 7 }),
-    'Downloading pet assets… 3/7',
-  );
-  assert.equal(
-    t('zh-CN', 'ui.pet.downloading_progress', { done: 3, total: 7 }),
-    '正在下载桌宠素材… 3/7',
-  );
   assert.equal(t('en', 'validation.range', { min: 8, max: 256 }), 'Must be between 8 and 256');
-  assert.equal(
-    t('en', 'ui.pet.empty.hidden_item', { name: 'pet' }),
-    'pet (display = {display})',
-  );
+  assert.equal(t('zh-CN', 'validation.range', { min: 8, max: 256 }), '必须在 8 到 256 之间');
+  assert.equal(t('en', 'ui.blur.preview_on', { radius: 20 }), 'Blur preview · 20px');
+  assert.equal(t('zh-CN', 'ui.blur.preview_on', { radius: 20 }), '模糊预览 · 20px');
+  assert.equal(t('en', 'ui.theme.palette_note'), "Adapts to DSH's light / dark mode automatically; previewed and saved as you pick, with every change written back to the config file.");
   assert.equal(t('en', 'missing.key'), 'missing.key');
   assert.equal(t('fr', 'validation.integer'), '必须是整数');
 
   const nested = new LocalizedError('host.config.read_failed', {
-    error: new LocalizedError('host.download.file_failed', { path: 'x.webm', status: 404 }),
+    error: new LocalizedError('host.config.toml_parse_failed', { detail: 'line 1' }),
   });
-  assert.equal(nested.message, '无法读取配置文件：下载 x.webm 失败（HTTP 404）');
+  assert.equal(nested.message, '无法读取配置文件：TOML 解析失败：line 1');
   assert.equal(
     nested.format('en'),
-    'Failed to read config file: Failed to download x.webm (HTTP 404)',
+    'Failed to read config file: Failed to parse TOML: line 1',
   );
   assert.equal(
-    t('en', 'host.config.read_failed', { error: { key: 'host.download.idle_missing' } }),
-    'Failed to read config file: Downloaded config.jsonc is missing animations.idle',
+    t('en', 'host.config.read_failed', { error: { key: 'host.config.no_config_dir' } }),
+    'Failed to read config file: No usable XDG_CONFIG_HOME or HOME set; cannot locate config directory',
   );
 
-  const error = new LocalizedError('validation.ui_language');
-  assert.equal(error.message, '必须是 "zh-CN"、"en" 或 "auto"');
-  assert.equal(error.format('en'), 'Must be "zh-CN", "en", or "auto"');
-  assert.equal(localizeError('en', error), 'Must be "zh-CN", "en", or "auto"');
+  const error = new LocalizedError('validation.theme_palette');
+  assert.equal(error.message, '必须是受支持的配色方案');
+  assert.equal(error.format('en'), 'Must be a supported color palette');
+  assert.equal(localizeError('en', error), 'Must be a supported color palette');
   assert.equal(localizeError('en', new Error('boom')), 'boom');
   assert.equal(localizeError('zh-CN', 'plain'), 'plain');
   assert.equal(localizeError('zh-CN', null), '');
   assert.equal(
-    localizeError('en', { key: 'validation.fixed', params: { expected: 5 } }),
-    'Fixed at 5 and cannot be changed',
+    localizeError('en', { key: 'validation.range', params: { min: 0, max: 1 } }),
+    'Must be between 0 and 1',
   );
 });
 
