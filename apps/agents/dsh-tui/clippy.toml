@@ -1,0 +1,7 @@
+# Clippy 与测试约定（ohmyrust / BeautifulRust 风格）：
+# 生产代码保持严格，测试与测试辅助函数允许直接 unwrap/expect/println。
+# 项目已有若干领域内布尔参数（如 sleeping/terminal），由
+# `fn_params_excessive_bools` 约束“超过 3 个布尔”的情况，而非一刀切为 0。
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
