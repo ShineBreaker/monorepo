@@ -1,15 +1,18 @@
 //! 页 2「宠物与形象」：桌面助手形态（实时热切换：桌面宠物 / 极简徽章 / 隐藏）、
-//! 已安装桌宠形象与图层位置、极简徽章外观，以及内置 Rust 桌宠素材下载与进度展示。
+//! 已安装桌宠形象与图层位置、额度来源与提醒（显示目标、提醒范围、低额档位、耗尽/回满开关）、
+//! 外部台词 JSON 的选取与校验、极简徽章外观，以及内置 Rust 桌宠素材下载与进度展示。
 
 use super::model::save_error_line;
 use super::{
     body_label, choice_card, connect_entry_save, flow_box, heading_label, icon_tile, muted_label,
-    open_with_default_app, page_shell, row_divider, secondary_button, section_card, setting_row,
-    settings_entry, settings_spin_button, settings_switch, settings_value_label, texture_preview,
+    open_with_default_app, page_shell, row_divider, secondary_button, section_card,
+    selectable_chip, setting_row, settings_entry, settings_spin_button, settings_switch,
+    settings_value_label, texture_preview,
 };
 use crate::config::CompanionMode;
 use crate::i18n;
 use crate::icons::{self, Icon};
+use crate::pet::quota;
 use bot_glance_core::pet::PetRoots;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -20,6 +23,8 @@ pub struct PetPage {
     content: gtk4::Box,
     form_card: gtk4::Box,
     pet_details_card: gtk4::Box,
+    quota_card: gtk4::Box,
+    lines_card: gtk4::Box,
     widget_card: gtk4::Box,
     assets_card: gtk4::Box,
     updating: Rc<Cell<bool>>,
@@ -31,6 +36,27 @@ pub struct PetPage {
     pet_layer_top: gtk4::Button,
     balance_switch: gtk4::Switch,
     balance_url: gtk4::Entry,
+    quota_source_magpie: gtk4::Button,
+    quota_source_usagebar: gtk4::Button,
+    quota_refresh_button: gtk4::Button,
+    quota_spinner: gtk4::Spinner,
+    quota_status: gtk4::Label,
+    quota_display_flow: gtk4::FlowBox,
+    quota_watch_mode: gtk4::FlowBox,
+    quota_watch_flow: gtk4::FlowBox,
+    quota_threshold_spin: gtk4::SpinButton,
+    quota_threshold_add: gtk4::Button,
+    quota_threshold_flow: gtk4::FlowBox,
+    quota_threshold_status: gtk4::Label,
+    quota_any_empty_switch: gtk4::Switch,
+    quota_all_empty_switch: gtk4::Switch,
+    quota_full_switch: gtk4::Switch,
+    quota_rows: RefCell<Option<Rc<Vec<quota::Reading>>>>,
+    quota_fetching: Rc<Cell<bool>>,
+    lines_path_label: gtk4::Label,
+    lines_choose_button: gtk4::Button,
+    lines_clear_button: gtk4::Button,
+    lines_status: gtk4::Label,
     pet_positions_label: gtk4::Label,
     reset_pet_positions: gtk4::Button,
     widget_size: gtk4::SpinButton,
@@ -185,7 +211,126 @@ impl PetPage {
             positions_row.append(&reset_pet_positions);
             pet_details_card.append(&positions_row);
 
-            // 三、极简徽章外观（徽章模式可见）。
+            // 三、额度与提醒：来源、按需发现的套餐/窗口、显示目标、提醒范围、低额档位与三个开关。
+            let quota_card = section_card();
+            quota_card.append(&heading_label(&i18n::t("wt.settings.quota_title")));
+
+            let source_segmented = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            source_segmented.add_css_class("dsh-segmented");
+            let quota_source_magpie =
+                gtk4::Button::with_label(&i18n::t("wt.settings.quota_source_magpie"));
+            let quota_source_usagebar =
+                gtk4::Button::with_label(&i18n::t("wt.settings.quota_source_usagebar"));
+            source_segmented.append(&quota_source_magpie);
+            source_segmented.append(&quota_source_usagebar);
+            quota_card.append(&setting_row(
+                &i18n::t("wt.settings.quota_source"),
+                Some(&i18n::t("wt.settings.quota_source_note")),
+                &source_segmented,
+            ));
+
+            quota_card.append(&row_divider());
+            let quota_spinner = gtk4::Spinner::new();
+            quota_spinner.set_visible(false);
+            quota_spinner.set_size_request(16, 16);
+            let quota_refresh_button = icons::pill_button(
+                Icon::Refresh,
+                &i18n::t("wt.settings.quota_refresh"),
+                "dsh-btn-secondary",
+            );
+            quota_refresh_button.update_property(&[gtk4::accessible::Property::Label(&i18n::t(
+                "wt.settings.quota_refresh",
+            ))]);
+            let refresh_controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+            refresh_controls.set_valign(gtk4::Align::Center);
+            refresh_controls.append(&quota_spinner);
+            refresh_controls.append(&quota_refresh_button);
+            quota_card.append(&setting_row(
+                &i18n::t("wt.settings.quota_discover"),
+                Some(&i18n::t("wt.settings.quota_discover_note")),
+                &refresh_controls,
+            ));
+            let quota_status = muted_label("");
+            quota_status.set_visible(false);
+            quota_card.append(&quota_status);
+
+            quota_card.append(&row_divider());
+            let display_block = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+            display_block.append(&body_label(&i18n::t("wt.settings.quota_display")));
+            display_block.append(&muted_label(&i18n::t("wt.settings.quota_display_note")));
+            let quota_display_flow = flow_box();
+            display_block.append(&quota_display_flow);
+            quota_card.append(&display_block);
+
+            let watch_block = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+            watch_block.append(&row_divider());
+            watch_block.append(&body_label(&i18n::t("wt.settings.quota_watch")));
+            watch_block.append(&muted_label(&i18n::t("wt.settings.quota_watch_note")));
+            let quota_watch_mode = flow_box();
+            watch_block.append(&quota_watch_mode);
+            let quota_watch_flow = flow_box();
+            watch_block.append(&quota_watch_flow);
+            quota_card.append(&watch_block);
+
+            let threshold_block = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+            threshold_block.append(&row_divider());
+            threshold_block.append(&body_label(&i18n::t("wt.settings.quota_thresholds")));
+            threshold_block.append(&muted_label(&i18n::t("wt.settings.quota_thresholds_note")));
+            let threshold_controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+            threshold_controls.set_valign(gtk4::Align::Center);
+            let quota_threshold_spin = settings_spin_button(1.0, 99.0, 1.0);
+            quota_threshold_spin.set_value(20.0);
+            let quota_threshold_add = secondary_button(&i18n::t("wt.settings.quota_threshold_add"));
+            threshold_controls.append(&quota_threshold_spin);
+            threshold_controls.append(&quota_threshold_add);
+            threshold_block.append(&threshold_controls);
+            let quota_threshold_flow = flow_box();
+            threshold_block.append(&quota_threshold_flow);
+            let quota_threshold_status = muted_label("");
+            threshold_block.append(&quota_threshold_status);
+            quota_card.append(&threshold_block);
+
+            quota_card.append(&row_divider());
+            let quota_any_empty_switch = settings_switch();
+            quota_card.append(&setting_row(
+                &i18n::t("wt.settings.quota_any_empty"),
+                Some(&i18n::t("wt.settings.quota_any_empty_note")),
+                &quota_any_empty_switch,
+            ));
+            quota_card.append(&row_divider());
+            let quota_all_empty_switch = settings_switch();
+            quota_card.append(&setting_row(
+                &i18n::t("wt.settings.quota_all_empty"),
+                Some(&i18n::t("wt.settings.quota_all_empty_note")),
+                &quota_all_empty_switch,
+            ));
+            quota_card.append(&row_divider());
+            let quota_full_switch = settings_switch();
+            quota_card.append(&setting_row(
+                &i18n::t("wt.settings.quota_full"),
+                Some(&i18n::t("wt.settings.quota_full_note")),
+                &quota_full_switch,
+            ));
+            quota_card.append(&muted_label(&i18n::t("wt.settings.quota_first_note")));
+
+            // 四、台词包：只用系统文件选择器挑 JSON，校验失败保留旧设置。
+            let lines_card = section_card();
+            lines_card.append(&heading_label(&i18n::t("wt.settings.lines_title")));
+            lines_card.append(&muted_label(&i18n::t("wt.settings.lines_note")));
+            let lines_path_label = muted_label("");
+            lines_path_label.add_css_class("dsh-settings-path");
+            lines_card.append(&lines_path_label);
+            let lines_actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+            let lines_choose_button = secondary_button(&i18n::t("wt.settings.lines_choose"));
+            let lines_clear_button = secondary_button(&i18n::t("wt.settings.lines_builtin"));
+            lines_actions.append(&lines_choose_button);
+            lines_actions.append(&lines_clear_button);
+            lines_card.append(&lines_actions);
+            let lines_status = muted_label("");
+            lines_status.set_visible(false);
+            lines_card.append(&lines_status);
+
+            // 五、极简徽章外观（徽章模式可见）。
             let widget_card = section_card();
             widget_card.append(&heading_label(&i18n::t("wt.settings.widget_title")));
             let widget_size = settings_spin_button(32.0, 128.0, 2.0);
@@ -255,7 +400,7 @@ impl PetPage {
                 &reset_widget_position,
             ));
 
-            // 四、桌宠素材管理（缺素材时主 CTA 置顶，已安装时降级为紧凑次按钮）。
+            // 六、桌宠素材管理（缺素材时主 CTA 置顶，已安装时降级为紧凑次按钮）。
             let assets_card = section_card();
             let assets_top = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
             assets_top.set_valign(gtk4::Align::Center);
@@ -306,6 +451,8 @@ impl PetPage {
             content.append(&form_card);
             content.append(&assets_card);
             content.append(&pet_details_card);
+            content.append(&quota_card);
+            content.append(&lines_card);
             content.append(&widget_card);
 
             let page = Rc::new(Self {
@@ -313,6 +460,8 @@ impl PetPage {
                 content,
                 form_card,
                 pet_details_card,
+                quota_card,
+                lines_card,
                 widget_card,
                 assets_card,
                 updating,
@@ -324,6 +473,27 @@ impl PetPage {
                 pet_layer_top,
                 balance_switch,
                 balance_url,
+                quota_source_magpie,
+                quota_source_usagebar,
+                quota_refresh_button,
+                quota_spinner,
+                quota_status,
+                quota_display_flow,
+                quota_watch_mode,
+                quota_watch_flow,
+                quota_threshold_spin,
+                quota_threshold_add,
+                quota_threshold_flow,
+                quota_threshold_status,
+                quota_any_empty_switch,
+                quota_all_empty_switch,
+                quota_full_switch,
+                quota_rows: RefCell::new(None),
+                quota_fetching: Rc::new(Cell::new(false)),
+                lines_path_label,
+                lines_choose_button,
+                lines_clear_button,
+                lines_status,
                 pet_positions_label,
                 reset_pet_positions,
                 widget_size,
@@ -443,6 +613,74 @@ impl PetPage {
             focus.connect_leave(move |_| save());
             self.balance_url.add_controller(focus);
         }
+        for (button, source) in [
+            (&self.quota_source_magpie, "magpie"),
+            (&self.quota_source_usagebar, "usagebar"),
+        ] {
+            let page = weak.clone();
+            let source = source.to_owned();
+            button.connect_clicked(move |_| {
+                if let Some(page_x) = page.upgrade() {
+                    page_x.select_quota_source(&source);
+                }
+            });
+        }
+        {
+            let page = weak.clone();
+            self.quota_refresh_button.connect_clicked(move |_| {
+                if let Some(page_x) = page.upgrade() {
+                    page_x.start_quota_discovery();
+                }
+            });
+        }
+        {
+            let page = weak.clone();
+            let spin = self.quota_threshold_spin.clone();
+            self.quota_threshold_add.connect_clicked(move |_| {
+                if let Some(page_x) = page.upgrade() {
+                    page_x.add_threshold(spin.value().round() as u8);
+                }
+            });
+        }
+        for (switch, field) in [
+            (&self.quota_any_empty_switch, AlertField::AnyEmpty),
+            (&self.quota_all_empty_switch, AlertField::AllEmpty),
+            (&self.quota_full_switch, AlertField::Full),
+        ] {
+            let page = weak.clone();
+            let updating = Rc::clone(&self.updating);
+            switch.connect_active_notify(move |switch| {
+                if updating.get() {
+                    return;
+                }
+                let Some(page_x) = page.upgrade() else {
+                    return;
+                };
+                let active = switch.is_active();
+                let result =
+                    crate::update_config(|config| field.set(&mut config.pet.quota, active));
+                page_x.refresh_quota_controls(&crate::current_config());
+                if let Err(detail) = result {
+                    page_x.show_form_status_error(&detail);
+                }
+            });
+        }
+        {
+            let page = weak.clone();
+            self.lines_choose_button.connect_clicked(move |_| {
+                if let Some(page_x) = page.upgrade() {
+                    page_x.choose_lines_file();
+                }
+            });
+        }
+        {
+            let page = weak.clone();
+            self.lines_clear_button.connect_clicked(move |_| {
+                if let Some(page_x) = page.upgrade() {
+                    page_x.clear_lines_file();
+                }
+            });
+        }
         {
             let page = weak.clone();
             self.reset_pet_positions.connect_clicked(move |_| {
@@ -553,14 +791,18 @@ impl PetPage {
         self.refresh_positions_label();
         self.refresh_widget_controls(&config);
         self.refresh_balance_controls(&config);
+        self.refresh_quota_controls(&config);
         self.refresh_pets(&config);
         self.refresh_assets_status(&assets);
     }
 
     fn refresh_visibility(&self, config: &crate::config::Config, assets: &AssetStatus) {
         let mode = config.pet.resolved_mode();
-        self.pet_details_card
-            .set_visible(mode == CompanionMode::Pet);
+        let pet_mode = mode == CompanionMode::Pet;
+        self.pet_details_card.set_visible(pet_mode);
+        // 额度与台词只服务于桌宠气泡，徽章与隐藏形态下不显示。
+        self.quota_card.set_visible(pet_mode);
+        self.lines_card.set_visible(pet_mode);
         self.widget_card.set_visible(mode == CompanionMode::Badge);
         self.assets_card.set_visible(mode != CompanionMode::Hidden);
         // 已有素材时让「已安装桌宠形象」排在前面；尚未下载素材时让「桌宠素材下载」置顶首屏。
@@ -568,12 +810,20 @@ impl PetPage {
             self.content
                 .reorder_child_after(&self.pet_details_card, Some(&self.form_card));
             self.content
-                .reorder_child_after(&self.assets_card, Some(&self.pet_details_card));
+                .reorder_child_after(&self.quota_card, Some(&self.pet_details_card));
+            self.content
+                .reorder_child_after(&self.lines_card, Some(&self.quota_card));
+            self.content
+                .reorder_child_after(&self.assets_card, Some(&self.lines_card));
         } else {
             self.content
                 .reorder_child_after(&self.assets_card, Some(&self.form_card));
             self.content
                 .reorder_child_after(&self.pet_details_card, Some(&self.assets_card));
+            self.content
+                .reorder_child_after(&self.quota_card, Some(&self.pet_details_card));
+            self.content
+                .reorder_child_after(&self.lines_card, Some(&self.quota_card));
         }
     }
 
@@ -679,6 +929,394 @@ impl PetPage {
             self.balance_url.set_text(&config.pet.magpie_url);
         }
         self.updating.set(false);
+    }
+
+    /// 额度设置的整块刷新：来源、三个提醒开关，再按当前配置重建各选项列表。
+    fn refresh_quota_controls(self: &Rc<Self>, config: &crate::config::Config) {
+        self.updating.set(true);
+        let quota = &config.pet.quota;
+        if quota.source == "usagebar" {
+            self.quota_source_usagebar.add_css_class("is-active");
+            self.quota_source_magpie.remove_css_class("is-active");
+        } else {
+            self.quota_source_magpie.add_css_class("is-active");
+            self.quota_source_usagebar.remove_css_class("is-active");
+        }
+        self.quota_any_empty_switch.set_active(quota.any_empty);
+        self.quota_all_empty_switch.set_active(quota.all_empty);
+        self.quota_full_switch.set_active(quota.full);
+        self.updating.set(false);
+        self.refresh_display_choices(config);
+        self.refresh_watch_choices(config);
+        self.refresh_threshold_choices(config);
+        self.refresh_lines_controls(config);
+    }
+
+    /// 发现结果 → `(稳定标识, 可读标签)`；已保存但当前未发现的键追加在后面，断开时不丢已选目标。
+    fn quota_choices(&self, quota: &crate::config::QuotaSettings) -> Vec<(String, String)> {
+        let rows = self.quota_rows.borrow().clone();
+        let mut choices = match rows {
+            Some(rows) => quota::options(&rows),
+            None => Vec::new(),
+        };
+        for key in quota.watch.iter().chain(std::iter::once(&quota.display)) {
+            if key.is_empty() || key == FOLLOW_DISPLAY_KEY {
+                continue;
+            }
+            if !choices.iter().any(|(id, _)| id == key) {
+                choices.push((key.clone(), key.clone()));
+            }
+        }
+        choices
+    }
+
+    fn refresh_display_choices(self: &Rc<Self>, config: &crate::config::Config) {
+        let quota = &config.pet.quota;
+        let choices = self.quota_choices(quota);
+        clear_flow(&self.quota_display_flow);
+        {
+            let page = Rc::downgrade(self);
+            let button = selectable_chip(
+                &i18n::t("wt.settings.quota_display_lowest"),
+                quota.display.is_empty(),
+            );
+            button.connect_clicked(move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.select_display(String::new());
+                }
+            });
+            self.quota_display_flow.insert(&button, -1);
+        }
+        for (key, label) in choices {
+            let page = Rc::downgrade(self);
+            let button = selectable_chip(&label, quota.display == key);
+            let click_key = key.clone();
+            button.connect_clicked(move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.select_display(click_key.clone());
+                }
+            });
+            self.quota_display_flow.insert(&button, -1);
+        }
+    }
+
+    fn refresh_watch_choices(self: &Rc<Self>, config: &crate::config::Config) {
+        let quota = &config.pet.quota;
+        let mode = watch_mode(&quota.watch);
+        let choices = self.quota_choices(quota);
+        clear_flow(&self.quota_watch_mode);
+        for (candidate, label) in [
+            (WatchMode::All, i18n::t("wt.settings.quota_watch_all")),
+            (
+                WatchMode::FollowDisplay,
+                i18n::t("wt.settings.quota_watch_follow"),
+            ),
+        ] {
+            let page = Rc::downgrade(self);
+            let button = selectable_chip(&label, mode == candidate);
+            button.connect_clicked(move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.select_watch(candidate.watch_keys());
+                }
+            });
+            self.quota_watch_mode.insert(&button, -1);
+        }
+        clear_flow(&self.quota_watch_flow);
+        for (key, label) in choices {
+            let page = Rc::downgrade(self);
+            let selected = mode == WatchMode::Custom && quota.watch.iter().any(|item| item == &key);
+            let button = selectable_chip(&label, selected);
+            let click_key = key.clone();
+            button.connect_clicked(move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.toggle_watch_key(&click_key);
+                }
+            });
+            self.quota_watch_flow.insert(&button, -1);
+        }
+    }
+
+    fn refresh_threshold_choices(self: &Rc<Self>, config: &crate::config::Config) {
+        let thresholds = &config.pet.quota.thresholds;
+        clear_flow(&self.quota_threshold_flow);
+        for &value in normalize_thresholds(thresholds.iter().copied()).iter() {
+            let page = Rc::downgrade(self);
+            let percent = value.to_string();
+            let label = i18n::t_args("wt.settings.quota_threshold_chip", &[("percent", &percent)]);
+            let button = removable_chip(
+                &label,
+                &i18n::t_args(
+                    "wt.settings.quota_threshold_remove",
+                    &[("percent", &percent)],
+                ),
+            );
+            button.connect_clicked(move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.remove_threshold(value);
+                }
+            });
+            self.quota_threshold_flow.insert(&button, -1);
+        }
+        if thresholds.is_empty() {
+            self.quota_threshold_status
+                .set_label(&i18n::t("wt.settings.quota_threshold_off"));
+            self.quota_threshold_status.set_visible(true);
+        } else {
+            self.quota_threshold_status.set_label("");
+            self.quota_threshold_status.set_visible(false);
+        }
+    }
+
+    fn refresh_lines_controls(&self, config: &crate::config::Config) {
+        let path = &config.pet.lines_file;
+        if path.is_empty() {
+            self.lines_path_label
+                .set_label(&i18n::t("wt.settings.lines_builtin_active"));
+            self.lines_clear_button.set_sensitive(false);
+        } else {
+            self.lines_path_label.set_label(&i18n::t_args(
+                "wt.settings.lines_current",
+                &[("path", path)],
+            ));
+            self.lines_clear_button.set_sensitive(true);
+        }
+    }
+
+    fn select_quota_source(self: &Rc<Self>, source: &str) {
+        if crate::current_config().pet.quota.source == source {
+            return;
+        }
+        let source = source.to_owned();
+        let result = crate::update_config(|config| config.pet.quota.source = source.clone());
+        // 换源后旧来源的发现结果不再成立，已选目标原样保留等待重新发现。
+        *self.quota_rows.borrow_mut() = None;
+        self.refresh_quota_controls(&crate::current_config());
+        match result {
+            Ok(_) => self.show_quota_status(&i18n::t("wt.settings.quota_need_refresh"), false),
+            Err(detail) => self.show_form_status_error(&detail),
+        }
+    }
+
+    fn select_display(self: &Rc<Self>, key: String) {
+        if crate::current_config().pet.quota.display == key {
+            return;
+        }
+        let result = crate::update_config(|config| config.pet.quota.display = key.clone());
+        self.refresh_quota_controls(&crate::current_config());
+        if let Err(detail) = result {
+            self.show_form_status_error(&detail);
+        }
+    }
+
+    fn select_watch(self: &Rc<Self>, watch: Vec<String>) {
+        if crate::current_config().pet.quota.watch == watch {
+            return;
+        }
+        let result = crate::update_config(|config| config.pet.quota.watch = watch.clone());
+        self.refresh_quota_controls(&crate::current_config());
+        if let Err(detail) = result {
+            self.show_form_status_error(&detail);
+        }
+    }
+
+    fn toggle_watch_key(self: &Rc<Self>, key: &str) {
+        let watch = crate::current_config().pet.quota.watch.clone();
+        self.select_watch(with_watch_key_toggled(&watch, key));
+    }
+
+    fn add_threshold(self: &Rc<Self>, value: u8) {
+        let mut thresholds = crate::current_config().pet.quota.thresholds.clone();
+        if thresholds.contains(&value) {
+            return;
+        }
+        thresholds.push(value);
+        let thresholds = normalize_thresholds(thresholds.into_iter());
+        let result =
+            crate::update_config(|config| config.pet.quota.thresholds = thresholds.clone());
+        self.refresh_quota_controls(&crate::current_config());
+        if let Err(detail) = result {
+            self.show_form_status_error(&detail);
+        }
+    }
+
+    fn remove_threshold(self: &Rc<Self>, value: u8) {
+        let thresholds: Vec<u8> = crate::current_config()
+            .pet
+            .quota
+            .thresholds
+            .iter()
+            .copied()
+            .filter(|item| *item != value)
+            .collect();
+        let thresholds = normalize_thresholds(thresholds.into_iter());
+        let result =
+            crate::update_config(|config| config.pet.quota.thresholds = thresholds.clone());
+        self.refresh_quota_controls(&crate::current_config());
+        if let Err(detail) = result {
+            self.show_form_status_error(&detail);
+        }
+    }
+
+    fn show_quota_status(&self, text: &str, is_error: bool) {
+        self.quota_status.remove_css_class("dsh-settings-muted");
+        self.quota_status.remove_css_class("dsh-settings-error");
+        if is_error {
+            self.quota_status.add_css_class("dsh-settings-error");
+        } else {
+            self.quota_status.add_css_class("dsh-settings-muted");
+        }
+        self.quota_status.set_label(text);
+        self.quota_status.set_visible(!text.is_empty());
+    }
+
+    /// 按需后台发现套餐与窗口：结果只在主线程落地，失败时保留上一次列表与已选目标。
+    fn start_quota_discovery(self: &Rc<Self>) {
+        if self.quota_fetching.replace(true) {
+            return;
+        }
+        let config = crate::current_config();
+        let source = config.pet.quota.source.clone();
+        let magpie_url = crate::pet::balance::resolved_magpie_url(&config.pet.magpie_url);
+        self.quota_refresh_button.set_sensitive(false);
+        self.quota_spinner.set_visible(true);
+        self.quota_spinner.start();
+        self.show_quota_status(&i18n::t("wt.settings.quota_refreshing"), false);
+
+        let (sender, receiver) = async_channel::bounded::<Option<Vec<quota::Reading>>>(1);
+        let spawned = std::thread::Builder::new()
+            .name("quota-discover".to_owned())
+            .spawn(move || {
+                let rows = quota::fetch(source.as_str(), magpie_url.as_str());
+                let _ = sender.send_blocking(rows);
+            });
+        if let Err(error) = spawned {
+            log::warn!("cannot spawn quota discovery: {error}");
+            self.finish_quota_discovery(Err(()));
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::MainContext::default().spawn_local(async move {
+            let outcome = match receiver.recv().await {
+                Ok(rows) => Ok(rows),
+                Err(_) => Err(()),
+            };
+            if let Some(page) = weak.upgrade() {
+                page.finish_quota_discovery(outcome);
+            }
+        });
+    }
+
+    fn finish_quota_discovery(self: &Rc<Self>, outcome: Result<Option<Vec<quota::Reading>>, ()>) {
+        self.quota_fetching.set(false);
+        self.quota_spinner.stop();
+        self.quota_spinner.set_visible(false);
+        self.quota_refresh_button.set_sensitive(true);
+        match outcome {
+            Ok(Some(rows)) if !rows.is_empty() => {
+                let plans = rows
+                    .iter()
+                    .map(|row| row.plan_id.as_str())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len();
+                let windows = rows.len();
+                *self.quota_rows.borrow_mut() = Some(Rc::new(rows));
+                let text = i18n::t_args(
+                    "wt.settings.quota_found",
+                    &[
+                        ("plans", &plans.to_string()),
+                        ("windows", &windows.to_string()),
+                    ],
+                );
+                self.show_quota_status(&text, false);
+            }
+            Ok(_) => {
+                self.show_quota_status(&i18n::t("wt.settings.quota_failed"), true);
+            }
+            Err(()) => {
+                let text = i18n::t_args(
+                    "wt.settings.quota_failed_reason",
+                    &[("reason", &i18n::t("wt.settings.quota_worker_lost"))],
+                );
+                self.show_quota_status(&text, true);
+            }
+        }
+        self.refresh_quota_controls(&crate::current_config());
+    }
+
+    /// 原生文件选择器挑台词 JSON；校验失败保留旧设置并就地报错。
+    fn choose_lines_file(self: &Rc<Self>) {
+        let dialog = gtk4::FileDialog::builder()
+            .title(i18n::t("wt.settings.lines_choose"))
+            .modal(true)
+            .build();
+        let filter = gtk4::FileFilter::new();
+        filter.set_name(Some(&i18n::t("wt.settings.lines_filter")));
+        filter.add_suffix("json");
+        let filters = gtk4::gio::ListStore::new::<gtk4::FileFilter>();
+        filters.append(&filter);
+        dialog.set_filters(Some(&filters));
+        dialog.set_default_filter(Some(&filter));
+        let parent = self.root.root().and_downcast::<gtk4::Window>();
+        let weak = Rc::downgrade(self);
+        dialog.open(
+            parent.as_ref(),
+            None::<&gtk4::gio::Cancellable>,
+            move |result| {
+                let Some(page) = weak.upgrade() else {
+                    return;
+                };
+                // 用户取消选择时 result 为 Err：不提示、不改动已保存的台词文件。
+                let Ok(file) = result else { return };
+                match file.path() {
+                    Some(path) => page.apply_lines_file(path),
+                    None => page.show_lines_status(&i18n::t("wt.settings.lines_unreadable"), true),
+                }
+            },
+        );
+    }
+
+    fn apply_lines_file(self: &Rc<Self>, path: std::path::PathBuf) {
+        let path_text = path.to_string_lossy().into_owned();
+        if let Err(reason) = crate::pet::lines::validate_file(path_text.as_str()) {
+            let text = i18n::t_args("wt.settings.lines_invalid", &[("reason", reason.as_str())]);
+            self.show_lines_status(&text, true);
+            // 校验失败不写入，界面仍显示原来那一份设置。
+            self.refresh_lines_controls(&crate::current_config());
+            return;
+        }
+        if crate::current_config().pet.lines_file == path_text {
+            return;
+        }
+        let result = crate::update_config(|config| config.pet.lines_file = path_text.clone());
+        self.refresh_lines_controls(&crate::current_config());
+        match result {
+            Ok(_) => self.show_lines_status(&i18n::t("wt.settings.lines_enabled"), false),
+            Err(detail) => self.show_lines_status(&detail, true),
+        }
+    }
+
+    fn clear_lines_file(self: &Rc<Self>) {
+        if crate::current_config().pet.lines_file.is_empty() {
+            return;
+        }
+        let result = crate::update_config(|config| config.pet.lines_file = String::new());
+        self.refresh_lines_controls(&crate::current_config());
+        match result {
+            Ok(_) => self.show_lines_status(&i18n::t("wt.settings.lines_reset"), false),
+            Err(detail) => self.show_lines_status(&detail, true),
+        }
+    }
+
+    fn show_lines_status(&self, text: &str, is_error: bool) {
+        self.lines_status.remove_css_class("dsh-settings-muted");
+        self.lines_status.remove_css_class("dsh-settings-error");
+        if is_error {
+            self.lines_status.add_css_class("dsh-settings-error");
+        } else {
+            self.lines_status.add_css_class("dsh-settings-muted");
+        }
+        self.lines_status.set_label(text);
+        self.lines_status.set_visible(!text.is_empty());
     }
 
     fn update_size_preview(&self, size: i32) {
@@ -954,6 +1592,98 @@ impl PetPage {
     }
 }
 
+/// 配置里「跟随显示目标」使用的唯一哨兵值，必须单独出现。
+const FOLLOW_DISPLAY_KEY: &str = "@display";
+
+/// 提醒范围的三种取值形态：全部、跟随显示、自定义多选。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WatchMode {
+    All,
+    FollowDisplay,
+    Custom,
+}
+
+impl WatchMode {
+    fn watch_keys(self) -> Vec<String> {
+        match self {
+            Self::All | Self::Custom => Vec::new(),
+            Self::FollowDisplay => vec![FOLLOW_DISPLAY_KEY.to_owned()],
+        }
+    }
+}
+
+/// 由已保存的提醒范围反推模式：空为全部，单个 `@display` 为跟随显示，其余为自定义多选。
+fn watch_mode(watch: &[String]) -> WatchMode {
+    if watch.is_empty() {
+        WatchMode::All
+    } else if watch.len() == 1 && watch[0] == FOLLOW_DISPLAY_KEY {
+        WatchMode::FollowDisplay
+    } else {
+        WatchMode::Custom
+    }
+}
+
+/// 自定义多选里切换一个目标；取消到空即回到「全部」，与配置「空 = 全部」的语义保持一致。
+fn with_watch_key_toggled(watch: &[String], key: &str) -> Vec<String> {
+    let mut next: Vec<String> = watch
+        .iter()
+        .filter(|item| item.as_str() != FOLLOW_DISPLAY_KEY)
+        .cloned()
+        .collect();
+    match next.iter().position(|item| item == key) {
+        Some(position) => {
+            next.remove(position);
+        }
+        None => next.push(key.to_owned()),
+    }
+    next
+}
+
+/// 低额档位去重并按从高到低排列，界面上始终从最宽松的一档读起。
+fn normalize_thresholds(values: impl Iterator<Item = u8>) -> Vec<u8> {
+    let mut next: Vec<u8> = values.collect();
+    next.sort_unstable_by(|left, right| right.cmp(left));
+    next.dedup();
+    next
+}
+
+fn clear_flow(flow: &gtk4::FlowBox) {
+    while let Some(child) = flow.first_child() {
+        flow.remove(&child);
+    }
+}
+
+/// 可移除的胶囊：文字 + 叉号，点一下即移除该项（用于低额档位）。
+fn removable_chip(label: &str, accessible: &str) -> gtk4::Button {
+    let content = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    content.set_valign(gtk4::Align::Center);
+    content.append(&gtk4::Label::new(Some(label)));
+    content.append(&icons::widget(Icon::Close, 11));
+    let button = gtk4::Button::new();
+    button.add_css_class("dsh-chip-token");
+    button.set_child(Some(&content));
+    button.update_property(&[gtk4::accessible::Property::Label(accessible)]);
+    button
+}
+
+/// 三个可独立开关的提醒触发条件。
+#[derive(Clone, Copy)]
+enum AlertField {
+    AnyEmpty,
+    AllEmpty,
+    Full,
+}
+
+impl AlertField {
+    fn set(self, quota: &mut crate::config::QuotaSettings, active: bool) {
+        match self {
+            Self::AnyEmpty => quota.any_empty = active,
+            Self::AllEmpty => quota.all_empty = active,
+            Self::Full => quota.full = active,
+        }
+    }
+}
+
 fn opacity_percent_text(opacity: f64) -> String {
     ((opacity.clamp(0.0, 1.0) * 100.0).round() as i64).to_string()
 }
@@ -1023,4 +1753,101 @@ fn open_log_dir() {
     };
     let _ = std::fs::create_dir_all(&dir);
     open_with_default_app(&dir);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{normalize_thresholds, watch_mode, with_watch_key_toggled, WatchMode};
+    use gtk4::prelude::*;
+
+    fn flow_len(flow: &gtk4::FlowBox) -> usize {
+        let mut count = 0;
+        let mut child = flow.first_child();
+        while let Some(current) = child {
+            count += 1;
+            child = current.next_sibling();
+        }
+        count
+    }
+
+    #[test]
+    fn watch_mode_derives_all_follow_and_custom_from_saved_keys() {
+        assert_eq!(watch_mode(&[]), WatchMode::All);
+        assert_eq!(
+            watch_mode(&["@display".to_owned()]),
+            WatchMode::FollowDisplay
+        );
+        assert_eq!(
+            watch_mode(&["a".to_owned(), "b".to_owned()]),
+            WatchMode::Custom
+        );
+        assert!(WatchMode::All.watch_keys().is_empty());
+        assert_eq!(
+            WatchMode::FollowDisplay.watch_keys(),
+            vec!["@display".to_owned()]
+        );
+    }
+
+    #[test]
+    fn toggling_watch_keys_adds_removes_and_leaves_follow_display() {
+        let one = with_watch_key_toggled(&[], "a");
+        assert_eq!(one, vec!["a".to_owned()]);
+        let two = with_watch_key_toggled(&one, "b");
+        assert_eq!(two, vec!["a".to_owned(), "b".to_owned()]);
+        let back = with_watch_key_toggled(&two, "a");
+        assert_eq!(back, vec!["b".to_owned()]);
+        // 从「跟随显示」点选具体目标即转入自定义，且不再保留 @display。
+        let from_follow = with_watch_key_toggled(&["@display".to_owned()], "a");
+        assert_eq!(from_follow, vec!["a".to_owned()]);
+        // 取消最后一个目标后回到「全部」，与配置里「空 = 全部」一致。
+        assert!(with_watch_key_toggled(&back, "b").is_empty());
+    }
+
+    /// 设置回读：页面按当前配置点亮来源、开关、阈值与台词按钮，不依赖任何手填标识。
+    #[test]
+    fn quota_and_lines_controls_read_back_the_saved_settings() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let page = super::PetPage::new();
+            let config = crate::current_config();
+            assert_eq!(
+                page.quota_source_magpie.has_css_class("is-active"),
+                config.pet.quota.source == "magpie"
+            );
+            assert_eq!(
+                page.quota_source_usagebar.has_css_class("is-active"),
+                config.pet.quota.source == "usagebar"
+            );
+            assert_eq!(
+                page.quota_any_empty_switch.is_active(),
+                config.pet.quota.any_empty
+            );
+            assert_eq!(
+                page.quota_all_empty_switch.is_active(),
+                config.pet.quota.all_empty
+            );
+            assert_eq!(page.quota_full_switch.is_active(), config.pet.quota.full);
+            assert_eq!(
+                flow_len(&page.quota_threshold_flow),
+                config.pet.quota.thresholds.len()
+            );
+            // 显示目标至少给出「最低剩余」这一项，不需要用户输入任何标识。
+            assert!(flow_len(&page.quota_display_flow) >= 1);
+            // 提醒范围固定给出「全部」与「跟随显示」两种模式。
+            assert_eq!(flow_len(&page.quota_watch_mode), 2);
+            assert_eq!(
+                page.lines_clear_button.is_sensitive(),
+                !config.pet.lines_file.is_empty()
+            );
+        });
+    }
+
+    #[test]
+    fn thresholds_are_deduped_from_the_loosest_to_the_tightest() {
+        assert_eq!(normalize_thresholds([5u8, 20].into_iter()), vec![20, 5]);
+        assert_eq!(
+            normalize_thresholds([5u8, 5, 99, 1, 20].into_iter()),
+            vec![99, 20, 5, 1]
+        );
+        assert!(normalize_thresholds(std::iter::empty()).is_empty());
+    }
 }
