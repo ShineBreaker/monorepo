@@ -42,6 +42,16 @@ ds_bot_endpoint = "" # DS-Bot API base URL; empty auto-discovers from $DSH_HOME/
 ds_bot_token = "" # DS-Bot Bearer token; empty reads the DS_BOT_API_TOKEN environment variable
 balance_enabled = true # show the lowest remaining Magpie quota window on the pet
 magpie_url = "" # Magpie API base URL; empty uses http://127.0.0.1:3425
+lines_file = "" # optional external lines JSON file; empty uses built-in lines
+
+[pet.quota]
+source = "magpie" # "magpie" or "usagebar"
+display = "" # empty shows lowest remaining; otherwise a stable plan/window ID
+watch = [] # empty watches all, ["@display"] follows display, or a list of keys
+thresholds = [20, 5] # remaining percentages 1..=99; empty disables low-threshold alerts
+any_empty = true
+all_empty = true
+full = false
 
 [ui]
 language = "zh-CN"   # "zh-CN", "en", or "auto" (follow system locale)
@@ -127,8 +137,44 @@ pub struct PetConfig {
     pub balance_enabled: bool,
     /// Magpie API 基址；留空使用 `http://127.0.0.1:3425`。
     pub magpie_url: String,
+    /// `[pet.quota]`：额度来源、展示/提醒目标与提醒规则；与 `balance_enabled` 展示开关独立。
+    #[serde(default)]
+    pub quota: QuotaSettings,
+    /// 外部台词 JSON 文件路径；留空使用内置台词。
+    pub lines_file: String,
     /// `[pet.positions.<id>]`：指定 `monitor` 时为该显示器局部坐标，否则为相对主输出的旧全局逻辑像素。
     pub positions: BTreeMap<String, PetPosition>,
+}
+
+/// 套餐额度展示与提醒偏好；首次有效读数由运行时仅用于建立基线。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct QuotaSettings {
+    /// 数据来源：`magpie` 或 `usagebar`。
+    pub source: String,
+    /// 展示目标：空为最低剩余，或稳定的套餐/窗口标识。
+    pub display: String,
+    /// 提醒范围：空为全部，单个 `@display` 跟随展示目标，否则为多个稳定标识。
+    pub watch: Vec<String>,
+    /// 低额剩余百分比阈值（1..=99，可多档）；空表示关闭低额提醒。
+    pub thresholds: Vec<u8>,
+    pub any_empty: bool,
+    pub all_empty: bool,
+    pub full: bool,
+}
+
+impl Default for QuotaSettings {
+    fn default() -> Self {
+        Self {
+            source: "magpie".to_owned(),
+            display: String::new(),
+            watch: Vec::new(),
+            thresholds: vec![20, 5],
+            any_empty: true,
+            all_empty: true,
+            full: false,
+        }
+    }
 }
 
 /// 单个桌宠实例的持久化位置。
@@ -283,6 +329,8 @@ impl Default for PetConfig {
             ds_bot_token: String::new(),
             balance_enabled: true,
             magpie_url: String::new(),
+            quota: QuotaSettings::default(),
+            lines_file: String::new(),
             positions: BTreeMap::new(),
         }
     }
@@ -463,10 +511,14 @@ impl Config {
         .into_owned();
         config.pet.default_cwd = expand_home(
             PathBuf::from(config.pet.default_cwd.clone()),
-            home_directory,
+            home_directory.clone(),
         )
         .to_string_lossy()
         .into_owned();
+        config.pet.lines_file =
+            expand_home(PathBuf::from(config.pet.lines_file.clone()), home_directory)
+                .to_string_lossy()
+                .into_owned();
         Ok(config)
     }
 
@@ -644,6 +696,54 @@ impl Config {
             return Err(ConfigError::OutOfRange {
                 field: "pet.magpie_url",
                 message: "must be a loopback http URL without credentials".to_owned(),
+            });
+        }
+        if !matches!(self.pet.quota.source.as_str(), "magpie" | "usagebar") {
+            return Err(ConfigError::OutOfRange {
+                field: "pet.quota.source",
+                message: format!(
+                    "{:?} is not \"magpie\" or \"usagebar\"",
+                    self.pet.quota.source
+                ),
+            });
+        }
+        for &threshold in &self.pet.quota.thresholds {
+            if !(1..=99).contains(&threshold) {
+                return Err(ConfigError::OutOfRange {
+                    field: "pet.quota.thresholds",
+                    message: format!("threshold {threshold} is outside 1..=99"),
+                });
+            }
+        }
+        let follow_count = self
+            .pet
+            .quota
+            .watch
+            .iter()
+            .filter(|key| key.as_str() == "@display")
+            .count();
+        let mut seen_keys = std::collections::BTreeSet::new();
+        let invalid_watch = self.pet.quota.watch.iter().any(|key| {
+            key.trim().is_empty() || key.trim() != key || !seen_keys.insert(key.as_str())
+        });
+        if invalid_watch || (follow_count > 0 && self.pet.quota.watch.len() != 1) {
+            return Err(ConfigError::OutOfRange {
+                field: "pet.quota.watch",
+                message: "entries must be unique non-blank keys; @display must stand alone"
+                    .to_owned(),
+            });
+        }
+        if !self.pet.lines_file.is_empty()
+            && !self.pet.lines_file.starts_with('/')
+            && self.pet.lines_file != "~"
+            && !self.pet.lines_file.starts_with("~/")
+        {
+            return Err(ConfigError::OutOfRange {
+                field: "pet.lines_file",
+                message: format!(
+                    "{:?} must be an absolute path or start with ~",
+                    self.pet.lines_file
+                ),
             });
         }
         for (pet_id, position) in &self.pet.positions {
@@ -927,7 +1027,7 @@ mod tests {
     use super::{
         clear_pet_position, save_pet_position, save_pet_position_on_monitor, save_widget_position,
         save_widget_position_on_monitor, AdditionalBackendConfig, CompanionMode, Config,
-        ConfigError,
+        ConfigError, QuotaSettings,
     };
     use crate::i18n::read_language_setting;
     use std::collections::{BTreeMap, HashMap};
@@ -2022,5 +2122,210 @@ flag = true
         let long_key = "x".repeat(129);
         assert!(save_pet_position_on_monitor(&path, "main", Some(&long_key), 1, 2).is_err());
         let _ = fs::remove_file(path.parent().unwrap());
+    }
+
+    /// 旧配置没有 `[pet.quota]` 与 `lines_file` 时补齐默认值，原有的余额开关与 Magpie 地址原样保留。
+    #[test]
+    fn quota_settings_default_to_magpie_with_low_thresholds() {
+        let config = load_document(
+            "[pet]\nbalance_enabled = false\nmagpie_url = \"http://127.0.0.1:3425\"\n",
+        )
+        .expect("legacy config without quota settings");
+        assert_eq!(config.pet.quota, QuotaSettings::default());
+        assert_eq!(config.pet.quota.source, "magpie");
+        assert!(config.pet.quota.display.is_empty());
+        assert!(config.pet.quota.watch.is_empty());
+        assert_eq!(config.pet.quota.thresholds, vec![20, 5]);
+        assert!(config.pet.quota.any_empty);
+        assert!(config.pet.quota.all_empty);
+        assert!(!config.pet.quota.full);
+        assert!(!config.pet.balance_enabled);
+        assert_eq!(config.pet.magpie_url, "http://127.0.0.1:3425");
+        assert!(config.pet.lines_file.is_empty());
+    }
+
+    /// 默认配置文档把 `[pet.quota]` 与 `lines_file` 一起落盘，设置页读到的就是运行时的默认值。
+    #[test]
+    fn the_default_config_document_documents_the_quota_table() {
+        let path = temp_file();
+        let config = Config::load_from_path_with_env(&path, |_| None).expect("load default config");
+        let written = fs::read_to_string(&path).expect("default config file exists");
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+        assert_eq!(config.pet.quota, QuotaSettings::default());
+        assert!(written.contains("lines_file = \"\""), "{written}");
+        assert!(written.contains("[pet.quota]"), "{written}");
+        assert!(written.contains("thresholds = [20, 5]"), "{written}");
+        // 写下去的内容必须能被读回同一份配置。
+        let reparsed: Config = toml::from_str(&written).expect("round-trip default document");
+        assert_eq!(reparsed.pet.quota, QuotaSettings::default());
+    }
+
+    /// 只写 `[pet.quota]` 的一部分时，其余字段仍取默认值，不会被整体覆盖成零值。
+    #[test]
+    fn a_partial_quota_table_keeps_the_other_defaults() {
+        let config = load_document(
+            "[pet.quota]\nsource = \"usagebar\"\ndisplay = \"magpie/claude/session\"\nwatch = [\"@display\"]\nthresholds = []\nfull = true\n",
+        )
+        .expect("load partial quota settings");
+        assert_eq!(config.pet.quota.source, "usagebar");
+        assert_eq!(config.pet.quota.display, "magpie/claude/session");
+        assert_eq!(config.pet.quota.watch, vec!["@display".to_owned()]);
+        assert!(
+            config.pet.quota.thresholds.is_empty(),
+            "an empty threshold list disables low-balance alerts"
+        );
+        assert!(
+            config.pet.quota.any_empty,
+            "unset booleans keep the default"
+        );
+        assert!(config.pet.quota.all_empty);
+        assert!(config.pet.quota.full);
+    }
+
+    /// 全量保存会把额度设置与台词文件写回文件，重新加载后完全一致，未知键仍然保留。
+    #[test]
+    fn save_full_roundtrips_quota_settings_and_lines_file() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(
+            &path,
+            "[pet]\nbalance_enabled = true\n\n[pet.quota]\nsource = \"magpie\"\n\n[future]\nflag = true\n",
+        )
+        .expect("write fixture config");
+
+        let mut config =
+            Config::load_from_path_with_env(&path, |_| None).expect("load fixture config");
+        config.pet.quota = QuotaSettings {
+            source: "usagebar".to_owned(),
+            display: "magpie/claude/weekly".to_owned(),
+            watch: vec![
+                "magpie/claude/session".to_owned(),
+                "magpie/codex/weekly".to_owned(),
+            ],
+            thresholds: vec![30, 10, 1],
+            any_empty: false,
+            all_empty: true,
+            full: true,
+        };
+        config.pet.lines_file = "~/lines/pet.json".to_owned();
+        config.save_full(&path).expect("save full config");
+
+        let document: toml::Value =
+            toml::from_str(&fs::read_to_string(&path).expect("read saved config"))
+                .expect("parse saved config");
+        assert_eq!(
+            document["pet"]["quota"]["source"].as_str(),
+            Some("usagebar")
+        );
+        assert_eq!(
+            document["pet"]["quota"]["display"].as_str(),
+            Some("magpie/claude/weekly")
+        );
+        assert_eq!(
+            document["pet"]["quota"]["thresholds"]
+                .as_array()
+                .map(|v| v.len()),
+            Some(3)
+        );
+        assert_eq!(document["pet"]["quota"]["any_empty"].as_bool(), Some(false));
+        assert_eq!(document["pet"]["quota"]["full"].as_bool(), Some(true));
+        assert_eq!(
+            document["pet"]["lines_file"].as_str(),
+            Some("~/lines/pet.json")
+        );
+        assert_eq!(
+            document["future"]["flag"].as_bool(),
+            Some(true),
+            "unknown sections survive a full save"
+        );
+
+        let reloaded =
+            Config::load_from_path_with_env(&path, |_| None).expect("reload saved config");
+        assert_eq!(
+            reloaded.pet.quota,
+            QuotaSettings {
+                source: "usagebar".to_owned(),
+                display: "magpie/claude/weekly".to_owned(),
+                watch: vec![
+                    "magpie/claude/session".to_owned(),
+                    "magpie/codex/weekly".to_owned()
+                ],
+                thresholds: vec![30, 10, 1],
+                any_empty: false,
+                all_empty: true,
+                full: true,
+            }
+        );
+        assert_eq!(reloaded.pet.lines_file, "~/lines/pet.json");
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
+    fn quota_settings_reject_unknown_sources_and_out_of_range_thresholds() {
+        assert_out_of_range("[pet.quota]\nsource = \"openrouter\"\n", "pet.quota.source");
+        assert_out_of_range("[pet.quota]\nsource = \"\"\n", "pet.quota.source");
+        for bad in ["0", "100", "20, 0", "20, 100"] {
+            let contents = format!("[pet.quota]\nthresholds = [{bad}]\n");
+            assert_out_of_range(&contents, "pet.quota.thresholds");
+        }
+        // 边界值 1 与 99 都是合法档位。
+        let config =
+            load_document("[pet.quota]\nthresholds = [99, 1]\n").expect("boundary thresholds");
+        assert_eq!(config.pet.quota.thresholds, vec![99, 1]);
+    }
+
+    #[test]
+    fn watch_entries_must_be_unique_and_follow_display_alone() {
+        for bad in [
+            "[\"\"]",
+            "[\"   \"]",
+            "[\" a\"]",
+            "[\"a\", \"a\"]",
+            "[\"@display\", \"magpie/claude/session\"]",
+            "[\"@display\", \"@display\"]",
+        ] {
+            assert_out_of_range(&format!("[pet.quota]\nwatch = {bad}\n"), "pet.quota.watch");
+        }
+        let follow =
+            load_document("[pet.quota]\nwatch = [\"@display\"]\n").expect("follow display");
+        assert_eq!(follow.pet.quota.watch, vec!["@display".to_owned()]);
+        let explicit = load_document(
+            "[pet.quota]\nwatch = [\"magpie/claude/session\", \"magpie/codex/weekly\"]\n",
+        )
+        .expect("explicit watch keys");
+        assert_eq!(explicit.pet.quota.watch.len(), 2);
+    }
+
+    #[test]
+    fn lines_file_must_be_absolute_and_expands_the_home_directory() {
+        assert_out_of_range("[pet]\nlines_file = \"lines.json\"\n", "pet.lines_file");
+        assert_out_of_range("[pet]\nlines_file = \"./lines.json\"\n", "pet.lines_file");
+
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(&path, "[pet]\nlines_file = \"~/lines/pet.json\"\n").expect("write config");
+        let expanded = Config::load_from_path_with_env(&path, |key| match key {
+            "HOME" => Some("/tmp/test-home".to_owned()),
+            _ => None,
+        })
+        .expect("load config");
+        assert_eq!(expanded.pet.lines_file, "/tmp/test-home/lines/pet.json");
+        // HOME 不可用时保持字面量，避免悄悄变成相对于当前目录的路径。
+        let literal = Config::load_from_path_with_env(&path, |_| None).expect("load config");
+        assert_eq!(literal.pet.lines_file, "~/lines/pet.json");
+
+        fs::write(
+            &path,
+            "[pet]\nlines_file = \"/etc/bot-glance/lines.json\"\n",
+        )
+        .expect("write config");
+        let absolute = Config::load_from_path_with_env(&path, |_| None).expect("load config");
+        assert_eq!(absolute.pet.lines_file, "/etc/bot-glance/lines.json");
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
     }
 }
