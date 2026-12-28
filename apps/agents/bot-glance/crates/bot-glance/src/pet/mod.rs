@@ -3387,6 +3387,7 @@ impl PetWorld {
             return None;
         }
 
+        Self::apply_lines(config);
         let provider = gtk4::CssProvider::new();
         provider.load_from_string(PET_STYLE);
         crate::style::install(&provider, "pet style");
@@ -3600,8 +3601,15 @@ impl PetWorld {
         self.step_motion(now, &instances);
     }
 
-    /// 配置热重载时同步余额开关与 Magpie 地址。
+    fn apply_lines(config: &Config) {
+        if lines::load(&config.pet.lines_file).is_err() {
+            log::warn!("pet: cannot load the selected line pack; keeping the previous one");
+        }
+    }
+
+    /// 配置热重载时重新应用台词与额度设置。
     pub fn apply_balance_config(&self, config: &Config) {
+        Self::apply_lines(config);
         let enabled = config.pet.balance_enabled;
         let url = balance::resolved_magpie_url(&config.pet.magpie_url);
         self.magpie_url_explicit

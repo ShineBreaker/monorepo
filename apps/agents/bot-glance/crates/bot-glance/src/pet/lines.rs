@@ -154,8 +154,15 @@ pub fn load_in(locale: Locale, path: &str) -> Result<(), String> {
         clear();
         return Ok(());
     }
-    let lines = parse_file(locale, trimmed)?;
-    installed().lines = Some(lines);
+    let mut lines = parse_file(locale, trimmed)?;
+    let mut state = installed();
+    // 位置写回也会触发配置重读，未更改的句池继续避开上一句。
+    if let Some(previous) = state.lines.as_ref() {
+        for (scene, pool) in &mut lines.scenes {
+            pool.last = previous.scenes.get(scene).and_then(|old| old.last.clone());
+        }
+    }
+    state.lines = Some(lines);
     Ok(())
 }
 
@@ -243,6 +250,13 @@ fn builtin_balance_pool(
 /// 读文件并解析；先用 `metadata` 挡掉超大文件，再一次性读入。
 fn parse_file(locale: Locale, path: &str) -> Result<Lines, String> {
     let metadata = std::fs::metadata(path).map_err(|error| read_failed(locale, path, &error))?;
+    if !metadata.is_file() {
+        return Err(read_failed(
+            locale,
+            path,
+            &std::io::Error::from(std::io::ErrorKind::InvalidInput),
+        ));
+    }
     if metadata.len() > MAX_FILE_BYTES {
         return Err(i18n::t_args_in(
             locale,

@@ -24,12 +24,15 @@
       "这步卡住了，等你来看看",
       "没跑通，我把现场留着"
     ],
-    "balance.low": "{plan} 的 {window} 只剩 {remaining}，咱们省着点用",
+    "balance.low": [
+      "说好到 {threshold} 就喊你！{plan} 的{window}还剩 {remaining}。",
+      "我数了两遍，{plan} 的{window}只剩 {remaining} 啦。先做最要紧的事吧？"
+    ],
     "balance.empty": "{plan} 的 {window} 用完了（{remaining}），换个套餐或者等重置",
     "balance.all_empty": "所有套餐都空了，先歇口气，等它回血",
     "balance.full": "{plan} 的 {window} 回满啦，现在 {remaining}",
     "balance.query": [
-      "现在最紧的是 {plan} 的 {window}，还剩 {remaining}",
+      "小账本翻到了，{plan} 的{window}还剩 {remaining}！",
       "{source}：{plan} 的 {window} 还有 {remaining}"
     ]
   }
