@@ -722,6 +722,28 @@ pub mod displays {
         (min, (max.0.max(min.0), max.1.max(min.1)))
     }
 
+    /// 热插拔/显示器顺序变化后的徽章迁移：保留原绑定显示器上的局部坐标，键失效则回退首屏并夹取。
+    pub fn badge_relocate(
+        monitors: &[MonitorArea],
+        prev_monitors: &[MonitorArea],
+        current_key: Option<&str>,
+        global: (i32, i32),
+        size: i32,
+    ) -> Option<(usize, (i32, i32))> {
+        let index = fallback_monitor_index(monitors, current_key)?;
+        let target_area = monitors[index].area;
+        let candidate =
+            match current_key.and_then(|key| prev_monitors.iter().find(|m| m.key == key)) {
+                Some(prev) => {
+                    let local = badge_local_in_area(prev.area, global);
+                    let (ox, oy) = (target_area.x.round() as i32, target_area.y.round() as i32);
+                    (ox + local.0, oy + local.1)
+                }
+                None => global,
+            };
+        Some((index, clamp_badge_to_area(target_area, candidate, size)))
+    }
+
     /// 在目标显示器区域内摆放面板/提醒条，返回全局左上角（局部计算再补回显示器原点）。
     pub fn place_popup_in_area(
         anchor_global: (i32, i32, i32, i32),
@@ -959,6 +981,68 @@ mod tests {
         let (min, max) = badge_bounds_union(&areas, 52);
         assert_eq!(min, (-1920, 0));
         assert_eq!(max, (1280 - 52, 1080 - 52));
+    }
+
+    #[test]
+    fn badge_relocate_preserves_local_coords_across_reorder_and_fallback() {
+        let m0 = MonitorArea {
+            key: "DP-1".into(),
+            area: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 1920.0,
+                height: 1080.0,
+            },
+        };
+        let m1 = MonitorArea {
+            key: "HDMI-1".into(),
+            area: Rect {
+                x: -1280.0,
+                y: -200.0,
+                width: 1280.0,
+                height: 720.0,
+            },
+        };
+        // 徽章在 HDMI-1 局部 (1100, 640) -> 全局 (-180, 440)
+        let global = (-180, 440);
+        // 顺序变化：HDMI-1 排到第一，局部坐标不变，全局坐标跟着新原点走。
+        let reordered = vec![m1.clone(), m0.clone()];
+        let (idx, next) = badge_relocate(
+            &reordered,
+            &[m0.clone(), m1.clone()],
+            Some("HDMI-1"),
+            global,
+            52,
+        )
+        .unwrap();
+        assert_eq!(idx, 0);
+        assert_eq!(badge_local_in_area(reordered[0].area, next), (1100, 640));
+
+        // 拔插：HDMI-1 消失，回退当前列表首项（此时为原 m1 位置上的 DP-1 或 m0）并夹进区域。
+        let remaining = vec![m0.clone()];
+        let (idx, next) = badge_relocate(
+            &remaining,
+            &[m0.clone(), m1.clone()],
+            Some("HDMI-1"),
+            global,
+            52,
+        )
+        .unwrap();
+        assert_eq!(idx, 0);
+        assert_eq!(next, (1100, 640));
+        // 局部坐标超出剩余小屏时夹取，且不会落进空洞。
+        let tiny = MonitorArea {
+            key: "DP-2".into(),
+            area: Rect {
+                x: -800.0,
+                y: 0.0,
+                width: 800.0,
+                height: 600.0,
+            },
+        };
+        let (_, next) =
+            badge_relocate(&[tiny.clone()], &[m0, m1], Some("HDMI-1"), global, 52).unwrap();
+        assert_eq!(next, (-52, 548));
     }
 
     #[test]
