@@ -11,6 +11,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 ### Added
 
 - Prefer the active pet pack’s work phrases in Chinese, show local meme thumbnails on demand and pick a picture when waiting, finishing or reporting an error. Alma and DSH share compact tool descriptions.
+- Read-only agent checklists show completed steps and the current item. Expand or collapse the list in the work bubble; no personal task storage or reminders are installed.
 - Check the lowest remaining Magpie quota in the pet menu or on a timer; configure the switch and local endpoint in Pet & Appearance.
 - **Breaking:** both bundled plugins use the application-owned `bot-glance.sock` v1 protocol. Update both plugins with the application. The old Alma-only socket is no longer served.
 - Clicking a pet now plays the bundled `sound/click-duck.wav` from the dsh-pet asset pack (0.5 volume, 100ms throttle shared across instances); the existing `clickSoundEnabled` pet switch controls it.

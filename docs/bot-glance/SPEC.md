@@ -170,14 +170,15 @@
    - **拖放支持**：在悬浮徽章和展开面板上均挂载 `gtk4::DropTarget`：`gdk::FileList` 为主，另挂一个字符串目标按行解析 `text/uri-list` 里的 `file://` URI 作降级。拖入文件悬停时高亮边框；松手后提取每个文件的本地绝对路径，添加到路径标签条并自动展开输入面板、聚焦输入框，用户补一句提示词回车即可派发新会话。
    - **提交回执**：回车/发送只把请求交给连接桥（`BridgeCommand::QuickPrompt`），输入先留在面板里并显示「发送中…」，这期间不重复提交；收到 `PromptSubmitted` 后才清空输入并收起，收到 `PromptFailed` 时保留文字与路径、在面板上显示失败原因（面板已收起时重新展开）；命令通道尚未建好时同步报错。提交失败不会静默丢掉用户输入。
 5. **非侵入式状态提醒（Toast）**：
-   - 当收到 `NeedsInput`、`Error`、`Done` 事件时，在悬浮徽章旁侧弹出紧凑的原生半透明提醒条（显示会话标题 + 简短状态，例如“等待你的回复”/“任务出错”/“已完成”）。统一 Bot 事件优先显示同后端 Bot 档案名，未匹配时使用 `BotEvent::StatusChanged.title`（如 Alma 项目会话的线程标题），最后才用会话标识；Alma 线程事件只带 thread id，由 Alma adapter 查询 `GET /api/threads/:id` 的 `title`（60 秒缓存，含失败结果）补齐，UI 不直接解释后端标识。
+   - 当收到 `NeedsInput`、`Error`、`Done` 事件时，在悬浮徽章旁侧弹出紧凑的原生半透明提醒条（显示会话标题 + 简短状态，例如“等待你的回复”/“任务出错”/“已完成”）。统一 Bot 事件优先显示同后端 Bot 档案名，未匹配时使用 `BotEvent::StatusChanged.title`（如 Alma 项目会话的线程标题），缺失时回退到本地化的未命名会话文案；Alma 线程事件只带 thread id，由 Alma adapter 查询 `GET /api/threads/:id` 的 `title`（60 秒缓存，含失败结果）补齐，UI 不直接解释后端标识。
    - `Done` 提醒默认 6 秒自动隐藏（`done_toast_secs = 0` 时不弹）；`NeedsInput` 与 `Error` 保持可见直到用户点击或手动关闭。多条粘滞提醒按到达顺序排队，关掉当前一条后下一条接着显示；`Done` 不会顶掉未处理的粘滞提醒。会话重新开始跑/完成或 `Removed` 时清掉它的粘滞提醒；连接桥重连清空全部。
    - 点击提醒条直接触发“打开主窗口并跳转到该会话”。
 6. **桌宠模式（M9，`src/pet/`）**：
    - `pet.enabled` 是桌面伴侣总开关：`false` 时不显示任何桌面伴侣；`true` 时若找到可用 dsh-pet 素材与至少一个可用实例，优先用独立 layer-shell 透明窗口显示桌宠，否则退回默认悬浮徽章：namespace `bot-glance-pet`、`KeyboardMode::None`、`exclusive_zone = 0`、默认 `Layer::Overlay`（可配 `pet.layer = "top"`）、锚 `Left+Top`、输入区经 Wayland FFI 限制到角色命中框 ∪ 可点击气泡区。
    - **左键短按**打开/收起快捷输入面板，同时保留点击回应（播放 `clicks` 池动画并挤压；睡着时先挤压/叫醒再打开面板）；拖入文件到角色命中区同样打开面板并附加路径。**左键长按**（与悬浮窗共用 `widget.long_press_ms`，默认 280ms）过了阈值再移动才进入拖拽/抛掷物理；右键菜单含打开主窗口、快捷输入、立即重连、动作、睡觉/起来、回到初始位置、重载配置、关于、退出；位置写回 `[pet.positions.<id>]`。
    - 层遮挡与 niri：默认 `Overlay` 会盖在全屏视频/游戏上，可配置 `pet.layer = "top"` 或用 niri 按 namespace `^bot-glance-pet$` 写 `layer-rule`（例如 `place-within-backdrop true`）调整；文档示例见 README。
-   - **窗口与指针坐标**：桌宠窗口是覆盖主输出整屏（逻辑尺寸即主输出）的透明 layer-shell 窗口，锚 `Left+Top`、margin 0，窗口原点恒为屏幕原点；角色位置全部由窗口内 `body_offset`（等于 body 全局左上角）表达，窗口本身不移动。Wayland 指针局部坐标因此就是屏幕全局坐标，拖动/点击不需要跨窗口位移换算——早期让窗口随角色移动的方案会被合成器/GTK 补发的旧局部坐标 motion 事件带偏（拖动目标整体偏移窗口位移、来回闪烁），已弃用。每帧 `before-paint` 最多把布局落地一次（更新图片变换与输入区）；Wayland 输入区 FFI 不可用时退化为把窗口裁成命中框并移到命中位置。
+   - **窗口与指针坐标**：桌宠透明 layer-shell 窗口覆盖当前绑定的显示器。指针局部坐标加上该屏逻辑原点才是全局坐标；拖拽时用只读投影显示接缝外的部分，松手事件退出后再重新绑定主窗口。漫游和抛掷使用显示器并集，避开空洞。`[pet.positions.<id>]` 按 `monitor` 与屏内逻辑坐标保存；拔掉当前屏会迁移到可见区域。Wayland 输入区不可用时退化为按角色命中框裁剪。
+   - **任务进度**：工作气泡显示 Agent 实际报告的清单计数和当前步骤。点「清单」查看只读详情，点「收起」恢复摘要。没有清单就显示常规工作提示，切换会话不会继承旧步骤。个人待办、编辑器、存储和到期提醒不属于本体。
    - **图片变换**：位置偏移与视觉变换（镜像/倾斜/挤压）必须合并进同一个 `GtkFixed` 子变换（`Transform::matrix_2d`，启用 gtk4 的 `v4_20` feature；GTK 4.22 提供该 API）。`gtk_fixed_move` 与 `set_child_transform` 共用同一个槽，分开设置会在朝向变化/挤压结束时把图片打回窗口左上角（可见角色与命中区错位）。不要用 `gsk::Transform::matrix` 的 4x4 矩阵：GTK 4.22 的 Cairo 渲染器会把它画成纯粉色块。
    - 右键菜单：`PopoverMenu` 的父控件是整屏 `Fixed`，用右键落在 `Fixed` 里的局部坐标（即屏幕坐标）`set_pointing_to`，菜单弹在角色点击位置附近。
    - `--status` 的 `companion: pet; pet:` 摘要输出 `package_assets`、`user_root`、实例数、层、工作状态模式，以及每个实例的 `id`、`assetRoot`、`extra`、尺寸、动画、输入区、睡觉/工作状态、气泡与窗口位置；默认悬浮窗形态输出 `companion: badge; widget: position=(x, y) running=n sessions=m`。

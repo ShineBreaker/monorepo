@@ -32,7 +32,8 @@ Linux notes (upstream `e80878a`, checked 2026-12-28): `guix shell ffmpeg python 
 ## Playback & Wayland Window Model
 
 - **Decoding**: GStreamer pipeline decoding VP9-alpha WebM videos (`vp9alphadecodebin`) into native GTK paintables.
-- **Input shaping**: A transparent `gtk4-layer-shell` window spans the primary output while `wl_surface.set_input_region` restricts pointer hits strictly to the pet's bounding box and clickable speech bubble—everything around the pet passes clicks straight through to windows underneath.
+- **Displays and input:** a transparent `gtk4-layer-shell` window covers the pet’s current monitor. Drag across a seam to move to another display. The pet keeps its monitor and local logical coordinates across restarts and moves back onto a remaining display if its monitor disconnects. Only the pet, interactive bubble and checklist controls accept pointer events.
+- **Agent progress:** when an agent reports structured steps, the work bubble shows the completed count and current item. Open the checklist to see all steps, then collapse it to return to the summary. This is a read-only view of the current session, not a personal task manager. Providers without steps keep the usual work bubble.
 - **Interactions**:
   - **Short click**: Toggles the Quick Prompt panel while playing click response animations and squash/stretch feedback (or wakes a sleeping pet first).
   - **Hold & drag**: Exceeding `widget.long_press_ms` (default 280 ms) switches into drag/throw/sling physics with screen-edge collisions and persisted coordinates under `[pet.positions.<id>]`.
