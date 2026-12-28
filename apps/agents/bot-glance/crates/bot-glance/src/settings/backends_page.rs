@@ -8,7 +8,7 @@ use super::model::{
 use super::{
     body_label, connect_entry_save, field_label, flow_box, heading_label, icon_tile, muted_label,
     open_with_default_app, page_shell_with_action, row_divider, secondary_button, section_card,
-    selectable_chip, setting_row, settings_entry, settings_switch, texture_preview,
+    section_header, selectable_chip, settings_entry, settings_switch, texture_preview,
 };
 use crate::backend_runtime::{
     initial_prompt_target, prompt_target_label, BackendSnapshot, BackendStatusSnapshot,
@@ -119,19 +119,20 @@ impl BackendsPage {
 
             // 底部：快捷输入默认目标（至少启用 1 个后端时呈现，固定模式直接平铺全部已连通 Bot）。
             let target_card = section_card();
+            target_card.append(&section_header(
+                Icon::Target,
+                &i18n::t("wt.settings.default_target_title"),
+                Some(&i18n::t("wt.settings.default_target_help")),
+            ));
             let segmented = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
             segmented.add_css_class("dsh-segmented");
+            segmented.set_halign(gtk4::Align::Start);
             let target_auto =
                 gtk4::Button::with_label(&i18n::t("wt.settings.target_follow_recent"));
             let target_fixed = gtk4::Button::with_label(&i18n::t("wt.settings.target_fixed_bot"));
             segmented.append(&target_auto);
             segmented.append(&target_fixed);
-            target_card.append(&setting_row(
-                Icon::Target,
-                &i18n::t("wt.settings.default_target_title"),
-                Some(&i18n::t("wt.settings.default_target_help")),
-                &segmented,
-            ));
+            target_card.append(&segmented);
 
             let target_fixed_box = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
             target_fixed_box.set_visible(false);
@@ -746,8 +747,8 @@ fn build_row(
 ) -> Rc<BackendRow> {
     let card = section_card();
 
-    // 顶部双行标题区（名称 + 状态胶囊；副标题摘要）+ 右侧固定宽加载槽与开关。
-    let top = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    // 顶部状态卡：大号后端标识 + 名称与状态胶囊 + 一句话用途与实时摘要 + 开关。
+    let top = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
     top.add_css_class("dsh-settings-switch-row");
     top.set_valign(gtk4::Align::Center);
 
@@ -771,11 +772,15 @@ fn build_row(
     title_line.append(&status_pill);
 
     let summary = gtk4::Label::new(Some(&i18n::t("wt.settings.backend_probing")));
-    summary.add_css_class("dsh-settings-muted");
+    summary.add_css_class("dsh-settings-body");
     summary.set_xalign(0.0);
     summary.set_wrap(true);
 
     info.append(&title_line);
+    let purpose = backend_purpose(id);
+    if !purpose.is_empty() {
+        info.append(&muted_label(&purpose));
+    }
     info.append(&summary);
 
     let right_controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -823,7 +828,7 @@ fn build_row(
     let details = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     details.append(&row_divider());
 
-    details.append(&muted_label(&i18n::t("wt.settings.available_bots_label")));
+    details.append(&field_label(&i18n::t("wt.settings.available_bots_label")));
     let bots_flow = flow_box();
     let bots_empty = muted_label(&i18n::t("wt.settings.no_bots"));
     bots_empty.set_visible(false);
@@ -832,8 +837,10 @@ fn build_row(
 
     details.append(&row_divider());
     let plugin_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    plugin_row.add_css_class("dsh-settings-switch-row");
     plugin_row.set_valign(gtk4::Align::Center);
-    let plugin_text = muted_label("");
+    plugin_row.append(&icon_tile(Icon::Layers, 18, 34, "dsh-settings-row-icon"));
+    let plugin_text = body_label("");
     plugin_text.set_hexpand(true);
     let reconnect_button = secondary_button(&i18n::t("wt.settings.reconnect_backend"));
     reconnect_button.set_tooltip_text(Some(&i18n::t_args(
@@ -1329,6 +1336,17 @@ fn wire_ds_bot_token_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, error:
 
 const BACKEND_ALMA_PNG: &[u8] = include_bytes!("../../../../assets/backend-alma.png");
 const BACKEND_DSH_PNG: &[u8] = include_bytes!("../../../../assets/backend-dsh.png");
+/// 状态卡里后端标识的边长：足够大，一眼分清 Alma 与 DSH。
+const BACKEND_MARK_SIZE: i32 = 50;
+
+/// 后端一句话用途：帮助第一次见到的用户区分两个后端，改由页面文案统一维护。
+fn backend_purpose(id: BackendId) -> String {
+    match id {
+        BackendId::Alma => i18n::t("wt.settings.backend_alma_desc"),
+        BackendId::Dsh => i18n::t("wt.settings.backend_dsh_desc"),
+        BackendId::Other(_) => String::new(),
+    }
+}
 
 /// 后端品牌标记直接使用对应项目自己的官方图标；解码失败或未知后端退回通用 Bot 图标。
 fn backend_mark(id: BackendId) -> gtk4::Widget {
@@ -1339,11 +1357,11 @@ fn backend_mark(id: BackendId) -> gtk4::Widget {
     };
     if let Some(mark) = png
         .and_then(|png| gtk4::gdk::Texture::from_bytes(&glib::Bytes::from_static(png)).ok())
-        .and_then(|texture| texture_preview(&texture, 40))
+        .and_then(|texture| texture_preview(&texture, BACKEND_MARK_SIZE))
     {
         return mark;
     }
-    icon_tile(Icon::Bot, 22, 40, "dsh-backend-mark").upcast()
+    icon_tile(Icon::Bot, 26, BACKEND_MARK_SIZE, "dsh-backend-mark").upcast()
 }
 
 fn field_error() -> gtk4::Label {
@@ -1389,4 +1407,34 @@ fn open_log_dir() {
     };
     let _ = std::fs::create_dir_all(&dir);
     open_with_default_app(&dir);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{backend_purpose, BackendsPage};
+    use bot_glance_core::backend::BackendId;
+    use gtk4::prelude::*;
+
+    /// 每张状态卡都是带标识与状态胶囊的实体卡，开关读回当前配置，两个内置后端都有用途说明。
+    #[test]
+    fn backend_cards_build_status_marks_and_switches() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let page = BackendsPage::new();
+            let config = crate::current_config();
+            assert!(page.rows.len() >= 2);
+            for row in &page.rows {
+                assert_eq!(
+                    row.switch.is_active(),
+                    config.backends.enabled_ids().contains(&row.id)
+                );
+                assert!(row.card.has_css_class("dsh-settings-section"));
+                assert!(row.status_pill.has_css_class("dsh-status-pill"));
+                assert!(row.summary.has_css_class("dsh-settings-body"));
+            }
+            assert!(!backend_purpose(BackendId::Alma).is_empty());
+            assert!(!backend_purpose(BackendId::Dsh).is_empty());
+            let extra = BackendId::parse("extra").expect("kebab-case backend name is valid");
+            assert!(backend_purpose(extra).is_empty());
+        });
+    }
 }

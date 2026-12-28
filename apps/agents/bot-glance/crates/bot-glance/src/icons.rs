@@ -560,7 +560,7 @@ fn paint(cr: &Context, icon: Icon) {
             cr.arc(8.0, 8.0, 5.8, 0.0, 2.0 * PI);
             let _ = cr.stroke();
             let _ = cr.save();
-            let _ = cr.scale(0.48, 1.0);
+            cr.scale(0.48, 1.0);
             cr.arc(8.0 / 0.48, 8.0, 5.8, 0.0, 2.0 * PI);
             let _ = cr.restore();
             let _ = cr.stroke();
