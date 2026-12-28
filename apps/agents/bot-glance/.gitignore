@@ -7,6 +7,9 @@ dist/
 references/
 .agents/workfile/
 
+# Local work plan (not committed)
+PLAN.md
+
 # Session plugin scratch directory created by the host tooling
 .video_agent/
 
