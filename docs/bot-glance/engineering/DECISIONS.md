@@ -52,5 +52,6 @@
 | D47 | DSH 协议和认证归 DSH adapter；Rust 配置和凭据共用 core 私有写入器 | 已执行 | 依据 [SPEC.md](../SPEC.md) §4.1、§9 与 D37、D46；拒绝在 core 保留转发 API。工具事件和群聊中继只在 DSH adapter 归约；core 保留工作状态与展示快照。细化 D17：Rust 共用独占创建、0600、落盘、rename 与失败清理，凭据额外同步目录，JS 仍单独检查。验证：模块边界、私有写入门禁、凭据与脱敏回归、DSH/DS-Bot mock 测试。 |
 
 | D48 | 应用拥有完整 TOML，按后端交付配置，管理器仅接收启用列表和默认目标 | 已执行 | 依据 [SPEC.md](../SPEC.md) §9.2–9.3 与 D38、D42。保留内置及扩展配置格式，不增加配置 crate；移除 Port 实现和 manager 对全量配置的依赖。DSH 固定重试跟随连接选项；Alma URL 默认值和校验由 adapter 提供。验证：启用状态与扩展字段分离、停用目标回退、配置读写和重试测试。 |
+| D49 | 将 DSH 订阅子任务纳入桥的释放范围 | 已执行 | 依据 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) §3 和 D36。沿用读写任务的 `AbortOnDrop`，替代只在正常返回路径手工取消。保持请求处理与观察并行；静默 WebSocket 在停止桥后两秒内未断开的次数从 1/1 降到 0/1，见 `aborting_bridge_disconnects_an_idle_subscription`。 |
 
 每批改动追加一条决策，说明所选方案、被否决方案以及验证凭据。决策一旦改变，保留原条目并补充新条目，不重写历史。

@@ -1268,9 +1268,9 @@ type MuxStream =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// 订阅结束时一并停掉读任务，避免留下仍收心跳的 socket。
-struct AbortOnDrop(tokio::task::JoinHandle<()>);
+struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
 
-impl Drop for AbortOnDrop {
+impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
         self.0.abort();
     }
@@ -1931,14 +1931,14 @@ async fn serve(
 ) -> bool {
     let (session_events, session_receiver) = async_channel::unbounded();
     let (work_messages, work_receiver) = async_channel::unbounded::<WorkStreamMsg>();
-    let mut subscriber = tokio::spawn({
+    let mut subscriber = AbortOnDrop(tokio::spawn({
         let client = client.clone();
         async move {
             client
                 .subscribe_with_work(&session_events, Some(&work_messages))
                 .await
         }
-    });
+    }));
     let mut bound_session: Option<String> = None;
     // 绑定会话最近一次“完成/空闲”的时刻；只在会话跑完时更新，用于“完成多久后自动新会话”。
     let mut completed_at: Option<std::time::Instant> = None;
@@ -1971,7 +1971,7 @@ async fn serve(
                 }
                 Err(_) => break,
             },
-            _ = &mut subscriber => break,
+            _ = &mut subscriber.0 => break,
             command = commands.recv() => match command {
                 Ok(BridgeCommand::NewChatSession) => {
                     bound_session = None;
@@ -2079,14 +2079,10 @@ async fn serve(
                 }
                 // 「立即重试」在已经连上时意味着从头再来：重读凭据、重新连接，页面随之重新挂载。
                 Ok(BridgeCommand::Retry) => break,
-                Err(_) => {
-                    subscriber.abort();
-                    return true;
-                }
+                Err(_) => return true,
             },
         }
     }
-    subscriber.abort();
     false
 }
 
@@ -2160,6 +2156,7 @@ mod tests {
         projections_delay: Mutex<Duration>,
         proxy_login_cookie: std::sync::atomic::AtomicBool,
         pongs: AtomicUsize,
+        socket_closed: tokio::sync::Notify,
         opens: Mutex<Vec<MockOpen>>,
         cancelled: Mutex<Vec<String>>,
     }
@@ -2325,6 +2322,7 @@ mod tests {
             projections_delay: Mutex::new(Duration::ZERO),
             proxy_login_cookie: std::sync::atomic::AtomicBool::new(false),
             pongs: AtomicUsize::new(0),
+            socket_closed: tokio::sync::Notify::new(),
             opens: Mutex::new(Vec::new()),
             cancelled: Mutex::new(Vec::new()),
         });
@@ -2392,6 +2390,7 @@ mod tests {
                     return;
                 };
                 stream_events(socket, &state).await;
+                state.socket_closed.notify_one();
                 return;
             }
             let mut consumed = vec![0u8; head.len()];
@@ -4570,6 +4569,33 @@ mod tests {
             next_bridge(receiver).await,
             BridgeEvent::Status(BridgeStatus::Connected)
         ));
+    }
+
+    #[tokio::test]
+    async fn aborting_bridge_disconnects_an_idle_subscription() {
+        let mock = spawn_mock().await;
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let (events, receiver) = async_channel::unbounded();
+        let (_commands, command_receiver) = async_channel::unbounded();
+        let bridge = tokio::spawn(run_bridge_with_sleep(
+            mock.base.clone(),
+            dir.paths(),
+            events,
+            command_receiver,
+            |_| {},
+        ));
+        expect_connecting_then_connected(&receiver).await;
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-mock", true] }));
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Session(SessionEvent::Working { .. })
+        ));
+        bridge.abort();
+        assert!(bridge.await.unwrap_err().is_cancelled());
+        tokio::time::timeout(Duration::from_secs(2), mock.state.socket_closed.notified())
+            .await
+            .expect("aborting the bridge must close its WebSocket");
     }
 
     #[tokio::test]
