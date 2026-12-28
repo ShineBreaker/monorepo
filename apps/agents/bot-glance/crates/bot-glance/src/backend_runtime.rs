@@ -2428,6 +2428,7 @@ mod tests {
                 summary: "done".to_owned(),
                 title: None,
                 task: None,
+                progress: None,
             })
         );
 

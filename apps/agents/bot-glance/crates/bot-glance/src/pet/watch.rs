@@ -7,6 +7,7 @@
 
 use super::status::{WorkState, WorkStatusSnapshot, WorkStatusStore};
 use crate::dsh_client::{FallbackUpdate, SessionMeta, WorkEvent};
+use bot_glance_backend_api::progress::parse_progress;
 use bot_glance_dsh_adapter::work_status::{
     current_task_from_todo, goal_update_action, is_group_relay_post_message,
     is_group_relay_tool_call, reduce_work_status, TurnContext, GOAL_UPDATE_TOOL,
@@ -482,6 +483,9 @@ impl WorkStatusMachine {
         let seq = event.seq;
         if event_type == "todo/write" {
             let text = current_task_from_todo(&event.data);
+            // 只认真实清单：空清单或解析不出步骤等于清空，气泡回落到普通工作台词；
+            // 全部完成时保留清单本身，摘要显示「n/n 已完成」。
+            let progress = parse_progress(&event.data);
             // 无条件缓存：工具跑完要靠它把气泡恢复回来。
             self.last_todo.insert(session_id.clone(), text.clone());
             // 工具正在执行时不覆盖气泡。
@@ -493,6 +497,7 @@ impl WorkStatusMachine {
                 return;
             }
             if self.store.has(&session_id) {
+                self.store.set_progress(&session_id, progress, now_ms);
                 self.store.set_task(&session_id, text, now_ms);
                 self.publish(now, outputs);
             }
@@ -541,6 +546,7 @@ impl WorkStatusMachine {
             );
             self.awaiting_first_user.insert(session_id.clone());
             self.store.set_task(&session_id, None, now_ms);
+            self.store.set_progress(&session_id, None, now_ms);
             self.last_todo.remove(&session_id);
             self.tools_in_flight.remove(&session_id);
             self.publish(now, outputs);
@@ -956,7 +962,18 @@ fn publish_key(snapshot: &WorkStatusSnapshot) -> String {
     let state = snapshot.state.map_or("null", WorkState::as_str);
     let task = snapshot.task.as_deref().unwrap_or("null");
     let session_id = snapshot.session_id.as_deref().unwrap_or("");
-    format!("{state}\0{task}\0{session_id}")
+    let progress = snapshot
+        .progress
+        .as_ref()
+        .map(|list| {
+            list.steps
+                .iter()
+                .map(|step| format!("{}:{}", step.status.as_str(), step.content))
+                .collect::<Vec<_>>()
+                .join("|")
+        })
+        .unwrap_or_default();
+    format!("{state}\0{task}\0{session_id}\0{progress}")
 }
 
 #[cfg(test)]
@@ -2726,18 +2743,29 @@ mod tests {
             state: Some(WorkState::Working),
             task: None,
             session_id: None,
+            progress: None,
             ts: 0,
         };
         let snap_empty_session = WorkStatusSnapshot {
             state: Some(WorkState::Working),
             task: None,
             session_id: Some(String::new()),
+            progress: None,
             ts: 9,
         };
         assert_eq!(publish_key(&snap_none), publish_key(&snap_empty_session));
-        assert_eq!(publish_key(&snap_none), "working\0null\0");
+        assert_eq!(publish_key(&snap_none), "working\0null\0\0");
         let null_snap = WorkStatusSnapshot::default();
-        assert_eq!(publish_key(&null_snap), "null\0null\0");
+        assert_eq!(publish_key(&null_snap), "null\0null\0\0");
+        // 清单变化也算发布变化，否则界面上进度不会刷新。
+        let mut with_progress = snap_none.clone();
+        with_progress.progress = crate::pet::status::to_work_status(&json!({
+            "state": "working",
+            "progress": [{ "content": "改渲染", "status": "in_progress" }]
+        }))
+        .and_then(|snapshot| snapshot.progress);
+        assert!(with_progress.progress.is_some());
+        assert_ne!(publish_key(&snap_none), publish_key(&with_progress));
 
         // 外部槽 api 的 sessionId 输出前转 None
         let base = Instant::now();

@@ -1,3 +1,4 @@
+use bot_glance_backend_api::progress::parse_progress;
 use bot_glance_core::i18n::t_args;
 use bot_glance_core::status::WorkState;
 use serde_json::Value;
@@ -284,50 +285,20 @@ pub fn reduce_work_status(
     }
 }
 
-/// JS `String(value)` 语义：用于上游 `String(current?.content ?? '').trim()` 的宽松取值。
-fn js_string(value: &Value) -> String {
-    match value {
-        Value::Null => String::new(),
-        Value::Bool(value) => value.to_string(),
-        Value::Number(value) => value.to_string(),
-        Value::String(value) => value.clone(),
-        Value::Array(items) => items.iter().map(js_string).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_owned(),
-    }
-}
-
 /// `todo/write` 的 `data` → 当前任务详情文案；`None` 表示清单已全部完成或没有可用内容。
 ///
 /// 优先取最后一个 `in_progress`（agent 常忘记收回上一步），没有时回落第一个 `pending`；
 /// `content` 缺失/null 按空串，其余按 JS `String(value)` 归一后去首尾空白，空 → `None`；
 /// 按 Unicode 码点超过 [`TASK_TEXT_MAX`] 截断并加 `…`。
 pub fn current_task_from_todo(data: &Value) -> Option<String> {
-    let todos = data.get("todos").and_then(Value::as_array)?;
-    let mut current: Option<&Value> = None;
-    for item in todos {
-        if item.get("status").and_then(Value::as_str) == Some("in_progress") {
-            current = Some(item);
-        }
-    }
-    if current.is_none() {
-        current = todos
-            .iter()
-            .find(|item| item.get("status").and_then(Value::as_str) == Some("pending"));
-    }
-    let content_raw = current
-        .and_then(|item| item.get("content"))
-        .map(js_string)
-        .unwrap_or_default();
-    let content = content_raw.trim();
-    if content.is_empty() {
-        return None;
-    }
-    let count = content.chars().count();
-    if count > TASK_TEXT_MAX {
+    // 当前项由共享清单模型给出：最后一个 `in_progress`，没有时回落第一个 `pending`。
+    let list = parse_progress(data)?;
+    let content = list.current()?.to_owned();
+    if content.chars().count() > TASK_TEXT_MAX {
         let prefix: String = content.chars().take(TASK_TEXT_MAX).collect();
         Some(t_args("pb.task.truncated", &[("prefix", prefix.as_str())]))
     } else {
-        Some(content.to_owned())
+        Some(content)
     }
 }
 

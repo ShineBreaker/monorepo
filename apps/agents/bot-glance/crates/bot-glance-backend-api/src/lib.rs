@@ -10,6 +10,10 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
+pub mod progress;
+
+pub use progress::{parse_progress, ProgressList, ProgressStep, ProgressStepStatus};
+
 /// 支持的后端标识。
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BackendId {
@@ -233,6 +237,9 @@ pub enum BotEvent {
         /// 事件自带的安全任务摘要（如工具级人话文案）；缺省时 UI 用本地台词池。
         #[serde(default, skip_serializing_if = "Option::is_none")]
         task: Option<String>,
+        /// 事件自带的只读任务清单（agent 真实清单事件才有）；缺省时气泡回到普通工作台词。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        progress: Option<ProgressList>,
     },
     StreamDelta {
         backend: BackendId,
@@ -839,6 +846,7 @@ mod tests {
                 summary: "working".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             };
             let _ = sender.try_send(event);
             drop(sender);
@@ -923,6 +931,7 @@ mod tests {
                 summary: "waiting for approval".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             },
             BotEvent::StreamDelta {
                 backend: BackendId::Dsh,
@@ -1133,6 +1142,7 @@ mod tests {
                 summary: "working".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             }
         );
     }

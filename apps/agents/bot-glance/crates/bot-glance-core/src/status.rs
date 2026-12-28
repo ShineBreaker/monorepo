@@ -1,3 +1,4 @@
+use bot_glance_backend_api::progress::{parse_progress, ProgressList};
 use serde_json::Value;
 
 /// 六档工作状态（索引对应 `animations.events.workStatus` 数组，不可在中间插档）。
@@ -74,14 +75,18 @@ pub struct SessionEntry {
     pub seq: u64,
     pub task: Option<String>,
     pub session_id: String,
+    /// 该会话当前生效的只读任务清单；`None` = 没有清单或已清空。
+    pub progress: Option<ProgressList>,
 }
 
-/// 展示快照（`ts` 仅在 state/task/sessionId 三者任一变化时更新）。
+/// 展示快照（`ts` 仅在 state/task/sessionId/progress 任一变化时更新）。
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorkStatusSnapshot {
     pub state: Option<WorkState>,
     pub task: Option<String>,
     pub session_id: Option<String>,
+    /// 清单跟着展示条目的会话走，不跨会话复用；只在 UI 内部消费，不进外发 payload。
+    pub progress: Option<ProgressList>,
     pub ts: u64,
 }
 
@@ -163,6 +168,14 @@ impl WorkStatusStore {
             .and_then(|entry| entry.task.as_deref())
     }
 
+    /// 该会话当前任务清单。
+    pub fn progress_of(&self, id: &str) -> Option<&ProgressList> {
+        self.entries
+            .iter()
+            .find(|entry| entry.session_id == id)
+            .and_then(|entry| entry.progress.as_ref())
+    }
+
     /// 写会话状态（保留该会话已有的 `task`）；同状态且 `seq` 不更新则拒绝并返回 `false`。
     pub fn set_state(&mut self, id: &str, state: WorkState, seq: u64, now_ms: u64) -> bool {
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.session_id == id) {
@@ -177,8 +190,27 @@ impl WorkStatusStore {
                 seq,
                 task: None,
                 session_id: id.to_owned(),
+                progress: None,
             });
         }
+        self.refresh(now_ms);
+        true
+    }
+
+    /// 写该会话的任务清单（`None` = 清空）；会话无活动条目 → 不生效并返回 `false`。
+    pub fn set_progress(
+        &mut self,
+        id: &str,
+        progress: Option<ProgressList>,
+        now_ms: u64,
+    ) -> bool {
+        let Some(entry) = self.entries.iter_mut().find(|entry| entry.session_id == id) else {
+            return false;
+        };
+        if entry.progress == progress {
+            return false;
+        }
+        entry.progress = progress;
         self.refresh(now_ms);
         true
     }
@@ -211,21 +243,24 @@ impl WorkStatusStore {
         &self.snapshot
     }
 
-    /// 重算展示：三元组任一变化才更新 `ts`。
+    /// 重算展示：状态、任务、会话与清单任一变化才更新 `ts`。
     fn refresh(&mut self, now_ms: u64) {
         let best = pick_displayed(self.entries.iter());
         let next_state = best.map(|entry| entry.state);
         let next_task = best.and_then(|entry| entry.task.clone());
         let next_session = best.map(|entry| entry.session_id.clone());
+        let next_progress = best.and_then(|entry| entry.progress.clone());
         if next_state == self.snapshot.state
             && next_task == self.snapshot.task
             && next_session == self.snapshot.session_id
+            && next_progress == self.snapshot.progress
         {
             return;
         }
         self.snapshot.state = next_state;
         self.snapshot.task = next_task;
         self.snapshot.session_id = next_session;
+        self.snapshot.progress = next_progress;
         self.snapshot.ts = now_ms;
     }
 }
@@ -233,7 +268,8 @@ impl WorkStatusStore {
 /// 解析宿主/外部写入的工作状态快照（`sections.workStatus`）。
 ///
 /// 非对象（含 null）→ `None`（消费端跳过整拍）；`state` 只接受 `null` 或六档字符串，其余归一
-/// `None`；`task` 非字符串归一 `None`；`sessionId` 仅保留非空且非 `"unknown"` 的字符串。
+/// `None`；`task` 非字符串归一 `None`；`sessionId` 仅保留非空且非 `"unknown"` 的字符串；
+/// `progress` 只在解析出有效清单时保留（空清单等于清空）。
 pub fn to_work_status(raw: &Value) -> Option<WorkStatusSnapshot> {
     let object = raw.as_object()?;
     let state = match object.get("state") {
@@ -250,10 +286,12 @@ pub fn to_work_status(raw: &Value) -> Option<WorkStatusSnapshot> {
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty() && *value != "unknown")
         .map(str::to_owned);
+    let progress = object.get("progress").and_then(parse_progress);
     Some(WorkStatusSnapshot {
         state,
         task,
         session_id,
+        progress,
         ts: 0,
     })
 }
@@ -262,6 +300,16 @@ pub fn to_work_status(raw: &Value) -> Option<WorkStatusSnapshot> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn progress_list(items: &[(&str, &str)]) -> ProgressList {
+        parse_progress(&json!({
+            "todos": items
+                .iter()
+                .map(|(status, content)| json!({ "status": status, "content": content }))
+                .collect::<Vec<_>>()
+        }))
+        .expect("测试清单可解析")
+    }
 
     #[test]
     fn work_state_index_priority_and_terminal() {
@@ -305,6 +353,7 @@ mod tests {
             state: Some(WorkState::Working),
             task: Some("改文件".to_owned()),
             session_id: Some("s1".to_owned()),
+            progress: Some(progress_list(&[("in_progress", "改渲染")])),
             ts: 12345,
         };
         let payload = snap.publish_payload();
@@ -445,6 +494,49 @@ mod tests {
     }
 
     #[test]
+    fn store_progress_follows_its_session_and_updates_ts() {
+        let mut store = WorkStatusStore::default();
+        let first = progress_list(&[("completed", "读代码"), ("in_progress", "改渲染")]);
+        let other = progress_list(&[("pending", "别的会话")]);
+        assert!(!store.set_progress("a", Some(first.clone()), 10), "无条目时不生效");
+
+        store.set_state("a", WorkState::Working, 1, 10);
+        assert!(store.set_progress("a", Some(first.clone()), 20));
+        assert_eq!(store.progress_of("a"), Some(&first));
+        assert_eq!(store.snapshot().progress.as_ref(), Some(&first));
+        assert_eq!(store.snapshot().ts, 20);
+        // 相同清单不重写
+        assert!(!store.set_progress("a", Some(first.clone()), 30));
+        assert_eq!(store.snapshot().ts, 20);
+
+        // 别的会话优先级更高时，展示的清单跟着它走，不串会话
+        store.set_state("b", WorkState::Waiting, 2, 40);
+        assert_eq!(store.snapshot().progress, None, "b 还没清单");
+        assert!(store.set_progress("b", Some(other.clone()), 50));
+        assert_eq!(store.snapshot().progress.as_ref(), Some(&other));
+        assert!(store.clear("b", 60));
+        assert_eq!(store.snapshot().progress.as_ref(), Some(&first));
+
+        // 清空清单回到无进度
+        assert!(store.set_progress("a", None, 70));
+        assert_eq!(store.snapshot().progress, None);
+        assert_eq!(store.progress_of("a"), None);
+        assert_eq!(store.snapshot().ts, 70);
+    }
+
+    #[test]
+    fn new_entry_starts_without_progress_and_clear_drops_it() {
+        let mut store = WorkStatusStore::default();
+        store.set_state("a", WorkState::Working, 1, 10);
+        assert_eq!(store.progress_of("a"), None);
+        store.set_progress("a", Some(progress_list(&[("pending", "x")])), 20);
+        assert!(store.clear("a", 30));
+        assert_eq!(store.snapshot().progress, None);
+        store.set_state("a", WorkState::Working, 1, 40);
+        assert_eq!(store.progress_of("a"), None, "重建条目不带旧清单");
+    }
+
+    #[test]
     fn store_clear_removes_task_and_updates_ts() {
         let mut store = WorkStatusStore::default();
         store.set_state("a", WorkState::Success, 1, 10);
@@ -465,12 +557,14 @@ mod tests {
                 seq: 10,
                 task: None,
                 session_id: "a".to_owned(),
+                progress: None,
             },
             SessionEntry {
                 state: WorkState::Result,
                 seq: 3,
                 task: None,
                 session_id: "b".to_owned(),
+                progress: None,
             },
         ];
         let best = pick_displayed(entries.iter()).unwrap();
@@ -518,6 +612,7 @@ mod tests {
                 state: None,
                 task: None,
                 session_id: None,
+                progress: None,
                 ts: 0
             }
         );
@@ -536,6 +631,24 @@ mod tests {
         // 非对象 raw → None
         for raw in [json!(null), json!(42), json!("x"), json!([]), json!(true)] {
             assert!(to_work_status(&raw).is_none());
+        }
+        // 清单只在有效时保留；空清单等于清空
+        let snap = to_work_status(&json!({
+            "state": "working",
+            "progress": [{ "content": "改渲染", "status": "in_progress" }]
+        }))
+        .unwrap();
+        assert_eq!(
+            snap.progress.as_ref().map(ProgressList::total),
+            Some(1)
+        );
+        for raw in [
+            json!([]),
+            json!("x"),
+            json!([{ "status": "pending" }]),
+        ] {
+            let snap = to_work_status(&json!({ "state": "working", "progress": raw })).unwrap();
+            assert_eq!(snap.progress, None);
         }
     }
 }

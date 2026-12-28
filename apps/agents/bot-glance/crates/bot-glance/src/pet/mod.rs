@@ -46,6 +46,7 @@ use crate::config::Config;
 use crate::dsh_client::{BridgeEvent, BridgeStatus, FallbackUpdate, SessionEvent, WorkStreamMsg};
 use crate::i18n;
 use crate::widget::Actions;
+use bot_glance_backend_api::progress::ProgressList;
 use bot_glance_core::backend::{BackendId, BotEvent, BotRunState, PetAction};
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -2766,6 +2767,8 @@ pub struct PetWorld {
     bot_phrase_cursor: Cell<usize>,
     /// 事件自带的工具级安全摘要（`StatusChanged.task`）；有值时气泡显示它，不再轮换气氛台词。
     bot_work_task: RefCell<Option<String>>,
+    /// 当前会话的只读任务清单（`StatusChanged.progress`）：带会话 id，换会话即失效。
+    work_progress: RefCell<Option<(String, ProgressList)>>,
     balance_enabled: Cell<bool>,
     magpie_url: RefCell<String>,
     magpie_url_explicit: Cell<bool>,
@@ -2912,6 +2915,7 @@ impl PetWorld {
             bot_last_phrase: RefCell::new(None),
             bot_phrase_cursor: Cell::new(0),
             bot_work_task: RefCell::new(None),
+            work_progress: RefCell::new(None),
             balance_enabled: Cell::new(config.pet.balance_enabled),
             magpie_url: RefCell::new(balance::resolved_magpie_url(&config.pet.magpie_url)),
             magpie_url_explicit: Cell::new(!config.pet.magpie_url.trim().is_empty()),
@@ -3590,6 +3594,7 @@ impl PetWorld {
                 summary,
                 title,
                 task,
+                progress,
             } => self.on_bot_status(
                 *backend,
                 bot_id,
@@ -3597,6 +3602,7 @@ impl PetWorld {
                 summary,
                 title.as_deref(),
                 task.as_deref(),
+                progress.as_ref(),
             ),
             BotEvent::StreamDelta {
                 backend,
@@ -3664,6 +3670,7 @@ impl PetWorld {
         summary: &str,
         title: Option<&str>,
         task: Option<&str>,
+        progress: Option<&ProgressList>,
     ) {
         let now = Instant::now();
         let host = self.ensure_toast_host();
@@ -3703,6 +3710,10 @@ impl PetWorld {
         // 别的会话正在等待/终态时，低优先级的工作态事件不能把它挤掉（也不闪回）；
         // 跨会话高频消息只在优先级更高或同一会话时才允许更新气泡。
         let session = conversation_id.as_deref().unwrap_or(bot_id);
+        // 清单按会话归属：换会话后旧清单不再出现在气泡里，也不会串到别的会话。
+        if let Some(list) = progress {
+            *self.work_progress.borrow_mut() = Some((session.to_owned(), list.clone()));
+        }
         let target = crate::window_router::BackendWindowTarget::bot(
             backend,
             bot_id.to_owned(),
@@ -3808,10 +3819,12 @@ impl PetWorld {
             *self.bot_work_session.borrow_mut() = Some(id.to_owned());
         }
         let session = self.bot_work_session.borrow().clone();
+        let progress = self.attached_progress(session.as_deref());
         *self.work_snapshot.borrow_mut() = WorkStatusSnapshot {
             state: Some(work_state),
             task: Some(phrase),
             session_id: session,
+            progress,
             ts: 0,
         };
         self.work_tick.set(self.work_tick.get().wrapping_add(1));
@@ -3869,15 +3882,24 @@ impl PetWorld {
             *self.bot_work_session.borrow_mut() = Some(id.to_owned());
         }
         let session = self.bot_work_session.borrow().clone();
+        let progress = self.attached_progress(session.as_deref());
         *self.work_snapshot.borrow_mut() = WorkStatusSnapshot {
             state: Some(work_state),
             task: Some(task.to_owned()),
             session_id: session,
+            progress,
             ts: 0,
         };
         self.bot_phrase_rotated_at.set(Some(now));
         self.work_tick.set(self.work_tick.get().wrapping_add(1));
         self.dispatch_work_snapshot(now);
+    }
+
+    /// 当前工作气泡所属会话的清单；会话不同或已清空时返回 `None`。
+    fn attached_progress(&self, session: Option<&str>) -> Option<ProgressList> {
+        let stored = self.work_progress.borrow();
+        let (id, list) = stored.as_ref()?;
+        (session == Some(id.as_str())).then(|| list.clone())
     }
 
     fn clear_bot_work_tracker(&self) {
@@ -3887,6 +3909,7 @@ impl PetWorld {
         self.bot_phrase_rotated_at.set(None);
         *self.bot_work_session.borrow_mut() = None;
         *self.bot_work_task.borrow_mut() = None;
+        *self.work_progress.borrow_mut() = None;
     }
 
     fn reset_bot_work_status(&self, now: Instant) {

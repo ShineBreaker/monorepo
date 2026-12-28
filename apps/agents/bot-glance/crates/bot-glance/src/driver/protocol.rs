@@ -5,6 +5,9 @@
 //! 出站帧（响应与事件）的构造也集中在本模块，保证 `docs/bot-glance/DRIVER.md` 与代码是同一份
 //! 形状。
 
+use bot_glance_backend_api::progress::{
+    parse_progress, ProgressList, MAX_PROGRESS_STEPS, PROGRESS_STEP_TEXT_MAX,
+};
 use serde_json::{json, Map, Value};
 
 /// 协议版本；入站帧的 `v` 必须等于它。
@@ -156,6 +159,8 @@ pub struct WorkStatusRequest {
     pub backend: String,
     pub bot_id: String,
     pub conversation_id: Option<String>,
+    /// 可选的只读任务清单（agent 真实步骤，不是工具调用次数）；空数组等于清空。
+    pub steps: Option<ProgressList>,
 }
 
 /// 第三方菜单项。
@@ -463,6 +468,60 @@ fn parse_work_status(object: &Map<String, Value>) -> Result<WorkStatusRequest, P
         backend,
         bot_id,
         conversation_id: optional_text(object, "conversation_id", MAX_NAME_CHARS)?,
+        steps: parse_steps(object)?,
+    })
+}
+
+/// `steps`：可选的只读清单数组，逐项校验后归一到 [`ProgressList`]；空数组等于清空。
+///
+/// 与其它字段一样不静默截断：超过 [`MAX_PROGRESS_STEPS`] 项、缺少步骤文案、文案超长、
+/// 状态取值不在三档内，一律回 `invalid_field`。
+fn parse_steps(object: &Map<String, Value>) -> Result<Option<ProgressList>, ProtocolError> {
+    let raw = match object.get("steps") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Array(items)) => items,
+        Some(_) => {
+            return Err(ProtocolError::new(
+                ErrorCode::InvalidField,
+                "\"steps\" must be an array",
+            ))
+        }
+    };
+    if raw.len() > MAX_PROGRESS_STEPS {
+        return Err(ProtocolError::new(
+            ErrorCode::InvalidField,
+            format!("\"steps\" exceeds {MAX_PROGRESS_STEPS} entries"),
+        ));
+    }
+    for entry in raw {
+        let record = entry.as_object().ok_or_else(|| {
+            ProtocolError::new(ErrorCode::InvalidField, "steps item must be an object")
+        })?;
+        // 逐项过一遍文本边界：缺字段、空白或超长都按 invalid_field 拒绝。
+        text_field(record, "content", PROGRESS_STEP_TEXT_MAX)?;
+        if let Some(status) = record.get("status") {
+            let text = status.as_str().ok_or_else(|| {
+                ProtocolError::new(
+                    ErrorCode::InvalidField,
+                    "\"steps[].status\" must be a string",
+                )
+            })?;
+            let normalized = text.trim().to_ascii_lowercase();
+            if !matches!(
+                normalized.as_str(),
+                "pending" | "in_progress" | "completed"
+            ) {
+                return Err(ProtocolError::new(
+                    ErrorCode::InvalidField,
+                    "\"steps[].status\" must be one of pending, in_progress, completed",
+                ));
+            }
+        }
+    }
+    Ok(if raw.is_empty() {
+        None
+    } else {
+        parse_progress(&Value::Array(raw.clone()))
     })
 }
 

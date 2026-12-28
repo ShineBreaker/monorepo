@@ -912,6 +912,7 @@ fn status_event(bot_id: &str, state: BotRunState, summary: impl Into<String>) ->
         summary: summary.into(),
         title: None,
         task: None,
+        progress: None,
     }
 }
 
@@ -1447,6 +1448,7 @@ mod tests {
                 summary: "working".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             }]
         );
         assert_eq!(
@@ -1462,6 +1464,7 @@ mod tests {
                 summary: "choose one".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             }]
         );
         assert_eq!(
@@ -1476,6 +1479,7 @@ mod tests {
                 summary: "done".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             }]
         );
         assert_eq!(
@@ -1491,6 +1495,7 @@ mod tests {
                 summary: "boom".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             }]
         );
         assert_eq!(
@@ -1504,6 +1509,7 @@ mod tests {
                 summary: "removed".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             }]
         );
 
@@ -1602,6 +1608,7 @@ mod tests {
                 summary: "working".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             }
         );
         assert_eq!(
@@ -1628,6 +1635,7 @@ mod tests {
                 summary: "sending".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             }
         );
         assert_eq!(
@@ -1649,6 +1657,7 @@ mod tests {
                 summary: "done".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             }
         );
 
@@ -1681,6 +1690,7 @@ mod tests {
                 summary: "sending".to_string(),
                 title: None,
                 task: None,
+                progress: None,
             }
         );
         match next_event(&active).await {

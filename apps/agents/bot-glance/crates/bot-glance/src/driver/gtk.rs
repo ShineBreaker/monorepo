@@ -293,6 +293,8 @@ pub fn work_event(work: &WorkStatusRequest) -> BotEvent {
         summary: token.to_owned(),
         title: work.title.clone(),
         task: work.task.as_ref().map(|text| compact_bubble_text(text, 72)),
+        // 外部写入的清单只跟着这次写入的会话走，UI 侧按会话隔离展示。
+        progress: work.steps.clone(),
     }
 }
 

@@ -22,6 +22,7 @@ use bot_glance_backend_api::{
     BackendError, BackendId, BotClient, BotEvent, BotEventStream, BotProfile, BotRunState,
     HistoryMessage, HistoryPage, MessageRole, PluginInstaller, PluginState, StreamKind,
 };
+use bot_glance_backend_api::progress::{parse_progress, ProgressList};
 use bot_glance_core::backend::http::http_get_sync;
 use bot_glance_core::security;
 use futures_util::{SinkExt, StreamExt};
@@ -1094,15 +1095,16 @@ fn status_event(
     state: BotRunState,
     summary: impl Into<String>,
 ) -> BotEvent {
-    status_event_with_task(bot_id, state, summary, None)
+    status_event_with_task(bot_id, state, summary, None, None)
 }
 
-/// 与 [`status_event`] 相同，另带一条安全任务摘要（工具级人话文案）。
+/// 与 [`status_event`] 相同，另带一条安全任务摘要（工具级人话文案）与可选的只读任务清单。
 fn status_event_with_task(
     bot_id: impl Into<String>,
     state: BotRunState,
     summary: impl Into<String>,
     task: Option<String>,
+    progress: Option<ProgressList>,
 ) -> BotEvent {
     BotEvent::StatusChanged {
         backend: BackendId::Alma,
@@ -1111,6 +1113,7 @@ fn status_event_with_task(
         summary: sanitize_summary(&summary.into()),
         title: None,
         task,
+        progress,
     }
 }
 
@@ -1142,6 +1145,40 @@ fn tool_task_from_message(data: &Value) -> Option<String> {
     None
 }
 
+/// 认得的清单类工具名（归一后）：`TodoWrite` 与计划更新工具。
+const PROGRESS_TOOL_NAMES: [&str; 4] = ["todowrite", "todo_write", "update_plan", "updateplan"];
+
+/// 从 `message_added` 的工具 parts 里取出 agent 自己写的任务清单。
+///
+/// 只认清单类工具（`TodoWrite` / `update_plan`）的 `input`，且只取步骤文案与状态：
+/// 其它字段（路径、命令、正文、凭据）一律不读、不转发。非清单消息返回 `None`。
+fn progress_from_message(data: &Value) -> Option<ProgressList> {
+    let parts = data
+        .pointer("/message/parts")
+        .or_else(|| data.get("parts"))
+        .and_then(Value::as_array)?;
+    for part in parts {
+        let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
+        let normalized = kind.to_ascii_lowercase();
+        if !(normalized.starts_with("tool-") || normalized.starts_with("tool_")) {
+            continue;
+        }
+        let name = kind
+            .split_once(['-', '_'])
+            .map(|(_, rest)| rest)
+            .unwrap_or("");
+        let key = name.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+        if !PROGRESS_TOOL_NAMES.contains(&key.as_str()) {
+            continue;
+        }
+        let input = part.get("input").or_else(|| part.get("arguments"));
+        if let Some(list) = input.and_then(parse_progress) {
+            return Some(list);
+        }
+    }
+    None
+}
+
 /// 给 Alma 线程状态事件补上可读标题：Alma 的 WS / 插件事件只带 thread id，
 /// UI 找不到对应 Bot 档案时会把它当标题显示。
 async fn with_thread_title(shared: &AlmaShared, base_url: &Url, event: BotEvent) -> BotEvent {
@@ -1153,6 +1190,7 @@ async fn with_thread_title(shared: &AlmaShared, base_url: &Url, event: BotEvent)
             summary,
             title: None,
             task,
+            progress,
         } => {
             let title = resolve_thread_title(shared, base_url, &bot_id).await;
             BotEvent::StatusChanged {
@@ -1162,6 +1200,7 @@ async fn with_thread_title(shared: &AlmaShared, base_url: &Url, event: BotEvent)
                 summary,
                 title,
                 task,
+                progress,
             }
         }
         other => other,
@@ -1262,11 +1301,13 @@ pub(crate) fn parse_ws_event(text: &str) -> Vec<BotEvent> {
                 return Vec::new();
             };
             let task = tool_task_from_message(data);
+            let progress = progress_from_message(data);
             vec![status_event_with_task(
                 thread,
                 BotRunState::Working,
                 "message added",
                 task,
+                progress,
             )]
         }
         "message_delta" => {
@@ -1304,6 +1345,7 @@ pub(crate) fn parse_ws_event(text: &str) -> Vec<BotEvent> {
                 BotRunState::Working,
                 "subagent message added",
                 task,
+                None,
             )]
         }
         "subagent_message_delta" => {
@@ -2532,6 +2574,7 @@ mod tests {
                     summary: "generating".to_string(),
                     title: Some("标题 t1".to_string()),
                     task: None,
+                    progress: None,
                 },
                 BotEvent::StreamDelta {
                     backend: BackendId::Alma,
@@ -2547,6 +2590,7 @@ mod tests {
                     summary: "generation completed".to_string(),
                     title: Some("标题 t1".to_string()),
                     task: None,
+                    progress: None,
                 },
             ]
         );
@@ -2582,6 +2626,7 @@ mod tests {
                 summary: "generation error: boom".to_string(),
                 title: Some("Thread thread-abc".to_string()),
                 task: None,
+                progress: None,
             }
         );
         // 第二次命中缓存，不再重复请求标题。
