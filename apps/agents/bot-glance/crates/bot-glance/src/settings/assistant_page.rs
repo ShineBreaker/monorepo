@@ -1,10 +1,10 @@
-//! 页 3「助手与交互」：长按拖动阈值、完成提醒停留时长，以及仅在 DSH 启用时渐进披露的
-//! DSH 原生会话默认项（即时原子写入并热生效；Bot 切换已统一收归「后端与插件」与 Quick Prompt）。
+//! 页 5「助手与交互」：交互速览、长按拖动阈值、完成提醒停留时长，以及仅在 DSH 启用时渐进
+//! 披露的 DSH 原生会话默认项（即时原子写入并热生效；Bot 切换已统一收归「后端与插件」与 Quick Prompt）。
 
 use super::model::save_error_line;
 use super::{
-    connect_entry_save, heading_label, muted_label, page_shell, row_divider, section_card,
-    setting_row, settings_entry, settings_spin_button,
+    body_label, connect_entry_save, icon_tile, muted_label, page_shell, row_divider, section_card,
+    section_header, setting_row, settings_entry, settings_spin_button,
 };
 use crate::i18n;
 use crate::icons::Icon;
@@ -20,6 +20,8 @@ pub struct AssistantPage {
     auto_session: gtk4::SpinButton,
     long_press: gtk4::SpinButton,
     done_toast: gtk4::SpinButton,
+    overview_press: gtk4::Label,
+    overview_toast: gtk4::Label,
     feedback: gtk4::Label,
 }
 
@@ -34,11 +36,29 @@ impl AssistantPage {
                 &i18n::t("wt.settings.assistant_description"),
             );
 
-            // 一、通用交互与提醒（左标签/说明 + 右对齐控件）。
+            // 一、交互速览：两块大图标图示卡，只讲清两个关键交互，不重复放输入控件。
+            let overview_card = section_card();
+            overview_card.append(&section_header(
+                Icon::Sparkle,
+                &i18n::t("wt.settings.assistant_overview_title"),
+                None,
+            ));
+            let overview_tiles = gtk4::Box::new(gtk4::Orientation::Horizontal, 18);
+            overview_tiles.set_halign(gtk4::Align::Fill);
+            let (press_tile, overview_press) = overview_tile(Icon::Mouse);
+            let (toast_tile, overview_toast) = overview_tile(Icon::Bell);
+            overview_tiles.append(&press_tile);
+            overview_tiles.append(&toast_tile);
+            overview_card.append(&overview_tiles);
+            content.append(&overview_card);
+
+            // 二、通用交互与提醒（左图标/标签/说明 + 右对齐控件）。
             let interaction_card = section_card();
-            interaction_card.append(&heading_label(&i18n::t(
-                "wt.settings.assistant_interaction_title",
-            )));
+            interaction_card.append(&section_header(
+                Icon::Companion,
+                &i18n::t("wt.settings.assistant_interaction_title"),
+                None,
+            ));
             let long_press = settings_spin_button(120.0, 1500.0, 10.0);
             long_press.set_value(config.widget.long_press_ms as f64);
             interaction_card.append(&setting_row(
@@ -59,11 +79,13 @@ impl AssistantPage {
             ));
             content.append(&interaction_card);
 
-            // 二、DSH 原生会话默认项（仅在 DSH 启用时渐进披露）。
+            // 三、DSH 原生会话默认项（仅在 DSH 启用时渐进披露）。
             let dsh_prompt_card = section_card();
-            dsh_prompt_card.append(&heading_label(&i18n::t(
-                "wt.settings.assistant_dsh_section_title",
-            )));
+            dsh_prompt_card.append(&section_header(
+                Icon::Session,
+                &i18n::t("wt.settings.assistant_dsh_section_title"),
+                None,
+            ));
 
             let cwd_entry = settings_entry();
             cwd_entry.set_placeholder_text(Some(&i18n::t("wt.settings.assistant_cwd_placeholder")));
@@ -98,6 +120,8 @@ impl AssistantPage {
                 auto_session,
                 long_press,
                 done_toast,
+                overview_press,
+                overview_toast,
                 feedback,
             });
             page.install_interactions();
@@ -231,7 +255,20 @@ impl AssistantPage {
         self.updating.set(false);
         self.dsh_prompt_card
             .set_visible(config.backends.dsh.enabled);
+        self.sync_overview(&config);
         self.feedback.set_visible(false);
+    }
+
+    /// 交互速览跟随当前配置实时改写两句图示文案。
+    fn sync_overview(&self, config: &crate::config::Config) {
+        self.overview_press.set_label(&i18n::t_args(
+            "wt.settings.assistant_overview_press",
+            &[("ms", &config.widget.long_press_ms.to_string())],
+        ));
+        self.overview_toast.set_label(&i18n::t_args(
+            "wt.settings.assistant_overview_toast",
+            &[("secs", &config.widget.done_toast_secs.to_string())],
+        ));
     }
 
     fn revert_spin(&self, spin: &gtk4::SpinButton, value: f64) {
@@ -245,6 +282,7 @@ impl AssistantPage {
         self.feedback.add_css_class("dsh-settings-muted");
         self.feedback.set_label(&i18n::t("wt.settings.saved"));
         self.feedback.set_visible(true);
+        self.sync_overview(&crate::current_config());
     }
 
     fn show_error(&self, section: &str, detail: &str) {
@@ -252,5 +290,59 @@ impl AssistantPage {
         self.feedback.add_css_class("dsh-settings-error");
         self.feedback.set_label(&save_error_line(section, detail));
         self.feedback.set_visible(true);
+    }
+}
+
+/// 交互速览里的单块图示：大图标底座 + 一句当前生效的交互说明。
+fn overview_tile(icon: Icon) -> (gtk4::Box, gtk4::Label) {
+    let tile = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+    tile.set_hexpand(true);
+    tile.set_valign(gtk4::Align::Start);
+    tile.append(&icon_tile(icon, 22, 44, "dsh-settings-row-icon"));
+    let caption = body_label("");
+    tile.append(&caption);
+    (tile, caption)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AssistantPage;
+    use crate::i18n;
+    use gtk4::prelude::*;
+
+    /// 控件与速览文案都读回当前配置，两处数字不打架；DSH 卡片按启用状态渐进披露。
+    #[test]
+    fn assistant_page_shows_overview_and_reads_back_settings() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let page = AssistantPage::new();
+            let config = crate::current_config();
+            assert_eq!(page.long_press.value() as u64, config.widget.long_press_ms);
+            assert_eq!(
+                page.done_toast.value() as u64,
+                config.widget.done_toast_secs
+            );
+            assert_eq!(
+                page.auto_session.value() as u64,
+                config.pet.auto_new_session_secs
+            );
+            assert_eq!(
+                page.overview_press.label(),
+                i18n::t_args(
+                    "wt.settings.assistant_overview_press",
+                    &[("ms", &config.widget.long_press_ms.to_string())],
+                )
+            );
+            assert_eq!(
+                page.overview_toast.label(),
+                i18n::t_args(
+                    "wt.settings.assistant_overview_toast",
+                    &[("secs", &config.widget.done_toast_secs.to_string())],
+                )
+            );
+            assert_eq!(
+                page.dsh_prompt_card.is_visible(),
+                config.backends.dsh.enabled
+            );
+        });
     }
 }
