@@ -16,7 +16,7 @@
 | 保存未知内置 backend 配置和 schema 边界测试 | 已完成 | just ci bot-glance 通过；含保存/重载回归 |
 | adapter 与 manager conformance 职责文档 | 已完成 | 文档同步 |
 | 全量 CI、根级校验、发布 dry-run | 已完成 | just ci bot-glance、just check、just release bot-glance +0.0.1 --dry-run 均通过 |
-| 原子提交、快进合并 main 和清理临时状态 | 已完成 | `ad64559a` 与发布工具提交已完成；项目 CI、根级校验与 release dry-run 通过，当前进入交付阶段的快进合并与 worktree 清理 |
+| 原子提交、快进合并 main 和清理临时状态 | 已完成 | 31d9aff9、ad64559a、f1a28ad9 与 07821011 已合并到 main；项目 CI、根级校验与 release dry-run 通过，临时 worktree 已清理 |
 
 ## 最终验证批次
 
