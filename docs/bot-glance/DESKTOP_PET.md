@@ -52,7 +52,11 @@ Measured on debug builds under software Vulkan rendering (`lavapipe`); hardware-
 
 **Included**: VP9-alpha playback, `config.jsonc` / user `main-config.jsonc` / pet pack support, multi-instance & `display` filtering, `pet.selected`, idle-steady playback with periodic interludes (default: one random action/turn/move interlude every 6 idle segments; interaction/event/work cues return to idle and reset that counter), click reactions, sleep mode, autonomous walking, drag/throw/sling/collision physics, context menu, per-pet position persistence, DSH work-status bubbles, local `say`/`whisper` bubbles, attribution dialog, and Guix packaging.
 
-**Not included**: Name tooltips (`nameTooltipEnabled`), click sound effects (`clickSoundEnabled`), LLM-generated chatter, TTS/ASR, balance/weather/todo/note/meme UIs, mini-games, Electron/HTTP bridges, and multi-monitor spanning. (`eventsRefreshSec` is parsed for compatibility without scheduling periodic jobs.)
+- **Pack reactions:** `clickSoundEnabled` controls the optional `sound/click-duck.wav` (0.5 volume, shared 100 ms throttle). Chinese phrases use the pack’s `workStatusTexts` first, falling back to localized text. The Images menu previews `memes/<name>.png` from the description table. Extra packs use `pet/<prefix>-memes/`. Waiting, success and error transitions choose a picture once, not on every stream update. No image is required.
+- **Quota:** turn on Show balance under Pet & Appearance or use Check balance in the pet menu. The local Magpie endpoint defaults to `http://127.0.0.1:3425`. Only the lowest valid window is shown (provider, window and remaining percentage); no valid data means no reading, not 0%. `eventsRefreshSec.balance` controls periodic checks (default 1800 seconds). No API key is needed.
+- **Plugin control:** update both bundled plugins alongside the application. Their [unified local driver](DRIVER.md) accepts commands, reports state and lets a user interaction interrupt external control. `notify` is an in-app toast, not an OS notification.
+
+**Not included**: LLM-generated chatter, separate chat or memory, TTS/ASR, weather, notes, mini-games, Electron or a public HTTP API.
 
 ## License & Attribution
 
