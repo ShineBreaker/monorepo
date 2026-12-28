@@ -6,8 +6,8 @@ pub mod backend_runtime;
 pub mod blur;
 pub mod config;
 pub mod debug;
-pub mod dsh_frontend;
 pub mod displays;
+pub mod dsh_frontend;
 pub mod file_watch;
 pub mod icons;
 pub mod logging;
@@ -955,7 +955,7 @@ fn start_companion(
     }
 }
 
-/// 主显示器的逻辑尺寸；悬浮窗还没映射时问不到自己的输出，默认位置和活动范围按它算。
+/// 主显示器逻辑宽高兜底值（仅在 GDK 显示器列表为空时供徽章/桌宠兜底边界用；实际窗口绑定按显示器几何）。
 fn screen_size() -> (i32, i32) {
     gtk4::gdk::Display::default()
         .and_then(|display| {

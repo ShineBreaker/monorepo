@@ -158,6 +158,14 @@ impl DragController {
         self.follow.target = None;
     }
 
+    /// 外部显示器热插拔等原因中止按住手势：清按下与拖拽态并停跟随，返回中止前是否按着。
+    pub fn cancel_drag(&mut self) -> bool {
+        let was_active = self.press.active;
+        self.press = PressState::default();
+        self.stop_follow();
+        was_active
+    }
+
     fn now_ms(&self, now: Instant) -> f64 {
         self.origin.map_or(0.0, |origin| {
             now.saturating_duration_since(origin).as_secs_f64() * 1000.0
@@ -2110,6 +2118,44 @@ mod tests {
             assert_eq!(*commits.borrow(), [(0.5, 0.5)]);
             assert_eq!(took_over.get(), 1);
         }
+    }
+
+    #[test]
+    fn single_monitor_space_flight_matches_legacy_flight_and_cancel_drag_clears_press() {
+        let area = crate::pet::geometry::Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1755.0,
+            height: 1097.0,
+        };
+        let p = PhysicsParams::default();
+        let legacy_bounds =
+            super::super::physics::throw_bounds(area.width, area.height, 462.0, 20.0);
+        let space = super::super::physics::throw_space(&[area], None, 462.0, 20.0);
+        assert_eq!(space.bounds[0], legacy_bounds);
+
+        let mut legacy = FlightDriver::new();
+        legacy.start(1200.0, 150.0, 1600.0, -700.0, &legacy_bounds, &p);
+        let mut multi = FlightDriver::new();
+        multi.start_in_space(1200.0, 150.0, 1600.0, -700.0, &space, &p);
+        for _ in 0..180 {
+            let a = legacy.step(1.0 / 60.0);
+            let b = multi.step(1.0 / 60.0);
+            assert_eq!(a.box_pos, b.box_pos);
+            assert_eq!(a.velocity, b.velocity);
+            assert_eq!(a.at_rest, b.at_rest);
+        }
+
+        let mut h = Harness::new();
+        h.run(
+            Op::Down(PointerButton::Left, (480.0, 360.0)),
+            Instant::now(),
+        );
+        assert!(h.drag.is_active());
+        assert!(h.drag.cancel_drag());
+        assert!(!h.drag.is_active());
+        assert!(!h.drag.is_dragging());
+        assert!(!h.drag.cancel_drag());
     }
 
     #[test]

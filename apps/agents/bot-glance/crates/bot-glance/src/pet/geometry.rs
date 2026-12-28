@@ -625,6 +625,40 @@ pub mod displays {
         ))
     }
 
+    /// 把全局身体盒夹进显示器并集：按身体中心所在（或最近）显示器取可达范围；空列表原样返回。
+    pub fn clamp_body_to_regions(areas: &[Rect], body: (f64, f64), size: f64) -> (f64, f64) {
+        match monitor_index_for_body(areas, body, size) {
+            Some(index) => clamp_body_to_area(areas[index], body, size),
+            None => body,
+        }
+    }
+
+    /// 热插拔后桌宠迁移：优先保留当前 monitor key 的局部偏移；key 失效回退首屏并沿用局部偏移夹取；
+    /// 从未绑定 key（旧配置/无 monitor 启动）按全局位置找所在或最近屏夹取。
+    pub fn relocate_body_on_hotplug(
+        monitors: &[MonitorArea],
+        current_key: Option<&str>,
+        old_origin: (f64, f64),
+        body_global: (f64, f64),
+        size: f64,
+    ) -> Option<(usize, (f64, f64))> {
+        if monitors.is_empty() {
+            return None;
+        }
+        let index = match current_key {
+            Some(key) => fallback_monitor_index(monitors, Some(key))?,
+            None => monitor_index_for_body(&area_rects(monitors), body_global, size)?,
+        };
+        let target_area = monitors[index].area;
+        let candidate = if current_key.is_some() {
+            let local = (body_global.0 - old_origin.0, body_global.1 - old_origin.1);
+            (target_area.x + local.0, target_area.y + local.1)
+        } else {
+            body_global
+        };
+        Some((index, clamp_body_to_area(target_area, candidate, size)))
+    }
+
     pub fn pet_local_in_area(area: Rect, body: (f64, f64)) -> (i32, i32) {
         (
             (body.0 - area.x).round() as i32,
@@ -1040,9 +1074,130 @@ mod tests {
                 height: 600.0,
             },
         };
-        let (_, next) =
-            badge_relocate(&[tiny.clone()], &[m0, m1], Some("HDMI-1"), global, 52).unwrap();
+        let (_, next) = badge_relocate(
+            std::slice::from_ref(&tiny),
+            &[m0, m1],
+            Some("HDMI-1"),
+            global,
+            52,
+        )
+        .unwrap();
         assert_eq!(next, (-52, 548));
+    }
+
+    #[test]
+    fn pet_clamp_and_hotplug_relocation_cover_seams_holes_and_negative_origins() {
+        let left = MonitorArea {
+            key: "HDMI-1".into(),
+            area: Rect {
+                x: -1280.0,
+                y: 0.0,
+                width: 1280.0,
+                height: 720.0,
+            },
+        };
+        let right = MonitorArea {
+            key: "DP-1".into(),
+            area: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 1920.0,
+                height: 1080.0,
+            },
+        };
+        let rects = area_rects(&[left.clone(), right.clone()]);
+
+        // 跨接缝（x=0）处两侧可达范围重叠：接缝两侧身体位置都不会被夹回。
+        assert_eq!(
+            clamp_body_to_regions(&rects, (-20.0, 300.0), 240.0),
+            (-20.0, 300.0)
+        );
+        assert_eq!(
+            clamp_body_to_regions(&rects, (-200.0, 300.0), 240.0),
+            (-200.0, 300.0)
+        );
+        // 身体中心跨过 x=0 接缝瞬间全局坐标连续（-120.5 中心 -0.5 与 -119.5 中心 0.5 均原样通过）。
+        assert_eq!(
+            clamp_body_to_regions(&rects, (-120.5, 300.0), 240.0),
+            (-120.5, 300.0)
+        );
+        assert_eq!(
+            clamp_body_to_regions(&rects, (-119.5, 300.0), 240.0),
+            (-119.5, 300.0)
+        );
+
+        // 空洞点 (1600, -300) 不在任何屏内：身体中心落空洞时吸附到最近屏可达范围。
+        let above = MonitorArea {
+            key: "TOP".into(),
+            area: Rect {
+                x: 1920.0,
+                y: -600.0,
+                width: 1280.0,
+                height: 600.0,
+            },
+        };
+        let l_rects = vec![left.area, right.area, above.area];
+        assert_eq!(index_at_point(&l_rects, 1680.0, -312.5), -1);
+        let clamped = clamp_body_to_regions(&l_rects, (1560.0, -380.0), 240.0);
+        assert_eq!(clamped, (1779.0, -380.0));
+
+        // 同 key 几何变化/原点平移：保持显示器局部偏移。
+        let moved_left = MonitorArea {
+            key: "HDMI-1".into(),
+            area: Rect {
+                x: -1000.0,
+                y: -200.0,
+                width: 1600.0,
+                height: 900.0,
+            },
+        };
+        let body = (-1000.0 + 300.0, -200.0 + 250.0); // local (300, 250)
+        let (idx, next) = relocate_body_on_hotplug(
+            &[moved_left.clone(), right.clone()],
+            Some("HDMI-1"),
+            (-1280.0, 0.0),
+            (-1280.0 + 300.0, 0.0 + 250.0),
+            240.0,
+        )
+        .unwrap();
+        assert_eq!(idx, 0);
+        assert_eq!(
+            pet_local_in_area(moved_left.area, next),
+            pet_local_in_area(moved_left.area, body)
+        );
+
+        // 拔掉所在屏：回退首屏，保留局部坐标并夹进首屏边界。
+        let (idx, next) = relocate_body_on_hotplug(
+            std::slice::from_ref(&right),
+            Some("HDMI-1"),
+            (-1280.0, 0.0),
+            (-1280.0 + 1500.0, 250.0), // local x=1500 超出首屏宽度
+            240.0,
+        )
+        .unwrap();
+        assert_eq!(idx, 0);
+        assert_eq!(
+            next,
+            clamp_body_to_area(
+                right.area,
+                (right.area.x + 1500.0, right.area.y + 250.0),
+                240.0
+            )
+        );
+
+        // 旧配置无 key：按全局坐标找所在屏。
+        let (idx, _) = relocate_body_on_hotplug(
+            &[left.clone(), right.clone()],
+            None,
+            (0.0, 0.0),
+            (-500.0, 100.0),
+            240.0,
+        )
+        .unwrap();
+        assert_eq!(idx, 0);
+        assert!(
+            relocate_body_on_hotplug(&[], Some("DP-1"), (0.0, 0.0), (0.0, 0.0), 240.0).is_none()
+        );
     }
 
     #[test]
