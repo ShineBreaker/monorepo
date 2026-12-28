@@ -41,7 +41,7 @@ extern "C" {
 
 /// 把窗口的输入区设为一组矩形 `(x, y, width, height)` 并让 GDK 在下次提交时应用。
 /// 不是 Wayland surface 或拿不到底层指针时返回 false，由调用方走裁剪退路。
-pub(super) fn set_input_region_rects(
+pub(crate) fn set_input_region_rects(
     window: &gtk4::Window,
     rects: &[(i32, i32, i32, i32)],
 ) -> bool {

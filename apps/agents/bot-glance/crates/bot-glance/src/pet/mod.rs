@@ -23,14 +23,16 @@ pub mod sleep;
 pub use bot_glance_core::status;
 pub mod walk;
 pub mod watch;
-mod wayland_input;
+pub(crate) mod wayland_input;
 
 use self::balance::BalanceReading;
 use self::bubble::{BubbleSlot, BubbleSlotInput, BubbleState, LocalSay};
-use self::config::{Animations, EntryConfig, Facing, PetInstanceConfig, PetRoots, PositionSpec};
+#[cfg(test)]
+use self::config::PositionSpec;
+use self::config::{Animations, EntryConfig, Facing, PetInstanceConfig, PetRoots};
 use self::flow::{AnimationFlow, ClickDispatch, FlowPort, MoveOutcome, SquashPort};
 use self::font as pet_font;
-use self::geometry::{HitRect, PetMetrics, Rect};
+use self::geometry::{displays as gd, HitRect, PetMetrics, Rect};
 use self::menu::{MenuCommand, MenuLeaf, MenuNode};
 use self::motion::{
     resolve_collisions, CollisionArena, CollisionBody, DragController, FlightDriver, FlightStep,
@@ -44,6 +46,7 @@ use self::walk::{WalkCommit, WalkCtx, WalkDriver};
 use self::watch::{ActivityProbe, NoActivityProbe, WatchInput, WatchOutput, WorkStatusMachine};
 use crate::backend_runtime::PetReactionBehavior;
 use crate::config::Config;
+use crate::displays::{self, MonitorInfo, MonitorTracker};
 use crate::dsh_client::{BridgeEvent, BridgeStatus, FallbackUpdate, SessionEvent, WorkStreamMsg};
 use crate::i18n;
 use crate::widget::Actions;
@@ -72,6 +75,30 @@ fn bubble_strip_bottom(layout: &PetLayout) -> i32 {
     (layout.body_offset.1 + layout.body_size.0 * BUBBLE_OVERLAP_RATIO)
         .round()
         .max(1.0) as i32
+}
+
+/// 图片平移（角色在窗口内的局部偏移）与朝向/倾斜/挤压合成矩阵：主窗口与跨屏辅助窗口共用同一公式。
+fn pet_picture_matrix(
+    facing: Facing,
+    tilt_deg: f64,
+    scale_y: Option<f64>,
+    half: (f64, f64),
+    offset: (f64, f64),
+) -> gtk4::gsk::Transform {
+    let affine = if tilt_deg == 0.0 && facing == Facing::Left && scale_y.is_none() {
+        [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    } else {
+        let transform = physics::pet_transform(facing, tilt_deg, scale_y);
+        physics::pet_transform_affine(&transform, half.0, half.1)
+    };
+    gtk4::gsk::Transform::new().matrix_2d(
+        affine[0] as f32,
+        affine[1] as f32,
+        affine[2] as f32,
+        affine[3] as f32,
+        (affine[4] + offset.0) as f32,
+        (affine[5] + offset.1) as f32,
+    )
 }
 
 /// 提醒条锚点：在主实例 body 之上预留气泡上移后的净空，并在气泡已显示时包住其顶边，
@@ -177,7 +204,8 @@ fn resolve_instance_specs(
     specs
 }
 
-/// 实例窗口布局：窗口覆盖主输出整屏、固定在 (0,0)；`body_offset` 同时就是角色全局位置。
+/// 实例窗口布局：窗口覆盖所属显示器整屏并固定在局部 margin (0,0)；`body_box` 为全局身体盒坐标，
+/// `body_offset`/`hit_rect` 为相对所属显示器原点（窗口局部）的坐标。
 #[derive(Clone, Debug, PartialEq)]
 pub struct PetLayout {
     pub size: f64,
@@ -186,7 +214,7 @@ pub struct PetLayout {
     pub body_offset: (f64, f64),
     pub window_pos: (i32, i32),
     pub body_box: (f64, f64),
-    /// 相对窗口原点的命中区（窗口原点即屏幕原点，所以也是全局坐标）。
+    /// 相对窗口原点（所属显示器局部原点）的命中区。
     pub hit_rect: HitRect,
 }
 
@@ -213,7 +241,7 @@ struct PetPort<'a> {
     entry: &'a EntryConfig,
     memes: &'a [memes::MemeEntry],
     metrics: PetMetrics,
-    viewport: (f64, f64),
+    walk_space: gd::WalkAreaSpace,
     fixed_enabled: bool,
     frozen: bool,
     work_status_enabled: bool,
@@ -289,21 +317,24 @@ impl FlowPort for PetPort<'_> {
     }
 
     fn try_walk(&mut self) -> MoveOutcome {
-        let center = (
+        let global_center = (
             self.box_pos.0 + self.metrics.half_w,
             self.box_pos.1 + self.metrics.half_h,
         );
+        let space = &self.walk_space;
+        let center = space.local_center(global_center);
         let facing = self.anim.facing;
         let mut played: Option<String> = None;
         let mut committed: Option<WalkCommit> = None;
         let outcome = {
             let mut ctx = WalkCtx {
                 metrics: self.metrics,
-                viewport: self.viewport,
+                viewport: space.size,
                 center,
                 facing,
                 moves: &self.entry.animations.moves,
                 is_flying: self.is_flying,
+                areas: Some(space.local_areas.clone()),
                 on_play: &mut |name: &str| played = Some(name.to_owned()),
                 on_commit: &mut |commit: WalkCommit| committed = Some(commit),
             };
@@ -451,10 +482,18 @@ pub struct PetInstance {
     config: PetInstanceConfig,
     roots: PetRoots,
     screen: (i32, i32),
+    bound_area: Cell<Rect>,
+    monitor_key: RefCell<Option<String>>,
+    applied_window_size: Cell<(i32, i32)>,
     layer_name: &'static str,
     window: gtk4::Window,
     fixed: gtk4::Fixed,
     picture: gtk4::Picture,
+    spill_window: gtk4::Window,
+    spill_fixed: gtk4::Fixed,
+    spill_picture: gtk4::Picture,
+    spill_presented: Cell<bool>,
+    spill_monitor_key: RefCell<Option<String>>,
     bubble_strip: gtk4::Box,
     /// 气泡旁的只读清单：展开按钮 + 清单面板（挂在与气泡同一条 strip 里）。
     progress_ui: Rc<progress::ProgressUi>,
@@ -529,6 +568,9 @@ impl PetInstance {
             initial_anim,
             initial_player,
             layout,
+            bound_area,
+            monitor_key,
+            monitor: initial_monitor,
             rng_seed,
         } = initial;
         crate::style::install_shared();
@@ -549,6 +591,8 @@ impl PetInstance {
         window.set_anchor(Edge::Top, true);
         window.set_keyboard_mode(KeyboardMode::None);
         window.set_exclusive_zone(0);
+        // 初次映射前明确绑定显示器，避免先在默认输出映射后再重映射。
+        displays::bind_window_monitor(&window, initial_monitor.as_ref());
         window.set_margin(Edge::Left, layout.window_pos.0);
         window.set_margin(Edge::Top, layout.window_pos.1);
 
@@ -649,6 +693,43 @@ impl PetInstance {
 
         let initial_anim_name = initial_anim.clone();
         let input_region_applied = Rc::new(Cell::new(false));
+        // 跨屏拖拽视觉辅助面：与主窗口同源的透明图片层，空输入区、永不接收指针事件。
+        // 按住拖动期间主窗口保持原 surface（Wayland 重映射会丢隐式抓取与后续 release），
+        // 跨接缝时由 spill 在相邻屏上同步绘制越界部分；平时 `spill_picture` 隐藏。
+        let spill_window = gtk4::Window::new();
+        spill_window.set_decorated(false);
+        spill_window.set_resizable(false);
+        spill_window.add_css_class("dsh-pet-window");
+        spill_window.init_layer_shell();
+        spill_window.set_layer(layer);
+        spill_window.set_namespace(Some("bot-glance-pet-spill"));
+        spill_window.set_anchor(Edge::Left, true);
+        spill_window.set_anchor(Edge::Top, true);
+        spill_window.set_keyboard_mode(KeyboardMode::None);
+        spill_window.set_exclusive_zone(0);
+        spill_window.set_margin(Edge::Left, 0);
+        spill_window.set_margin(Edge::Top, 0);
+        let spill_fixed = gtk4::Fixed::new();
+        let spill_picture = gtk4::Picture::new();
+        spill_picture.set_content_fit(gtk4::ContentFit::Contain);
+        spill_picture.set_can_shrink(true);
+        spill_picture.set_hexpand(false);
+        spill_picture.set_vexpand(false);
+        spill_picture.set_size_request(
+            layout.body_size.0.round().max(1.0) as i32,
+            layout.body_size.1.round().max(1.0) as i32,
+        );
+        spill_picture.set_visible(false);
+        spill_fixed.put(&spill_picture, 0.0, 0.0);
+        spill_window.set_child(Some(&spill_fixed));
+        spill_window.connect_map(|window| {
+            let _ = wayland_input::set_input_region_rects(window, &[]);
+        });
+
+        let applied_window_size = (
+            layout.window_size.0.round().max(1.0) as i32,
+            layout.window_size.1.round().max(1.0) as i32,
+        );
         let crop_mode = Rc::new(Cell::new(false));
         let initial_body = layout.body_box;
         let meme_catalog = memes::catalog(&roots, &config.asset_root, &config.entry.memes);
@@ -657,10 +738,18 @@ impl PetInstance {
             config,
             roots,
             screen,
+            bound_area: Cell::new(bound_area),
+            monitor_key: RefCell::new(monitor_key),
+            applied_window_size: Cell::new(applied_window_size),
             layer_name,
             window,
             fixed,
             picture,
+            spill_window,
+            spill_fixed,
+            spill_picture,
+            spill_presented: Cell::new(false),
+            spill_monitor_key: RefCell::new(None),
             bubble_strip,
             progress_ui,
             bubble_box,
@@ -778,33 +867,19 @@ impl PetInstance {
         tilt_deg: f64,
         scale_y: Option<f64>,
     ) {
-        let affine = if tilt_deg == 0.0 && facing == Facing::Left && scale_y.is_none() {
-            [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+        let (half, offset) = if self.crop_mode.get() {
+            let (_, _, width, height) = geometry::hit_rect_i32(&layout.hit_rect);
+            (
+                (f64::from(width) / 2.0, f64::from(height) / 2.0),
+                (0.0, 0.0),
+            )
         } else {
-            // 退化裁剪模式下 picture 只有命中框大小，变换中心也按裁剪后的尺寸取，
-            // 这样镜像/倾斜/挤压在 X11 或 FFI 不可用时仍生效。
-            let (half_w, half_h) = if self.crop_mode.get() {
-                let (_, _, width, height) = geometry::hit_rect_i32(&layout.hit_rect);
-                (f64::from(width) / 2.0, f64::from(height) / 2.0)
-            } else {
-                (layout.body_size.0 / 2.0, layout.body_size.1 / 2.0)
-            };
-            let transform = physics::pet_transform(facing, tilt_deg, scale_y);
-            physics::pet_transform_affine(&transform, half_w, half_h)
+            (
+                (layout.body_size.0 / 2.0, layout.body_size.1 / 2.0),
+                layout.body_offset,
+            )
         };
-        let (offset_x, offset_y) = if self.crop_mode.get() {
-            (0.0, 0.0)
-        } else {
-            layout.body_offset
-        };
-        let transform = gtk4::gsk::Transform::new().matrix_2d(
-            affine[0] as f32,
-            affine[1] as f32,
-            affine[2] as f32,
-            affine[3] as f32,
-            (affine[4] + offset_x) as f32,
-            (affine[5] + offset_y) as f32,
-        );
+        let transform = pet_picture_matrix(facing, tilt_deg, scale_y, half, offset);
         self.fixed
             .set_child_transform(&self.picture, Some(&transform));
     }
@@ -817,7 +892,15 @@ impl PetInstance {
     }
 
     fn viewport(&self) -> (f64, f64) {
-        (f64::from(self.screen.0), f64::from(self.screen.1))
+        let area = self.bound_area.get();
+        (area.width, area.height)
+    }
+
+    fn current_walk_space(&self) -> gd::WalkAreaSpace {
+        self.world
+            .upgrade()
+            .map(|world| world.walk_space.borrow().clone())
+            .unwrap_or_else(|| walk_space_for(&[self.bound_area.get()]))
     }
 
     fn metrics(&self) -> PetMetrics {
@@ -839,7 +922,7 @@ impl PetInstance {
             entry: &self.config.entry,
             memes: &self.memes,
             metrics: self.metrics(),
-            viewport: self.viewport(),
+            walk_space: self.current_walk_space(),
             fixed_enabled: self.config.fixed_enabled,
             frozen: self.frozen.get(),
             work_status_enabled: self.config.work_status_enabled,
@@ -858,17 +941,17 @@ impl PetInstance {
         f(&mut port)
     }
 
-    /// 全屏固定窗口的原点就是屏幕原点，局部坐标即全局坐标；仅在 Wayland 输入区不可用的
-    /// 裁剪退化模式下，窗口被裁成命中框并移到命中框位置，需要加上窗口原点。
+    /// 窗口绑定在所属显示器上，局部坐标加上显示器全局原点即全局指针坐标；裁剪模式下窗口 margin 即局部命中框偏移。
     fn pointer_global(&self, local: (f64, f64)) -> (f64, f64) {
+        let area = self.bound_area.get();
         if self.crop_mode.get() {
             let layout = self.layout.borrow();
             return (
-                f64::from(layout.hit_rect.x.round() as i32) + local.0,
-                f64::from(layout.hit_rect.y.round() as i32) + local.1,
+                area.x + f64::from(layout.hit_rect.x.round() as i32) + local.0,
+                area.y + f64::from(layout.hit_rect.y.round() as i32) + local.1,
             );
         }
-        local
+        (area.x + local.0, area.y + local.1)
     }
 
     fn on_before_paint(&self, _clock: &gtk4::gdk::FrameClock) {
@@ -917,11 +1000,19 @@ impl PetInstance {
             self.picture.set_content_fit(gtk4::ContentFit::Contain);
             self.picture.set_size_request(width, height);
         } else {
+            let ww = layout.window_size.0.round().max(1.0) as i32;
+            let wh = layout.window_size.1.round().max(1.0) as i32;
+            if self.applied_window_size.get() != (ww, wh) {
+                self.window.set_default_size(ww, wh);
+                self.window.set_size_request(ww, wh);
+                self.applied_window_size.set((ww, wh));
+            }
             self.position_bubble_strip(layout);
             self.update_bubble_rect();
         }
         self.refresh_picture_transform(layout);
         self.update_input_region();
+        self.sync_spill();
         self.window.queue_draw();
     }
 
@@ -934,13 +1025,17 @@ impl PetInstance {
         self.bubble_strip.set_margin_top(0);
     }
 
+    fn compute_layout(&self, body_global: (f64, f64)) -> PetLayout {
+        let areas = self
+            .world
+            .upgrade()
+            .map(|world| world.monitor_rects.borrow().clone())
+            .unwrap_or_else(|| vec![self.bound_area.get()]);
+        layout_for_bound_area(self.config.size, body_global, self.bound_area.get(), &areas)
+    }
+
     fn set_body_box(&self, body_x: f64, body_y: f64) {
-        let new_layout = layout_for_with_font(
-            self.config.size,
-            (body_x, body_y),
-            Some(&self.config.entry.font),
-            self.screen,
-        );
+        let new_layout = self.compute_layout((body_x, body_y));
         self.motion.box_pos.set(new_layout.body_box);
         let old = self.layout.borrow().clone();
         if old == new_layout {
@@ -949,6 +1044,139 @@ impl PetInstance {
         *self.layout.borrow_mut() = new_layout;
         self.layout_dirty.set(true);
         self.window.queue_draw();
+    }
+
+    /// 绑定窗口到第 `index` 块显示器并更新显示器原点/局部区域缓存；只在跨屏或热插拔时调用。
+    fn bind_monitor_index(&self, index: usize) {
+        let info = self
+            .world
+            .upgrade()
+            .and_then(|world| world.monitors.borrow().get(index).cloned());
+        if let Some(info) = info {
+            displays::bind_window_monitor(&self.window, Some(&info.monitor));
+            if !self.crop_mode.get() {
+                self.window.set_margin(Edge::Left, 0);
+                self.window.set_margin(Edge::Top, 0);
+            }
+            self.bound_area.set(info.area());
+            *self.monitor_key.borrow_mut() = Some(info.key);
+        } else {
+            self.bound_area.set(Rect {
+                x: 0.0,
+                y: 0.0,
+                width: f64::from(self.screen.0),
+                height: f64::from(self.screen.1),
+            });
+            *self.monitor_key.borrow_mut() = None;
+        }
+    }
+
+    /// 当身体中心所在显示器改变时切换主窗口 monitor（仅切换一次，绝不每帧 set_monitor）。
+    /// 拖拽按住期间不切主窗口 monitor（保住隐式抓取与后续 motion/release），改由 spill 窗口投影跨屏部分。
+    fn sync_monitor_for_body(&self, allow_main_switch: bool) {
+        let target = self.world.upgrade().and_then(|world| {
+            let index = gd::monitor_index_for_body(
+                &world.monitor_rects.borrow(),
+                self.motion.box_pos.get(),
+                self.config.size,
+            )?;
+            let key = world
+                .monitors
+                .borrow()
+                .get(index)
+                .map(|info| info.key.clone());
+            Some((index, key))
+        });
+        let Some((index, target_key)) = target else {
+            self.sync_spill();
+            return;
+        };
+        let need_rebind = target_key != *self.monitor_key.borrow();
+        let allow = allow_main_switch && !self.motion.drag.borrow().is_active();
+        if need_rebind && allow {
+            self.bind_monitor_index(index);
+            let new_layout = self.compute_layout(self.motion.box_pos.get());
+            *self.layout.borrow_mut() = new_layout.clone();
+            self.motion.box_pos.set(new_layout.body_box);
+            self.layout_dirty.set(false);
+            self.apply_layout_to_window(&new_layout);
+            return;
+        }
+        self.sync_spill();
+    }
+
+    /// 跨接缝拖拽/抛掷时，若身体超出当前绑定显示器并与另一块显示器重叠，
+    /// 在重叠的另一块显示器上用辅助窗口投影同一纹理与变换（空输入区，不抢输入）。
+    fn sync_spill(&self) {
+        if self.crop_mode.get() {
+            if self.spill_picture.is_visible() {
+                self.spill_picture.set_visible(false);
+            }
+            return;
+        }
+        let layout = self.layout.borrow().clone();
+        let best = {
+            let Some(world) = self.world.upgrade() else {
+                return;
+            };
+            let infos = world.monitors.borrow();
+            let bound_key = self.monitor_key.borrow().clone();
+            let (bx, by) = layout.body_box;
+            let mut best: Option<(usize, f64)> = None;
+            for (index, info) in infos.iter().enumerate() {
+                if bound_key.as_deref() == Some(info.key.as_str()) {
+                    continue;
+                }
+                let area = info.area();
+                let ix = (bx + layout.body_size.0).min(area.x + area.width) - bx.max(area.x);
+                let iy = (by + layout.body_size.1).min(area.y + area.height) - by.max(area.y);
+                if ix > 0.0 && iy > 0.0 {
+                    let overlap = ix * iy;
+                    if best.is_none_or(|(_, prev)| overlap > prev) {
+                        best = Some((index, overlap));
+                    }
+                }
+            }
+            best.map(|(index, _)| infos[index].clone())
+        };
+        let Some(info) = best else {
+            if self.spill_picture.is_visible() {
+                self.spill_picture.set_visible(false);
+            }
+            return;
+        };
+        let area = info.area();
+        if self.spill_monitor_key.borrow().as_deref() != Some(info.key.as_str()) {
+            displays::bind_window_monitor(&self.spill_window, Some(&info.monitor));
+            let (w, h) = (
+                area.width.round().max(1.0) as i32,
+                area.height.round().max(1.0) as i32,
+            );
+            self.spill_window.set_default_size(w, h);
+            self.spill_window.set_size_request(w, h);
+            self.spill_window.set_margin(Edge::Left, 0);
+            self.spill_window.set_margin(Edge::Top, 0);
+            *self.spill_monitor_key.borrow_mut() = Some(info.key);
+        }
+        let offset = (layout.body_box.0 - area.x, layout.body_box.1 - area.y);
+        let half = (layout.body_size.0 / 2.0, layout.body_size.1 / 2.0);
+        let facing = self.anim.borrow().facing;
+        let tilt = self.motion.tilt.borrow().deg();
+        let scale_y = self.motion.squash.borrow().active_scale_y(Instant::now());
+        let transform = pet_picture_matrix(facing, tilt, scale_y, half, offset);
+        self.spill_fixed
+            .set_child_transform(&self.spill_picture, Some(&transform));
+        if self.spill_picture.paintable() != self.picture.paintable() {
+            self.spill_picture
+                .set_paintable(self.picture.paintable().as_ref());
+        }
+        if !self.spill_presented.get() {
+            self.spill_window.present();
+            self.spill_presented.set(true);
+        }
+        if !self.spill_picture.is_visible() {
+            self.spill_picture.set_visible(true);
+        }
     }
 
     fn bubble_slot_input(&self) -> BubbleSlotInput {
@@ -1410,10 +1638,12 @@ impl PetInstance {
         }
         let layout = self.layout.borrow().clone();
         let metrics = self.metrics();
-        let center = (
+        let center_global = (
             layout.body_box.0 + metrics.half_w,
             layout.body_box.1 + metrics.half_h,
         );
+        let space = self.current_walk_space();
+        let center = space.local_center(center_global);
         let facing = self.anim.borrow().facing;
         let mut played: Option<String> = None;
         let mut committed: Option<WalkCommit> = None;
@@ -1421,11 +1651,12 @@ impl PetInstance {
             let mut walk = self.walk.borrow_mut();
             let mut ctx = WalkCtx {
                 metrics,
-                viewport: self.viewport(),
+                viewport: space.size,
                 center,
                 facing,
                 moves: &self.config.entry.animations.moves,
                 is_flying: false,
+                areas: Some(space.local_areas.clone()),
                 on_play: &mut |name: &str| played = Some(name.to_owned()),
                 on_commit: &mut |commit: WalkCommit| committed = Some(commit),
             };
@@ -1480,10 +1711,12 @@ impl PetInstance {
         .unwrap_or(0.0);
         let layout = self.layout.borrow().clone();
         let metrics = self.metrics();
-        let center = (
+        let center_global = (
             layout.body_box.0 + metrics.half_w,
             layout.body_box.1 + metrics.half_h,
         );
+        let space = self.current_walk_space();
+        let center = space.local_center(center_global);
         let facing = self.anim.borrow().facing;
         let mut played: Option<String> = None;
         let mut committed: Option<WalkCommit> = None;
@@ -1491,11 +1724,12 @@ impl PetInstance {
             let mut walk = self.walk.borrow_mut();
             let mut ctx = WalkCtx {
                 metrics,
-                viewport: self.viewport(),
+                viewport: space.size,
                 center,
                 facing,
                 moves: &self.config.entry.animations.moves,
                 is_flying: false,
+                areas: Some(space.local_areas.clone()),
                 on_play: &mut |name: &str| played = Some(name.to_owned()),
                 on_commit: &mut |commit: WalkCommit| committed = Some(commit),
             };
@@ -1505,10 +1739,9 @@ impl PetInstance {
         };
         let _ = played;
         if let Some((rx, ry)) = ratios {
-            let viewport = self.viewport();
-            let body_x = rx * viewport.0 - metrics.half_w;
-            let body_y = ry * viewport.1 - metrics.half_h;
+            let (body_x, body_y) = space.body_from_ratio(rx, ry, (metrics.half_w, metrics.half_h));
             self.set_body_box(body_x, body_y);
+            self.sync_monitor_for_body(true);
         }
         if let Some(commit) = result.or(committed) {
             self.walk_clock.set(None);
@@ -1703,20 +1936,29 @@ impl PetInstance {
     fn start_flight_at(&self, x: f64, y: f64, vx: f64, vy: f64, now: Instant) {
         self.stop_autonomy();
         let metrics = self.metrics();
-        let viewport = self.viewport();
-        let bounds =
-            physics::throw_bounds(viewport.0, viewport.1, self.config.size, metrics.side_allow);
+        let areas = self
+            .world
+            .upgrade()
+            .map(|world| world.monitor_rects.borrow().clone())
+            .unwrap_or_else(|| vec![self.bound_area.get()]);
+        let space = physics::throw_space(&areas, None, self.config.size, metrics.side_allow);
         self.set_body_box(x, y);
-        self.motion
-            .flight
-            .borrow_mut()
-            .start(x, y, vx, vy, &bounds, &self.config.entry.physics);
+        self.sync_monitor_for_body(true);
+        let (sx, sy) = self.motion.box_pos.get();
+        self.motion.flight.borrow_mut().start_in_space(
+            sx,
+            sy,
+            vx,
+            vy,
+            &space,
+            &self.config.entry.physics,
+        );
         self.motion.velocity.set((vx, vy));
         if let Some(world) = self.world.upgrade() {
             world.last_motion.set(Some(now));
         }
         log::info!(
-            "pet[{}]: flight start at ({x:.1}, {y:.1}) v=({vx:.0}, {vy:.0})",
+            "pet[{}]: flight start at ({sx:.1}, {sy:.1}) v=({vx:.0}, {vy:.0})",
             self.config.id
         );
     }
@@ -1842,10 +2084,16 @@ impl PetInstance {
     }
 
     fn place_at(&self, point: (f64, f64)) {
-        let clamped = geometry::clamp_reachable_box(point, self.viewport(), self.config.size, 0.0);
+        let areas = self
+            .world
+            .upgrade()
+            .map(|world| world.monitor_rects.borrow().clone())
+            .unwrap_or_else(|| vec![self.bound_area.get()]);
+        let clamped = gd::clamp_body_to_regions(&areas, point, self.config.size);
         self.set_body_box(clamped.0, clamped.1);
+        self.sync_monitor_for_body(true);
         let body = self.layout.borrow().body_box;
-        log::info!(
+        log::debug!(
             "pet[{}]: drag place at ({:.1}, {:.1})",
             self.config.id,
             body.0,
@@ -1859,7 +2107,10 @@ impl PetInstance {
         let Some(world) = self.world.upgrade() else {
             return;
         };
-        world.save_position(&self.config.id, body.0, body.1);
+        let area = self.bound_area.get();
+        let local = gd::pet_local_in_area(area, body);
+        let key = self.monitor_key.borrow().clone();
+        world.save_position_on_monitor(&self.config.id, key.as_deref(), local.0, local.1);
     }
 
     fn pointer_down_at(&self, button: PointerButton, pos: (f64, f64), now: Instant) {
@@ -1889,6 +2140,8 @@ impl PetInstance {
         for event in events {
             log::info!("pet[{}]: drag event {event:?}", self.config.id);
         }
+        // 松手后确保绑定屏与身体中心一致（抛掷分支随飞行继续跨屏）。
+        self.sync_monitor_for_body(true);
     }
 
     fn perform_normal_click(&self, now: Instant) {
@@ -1947,6 +2200,7 @@ impl PetInstance {
         });
         if let Some((x, y)) = next {
             self.set_body_box(x, y);
+            self.sync_monitor_for_body(false);
         }
     }
 
@@ -1961,6 +2215,7 @@ impl PetInstance {
 
     fn finish_flight_step(&self, now: Instant, step: FlightStep) {
         self.set_body_box(step.box_pos.0, step.box_pos.1);
+        self.sync_monitor_for_body(true);
         self.motion.velocity.set(step.velocity);
         let physics = self.config.entry.physics;
         let resting = step.at_rest && !step.disturbed;
@@ -2093,7 +2348,9 @@ impl PetInstance {
     fn try_move(&self, preferred: Option<&str>) -> MoveOutcome {
         let metrics = self.metrics();
         let box_pos = self.motion.box_pos.get();
-        let center = (box_pos.0 + metrics.half_w, box_pos.1 + metrics.half_h);
+        let center_global = (box_pos.0 + metrics.half_w, box_pos.1 + metrics.half_h);
+        let space = self.current_walk_space();
+        let center = space.local_center(center_global);
         let facing = self.anim.borrow().facing;
         let is_flying = self.motion.flight.borrow().is_flying();
         let mut played: Option<String> = None;
@@ -2102,11 +2359,12 @@ impl PetInstance {
             let mut walk = self.walk.borrow_mut();
             let mut ctx = WalkCtx {
                 metrics,
-                viewport: self.viewport(),
+                viewport: space.size,
                 center,
                 facing,
                 moves: &self.config.entry.animations.moves,
                 is_flying,
+                areas: Some(space.local_areas.clone()),
                 on_play: &mut |name: &str| played = Some(name.to_owned()),
                 on_commit: &mut |commit: WalkCommit| committed = Some(commit),
             };
@@ -2145,8 +2403,28 @@ impl PetInstance {
         if let Some(world) = self.world.upgrade() {
             world.clear_position(&self.config.id);
         }
-        let body = anchor_body(self.config.size, &self.config.position, self.screen);
+        let areas = self
+            .world
+            .upgrade()
+            .map(|world| world.monitor_rects.borrow().clone())
+            .unwrap_or_else(|| vec![self.bound_area.get()]);
+        let home_index = areas.first().map_or(0, |first| {
+            gd::monitor_index_for_point(&areas, first.x, first.y).unwrap_or(0)
+        });
+        let area = areas
+            .get(home_index)
+            .copied()
+            .unwrap_or(self.bound_area.get());
+        let body = gd::anchor_body_in_area(
+            self.config.size,
+            self.config.position.corner,
+            self.config.position.margin_x,
+            self.config.position.margin_y,
+            area,
+        );
+        self.bind_monitor_index(home_index);
         self.set_body_box(body.0, body.1);
+        self.sync_spill();
         log::info!(
             "pet[{}]: home at ({:.1}, {:.1})",
             self.config.id,
@@ -2176,8 +2454,23 @@ impl PetInstance {
         window.set_exclusive_zone(0);
         let width = 360;
         let height = 200;
-        window.set_margin(Edge::Left, ((self.screen.0 - width) / 2).max(0));
-        window.set_margin(Edge::Top, ((self.screen.1 - height) / 2).max(0));
+        let area = self.bound_area.get();
+        let monitor = self.world.upgrade().and_then(|world| {
+            let infos = world.monitors.borrow();
+            let key = self.monitor_key.borrow().clone();
+            match key {
+                Some(key) => infos
+                    .iter()
+                    .find(|info| info.key == key)
+                    .map(|info| info.monitor.clone()),
+                None => infos.first().map(|info| info.monitor.clone()),
+            }
+        });
+        if let Some(monitor) = monitor {
+            window.set_monitor(Some(&monitor));
+        }
+        window.set_margin(Edge::Left, ((area.width as i32 - width) / 2).max(0));
+        window.set_margin(Edge::Top, ((area.height as i32 - height) / 2).max(0));
         let card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
         card.add_css_class("dsh-about-card");
         let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -2814,6 +3107,9 @@ struct InitialInstance {
     initial_anim: String,
     initial_player: PetPlayer,
     layout: PetLayout,
+    bound_area: Rect,
+    monitor_key: Option<String>,
+    monitor: Option<gtk4::gdk::Monitor>,
     rng_seed: u64,
 }
 
@@ -2860,6 +3156,13 @@ pub struct PetWorld {
     bot_phrase_rotated_at: Cell<Option<Instant>>,
     bot_last_phrase: RefCell<Option<String>>,
     bot_phrase_cursor: Cell<usize>,
+    /// 当前已枚举到的 GDK 显示器快照（空时回退单屏兜底）。
+    monitors: RefCell<Vec<MonitorInfo>>,
+    /// 显示器几何矩形（逻辑坐标）快照，供多显示器走位/抛掷/钳制。
+    monitor_rects: RefCell<Vec<Rect>>,
+    /// 多屏漫游空间（主输出 hull 比例空间 + 局部并集）；单屏回退为一块屏。
+    walk_space: RefCell<gd::WalkAreaSpace>,
+    monitor_tracker: RefCell<Option<Rc<MonitorTracker>>>,
     /// 事件自带的工具级安全摘要（`StatusChanged.task`）；有值时气泡显示它，不再轮换气氛台词。
     bot_work_task: RefCell<Option<String>>,
     /// 当前会话的只读任务清单（`StatusChanged.progress`）：带会话 id，换会话即失效。
@@ -2985,6 +3288,12 @@ impl PetWorld {
         provider.load_from_string(PET_STYLE);
         crate::style::install(&provider, "pet style");
 
+        let monitor_tracker = MonitorTracker::new();
+        let monitors = monitor_tracker
+            .as_ref()
+            .map_or_else(displays::enumerate_monitors, |tracker| tracker.current());
+        let monitor_rects = monitor_rects_or_fallback(&monitors, screen);
+        let walk_space = walk_space_for(&monitor_rects);
         let world = Rc::new(Self {
             instances: RefCell::new(Vec::new()),
             screen: Cell::new(screen),
@@ -3019,6 +3328,10 @@ impl PetWorld {
             balance_last_query: Cell::new(None),
             balance_in_flight: Cell::new(false),
             balance_reading: RefCell::new(None),
+            monitors: RefCell::new(monitors.clone()),
+            monitor_rects: RefCell::new(monitor_rects),
+            walk_space: RefCell::new(walk_space),
+            monitor_tracker: RefCell::new(None),
         });
         let instances = build_instances(&world, specs, config, &roots, layer, layer_name, screen);
         if instances.is_empty() {
@@ -3035,6 +3348,15 @@ impl PetWorld {
             None => glib::ControlFlow::Break,
         });
         *world.timer.borrow_mut() = Some(timer);
+        if let Some(tracker) = monitor_tracker {
+            let weak = Rc::downgrade(&world);
+            tracker.on_changed(move |infos| {
+                if let Some(world) = weak.upgrade() {
+                    world.handle_monitors_changed(infos);
+                }
+            });
+            *world.monitor_tracker.borrow_mut() = Some(tracker);
+        }
         let count = world.instances.borrow().len();
         {
             let roots = world.roots.borrow();
@@ -3104,6 +3426,10 @@ impl PetWorld {
         let count = instances.len();
         let old = self.instances.replace(instances);
         drop(old);
+        let monitors = displays::enumerate_monitors();
+        *self.monitor_rects.borrow_mut() = monitor_rects_or_fallback(&monitors, screen);
+        *self.walk_space.borrow_mut() = walk_space_for(&self.monitor_rects.borrow());
+        *self.monitors.borrow_mut() = monitors;
         *self.work_machine.borrow_mut() = WorkStatusMachine::new(automation_silent);
         *self.work_snapshot.borrow_mut() = WorkStatusSnapshot::default();
         self.work_tick.set(self.work_tick.get().wrapping_add(1));
@@ -3546,26 +3872,115 @@ impl PetWorld {
             return (0, 0, 1, 1);
         };
         let layout = instance.layout.borrow();
+        let area = instance.bound_area.get();
         let body = (
             layout.body_box.0.round() as i32,
             layout.body_box.1.round() as i32,
             layout.body_size.0.round().max(1.0) as i32,
             layout.body_size.1.round().max(1.0) as i32,
         );
-        toast_anchor_for(body, instance.bubble_rect.get())
+        let bubble = instance
+            .bubble_rect
+            .get()
+            .map(|(x, y, w, h)| (x + area.x.round() as i32, y + area.y.round() as i32, w, h));
+        toast_anchor_for(body, bubble)
     }
 
-    fn save_position(&self, pet_id: &str, x: f64, y: f64) {
+    fn save_position_on_monitor(&self, pet_id: &str, monitor: Option<&str>, x: i32, y: i32) {
         let Some(path) = self.config_path.borrow().clone() else {
             log::warn!("pet[{pet_id}]: cannot persist position: configuration path unavailable");
             return;
         };
-        let px = x.round().clamp(-32768.0, 32768.0) as i32;
-        let py = y.round().clamp(-32768.0, 32768.0) as i32;
-        match crate::config::save_pet_position(&path, pet_id, px, py) {
-            Ok(()) => log::debug!("pet[{pet_id}]: position saved at ({px}, {py})"),
+        let px = x.clamp(-32768, 32768);
+        let py = y.clamp(-32768, 32768);
+        let result = match monitor {
+            Some(key) => {
+                crate::config::save_pet_position_on_monitor(&path, pet_id, Some(key), px, py)
+            }
+            None => crate::config::save_pet_position(&path, pet_id, px, py),
+        };
+        match result {
+            Ok(()) => {
+                log::debug!("pet[{pet_id}]: position saved on {monitor:?} at local ({px}, {py})")
+            }
             Err(error) => log::warn!("pet[{pet_id}]: position cannot be saved: {error}"),
         }
+    }
+
+    /// 显示器热插拔/顺序/几何变化：更新多屏区域与漫游/抛掷空间，迁移受影响实例并持久化；
+    /// 全拔出时不丢实例，新屏接入后通过同一入口恢复绑定。
+    fn handle_monitors_changed(&self, infos: &[MonitorInfo]) {
+        if infos.is_empty() {
+            log::info!("pet: all monitors temporarily removed; keeping pet instances alive");
+            for instance in self.instances.borrow().iter() {
+                if instance.motion.drag.borrow_mut().cancel_drag() {
+                    log::info!(
+                        "pet[{}]: cancelled active drag on monitor removal",
+                        instance.config.id
+                    );
+                }
+            }
+            return;
+        }
+
+        let fallback_screen = self.screen.get();
+        let new_rects = monitor_rects_or_fallback(infos, fallback_screen);
+        let new_entries: Vec<gd::MonitorArea> = infos.iter().map(MonitorInfo::area_entry).collect();
+        *self.monitors.borrow_mut() = infos.to_vec();
+        *self.monitor_rects.borrow_mut() = new_rects.clone();
+        *self.walk_space.borrow_mut() = walk_space_for(&new_rects);
+        self.screen.set((infos[0].geometry.2, infos[0].geometry.3));
+
+        for instance in self.instances.borrow().iter() {
+            if instance.motion.drag.borrow_mut().cancel_drag() {
+                log::info!(
+                    "pet[{}]: cancelled active drag for monitor migration",
+                    instance.config.id
+                );
+            }
+            let old_area = instance.bound_area.get();
+            let body_global = instance.motion.box_pos.get();
+            let current_key = instance.monitor_key.borrow().clone();
+            let Some((target_index, next_body)) = gd::relocate_body_on_hotplug(
+                &new_entries,
+                current_key.as_deref(),
+                (old_area.x, old_area.y),
+                body_global,
+                instance.config.size,
+            ) else {
+                continue;
+            };
+
+            instance.bind_monitor_index(target_index);
+            instance.set_body_box(next_body.0, next_body.1);
+            let layout = instance.layout.borrow().clone();
+            instance.apply_layout_to_window(&layout);
+            instance.layout_dirty.set(false);
+
+            // 抛掷中热插拔：更新空间并停稳迁移到存活屏，避免旧坐标把窗口拉回不可见区。
+            let space = physics::throw_space(
+                &new_rects,
+                None,
+                instance.config.size,
+                instance.metrics().side_allow,
+            );
+            let mut flight = instance.motion.flight.borrow_mut();
+            flight.update_space(&space);
+            if flight.is_flying() {
+                flight.stop();
+            }
+            drop(flight);
+            instance.motion.velocity.set((0.0, 0.0));
+            instance.motion.tilt.borrow_mut().rest_at(Instant::now());
+
+            instance.sync_spill();
+            instance.save_current_position();
+        }
+        log::info!(
+            "pet: monitors changed ({} active), relocated {} instance(s)",
+            infos.len(),
+            self.instances.borrow().len()
+        );
     }
 
     fn clear_position(&self, pet_id: &str) {
@@ -4387,17 +4802,89 @@ fn build_instances(
                 continue;
             }
         };
-        let initial_body = config.pet.positions.get(&cfg.id).map_or_else(
-            || anchor_body(cfg.size, &cfg.position, screen),
-            |position| (f64::from(position.x), f64::from(position.y)),
-        );
-        let layout = layout_for_with_font(cfg.size, initial_body, Some(&cfg.entry.font), screen);
+        let fallback_area = || Rect {
+            x: 0.0,
+            y: 0.0,
+            width: f64::from(screen.0),
+            height: f64::from(screen.1),
+        };
+        let fallback_anchor = || {
+            gd::anchor_body_in_area(
+                cfg.size,
+                cfg.position.corner,
+                cfg.position.margin_x,
+                cfg.position.margin_y,
+                fallback_area(),
+            )
+        };
+        let initial_body = {
+            let infos = world.monitors.borrow();
+            let entries: Vec<gd::MonitorArea> = infos.iter().map(MonitorInfo::area_entry).collect();
+            if entries.is_empty() {
+                config
+                    .pet
+                    .positions
+                    .get(&cfg.id)
+                    .map_or_else(fallback_anchor, |position| {
+                        (f64::from(position.x), f64::from(position.y))
+                    })
+            } else {
+                match config.pet.positions.get(&cfg.id) {
+                    Some(position) => gd::restore_pet_body(
+                        position.monitor.as_deref(),
+                        position.x,
+                        position.y,
+                        &entries,
+                        cfg.size,
+                    )
+                    .map_or_else(fallback_anchor, |(_, g)| g),
+                    None => {
+                        let area = entries[0].area;
+                        gd::anchor_body_in_area(
+                            cfg.size,
+                            cfg.position.corner,
+                            cfg.position.margin_x,
+                            cfg.position.margin_y,
+                            area,
+                        )
+                    }
+                }
+            }
+        };
+        let bound_area = {
+            let infos = world.monitors.borrow();
+            let idx =
+                gd::monitor_index_for_body(&world.monitor_rects.borrow(), initial_body, cfg.size)
+                    .unwrap_or(0);
+            infos.get(idx).map_or_else(
+                || Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: f64::from(screen.0),
+                    height: f64::from(screen.1),
+                },
+                |info| info.area(),
+            )
+        };
+        let areas = world.monitor_rects.borrow().clone();
+        let layout = layout_for_bound_area(cfg.size, initial_body, bound_area, &areas);
+        let (monitor, monitor_key) = {
+            let infos = world.monitors.borrow();
+            let idx = gd::monitor_index_for_body(&areas, initial_body, cfg.size).unwrap_or(0);
+            match infos.get(idx) {
+                Some(info) => (Some(info.monitor.clone()), Some(info.key.clone())),
+                None => (None, None),
+            }
+        };
         let seed = seed_for(&cfg.id, index, base_seed);
         let initial = InitialInstance {
             available_idles: available.into_iter().map(|(name, _)| name).collect(),
             initial_anim,
             initial_player,
             layout,
+            bound_area,
+            monitor_key,
+            monitor,
             rng_seed: seed,
         };
         let instance = Rc::new(PetInstance::new(
@@ -4576,7 +5063,88 @@ pub fn layout_for_with_font(
     }
 }
 
-fn anchor_body(size: f64, position: &PositionSpec, screen: (i32, i32)) -> (f64, f64) {
+fn monitor_rects_or_fallback(infos: &[MonitorInfo], fallback_screen: (i32, i32)) -> Vec<Rect> {
+    if infos.is_empty() {
+        return vec![Rect {
+            x: 0.0,
+            y: 0.0,
+            width: f64::from(fallback_screen.0.max(1)),
+            height: f64::from(fallback_screen.1.max(1)),
+        }];
+    }
+    infos.iter().map(MonitorInfo::area).collect()
+}
+
+fn walk_space_for(rects: &[Rect]) -> gd::WalkAreaSpace {
+    gd::WalkAreaSpace::new(rects).unwrap_or_else(|| gd::WalkAreaSpace {
+        origin: (0.0, 0.0),
+        size: (1.0, 1.0),
+        local_areas: vec![Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        }],
+    })
+}
+
+/// 以绑定显示器全局区域作为窗口覆盖范围，以全局身体盒为输入的布局。
+/// `body_box` 始终为全局坐标；`body_offset`/`hit_rect` 为窗口局部（相对所属显示器原点）。
+fn layout_for_bound_area(
+    size: f64,
+    body_global: (f64, f64),
+    bound_area: Rect,
+    areas: &[Rect],
+) -> PetLayout {
+    let body_h = size * 9.0 / 16.0;
+    let hit_body = geometry::scaled_hit_rect(size);
+    let reach = geometry::reach_inset(&hit_body, size, body_h);
+    // 夹取参考区域：身体中心所在（或最近）显示器，使跨屏时不会先被旧屏 reach 夹回。
+    let clamp_area = gd::monitor_index_for_body(areas, body_global, size)
+        .and_then(|index| areas.get(index).copied())
+        .unwrap_or(bound_area);
+    let fit = geometry::fit_window_in_area(geometry::FitWindowInput {
+        body_x: body_global.0 - bound_area.x,
+        body_y: body_global.1 - bound_area.y,
+        width: bound_area.width,
+        height: bound_area.height,
+        body_width: size,
+        body_height: body_h,
+        inset_x: 0.0,
+        inset_y: 0.0,
+        reach: Some(reach),
+        area: Some(Rect {
+            x: clamp_area.x - bound_area.x,
+            y: clamp_area.y - bound_area.y,
+            width: clamp_area.width,
+            height: clamp_area.height,
+        }),
+        pin: None,
+    });
+    let fitted_body = (
+        fit.x + fit.offset_x + bound_area.x,
+        fit.y + fit.offset_y + bound_area.y,
+    );
+    let body_offset = (fitted_body.0 - bound_area.x, fitted_body.1 - bound_area.y);
+    let hit_rect = HitRect {
+        x: hit_body.x + body_offset.0,
+        y: hit_body.y + body_offset.1,
+        width: hit_body.width,
+        height: hit_body.height,
+    };
+    PetLayout {
+        size,
+        body_size: (size, body_h),
+        window_size: (bound_area.width, bound_area.height),
+        body_offset,
+        window_pos: (0, 0),
+        body_box: fitted_body,
+        hit_rect,
+    }
+}
+
+#[cfg(test)]
+fn anchor_body(size: f64, position: &config::PositionSpec, screen: (i32, i32)) -> (f64, f64) {
     let area = Rect {
         x: 0.0,
         y: 0.0,
@@ -4722,6 +5290,70 @@ mod tests {
     use serde_json::json;
     use std::cell::Cell;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn layout_for_bound_area_handles_negative_origin_rebind_and_single_monitor_parity() {
+        use super::{layout_for_bound_area, layout_for_with_font};
+        use crate::pet::geometry::Rect;
+
+        let left = Rect {
+            x: -1280.0,
+            y: 0.0,
+            width: 1280.0,
+            height: 720.0,
+        };
+        let right = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let areas = vec![left, right];
+
+        // 负原点屏上的全局身体盒：局部偏移 = global - area.origin，且 body_box 保持全局坐标。
+        let body = (-1100.0, 250.0);
+        let l = layout_for_bound_area(240.0, body, left, &areas);
+        assert_eq!(l.body_box, body);
+        assert_eq!(l.body_offset, (180.0, 250.0));
+        assert_eq!(l.window_size, (1280.0, 720.0));
+        assert_eq!(l.window_pos, (0, 0));
+        assert_eq!(l.hit_rect.x, l.body_offset.0 + 75.0);
+
+        // 跨到右侧屏后只改显示器原点，全局身体盒不变、窗口局部偏移随之换算。
+        let moved = (40.0, 260.0);
+        let l_left_still = layout_for_bound_area(240.0, moved, left, &areas);
+        assert_eq!(l_left_still.body_box, moved);
+        assert_eq!(left.x + l_left_still.body_offset.0, moved.0);
+        let l_right = layout_for_bound_area(240.0, moved, right, &areas);
+        assert_eq!(right.x + l_right.body_offset.0, moved.0);
+        assert_eq!(l_right.body_box, moved);
+
+        // 指针局部坐标换算全局：(origin + local) 跨绑定换算不跳变。
+        let local_on_left = (moved.0 - left.x - 50.0, moved.1 - left.y);
+        let local_on_right = (moved.0 - right.x - 50.0, moved.1 - right.y);
+        assert_eq!(
+            (left.x + local_on_left.0, left.y + local_on_left.1),
+            (right.x + local_on_right.0, right.y + local_on_right.1),
+        );
+
+        // 单屏（原点 0,0）时与历史 layout_for_with_font 完全一致。
+        let screen = (1755, 1097);
+        let legacy_area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1755.0,
+            height: 1097.0,
+        };
+        for body in [(1000.0, 800.0), (-100.0, 100.0), (1269.0, 100.0)] {
+            let new = layout_for_bound_area(462.0, body, legacy_area, &[legacy_area]);
+            let old = layout_for_with_font(462.0, body, None, screen);
+            assert_eq!(new.body_box, old.body_box);
+            assert_eq!(new.body_offset, old.body_offset);
+            assert_eq!(new.hit_rect, old.hit_rect);
+            assert_eq!(new.window_size, old.window_size);
+            assert_eq!(new.window_pos, old.window_pos);
+        }
+    }
 
     #[test]
     fn work_bubble_target_keeps_its_backend() {

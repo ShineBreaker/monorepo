@@ -48,6 +48,8 @@ pub struct MoveActionInput {
     pub viewport: (f64, f64),
     pub half_w: f64,
     pub side_allow: f64,
+    /// 多显示器区域列表（局部于比例坐标原点）；None 时按单一 viewport 边界判断。
+    pub areas: Option<Vec<Rect>>,
 }
 
 /// [`plan_move`] 的输入。
@@ -81,6 +83,7 @@ pub struct WalkCtx<'a> {
     pub facing: Facing,
     pub moves: &'a MovesConfig,
     pub is_flying: bool,
+    pub areas: Option<Vec<Rect>>,
     pub on_play: &'a mut dyn FnMut(&str),
     pub on_commit: &'a mut dyn FnMut(WalkCommit),
 }
@@ -133,7 +136,7 @@ pub fn plan_move_action(
             margin: param("margin"),
             half_w: input.half_w,
             side_allow: input.side_allow,
-            areas: None,
+            areas: input.areas,
         },
         rng,
     )?;
@@ -228,6 +231,7 @@ impl WalkDriver {
                 viewport: ctx.viewport,
                 half_w: ctx.metrics.half_w,
                 side_allow: ctx.metrics.side_allow,
+                areas: ctx.areas.clone(),
             },
             rng,
         );
@@ -351,6 +355,7 @@ mod tests {
             viewport: (1280.0, 800.0),
             half_w: 130.0,
             side_allow: 20.0,
+            areas: None,
         }
     }
 
@@ -594,6 +599,7 @@ mod tests {
             facing: Facing::Right,
             moves,
             is_flying: false,
+            areas: None,
             on_play,
             on_commit,
         }
@@ -650,6 +656,7 @@ mod tests {
             facing: Facing::Right,
             moves: &moves,
             is_flying: true,
+            areas: None,
             on_play: &mut on_play,
             on_commit: &mut on_commit,
         };
@@ -826,6 +833,7 @@ mod tests {
                 facing: Facing::Right,
                 moves: &moves,
                 is_flying: false,
+                areas: None,
                 on_play: &mut |anim: &str| played_handle.borrow_mut().push(anim.to_owned()),
                 on_commit: &mut |commit: WalkCommit| commits_handle.borrow_mut().push(commit),
             };
@@ -839,5 +847,76 @@ mod tests {
         }
         assert_eq!(played.borrow().as_slice(), ["walk1"]);
         assert_eq!(commits.borrow().len(), 1);
+    }
+
+    #[test]
+    fn plan_move_with_monitor_areas_allows_seams_and_rejects_holes() {
+        let touching = vec![
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 800.0,
+                height: 600.0,
+            },
+            Rect {
+                x: 800.0,
+                y: 0.0,
+                width: 800.0,
+                height: 600.0,
+            },
+        ];
+        let cross = plan_move(
+            PlanMoveInput {
+                cx: 700.0,
+                cy: 300.0,
+                w: 1600.0,
+                h: 600.0,
+                dir: 1,
+                min_dist: 200.0,
+                max_dist: 200.0,
+                margin: 10.0,
+                half_w: 100.0,
+                side_allow: 0.0,
+                areas: Some(touching),
+            },
+            &mut || 0.0,
+        )
+        .expect("seamless adjacent monitors allow crossing");
+        assert!((cross.target_ratio - 900.0 / 1600.0).abs() < 1e-9);
+
+        let holed = vec![
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 800.0,
+                height: 600.0,
+            },
+            Rect {
+                x: 1400.0,
+                y: 0.0,
+                width: 800.0,
+                height: 600.0,
+            },
+        ];
+        let into_hole = plan_move(
+            PlanMoveInput {
+                cx: 700.0,
+                cy: 300.0,
+                w: 2200.0,
+                h: 600.0,
+                dir: 1,
+                min_dist: 500.0,
+                max_dist: 500.0,
+                margin: 0.0,
+                half_w: 100.0,
+                side_allow: 0.0,
+                areas: Some(holed),
+            },
+            &mut || 0.0,
+        );
+        assert!(
+            into_hole.is_none(),
+            "walk target inside a monitor hole is rejected"
+        );
     }
 }

@@ -38,8 +38,11 @@ pub(crate) fn text_prefers_big_bang(text: &str) -> bool {
 
 use crate::backend_runtime::{PromptTarget, PromptTargetState};
 use crate::config::{self, WidgetConfig};
+use crate::displays::{self, MonitorInfo, MonitorTracker};
 use crate::dsh_client::SessionEvent;
 use crate::i18n;
+use crate::pet::geometry::displays as gd;
+use crate::pet::geometry::Rect;
 use crate::window_router::BackendWindowTarget;
 use crate::window_types::BridgeSnapshot;
 use bot_glance_core::backend::{BackendId, BotEvent, BotRunState, PetAction};
@@ -146,8 +149,13 @@ pub struct Widget {
     /// 徽章、面板与提醒条的样式都挂在这一张表上；热重载时重设它的数据。
     provider: gtk4::CssProvider,
     position: Cell<drag::Position>,
-    /// 显示器的逻辑尺寸；窗口还没映射时问不到自己的输出，由创建者告诉它。
+    /// 显示器逻辑尺寸兜底；无 GDK monitor 时作为单屏区域尺寸。
     screen: Cell<(i32, i32)>,
+    infos: RefCell<Vec<MonitorInfo>>,
+    monitor_key: RefCell<Option<String>>,
+    /// 当前绑定显示器的全局原点，用于把全局徽章位置换算成窗口局部 margin。
+    bound_origin: Cell<(i32, i32)>,
+    _monitor_tracker: Option<Rc<MonitorTracker>>,
     bridge: RefCell<BridgeSnapshot>,
     sessions: RefCell<HashMap<String, Session>>,
     /// 统一 `BotEvent::StatusChanged` 维护的跨后端 Bot 状态（键：后端 + bot_id）。
@@ -172,17 +180,22 @@ impl Widget {
         actions: Actions,
     ) -> Rc<Self> {
         let size = pill::size(config);
-        // 配置里存着上一次的位置就用它；没存过（-1）放右下角。
-        let (x, y) = (config.pos_x, config.pos_y);
-        let position = drag::clamp(
-            if x >= 0 && y >= 0 {
-                (x as f64, y as f64)
-            } else {
-                let (x, y) = default_position(screen, size);
-                (x as f64, y as f64)
-            },
-            bounds_of(screen, size),
-        );
+        let infos = displays::enumerate_monitors();
+        let entries = badge_entries(&infos, screen);
+        // 配置里存着上一次的位置就用它（带 monitor 键按显示器局部坐标，无键兼容旧全局坐标）；没存过（-1）放右下角。
+        let (init_index, position) = gd::badge_position(
+            &entries,
+            config.monitor.as_deref(),
+            config.pos_x,
+            config.pos_y,
+            size,
+            EDGE_MARGIN,
+        )
+        .unwrap_or((0, default_position(screen, size)));
+        let bound_origin = infos
+            .get(init_index)
+            .map_or((0, 0), |info| (info.geometry.0, info.geometry.1));
+        let initial_monitor_key = infos.get(init_index).map(|info| info.key.clone());
 
         crate::style::install_shared();
         let pill = pill::Pill::new(config);
@@ -211,10 +224,14 @@ impl Widget {
         // 绝不抢键盘焦点。
         window.set_keyboard_mode(KeyboardMode::None);
         window.set_exclusive_zone(0);
-        window.set_margin(Edge::Left, position.0);
-        window.set_margin(Edge::Top, position.1);
+        if let Some(info) = infos.get(init_index) {
+            window.set_monitor(Some(&info.monitor));
+        }
+        window.set_margin(Edge::Left, position.0 - bound_origin.0);
+        window.set_margin(Edge::Top, position.1 - bound_origin.1);
         window.set_child(Some(&pill.widget));
 
+        let monitor_tracker = MonitorTracker::new();
         let widget = Rc::new(Self {
             window: window.clone(),
             pill,
@@ -224,6 +241,10 @@ impl Widget {
             provider,
             position: Cell::new(position),
             screen: Cell::new(screen),
+            infos: RefCell::new(infos),
+            monitor_key: RefCell::new(initial_monitor_key),
+            bound_origin: Cell::new(bound_origin),
+            _monitor_tracker: monitor_tracker.clone(),
             bridge: RefCell::new(BridgeSnapshot::Connecting { attempt: 0 }),
             sessions: RefCell::new(HashMap::new()),
             bot_states: RefCell::new(HashMap::new()),
@@ -233,6 +254,14 @@ impl Widget {
             prompt: RefCell::new(None),
             toast: RefCell::new(None),
         });
+        if let Some(tracker) = &monitor_tracker {
+            let weak = Rc::downgrade(&widget);
+            tracker.on_changed(move |infos| {
+                if let Some(widget) = weak.upgrade() {
+                    widget.handle_monitors_changed(infos);
+                }
+            });
+        }
         {
             let weak = Rc::downgrade(&widget);
             let anchor = Rc::new(move || {
@@ -476,7 +505,15 @@ impl Widget {
 
     /// 回到右下角，并记住。
     pub fn reset_position(&self) {
-        self.settle(default_position(self.screen.get(), self.size()));
+        let entries = badge_entries(&self.infos.borrow(), self.screen.get());
+        let current_key = self.monitor_key.borrow().clone();
+        let key = current_key
+            .as_deref()
+            .filter(|key| entries.iter().any(|entry| entry.key == *key));
+        let target = gd::badge_position(&entries, key, -1, -1, self.size(), EDGE_MARGIN)
+            .map(|(_, g)| g)
+            .unwrap_or_else(|| default_position(self.screen.get(), self.size()));
+        self.settle(target);
     }
 
     /// 配置热重载：把能立即生效的字段应用到运行中的悬浮窗（见 SPEC §4.6）。
@@ -494,15 +531,23 @@ impl Widget {
                 drag.set_long_press_ms(config.long_press_ms);
             }
         }
-        // 配置里存了位置就去那里，没存（-1）就留在原地；都按新尺寸重新钳制。
-        let bounds = bounds_of(self.screen.get(), size);
+        // 配置里存了位置就去那里，没存（-1）就留在原地；都按所在显示器区域夹取。
+        let entries = badge_entries(&self.infos.borrow(), self.screen.get());
         let target = if config.pos_x >= 0 && config.pos_y >= 0 {
-            (f64::from(config.pos_x), f64::from(config.pos_y))
+            gd::badge_position(
+                &entries,
+                config.monitor.as_deref(),
+                config.pos_x,
+                config.pos_y,
+                size,
+                EDGE_MARGIN,
+            )
+            .map(|(_, g)| g)
+            .unwrap_or(self.position.get())
         } else {
-            let (x, y) = self.position.get();
-            (f64::from(x), f64::from(y))
+            self.position.get()
         };
-        let position = drag::clamp(target, bounds);
+        let position = self.snap_to_monitor(target);
         self.place(position);
         *self.config.borrow_mut() = config.clone();
         self.window.queue_draw();
@@ -606,10 +651,9 @@ impl Widget {
     }
 
     fn bounds(&self) -> (drag::Position, drag::Bounds) {
-        (
-            self.position.get(),
-            bounds_of(self.screen.get(), self.size()),
-        )
+        let entries = badge_entries(&self.infos.borrow(), self.screen.get());
+        let (min, max) = gd::badge_bounds_union(&gd::area_rects(&entries), self.size());
+        (self.position.get(), drag::Bounds { min, max })
     }
 
     fn running(&self) -> usize {
@@ -684,20 +728,93 @@ impl Widget {
     }
 
     /// 拖动中的一步。
+    /// 把徽章放到全局坐标；拖拽中不切 monitor，按已绑定显示器原点换算局部 margin。
     fn place(&self, to: drag::Position) {
-        self.window.set_margin(Edge::Left, to.0);
-        self.window.set_margin(Edge::Top, to.1);
+        let (ox, oy) = self.bound_origin.get();
+        self.window.set_margin(Edge::Left, to.0 - ox);
+        self.window.set_margin(Edge::Top, to.1 - oy);
         self.position.set(to);
     }
 
-    /// 位置定了：记进配置文件，下次启动还在这里。
-    fn settle(&self, at: drag::Position) {
-        self.place(at);
-        match config::config_path().and_then(|path| config::save_widget_position(path, at.0, at.1))
+    fn bind_index(&self, index: usize) {
+        let infos = self.infos.borrow();
+        if let Some(info) = infos.get(index) {
+            displays::bind_window_monitor(&self.window, Some(&info.monitor));
+            self.bound_origin.set((info.geometry.0, info.geometry.1));
+            *self.monitor_key.borrow_mut() = Some(info.key.clone());
+        } else {
+            self.bound_origin.set((0, 0));
+            *self.monitor_key.borrow_mut() = None;
+        }
+    }
+
+    /// 把全局位置夹进其中心所在（或最近）的显示器区域，并把窗口绑定到该显示器。
+    fn snap_to_monitor(&self, at: drag::Position) -> drag::Position {
+        let entries = badge_entries(&self.infos.borrow(), self.screen.get());
+        let size = self.size();
+        let cx = f64::from(at.0) + f64::from(size) / 2.0;
+        let cy = f64::from(at.1) + f64::from(size) / 2.0;
+        let index = gd::monitor_index_for_point(&gd::area_rects(&entries), cx, cy).unwrap_or(0);
+        self.bind_index(index);
+        gd::clamp_badge_to_area(entries[index].area, at, size)
+    }
+
+    fn persist_position(&self) {
+        let infos = self.infos.borrow();
+        let global = self.position.get();
+        let (key, local) = match self
+            .monitor_key
+            .borrow()
+            .as_deref()
+            .and_then(|key| infos.iter().find(|info| info.key == key))
         {
-            Ok(()) => log::debug!("widget: position saved at ({}, {})", at.0, at.1),
+            Some(info) => (
+                Some(info.key.as_str()),
+                gd::badge_local_in_area(info.area(), global),
+            ),
+            None => (None, global),
+        };
+        match config::config_path()
+            .and_then(|path| config::save_widget_position_on_monitor(path, key, local.0, local.1))
+        {
+            Ok(()) => {
+                let mut config = self.config.borrow_mut();
+                config.pos_x = local.0;
+                config.pos_y = local.1;
+                config.monitor = key.map(str::to_owned);
+                log::debug!("widget: position saved at local ({}, {})", local.0, local.1);
+            }
             Err(error) => log::warn!("widget position cannot be saved: {error}"),
         }
+    }
+
+    fn handle_monitors_changed(&self, infos: &[MonitorInfo]) {
+        if infos.is_empty() {
+            // 暂时全部显示器拔出时保留已存 monitor key 与位置，等新屏接入再迁移。
+            return;
+        }
+        let prev_entries = badge_entries(&self.infos.borrow(), self.screen.get());
+        let prev_key = self.monitor_key.borrow().clone();
+        *self.infos.borrow_mut() = infos.to_vec();
+        let entries = badge_entries(&self.infos.borrow(), self.screen.get());
+        if let Some((index, next)) = gd::badge_relocate(
+            &entries,
+            &prev_entries,
+            prev_key.as_deref(),
+            self.position.get(),
+            self.size(),
+        ) {
+            self.bind_index(index);
+            self.place(next);
+            self.persist_position();
+        }
+    }
+
+    /// 位置定了：吸附到所在显示器、写入该显示器局部坐标并保存 monitor 键。
+    fn settle(&self, at: drag::Position) {
+        let at = self.snap_to_monitor(at);
+        self.place(at);
+        self.persist_position();
     }
 }
 
@@ -768,6 +885,21 @@ fn aggregate_with_bots(
     } else {
         pill::Look::Idle
     }
+}
+
+fn badge_entries(infos: &[MonitorInfo], fallback_screen: (i32, i32)) -> Vec<gd::MonitorArea> {
+    if infos.is_empty() {
+        return vec![gd::MonitorArea {
+            key: String::new(),
+            area: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: f64::from(fallback_screen.0),
+                height: f64::from(fallback_screen.1),
+            },
+        }];
+    }
+    displays::monitor_entries(infos)
 }
 
 /// 右下角：离右边和底边各留 [`EDGE_MARGIN`]。

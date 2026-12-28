@@ -26,6 +26,7 @@ pub struct Bounds {
 }
 
 /// 带小数的位置落成整数像素，并留在范围内。
+#[cfg(test)]
 pub fn clamp(position: (f64, f64), bounds: Bounds) -> Position {
     let axis = |value: f64, (min, max): (i32, i32)| -> i32 {
         value.round().clamp(min as f64, max as f64) as i32

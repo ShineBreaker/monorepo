@@ -449,6 +449,376 @@ pub mod displays {
             })
             .collect()
     }
+
+    /// 显示器面积条目：稳定标识 + 全局逻辑矩形。
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct MonitorArea {
+        pub key: String,
+        pub area: Rect,
+    }
+
+    /// 面板与徽章的通用摆放方向：提醒条优先上方，快捷输入优先下方。
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum PopupStyle {
+        AboveFirst,
+        BelowFirst,
+    }
+
+    /// 桌面漫游空间：以外接矩形为比例坐标系，同时保留换算到局部后的显示器并集供边界判断。
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WalkAreaSpace {
+        pub origin: (f64, f64),
+        pub size: (f64, f64),
+        pub local_areas: Vec<Rect>,
+    }
+
+    impl WalkAreaSpace {
+        /// 空列表或退化外接矩形返回 None。
+        pub fn new(areas: &[Rect]) -> Option<Self> {
+            if areas.is_empty() {
+                return None;
+            }
+            let hull = bounding_rect(areas);
+            if hull.width <= 0.0 || hull.height <= 0.0 {
+                return None;
+            }
+            Some(Self {
+                origin: (hull.x, hull.y),
+                size: (hull.width, hull.height),
+                local_areas: translate_rects(areas, -hull.x, -hull.y),
+            })
+        }
+
+        pub fn local_center(&self, global_center: (f64, f64)) -> (f64, f64) {
+            (
+                global_center.0 - self.origin.0,
+                global_center.1 - self.origin.1,
+            )
+        }
+
+        pub fn body_from_ratio(&self, rx: f64, ry: f64, half: (f64, f64)) -> (f64, f64) {
+            (
+                self.origin.0 + rx * self.size.0 - half.0,
+                self.origin.1 + ry * self.size.1 - half.1,
+            )
+        }
+    }
+
+    pub fn area_rects(monitors: &[MonitorArea]) -> Vec<Rect> {
+        monitors.iter().map(|m| m.area).collect()
+    }
+
+    /// 稳定显示器标识列表：优先 connector（如 DP-1），缺失退回 model；重复时按原点确定性去重。
+    pub fn monitor_keys(
+        connectors: &[Option<String>],
+        models: &[Option<String>],
+        origins: &[(i32, i32)],
+    ) -> Vec<String> {
+        let mut out = Vec::with_capacity(connectors.len());
+        for i in 0..connectors.len() {
+            let connector = connectors
+                .get(i)
+                .and_then(|v| v.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let model = models
+                .get(i)
+                .and_then(|v| v.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != "Unknown");
+            let base = match (connector, model) {
+                (Some(c), _) => c.to_owned(),
+                (None, Some(m)) => format!("model:{m}"),
+                (None, None) => "monitor".to_owned(),
+            };
+            let origin = origins.get(i).copied().unwrap_or((0, 0));
+            let mut candidate = base.clone();
+            let mut suffix = 0usize;
+            while out.contains(&candidate) {
+                suffix += 1;
+                candidate = if suffix == 1 {
+                    format!("{base}@{},{}", origin.0, origin.1)
+                } else {
+                    format!("{base}@{},{}", origin.0, origin.1) + &format!("#{suffix}")
+                };
+            }
+            out.push(candidate);
+        }
+        out
+    }
+
+    /// 偏好 key 所在显示器；key 缺失或找不到时退回下标 0（GDK monitors 首项）。
+    pub fn fallback_monitor_index(
+        monitors: &[MonitorArea],
+        preferred_key: Option<&str>,
+    ) -> Option<usize> {
+        if monitors.is_empty() {
+            return None;
+        }
+        if let Some(key) = preferred_key {
+            if let Some(index) = monitors.iter().position(|m| m.key == key) {
+                return Some(index);
+            }
+        }
+        Some(0)
+    }
+
+    /// 点所在显示器下标；落在空洞时取最近显示器；空列表 None。
+    pub fn monitor_index_for_point(areas: &[Rect], x: f64, y: f64) -> Option<usize> {
+        let hit = index_at_point(areas, x, y);
+        if hit >= 0 {
+            usize::try_from(hit).ok()
+        } else {
+            usize::try_from(nearest_index(areas, x, y)).ok()
+        }
+    }
+
+    /// 桌宠身体中心（与 physics::screen_of_box 同一中心公式）所在显示器下标。
+    pub fn monitor_index_for_body(areas: &[Rect], body: (f64, f64), size: f64) -> Option<usize> {
+        let center_x = body.0 + size / 2.0;
+        let center_y = body.1 + (size * 9.0 / 16.0) / 2.0;
+        monitor_index_for_point(areas, center_x, center_y)
+    }
+
+    /// 把全局身体盒位置夹到指定显示器内（命中区至少保留可见像素，小屏居中）。
+    pub fn clamp_body_to_area(area: Rect, body: (f64, f64), size: f64) -> (f64, f64) {
+        let local = super::clamp_reachable_box(
+            (body.0 - area.x, body.1 - area.y),
+            (area.width, area.height),
+            size,
+            0.0,
+        );
+        (local.0 + area.x, local.1 + area.y)
+    }
+
+    /// 持久化桌宠位置还原：有 monitor key 时按该显示器局部坐标，key 拔插失效时夹到首屏；
+    /// 无 key 的旧配置按主输出全局坐标解释并吸附到包含/最近的显示器。返回目标显示器下标与全局身体盒。
+    pub fn restore_pet_body(
+        saved_monitor: Option<&str>,
+        saved_x: i32,
+        saved_y: i32,
+        monitors: &[MonitorArea],
+        size: f64,
+    ) -> Option<(usize, (f64, f64))> {
+        if monitors.is_empty() {
+            return None;
+        }
+        let (index, candidate) = match saved_monitor {
+            Some(key) => {
+                let index = fallback_monitor_index(monitors, Some(key))?;
+                let area = monitors[index].area;
+                (
+                    index,
+                    (area.x + f64::from(saved_x), area.y + f64::from(saved_y)),
+                )
+            }
+            None => {
+                let candidate = (f64::from(saved_x), f64::from(saved_y));
+                let areas = area_rects(monitors);
+                let index = monitor_index_for_body(&areas, candidate, size)?;
+                (index, candidate)
+            }
+        };
+        Some((
+            index,
+            clamp_body_to_area(monitors[index].area, candidate, size),
+        ))
+    }
+
+    /// 把全局身体盒夹进显示器并集：按身体中心所在（或最近）显示器取可达范围；空列表原样返回。
+    pub fn clamp_body_to_regions(areas: &[Rect], body: (f64, f64), size: f64) -> (f64, f64) {
+        match monitor_index_for_body(areas, body, size) {
+            Some(index) => clamp_body_to_area(areas[index], body, size),
+            None => body,
+        }
+    }
+
+    /// 热插拔后桌宠迁移：优先保留当前 monitor key 的局部偏移；key 失效回退首屏并沿用局部偏移夹取；
+    /// 从未绑定 key（旧配置/无 monitor 启动）按全局位置找所在或最近屏夹取。
+    pub fn relocate_body_on_hotplug(
+        monitors: &[MonitorArea],
+        current_key: Option<&str>,
+        old_origin: (f64, f64),
+        body_global: (f64, f64),
+        size: f64,
+    ) -> Option<(usize, (f64, f64))> {
+        if monitors.is_empty() {
+            return None;
+        }
+        let index = match current_key {
+            Some(key) => fallback_monitor_index(monitors, Some(key))?,
+            None => monitor_index_for_body(&area_rects(monitors), body_global, size)?,
+        };
+        let target_area = monitors[index].area;
+        let candidate = if current_key.is_some() {
+            let local = (body_global.0 - old_origin.0, body_global.1 - old_origin.1);
+            (target_area.x + local.0, target_area.y + local.1)
+        } else {
+            body_global
+        };
+        Some((index, clamp_body_to_area(target_area, candidate, size)))
+    }
+
+    pub fn pet_local_in_area(area: Rect, body: (f64, f64)) -> (i32, i32) {
+        (
+            (body.0 - area.x).round() as i32,
+            (body.1 - area.y).round() as i32,
+        )
+    }
+
+    /// 指定显示器区域上的默认角落锚点（全局逻辑坐标）。
+    pub fn anchor_body_in_area(
+        size: f64,
+        corner: crate::pet::config::Corner,
+        margin_x: f64,
+        margin_y: f64,
+        area: Rect,
+    ) -> (f64, f64) {
+        super::anchor_pixel(
+            corner,
+            margin_x,
+            margin_y,
+            size,
+            (area.width, area.height),
+            Some(area),
+        )
+    }
+
+    fn badge_max_local(area: Rect, size: i32) -> (i32, i32) {
+        (
+            (area.width.round() as i32 - size).max(0),
+            (area.height.round() as i32 - size).max(0),
+        )
+    }
+
+    pub fn clamp_badge_to_area(area: Rect, global: (i32, i32), size: i32) -> (i32, i32) {
+        let ox = area.x.round() as i32;
+        let oy = area.y.round() as i32;
+        let (max_x, max_y) = badge_max_local(area, size);
+        (
+            global.0.clamp(ox, ox.saturating_add(max_x)),
+            global.1.clamp(oy, oy.saturating_add(max_y)),
+        )
+    }
+
+    pub fn badge_local_in_area(area: Rect, global: (i32, i32)) -> (i32, i32) {
+        (
+            global.0 - area.x.round() as i32,
+            global.1 - area.y.round() as i32,
+        )
+    }
+
+    /// 徽章初始/配置解析：返回目标显示器下标与全局左上角。
+    pub fn badge_position(
+        monitors: &[MonitorArea],
+        saved_monitor: Option<&str>,
+        pos_x: i32,
+        pos_y: i32,
+        size: i32,
+        edge_margin: i32,
+    ) -> Option<(usize, (i32, i32))> {
+        let index = fallback_monitor_index(monitors, saved_monitor)?;
+        let has_pos = pos_x >= 0 && pos_y >= 0;
+        if saved_monitor.is_none() && has_pos {
+            let areas = area_rects(monitors);
+            let cx = f64::from(pos_x) + f64::from(size) / 2.0;
+            let cy = f64::from(pos_y) + f64::from(size) / 2.0;
+            let target = monitor_index_for_point(&areas, cx, cy)?;
+            let area = monitors[target].area;
+            return Some((target, clamp_badge_to_area(area, (pos_x, pos_y), size)));
+        }
+        let area = monitors[index].area;
+        let (max_x, max_y) = badge_max_local(area, size);
+        let (lx, ly) = if has_pos {
+            (pos_x.clamp(0, max_x), pos_y.clamp(0, max_y))
+        } else {
+            (
+                (area.width.round() as i32 - size - edge_margin)
+                    .max(0)
+                    .min(max_x),
+                (area.height.round() as i32 - size - edge_margin)
+                    .max(0)
+                    .min(max_y),
+            )
+        };
+        let (ox, oy) = (area.x.round() as i32, area.y.round() as i32);
+        Some((index, (ox + lx, oy + ly)))
+    }
+
+    /// 徽章拖拽的全局外框边界（跨屏拖动不被首屏右缘截断；落定时再夹进目标屏）。
+    pub fn badge_bounds_union(areas: &[Rect], size: i32) -> ((i32, i32), (i32, i32)) {
+        let hull = bounding_rect(areas);
+        let min = (hull.x.round() as i32, hull.y.round() as i32);
+        let max = (
+            (hull.x + hull.width).round() as i32 - size,
+            (hull.y + hull.height).round() as i32 - size,
+        );
+        (min, (max.0.max(min.0), max.1.max(min.1)))
+    }
+
+    /// 热插拔/显示器顺序变化后的徽章迁移：保留原绑定显示器上的局部坐标，键失效则回退首屏并夹取。
+    pub fn badge_relocate(
+        monitors: &[MonitorArea],
+        prev_monitors: &[MonitorArea],
+        current_key: Option<&str>,
+        global: (i32, i32),
+        size: i32,
+    ) -> Option<(usize, (i32, i32))> {
+        let index = fallback_monitor_index(monitors, current_key)?;
+        let target_area = monitors[index].area;
+        let candidate =
+            match current_key.and_then(|key| prev_monitors.iter().find(|m| m.key == key)) {
+                Some(prev) => {
+                    let local = badge_local_in_area(prev.area, global);
+                    let (ox, oy) = (target_area.x.round() as i32, target_area.y.round() as i32);
+                    (ox + local.0, oy + local.1)
+                }
+                None => global,
+            };
+        Some((index, clamp_badge_to_area(target_area, candidate, size)))
+    }
+
+    /// 在目标显示器区域内摆放面板/提醒条，返回全局左上角（局部计算再补回显示器原点）。
+    pub fn place_popup_in_area(
+        anchor_global: (i32, i32, i32, i32),
+        area: Rect,
+        item: (i32, i32),
+        style: PopupStyle,
+        gap: i32,
+    ) -> (i32, i32) {
+        let ox = area.x.round() as i32;
+        let oy = area.y.round() as i32;
+        let w = area.width.round() as i32;
+        let h = area.height.round() as i32;
+        let anchor = (
+            anchor_global.0 - ox,
+            anchor_global.1 - oy,
+            anchor_global.2,
+            anchor_global.3,
+        );
+        let max_x = (w - item.0).max(0);
+        let x = (anchor.0 + anchor.2 / 2 - item.0 / 2).clamp(0, max_x);
+        let below = anchor.1 + anchor.3 + gap;
+        let above = anchor.1 - gap - item.1;
+        let max_y = (h - item.1).max(0);
+        let y = match style {
+            PopupStyle::AboveFirst => {
+                let raw = if above >= 0 { above } else { below };
+                raw.clamp(0, max_y)
+            }
+            PopupStyle::BelowFirst => {
+                let raw = if below + item.1 <= h {
+                    below
+                } else if above >= 0 {
+                    above
+                } else {
+                    below
+                };
+                raw.clamp(0, max_y)
+            }
+        };
+        (ox + x, oy + y)
+    }
 }
 
 #[cfg(test)]
@@ -458,6 +828,413 @@ mod tests {
 
     fn close(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-9, "{a} != {b}");
+    }
+
+    #[test]
+    fn monitor_keys_prefer_connector_dedupe_and_ignore_unknown_model() {
+        let keys = monitor_keys(
+            &[
+                Some("DP-1".into()),
+                Some("HDMI-1".into()),
+                None,
+                None,
+                Some("DP-1".into()),
+            ],
+            &[
+                None,
+                None,
+                Some("Panel".into()),
+                Some("Unknown".into()),
+                None,
+            ],
+            &[(0, 0), (1920, 0), (-1920, 0), (0, 1080), (1920, 0)],
+        );
+        assert_eq!(
+            keys,
+            vec!["DP-1", "HDMI-1", "model:Panel", "monitor", "DP-1@1920,0"]
+        );
+    }
+
+    #[test]
+    fn point_body_and_hole_resolution_handles_negative_origins() {
+        let left = MonitorArea {
+            key: "L".into(),
+            area: Rect {
+                x: -1920.0,
+                y: -200.0,
+                width: 1920.0,
+                height: 1080.0,
+            },
+        };
+        let main = MonitorArea {
+            key: "M".into(),
+            area: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 2560.0,
+                height: 1440.0,
+            },
+        };
+        let monitors = vec![left.clone(), main];
+        let areas = area_rects(&monitors);
+        assert_eq!(monitor_index_for_point(&areas, -1800.0, 500.0), Some(0));
+        assert_eq!(monitor_index_for_point(&areas, 100.0, 100.0), Some(1));
+        // 接缝右半开区间：x=0 属于右侧主屏。
+        assert_eq!(monitor_index_for_point(&areas, 0.0, 500.0), Some(1));
+        // 负 y 空洞外最近屏吸附不返回 None。
+        assert!(monitor_index_for_point(&areas, 500.0, -900.0).is_some());
+
+        let saved = restore_pet_body(Some("L"), 100, 200, &monitors, 300.0).unwrap();
+        assert_eq!(saved.0, 0);
+        close(saved.1 .0, -1820.0);
+        close(saved.1 .1, 0.0);
+        assert_eq!(pet_local_in_area(monitors[0].area, saved.1), (100, 200));
+
+        // 主屏消失、外接屏顺序变化后，key 仍在则回到原外接屏局部位置。
+        let unplug_main = vec![left.clone()];
+        let restored = restore_pet_body(Some("L"), 100, 200, &unplug_main, 300.0).unwrap();
+        assert_eq!(restored, (0, (-1820.0, 0.0)));
+
+        // 目标外接屏拔插消失：回退到剩余屏，局部偏移夹到可见范围，绝不丢到屏外。
+        let fallback = restore_pet_body(Some("GONE"), 5000, -9000, &unplug_main, 300.0).unwrap();
+        assert_eq!(fallback.0, 0);
+        assert!(
+            fallback.1 .0 + 300.0 > unplug_main[0].area.x
+                && fallback.1 .0 < rect_right(&unplug_main[0].area)
+                && fallback.1 .1 + 170.0 > unplug_main[0].area.y
+                && fallback.1 .1 < rect_bottom(&unplug_main[0].area)
+        );
+
+        // 旧配置无 monitor 字段：x/y 为全局坐标（含负坐标），按中心所在屏还原。
+        let legacy = restore_pet_body(None, -1500, 300, &monitors, 300.0).unwrap();
+        assert_eq!(legacy.0, 0);
+        close(legacy.1 .0, -1500.0);
+
+        // 落在两块屏之间的空洞：吸附到最近屏内且保持可达。
+        let holed = vec![
+            MonitorArea {
+                key: "A".into(),
+                area: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 800.0,
+                    height: 600.0,
+                },
+            },
+            MonitorArea {
+                key: "B".into(),
+                area: Rect {
+                    x: 1400.0,
+                    y: 300.0,
+                    width: 800.0,
+                    height: 600.0,
+                },
+            },
+        ];
+        let hole_restored = restore_pet_body(None, 1000, 100, &holed, 300.0).unwrap();
+        assert!(
+            hole_restored.1 .0 + 300.0 > holed[hole_restored.0].area.x
+                && hole_restored.1 .0 < rect_right(&holed[hole_restored.0].area)
+                && hole_restored.1 .1 + 170.0 > holed[hole_restored.0].area.y
+                && hole_restored.1 .1 < rect_bottom(&holed[hole_restored.0].area)
+        );
+    }
+
+    #[test]
+    fn walk_area_space_roundtrips_negative_origin_and_translates_areas() {
+        let areas = vec![
+            Rect {
+                x: -1280.0,
+                y: 100.0,
+                width: 1280.0,
+                height: 720.0,
+            },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 1920.0,
+                height: 1080.0,
+            },
+        ];
+        let space = WalkAreaSpace::new(&areas).unwrap();
+        assert_eq!(space.origin, (-1280.0, 0.0));
+        assert_eq!(space.size, (3200.0, 1080.0));
+        let global_center = (-640.0, 500.0);
+        let local = space.local_center(global_center);
+        assert_eq!(local, (640.0, 500.0));
+        let half = (150.0, 80.0);
+        let body_global = (-640.0 - half.0, 500.0 - half.1);
+        let rx = local.0 / space.size.0;
+        let ry = local.1 / space.size.1;
+        assert_eq!(space.body_from_ratio(rx, ry, half), body_global);
+        assert_eq!(space.local_areas[0].x, 0.0);
+        assert_eq!(space.local_areas[1].x, 1280.0);
+        assert!(WalkAreaSpace::new(&[]).is_none());
+    }
+
+    #[test]
+    fn badge_position_and_bounds_cover_negative_monitors_holes_and_fallback() {
+        let monitors = vec![
+            MonitorArea {
+                key: "LEFT".into(),
+                area: Rect {
+                    x: -1920.0,
+                    y: 0.0,
+                    width: 1920.0,
+                    height: 1080.0,
+                },
+            },
+            MonitorArea {
+                key: "RIGHT".into(),
+                area: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1280.0,
+                    height: 1024.0,
+                },
+            },
+        ];
+        // 默认（-1,-1）落首屏右下，保持单屏既有行为。
+        let default_pos = badge_position(&monitors, None, -1, -1, 52, 24).unwrap();
+        assert_eq!(default_pos, (0, (-1920 + 1920 - 52 - 24, 1080 - 52 - 24)));
+        // 按 monitor key + 局部坐标还原到负坐标外接屏。
+        let left_pos = badge_position(&monitors, Some("LEFT"), 40, 60, 52, 24).unwrap();
+        assert_eq!(left_pos, (0, (-1880, 60)));
+        // 顺序交换后 key 查找仍然落在同一块外接屏。
+        let reversed = vec![monitors[1].clone(), monitors[0].clone()];
+        let left_pos2 = badge_position(&reversed, Some("LEFT"), 40, 60, 52, 24).unwrap();
+        assert_eq!(left_pos2, (1, (-1880, 60)));
+        // key 失效回退剩余首屏。
+        let fallback = badge_position(&monitors[1..], Some("LEFT"), 40, 60, 52, 24).unwrap();
+        assert_eq!(fallback, (0, (40, 60)));
+        // 旧全局配置（config 校验允许 pos_x ≥ 0）：落在包含中心的显示器。
+        let legacy = badge_position(&monitors, None, 300, 500, 52, 24).unwrap();
+        assert_eq!(legacy, (1, (300, 500)));
+
+        let areas = area_rects(&monitors);
+        let (min, max) = badge_bounds_union(&areas, 52);
+        assert_eq!(min, (-1920, 0));
+        assert_eq!(max, (1280 - 52, 1080 - 52));
+    }
+
+    #[test]
+    fn badge_relocate_preserves_local_coords_across_reorder_and_fallback() {
+        let m0 = MonitorArea {
+            key: "DP-1".into(),
+            area: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 1920.0,
+                height: 1080.0,
+            },
+        };
+        let m1 = MonitorArea {
+            key: "HDMI-1".into(),
+            area: Rect {
+                x: -1280.0,
+                y: -200.0,
+                width: 1280.0,
+                height: 720.0,
+            },
+        };
+        // 徽章在 HDMI-1 局部 (1100, 640) -> 全局 (-180, 440)
+        let global = (-180, 440);
+        // 顺序变化：HDMI-1 排到第一，局部坐标不变，全局坐标跟着新原点走。
+        let reordered = vec![m1.clone(), m0.clone()];
+        let (idx, next) = badge_relocate(
+            &reordered,
+            &[m0.clone(), m1.clone()],
+            Some("HDMI-1"),
+            global,
+            52,
+        )
+        .unwrap();
+        assert_eq!(idx, 0);
+        assert_eq!(badge_local_in_area(reordered[0].area, next), (1100, 640));
+
+        // 拔插：HDMI-1 消失，回退当前列表首项（此时为原 m1 位置上的 DP-1 或 m0）并夹进区域。
+        let remaining = vec![m0.clone()];
+        let (idx, next) = badge_relocate(
+            &remaining,
+            &[m0.clone(), m1.clone()],
+            Some("HDMI-1"),
+            global,
+            52,
+        )
+        .unwrap();
+        assert_eq!(idx, 0);
+        assert_eq!(next, (1100, 640));
+        // 局部坐标超出剩余小屏时夹取，且不会落进空洞。
+        let tiny = MonitorArea {
+            key: "DP-2".into(),
+            area: Rect {
+                x: -800.0,
+                y: 0.0,
+                width: 800.0,
+                height: 600.0,
+            },
+        };
+        let (_, next) = badge_relocate(
+            std::slice::from_ref(&tiny),
+            &[m0, m1],
+            Some("HDMI-1"),
+            global,
+            52,
+        )
+        .unwrap();
+        assert_eq!(next, (-52, 548));
+    }
+
+    #[test]
+    fn pet_clamp_and_hotplug_relocation_cover_seams_holes_and_negative_origins() {
+        let left = MonitorArea {
+            key: "HDMI-1".into(),
+            area: Rect {
+                x: -1280.0,
+                y: 0.0,
+                width: 1280.0,
+                height: 720.0,
+            },
+        };
+        let right = MonitorArea {
+            key: "DP-1".into(),
+            area: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 1920.0,
+                height: 1080.0,
+            },
+        };
+        let rects = area_rects(&[left.clone(), right.clone()]);
+
+        // 跨接缝（x=0）处两侧可达范围重叠：接缝两侧身体位置都不会被夹回。
+        assert_eq!(
+            clamp_body_to_regions(&rects, (-20.0, 300.0), 240.0),
+            (-20.0, 300.0)
+        );
+        assert_eq!(
+            clamp_body_to_regions(&rects, (-200.0, 300.0), 240.0),
+            (-200.0, 300.0)
+        );
+        // 身体中心跨过 x=0 接缝瞬间全局坐标连续（-120.5 中心 -0.5 与 -119.5 中心 0.5 均原样通过）。
+        assert_eq!(
+            clamp_body_to_regions(&rects, (-120.5, 300.0), 240.0),
+            (-120.5, 300.0)
+        );
+        assert_eq!(
+            clamp_body_to_regions(&rects, (-119.5, 300.0), 240.0),
+            (-119.5, 300.0)
+        );
+
+        // 空洞点 (1600, -300) 不在任何屏内：身体中心落空洞时吸附到最近屏可达范围。
+        let above = MonitorArea {
+            key: "TOP".into(),
+            area: Rect {
+                x: 1920.0,
+                y: -600.0,
+                width: 1280.0,
+                height: 600.0,
+            },
+        };
+        let l_rects = vec![left.area, right.area, above.area];
+        assert_eq!(index_at_point(&l_rects, 1680.0, -312.5), -1);
+        let clamped = clamp_body_to_regions(&l_rects, (1560.0, -380.0), 240.0);
+        assert_eq!(clamped, (1779.0, -380.0));
+
+        // 同 key 几何变化/原点平移：保持显示器局部偏移。
+        let moved_left = MonitorArea {
+            key: "HDMI-1".into(),
+            area: Rect {
+                x: -1000.0,
+                y: -200.0,
+                width: 1600.0,
+                height: 900.0,
+            },
+        };
+        let body = (-1000.0 + 300.0, -200.0 + 250.0); // local (300, 250)
+        let (idx, next) = relocate_body_on_hotplug(
+            &[moved_left.clone(), right.clone()],
+            Some("HDMI-1"),
+            (-1280.0, 0.0),
+            (-1280.0 + 300.0, 0.0 + 250.0),
+            240.0,
+        )
+        .unwrap();
+        assert_eq!(idx, 0);
+        assert_eq!(
+            pet_local_in_area(moved_left.area, next),
+            pet_local_in_area(moved_left.area, body)
+        );
+
+        // 拔掉所在屏：回退首屏，保留局部坐标并夹进首屏边界。
+        let (idx, next) = relocate_body_on_hotplug(
+            std::slice::from_ref(&right),
+            Some("HDMI-1"),
+            (-1280.0, 0.0),
+            (-1280.0 + 1500.0, 250.0), // local x=1500 超出首屏宽度
+            240.0,
+        )
+        .unwrap();
+        assert_eq!(idx, 0);
+        assert_eq!(
+            next,
+            clamp_body_to_area(
+                right.area,
+                (right.area.x + 1500.0, right.area.y + 250.0),
+                240.0
+            )
+        );
+
+        // 旧配置无 key：按全局坐标找所在屏。
+        let (idx, _) = relocate_body_on_hotplug(
+            &[left.clone(), right.clone()],
+            None,
+            (0.0, 0.0),
+            (-500.0, 100.0),
+            240.0,
+        )
+        .unwrap();
+        assert_eq!(idx, 0);
+        assert!(
+            relocate_body_on_hotplug(&[], Some("DP-1"), (0.0, 0.0), (0.0, 0.0), 240.0).is_none()
+        );
+    }
+
+    #[test]
+    fn place_popup_in_area_matches_local_placement_and_clamps_to_target_monitor() {
+        let area = Rect {
+            x: -1920.0,
+            y: -300.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        // 锚点在负坐标屏中部偏下：AboveFirst 放上方，BelowFirst 视下方空间决定。
+        let anchor = (-1800, -100, 100, 80);
+        let toast = place_popup_in_area(anchor, area, (280, 60), PopupStyle::AboveFirst, 36);
+        assert_eq!(toast, (-1890, -196));
+        let panel = place_popup_in_area(anchor, area, (400, 300), PopupStyle::BelowFirst, 8);
+        assert_eq!(panel, (-1920, -12));
+        let anchor_low = (-1800, 700, 100, 80); // area 局部 y=1000，下方放不下翻到上方
+        let panel_above =
+            place_popup_in_area(anchor_low, area, (400, 300), PopupStyle::BelowFirst, 8);
+        assert_eq!(panel_above.1, 700 - 8 - 300);
+        // 空洞中的锚点解析到最近显示器。
+        let areas = vec![
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 800.0,
+                height: 600.0,
+            },
+            Rect {
+                x: 1200.0,
+                y: 0.0,
+                width: 800.0,
+                height: 600.0,
+            },
+        ];
+        assert_eq!(monitor_index_for_point(&areas, 1000.0, 300.0), Some(0));
+        assert_eq!(monitor_index_for_point(&areas, 1050.0, 300.0), Some(1));
     }
 
     #[test]

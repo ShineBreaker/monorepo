@@ -2,9 +2,11 @@
 
 use super::Actions;
 use super::BackendWindowTarget;
+use crate::displays;
 use crate::dsh_client::SessionEvent;
 use crate::i18n;
 use crate::icons::{self, Icon};
+use crate::pet::geometry::displays as gd;
 use bot_glance_core::backend::{BackendId, BotRunState};
 use gtk4::prelude::*;
 use gtk4::{Align, Box, EventControllerMotion, Label, Orientation, Window};
@@ -193,21 +195,26 @@ pub(super) fn remaining_at(deadline: Instant, now: Instant) -> Duration {
 
 /// 提醒条紧挨任意锚点矩形 `(x, y, w, h)`：优先在上方，放不下就翻到下方；
 /// 水平以锚点居中并钳制在屏幕内。
+#[cfg(test)]
 pub(super) fn place_rect(
     anchor: (i32, i32, i32, i32),
     screen: (i32, i32),
     toast: (i32, i32),
 ) -> (i32, i32) {
-    let max_x = (screen.0 - toast.0).max(0);
-    let x = (anchor.0 + anchor.2 / 2 - toast.0 / 2).clamp(0, max_x);
-    let above = anchor.1 - GAP - toast.1;
-    let below = anchor.1 + anchor.3 + GAP;
-    let y = if above >= 0 { above } else { below };
-    let max_y = (screen.1 - toast.1).max(0);
-    (x, y.clamp(0, max_y))
+    gd::place_popup_in_area(
+        anchor,
+        crate::pet::geometry::Rect {
+            x: 0.0,
+            y: 0.0,
+            width: f64::from(screen.0),
+            height: f64::from(screen.1),
+        },
+        toast,
+        gd::PopupStyle::AboveFirst,
+        GAP,
+    )
 }
 
-/// 提醒条紧挨徽章（正方形锚点）。
 #[cfg(test)]
 pub(super) fn place(
     badge: (i32, i32),
@@ -216,19 +223,6 @@ pub(super) fn place(
     toast: (i32, i32),
 ) -> (i32, i32) {
     place_rect((badge.0, badge.1, badge_size, badge_size), screen, toast)
-}
-
-/// 主显示器逻辑尺寸；提醒条定位用。
-pub(super) fn display_screen_size() -> (i32, i32) {
-    gtk4::gdk::Display::default()
-        .and_then(|display| {
-            display
-                .monitors()
-                .item(0)
-                .and_downcast::<gtk4::gdk::Monitor>()
-        })
-        .map(|monitor| monitor.geometry())
-        .map_or((0, 0), |geometry| (geometry.width(), geometry.height()))
 }
 
 /// 共享会话提醒条宿主：徽章与桌宠共用单例提醒条与队列逻辑。
@@ -264,7 +258,8 @@ impl ToastHost {
 
     fn show_toast(&self, notice: &Notice) {
         let toast = self.toast();
-        let at = place_rect((self.anchor)(), display_screen_size(), SIZE);
+        let at =
+            displays::popup_target_global((self.anchor)(), SIZE, gd::PopupStyle::AboveFirst, GAP);
         toast.show(notice, at);
     }
 
@@ -532,8 +527,7 @@ impl Toast {
             self.badge.set_visible(false);
         }
         *self.current.borrow_mut() = Some(notice.clone());
-        self.window.set_margin(Edge::Left, at.0);
-        self.window.set_margin(Edge::Top, at.1);
+        displays::place_window_at_global(&self.window, at);
         let generation = self.generation.get().wrapping_add(1);
         self.generation.set(generation);
         self.deadline.set(None);
