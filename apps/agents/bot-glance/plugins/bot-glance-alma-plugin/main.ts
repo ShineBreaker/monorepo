@@ -87,7 +87,7 @@ export function progressStepsFromHook(input) {
     const status = PROGRESS_STATUSES.has(rawStatus) ? rawStatus : 'pending';
     steps.push({ content, status });
   }
-  return steps.length > 0 ? steps : undefined;
+  return raw.length === 0 || steps.length > 0 ? steps : undefined;
 }
 
 /** 只提取白名单里的安全标识字段，绝不转发正文、提示词、工具参数或凭据。 */

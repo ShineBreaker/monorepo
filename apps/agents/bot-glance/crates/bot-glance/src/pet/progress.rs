@@ -165,9 +165,7 @@ impl ProgressUi {
         }
         self.expanded.set(expanded);
         *self.key.borrow_mut() = None;
-        if !expanded {
-            self.collapse.set_visible(false);
-        }
+        self.collapse.set_visible(expanded);
     }
 
     /// 接线：点按钮展开、点「收起」回到摘要；回调在状态变更后触发，由调用方重排布局。
@@ -283,7 +281,7 @@ mod tests {
     fn summary_only_replaces_busy_states() {
         assert!(summary_state(Some(WorkState::Working)));
         assert!(summary_state(Some(WorkState::Thinking)));
-        assert!(summary_state(None) == false);
+        assert!(!summary_state(None));
         for state in [
             WorkState::Waiting,
             WorkState::Success,

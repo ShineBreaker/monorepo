@@ -260,12 +260,6 @@
       "reason": "dsh-pet JSONC 反序列化诊断，仅日志（§3.2 配置解析诊断不本地化）"
     },
     {
-      "file": "crates/bot-glance-dsh-adapter/src/work_status.rs",
-      "item": "js_string",
-      "rule": "rust.english",
-      "reason": "JS String() 语义回退 \"[object Object]\"，非界面文案"
-    },
-    {
       "file": "crates/bot-glance-dsh-adapter/src/retry.rs",
       "item": "impl Display for RetryFailure",
       "reason": "RetryFailure Display 仅日志诊断，§3.2 明确延后本地化"
@@ -778,6 +772,18 @@
       "item": "DriverState::release_lock",
       "rule": "rust.english",
       "reason": "驱动协议状态机回给外部客户端的错误说明，随 DRIVER.md 契约，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "parse_steps",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance-backend-api/src/progress.rs",
+      "item": "js_string",
+      "rule": "rust.english",
+      "reason": "JS String() 语义回退 \"[object Object]\"，非界面文案"
     }
   ]
 }

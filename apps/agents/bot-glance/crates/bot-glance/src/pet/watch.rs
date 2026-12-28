@@ -488,16 +488,19 @@ impl WorkStatusMachine {
             let progress = parse_progress(&event.data);
             // 无条件缓存：工具跑完要靠它把气泡恢复回来。
             self.last_todo.insert(session_id.clone(), text.clone());
-            // 工具正在执行时不覆盖气泡。
+            // 工具执行中只更新清单，具体工具文案仍然保留。
+            if self.store.has(&session_id) {
+                self.store.set_progress(&session_id, progress, now_ms);
+            }
             if self
                 .tools_in_flight
                 .get(&session_id)
                 .is_some_and(|ledger| !ledger.is_empty())
             {
+                self.publish(now, outputs);
                 return;
             }
             if self.store.has(&session_id) {
-                self.store.set_progress(&session_id, progress, now_ms);
                 self.store.set_task(&session_id, text, now_ms);
                 self.publish(now, outputs);
             }

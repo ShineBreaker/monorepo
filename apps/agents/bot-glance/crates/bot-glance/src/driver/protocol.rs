@@ -516,7 +516,7 @@ fn parse_steps(object: &Map<String, Value>) -> Result<Option<ProgressList>, Prot
         }
     }
     Ok(if raw.is_empty() {
-        None
+        Some(ProgressList::default())
     } else {
         parse_progress(&Value::Array(raw.clone()))
     })
