@@ -295,6 +295,7 @@ impl FlowPort for PetPort<'_> {
                 facing,
                 moves: &self.entry.animations.moves,
                 is_flying: self.is_flying,
+                areas: None,
                 on_play: &mut |name: &str| played = Some(name.to_owned()),
                 on_commit: &mut |commit: WalkCommit| committed = Some(commit),
             };
@@ -1200,6 +1201,7 @@ impl PetInstance {
                 facing,
                 moves: &self.config.entry.animations.moves,
                 is_flying: false,
+                areas: None,
                 on_play: &mut |name: &str| played = Some(name.to_owned()),
                 on_commit: &mut |commit: WalkCommit| committed = Some(commit),
             };
@@ -1270,6 +1272,7 @@ impl PetInstance {
                 facing,
                 moves: &self.config.entry.animations.moves,
                 is_flying: false,
+                areas: None,
                 on_play: &mut |name: &str| played = Some(name.to_owned()),
                 on_commit: &mut |commit: WalkCommit| committed = Some(commit),
             };
@@ -1783,6 +1786,7 @@ impl PetInstance {
                 facing,
                 moves: &self.config.entry.animations.moves,
                 is_flying,
+                areas: None,
                 on_play: &mut |name: &str| played = Some(name.to_owned()),
                 on_commit: &mut |commit: WalkCommit| committed = Some(commit),
             };

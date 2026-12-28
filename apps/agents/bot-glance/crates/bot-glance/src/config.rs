@@ -66,6 +66,9 @@ pub struct WidgetConfig {
     pub long_press_ms: u64,
     pub pos_x: i32,
     pub pos_y: i32,
+    /// 可选显示器稳定标识；存在时 `pos_x`/`pos_y` 为该显示器局部坐标，缺省兼容旧全局坐标。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<String>,
     pub icon_path: String,
     pub done_toast_secs: u64,
 }
@@ -118,16 +121,18 @@ pub struct PetConfig {
     pub ds_bot_endpoint: String,
     /// DS-Bot API Bearer token；留空时读 `DS_BOT_API_TOKEN` 环境变量。
     pub ds_bot_token: String,
-    /// `[pet.positions.<id>]`：body 画布左上角相对主输出的逻辑像素。
+    /// `[pet.positions.<id>]`：指定 `monitor` 时为该显示器局部坐标，否则为相对主输出的旧全局逻辑像素。
     pub positions: BTreeMap<String, PetPosition>,
 }
 
-/// 单个桌宠实例的持久化位置（body 画布左上角逻辑像素）。
+/// 单个桌宠实例的持久化位置。
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct PetPosition {
     pub x: i32,
     pub y: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<String>,
 }
 
 /// 界面语言配置：`language` 仅接受 `"zh-CN"`、`"en"` 或 `"auto"`；重启生效。
@@ -284,6 +289,7 @@ impl Default for WidgetConfig {
             long_press_ms: 280,
             pos_x: -1,
             pos_y: -1,
+            monitor: None,
             icon_path: String::new(),
             done_toast_secs: 6,
         }
@@ -546,6 +552,9 @@ impl Config {
         check_range("widget.done_toast_secs", self.widget.done_toast_secs, 0, 60)?;
         check_range("widget.pos_x", self.widget.pos_x, -1, 32768)?;
         check_range("widget.pos_y", self.widget.pos_y, -1, 32768)?;
+        if let Some(key) = self.widget.monitor.as_deref() {
+            validate_monitor_key("widget.monitor", key)?;
+        }
         if !matches!(self.pet.mode.as_str(), "pet" | "badge" | "hidden") {
             return Err(ConfigError::OutOfRange {
                 field: "pet.mode",
@@ -629,6 +638,9 @@ impl Config {
             }
             check_range("pet.positions", position.x, -32768, 32768)?;
             check_range("pet.positions", position.y, -32768, 32768)?;
+            if let Some(key) = position.monitor.as_deref() {
+                validate_monitor_key("pet.positions", key)?;
+            }
         }
         if !matches!(self.dsh.frontend.as_str(), "dsh-glance") {
             return Err(ConfigError::OutOfRange {
@@ -730,11 +742,57 @@ fn write_document(path: &Path, document: &toml::Value) -> Result<(), ConfigError
     Ok(())
 }
 
+fn validate_monitor_key(field: &'static str, key: &str) -> Result<(), ConfigError> {
+    if key.is_empty()
+        || key.chars().count() > 128
+        || key.chars().any(char::is_control)
+        || key.trim() != key
+    {
+        return Err(ConfigError::OutOfRange {
+            field,
+            message:
+                "monitor key must be 1..=128 visible characters without surrounding whitespace"
+                    .to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn set_optional_toml_string(
+    table: &mut toml::map::Map<String, toml::Value>,
+    key: &str,
+    value: Option<&str>,
+) {
+    match value {
+        Some(value) => {
+            table.insert(key.to_owned(), toml::Value::String(value.to_owned()));
+        }
+        None => {
+            table.remove(key);
+        }
+    }
+}
+
 pub fn save_widget_position(
     path: impl AsRef<Path>,
     pos_x: i32,
     pos_y: i32,
 ) -> Result<(), ConfigError> {
+    save_widget_position_on_monitor(path, None, pos_x, pos_y)
+}
+
+/// 保存徽章位置；`monitor` 为 Some 时 pos_x/pos_y 是该显示器局部坐标，为 None 时写旧全局字段并清除 monitor。
+pub fn save_widget_position_on_monitor(
+    path: impl AsRef<Path>,
+    monitor: Option<&str>,
+    pos_x: i32,
+    pos_y: i32,
+) -> Result<(), ConfigError> {
+    check_range("widget.pos_x", pos_x, -1, 32768)?;
+    check_range("widget.pos_y", pos_y, -1, 32768)?;
+    if let Some(key) = monitor {
+        validate_monitor_key("widget.monitor", key)?;
+    }
     let path = path.as_ref();
     let mut document = read_or_default_document(path)?;
     let root = document
@@ -746,6 +804,7 @@ pub fn save_widget_position(
     let widget = widget
         .as_table_mut()
         .ok_or(ConfigError::InvalidDocument("widget must be a table"))?;
+    set_optional_toml_string(widget, "monitor", monitor);
     widget.insert("pos_x".to_owned(), toml::Value::Integer(i64::from(pos_x)));
     widget.insert("pos_y".to_owned(), toml::Value::Integer(i64::from(pos_y)));
     write_document(path, &document)
@@ -763,14 +822,28 @@ fn validate_pet_position(pet_id: &str, x: i32, y: i32) -> Result<(), ConfigError
     Ok(())
 }
 
-/// 把某个桌宠的 body 位置写进 `[pet.positions.<id>]`，保留其它表/键/未知表。
+/// 把某个桌宠的 body 全局位置写进 `[pet.positions.<id>]`（旧兼容接口，不携带 monitor key）。
 pub fn save_pet_position(
     path: impl AsRef<Path>,
     pet_id: &str,
     x: i32,
     y: i32,
 ) -> Result<(), ConfigError> {
+    save_pet_position_on_monitor(path, pet_id, None, x, y)
+}
+
+/// 按显示器保存桌宠局部位置（`monitor` = None 时按全局坐标写并清除 monitor 字段），保留未知键。
+pub fn save_pet_position_on_monitor(
+    path: impl AsRef<Path>,
+    pet_id: &str,
+    monitor: Option<&str>,
+    x: i32,
+    y: i32,
+) -> Result<(), ConfigError> {
     validate_pet_position(pet_id, x, y)?;
+    if let Some(key) = monitor {
+        validate_monitor_key("pet.positions", key)?;
+    }
     let path = path.as_ref();
     let mut document = read_or_default_document(path)?;
     let root = document
@@ -796,6 +869,7 @@ pub fn save_pet_position(
     let entry = entry.as_table_mut().ok_or(ConfigError::InvalidDocument(
         "pet.positions.<id> must be a table",
     ))?;
+    set_optional_toml_string(entry, "monitor", monitor);
     entry.insert("x".to_owned(), toml::Value::Integer(i64::from(x)));
     entry.insert("y".to_owned(), toml::Value::Integer(i64::from(y)));
     write_document(path, &document)
@@ -834,8 +908,9 @@ pub fn clear_pet_position(path: impl AsRef<Path>, pet_id: &str) -> Result<(), Co
 #[cfg(test)]
 mod tests {
     use super::{
-        clear_pet_position, save_pet_position, save_widget_position, AdditionalBackendConfig,
-        CompanionMode, Config, ConfigError,
+        clear_pet_position, save_pet_position, save_pet_position_on_monitor, save_widget_position,
+        save_widget_position_on_monitor, AdditionalBackendConfig, CompanionMode, Config,
+        ConfigError,
     };
     use crate::i18n::read_language_setting;
     use std::collections::{BTreeMap, HashMap};
@@ -1840,5 +1915,65 @@ flag = true
                 ..
             }
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn monitor_qualified_positions_roundtrip_and_clear_cleanly() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = temp_file();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "[widget]\npos_x = 1\npos_y = 2\nhand = \"keep\"\n\n[pet.positions.main]\nx = 5\ny = 6\nhair = \"blue\"\n",
+        )
+        .unwrap();
+
+        save_widget_position_on_monitor(&path, Some("DP-2"), 120, 45).unwrap();
+        let cfg = Config::load_from_path_with_env(&path, |_| None).unwrap();
+        assert_eq!(cfg.widget.monitor.as_deref(), Some("DP-2"));
+        assert_eq!((cfg.widget.pos_x, cfg.widget.pos_y), (120, 45));
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+
+        save_pet_position_on_monitor(&path, "main", Some("DP-2"), -15, 220).unwrap();
+        let cfg = Config::load_from_path_with_env(&path, |_| None).unwrap();
+        assert_eq!(cfg.pet.positions["main"].monitor.as_deref(), Some("DP-2"));
+        assert_eq!(
+            (cfg.pet.positions["main"].x, cfg.pet.positions["main"].y),
+            (-15, 220)
+        );
+        let doc: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(doc["widget"]["hand"].as_str(), Some("keep"));
+        assert_eq!(
+            doc["pet"]["positions"]["main"]["hair"].as_str(),
+            Some("blue")
+        );
+
+        // 旧接口写回时清掉 monitor，避免旧全局坐标被误读成局部坐标。
+        save_widget_position(&path, 30, 40).unwrap();
+        save_pet_position(&path, "main", 50, 60).unwrap();
+        let cfg = Config::load_from_path_with_env(&path, |_| None).unwrap();
+        assert_eq!(cfg.widget.monitor, None);
+        assert_eq!(cfg.pet.positions["main"].monitor, None);
+        assert_eq!(cfg.widget.pos_x, 30);
+        let doc2: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(doc2["widget"]["hand"].as_str(), Some("keep"));
+        assert_eq!(
+            doc2["pet"]["positions"]["main"]["hair"].as_str(),
+            Some("blue")
+        );
+        assert!(doc2["widget"].get("monitor").is_none());
+        assert!(doc2["pet"]["positions"]["main"].get("monitor").is_none());
+
+        for bad in ["", " DP-1", "DP-1 ", "DP\n1"] {
+            assert!(save_widget_position_on_monitor(&path, Some(bad), 1, 2).is_err());
+            assert!(save_pet_position_on_monitor(&path, "main", Some(bad), 1, 2).is_err());
+            let toml = format!("[widget]\nmonitor = {bad:?}\npos_x = 1\npos_y = 2\n");
+            assert_out_of_range(&toml, "widget.monitor");
+        }
+        let long_key = "x".repeat(129);
+        assert!(save_pet_position_on_monitor(&path, "main", Some(&long_key), 1, 2).is_err());
+        let _ = fs::remove_file(path.parent().unwrap());
     }
 }

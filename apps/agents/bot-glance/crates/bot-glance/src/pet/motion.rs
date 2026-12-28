@@ -7,9 +7,10 @@ use super::config::Facing;
 use super::geometry::PetMetrics;
 use super::physics::{
     body_pixel_box, collide_pet, decide_release, ease_tilt_deg, flight_tilt_deg, impact_anim_ready,
-    overlap_push, rects_overlap, spring_step, squash_scale, throw_frame, trim_trail, ContactEdge,
-    DragSample, PetCollider, PhysicsParams, ReleaseDecision, ReleaseInput, ThrowBounds, ThrowHit,
-    ThrowState, SQ_DURATION_MS, SQ_SQUASH,
+    overlap_push, rects_overlap, screen_of_box, spring_step, squash_scale, throw_frame,
+    throw_frame_region, trim_trail, ContactEdge, DragSample, PetCollider, PhysicsParams,
+    ReleaseDecision, ReleaseInput, ThrowBounds, ThrowHit, ThrowSpace, ThrowState, SQ_DURATION_MS,
+    SQ_SQUASH,
 };
 use super::pickers::pick;
 use std::time::{Duration, Instant};
@@ -440,6 +441,7 @@ pub struct FlightDriver {
     bounds: ThrowBounds,
     physics: PhysicsParams,
     prev_grounded: bool,
+    space: Option<ThrowSpace>,
 }
 
 impl Default for FlightDriver {
@@ -454,6 +456,7 @@ impl Default for FlightDriver {
             },
             physics: PhysicsParams::default(),
             prev_grounded: false,
+            space: None,
         }
     }
 }
@@ -476,9 +479,37 @@ impl FlightDriver {
         self.state = Some(ThrowState { x, y, vx, vy });
         self.bounds = *bounds;
         self.physics = *p;
+        self.space = None;
         self.prev_grounded = false;
     }
 
+    /// 多屏空间起飞：边界与缝隙跨越按各显示器区域集合逐帧求值。
+    pub fn start_in_space(
+        &mut self,
+        x: f64,
+        y: f64,
+        vx: f64,
+        vy: f64,
+        space: &ThrowSpace,
+        p: &PhysicsParams,
+    ) {
+        self.state = Some(ThrowState { x, y, vx, vy });
+        self.bounds = region_bounds_at(space, x, y);
+        self.physics = *p;
+        self.space = Some(space.clone());
+        self.prev_grounded = false;
+    }
+
+    /// 显示器热插拔后更新多屏空间（保留当前位置与速度，不重置飞行状态）。
+    pub fn update_space(&mut self, space: &ThrowSpace) {
+        if self.space.is_none() {
+            return;
+        }
+        self.space = Some(space.clone());
+        if let Some(state) = self.state {
+            self.bounds = region_bounds_at(space, state.x, state.y);
+        }
+    }
     /// 改写当前绝对速度（碰撞结算用）。
     pub fn set_velocity(&mut self, vx: f64, vy: f64) {
         if let Some(state) = &mut self.state {
@@ -518,10 +549,30 @@ impl FlightDriver {
             return FlightStep::default();
         };
         let falling_vy = state.vy;
-        let res = throw_frame(&state, dt, &self.bounds, &self.physics, None);
-        self.state = Some(res.state);
-        let hit_floor = res.contacts.contains(&ContactEdge::Floor);
-        let near_floor = res.state.y >= self.bounds.max_y - 1.0;
+        let (next_state, contacts, at_rest, hit, floor_max_y) =
+            if let Some(space) = self.space.as_ref().filter(|s| !s.areas.is_empty()) {
+                let res = throw_frame_region(&state, dt, space, &self.physics, -1, None);
+                self.bounds = region_bounds_at(space, res.state.x, res.state.y);
+                (
+                    res.state,
+                    res.contacts,
+                    res.at_rest,
+                    res.hit,
+                    self.bounds.max_y,
+                )
+            } else {
+                let res = throw_frame(&state, dt, &self.bounds, &self.physics, None);
+                (
+                    res.state,
+                    res.contacts,
+                    res.at_rest,
+                    res.hit,
+                    self.bounds.max_y,
+                )
+            };
+        self.state = Some(next_state);
+        let hit_floor = contacts.contains(&ContactEdge::Floor);
+        let near_floor = next_state.y >= floor_max_y - 1.0;
         let landing_vy = if hit_floor && !self.prev_grounded {
             Some(falling_vy)
         } else {
@@ -529,13 +580,13 @@ impl FlightDriver {
         };
         self.prev_grounded = (hit_floor || self.prev_grounded) && near_floor;
         FlightStep {
-            box_pos: (res.state.x, res.state.y),
-            velocity: (res.state.vx, res.state.vy),
+            box_pos: (next_state.x, next_state.y),
+            velocity: (next_state.vx, next_state.vy),
             hit_floor,
-            at_rest: res.at_rest,
+            at_rest,
             disturbed: false,
             landing_vy,
-            impact: res.hit,
+            impact: hit,
         }
     }
 
@@ -545,6 +596,22 @@ impl FlightDriver {
     }
 }
 
+fn region_bounds_at(space: &ThrowSpace, x: f64, y: f64) -> ThrowBounds {
+    let index = screen_of_box(space, x, y);
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| space.bounds.get(i))
+        .or_else(|| space.bounds.first())
+        .copied()
+        .unwrap_or(ThrowBounds {
+            min_x: 0.0,
+            min_y: 0.0,
+            max_x: 0.0,
+            max_y: 0.0,
+        })
+}
+
+/// 挤压状态：开始时刻与下压幅度。
 /// 挤压状态：开始时刻与下压幅度。
 #[derive(Clone, Debug)]
 pub struct SquashState {
@@ -2043,5 +2110,73 @@ mod tests {
             assert_eq!(*commits.borrow(), [(0.5, 0.5)]);
             assert_eq!(took_over.get(), 1);
         }
+    }
+
+    #[test]
+    fn region_flight_crosses_seam_bounces_outer_wall_and_survives_unplug() {
+        use crate::pet::geometry::Rect;
+        let p = PhysicsParams::default();
+        let a = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 800.0,
+        };
+        let b = Rect {
+            x: 1000.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 800.0,
+        };
+        let space = super::super::physics::throw_space(&[a, b], None, 200.0, 0.0);
+        let mut flight = FlightDriver::new();
+        flight.start_in_space(780.0, 200.0, 1800.0, 0.0, &space, &p);
+        let mut crossed = false;
+        for _ in 0..90 {
+            let step = flight.step(1.0 / 60.0);
+            if step.box_pos.0 > 950.0 {
+                crossed = true;
+            }
+            if crossed {
+                break;
+            }
+        }
+        assert!(crossed, "throw flies across a seamless monitor boundary");
+
+        // 继续飞行最终落在右侧最外缘内部（B 的 max_x = 2000-200 = 1800 附近）。
+        for _ in 0..400 {
+            let step = flight.step(1.0 / 60.0);
+            assert!(
+                step.box_pos.0 <= 1800.5,
+                "never tunnels past outer right wall: {}",
+                step.box_pos.0
+            );
+            if step.at_rest {
+                break;
+            }
+        }
+        assert!(flight.current_state().unwrap().x <= 1800.5);
+
+        // 热拔插拔掉右屏：更新空间后从当前位置回落并停在剩余 A 屏地板内。
+        let only_a = super::super::physics::throw_space(&[a], None, 200.0, 0.0);
+        let mut flight2 = FlightDriver::new();
+        flight2.start_in_space(1500.0, 100.0, 200.0, 50.0, &space, &p);
+        for _ in 0..10 {
+            flight2.step(1.0 / 60.0);
+        }
+        flight2.update_space(&only_a);
+        let mut settled_on_a = false;
+        for _ in 0..600 {
+            let step = flight2.step(1.0 / 60.0);
+            if step.at_rest {
+                let cy = step.box_pos.1 + 56.0;
+                settled_on_a = step.box_pos.0 + 100.0 <= a.width && cy <= a.height + 1.0;
+                break;
+            }
+        }
+        assert!(
+            settled_on_a,
+            "after unplug, pet settles on remaining monitor"
+        );
     }
 }
