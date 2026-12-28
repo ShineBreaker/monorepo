@@ -1,4 +1,6 @@
 {
+  "common.quota_source_usagebar": "AI UsageBar",
+  "common.quota_source_magpie": "Magpie",
   "core.cli.eval_denied": "Refused: requires BOT_GLANCE_DEBUG to include eval (e.g. BOT_GLANCE_DEBUG=1,eval)",
   "core.cli.eval_failed": "Page did not respond: {error}",
   "core.cli.eval_missing_script": "--eval requires a script",

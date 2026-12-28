@@ -1,4 +1,6 @@
 {
+  "common.quota_source_usagebar": "AI UsageBar",
+  "common.quota_source_magpie": "Magpie",
   "core.cli.eval_denied": "已拒绝：需设置 BOT_GLANCE_DEBUG 包含 eval（例如 BOT_GLANCE_DEBUG=1,eval）",
   "core.cli.eval_failed": "页面未响应：{error}",
   "core.cli.eval_missing_script": "--eval 缺少脚本参数",
