@@ -73,10 +73,91 @@ const MEME_THUMB_PX: i32 = 72;
 /// 上移到 `0.050` 留出干净呼吸间隙，同时避免远离角色。
 const BUBBLE_OVERLAP_RATIO: f64 = 0.050;
 
+/// 气泡底部小尖角（对话气泡感）的绘制尺寸（逻辑像素）：宽 24、高 9，水平居中贴在气泡底边。
+/// 尖角占住 `bubble_strip_bottom` 下方这 9px，气泡本体因此自然上移同样的高度。
+const BUBBLE_TAIL_WIDTH: i32 = 24;
+const BUBBLE_TAIL_HEIGHT: i32 = 9;
+
 fn bubble_strip_bottom(layout: &PetLayout) -> i32 {
     (layout.body_offset.1 + layout.body_size.0 * BUBBLE_OVERLAP_RATIO)
         .round()
         .max(1.0) as i32
+}
+
+/// 气泡底部小尖角的控件：尺寸固定、不吃指针事件、自身不带背景，颜色交给 `.dsh-pet-tail` 的
+/// CSS `color`（与气泡背景同色的令牌），所以明暗主题切换时自动跟随。
+fn create_bubble_tail() -> gtk4::DrawingArea {
+    let tail = gtk4::DrawingArea::new();
+    tail.set_content_width(BUBBLE_TAIL_WIDTH);
+    tail.set_content_height(BUBBLE_TAIL_HEIGHT);
+    // GtkDrawingArea 的 content size 不参与 GtkWidget.measure；显式 size request 才能把这个绘制盒
+    // 真正占进气泡列的布局（也保证列表组件不会被尖角挤动）。
+    tail.set_size_request(BUBBLE_TAIL_WIDTH, BUBBLE_TAIL_HEIGHT);
+    tail.set_halign(gtk4::Align::Center);
+    tail.set_valign(gtk4::Align::Start);
+    tail.set_can_target(false);
+    tail.add_css_class("dsh-pet-tail");
+    tail.set_draw_func(draw_bubble_tail);
+    tail.set_visible(false);
+    tail
+}
+
+/// 画气泡底部的小尖角：上边整条贴住气泡底边，左右边缘内收成柔和的凹曲线，尖端略带圆角。
+///
+/// 颜色取 `.dsh-pet-tail` 的 `color`（`style.rs` 把令牌 `{surface}` 绑在这条规则上，与气泡背景同色），
+/// 所以明暗主题切换时自动跟随，不需要在这里判断主题。
+fn draw_bubble_tail(area: &gtk4::DrawingArea, cr: &gtk4::cairo::Context, width: i32, height: i32) {
+    paint_bubble_tail(cr, area.color(), width, height);
+}
+
+/// 尖角的实际绘制（与取色分开，测试里可以直接画到 ImageSurface 上验证几何）。
+fn paint_bubble_tail(cr: &gtk4::cairo::Context, color: gtk4::gdk::RGBA, width: i32, height: i32) {
+    let width = f64::from(width).max(1.0);
+    let height = f64::from(height).max(1.0);
+    cr.set_source_rgba(
+        f64::from(color.red()),
+        f64::from(color.green()),
+        f64::from(color.blue()),
+        f64::from(color.alpha()),
+    );
+    let center = width / 2.0;
+    let half = width / 2.0;
+    // 顶边画到控件框外 1px：自身裁剪给出硬边，避免与气泡底边之间露出一行半透明发丝缝。
+    let top = -1.0;
+    let tip = (height * 0.18).max(1.0);
+    let tip_y = height - tip;
+    cr.new_path();
+    cr.move_to(center - half, top);
+    cr.line_to(center + half, top);
+    // 右边缘：先保持气泡底边的宽度再向内收，收势沿着曲线走到尖端。
+    cr.curve_to(
+        center + half,
+        height * 0.55,
+        center + half * 0.35,
+        height * 0.78,
+        center + tip,
+        tip_y,
+    );
+    // 圆润的尖端：两个控制点压在控件下沿，尖端不会越出绘制区。
+    cr.curve_to(
+        center + tip * 0.5,
+        height,
+        center - tip * 0.5,
+        height,
+        center - tip,
+        tip_y,
+    );
+    // 左边缘是右边缘的镜像。
+    cr.curve_to(
+        center - half * 0.35,
+        height * 0.78,
+        center - half,
+        height * 0.55,
+        center - half,
+        top,
+    );
+    cr.close_path();
+    let _ = cr.fill();
 }
 
 /// 图片平移（角色在窗口内的局部偏移）与朝向/倾斜/挤压合成矩阵：主窗口与跨屏辅助窗口共用同一公式。
@@ -500,6 +581,10 @@ pub struct PetInstance {
     /// 气泡旁的只读清单：展开按钮 + 清单面板（挂在与气泡同一条 strip 里）。
     progress_ui: Rc<progress::ProgressUi>,
     bubble_box: gtk4::Box,
+    /// 气泡本体与底部小尖角的紧贴容器（spacing 0，挂在 `bubble_strip` 的内容列里）。
+    bubble_column: gtk4::Box,
+    /// 气泡底部小尖角：自己不吃指针事件，显隐由 `set_bubble_visible` 与气泡本体一起切换。
+    bubble_tail: gtk4::DrawingArea,
     bubble_picture: gtk4::Picture,
     bubble_text: gtk4::Stack,
     bubble_labels: [gtk4::Label; 2],
@@ -685,6 +770,16 @@ impl PetInstance {
             );
         }
 
+        // 气泡底部小尖角：与气泡背景同色，水平居中贴在气泡底边。它自己不吃指针事件；
+        // 气泡能不能点是气泡本体与 Wayland 输入区的事。
+        let bubble_tail = create_bubble_tail();
+        // `content` 的 spacing 是清单控件与气泡之间的间隙，不能插进气泡和尖角之间；
+        // 用零间距的包裹列把气泡本体与尖角紧贴在一起，再整列放进 `content`。
+        let bubble_column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        bubble_column.set_vexpand(false);
+        bubble_column.append(&bubble_box);
+        bubble_column.append(&bubble_tail);
+
         let progress_ui = progress::ProgressUi::new();
         let bubble_strip = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         bubble_strip.set_halign(gtk4::Align::Start);
@@ -697,7 +792,7 @@ impl PetInstance {
         content.set_valign(gtk4::Align::End);
         content.append(progress_ui.panel_widget());
         content.append(progress_ui.toggle_widget());
-        content.append(&bubble_box);
+        content.append(&bubble_column);
         bubble_strip.append(&content);
         bubble_strip.set_visible(false);
 
@@ -768,6 +863,8 @@ impl PetInstance {
             bubble_strip,
             progress_ui,
             bubble_box,
+            bubble_column,
+            bubble_tail,
             bubble_picture,
             bubble_text,
             bubble_labels,
@@ -851,7 +948,7 @@ impl PetInstance {
         } else {
             self.crop_mode.set(true);
             self.bubble_strip.set_visible(false);
-            self.bubble_box.set_visible(false);
+            self.set_bubble_visible(false);
             self.bubble_rect.set(None);
             self.bubble_clickable.set(false);
             let (x, y, width, height) = rect;
@@ -1294,10 +1391,17 @@ impl PetInstance {
         *self.bubble_image_key.borrow_mut() = key;
     }
 
+    /// 气泡本体与底部小尖角一起显隐：任何地方都走这里，别单独动 `bubble_box`，
+    /// 否则只有清单控件（或什么都不显示）时会出现一个没有气泡的孤立尖角。
+    fn set_bubble_visible(&self, visible: bool) {
+        self.bubble_box.set_visible(visible);
+        self.bubble_tail.set_visible(visible);
+    }
+
     fn sync_bubble_ui(&self, _now: Instant) {
         if self.crop_mode.get() {
             if self.bubble_box.is_visible() || self.bubble_strip.is_visible() {
-                self.bubble_box.set_visible(false);
+                self.set_bubble_visible(false);
                 self.bubble_strip.set_visible(false);
             }
             self.sync_bubble_image(None);
@@ -1338,14 +1442,14 @@ impl PetInstance {
             }
             self.sync_bubble_image(image.as_deref());
             self.bubble_box.set_can_target(clickable);
-            self.bubble_box.set_visible(true);
+            self.set_bubble_visible(true);
             self.bubble_strip.set_visible(true);
             self.bubble_clickable.set(clickable);
             self.sync_progress_ui(true);
             self.update_bubble_rect();
         } else {
             if self.bubble_box.is_visible() || self.bubble_strip.is_visible() {
-                self.bubble_box.set_visible(false);
+                self.set_bubble_visible(false);
                 self.bubble_strip.set_visible(false);
             }
             self.sync_bubble_image(None);
@@ -1366,7 +1470,11 @@ impl PetInstance {
         };
         let available = if list.is_some() {
             let layout = self.layout.borrow().clone();
-            let bubble_height = self.bubble_box.measure(gtk4::Orientation::Vertical, -1).1;
+            // 气泡列 = 气泡本体 + 底部小尖角：面板要让开整列，别压到尖角上。
+            let bubble_height = self
+                .bubble_column
+                .measure(gtk4::Orientation::Vertical, -1)
+                .1;
             bubble_strip_bottom(&layout) - bubble_height - progress::PANEL_GAP
         } else {
             0
@@ -5604,6 +5712,117 @@ mod tests {
         let with_tall_bubble = super::toast_anchor_for(body, Some((1300, 610, 200, 110)));
         assert_eq!(with_tall_bubble.1, 610);
         assert_eq!(with_tall_bubble.1 + with_tall_bubble.3, body.1 + body.3);
+    }
+
+    #[test]
+    fn bubble_tail_tapers_from_the_bubble_edge_to_a_centered_tip() {
+        use gtk4::cairo::{Context, Format, ImageSurface};
+
+        let (width, height) = (super::BUBBLE_TAIL_WIDTH, super::BUBBLE_TAIL_HEIGHT);
+        let mut surface =
+            ImageSurface::create(Format::ARgb32, width, height).expect("tail image surface");
+        let cr = Context::new(&surface).expect("tail cairo context");
+        // 用纯红画一遍：顺带验证填充色确实来自传入的颜色（界面里是 `.dsh-pet-tail` 的 `color`）。
+        super::paint_bubble_tail(&cr, gtk4::gdk::RGBA::new(1.0, 0.0, 0.0, 1.0), width, height);
+        drop(cr);
+        surface.flush();
+        let stride = surface.stride() as usize;
+        let data = surface.data().expect("tail pixels");
+        let pixel = |x: i32, y: i32| -> u32 {
+            let offset = y as usize * stride + x as usize * 4;
+            u32::from_ne_bytes([
+                data[offset],
+                data[offset + 1],
+                data[offset + 2],
+                data[offset + 3],
+            ])
+        };
+        // 抗锯齿下的“覆盖宽度”与水平质心：不去猜阈值，直接把 alpha 当覆盖度累加。
+        let row_coverage = |y: i32| -> (f64, f64) {
+            let mut cover = 0.0;
+            let mut moment = 0.0;
+            for x in 0..width {
+                let alpha = f64::from((pixel(x, y) >> 24) & 0xFF) / 255.0;
+                cover += alpha;
+                moment += alpha * (f64::from(x) + 0.5);
+            }
+            (cover, moment / cover.max(f64::EPSILON))
+        };
+
+        // 顶边整条贴住气泡底边：不留缝，也不比 24px 更宽。
+        let (top_cover, top_center) = row_coverage(0);
+        assert!(
+            (top_cover - f64::from(width)).abs() < 1.0,
+            "top edge should cover the full {width}px bubble edge, got {top_cover}"
+        );
+        let center_line = f64::from(width) / 2.0;
+        assert!(
+            (top_center - center_line).abs() < 0.5,
+            "top edge should be centered on the bubble, got {top_center}"
+        );
+
+        // 每往下一行都收窄、始终压在中线上：尖角不会越出气泡底边，也不会歪。
+        let mut previous = top_cover;
+        for y in 1..height {
+            let (cover, center) = row_coverage(y);
+            assert!(
+                cover > 0.0,
+                "tail row {y} should still be filled all the way to the tip"
+            );
+            assert!(
+                cover <= previous + 0.05,
+                "tail row {y} grew wider than the row above ({previous} -> {cover})"
+            );
+            assert!(
+                (center - center_line).abs() < 1.0,
+                "tail row {y} drifted off the bubble centre ({center})"
+            );
+            previous = cover;
+        }
+        // 尖端收成一个点，且左右下角留空（没有把 24x9 整块涂满）。
+        let (tip_cover, _) = row_coverage(height - 1);
+        assert!(
+            tip_cover < 4.0,
+            "the bottom row should taper to a point, got {tip_cover}px of coverage"
+        );
+        assert_eq!(
+            pixel(0, height - 1),
+            0,
+            "the bottom-left corner stays clear"
+        );
+        assert_eq!(
+            pixel(width - 1, height - 1),
+            0,
+            "the bottom-right corner stays clear"
+        );
+
+        // 填充色就是传进来的颜色（ARGB32 里高 8 位是 alpha、接着是 R/G/B）。
+        let sample = pixel(width / 2, 0);
+        assert_eq!((sample >> 24) & 0xFF, 0xFF, "tail should be opaque");
+        assert_eq!(
+            (sample >> 16) & 0xFF,
+            0xFF,
+            "red channel comes from the token"
+        );
+        assert_eq!(sample & 0x0000_FFFF, 0, "green/blue channels stay at zero");
+    }
+
+    #[test]
+    fn bubble_tail_widget_is_passive_and_sized_for_the_bubble_edge() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let tail = super::create_bubble_tail();
+            assert!(tail.has_css_class("dsh-pet-tail"));
+            assert!(!tail.can_target(), "the tail must never eat pointer events");
+            assert!(!tail.is_visible(), "the tail starts hidden with its bubble");
+            assert_eq!(
+                (
+                    tail.property::<i32>("width-request"),
+                    tail.property::<i32>("height-request")
+                ),
+                (super::BUBBLE_TAIL_WIDTH, super::BUBBLE_TAIL_HEIGHT),
+                "the tail reserves exactly its 24x9 drawing box"
+            );
+        });
     }
 
     #[test]
