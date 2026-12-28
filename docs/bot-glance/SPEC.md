@@ -600,7 +600,8 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - 如实说明 Alma 限制：Alma 不提供 approvals/questions 协议（`BackendCapabilities.approvals` / `questions` 均为 `false`，`respond_action` 返回 `Unavailable`）；取消生成经 WS `/ws/threads` 发送 `stop_generation`；打开 Alma 对应会话经已注册的 `alma://thread/<id>` 桌面链接唤起并置前 Alma 主窗口（Alma 桌面端 `menusDeliverLink` 先 `menusShowWindow` 再切到会话），没有线程 id 时用 `alma://thread` 只前置窗口，不伪造桌面聚焦。
 - [统一驱动协议 v1](DRIVER.md)：应用持有 `$XDG_RUNTIME_DIR/bot-glance.sock`（0600），Alma 与 DSH 宿主插件使用同一份 NDJSON 客户端，不再启动独立 Alma socket。插件与应用一起更新。`plugins/bot-glance-alma-plugin` 暴露 `pet_notify`、`pet_express`、`pet_toast`；仅使用桌宠气泡和应用内提醒条，不重复发系统通知。Alma 自身的工作事件仍由适配器订阅 `/ws/threads`。`AlmaBackend::enable_backend()` 经 Alma API 安装/启用/刷新。
 - `StatusChanged.task` 是可选工作详情，独立于 `title`。DSH 与 Alma 共用 `bot-glance-core::tool_summary`，文件显示基名，简单命令仅保留首词，不显示搜索内容和原始参数。中文优先角色包台词；等待、完成、出错随机配一张本地表情，缺图退为文字。点击音效遵循 `clickSoundEnabled`。
-- 额度从本机 Magpie 查询，只展示有效窗口里最低的剩余百分比。无有效窗口不当作 0%，正数不足 1% 显示 `<1%`。入口和配置见 [桌宠指南](DESKTOP_PET.md)。
+- 额度源可选本机 Magpie 或 AI UsageBar 的 `ai-usagebar usage --json`。在「宠物与形象 → 额度与提醒」发现套餐；手查默认取最低，也可指定套餐或窗口。自动提醒可关注所有套餐、跟随显示或多选。首次有效读数静默，剩余从高于阈值变为小于或等于阈值才触发，回升超过阈值后才重新计。耗尽、全部受限和回满可分别开关，一次采样最多一条。无读数不当作零，正数不足 1% 显示 `<1%`。
+- [台词包](PET_LINES.md) `version: 1` 按场景覆盖工作与额度台词，空数组静默；主动发言和 Agent 结构化清单不替换。多个会话与工具共用 6 秒普通工作气泡展示间隔，等待、错误、完成和结构化清单更新不受限。实际换句由 GTK 负责 180 毫秒过渡，保持点击目标与可见内容一致。
 - `plugins/bot-glance-dsh-plugin` 随包携带，由 `DshBackend` 经 `dsh plugin --profile web add|remove file:<dir>` 安装/更新/卸载到 DSH web profile，状态按 profile 的 `dsh.profile.bundles` 与 `node_modules` 里的版本判定；Guix 包与 `packaging/stage.sh` 把它装到 `share/bot-glance/dsh-plugin/`。DSH 外观插件与 `[main_window]` / `[theme]` schema 仍归独立 `apps/agents/dsh-glance/`。bot-glance 版本同步由共享的 `tooling/scripts/release.mjs` 管理 Cargo workspace、Alma 插件 manifest 与 `Cargo.lock` 中全部六个 workspace crate 条目。
 
 ### 9.4 CLI、主窗口与托盘条件
