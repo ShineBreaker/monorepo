@@ -9,7 +9,7 @@ automation; `docs/bot-glance/SPEC.md` remains the authority for product behavior
 `bot-glance` follows [Semantic Versioning 2.0.0](https://semver.org/):
 
 - `MAJOR` increments for incompatible changes to user-visible behavior, CLI
-  flags, configuration files or the built-in DSH plugin contract.
+  flags, configuration files or the bundled Alma plugin contract.
 - `MINOR` increments for backward-compatible features.
 - `PATCH` increments for backward-compatible bug fixes.
 - Pre-releases use a SemVer pre-release suffix such as `1.0.0-rc.1`. Build
@@ -26,18 +26,17 @@ Rules:
 - The workspace root `Cargo.toml` `[workspace.package].version` is the single
   source of truth. The following files must always carry the same version:
   - `Cargo.toml` (workspace root `[workspace.package].version`)
-  - `Cargo.lock` (`bot-glance` and `bot-glance-core` package entries)
-  - `plugins/bot-glance-dsh-plugin/package.json`
-  - `plugins/bot-glance-dsbot-plugin/package.json`
+  - `Cargo.lock` entries for every workspace member
   - `plugins/bot-glance-alma-plugin/manifest.json`
 
-  This is 5 files with 6 version declarations; `scripts/release.mjs check`
-  validates all of them. The Guix package definition
+  List each member explicitly in `workspace.members` and inherit the workspace
+  version. The root release tool reads those manifests; `scripts/release.mjs check`
+  validates them against `cargo metadata --no-deps`. The Guix package definition
   (`modules/monorepo/packages/bot-glance.scm` in the monorepo root) reads the
   version from `Cargo.toml`'s `[workspace.package]`, so it carries no copy.
-- The bundled plugins (`bot-glance-dsh-plugin`, `bot-glance-dsbot-plugin` and
-  `bot-glance-alma-plugin`) follow the application version; none has an
-  independent release cadence.
+- The bundled `bot-glance-alma-plugin` follows the application version and has no
+  independent release cadence. DSH appearance and DS-Bot UI plugins belong to
+  the standalone `dsh-glance` project.
 - Tags are immutable once pushed. Never delete, move or force-push a released
   tag; publish a new patch (or pre-release) version instead.
 - `v1.0.0` was the first stable release of the pre-split line (promoted from
@@ -64,8 +63,8 @@ Rules:
    `## [X.Y.Z]` section.
 3. Set and synchronize the version. The monorepo root entry point delegates to
    `tooling/release.py`, which calls `scripts/release.mjs` for validation and
-   syncs `Cargo.toml`, the 3 plugin manifests, `Cargo.lock` (`bot-glance` and
-   `bot-glance-core`), and the changelog; add `--dry-run` to preview and
+   syncs `Cargo.toml`, the Alma plugin manifest, all workspace package
+   versions in `Cargo.lock`, and the changelog; add `--dry-run` to preview and
    `--no-push` to stop before pushing:
 
    ```sh
@@ -171,7 +170,7 @@ creates the source archive, `SHA256SUMS` and GitHub Release. The standalone
 `dsh-tui-v*` release profile (see [`docs/dsh-tui/RELEASE.md`](../dsh-tui/RELEASE.md)).
 
 The release job has `contents: write` only; all other jobs are read-only.
-`scripts/release.mjs` is the only version-sync/check implementation:
+`scripts/release.mjs` supplies the project-local checks and helpers:
 
 ```sh
 node scripts/release.mjs check [--tag vX.Y.Z]

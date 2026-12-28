@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Callable
 
@@ -375,7 +376,9 @@ def _update_project(name: str, version: str, path: Path) -> dict[Path, str]:
         alma_plugin = path / "plugins/bot-glance-alma-plugin/manifest.json"
         lock = path / "Cargo.lock"
         lock_text = _read(lock)
-        for crate in ("bot-glance", "bot-glance-core"):
+        cargo_text = _read(cargo)
+        for member in tomllib.loads(cargo_text)["workspace"]["members"]:
+            crate = tomllib.loads(_read(path / member / "Cargo.toml"))["package"]["name"]
             lock_text = _replace_once(
                 lock_text,
                 rf'(\[\[package\]\]\nname = "{crate}"\nversion = ")[^"]+(")',
@@ -384,7 +387,7 @@ def _update_project(name: str, version: str, path: Path) -> dict[Path, str]:
             )
         return {
             cargo: _replace_once(
-                _read(cargo),
+                cargo_text,
                 r'(\[workspace\.package\][\s\S]*?^version\s*=\s*")[^"]+(")',
                 lambda match: f"{match.group(1)}{version}{match.group(2)}",
                 "bot-glance/Cargo.toml version",

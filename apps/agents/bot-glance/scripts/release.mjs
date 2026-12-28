@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { workspacePackages } from './workspace.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // 只接受无 build metadata 的 SemVer：预发布后缀用于 rc 等 tag，打包脚本可稳定映射。
@@ -60,9 +61,11 @@ function checkVersions() {
   const versions = {
     'Cargo.toml': readCargoVersion(),
     'plugins/bot-glance-alma-plugin/manifest.json': readAlmaPluginVersion(),
-    'Cargo.lock (bot-glance)': readLockVersion('bot-glance'),
-    'Cargo.lock (bot-glance-core)': readLockVersion('bot-glance-core'),
   };
+  for (const { name, version } of workspacePackages()) {
+    versions[`Cargo.toml (${name})`] = version;
+    versions[`Cargo.lock (${name})`] = readLockVersion(name);
+  }
   for (const [source, version] of Object.entries(versions)) assertSemver(version, source);
   const expected = versions['Cargo.toml'];
   for (const [source, version] of Object.entries(versions)) {
@@ -116,6 +119,7 @@ function updateFile(path, transform) {
 
 function bump(version) {
   assertSemver(version, '参数');
+  const packages = workspacePackages();
   updateFile(files.cargo, (source) =>
     source.replace(
       /(\[workspace\.package\][\s\S]*?^version\s*=\s*")[^"]+(")/m,
@@ -127,13 +131,13 @@ function bump(version) {
     json.version = version;
     return `${JSON.stringify(json, null, 2)}\n`;
   });
-  for (const name of ['bot-glance', 'bot-glance-core']) {
+  for (const { name } of packages) {
     const pattern = new RegExp(
       `(\\[\\[package\\]\\]\\nname = "${name}"\\nversion = ")[^"]+(")`,
     );
     updateFile(files.lock, (source) => source.replace(pattern, `$1${version}$2`));
   }
-  console.log(`已将 Cargo.toml、Alma 插件 manifest.json 与 Cargo.lock (bot-glance, bot-glance-core) 更新为 ${version}`);
+  console.log(`已将 Cargo.toml、Alma 插件 manifest.json 与 Cargo.lock (${packages.length} 个 Workspace crate) 更新为 ${version}`);
 }
 
 function parseArgs(argv) {

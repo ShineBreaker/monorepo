@@ -151,19 +151,31 @@ class VersionFileTests(unittest.TestCase):
     def test_bot_glance_updates_workspace_cargo_plugins_and_lock(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             pkg = Path(directory) / "apps/agents/bot-glance"
-            for rel in (
-                "plugins/bot-glance-alma-plugin",
-            ):
-                (pkg / rel).mkdir(parents=True)
+            workspace_crates = (
+                "bot-glance",
+                "bot-glance-core",
+                "bot-glance-fixture-adapter",
+            )
+            (pkg / "plugins/bot-glance-alma-plugin").mkdir(parents=True)
+            for crate in workspace_crates:
+                member = pkg / "crates" / crate
+                member.mkdir(parents=True)
+                (member / "Cargo.toml").write_text(
+                    f'[package]\nname = "{crate}"\nversion.workspace = true\n', encoding="utf-8"
+                )
             (pkg / "Cargo.toml").write_text(
-                '[workspace]\nmembers = ["crates/bot-glance-core", "crates/bot-glance"]\n\n'
+                '[workspace]\nmembers = ['
+                + ', '.join(f'"crates/{name}"' for name in workspace_crates)
+                + ']\n\n'
                 '[workspace.package]\nversion = "1.3.2"\nedition = "2021"\n',
                 encoding="utf-8",
             )
             (pkg / "Cargo.lock").write_text(
-                '[[package]]\nname = "bot-glance"\nversion = "1.3.2"\n\n'
-                '[[package]]\nname = "bot-glance-core"\nversion = "1.3.2"\n\n'
-                '[[package]]\nname = "serde"\nversion = "1.0.0"\n',
+                "\n".join(
+                    f'[[package]]\nname = "{crate}"\nversion = "1.3.2"\n'
+                    for crate in workspace_crates
+                )
+                + '\n[[package]]\nname = "serde"\nversion = "1.0.0"\n',
                 encoding="utf-8",
             )
             (pkg / "plugins/bot-glance-alma-plugin/manifest.json").write_text(
@@ -182,7 +194,8 @@ class VersionFileTests(unittest.TestCase):
             for path, text in changes.items():
                 expected = '"version": "1.3.3"' if path.suffix == ".json" else 'version = "1.3.3"'
                 self.assertIn(expected, text)
-            self.assertEqual(changes[pkg / "Cargo.lock"].count('version = "1.3.3"'), 2)
+            for crate in workspace_crates:
+                self.assertIn(f'name = "{crate}"\nversion = "1.3.3"', changes[pkg / "Cargo.lock"])
             self.assertIn('name = "serde"\nversion = "1.0.0"', changes[pkg / "Cargo.lock"])
 
     def test_dsh_glance_updates_package_plugins_and_lock(self) -> None:
