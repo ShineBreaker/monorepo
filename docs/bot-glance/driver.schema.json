@@ -1,0 +1,452 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bot-glance.local/schema/driver-v1.json",
+  "title": "BOT Glance unified driver protocol v1",
+  "description": "NDJSON frames on the local Unix socket ($XDG_RUNTIME_DIR/bot-glance.sock, 0600). One JSON object per line, max 8192 bytes per frame. See DRIVER.md.",
+  "$defs": {
+    "version": { "const": 1 },
+    "requestId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "text240": { "type": "string", "minLength": 1, "maxLength": 240 },
+    "lockLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "errorCode": {
+      "enum": [
+        "unsupported",
+        "invalid_request",
+        "invalid_field",
+        "frame_too_large",
+        "too_many_clients",
+        "locked",
+        "not_lock_owner",
+        "no_pet",
+        "no_sleep_animations",
+        "unknown_animation",
+        "host_unavailable",
+        "host_timeout",
+        "internal"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "$ref": "#/$defs/errorCode" },
+        "message": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "request": {
+      "oneOf": [
+        { "$ref": "#/$defs/say" },
+        { "$ref": "#/$defs/notify" },
+        { "$ref": "#/$defs/express" },
+        { "$ref": "#/$defs/anim" },
+        { "$ref": "#/$defs/sleep" },
+        { "$ref": "#/$defs/wake" },
+        { "$ref": "#/$defs/position" },
+        { "$ref": "#/$defs/throw" },
+        { "$ref": "#/$defs/workStatus" },
+        { "$ref": "#/$defs/menu" },
+        { "$ref": "#/$defs/lock" },
+        { "$ref": "#/$defs/lockRelease" },
+        { "$ref": "#/$defs/stateRequest" }
+      ]
+    },
+    "say": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "text"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "say" },
+        "text": { "$ref": "#/$defs/text240" },
+        "image": { "$ref": "#/$defs/name" },
+        "duration_ms": { "type": "integer", "minimum": 500, "maximum": 60000 },
+        "anim": { "type": "boolean", "default": false },
+        "lock": { "$ref": "#/$defs/lockLabel" }
+      }
+    },
+    "notify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "title", "text"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "notify" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "$ref": "#/$defs/text240" },
+        "level": { "enum": ["info", "success", "warning", "error"], "default": "info" }
+      }
+    },
+    "express": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "reaction"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "express" },
+        "reaction": { "enum": ["happy", "sleepy", "curious", "alert", "celebrate"] }
+      }
+    },
+    "anim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "name"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "anim" },
+        "name": { "$ref": "#/$defs/name" },
+        "once": { "type": "boolean", "default": true },
+        "lock": { "$ref": "#/$defs/lockLabel" }
+      }
+    },
+    "sleep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "sleep" },
+        "lock": { "$ref": "#/$defs/lockLabel" }
+      }
+    },
+    "wake": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "wake" }
+      }
+    },
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "x", "y"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "position" },
+        "x": { "type": "number", "minimum": -100000, "maximum": 100000 },
+        "y": { "type": "number", "minimum": -100000, "maximum": 100000 }
+      }
+    },
+    "throw": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "vx", "vy"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "throw" },
+        "vx": { "type": "number", "minimum": -10000, "maximum": 10000 },
+        "vy": { "type": "number", "minimum": -10000, "maximum": 10000 }
+      }
+    },
+    "workStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "state"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "work_status" },
+        "state": {
+          "anyOf": [
+            { "enum": ["thinking", "working", "result", "waiting", "success", "error"] },
+            { "type": "null" }
+          ]
+        },
+        "task": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "backend": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "default": "driver"
+        },
+        "bot_id": { "$ref": "#/$defs/name", "default": "driver" },
+        "conversation_id": { "$ref": "#/$defs/name" }
+      }
+    },
+    "menu": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "owner"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "menu" },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label"],
+            "properties": {
+              "id": { "$ref": "#/$defs/name" },
+              "label": { "type": "string", "minLength": 1, "maxLength": 48 },
+              "action": { "$ref": "#/$defs/name" }
+            }
+          }
+        }
+      }
+    },
+    "lock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "lock" },
+        "label": { "$ref": "#/$defs/lockLabel" },
+        "ttl_ms": { "type": "integer", "minimum": 100, "maximum": 3600000, "default": 30000 }
+      }
+    },
+    "lockRelease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "lock_release" }
+      }
+    },
+    "stateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "type": { "const": "state" }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "type", "ok"],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "type": { "const": "response" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "ok": { "type": "boolean" },
+        "result": { "type": "object" },
+        "error": { "$ref": "#/$defs/error" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "ok": { "const": true } }, "required": ["ok"] },
+          "then": { "required": ["result"] }
+        },
+        {
+          "if": { "properties": { "ok": { "const": false } }, "required": ["ok"] },
+          "then": { "required": ["error"] }
+        }
+      ]
+    },
+    "stateSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["companion", "pets", "work", "lock", "menu", "clients"],
+      "properties": {
+        "companion": { "enum": ["pet", "badge", "none"] },
+        "pets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "sleeping", "position", "animation", "bubble", "work_bubble"],
+            "properties": {
+              "id": { "type": "string" },
+              "sleeping": { "type": "boolean" },
+              "position": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["x", "y"],
+                "properties": {
+                  "x": { "type": "number" },
+                  "y": { "type": "number" }
+                }
+              },
+              "animation": { "type": ["string", "null"] },
+              "bubble": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["text", "image"],
+                "properties": {
+                  "text": { "type": ["string", "null"] },
+                  "image": { "type": ["string", "null"] }
+                }
+              },
+              "work_bubble": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "work": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "task",
+            "title",
+            "backend",
+            "bot_id",
+            "conversation_id",
+            "active_state"
+          ],
+          "properties": {
+            "state": {
+              "anyOf": [
+                { "enum": ["thinking", "working", "result", "waiting", "success", "error"] },
+                { "type": "null" }
+              ]
+            },
+            "task": { "type": ["string", "null"] },
+            "title": { "type": ["string", "null"] },
+            "backend": { "type": ["string", "null"] },
+            "bot_id": { "type": ["string", "null"] },
+            "conversation_id": { "type": ["string", "null"] },
+            "active_state": {
+              "anyOf": [
+                { "enum": ["thinking", "working", "result", "waiting", "success", "error"] },
+                { "type": "null" }
+              ]
+            }
+          }
+        },
+        "lock": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["owner", "label", "remaining_ms", "ttl_ms"],
+              "properties": {
+                "owner": { "type": "string" },
+                "label": { "type": ["string", "null"] },
+                "remaining_ms": { "type": "integer", "minimum": 0 },
+                "ttl_ms": { "type": "integer", "minimum": 100 }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "menu": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["owner", "items"],
+            "properties": {
+              "owner": { "type": "string" },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "label", "action"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "label": { "type": "string" },
+                    "action": { "type": ["string", "null"] }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "clients": { "type": "integer", "minimum": 0, "maximum": 32 }
+      }
+    },
+    "event": {
+      "oneOf": [
+        { "$ref": "#/$defs/helloEvent" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["v", "type", "state"],
+          "properties": {
+            "v": { "$ref": "#/$defs/version" },
+            "type": { "const": "state" },
+            "state": { "$ref": "#/$defs/stateSnapshot" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["v", "type", "owner", "id", "label", "action"],
+          "properties": {
+            "v": { "$ref": "#/$defs/version" },
+            "type": { "const": "menu_click" },
+            "owner": { "type": "string" },
+            "id": { "type": "string" },
+            "label": { "type": "string" },
+            "action": { "type": ["string", "null"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["v", "type", "owner", "label", "cause"],
+          "properties": {
+            "v": { "$ref": "#/$defs/version" },
+            "type": { "const": "lock_revoked" },
+            "owner": { "type": "string" },
+            "label": { "type": ["string", "null"] },
+            "cause": { "enum": ["user", "disconnect", "expired"] }
+          }
+        }
+      ]
+    },
+    "helloEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "type",
+        "protocol",
+        "socket",
+        "max_frame_bytes",
+        "max_clients",
+        "requests",
+        "events"
+      ],
+      "properties": {
+        "v": { "$ref": "#/$defs/version" },
+        "type": { "const": "hello" },
+        "protocol": { "const": 1 },
+        "socket": { "type": "string" },
+        "max_frame_bytes": { "const": 8192 },
+        "max_clients": { "const": 32 },
+        "requests": { "type": "array", "items": { "type": "string" } },
+        "events": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/response" },
+    { "$ref": "#/$defs/event" }
+  ]
+}

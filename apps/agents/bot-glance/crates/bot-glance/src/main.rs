@@ -6,6 +6,7 @@ pub mod backend_runtime;
 pub mod blur;
 pub mod config;
 pub mod debug;
+pub mod driver;
 pub mod dsh_frontend;
 pub mod file_watch;
 pub mod icons;
@@ -64,7 +65,7 @@ thread_local! {
 /// 桌面伴侣的两种形态：桌宠是增强形态，悬浮徽章是默认/回退形态。
 /// 对连接桥事件、快捷输入、提示条与状态报告的入口都在这里统一分发。
 #[derive(Clone)]
-enum Companion {
+pub(crate) enum Companion {
     Badge(Rc<widget::Widget>),
     Pet(Rc<pet::PetWorld>),
 }
@@ -275,6 +276,13 @@ fn main() -> glib::ExitCode {
         if let Some(companion) = start_companion(application, &config, actions) {
             COMPANION.with(|slot| *slot.borrow_mut() = Some(companion));
         }
+        // 统一驱动协议服务：所有外部插件（Alma / DSH / 脚本）经同一个本机 socket 驱动桌宠。
+        if !driver::start(std::sync::Arc::new(driver::gtk::GtkHost::new())) {
+            log::warn!(
+                "driver: unified driver socket unavailable at {}",
+                driver::socket_path().display()
+            );
+        }
         install_tray(application);
         if startup_opens_main_window(&config) {
             open_dsh_main_window();
@@ -362,6 +370,8 @@ fn dispatch(application: &gtk4::Application, command: Command) -> Option<String>
         Command::Eval(script) => return Some(evaluate_in_page(&script)),
         Command::Quit => {
             log::info!("command: quit");
+            // 先停驱动服务（顺带删掉 socket），再退出主实例。
+            driver::shutdown();
             // 先让这次命令行调用向调用方回执，再退出主实例。
             let application = application.clone();
             glib::timeout_add_local_once(Duration::from_millis(100), move || application.quit());
@@ -480,6 +490,11 @@ pub(crate) fn current_config() -> Rc<config::Config> {
 /// 当前多后端运行时（激活前为 None；单测未激活时为 None）。
 pub(crate) fn runtime() -> Option<Rc<backend_runtime::BackendRuntime>> {
     RUNTIME.with(|slot| slot.borrow().clone())
+}
+
+/// 当前桌面伴侣（桌宠或悬浮徽章）；激活前与单测未创建时为 `None`。
+pub(crate) fn companion() -> Option<Companion> {
+    COMPANION.with(|slot| slot.borrow().clone())
 }
 
 /// 热同步桌面伴侣：切换桌宠/徽章/隐藏或更换已安装形象与图层时即时在桌面生效，无需重启。
@@ -663,7 +678,7 @@ fn handle_bridge_event(event: BridgeEvent) {
 }
 
 /// 统一 `BotEvent` 入口：跨后端状态/流式增量/桌宠指令驱动 companion。
-fn handle_bot_event(event: bot_glance_core::backend::BotEvent) {
+pub(crate) fn handle_bot_event(event: bot_glance_core::backend::BotEvent) {
     use bot_glance_core::backend::BotEvent;
     match &event {
         BotEvent::StatusChanged { .. }
