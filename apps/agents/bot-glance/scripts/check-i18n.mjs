@@ -2577,7 +2577,7 @@ async function runRepositoryCheck() {
       validateSchemaMetadata({
         module: schemaModule,
         pluginKeys,
-        rustConfigSource: readFileSync(join(ROOT, 'crates/bot-glance-core/src/config.rs'), 'utf8'),
+        rustConfigSource: readFileSync(join(ROOT, 'crates/bot-glance/src/config.rs'), 'utf8'),
         errors,
       });
       schemaEntriesCount = schemaModule.schemaEntries().length;

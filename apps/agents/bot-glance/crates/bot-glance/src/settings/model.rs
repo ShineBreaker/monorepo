@@ -37,17 +37,9 @@ impl SettingsPage {
 }
 
 /// 校验并规范化 `[backends.alma].url`：仅允许 loopback `http://`，自动补齐尾斜杠。
-/// 规则与 core 的配置校验一致，失焦时在此先报错，避免把非法值传给保存。
 pub fn validate_loopback_url(value: &str) -> Result<String, String> {
-    let mut values = toml::Table::new();
-    values.insert("url".to_owned(), toml::Value::String(value.to_owned()));
-    bot_glance_alma_adapter::backend_config_schema()
-        .validate(&values)
-        .map_err(|_| i18n::t("wt.settings.url_invalid"))?
-        .get("url")
-        .and_then(toml::Value::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| i18n::t("wt.settings.url_invalid"))
+    bot_glance_alma_adapter::normalize_config_url(value)
+        .map_err(|_| i18n::t("wt.settings.url_invalid"))
 }
 
 /// 校验 DS-Bot 连接字段共用的 loopback HTTP 基址，不耦合到某个后端 schema。

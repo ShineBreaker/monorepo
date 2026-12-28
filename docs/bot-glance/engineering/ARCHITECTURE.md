@@ -10,7 +10,7 @@ flowchart TD
     CLI --> FRONTEND["DSH frontend launcher<br/>crates/bot-glance/src/dsh_frontend.rs"]
     FRONTEND --> DSHGLANCE["standalone dsh-glance<br/>dsh://open / dsh://session/<id>"]
     CLI --> SETTINGS["原生 GTK4 设置中心（四页）<br/>crates/bot-glance/src/settings/"]
-    CLI --> CFG["配置与热重载<br/>core: config.rs"]
+    CLI --> CFG["配置与热重载<br/>desktop: config.rs"]
     CLI --> WIDGET["原生悬浮组件<br/>crates/bot-glance/src/widget/"]
     CLI --> TRAY["系统托盘<br/>crates/bot-glance/src/tray.rs"]
     CLI --> UI_STATE["界面提示状态<br/>core: ui_state.rs"]
@@ -22,7 +22,7 @@ flowchart TD
     EVENTS --> STATE["工作状态与会话聚合<br/>core: status.rs"]
     BRIDGE --> TRACKER["会话状态折叠<br/>DSH adapter: session_tracker.rs"]
     BRIDGE --> AUTH["凭据与 launch URL<br/>DSH adapter: auth.rs"]
-    BRIDGE --> RETRY["线性重试<br/>core: retry.rs"]
+    BRIDGE --> RETRY["线性重试<br/>DSH adapter: retry.rs"]
     BRIDGE --> DSBOT["DS-Bot 本地 API 客户端<br/>DSH adapter: ds_bot.rs"]
     DSHB --> BRIDGE
     WIDGET --> PET["原生桌宠子系统<br/>crates/bot-glance/src/pet/"]
@@ -45,7 +45,7 @@ flowchart TD
     CFG --> FILES
 ```
 
-Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类型；`bot-glance-core` 持有 `BackendManager` 和通用配置/领域服务；DSH 与 Alma 协议翻译分别位于独立 `bot-glance-dsh-adapter` / `bot-glance-alma-adapter` crate，彼此不依赖，应用组合入口显式注册。适配器声明并验证自己的 `[backends.<id>]` schema，未知配置字段仍保留。`scripts/check-module-boundaries.mjs` 机器检查 API/core 不依赖具体 adapter、adapter 只依赖 API/core 且彼此不依赖、Manager 的操作与按 id 订阅只按 Port 分派。Quick Prompt 与 Toast 使用通用 `BackendWindowTarget` / `BackendWindowRouter`，DSH / Alma 的深链语义由分离的 launcher 处理。生产仍静态注册两个内置 adapter，不加载动态 ABI。`crates/bot-glance` 是 GTK4 + Layer-Shell + GStreamer 桌面二进制，不依赖 WebKit；DSH 工作区由独立 `apps/agents/dsh-glance/` 接管。
+Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类型；`bot-glance-core` 持有 `BackendManager` 和通用领域服务；DSH 与 Alma 协议翻译分别位于独立 `bot-glance-dsh-adapter` / `bot-glance-alma-adapter` crate，彼此不依赖，应用组合入口显式注册。适配器声明并验证自己的 `[backends.<id>]` schema，未知配置字段仍保留。`scripts/check-module-boundaries.mjs` 机器检查 API/core 不依赖具体 adapter、adapter 只依赖 API/core 且彼此不依赖、Manager 的操作与按 id 订阅只按 Port 分派。Quick Prompt 与 Toast 使用通用 `BackendWindowTarget` / `BackendWindowRouter`，DSH / Alma 的深链语义由分离的 launcher 处理。生产仍静态注册两个内置 adapter，不加载动态 ABI。`crates/bot-glance` 是 GTK4 + Layer-Shell + GStreamer 桌面二进制，不依赖 WebKit；DSH 工作区由独立 `apps/agents/dsh-glance/` 接管。
 
 ## 权威来源
 
@@ -53,7 +53,7 @@ Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类�
 | --- | --- | --- |
 | 规格与里程碑 | `docs/bot-glance/SPEC.md` | 项目级唯一规范；实施细节以代码实际行为为准 |
 | 目标架构与阶段契约 | `docs/bot-glance/engineering/BOT_GLANCE_ARCHITECTURE.md` | Workspace 拆分、多后端契约与验收门禁 |
-| 本体配置字段、默认值、校验、位置写回 | `crates/bot-glance-core/src/config.rs` + `crates/bot-glance/src/settings/` | `Config::save_full` 保留未知节与既有位置；DSH 外观配置独立归 `apps/agents/dsh-glance/` |
+| 本体配置字段、默认值、校验、位置写回 | `crates/bot-glance/src/config.rs` + `crates/bot-glance/src/settings/` | `Config::save_full` 保留未知节与既有位置；DSH 外观配置独立归 `apps/agents/dsh-glance/` |
 | 应用路径、日志脱敏与 Rust 私有文件写入 | `crates/bot-glance-core/src/security.rs` | 本体路径遵循 XDG/HOME 规则，目录为 `bot-glance`；DSH 前端配置由独立项目维护 |
 | 多后端契约 | `crates/bot-glance-backend-api/src/lib.rs` | `BackendId`、能力、检测、Bot/事件/错误模型、对象安全 `BackendPort` 与 adapter-owned 配置 schema 校验契约 |
 | 注册与调度 | `crates/bot-glance-core/src/backend/manager.rs` | `BackendManager` 仅按 `BackendPort` 注册、去重、统一分派、按 id 订阅与 shutdown，不导入具体适配器 |
@@ -62,7 +62,7 @@ Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类�
 | DSH API 与事件契约 | `references/DSH_API_NOTES.md` | 忽略在 git 外，源自本机 DSH 源码快照 |
 | DSH 登录 URL、cookie 形状与 authority | `crates/bot-glance-dsh-adapter/src/auth.rs` | DSH adapter 消费统一解析结果；DSH 前端窗口由 `dsh-glance` 自己持有 |
 | 连接状态与事件 | `crates/bot-glance-dsh-adapter/src/dsh_client.rs` + `session_tracker.rs` | DSH bridge 负责传输与生命周期；事件折叠器持有会话状态规则 |
-| 后端配置字段与验证 | `bot-glance-backend-api::BackendConfigSchema` + 两个 adapter 的 `backend_config_schema()` | Adapter 定义类型、必填、默认值与约束；组合时调用共享 validator，未知字段保留；原生 UI 目前仍有 DSH/Alma 专属编辑控件 |
+| 后端配置字段与验证 | `bot-glance-backend-api::BackendConfigSchema` + 两个 adapter 的 `backend_config_schema()` | 应用提取 `enabled`，`BackendsConfig::adapter_values` 交付剩余字段，adapter 按自身 schema 校验；未知字段保留；原生 UI 目前仍有 DSH/Alma 专属编辑控件 |
 | DSH 插件 TOML 文档读写 | `apps/agents/dsh-glance/plugins/dsh-glance-plugin/lib/toml.js` | 保留未知键，不保留注释与排版；不属于 bot-glance workspace |
 | 桌面伴侣一次性提示状态 | `crates/bot-glance-core/src/ui_state.rs` | 独立 `ui-state` 文件，不写入 `config.toml`；只保留 `widget_hint_shown` |
 | 桌宠素材来源与直接下载 | `crates/bot-glance-core/src/pet_assets.rs`、`crates/bot-glance/src/pet/download.rs`、`crates/bot-glance/src/settings/pet_page.rs` | 原生 Rust 下载 `dsh-pet` v0.4.14（npm/jsDelivr）到 `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`；向导与设置中心共用 |
@@ -80,7 +80,7 @@ Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类�
 - `crates/bot-glance/src/pet/mod.rs` 持有桌宠实例集合、窗口生命周期和动画驱动；每个实例的几何、物理与动画状态由 `pet/flow.rs` 及领域模块管理。
 - `crates/bot-glance-dsh-adapter/src/dsh_client.rs` 持有连接桥、调用 ID、重连计时和 mux 流；`session_tracker.rs` 持有标题、运行中、等待回答三组状态，把 DSH 事件折叠成 `SessionEvent`。UI 只通过通道接收事件，不直接调用网络客户端。
 - `crates/bot-glance-core/src/ui_state.rs` 只持有伴侣提示的一次性 `ui-state` 标记；DSH 前端窗口和连接向导归 `apps/agents/dsh-glance/`。`crates/bot-glance/src/pet/download.rs` 负责 Rust 侧原生下载与原子替换，并在下载后即时切换原生桌宠；首次连上后仍触发一次性悬浮窗提示。
-- `crates/bot-glance-core/src/config.rs` 以 `bot-glance` 命名空间读写本体配置；它保留 DSH/Alma 专用节，并通过 `[backends.<id>]` / `BackendsConfig.additional` 支持扩展项与未知 TOML 字段。`Config::save_full` 保留未知节与既有位置。Alma URL 仅允许 loopback `http://` 并规范化尾斜杠；`UiConfig::default` 的语言默认值为 `zh-CN`，`ui.language` 仅接受 `zh-CN`/`en`/`auto`。
+- `crates/bot-glance/src/config.rs` 以 `bot-glance` 命名空间读写本体配置；它保留 DSH/Alma 专用节，并通过 `[backends.<id>]` / `BackendsConfig.additional` 支持扩展项与未知 TOML 字段。`Config::save_full` 保留未知节与既有位置。Alma URL 仅允许 loopback `http://` 并规范化尾斜杠；`UiConfig::default` 的语言默认值为 `zh-CN`，`ui.language` 仅接受 `zh-CN`/`en`/`auto`。
 - `crates/bot-glance-core/src/backend/` 持有通用管理器与注册；唯一领域契约归 `bot-glance-backend-api`，DSH 与 Alma 协议适配分别归独立 crate。管理器只按 `BackendPort` 分派；应用运行时的 DSH 外部 frontend 和 Alma 会话窗口操作仍包含内置后端集成。Alma 不提供 approvals/questions（`respond_action` 返回 `Unavailable`），取消运行经 WS `stop_generation`。
 - `apps/agents/dsh-glance/plugins/` 拥有 DSH 外观与 DS-Bot 页面插件；`apps/agents/bot-glance/plugins/bot-glance-alma-plugin/` 是随本体发布的零第三方依赖 Alma 桥接插件，`pet_notify` / `pet_express` 映射为 core `PetAction::{Say, Emote, Remind}`，由 `AlmaBackend::enable_backend()` 通过 Alma API 安装/更新/启停。
 

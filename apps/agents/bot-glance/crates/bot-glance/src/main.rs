@@ -1,9 +1,10 @@
-pub use bot_glance_core::{config, i18n, retry, security, ui_state};
-pub use bot_glance_dsh_adapter::{auth, ds_bot, dsh_client, dsh_link, session_tracker};
+pub use bot_glance_core::{i18n, security, ui_state};
+pub use bot_glance_dsh_adapter::{auth, ds_bot, dsh_client, dsh_link, retry, session_tracker};
 
 pub mod alma_focus;
 pub mod backend_runtime;
 pub mod blur;
+pub mod config;
 pub mod debug;
 pub mod dsh_frontend;
 pub mod file_watch;
@@ -601,19 +602,7 @@ pub(crate) fn set_backend_enabled(
     id: bot_glance_core::backend::BackendId,
     enabled: bool,
 ) -> Result<(), String> {
-    use bot_glance_core::backend::BackendId;
-    update_config(|config| match id {
-        BackendId::Dsh => config.backends.dsh.enabled = enabled,
-        BackendId::Alma => config.backends.alma.enabled = enabled,
-        BackendId::Other(name) => {
-            config
-                .backends
-                .additional
-                .entry(name.as_str().to_owned())
-                .or_default()
-                .enabled = enabled;
-        }
-    })?;
+    update_config(|config| config.backends.set_enabled(id, enabled))?;
     Ok(())
 }
 

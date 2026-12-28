@@ -576,7 +576,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 
 ### 9.1 仓库与模块
 
-- `apps/agents/bot-glance/` 是 Cargo Workspace：`bot-glance-backend-api` 唯一拥有后端领域契约与 adapter 配置 schema；`bot-glance-backend-testkit` 提供共享黑盒契约断言；`bot-glance-core` 持有 `BackendManager`、应用配置与共享服务；`bot-glance-dsh-adapter` / `bot-glance-alma-adapter` 各自隔离协议映射、彼此不依赖；`bot-glance` 是 GTK4 + Layer-Shell + GStreamer 桌面二进制；`plugins/` 仅含 `bot-glance-alma-plugin`。DSH adapter 持有凭据、连接桥、会话折叠、深链和 DS-Bot 客户端，core 不得持有这些协议实现。
+- `apps/agents/bot-glance/` 是 Cargo Workspace：`bot-glance-backend-api` 唯一拥有后端领域契约与 adapter 配置 schema；`bot-glance-backend-testkit` 提供共享黑盒契约断言；`bot-glance-core` 持有 `BackendManager` 与共享服务，应用配置由 `crates/bot-glance/src/config.rs` 持有；`bot-glance-dsh-adapter` / `bot-glance-alma-adapter` 各自隔离协议映射、彼此不依赖；`bot-glance` 是 GTK4 + Layer-Shell + GStreamer 桌面二进制；`plugins/` 仅含 `bot-glance-alma-plugin`。DSH adapter 持有凭据、连接桥、会话折叠、深链和 DS-Bot 客户端，core 不得持有这些协议实现。
 - DSH WebKit 工作区已独立为 `apps/agents/dsh-glance/`；`bot-glance` 不包含 WebKit crate、主窗口实现或 `dsh-webview` feature，通过配置的 DSH 前端启动器派发 `dsh://` 深链。
 - 原 `--tui` 已拆为独立顶层项目 `apps/agents/dsh-tui/`（零 GTK/WebKit/GStreamer、零 `bot-glance` 依赖，自己的配置命名空间 `~/.config/dsh-tui`、`DSH_TUI_*`、OSC 7501 `app=dsh-tui`、`rust` CI profile 与 `dsh-tui-v*` 源码发布）；`bot-glance` 不再接受 `--tui`，无 TUI crate/依赖/i18n 分组。
 
@@ -592,7 +592,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 
 ### 9.3 多后端架构与插件
 
-- `crates/bot-glance-backend-api/src/lib.rs`：唯一领域契约与 `BackendId`、对象安全 `BackendPort` / `BackendRegistration`、能力/错误/事件模型、配置 field/schema descriptor 及校验。`bot-glance-core/src/backend/manager.rs` 只依赖注册 Port，负责去重、能力查询、统一分派、按 id 订阅与 shutdown，不导入 adapter 类型或按内置 id 分支。
+- `crates/bot-glance-backend-api/src/lib.rs`：唯一领域契约与 `BackendId`、对象安全 `BackendPort` / `BackendRegistration`、能力/错误/事件模型、配置 field/schema descriptor 及校验。`bot-glance-core/src/backend/manager.rs` 只依赖注册 Port，负责去重、能力查询、统一分派、按 id 订阅与 shutdown，不导入 adapter 类型或按内置 id 分支。默认发送只在已启用的注册后端中选取；停用的默认后端不向下一目标传递其 Bot id。
 - `crates/bot-glance-dsh-adapter` 与 `bot-glance-alma-adapter` 是独立静态 crate：分别归一化 DSH/DS-Bot 与 Alma 协议并声明所属 `[backends.<id>]` schema；`bot-glance-backend-testkit` 只依赖共享 API，提供可被所有 adapter 复用的黑盒契约断言。扩展 id 为最多 32 字节、无连续分隔符的规范小写 ASCII kebab-case，`BackendsConfig.additional` 保留扩展配置。
 - 后端声明多 Bot、流式、工作区等能力，并通过统一 shutdown 生命周期关闭事件流/监听；适配器负责工作区目标识别和缺少认证时是否可准备。共享 testkit 仅依赖 API、以黑盒断言覆盖 adapter 的 Bot 归属、输入错误、未声明审批/问题能力降级与 shutdown 后事件流关闭；重复注册和管理器订阅/关停由 core 的 BackendManager 单测覆盖，避免 testkit 依赖实现层。应用仍静态注册内置 adapter，没有动态插件 ABI。
 - 桌面 `crates/bot-glance/src/backend_runtime.rs` 持有 `BackendManager`、后台 tokio 命令/事件泵和 Quick Prompt 目标状态；发送、Bot 汇总与事件流订阅经 Port。`window_router.rs` 定义无后端协议细节的 `BackendWindowTarget` / `BackendWindowRouter`；DSH / Alma launcher 仅处理各自深链，应用注册入口仍负责静态组合。部分 DSH bridge / 重连和设置控件仍带内置后端语义。无启用后端时不建立连接，桌宠/徽章与托盘照常运行。

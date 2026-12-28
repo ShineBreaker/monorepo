@@ -2,14 +2,14 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-pub const MAX_RETRIES: usize = 5;
+pub const MAX_RETRIES: usize = RETRY_DELAYS.len();
 pub const RETRY_STEP_SECS: u64 = 5;
-pub const RETRY_DELAYS: [Duration; MAX_RETRIES] = [
-    Duration::from_secs(5),
-    Duration::from_secs(10),
-    Duration::from_secs(15),
-    Duration::from_secs(20),
-    Duration::from_secs(25),
+pub const RETRY_DELAYS: [Duration; 5] = [
+    Duration::from_secs(RETRY_STEP_SECS),
+    Duration::from_secs(RETRY_STEP_SECS * 2),
+    Duration::from_secs(RETRY_STEP_SECS * 3),
+    Duration::from_secs(RETRY_STEP_SECS * 4),
+    Duration::from_secs(RETRY_STEP_SECS * 5),
 ];
 
 #[derive(Debug, Eq, PartialEq)]

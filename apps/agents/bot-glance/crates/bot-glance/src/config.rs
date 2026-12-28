@@ -1,3 +1,5 @@
+use bot_glance_backend_api::{BackendError, BackendId};
+use bot_glance_dsh_adapter::DshConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::env;
@@ -7,9 +9,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use url::Url;
-
-/// 界面语言的默认值，保持现有中文行为。
-const DEFAULT_LANGUAGE: &str = "zh-CN";
 
 const DEFAULT_CONFIG: &str = r#"[dsh]
 url = "http://127.0.0.1:3080/"
@@ -56,20 +55,6 @@ pub struct Config {
     pub ui: UiConfig,
     #[serde(default)]
     pub backends: BackendsConfig,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
-pub struct DshConfig {
-    /// DSH Web 服务基址；加载后保证是 HTTP(S) 且以 `/` 结尾。
-    pub url: Url,
-    pub home: PathBuf,
-    pub retry_max_attempts: usize,
-    pub retry_step_secs: u64,
-    /// 打开 DSH 前端时使用的实现 id；目前只支持 "dsh-glance"。
-    pub frontend: String,
-    /// 启动 bot-glance 时是否自动拉起配置的 DSH 前端。
-    pub open_on_startup: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -155,7 +140,7 @@ pub struct UiConfig {
 impl Default for UiConfig {
     fn default() -> Self {
         Self {
-            language: DEFAULT_LANGUAGE.to_owned(),
+            language: crate::i18n::Locale::DEFAULT.id().to_owned(),
         }
     }
 }
@@ -167,12 +152,11 @@ pub struct BackendsConfig {
     pub default_backend: String,
     pub default_bot_id: String,
     pub alma: AlmaBackendConfig,
-    pub dsh: DshBackendConfig,
+    pub dsh: AdditionalBackendConfig,
     #[serde(flatten)]
     pub additional: BTreeMap<String, AdditionalBackendConfig>,
 }
 
-/// Registered backend configuration outside the built-in Alma and DSH entries.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct AdditionalBackendConfig {
@@ -182,21 +166,46 @@ pub struct AdditionalBackendConfig {
 }
 
 impl BackendsConfig {
-    /// Enabled identifiers, independent of adapter registration order.
-    pub fn enabled_ids(&self) -> Vec<crate::backend::BackendId> {
+    pub fn adapter_values(&self, id: BackendId) -> Result<toml::Table, BackendError> {
+        let mut values = match id {
+            BackendId::Dsh => toml::Table::try_from(&self.dsh),
+            BackendId::Alma => toml::Table::try_from(&self.alma),
+            BackendId::Other(name) => match self.additional.get(name.as_str()) {
+                Some(config) => toml::Table::try_from(config),
+                None => return Ok(toml::Table::new()),
+            },
+        }
+        .map_err(|error| BackendError::InvalidInput(error.to_string()))?;
+        values.remove("enabled");
+        Ok(values)
+    }
+
+    pub fn set_enabled(&mut self, id: BackendId, enabled: bool) {
+        match id {
+            BackendId::Dsh => self.dsh.enabled = enabled,
+            BackendId::Alma => self.alma.enabled = enabled,
+            BackendId::Other(name) => {
+                self.additional
+                    .entry(name.as_str().to_owned())
+                    .or_default()
+                    .enabled = enabled
+            }
+        }
+    }
+
+    pub fn enabled_ids(&self) -> Vec<BackendId> {
         let mut enabled = Vec::new();
         if self.dsh.enabled {
-            enabled.push(crate::backend::BackendId::Dsh);
+            enabled.push(BackendId::Dsh);
         }
         if self.alma.enabled {
-            enabled.push(crate::backend::BackendId::Alma);
+            enabled.push(BackendId::Alma);
         }
-        enabled.extend(self.additional.iter().filter_map(|(name, config)| {
-            config
-                .enabled
-                .then(|| crate::backend::BackendId::parse(name))
-                .flatten()
-        }));
+        enabled.extend(
+            self.additional.iter().filter_map(|(name, config)| {
+                config.enabled.then(|| BackendId::parse(name)).flatten()
+            }),
+        );
         enabled
     }
 }
@@ -215,33 +224,8 @@ impl Default for AlmaBackendConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            url: "http://127.0.0.1:23001/".to_owned(),
+            url: bot_glance_alma_adapter::DEFAULT_URL.to_owned(),
             extra: BTreeMap::new(),
-        }
-    }
-}
-
-/// DSH 后端总开关；DSH 连接细节仍由既有 `[dsh]` 节承载。
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
-pub struct DshBackendConfig {
-    pub enabled: bool,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, toml::Value>,
-}
-
-impl Default for DshConfig {
-    fn default() -> Self {
-        Self {
-            url: Url::parse("http://127.0.0.1:3080/").expect("the default DSH URL is valid"),
-            home: env::var_os("DSH_HOME")
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("~/.dsh")),
-            retry_max_attempts: crate::retry::MAX_RETRIES,
-            retry_step_secs: crate::retry::RETRY_STEP_SECS,
-            frontend: "dsh-glance".to_owned(),
-            open_on_startup: false,
         }
     }
 }
@@ -480,17 +464,12 @@ impl Config {
     where
         F: FnMut(&str) -> Option<String>,
     {
-        if let Some(url) = env_value("DSH_URL") {
-            self.dsh.url =
-                crate::security::parse_base_url(&url).map_err(ConfigError::InvalidUrl)?;
-        }
         if let Some(home) = env_value("DSH_HOME").filter(|home| !home.trim().is_empty()) {
             self.dsh.home = PathBuf::from(home);
         }
         // 文件里的值与环境变量在这里一并定型，之后各处拿到的都是可直接拼接的基址。
         self.dsh.url = crate::security::parse_base_url(self.dsh.url.as_str())
             .map_err(ConfigError::InvalidUrl)?;
-        self.backends.alma.url = normalize_alma_url(&self.backends.alma.url)?;
         Ok(())
     }
 
@@ -499,7 +478,6 @@ impl Config {
     pub fn save_full(&self, path: impl AsRef<Path>) -> Result<(), ConfigError> {
         let path = path.as_ref();
         let mut config = self.clone();
-        config.backends.alma.url = normalize_alma_url(&config.backends.alma.url)?;
         config.validate()?;
         let mut document = match fs::read_to_string(path) {
             Ok(contents) => toml::from_str::<toml::Value>(&contents)?,
@@ -552,7 +530,7 @@ impl Config {
     }
 
     /// 统一校验各字段的范围与取值（SPEC §4.6 第 2 条）；越界直接报错，不 clamp。
-    fn validate(&self) -> Result<(), ConfigError> {
+    fn validate(&mut self) -> Result<(), ConfigError> {
         if self.dsh.home.as_os_str().is_empty() {
             return Err(ConfigError::OutOfRange {
                 field: "dsh.home",
@@ -587,7 +565,9 @@ impl Config {
                 message: format!("{:?} is not \"overlay\" or \"top\"", self.pet.layer),
             });
         }
-        if !self.pet.selected.is_empty() && !crate::pet::is_valid_pet_id(&self.pet.selected) {
+        if !self.pet.selected.is_empty()
+            && !bot_glance_core::pet::is_valid_pet_id(&self.pet.selected)
+        {
             return Err(ConfigError::OutOfRange {
                 field: "pet.selected",
                 message: format!("{:?} is not a valid pet id", self.pet.selected),
@@ -645,7 +625,7 @@ impl Config {
             }
         }
         for (pet_id, position) in &self.pet.positions {
-            if !crate::pet::is_valid_pet_id(pet_id) {
+            if !bot_glance_core::pet::is_valid_pet_id(pet_id) {
                 return Err(ConfigError::OutOfRange {
                     field: "pet.positions",
                     message: format!("pet id {pet_id:?} is not a valid pet id"),
@@ -673,7 +653,7 @@ impl Config {
             });
         }
         if !self.backends.default_backend.is_empty()
-            && crate::backend::BackendId::parse(&self.backends.default_backend).is_none()
+            && BackendId::parse(&self.backends.default_backend).is_none()
         {
             return Err(ConfigError::OutOfRange {
                 field: "backends.default_backend",
@@ -682,8 +662,8 @@ impl Config {
         }
         for name in self.backends.additional.keys() {
             let is_canonical_extension = matches!(
-                crate::backend::BackendId::parse(name),
-                Some(crate::backend::BackendId::Other(backend)) if backend.as_str() == name
+                BackendId::parse(name),
+                Some(BackendId::Other(backend)) if backend.as_str() == name
             );
             if !is_canonical_extension {
                 return Err(ConfigError::OutOfRange {
@@ -692,7 +672,7 @@ impl Config {
                 });
             }
         }
-        normalize_alma_url(&self.backends.alma.url)?;
+        self.backends.alma.url = normalize_alma_url(&self.backends.alma.url)?;
         Ok(())
     }
 }
@@ -713,11 +693,9 @@ where
 
 /// 校验并规范化 `[backends.alma].url`：仅允许 loopback `http://`，自动补齐尾斜杠。
 pub(crate) fn normalize_alma_url(value: &str) -> Result<String, ConfigError> {
-    bot_glance_backend_api::normalize_loopback_http_base_url(value).map_err(|error| {
-        ConfigError::OutOfRange {
-            field: "backends.alma.url",
-            message: error.to_string(),
-        }
+    bot_glance_alma_adapter::normalize_config_url(value).map_err(|error| ConfigError::OutOfRange {
+        field: "backends.alma.url",
+        message: error.to_string(),
     })
 }
 
@@ -726,28 +704,6 @@ pub fn config_path() -> Result<PathBuf, ConfigError> {
     crate::security::config_dir()
         .map(|dir| dir.join("config.toml"))
         .map_err(ConfigError::NoConfigDir)
-}
-
-/// 启动早期只读解析 `[ui].language`：缺文件、解析失败、缺键或非法值都按 `"zh-CN"`；
-/// 不创建默认文件，也不改写原文件。
-pub fn read_language_setting(path: impl AsRef<Path>) -> String {
-    let Ok(contents) = fs::read_to_string(path) else {
-        return DEFAULT_LANGUAGE.to_owned();
-    };
-    let Ok(document) = toml::from_str::<toml::Value>(&contents) else {
-        return DEFAULT_LANGUAGE.to_owned();
-    };
-    let language = document
-        .get("ui")
-        .and_then(toml::Value::as_table)
-        .and_then(|ui| ui.get("language"))
-        .and_then(toml::Value::as_str);
-    match language {
-        Some("zh-CN") => "zh-CN".to_owned(),
-        Some("en") => "en".to_owned(),
-        Some("auto") => "auto".to_owned(),
-        _ => DEFAULT_LANGUAGE.to_owned(),
-    }
 }
 
 fn expand_home(path: PathBuf, home_directory: Option<PathBuf>) -> PathBuf {
@@ -800,7 +756,7 @@ pub fn save_widget_position(
 }
 
 fn validate_pet_position(pet_id: &str, x: i32, y: i32) -> Result<(), ConfigError> {
-    if !crate::pet::is_valid_pet_id(pet_id) {
+    if !bot_glance_core::pet::is_valid_pet_id(pet_id) {
         return Err(ConfigError::OutOfRange {
             field: "pet.positions",
             message: format!("pet id {pet_id:?} is not a valid pet id"),
@@ -852,7 +808,7 @@ pub fn save_pet_position(
 /// 移除某个桌宠的位置表项，保留 `[pet.positions]` 下的其它项与其它表/键。
 /// 文件不存在时什么也不做。
 pub fn clear_pet_position(path: impl AsRef<Path>, pet_id: &str) -> Result<(), ConfigError> {
-    if !crate::pet::is_valid_pet_id(pet_id) {
+    if !bot_glance_core::pet::is_valid_pet_id(pet_id) {
         return Err(ConfigError::OutOfRange {
             field: "pet.positions",
             message: format!("pet id {pet_id:?} is not a valid pet id"),
@@ -882,9 +838,10 @@ pub fn clear_pet_position(path: impl AsRef<Path>, pet_id: &str) -> Result<(), Co
 #[cfg(test)]
 mod tests {
     use super::{
-        clear_pet_position, read_language_setting, save_pet_position, save_widget_position,
-        AdditionalBackendConfig, CompanionMode, Config, ConfigError,
+        clear_pet_position, save_pet_position, save_widget_position, AdditionalBackendConfig,
+        CompanionMode, Config, ConfigError,
     };
+    use crate::i18n::locale::read_language_setting;
     use std::collections::{BTreeMap, HashMap};
     use std::error::Error;
     use std::fs;
@@ -1661,6 +1618,23 @@ mod tests {
     }
 
     #[test]
+    fn adapter_values_keep_private_fields_separate_from_activation() {
+        let mut config = load_document("[backends.example]\nenabled = true\ncount = 7\n").unwrap();
+        let id = super::BackendId::parse("example").unwrap();
+        let values = config.backends.adapter_values(id).unwrap();
+        assert_eq!(values.len(), 1);
+        assert_eq!(values["count"].as_integer(), Some(7));
+        config.backends.set_enabled(id, false);
+        assert!(!config.backends.enabled_ids().contains(&id));
+        assert_eq!(config.backends.adapter_values(id).unwrap(), values);
+        assert!(config
+            .backends
+            .adapter_values(super::BackendId::Dsh)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
     fn backends_defaults_and_normalization() {
         let config = load_document("");
         let config = config.expect("empty document uses defaults");
@@ -1820,7 +1794,7 @@ flag = true
             Some("http://127.0.0.1:24500/")
         );
         assert_eq!(
-            reloaded.backends.dsh.extra["future_mode"].as_str(),
+            reloaded.backends.dsh.values["future_mode"].as_str(),
             Some("bridge-v2")
         );
         assert!(reloaded.backends.additional["minimax-code"].enabled);

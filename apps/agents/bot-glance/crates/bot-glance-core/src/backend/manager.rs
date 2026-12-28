@@ -4,7 +4,6 @@ use super::{
     BackendCapabilities, BackendDetection, BackendError, BackendId, BackendPort, BotEvent,
     BotEventStream, BotProfile, PluginState,
 };
-use crate::config::Config;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -166,25 +165,36 @@ impl BackendManager {
         Ok(all)
     }
 
-    pub async fn resolve_target_bot(&self, config: &Config) -> Result<TargetBot, BackendError> {
-        let explicit = config.backends.default_backend.trim();
-        let backend = if explicit.is_empty() {
-            self.pick_auto_backend(config)?
-        } else {
-            BackendId::parse(explicit).ok_or_else(|| {
-                BackendError::InvalidInput(format!("unknown backend {explicit:?}"))
-            })?
-        };
-        self.backend(&backend)?;
-        match self.detect(backend) {
-            BackendDetection::Ready { .. } => {}
-            BackendDetection::NotInstalled => return Err(BackendError::NotInstalled),
-            BackendDetection::Stopped | BackendDetection::NeedsAuth => {
-                return Err(BackendError::NotReady)
+    pub async fn resolve_target_bot(
+        &self,
+        enabled: &[BackendId],
+        preferred: Option<BackendId>,
+        default_bot_id: &str,
+    ) -> Result<TargetBot, BackendError> {
+        let backend = if let Some(id) = preferred.filter(|id| enabled.contains(id)) {
+            match self.backend(&id)?.detect() {
+                BackendDetection::Ready { .. } => id,
+                BackendDetection::NotInstalled => return Err(BackendError::NotInstalled),
+                BackendDetection::Stopped | BackendDetection::NeedsAuth => {
+                    return Err(BackendError::NotReady)
+                }
             }
-        }
+        } else {
+            let last = self.last_active.lock().ok().and_then(|last| *last);
+            last.into_iter()
+                .chain(self.backends().into_iter().filter(|id| Some(*id) != last))
+                .find(|id| {
+                    enabled.contains(id)
+                        && matches!(self.detect(*id), BackendDetection::Ready { .. })
+                })
+                .ok_or(BackendError::NotReady)?
+        };
         let bots = self.list_bots(backend).await?;
-        let wanted = config.backends.default_bot_id.trim();
+        let wanted = if preferred.is_some_and(|id| id != backend) {
+            ""
+        } else {
+            default_bot_id.trim()
+        };
         if !wanted.is_empty() {
             let bot = bots
                 .into_iter()
@@ -219,32 +229,6 @@ impl BackendManager {
         }
         drop(sender);
         Ok(receiver)
-    }
-
-    fn pick_auto_backend(&self, config: &Config) -> Result<BackendId, BackendError> {
-        let ready: Vec<_> = self
-            .detect_all()
-            .into_iter()
-            .filter_map(|(id, detection)| {
-                matches!(detection, BackendDetection::Ready { .. }).then_some(id)
-            })
-            .collect();
-        if ready.is_empty() {
-            return Err(BackendError::NotReady);
-        }
-        if let Ok(last) = self.last_active.lock() {
-            if let Some(last) = last.as_ref() {
-                if ready.contains(last) {
-                    return Ok(*last);
-                }
-            }
-        }
-        let enabled = config.backends.enabled_ids();
-        let configured_ready: Vec<_> = enabled.iter().filter(|id| ready.contains(id)).collect();
-        if let [only] = configured_ready.as_slice() {
-            return Ok(**only);
-        }
-        Ok(ready[0])
     }
 }
 
@@ -447,34 +431,52 @@ mod tests {
             &["alma", "helper"],
         );
         let manager = manager(vec![dsh, alma]);
-        let mut config = Config::default();
-        config.backends.default_backend = "alma".into();
-        config.backends.default_bot_id = "helper".into();
+        let enabled = [BackendId::Dsh, BackendId::Alma];
         assert_eq!(
             manager
-                .resolve_target_bot(&config)
+                .resolve_target_bot(&enabled, Some(BackendId::Alma), "helper")
                 .await
                 .unwrap()
                 .bot
                 .bot_id,
             "helper"
         );
-        config.backends.default_backend.clear();
-        config.backends.default_bot_id.clear();
         assert_eq!(
             manager
-                .resolve_target_bot(&config)
+                .resolve_target_bot(&enabled, None, "")
                 .await
                 .unwrap()
                 .bot
                 .bot_id,
             "alma"
         );
-        config.backends.default_backend = "dsh".into();
         assert!(matches!(
-            manager.resolve_target_bot(&config).await,
+            manager
+                .resolve_target_bot(&enabled, Some(BackendId::Dsh), "")
+                .await,
             Err(BackendError::NotInstalled)
         ));
+    }
+
+    #[tokio::test]
+    async fn auto_selection_skips_disabled_recent_and_default_targets() {
+        let first = BackendId::parse("first").unwrap();
+        let second = BackendId::parse("second").unwrap();
+        let manager = manager(vec![
+            MockBackend::new(first, BackendDetection::Ready { bots_count: 1 }, &["one"]),
+            MockBackend::new(second, BackendDetection::Ready { bots_count: 1 }, &["two"]),
+        ]);
+        manager.mark_active(first);
+        let target = manager
+            .resolve_target_bot(&[second], Some(first), "one")
+            .await
+            .unwrap();
+        assert_eq!(target.backend, second);
+        assert_eq!(target.bot.bot_id, "two");
+        assert_eq!(
+            manager.resolve_target_bot(&[], None, "").await,
+            Err(BackendError::NotReady)
+        );
     }
 
     #[tokio::test]

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const projectDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RUST_WRITER = readFileSync(resolve(projectDir, 'crates/bot-glance-core/src/security.rs'), 'utf8');
-const RUST_CONFIG = readFileSync(resolve(projectDir, 'crates/bot-glance-core/src/config.rs'), 'utf8');
+const RUST_CONFIG = readFileSync(resolve(projectDir, 'crates/bot-glance/src/config.rs'), 'utf8');
 const RUST_AUTH = readFileSync(resolve(projectDir, 'crates/bot-glance-dsh-adapter/src/auth.rs'), 'utf8');
 const JS_CONFIG = readFileSync(
   resolve(projectDir, '../dsh-glance/plugins/dsh-glance-plugin/lib/config-file.js'),

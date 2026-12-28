@@ -17,7 +17,7 @@ use bot_glance_core::backend::{
     BackendRegistration, BotEvent, BotProfile, BotRunState, PluginState,
 };
 use bot_glance_core::status::WorkState;
-use bot_glance_dsh_adapter::DshBackend;
+use bot_glance_dsh_adapter::{DshBackend, DshOptions};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::future::Future;
@@ -53,8 +53,18 @@ pub fn startup_opens_main_window(config: &Config) -> bool {
 fn create_backend_registry(
     config: &Config,
 ) -> Result<(BackendManager, Arc<DshBackend>), BackendError> {
-    let dsh = Arc::new(DshBackend::from_config(config)?);
-    let alma = Arc::new(AlmaBackend::from_config(config)?);
+    let options = DshOptions::from_config(
+        &config.dsh,
+        &config.pet.ds_bot_endpoint,
+        &config.pet.ds_bot_token,
+    );
+    let dsh = Arc::new(DshBackend::from_config(
+        &config.backends.adapter_values(BackendId::Dsh)?,
+        options,
+    )?);
+    let alma = Arc::new(AlmaBackend::from_config(
+        &config.backends.adapter_values(BackendId::Alma)?,
+    )?);
     let backends: Vec<Arc<dyn BackendPort>> = vec![
         Arc::new(BackendRegistration::new(Arc::clone(&dsh))),
         Arc::new(BackendRegistration::new(Arc::clone(&alma))),
@@ -1542,7 +1552,8 @@ impl BackendRuntime {
         let target = target.normalized(&enabled);
         let manager = self.manager();
         let attachments = paths_to_attachments(&paths);
-        let config_for_task = (*config).clone();
+        let preferred = BackendId::parse(&config.backends.default_backend);
+        let default_bot_id = config.backends.default_bot_id.clone();
         // 跟随最近活跃：优先本运行时记录，其次配置里固定默认，最后交由 manager 自动挑选。
         let explicit = match target {
             PromptTarget::Bot { backend, bot_id } => Some((backend, bot_id)),
@@ -1569,7 +1580,7 @@ impl BackendRuntime {
                 let resolved: Result<(BackendId, String), BackendError> = match explicit {
                     Some((backend, bot_id)) => Ok((backend, bot_id)),
                     None => manager
-                        .resolve_target_bot(&config_for_task)
+                        .resolve_target_bot(&enabled, preferred, &default_bot_id)
                         .await
                         .map(|TargetBot { backend, bot }| (backend, bot.bot_id)),
                 };

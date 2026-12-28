@@ -6,9 +6,9 @@ The repository is a Cargo Workspace:
 
 - `crates/bot-glance-backend-api` — stable multi-backend Port, domain types and adapter config schema/validation contract.
 - `crates/bot-glance-backend-testkit` — API-only black-box Port contract assertions shared by every adapter; core manager registration and shutdown behavior has separate core tests.
-- `crates/bot-glance-core` — GUI-free core library (`config`, `security`, `retry`, `i18n`, `ui_state`, `status`, `pet`, `pet_assets`, `backend`); the manager depends only on shared Port types.
-- `crates/bot-glance-dsh-adapter` and `crates/bot-glance-alma-adapter` — independent protocol translation and adapter-owned config schema crates; neither depends on the other. The DSH adapter owns auth, the DSH bridge, DS-Bot, deep links and session tracking.
-- `crates/bot-glance` — GTK4 desktop binary (`bot-glance`): pet/badge, tray, Quick Prompt, native settings, multi-backend runtime and the `dsh://` frontend launcher. The DSH WebKit6 frontend lives in `apps/agents/dsh-glance/`.
+- `crates/bot-glance-core` — GUI-free core library (`security`, `i18n`, `ui_state`, `status`, `pet`, `pet_assets`, `backend`); the manager depends only on shared Port types.
+- `crates/bot-glance-dsh-adapter` and `crates/bot-glance-alma-adapter` — independent protocol translation and adapter-owned config schema crates; neither depends on the other. The DSH adapter owns `DshConfig`, retry, auth, the DSH bridge, DS-Bot, deep links and session tracking.
+- `crates/bot-glance` — GTK4 desktop binary (`bot-glance`): application TOML, pet/badge, tray, Quick Prompt, native settings, multi-backend runtime and the `dsh://` frontend launcher. The DSH WebKit6 frontend lives in `apps/agents/dsh-glance/`.
 - `apps/agents/dsh-glance/plugins/` — DSH appearance and DS-Bot UI plugins; this separate project owns their WebKit host integration.
 - `plugins/bot-glance-alma-plugin` — zero-third-party-dependency Alma bridge (`manifest.json` + `main.ts`), exposing `pet_notify` / `pet_express` to Alma bots and translating them to core `PetAction::{Say, Emote, Remind}`; it runs on Alma's bundled Bun.
 

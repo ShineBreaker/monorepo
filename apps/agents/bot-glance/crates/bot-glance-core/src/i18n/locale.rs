@@ -39,7 +39,7 @@ impl Locale {
 const LANGUAGE_OVERRIDE_ENV: &str = "BOT_GLANCE_LANG";
 
 /// 按优先级解析语言：`BOT_GLANCE_LANG` > `config.toml` 的 `[ui].language` > 系统 locale > `zh-CN`。
-/// `configured` 由 [`crate::config::read_language_setting`] 或 `Config::load` 归一化；只有精确值
+/// `configured` 由 [`read_language_setting`] 或 `Config::load` 归一化；只有精确值
 /// `"auto"` 才读取系统 locale，非法值按缺失处理并回退 `zh-CN`。
 pub fn resolve_locale(configured: &str, env_lookup: &dyn Fn(&str) -> Option<String>) -> Locale {
     if let Some(value) = env_lookup(LANGUAGE_OVERRIDE_ENV).filter(|value| !value.trim().is_empty())
@@ -61,12 +61,34 @@ pub fn resolve_locale(configured: &str, env_lookup: &dyn Fn(&str) -> Option<Stri
     }
 }
 
+/// 启动早期只读解析 `[ui].language`：缺文件、解析失败、缺键或非法值都按 `"zh-CN"`；
+/// 不创建默认文件，也不改写原文件。
+pub fn read_language_setting(path: impl AsRef<Path>) -> String {
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        return Locale::DEFAULT.id().to_owned();
+    };
+    let Ok(document) = toml::from_str::<toml::Value>(&contents) else {
+        return Locale::DEFAULT.id().to_owned();
+    };
+    let language = document
+        .get("ui")
+        .and_then(toml::Value::as_table)
+        .and_then(|ui| ui.get("language"))
+        .and_then(toml::Value::as_str);
+    match language {
+        Some("zh-CN") => "zh-CN".to_owned(),
+        Some("en") => "en".to_owned(),
+        Some("auto") => "auto".to_owned(),
+        _ => Locale::DEFAULT.id().to_owned(),
+    }
+}
+
 /// 启动最早阶段解析进程语言：读取环境变量覆盖和原始配置文件里的 `[ui].language`，不创建或改写文件。
 pub fn resolve_process_locale(
     env_lookup: &dyn Fn(&str) -> Option<String>,
     config_path: &Path,
 ) -> Locale {
-    let configured = crate::config::read_language_setting(config_path);
+    let configured = read_language_setting(config_path);
     resolve_locale(&configured, env_lookup)
 }
 

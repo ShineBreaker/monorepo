@@ -51,4 +51,6 @@
 | D46 | 运行时通过 `BackendManager::subscribe(id)` 订阅 Alma/DSH adapter，保留 DSH bridge 的单一路径事件投递 | 已执行 | 依据 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) §3 与 B21：消除 Alma 具体句柄在运行时的无必要持有，同时避免把同一 DSH Work event 通过 bridge 与 StreamDelta 双写桌宠状态。验证：manager 按 id 订阅测试、315 项桌面测试、`just ci bot-glance`。
 | D47 | DSH 协议和认证归 DSH adapter；Rust 配置和凭据共用 core 私有写入器 | 已执行 | 依据 [SPEC.md](../SPEC.md) §4.1、§9 与 D37、D46；拒绝在 core 保留转发 API。工具事件和群聊中继只在 DSH adapter 归约；core 保留工作状态与展示快照。细化 D17：Rust 共用独占创建、0600、落盘、rename 与失败清理，凭据额外同步目录，JS 仍单独检查。验证：模块边界、私有写入门禁、凭据与脱敏回归、DSH/DS-Bot mock 测试。 |
 
+| D48 | 应用拥有完整 TOML，按后端交付配置，管理器仅接收启用列表和默认目标 | 已执行 | 依据 [SPEC.md](../SPEC.md) §9.2–9.3 与 D38、D42。保留内置及扩展配置格式，不增加配置 crate；移除 Port 实现和 manager 对全量配置的依赖。DSH 固定重试跟随连接选项；Alma URL 默认值和校验由 adapter 提供。验证：启用状态与扩展字段分离、停用目标回退、配置读写和重试测试。 |
+
 每批改动追加一条决策，说明所选方案、被否决方案以及验证凭据。决策一旦改变，保留原条目并补充新条目，不重写历史。

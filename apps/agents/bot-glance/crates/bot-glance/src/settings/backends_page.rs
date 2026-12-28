@@ -1369,15 +1369,7 @@ fn field_group(
 }
 
 fn backend_enabled(config: &crate::config::Config, id: BackendId) -> bool {
-    match id {
-        BackendId::Dsh => config.backends.dsh.enabled,
-        BackendId::Alma => config.backends.alma.enabled,
-        BackendId::Other(name) => config
-            .backends
-            .additional
-            .get(name.as_str())
-            .is_some_and(|backend| backend.enabled),
-    }
+    config.backends.enabled_ids().contains(&id)
 }
 
 fn backend_of_command(command: &RuntimeCommand) -> Option<BackendId> {

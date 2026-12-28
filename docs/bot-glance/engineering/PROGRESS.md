@@ -15,6 +15,7 @@
 | 通用窗口目标、Alma 气泡后端路由 | 已完成 | just ci bot-glance 通过；含 Alma 未缓存 thread route 回归 |
 | 保存未知内置 backend 配置和 schema 边界测试 | 已完成 | just ci bot-glance 通过；含保存/重载回归 |
 | B21 协议与认证归属、Rust 私有写入去重 | 已完成 | 协议/权限回归、共享脱敏与路径测试、`just check bot-glance` |
+| 应用配置与管理器分离、后端参数隔离 | 已完成 | `adapter_values_keep_private_fields_separate_from_activation`、`auto_selection_skips_disabled_recent_and_default_targets` |
 | adapter 与 manager conformance 职责文档 | 已完成 | 文档同步 |
 | 全量 CI、根级校验、发布 dry-run | 已完成 | just ci bot-glance、just check、just release bot-glance +0.0.1 --dry-run 均通过 |
 | 原子提交、快进合并 main 和清理临时状态 | 已完成 | 31d9aff9、ad64559a、f1a28ad9 与 07821011 已合并到 main；项目 CI、根级校验与 release dry-run 通过，临时 worktree 已清理 |

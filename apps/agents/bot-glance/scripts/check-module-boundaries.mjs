@@ -151,7 +151,7 @@ for (const retired of ['alma.rs', 'dsh.rs']) {
   if (existsSync(path)) violations.push(`${path}: 具体适配器不得留在 core`);
 }
 
-const dshProtocolModules = ['auth.rs', 'ds_bot.rs', 'dsh_client.rs', 'dsh_link.rs', 'session_tracker.rs', 'work_status.rs'];
+const dshProtocolModules = ['auth.rs', 'ds_bot.rs', 'dsh_client.rs', 'dsh_link.rs', 'session_tracker.rs', 'work_status.rs', 'retry.rs'];
 const dshAdapterDir = 'crates/bot-glance-dsh-adapter/src';
 for (const module of dshProtocolModules) {
   const adapterPath = join(dshAdapterDir, module);
@@ -160,7 +160,7 @@ for (const module of dshProtocolModules) {
   }
   for (const pkg of packages) {
     if (pkg.name === APP || pkg.name === 'bot-glance-dsh-adapter') continue;
-    if (module === 'auth.rs' && adapterNames.includes(pkg.name)) continue;
+    if (adapterNames.includes(pkg.name) && ['auth.rs', 'retry.rs', 'work_status.rs'].includes(module)) continue;
     const path = join(dirname(pkg.manifest_path), 'src', module);
     if (existsSync(path)) violations.push(path + ': 不得复制 DSH 协议模块');
   }
@@ -187,6 +187,10 @@ for (const path of coreSources) {
       violations.push(`${path}: use ${dependency}`);
     }
   }
+  const production = source.split('#[cfg(test)]')[0];
+  if (/\bBackendId\s*::\s*(Dsh|Alma)\b|(?:super|crate)::(?:alma|dsh)::|"(?:dsh|alma)"|\bbot_glance_\w+_adapter\b/.test(production)) {
+    violations.push(path + ': core 禁止绑定具体后端');
+  }
   for (const module of dshProtocolModules) {
     const name = module.slice(0, -3);
     if (new RegExp('\\b(?:mod\\s+|::)' + name + '\\b').test(source)) {
@@ -201,18 +205,6 @@ if (!existsSync(backendManagerPath)) {
   violations.push(backendManagerPath + ': 后端注册管理器缺失');
 } else {
   const production = readFileSync(backendManagerPath, 'utf8').split('#[cfg(test)]')[0];
-  for (const token of [
-    'super::alma::',
-    'super::dsh::',
-    'BackendId::Alma',
-    'BackendId::Dsh',
-    '"alma"',
-    '"dsh"',
-  ]) {
-    if (production.includes(token)) {
-      violations.push(backendManagerPath + ': 管理器禁止绑定具体后端 ' + token);
-    }
-  }
   if (!production.includes('Vec<Arc<dyn BackendPort>>')) {
     violations.push(backendManagerPath + ': 后端必须通过 BackendPort 注册');
   }

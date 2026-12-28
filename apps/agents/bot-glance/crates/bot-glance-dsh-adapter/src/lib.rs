@@ -9,6 +9,7 @@ pub mod auth;
 pub mod ds_bot;
 pub mod dsh_client;
 pub mod dsh_link;
+pub mod retry;
 pub mod session_tracker;
 pub mod work_status;
 
@@ -21,9 +22,10 @@ use bot_glance_backend_api::{
     StreamKind,
 };
 use bot_glance_core::backend::http::http_get_sync_with_headers;
-use bot_glance_core::config::Config;
-pub(crate) use bot_glance_core::{i18n, retry, status};
+pub(crate) use bot_glance_core::{i18n, status};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::env;
 use std::fs;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
@@ -43,6 +45,36 @@ pub fn backend_config_schema() -> BackendConfigSchema {
 const WORKSPACE_ALIAS: &str = "dsh";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 const DETECT_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct DshConfig {
+    /// DSH Web 服务基址；加载后保证是 HTTP(S) 且以 `/` 结尾。
+    pub url: Url,
+    pub home: PathBuf,
+    pub retry_max_attempts: usize,
+    pub retry_step_secs: u64,
+    /// 打开 DSH 前端时使用的实现 id；目前只支持 "dsh-glance"。
+    pub frontend: String,
+    /// 启动 bot-glance 时是否自动拉起配置的 DSH 前端。
+    pub open_on_startup: bool,
+}
+
+impl Default for DshConfig {
+    fn default() -> Self {
+        Self {
+            url: Url::parse("http://127.0.0.1:3080/").expect("the default DSH URL is valid"),
+            home: env::var_os("DSH_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("~/.dsh")),
+            retry_max_attempts: crate::retry::MAX_RETRIES,
+            retry_step_secs: crate::retry::RETRY_STEP_SECS,
+            frontend: "dsh-glance".to_owned(),
+            open_on_startup: false,
+        }
+    }
+}
 
 /// DSH 适配器的连接与测试选项。
 #[derive(Clone, Debug)]
@@ -65,20 +97,20 @@ pub struct DshOptions {
 
 impl DshOptions {
     /// 从应用配置构造选项（读取进程环境、凭据路径与随包插件）。
-    pub fn from_config(config: &Config) -> Self {
-        let home = config.dsh.home.clone();
+    pub fn from_config(config: &DshConfig, endpoint: &str, token: &str) -> Self {
+        let home = config.home.clone();
         let launch_url_path =
             auth::resolve_launch_url_path().unwrap_or_else(|_| home.join("launch-url"));
         let session_path = auth::resolve_session_path().unwrap_or_else(|_| home.join("session"));
         let ds_bot = ds_bot::resolve(
-            &config.pet.ds_bot_endpoint,
-            &config.pet.ds_bot_token,
+            endpoint,
+            token,
             &home,
             std::env::var(ds_bot::TOKEN_ENV).ok(),
         );
         Self {
             home,
-            url: config.dsh.url.to_string(),
+            url: config.url.to_string(),
             launch_url_path,
             session_path,
             ds_bot,
@@ -145,14 +177,9 @@ impl std::fmt::Debug for DshBackend {
 
 impl DshBackend {
     /// 从应用配置构造适配器。
-    pub fn from_config(config: &Config) -> Result<Self, BackendError> {
-        let values = toml::Value::try_from(&config.backends.dsh)
-            .map_err(|error| BackendError::InvalidInput(error.to_string()))?;
-        let values = values
-            .as_table()
-            .expect("backend config serializes to a table");
+    pub fn from_config(values: &toml::Table, options: DshOptions) -> Result<Self, BackendError> {
         backend_config_schema().validate(values)?;
-        Self::with_options(DshOptions::from_config(config))
+        Self::with_options(options)
     }
 
     /// 用显式选项构造（测试与自定义环境）。
@@ -798,7 +825,6 @@ fn sync_ds_bot_count(endpoint: &DsBotEndpoint) -> usize {
 mod tests {
     use super::*;
     use bot_glance_backend_api::{BackendPort, BackendRegistration};
-    use bot_glance_core::config::Config;
     use std::fs;
     use std::io::{Read, Write};
     use std::path::Path;
@@ -1052,7 +1078,7 @@ mod tests {
         assert_eq!(needs_auth.detect(), BackendDetection::NeedsAuth);
 
         // 未安装探针 → NotInstalled。
-        let mut options = DshOptions::from_config(&Config::default());
+        let mut options = DshOptions::from_config(&DshConfig::default(), "", "");
         options.installed = Some(false);
         options.url = format!("{}/", server.base_url);
         let not_installed = DshBackend::with_options(options).expect("build backend");
@@ -1462,9 +1488,9 @@ mod tests {
 
     #[test]
     fn config_builds_dsh_options() {
-        let config = Config::default();
-        let options = DshOptions::from_config(&config);
-        assert_eq!(options.url, config.dsh.url.to_string());
-        assert_eq!(options.home, config.dsh.home);
+        let config = DshConfig::default();
+        let options = DshOptions::from_config(&config, "", "");
+        assert_eq!(options.url, config.url.to_string());
+        assert_eq!(options.home, config.home);
     }
 }

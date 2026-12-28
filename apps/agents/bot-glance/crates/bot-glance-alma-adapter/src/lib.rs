@@ -22,7 +22,6 @@ use bot_glance_backend_api::{
     HistoryMessage, HistoryPage, MessageRole, PetAction, PluginInstaller, PluginState, StreamKind,
 };
 use bot_glance_core::backend::http::http_get_sync;
-use bot_glance_core::config::Config;
 use bot_glance_core::security;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -55,6 +54,24 @@ pub fn backend_config_schema() -> BackendConfigSchema {
         reject_unknown_fields: false,
     }
 }
+
+pub fn normalize_config_url(value: &str) -> Result<String, BackendError> {
+    let mut values = toml::Table::new();
+    values.insert("url".to_owned(), toml::Value::String(value.to_owned()));
+    config_url(&values)
+}
+
+fn config_url(values: &toml::Table) -> Result<String, BackendError> {
+    backend_config_schema()
+        .validate(values)?
+        .get("url")
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            BackendError::InvalidInput("Alma config schema did not provide a URL".to_owned())
+        })
+}
+
 /// 覆盖随包插件目录（测试与开发用）。
 const PLUGIN_DIR_ENV: &str = "BOT_GLANCE_ALMA_PLUGIN_DIR";
 /// 覆盖 Unix Socket 路径（测试与开发用）。
@@ -239,25 +256,17 @@ pub struct AlmaBackend {
 
 impl AlmaBackend {
     /// 校验并归一化 adapter-owned 配置后，构造 Alma 连接选项。
-    pub fn from_config(config: &Config) -> Result<Self, BackendError> {
-        let value = toml::Value::try_from(&config.backends.alma)
-            .map_err(|error| BackendError::InvalidInput(format!("invalid Alma config: {error}")))?;
-        let values = value
-            .as_table()
-            .ok_or_else(|| BackendError::InvalidInput("Alma config must be a table".to_owned()))?;
-        let normalized = backend_config_schema().validate(values)?;
-        let url = normalized
-            .get("url")
-            .and_then(toml::Value::as_str)
-            .ok_or_else(|| {
-                BackendError::InvalidInput("Alma config schema did not provide a URL".to_owned())
-            })?;
-        Self::with_options(AlmaOptions::from_config_url(url))
+    pub fn from_config(values: &toml::Table) -> Result<Self, BackendError> {
+        Self::from_validated_options(AlmaOptions::from_config_url(&config_url(values)?))
     }
 
     /// 用显式选项构造（供测试与自定义环境使用）。
     pub fn with_options(mut options: AlmaOptions) -> Result<Self, BackendError> {
-        options.url = bot_glance_backend_api::normalize_loopback_http_base_url(&options.url)?;
+        options.url = normalize_config_url(&options.url)?;
+        Self::from_validated_options(options)
+    }
+
+    fn from_validated_options(options: AlmaOptions) -> Result<Self, BackendError> {
         let http = reqwest::Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(10))
@@ -1564,7 +1573,6 @@ mod tests {
     use bot_glance_core::backend::http::{
         decode_chunked, http_get_sync_with_headers, parse_loopback_ip,
     };
-    use bot_glance_core::config::Config;
     use std::io::{Read, Write};
     use std::net::{IpAddr, Ipv4Addr, TcpStream};
     use std::path::Path;
@@ -2759,8 +2767,8 @@ mod tests {
 
     #[test]
     fn config_backends_drive_alma_options() {
-        let mut config = Config::default();
-        config.backends.alma.url = "http://127.0.0.1:23001/".to_owned();
+        let mut config = toml::Table::new();
+        config.insert("url".into(), toml::Value::String(DEFAULT_URL.into()));
         let backend = AlmaBackend::from_config(&config).expect("backend from config");
         assert_eq!(backend.base_url().as_str(), "http://127.0.0.1:23001/");
     }
