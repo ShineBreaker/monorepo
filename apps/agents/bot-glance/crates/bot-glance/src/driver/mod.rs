@@ -175,14 +175,13 @@ mod tests {
 
     impl TestDir {
         fn new(name: &str) -> Self {
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |duration| duration.as_nanos());
-            let path = std::env::temp_dir().join(format!(
-                "bot-glance-driver-{name}-{}-{nanos}",
-                std::process::id()
-            ));
+            // 目录名保持很短：Unix socket 路径受 SUN_LEN（约 108 字节）限制，
+            // 而测试环境的 TMPDIR 本身就不短。
+            static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("bgd{}-{serial}", std::process::id()));
             std::fs::create_dir_all(&path).expect("create temp dir");
+            let _ = name;
             Self { path }
         }
 
@@ -309,12 +308,13 @@ mod tests {
     #[test]
     fn documented_example_frames_match_the_protocol() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../docs/bot-glance/driver-example.ndjson");
+            .join("../../../../../docs/bot-glance/driver-example.ndjson");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         let mut requests = 0;
         let mut responses = 0;
         let mut events = 0;
+        let mut rejected = 0;
         for (index, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() {
@@ -347,16 +347,28 @@ mod tests {
                     }
                     events += 1;
                 }
-                _ => {
-                    let parsed = crate::driver::protocol::parse_line(line)
-                        .unwrap_or_else(|error| panic!("line {}: {:?}", index + 1, error.error));
-                    assert!(
-                        parsed.id.is_some(),
-                        "example requests carry an id (line {})",
-                        index + 1
-                    );
-                    requests += 1;
-                }
+                _ => match crate::driver::protocol::parse_line(line) {
+                    Ok(parsed) => {
+                        assert!(
+                            parsed.id.is_some(),
+                            "example requests carry an id (line {})",
+                            index + 1
+                        );
+                        requests += 1;
+                    }
+                    Err(error) => {
+                        // 示例里也演示了未支持操作被拒绝的那一帧。
+                        assert_eq!(
+                            error.error.code,
+                            crate::driver::protocol::ErrorCode::Unsupported,
+                            "line {}: {:?}",
+                            index + 1,
+                            error.error
+                        );
+                        rejected += 1;
+                        requests += 1;
+                    }
+                },
             }
         }
         assert_eq!(requests, responses, "every example request is answered");
@@ -365,6 +377,7 @@ mod tests {
             "example covers the request table ({requests})"
         );
         assert!(events >= 6, "example covers the event table ({events})");
+        assert_eq!(rejected, 1, "example shows one unsupported request");
     }
 
     #[tokio::test]
@@ -498,7 +511,8 @@ mod tests {
         assert_eq!(response["result"]["cleared"], json!(true));
 
         let (response, _) = client.request("state-1", json!({ "type": "state" })).await;
-        assert_eq!(response["result"]["work"], Value::Null);
+        assert_eq!(response["result"]["work"]["state"], Value::Null);
+        assert_eq!(response["result"]["work"]["active_state"], Value::Null);
         assert_eq!(response["result"]["companion"], json!("pet"));
 
         let (response, _) = client
@@ -543,21 +557,33 @@ mod tests {
         assert_eq!(response["ok"], json!(false));
         assert_eq!(response["error"]["code"], json!("locked"));
 
-        // 带 `lock` 的请求可直接接管并继续。
+        // 带 `lock` 的请求不能抢别人持有的锁。
         let (response, _) = other
             .request(
                 "say-2",
                 json!({ "type": "say", "text": "接管", "lock": "dsh" }),
             )
             .await;
-        assert_eq!(response["ok"], json!(true));
-        let (response, _) = owner
+        assert_eq!(response["error"]["code"], json!("locked"));
+        // 非持有者也不能释放别人的锁。
+        let (response, _) = other
             .request("release-1", json!({ "type": "lock_release" }))
             .await;
         assert_eq!(response["error"]["code"], json!("locked"));
-
-        let (response, _) = other
+        // 持有者释放后，另一个连接才能带 `lock` 取锁并继续。
+        let (response, _) = owner
             .request("release-2", json!({ "type": "lock_release" }))
+            .await;
+        assert_eq!(response["result"]["released"], json!(true));
+        let (response, _) = other
+            .request(
+                "say-3",
+                json!({ "type": "say", "text": "接管", "lock": "dsh" }),
+            )
+            .await;
+        assert_eq!(response["ok"], json!(true));
+        let (response, _) = other
+            .request("release-3", json!({ "type": "lock_release" }))
             .await;
         assert_eq!(response["result"]["released"], json!(true));
 
