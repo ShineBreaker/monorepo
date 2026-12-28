@@ -10,7 +10,7 @@ flowchart TD
     RUNTIME --> BRIDGE["DSH 连接桥<br/>DSH adapter: dsh_client.rs"]
     CLI --> FRONTEND["DSH frontend launcher<br/>crates/bot-glance/src/dsh_frontend.rs"]
     FRONTEND --> DSHGLANCE["standalone dsh-glance<br/>dsh://open / dsh://session/<id>"]
-    CLI --> SETTINGS["原生 GTK4 设置中心（四页）<br/>crates/bot-glance/src/settings/"]
+    CLI --> SETTINGS["原生 GTK4 设置中心（六页）<br/>crates/bot-glance/src/settings/"]
     CLI --> CFG["配置与热重载<br/>desktop: config.rs"]
     CLI --> WIDGET["原生悬浮组件<br/>crates/bot-glance/src/widget/"]
     CLI --> TRAY["系统托盘<br/>crates/bot-glance/src/tray.rs"]
@@ -68,7 +68,7 @@ Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类�
 | DSH 插件 TOML 文档读写 | `apps/agents/dsh-glance/plugins/dsh-glance-plugin/lib/toml.js` | 保留未知键，不保留注释与排版；不属于 bot-glance workspace |
 | 桌面伴侣一次性提示状态 | `crates/bot-glance-core/src/ui_state.rs` | 独立 `ui-state` 文件，不写入 `config.toml`；只保留 `widget_hint_shown` |
 | 桌宠素材来源与直接下载 | `crates/bot-glance-core/src/pet_assets.rs`、`crates/bot-glance/src/pet/download.rs`、`crates/bot-glance/src/settings/pet_page.rs` | 原生 Rust 下载 `dsh-pet` v0.4.14（npm/jsDelivr）到 `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`；向导与设置中心共用 |
-| 原生设置中心四页 | `crates/bot-glance/src/settings/` | 后端与插件、宠物与形象、助手与交互、通用；不依赖 WebKit |
+| 原生设置中心六页 | `crates/bot-glance/src/settings/` | 分组侧栏：后端与插件、外观、额度与提醒、台词包、助手与交互、通用与关于；不依赖 WebKit |
 | DS-Bot 本地 API 与运行模型 | `crates/bot-glance-dsh-adapter/src/ds_bot.rs` | 端点/token 发现、`DsBotEndpoint` 脱敏 Debug、health/bots、历史分页、增量 `SseDecoder`、只读 run 事件与 `PendingAction`、流式发送/续流/查询/respond/cancel |
 | 核心模块边界 | `scripts/check-module-boundaries.mjs` | 强制 core 零 GTK/WebKit/GStreamer/UI/TUI 依赖与引用、桌面领域模块不反向依赖 UI、工作区零 `tui/` 残留 |
 | 桌面模块边界 | `scripts/check-module-boundaries.mjs` | 桌面领域模块（`pet/{config,flow,geometry,physics,watch}.rs`）不得引用 GTK/WebKit/GLib/GIO/`gtk4-layer-shell`/widget/main_window/tray |
@@ -77,7 +77,7 @@ Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类�
 
 - `crates/bot-glance/src/main.rs` 持有 GTK Application、配置、悬浮组件、托盘、桥状态快照与 CLI 命令入口；没有 bot-glance 内部 DSH WebView 主窗口。`dsh_main_available()` 表示 DSH 后端启用且所配外部 frontend 当前受支持；`--open-main` / `--open-session` 在不可用时打开后端设置页。启动开关只拉起外部 DSH frontend。
 - `crates/bot-glance/src/backend_runtime.rs` 持有 `BackendManager`、单工作线程 Tokio 运行时、按注册 id 管理的订阅任务、DSH bridge 和 Quick Prompt 目标。只有启用且已注册的后端可接收消息和向 UI 投递事件；DSH 常驻的内存订阅不发起连接。工作区桥仅消费所属 adapter 声明的工作区目标。原生会话事件直接驱动伴侣，最近活跃记录工作区 Bot 而非会话 id；DS-Bot 状态通过 Port 投递。停用时清除该后端目标、工作态和提醒。
-- `crates/bot-glance/src/settings/` 持有四页原生设置窗口与模型；保存通过 `Config::save_full` 写回并热重载，启用操作经适配器 `enable_backend()`，仅由实际支持安装插件的适配器执行安装。
+- `crates/bot-glance/src/settings/` 持有六页原生设置窗口与模型；保存通过 `Config::save_full` 写回并热重载，启用操作经适配器 `enable_backend()`，仅由实际支持安装插件的适配器执行安装。
 - `crates/bot-glance/src/widget/mod.rs` 持有会话状态汇总、位置、拖拽与面板/提醒协调；会话被删除或桥重连时清空旧状态。
 - `crates/bot-glance/src/pet/mod.rs` 持有桌宠实例集合、窗口生命周期和动画驱动；每个实例的几何、物理与动画状态由 `pet/flow.rs` 及领域模块管理。
 - `crates/bot-glance-dsh-adapter/src/dsh_client.rs` 持有连接桥、调用 ID、重连计时和 mux 流；`session_tracker.rs` 持有标题、运行中、等待回答三组状态，把 DSH 事件折叠成 `SessionEvent`。UI 只通过通道接收事件，不直接调用网络客户端。

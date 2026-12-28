@@ -2,7 +2,7 @@
 
 > **实现现状（优先于历史章节）**：DSH WebKit6 前端已拆分为独立顶层项目 `apps/agents/dsh-glance/`（规格见 [`../dsh-glance/SPEC.md`](../dsh-glance/SPEC.md)），外观插件、`[main_window]`/`[theme]` 配置与 `~/.config/dsh-glance` 一并迁出。`bot-glance` 现在只保留桌宠/徽章、托盘、Quick Prompt、通知与多后端运行时，不再包含 WebKit6、`dsh-webview` feature 或主窗口代码；`--open-main` / `--open-session <id>` 与所有「打开 DSH 前端」入口统一生成 `dsh://open` / `dsh://session/<id>` 深链，交给 `[dsh].frontend` 配置的前端（目前仅适配 `dsh-glance`）。
 >
-> 此外，Cargo Workspace 拆包、原生四页设置中心、多后端（DSH + Alma）与 Alma 桌宠桥接已落地；旧 `--tui` 形态拆分为独立顶层项目 [`apps/agents/dsh-tui/`](../../apps/agents/dsh-tui/README.md)，规格见 [`../dsh-tui/SPEC.md`](../dsh-tui/SPEC.md)。
+> 此外，Cargo Workspace 拆包、原生六页设置中心、多后端（DSH + Alma）与 Alma 桌宠桥接已落地；旧 `--tui` 形态拆分为独立顶层项目 [`apps/agents/dsh-tui/`](../../apps/agents/dsh-tui/README.md)，规格见 [`../dsh-tui/SPEC.md`](../dsh-tui/SPEC.md)。
 
 本文档保留原始 M0–M9 规格与后续实现基线。**§1–§8 的 WebKit 主窗口与 DSH 插件段落属于历史设计，不是当前 bot-glance 行为契约；当前行为以 §9 与代码为准。**持续演进中的多后端边界和门禁见 [BOT_GLANCE_ARCHITECTURE.md](engineering/BOT_GLANCE_ARCHITECTURE.md)，现状地图见 [ARCHITECTURE.md](engineering/ARCHITECTURE.md)，无需为历史规格补回已拆出的功能。
 
@@ -583,11 +583,14 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 
 ### 9.2 原生 GTK4 设置中心
 
-- `bot-glance --open-settings` 打开不依赖 WebKit 的四页设置中心（`crates/bot-glance/src/settings/`）：**后端与插件**、**宠物与形象**、**助手与交互**、**通用**。
-- 后端与插件页：当前生产注册 DSH、Alma，各有一行探测摘要 + 热开关；生命周期操作经统一 Port 分派，是否安装随包插件由适配器决定（Alma adapter 经 Alma API 管理自己的插件，DSH adapter 经 `dsh plugin --profile web` 命令行管理随包插件）。插件未安装/过期时操作按钮显示「安装插件 / 更新插件」，其余状态显示「重新同步插件」。`[backends.<id>]` 配置由 adapter-owned `BackendConfigSchema` 描述并经 API validator 校验；未知字段继续保留。扩展项目前可 round-trip，但尚无动态注册发现或通用扩展设置表单。
-- 宠物与形象页：桌面宠物/徽章形态、已装桌宠形象、图层、重置位置、徽章尺寸/不透明度/图标，以及 Rust 原生素材下载（`dsh-pet` v0.4.14，npm/jsDelivr → `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`；不依赖 DSH 插件）。
-- 助手与交互页：Quick Prompt 默认目录（仅 DSH 新会话）、自动新会话间隔、长按拖动阈值、完成 Toast 停留、DS-Bot 绑定（开关 + bot id）；修改即时保存生效。
-- 通用页：语言 3 选项（简体中文 `zh-CN`、English `en`、跟随系统 `auto`，重启生效）、重新探测后端、配置/日志路径与 DSH 前端启动偏好（`dsh.open_on_startup`）。
+- `bot-glance --open-settings` 打开不依赖 WebKit 的六页设置中心（`crates/bot-glance/src/settings/`）：分组侧栏（连接：**后端与插件**；桌宠：**外观**、**额度与提醒**、**台词包**；助手：**助手与交互**；系统：**通用与关于**）配 56px 页面图标和图标设置行卡片。默认 960×720、最小 820×600。
+- 后端与插件页：当前生产注册 DSH、Alma，各有一张大状态卡（官方标识、名称、状态胶囊、用途副标题、探测摘要与热开关）；生命周期操作经统一 Port 分派，是否安装随包插件由适配器决定（Alma adapter 经 Alma API 管理自己的插件，DSH adapter 经 `dsh plugin --profile web` 命令行管理随包插件）。插件未安装/过期时操作按钮显示「安装插件 / 更新插件」，其余状态显示「重新同步插件」。`[backends.<id>]` 配置由 adapter-owned `BackendConfigSchema` 描述并经 API validator 校验；未知字段继续保留。扩展项目前可 round-trip，但尚无动态注册发现或通用扩展设置表单。
+- 外观页：顶部形态三卡片（桌面宠物/极简徽章/隐藏）；已安装形象以大尺寸静态预览 + 缩略图网格呈现；图层、重置位置、徽章尺寸/不透明度/图标、桌宠素材下载（`dsh-pet` v0.4.14，npm/jsDelivr → `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`）。预览随选中形象即时更新；没有素材时显示占位图标。
+- 额度与提醒页：来源、发现套餐/窗口、显示目标、提醒范围、低额阈值、三个提醒开关、显示余额开关与 Magpie 地址；顶部可视化概览以进度条 + 阈值刻度显示当前选中读数，低于阈值/耗尽分别使用警告/错误色。规则细节见 §9.2 后续条目与 [桌宠指南](DESKTOP_PET.md)。
+- 台词包页：当前 JSON 台词包状态、文件选择与校验反馈、恢复内置台词，以及静态样例气泡、可用场景与模板变量说明（完整指南 `docs/bot-glance/PET_LINES.md`）。
+- 助手与交互页：交互速览图示卡（长按/完成提示）、长按拖动阈值、完成 Toast 停留；DSH 启用时显示 Quick Prompt 默认目录与自动新会话间隔。修改即时保存生效。
+- 通用与关于页：语言 3 选项（简体中文 `zh-CN`、English `en`、跟随系统 `auto`，重启生效）、DSH 前端与启动偏好（启用 DSH 时）、配置/日志目录、重新探测后端与版本关于卡。
+- 桌宠主气泡（对话、工作状态、额度）底部居中带 30×9 逻辑像素的柔和尖角，颜色取 `{surface}` 令牌，与气泡同显隐并随角色移动；只读进度清单面板不附加尖角。
 - 语言默认值现状：`UiConfig::default()` 的 `ui.language = "zh-CN"`（`DEFAULT_LANGUAGE`），合法值仅 `zh-CN`/`en`/`auto`；解析优先级 `BOT_GLANCE_LANG` > `[ui].language` > 系统 locale（仅 `auto`）> `zh-CN`。
 - 配置写回由 `Config::save_full` 保留未知节与既有位置，重新序列化 TOML（不保留注释或排版）；`[backends]` 含默认目标、内置 DSH/Alma 子表及规范化扩展表 `[backends.<id>]`（通用 `enabled` + 适配器字段）。
 
@@ -600,7 +603,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - 如实说明 Alma 限制：Alma 不提供 approvals/questions 协议（`BackendCapabilities.approvals` / `questions` 均为 `false`，`respond_action` 返回 `Unavailable`）；取消生成经 WS `/ws/threads` 发送 `stop_generation`；打开 Alma 对应会话经已注册的 `alma://thread/<id>` 桌面链接唤起并置前 Alma 主窗口（Alma 桌面端 `menusDeliverLink` 先 `menusShowWindow` 再切到会话），没有线程 id 时用 `alma://thread` 只前置窗口，不伪造桌面聚焦。
 - [统一驱动协议 v1](DRIVER.md)：应用持有 `$XDG_RUNTIME_DIR/bot-glance.sock`（0600），Alma 与 DSH 宿主插件使用同一份 NDJSON 客户端，不再启动独立 Alma socket。插件与应用一起更新。`plugins/bot-glance-alma-plugin` 暴露 `pet_notify`、`pet_express`、`pet_toast`；仅使用桌宠气泡和应用内提醒条，不重复发系统通知。Alma 自身的工作事件仍由适配器订阅 `/ws/threads`。`AlmaBackend::enable_backend()` 经 Alma API 安装/启用/刷新。
 - `StatusChanged.task` 是可选工作详情，独立于 `title`。DSH 与 Alma 共用 `bot-glance-core::tool_summary`，文件显示基名，简单命令仅保留首词，不显示搜索内容和原始参数。中文优先角色包台词；等待、完成、出错随机配一张本地表情，缺图退为文字。点击音效遵循 `clickSoundEnabled`。
-- 额度源可选本机 Magpie 或 AI UsageBar 的 `ai-usagebar usage --json`。在「宠物与形象 → 额度与提醒」发现套餐；手查默认取最低，也可指定套餐或窗口。自动提醒可关注所有套餐、跟随显示或多选。首次有效读数静默，剩余从高于阈值变为小于或等于阈值才触发，回升超过阈值后才重新计。耗尽、全部受限和回满可分别开关，一次采样最多一条。无读数不当作零，正数不足 1% 显示 `<1%`。
+- 额度源可选本机 Magpie 或 AI UsageBar 的 `ai-usagebar usage --json`。在「额度与提醒」发现套餐；手查默认取最低，也可指定套餐或窗口。自动提醒可关注所有套餐、跟随显示或多选。首次有效读数静默，剩余从高于阈值变为小于或等于阈值才触发，回升超过阈值后才重新计。耗尽、全部受限和回满可分别开关，一次采样最多一条。无读数不当作零，正数不足 1% 显示 `<1%`。
 - [台词包](PET_LINES.md) `version: 1` 按场景覆盖工作与额度台词，空数组静默；主动发言和 Agent 结构化清单不替换。多个会话与工具共用 6 秒普通工作气泡展示间隔，等待、错误、完成和结构化清单更新不受限。实际换句由 GTK 负责 180 毫秒过渡，保持点击目标与可见内容一致。
 - `plugins/bot-glance-dsh-plugin` 随包携带，由 `DshBackend` 经 `dsh plugin --profile web add|remove file:<dir>` 安装/更新/卸载到 DSH web profile，状态按 profile 的 `dsh.profile.bundles` 与 `node_modules` 里的版本判定；Guix 包与 `packaging/stage.sh` 把它装到 `share/bot-glance/dsh-plugin/`。DSH 外观插件与 `[main_window]` / `[theme]` schema 仍归独立 `apps/agents/dsh-glance/`。bot-glance 版本同步由共享的 `tooling/scripts/release.mjs` 管理 Cargo workspace、Alma 插件 manifest 与 `Cargo.lock` 中全部六个 workspace crate 条目。
 

@@ -93,7 +93,7 @@ flowchart TD
 
 | 归属 | 包含内容 | 变化 |
 | --- | --- | --- |
-| **A. `bot-glance` 原生设置中心** | 桌宠开关/选宠/图层/素材下载管理、徽章尺寸/透明度/图标、Quick Prompt 默认目录与自动轮换、长按拖动阈值、Toast 停留时长、界面语言、DSH 前端启动开关、助手交互默认项 | 已从 `bot-glance-dsh-plugin` 完整迁出；不依赖任何后端即可配置桌宠。日常配置统一走 `--open-settings` 的四页原生设置中心；DSH 的 WebKit 主窗口及首次连接向导由独立 `dsh-glance` 所有。 |
+| **A. `bot-glance` 原生设置中心** | 桌宠开关/选宠/图层/素材下载管理、徽章尺寸/透明度/图标、Quick Prompt 默认目录与自动轮换、长按拖动阈值、Toast 停留时长、界面语言、DSH 前端启动开关、助手交互默认项 | 已从 `bot-glance-dsh-plugin` 完整迁出；不依赖任何后端即可配置桌宠。日常配置统一走 `--open-settings` 的六页原生设置中心；DSH 的 WebKit 主窗口及首次连接向导由独立 `dsh-glance` 所有。 |
 | **B. `bot-glance` 后端管理页（原生）** | DSH / Alma 与已注册扩展后端的状态、一键启停、连接诊断、默认 Bot 选择、适配器专属端点/凭据、插件修复/重装 | 已作为原生设置中心「后端与插件」页落地；共同操作经注册表调度，扩展后端只需新增适配器并在组合入口注册，专属设置由该适配器实现。 |
 | **C. DSH 外观插件（瘦身保留在 DSH 内）** | `theme.palette`、`theme.variant`、`theme.custom_colors`、`main_window.opacity`、`main_window.blur`、`main_window.blur_radius`、`main_window.inject_transparent_css`；DS-Bot 侧栏毛玻璃适配由独立 DS-Bot 外观插件承担 | 已实施：`lib/schema.js` 只保留这 7 个外观字段（默认值与 `config.rs` 一致，热重载）；不再维护跨语言 26 字段全量配置 UI/契约。保留 `webserver/entry-url` 监听写 `launch-url`（`0600`）的自动登录同步与损坏 bundle 清理 |
 
@@ -103,7 +103,7 @@ flowchart TD
 
 严格遵循 [docs/DESIGN.md](../../DESIGN.md)（奥卡姆剃刀、关注点分离、渐进披露、2–3 级实心表面、90/9/1 色彩守恒、无边框/无粉彩噪音、唯一主 CTA、即时反馈锁宽、双模对比度与 IME 兼容），复用意图统一的实心令牌，不新造并行设计体系。
 
-- **信息架构**：单一设置窗口，左侧 4 个平铺导航项：**后端与插件**、**宠物与形象**、**助手与交互**、**通用**；每页只承担一类操作（保存/配置 vs 浏览/诊断分离）。窗口关闭按钮与键盘 `Esc` 可预期退出；焦点环可见，全流程 `Tab`/`Shift+Tab`/方向键可达。
+- **信息架构**：单一 960×720（最小 820×600）设置窗口，左侧分组侧栏含 6 个带图标导航项：连接（**后端与插件**）、桌宠（**外观**、**额度与提醒**、**台词包**）、助手（**助手与交互**）、系统（**通用与关于**）；每页顶部为页面图标 + 标题/一句描述，内容为图标设置行卡片。外观页含大尺寸静态预览与形象缩略图网格；额度页含进度条 + 阈值刻度概览（低于阈值/耗尽切换语义色）；后端页为大状态卡；助手页含交互速览。窗口关闭按钮与键盘 `Esc` 可预期退出；焦点环可见，全流程 `Tab`/`Shift+Tab`/方向键可达。
 - **后端与插件页**：每个已注册后端一行，关闭时只展示「名称 + 探测摘要 + Switch」；开关开启后平滑展开「默认 Bot 选择 / 适配器支持的配置 / 插件状态与修复」，超过 1 层的高级参数收进单个「高级」折叠区。通用信息不分叉后端类型，专属配置由适配器负责。
 - **开关即连通**：拨动 Switch 后行内呈现定宽加载态（保持宽度、透明占位 + 居中 Spinner，零布局抖动），执行幂等 `enable_backend()`；失败时原位给出三要素报错（失败什么 + 原因 + 下一步），并提供「重试」「查看日志」按钮，禁止盲盒弹窗。
 - **快捷输入多 Bot 切换**：桌宠 Quick Prompt 面板增加极简 Bot 切换芯片（跟随最近活跃 Bot / 固定指定），与现有模型芯片同一交互层级，不增加二级菜单。
@@ -130,7 +130,7 @@ flowchart TD
 | --- | --- | --- |
 | **0（历史基线）** | 修复旧版 DSH 插件 release 同步问题，并准备改名拆包前的 `v1.3.3` 基线 | 这是旧 `dsh-glance` 发布工作记录，不描述当前 bot-glance 的插件归属；后续版本事实由当前项目 `scripts/release.mjs` 和根 release 注册表维护 |
 | **1（Workspace 拆包与改名基建，已完成）** | `apps/agents/bot-glance/` Cargo Workspace（`bot-glance-core` + `bot-glance` + `plugins/`）；`apps/agents/dsh-tui/` 独立顶层项目；干净改名（配置/环境变量/插件/桌面入口/Guix/CI/Release/site/skills/nosdshell/`.gitattributes`/dependabot）；`project-matrix.toml` 与 `release.py` 通用 Rust Workspace 支持 | 拆包、改名与根级注册已在 `feat/bot-glance-integration` 完成；`just check`、workflow 校验（ruby 经 `guix shell`）、`just ci bot-glance`、`just ci dsh-tui`、两份 release dry-run 与旧引用检索（历史 CHANGELOG/tag 除外）经集成验收；配置/环境变量无旧命名兼容回退 |
-| **2（统一后端抽象 + 原生设置中心，已落地）** | 落地 `BackendPort`/`BackendRegistration`/`BackendManager` 与 DSH/Alma adapters；原生 GTK4 四页设置中心；DSH UI 插件归独立 `dsh-glance` 项目 | core 零 GUI 依赖、管理器不依赖具体后端、共享 conformance suite 与统一 adapter shutdown 有机器检查；adapter config schema 已定义并由应用验证，通用扩展配置 UI 尚未实现；图形可访问性验收未在本次自动化环境执行 |
+| **2（统一后端抽象 + 原生设置中心，已落地）** | 落地 `BackendPort`/`BackendRegistration`/`BackendManager` 与 DSH/Alma adapters；原生 GTK4 六页设置中心；DSH UI 插件归独立 `dsh-glance` 项目 | core 零 GUI 依赖、管理器不依赖具体后端、共享 conformance suite 与统一 adapter shutdown 有机器检查；adapter config schema 已定义并由应用验证，通用扩展配置 UI 尚未实现；图形可访问性验收未在本次自动化环境执行 |
 | **3（Alma 后端端到端，实现与 mock 验证完成）** | 核验结论落档；Alma HTTP+WS 适配器；`bot-glance-alma-plugin` 一键安装/启停/热刷新/宠物工具；桌宠多 Bot 切换与实时事件 | `AlmaBackend`（HTTP 控制 + WS `/ws/threads` + Unix Socket 宠物桥）单测覆盖流式、`stop_generation` 取消、`PetDirective` 与插件安装/降级路径；零依赖 Alma 插件与 Quick Prompt 多 Bot 芯片落地；实机 Alma 服务开关闭环与抓包证据需真机验证，本轮未执行 |
 | **4（`dsh-tui` 独立收尾，已拆出并注册）** | 独立顶层项目保留 DSH Workspace + DS-Bot Bot 能力与现有 TUI 测试；独立 `rust` CI 与 `dsh-tui-v` 发布流程 | 项目、`justfile`、`project-matrix.toml` 注册与 `release.yml` 源码发布 job 已就绪；`just ci dsh-tui`、`just release dsh-tui 0.1.0 --dry-run` 由集成验收运行；PTY 冒烟、`ldd` 依赖树检查与终端真机交互尚未在本轮执行 |
 | **5（MiniMax Code 准 Bot 代理，后续阶段）** | `mcode acp` stdio JSON-RPC 适配层 + `~/.minimax/plugins/bot-glance/` Hooks 插件一键安装；定位为单持久会话/工作区代理 Bot | 未开始；在独立阶段评审纳入后实施，ACP 会话/权限/取消转发测试与插件安装状态校验通过前不对用户暴露开关 |

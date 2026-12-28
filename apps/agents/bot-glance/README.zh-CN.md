@@ -70,7 +70,7 @@
     <td width="50%" valign="top">
       <h3>🎛️ 原生 GTK4 设置中心与随包插件</h3>
       <p>
-        <code>bot-glance --open-settings</code> 打开四页原生设置中心：<strong>后端与插件</strong>（已注册后端探测、热开关与适配器提供的插件操作）、<strong>宠物与形象</strong>（桌宠、形象与 Rust 原生素材下载）、<strong>助手与交互</strong>、<strong>通用</strong>（语言、前端偏好、配置与日志路径）。本体随包附带零依赖的 Alma 桥接插件（<code>pet_notify</code> / <code>pet_express</code>）；DSH 外观与 DS-Bot UI 插件归独立 <code>dsh-glance</code> 项目。
+        <code>bot-glance --open-settings</code> 打开分组侧栏 + 图标卡片的六页原生设置中心：<strong>后端与插件</strong>（已注册后端探测、热开关与适配器提供的插件操作）、<strong>外观</strong>（大尺寸角色预览、形态卡片、形象缩略图、徽章外观与 Rust 原生素材下载）、<strong>额度与提醒</strong>（Magpie / AI UsageBar 目标、提醒范围、阈值与可视化额度概览）、<strong>台词包</strong>（JSON 台词文件与模板指南）、<strong>助手与交互</strong>、<strong>通用与关于</strong>（语言、前端偏好、配置与日志路径）。本体随包附带零依赖的 Alma 桥接插件（<code>pet_notify</code> / <code>pet_express</code>）；DSH 外观与 DS-Bot UI 插件归独立 <code>dsh-glance</code> 项目。
       </p>
     </td>
     <td width="50%" valign="top">
@@ -107,7 +107,7 @@ bot-glance
 
 启动后先以悬浮徽章或原生桌宠常驻，不会自动打开主窗口（`main_window.open_on_startup` 默认 `false`）。按需配置：
 
-1. 执行 `bot-glance --open-settings` 打开**原生设置中心**：在**后端与插件**页管理已注册后端（插件安装和刷新由适配器决定），在**宠物与形象**页管理桌宠与下载素材（`dsh-pet` v0.4.14，Rust 原生下载），在**助手与交互**页配置快捷输入，在**通用**页切换语言（简体中文 / English / 跟随系统）与 DSH 前端启动偏好。
+1. 执行 `bot-glance --open-settings` 打开**原生设置中心**：在**后端与插件**页管理已注册后端（插件安装和刷新由适配器决定），在**外观**页管理并预览桌宠、徽章与下载素材（`dsh-pet` v0.4.14，Rust 原生下载），在**额度与提醒**页配置套餐来源、显示目标、提醒范围与阈值，在**台词包**页接入自定义 JSON 台词，在**助手与交互**页配置快捷输入，在**通用与关于**页切换语言（简体中文 / English / 跟随系统）与 DSH 前端启动偏好。
 2. 需要 DSH 工作区时执行 `bot-glance --open-main`，或用 `--open-session <ID>` 直达会话；首次配置与登录流程由独立 `dsh-glance` 前端负责。
 3. DSH 后端未开启或所选前端不受支持时，`--open-main` / `--open-session` 会打开设置中心的后端页。
 
@@ -126,7 +126,7 @@ binds {
 
 ```sh
 bot-glance                      # 启动常驻进程并显示桌面伴侣
-bot-glance --open-settings      # 打开原生设置中心（后端与插件 / 宠物与形象 / 助手与交互 / 通用）
+bot-glance --open-settings      # 打开原生设置中心（后端与插件 / 外观 / 额度与提醒 / 台词包 / 助手与交互 / 通用与关于）
 bot-glance --open-main          # 通过 dsh:// 唤起 DSH 前端（不可用时打开后端设置页）
 bot-glance --open-session <ID>  # 通过 dsh:// 打开前端并直达指定会话
 bot-glance --toggle-prompt      # 展开或收起快捷输入面板

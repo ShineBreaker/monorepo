@@ -70,7 +70,7 @@ Keeping a full browser window open all day just to check on your local `dsh web`
     <td width="50%" valign="top">
       <h3>🎛️ Native GTK4 Settings Center &amp; Bundled Plugins</h3>
       <p>
-        <code>bot-glance --open-settings</code> opens a four-page native settings center: <strong>Backends &amp; Plugins</strong> (DSH / Alma detection, hot switches, endpoints, plugin repair), <strong>Pet &amp; Appearance</strong> (pet selection and native Rust asset download), <strong>Assistant &amp; Interaction</strong>, and <strong>General</strong> (language, DSH frontend selection/startup, config and log paths). Bundled plugin: the zero-dependency Alma bridge plugin (<code>pet_notify</code> / <code>pet_express</code>); DSH appearance plugins moved to <code>dsh-glance</code>.
+        <code>bot-glance --open-settings</code> opens a six-page native settings center in a grouped sidebar with icon cards: <strong>Backends &amp; Plugins</strong> (DSH / Alma detection, hot switches, endpoints, plugin repair), <strong>Appearance</strong> (large pet preview, form cards, thumbnails, badge appearance and native Rust asset download), <strong>Quota &amp; alerts</strong> (Magpie / AI UsageBar target, alert scope, thresholds and a visual quota overview), <strong>Lines</strong> (JSON line pack and template guide), <strong>Assistant &amp; Interaction</strong>, and <strong>General &amp; about</strong> (language, DSH frontend selection/startup, config and log paths). Bundled plugin: the zero-dependency Alma bridge plugin (<code>pet_notify</code> / <code>pet_express</code>); DSH appearance plugins moved to <code>dsh-glance</code>.
       </p>
     </td>
     <td width="50%" valign="top">
@@ -126,7 +126,7 @@ binds {
 
 ```sh
 bot-glance                      # Start background daemon & desktop companion
-bot-glance --open-settings      # Open the native settings center (Backends & Plugins / Pet & Appearance / Assistant & Interaction / General)
+bot-glance --open-settings      # Open the native settings center (Backends / Appearance / Quota / Lines / Assistant / General)
 bot-glance --open-main          # Open dsh://open via the configured DSH frontend (falls back to backend settings when unavailable)
 bot-glance --open-session <ID>  # Open dsh://session/<ID> in the configured DSH frontend
 bot-glance --toggle-prompt      # Toggle the Quick Prompt panel
