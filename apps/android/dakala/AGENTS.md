@@ -6,24 +6,26 @@
 
 ## 构建命令
 
+共享 Gradle 根在 `apps/android/`（wrapper、版本目录、`gradle.properties` 共用；项目不再自带 `gradlew`），以下命令在 `apps/android/` 下执行；项目目录内等价写法是 `../gradlew -p .. :dakala:app:<task>`。
+
 ```bash
 # Debug 构建（所有命令统一加 --no-configuration-cache）
-./gradlew assembleDebug --no-configuration-cache
+./gradlew :dakala:app:assembleDebug --no-configuration-cache
 
 # Release 构建（需要 keystore.properties + dakala.keystore）
-./gradlew assembleRelease --no-configuration-cache
+./gradlew :dakala:app:assembleRelease --no-configuration-cache
 
 # 测试（仅 JVM 单元测试，JUnit 4；无 androidTest 源集）
-./gradlew test --no-configuration-cache
+./gradlew :dakala:app:test --no-configuration-cache
 
 # 代码检查
-./gradlew ktlintCheck --no-configuration-cache   # Kotlin 代码风格
-./gradlew lint --no-configuration-cache          # Android Lint（abortOnError=false）
+./gradlew :dakala:app:ktlintCheck --no-configuration-cache   # Kotlin 代码风格
+./gradlew :dakala:app:lint --no-configuration-cache          # Android Lint（abortOnError=false）
 ```
 
 ### 构建注意事项
 
-- **统一加 `--no-configuration-cache`**：`gradle.properties` 设置了 `org.gradle.configuration-cache=true`，但构建历史上因 AGP/WorkManager 插件兼容性问题要求禁用；实测缓存命中时不带该参数也能通过，但 clean build 未验证，故所有构建与检查命令统一带上。
+- **统一加 `--no-configuration-cache`**：构建历史上因 AGP/WorkManager 插件兼容性问题要求禁用；实测缓存命中时不带该参数也能通过，但 clean build 未验证，故所有构建与检查命令统一带上。
 - **JDK 25**（OpenJDK 25），AGP 9.5.3（Gradle wrapper 9.9.4），compileSdk 37.2（material3 1.5 要求 ≥37），minSdk 29，targetSdk 36。在 Guix 宿主机若 `~/.local/share/gradle/gradle.properties` 内旧 JDK 路径已随 GC 失效，命令行附加 `-Dorg.gradle.java.home=... -Dorg.gradle.java.installations.paths=...` 指向当前 `openjdk:jdk` 即可。
 - **自定义 aapt2**：`tools/aapt2/aapt2` 是为 Guix/Nix 等 non-FHS Linux 打包的 wrapper，`gradlew` 通过 `GRADLE_OPTS` 传入系统属性 `-Dorg.gradle.project.android.aapt2FromMavenOverride` 指向它。在标准 Linux 发行版上构建不影响。
 - Release 签名文件（`keystore.properties`、`dakala.keystore`）已 gitignored，本地构建 debug 不需要。
@@ -74,13 +76,13 @@ app/src/main/java/com/dakala/app/
 - **ktlint 全局强制**：root `build.gradle.kts` 的 `subprojects` 块配置，`android=true`，`outputColorName=RED`；ktlint 15 覆盖 `.kt` 与 `.kts`。
 - `kotlin.code.style=official`（gradle.properties）。
 - `.editorconfig` 允许 `@Composable` 函数用 PascalCase、关闭通配导入规则；其余标准规则生效；无 detekt。
-- 提交前确保 `./gradlew ktlintCheck --no-configuration-cache` 通过。
+- 提交前确保 `./gradlew :dakala:app:ktlintCheck --no-configuration-cache` 通过。
 
 ## 改进流程
 
 改代码前先读 `docs/dakala/CONTRIBUTING.md`（分区审计 → 独立复核 → 最小实施 → 验收 → 门禁 → 提交）。
 
-- **门禁**：`./gradlew ktlintCheck test --no-configuration-cache` 必须绿才提交；交付前加跑 `./gradlew assembleDebug --no-configuration-cache`。
+- **门禁**：`./gradlew :dakala:app:ktlintCheck :dakala:app:test --no-configuration-cache` 必须绿才提交；交付前加跑 `./gradlew :dakala:app:assembleDebug --no-configuration-cache`。
 - **提交**：约定式提交；类型表来源为本机 `~/.config/git/gitmessage`，格式（header/body/署名）见 `docs/dakala/CONTRIBUTING.md`。
 
 ## 技术约束
@@ -96,7 +98,7 @@ app/src/main/java/com/dakala/app/
 
 ## 依赖管理
 
-版本目录：`gradle/libs.versions.toml`。添加新依赖时在此文件统一管理版本。
+版本目录：`apps/android/gradle/libs.versions.toml`（共享）。添加新依赖时在此文件统一管理版本。
 
 ## 测试
 

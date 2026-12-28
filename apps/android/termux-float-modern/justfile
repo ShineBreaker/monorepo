@@ -1,26 +1,27 @@
 # Termux:Float 的本地 Android 构建入口；启动需要已连接的 Android 设备。
+# 共享 Gradle 根在 apps/android/：`../gradlew -p ..` 从项目目录调用根构建。
 
 default:
     @just --list
 
 setup:
-    ./gradlew help
+    ../gradlew -p .. :termux-float-modern:app:help
 
 build:
-    ./gradlew assembleDebug
+    ../gradlew -p .. :termux-float-modern:app:assembleDebug
 
 run:
-    ./gradlew installDebug
+    ../gradlew -p .. :termux-float-modern:app:installDebug
     adb shell monkey -p com.termux.window 1
 
 dev:
     just run
 
 test:
-    ./gradlew test
+    ../gradlew -p .. :termux-float-modern:app:test
 
 check:
-    ./gradlew test
+    ../gradlew -p .. :termux-float-modern:app:test
 
 ci:
-    ./gradlew test assembleDebug
+    ../gradlew -p .. :termux-float-modern:app:test :termux-float-modern:app:assembleDebug

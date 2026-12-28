@@ -261,7 +261,7 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
         with:
-          build-root-directory: apps/android/${{ needs.route.outputs.project }}
+          build-root-directory: apps/android
       - name: Extract changelog notes
         working-directory: apps/android/${{ needs.route.outputs.project }}
         run: |
@@ -316,10 +316,10 @@ jobs:
         working-directory: apps/android/${{ needs.route.outputs.project }}
         run: |
           if [ -f keystore.properties ]; then
-            ./gradlew assembleRelease --no-configuration-cache
+            ../gradlew -p .. :${{ needs.route.outputs.project }}:app:assembleRelease --no-configuration-cache
             apk=app/build/outputs/apk/release/app-release.apk
           else
-            ./gradlew assembleDebug --no-configuration-cache
+            ../gradlew -p .. :${{ needs.route.outputs.project }}:app:assembleDebug --no-configuration-cache
             apk=app/build/outputs/apk/debug/app-debug.apk
           fi
           test -f "$apk"

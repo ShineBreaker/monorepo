@@ -19,7 +19,7 @@ gradle --no-daemon assembleDebug
 |---|---|---|
 | `guix shell` 不可用 | `symlink：只读文件系统`（EROFS）——沙箱禁止写 `/var/guix/profiles` | 直接用 store 里已构建的 openjdk@17 绝对路径 |
 | `~/.gradle` 只读 | `Gradle could not start... Failed to load native library` | `GRADLE_USER_HOME` 指到工作区 `gradle-home/` |
-| `dl.google.com` 直连不通 | curl 返回 301 后 SSL 握手失败 | 仓库全部走阿里云镜像（`settings.gradle.kts`） |
+| `dl.google.com` 直连不通 | curl 返回 301 后 SSL 握手失败 | 仓库全部走阿里云镜像（共享根 `apps/android/settings.gradle.kts`） |
 | Android SDK 只读 | 缺 Build Tools 36.0.0 时试图联网下载失败 | `buildToolsVersion = "36.0.0"`（本机已装） |
 | debug keystore 不可写 | `Unable to create debug keystore in ~/.config/.android` | 复用系统已有的 `~/.config/.android/debug.keystore` |
 
@@ -30,11 +30,11 @@ gradle --no-daemon assembleDebug
 
 ```bash
 # 构建（CI 用的是 wrapper，与本机 gradle 等价）
-./gradlew --no-daemon assembleDebug
-./gradlew --no-daemon assembleRelease
+./gradlew --no-daemon :crossinbox:app:assembleDebug
+./gradlew --no-daemon :crossinbox:app:assembleRelease
 
 # 单测（7 项，覆盖目录分流与文件名净化）
-./gradlew --no-daemon testDebugUnitTest
+./gradlew --no-daemon :crossinbox:app:testDebugUnitTest
 
 # 查看产物注册情况
 ~/Programs/Android/SDK/build-tools/36.0.0/aapt2 dump badging \

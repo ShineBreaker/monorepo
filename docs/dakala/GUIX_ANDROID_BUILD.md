@@ -40,12 +40,12 @@ Exec failed, error: 2 (No such file or directory)
 - Android SDK Platform 36.1
 - Android SDK Build-Tools 36.1.0
 - Android Platform-Tools
-- Gradle Wrapper（使用仓库自带 `./gradlew`）
+- Gradle Wrapper（使用 `apps/android/` 共享的 `./gradlew`）
 
 当前仓库中的关键配置可以在这些文件看到：
 
 - [app/build.gradle.kts](../../apps/android/dakala/app/build.gradle.kts)
-- [gradlew](../../apps/android/dakala/gradlew)
+- [gradlew](../../apps/android/gradlew)
 - [tools/aapt2/aapt2](../../apps/android/dakala/tools/aapt2/aapt2)
 
 ## 3. 准备 Guix 基础环境
@@ -85,7 +85,7 @@ openjdk version "25.x.x"
 ```
 
 如果 `java` 已经在 `PATH` 里，通常不必额外设置 `JAVA_HOME`。  
-这个仓库的 [gradlew](../../apps/android/dakala/gradlew) 优先使用 `JAVA_HOME`，否则回退到 `PATH` 中的 `java`。
+这个仓库的 [gradlew](../../apps/android/gradlew) 优先使用 `JAVA_HOME`，否则回退到 `PATH` 中的 `java`。
 
 如果你确实要手工指定：
 
@@ -207,7 +207,7 @@ export ANDROID_SDK_ROOT="$HOME/Programs/Android/SDK"
 
 - [tools/aapt2/aapt2](../../apps/android/dakala/tools/aapt2/aapt2)
 
-同时 [gradlew](../../apps/android/dakala/gradlew) 会自动把它注入到 Gradle：
+同时 [gradlew](../../apps/android/gradlew) 会自动把它注入到 Gradle：
 
 ```text
 android.aapt2FromMavenOverride=<project>/tools/aapt2/aapt2
@@ -226,19 +226,19 @@ android.aapt2FromMavenOverride=<project>/tools/aapt2/aapt2
 进入项目根目录：
 
 ```bash
-cd /path/to/dakala
+cd apps/android
 ```
 
 先构建 Debug：
 
 ```bash
-./gradlew assembleDebug --no-configuration-cache
+./gradlew :dakala:app:assembleDebug --no-configuration-cache
 ```
 
 再构建 Release：
 
 ```bash
-./gradlew assembleRelease --no-configuration-cache
+./gradlew :dakala:app:assembleRelease --no-configuration-cache
 ```
 
 成功后 APK 一般在：
@@ -270,7 +270,7 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 然后构建：
 
 ```bash
-./gradlew assembleDebug --no-configuration-cache
+./gradlew :dakala:app:assembleDebug --no-configuration-cache
 ```
 
 如果你希望长期复用，建议把这套命令整理成：
@@ -300,7 +300,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ### 11.1 `AAPT2 ... Daemon startup failed`
 
-先确认你已经使用的是当前仓库的最新版 [gradlew](../../apps/android/dakala/gradlew) 和 [tools/aapt2/aapt2](../../apps/android/dakala/tools/aapt2/aapt2)。
+先确认你已经使用的是当前仓库的最新版 [gradlew](../../apps/android/gradlew) 和 [tools/aapt2/aapt2](../../apps/android/dakala/tools/aapt2/aapt2)。
 
 再确认 SDK 里确实有：
 
@@ -344,7 +344,7 @@ java -version
 如果你只是想确认工程能编译，先跑：
 
 ```bash
-./gradlew assembleDebug
+./gradlew :dakala:app:assembleDebug
 ```
 
 ### 11.5 `platforms/android-36.1` 不存在
@@ -368,8 +368,8 @@ java -version
 5. 直接执行：
 
 ```bash
-./gradlew assembleDebug --no-configuration-cache
-./gradlew assembleRelease --no-configuration-cache
+./gradlew :dakala:app:assembleDebug --no-configuration-cache
+./gradlew :dakala:app:assembleRelease --no-configuration-cache
 ```
 
 ## 13. 当前仓库的实用结论
@@ -378,6 +378,6 @@ java -version
 
 - JDK 25 正常
 - Android SDK 36.1 正常
-- 一定使用仓库自带的 `./gradlew`
+- 一定使用 `apps/android/` 共享的 `./gradlew`（命令在 `apps/android/` 下执行，任务带 `:dakala:app:` 前缀）
 
 只要这三件事成立，当前仓库已经具备直接在 Guix 宿主机构建的条件。

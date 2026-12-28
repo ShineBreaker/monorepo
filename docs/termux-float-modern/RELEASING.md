@@ -83,7 +83,7 @@ sdk.dir=/path/to/android/sdk
 emacs.keystore.path=/path/to/emacs.keystore
 ```
 
-then `./gradlew assembleRelease` → `app/build/outputs/apk/release/`. Remove the
+then `./gradlew :termux-float-modern:app:assembleRelease` → `app/build/outputs/apk/release/`. Remove the
 `emacs.keystore.path` line (or `local.properties` itself) to get the testkey build.
 
 Gotchas seen on this machine, in case they come back:

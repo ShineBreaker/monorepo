@@ -16,7 +16,7 @@ CrossInbox 是 Android 分享目标，用来把文件从当前用户资料保存
 
 ## 构建与验证
 
-在仓库根运行 `just ci crossinbox`，或在本目录运行 `./gradlew testDebugUnitTest assembleDebug`。自动化验收命令、签名和本机 Android SDK 环境见 [docs/crossinbox/BUILD.md](../../../docs/crossinbox/BUILD.md)。
+在仓库根运行 `just ci crossinbox`，或在本目录运行 `./gradlew :crossinbox:app:testDebugUnitTest :crossinbox:app:assembleDebug`。自动化验收命令、签名和本机 Android SDK 环境见 [docs/crossinbox/BUILD.md](../../../docs/crossinbox/BUILD.md)。
 
 `./docs/verify.sh` 检查 APK 结构和目录分流单测。它不能替代 Android 设备上的真实分享操作，跨资料流程须使用 Island 等工作资料管理器手动验收。
 

@@ -1,0 +1,4 @@
+# 共享 Gradle 根的本地产物；各项目目录内的规则仍在各自 .gitignore。
+.gradle/
+build/
+.kotlin/

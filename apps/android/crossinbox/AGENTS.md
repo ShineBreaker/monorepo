@@ -13,9 +13,9 @@ CrossInbox 处理当前 Android 用户资料收到的系统分享。面向使用
 
 ## 本地门禁
 
-仓库根任务 `just ci crossinbox` 调用项目 `ci` 配方，执行单元测试和 debug APK 构建。本目录可直接运行：
+仓库根任务 `just ci crossinbox` 调用项目 `ci` 配方，执行单元测试和 debug APK 构建。共享 Gradle 根在 `apps/android/`（wrapper 与版本目录共用），在 `apps/android/` 下运行：
 
-    ./gradlew testDebugUnitTest assembleDebug
+    ./gradlew :crossinbox:app:testDebugUnitTest :crossinbox:app:assembleDebug
     ./docs/verify.sh
 
 `docs/verify.sh` 还会核对 APK 的包名、SDK、权限和 intent filter。自动检查不覆盖真实 Android 分享面板与 Island 资料切换。

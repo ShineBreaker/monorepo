@@ -76,7 +76,7 @@ sdk.dir=/path/to/android/sdk
 emacs.keystore.path=/path/to/emacs.keystore
 ```
 
-然后 `./gradlew assembleRelease`，产物在 `app/build/outputs/apk/release/`。
+然后 `./gradlew :termux-float-modern:app:assembleRelease`，产物在 `app/build/outputs/apk/release/`。
 删掉 `emacs.keystore.path`（或整个 `local.properties`）得到 testkey 包。
 
 本机踩过的坑，备查：

@@ -1,18 +1,4 @@
-buildscript {
-    dependencies {
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
-    }
-}
-
-// Top-level build file where you can add configuration options common to all sub-projects/modules.
-plugins {
-    alias(libs.plugins.android.application) apply false
-    alias(libs.plugins.kotlin.compose) apply false
-    alias(libs.plugins.ksp) apply false
-    alias(libs.plugins.hilt) apply false
-    alias(libs.plugins.ktlint) apply false
-}
-
+// dakala 专属根配置：ktlint 只作用于本项目的子项目（共享插件在 apps/android 根声明）。
 subprojects {
     apply(plugin = "org.jlleitschuh.gradle.ktlint")
 

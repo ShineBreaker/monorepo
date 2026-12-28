@@ -56,15 +56,15 @@ cd /path/to/your/workspace
 
 ```bash
 # Debug 构建
-./gradlew assembleDebug --no-configuration-cache
+./gradlew :dakala:app:assembleDebug --no-configuration-cache
 
 # Release 构建
-./gradlew assembleRelease --no-configuration-cache
+./gradlew :dakala:app:assembleRelease --no-configuration-cache
 ```
 
 说明：
 
-- 请使用项目自带的 `./gradlew`，不要直接使用系统 `gradle`
+- 请使用 `apps/android/` 共享的 `./gradlew`（任务带 `:dakala:app:` 前缀），不要直接使用系统 `gradle`
 - `gradlew` 已处理容器中的 `JAVA_HOME`/证书路径问题，以及宿主机上的 `aapt2` 动态链接兼容问题
 - 当前构建链路已验证可在宿主机直接使用 JDK 25 编译，也可继续在 `archlinux` 容器内构建
 

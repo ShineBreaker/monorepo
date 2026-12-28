@@ -27,7 +27,7 @@ rm -f local.properties
 export TERMUX_FLOAT_APP__BUILD__APP_VERSION_NAME="$APP_VERSION_NAME"
 export TERMUX_FLOAT_APP__BUILD__APK_VERSION_TAG="$APK_VERSION_TAG"
 echo "Building test-key APK for '$APP_VERSION_NAME' as '$APK_VERSION_TAG'"
-if ! ./gradlew assembleRelease; then
+if ! ../gradlew -p .. :termux-float-modern:app:assembleRelease; then
     echo "Primary APK build failed" >&2
     exit 1
 fi
@@ -43,7 +43,7 @@ if [ -s "$EMACS_KEYSTORE_FILE" ]; then
     printf 'sdk.dir=%s\nemacs.keystore.path=%s\n' "$ANDROID_HOME" "$EMACS_KEYSTORE_FILE" > local.properties
     export TERMUX_FLOAT_APP__BUILD__APK_VERSION_TAG="$EMACS_APK_VERSION_TAG"
     echo "Building Emacs-key APK for '$APP_VERSION_NAME' as '$EMACS_APK_VERSION_TAG'"
-    if ! ./gradlew assembleRelease; then
+    if ! ../gradlew -p .. :termux-float-modern:app:assembleRelease; then
         rm -f local.properties
         echo "Emacs-key APK build failed" >&2
         exit 1

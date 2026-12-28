@@ -1,4 +1,6 @@
-apply plugin: 'com.android.application'
+plugins {
+    id 'com.android.application'
+}
 
 // Optional plugin signing: this app declares android:sharedUserId="com.termux", so it has to be
 // signed with the same certificate as the installed Termux app. When a Termux build is re-signed
@@ -6,7 +8,7 @@ apply plugin: 'com.android.application'
 // https://github.com/ShineBreaker/emacs-mobile), point local.properties at that keystore and the
 // app is signed with it too. Without that entry the upstream debug test key is used as before.
 def localProperties = new Properties()
-def localPropertiesFile = rootProject.file('local.properties')
+def localPropertiesFile = file('local.properties')
 if (localPropertiesFile.exists()) {
     localPropertiesFile.withInputStream { localProperties.load(it) }
 }
@@ -20,12 +22,12 @@ def apkVersionTag = System.getenv("TERMUX_FLOAT_APP__BUILD__APK_VERSION_TAG") ?:
 android {
     namespace "com.termux.window"
 
-    compileSdk project.properties.compileSdkVersion.toInteger()
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.termux.window"
-        minSdk project.properties.minSdkVersion.toInteger()
-        targetSdk project.properties.targetSdkVersion.toInteger()
+        minSdk 24
+        targetSdk 28
         versionCode 1006
         versionName "0.21.0"
 

@@ -1,5 +1,5 @@
-// 阿里云镜像仅供本地构建（国内网络），CI（GitHub Actions 会注入 CI=true）
-// 上镜像曾毒化插件解析——CI 只走官方仓库
+// Android 共享 Gradle 根：crossinbox / dakala / termux-float-modern 共用 wrapper、版本目录与仓库配置。
+// 阿里云镜像仅供本地构建（国内网络），CI（GitHub Actions 会注入 CI=true）只走官方仓库。
 pluginManagement {
     repositories {
         google {
@@ -18,6 +18,7 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
+
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
@@ -33,8 +34,12 @@ dependencyResolutionManagement {
         }
         google()
         mavenCentral()
+        // termux-float-modern 的 termux-shared / terminal-view 来自 JitPack
+        maven { url = uri("https://jitpack.io") }
     }
 }
 
-rootProject.name = "dakala"
-include(":app")
+rootProject.name = "android"
+include(":crossinbox:app")
+include(":dakala:app")
+include(":termux-float-modern:app")

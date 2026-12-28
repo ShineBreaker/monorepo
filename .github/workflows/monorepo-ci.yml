@@ -170,7 +170,7 @@ jobs:
         if: matrix.profile == 'android'
         uses: gradle/actions/setup-gradle@v6
         with:
-          build-root-directory: apps/android/${{  matrix.name }}
+          build-root-directory: apps/android
       - name: Install LZSync native build tools
         if: matrix.profile == 'go-native'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build gcc-13 g++-13

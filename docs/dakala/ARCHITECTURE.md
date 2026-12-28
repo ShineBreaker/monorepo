@@ -180,7 +180,7 @@ sequenceDiagram
 - **构建命令**：所有 Gradle 命令必须加 `--no-configuration-cache`；在 Guix 宿主机若 `~/.local/share/gradle/gradle.properties` 中旧的 OpenJDK Store 路径被 GC 回收，可在命令行显式传入当前有效的 JDK 25 路径：
 
 ```bash
-./gradlew ktlintCheck test assembleDebug --no-configuration-cache \
+./gradlew :dakala:app:ktlintCheck :dakala:app:test :dakala:app:assembleDebug --no-configuration-cache \
   -Dorg.gradle.java.home="$(dirname "$(dirname "$(readlink -f "$(which javac)")")")" \
   -Dorg.gradle.java.installations.paths="$(dirname "$(dirname "$(readlink -f "$(which javac)")")")"
 ```
