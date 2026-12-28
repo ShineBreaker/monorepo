@@ -20,6 +20,7 @@ pub mod physics;
 pub mod pickers;
 pub mod player;
 pub mod progress;
+pub mod quota;
 pub mod sleep;
 pub use bot_glance_core::status;
 pub mod walk;

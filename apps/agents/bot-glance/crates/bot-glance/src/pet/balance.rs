@@ -191,19 +191,19 @@ pub fn display_allowed(gate: DisplayGate) -> bool {
     !gate.sleeping && !terminal_occupied
 }
 
-/// 在后台线程调用：限时 5 秒、禁重定向、禁代理，失败静默返回 `None`。
-pub fn fetch_blocking(base_url: &str) -> Option<BalanceReading> {
+/// 在后台线程调用：限时 5 秒、禁重定向、禁代理，只接受 loopback 基址；失败静默返回 `None`。
+pub fn fetch_body_blocking(base_url: &str, path: &str) -> Option<Vec<u8>> {
     let normalized = bot_glance_backend_api::normalize_loopback_http_base_url(base_url).ok()?;
-    let endpoint = format!("{normalized}{QUOTAS_PATH}");
+    let endpoint = format!("{normalized}{path}");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|_| log::debug!("pet: balance runtime init failed"))
         .ok()?;
-    runtime.block_on(fetch_async(&endpoint))
+    runtime.block_on(fetch_body_async(&endpoint))
 }
 
-async fn fetch_async(endpoint: &str) -> Option<BalanceReading> {
+async fn fetch_body_async(endpoint: &str) -> Option<Vec<u8>> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
@@ -227,6 +227,12 @@ async fn fetch_async(endpoint: &str) -> Option<BalanceReading> {
         .await
         .map_err(|_| log::debug!("pet: balance response read failed"))
         .ok()?;
+    Some(body.to_vec())
+}
+
+/// 在后台线程调用：限时 5 秒、禁重定向、禁代理，失败静默返回 `None`。
+pub fn fetch_blocking(base_url: &str) -> Option<BalanceReading> {
+    let body = fetch_body_blocking(base_url, QUOTAS_PATH)?;
     let reading = parse_quotas(&body);
     if reading.is_none() {
         log::debug!("pet: balance response has no usable quota");
