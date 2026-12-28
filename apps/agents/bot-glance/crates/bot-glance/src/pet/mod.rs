@@ -1490,7 +1490,7 @@ impl PetInstance {
                 );
                 if let Some(world) = self.world.upgrade() {
                     let target = world
-                        .bot_work_target
+                        .shown_work_target
                         .borrow()
                         .clone()
                         .unwrap_or_else(|| work_bubble_target(BackendId::Dsh, session_id));
@@ -3162,6 +3162,66 @@ fn work_bubble_target(
     crate::window_router::BackendWindowTarget::conversation(backend, session_id)
 }
 
+/// 跨来源共用一个展示时钟。输入快照始终是最新的，只合并繁忙期间的普通台词；
+/// 不缓存事件队列，也不让每次输入延长截止时间。
+#[derive(Default)]
+struct WorkPace {
+    shown_at: Option<Instant>,
+    pending: bool,
+}
+
+impl WorkPace {
+    fn ready(&self, now: Instant) -> bool {
+        self.shown_at
+            .is_none_or(|last| now.saturating_duration_since(last) >= BOT_WORK_ROTATE_INTERVAL)
+    }
+
+    fn present(&mut self, snapshot: &WorkStatusSnapshot, now: Instant) -> bool {
+        let ordinary = progress::summary_state(snapshot.state)
+            && snapshot
+                .progress
+                .as_ref()
+                .is_none_or(ProgressList::is_empty);
+        self.pending = ordinary && !self.ready(now);
+        if !self.pending {
+            self.shown_at = ordinary.then_some(now);
+        }
+        !self.pending
+    }
+}
+
+#[test]
+fn work_pace_coalesces_interleaved_sessions_but_not_attention_or_progress() {
+    let now = Instant::now();
+    let mut pace = WorkPace::default();
+    let mut snap = WorkStatusSnapshot {
+        state: Some(WorkState::Working),
+        ..Default::default()
+    };
+    let mut changes = 0;
+    for idx in 0..35 {
+        snap.session_id = Some(format!("s{}", idx % 3));
+        snap.task = Some(idx.to_string());
+        changes += usize::from(pace.present(&snap, now + Duration::from_millis(idx * 100)));
+    }
+    assert_eq!(changes, 1);
+    assert!(pace.pending && pace.ready(now + BOT_WORK_ROTATE_INTERVAL));
+    assert!(pace.present(&snap, now + BOT_WORK_ROTATE_INTERVAL));
+    assert!(!pace.pending);
+    let later = now + BOT_WORK_ROTATE_INTERVAL;
+    for state in [WorkState::Waiting, WorkState::Error, WorkState::Success] {
+        snap.state = Some(state);
+        assert!(pace.present(&snap, later));
+        snap.state = Some(WorkState::Working);
+        assert!(pace.present(&snap, later));
+    }
+    snap.progress =
+        bot_glance_backend_api::progress::parse_progress(&serde_json::json!([{"content":"check"}]));
+    assert!(pace.present(&snap, later));
+    assert!(pace.present(&WorkStatusSnapshot::default(), later));
+    assert!(!pace.pending);
+}
+
 /// 多实例桌宠管理器。
 pub struct PetWorld {
     instances: RefCell<Vec<Rc<PetInstance>>>,
@@ -3179,6 +3239,8 @@ pub struct PetWorld {
     last_motion: Cell<Option<Instant>>,
     work_machine: RefCell<WorkStatusMachine>,
     work_snapshot: RefCell<WorkStatusSnapshot>,
+    work_pace: RefCell<WorkPace>,
+    shown_work_target: RefCell<Option<crate::window_router::BackendWindowTarget>>,
     work_tick: Cell<u64>,
     /// 非 DSH 后端（如 Alma）当前是否正驱动桌宠工作态与台词轮换。
     bot_work_active: Cell<bool>,
@@ -3342,6 +3404,8 @@ impl PetWorld {
             last_motion: Cell::new(Some(Instant::now())),
             work_machine: RefCell::new(WorkStatusMachine::new(automation_silent)),
             work_snapshot: RefCell::new(WorkStatusSnapshot::default()),
+            work_pace: RefCell::new(WorkPace::default()),
+            shown_work_target: RefCell::new(None),
             work_tick: Cell::new(0),
             bot_work_active: Cell::new(false),
             bot_work_state: Cell::new(None),
@@ -3464,6 +3528,8 @@ impl PetWorld {
         *self.monitors.borrow_mut() = monitors;
         *self.work_machine.borrow_mut() = WorkStatusMachine::new(automation_silent);
         *self.work_snapshot.borrow_mut() = WorkStatusSnapshot::default();
+        self.work_pace.replace(WorkPace::default());
+        self.shown_work_target.borrow_mut().take();
         self.work_tick.set(self.work_tick.get().wrapping_add(1));
         self.last_motion.set(Some(Instant::now()));
         log::info!("pet: reloaded {count} instance(s), layer={layer_name}");
@@ -3510,6 +3576,13 @@ impl PetWorld {
         let outputs = self.work_machine.borrow_mut().poll(now, &NoActivityProbe);
         self.handle_watch_outputs(outputs, now);
         self.tick_bot_work_rotation(now);
+        let due = {
+            let pace = self.work_pace.borrow();
+            pace.pending && pace.ready(now)
+        };
+        if due {
+            self.dispatch_work_snapshot(now);
+        }
         self.tick_balance(now);
         let instances = self.instances.borrow().clone();
         for instance in &instances {
@@ -3736,6 +3809,12 @@ impl PetWorld {
 
     fn dispatch_work_snapshot(&self, now: Instant) {
         let snapshot = self.work_snapshot.borrow().clone();
+        if !self.work_pace.borrow_mut().present(&snapshot, now) {
+            return;
+        }
+        // 点击必须指向屏幕上那一句所属的会话，而不是刚收到、尚未显示的事件。
+        self.shown_work_target
+            .replace(self.bot_work_target.borrow().clone());
         let tick = self.work_tick.get();
         let instances = self.instances.borrow().clone();
         for instance in instances {
