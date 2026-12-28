@@ -34,7 +34,7 @@ env-probe:
 code-arch:
     node scripts/check-module-boundaries.mjs
     node scripts/check-private-write-contract.mjs
-    node scripts/check-i18n.mjs
+    node {{ repo_root }}/tooling/scripts/check-i18n.mjs
 
 # 运行 debug 版（构建用 Guix 环境，二进制在普通环境执行，WebKit 沙箱才起得来）。
 # 常规只输出 warning 及以上；加 --debug 打开调试模式：debug 日志、页面 console/JS 错误、
@@ -72,7 +72,7 @@ app-run-release *ARGS:
 test-plugin:
     node --test plugins/bot-glance-alma-plugin/test/*.test.mjs
     node --test plugins/bot-glance-dsh-plugin/test/*.test.mjs
-    node scripts/check-i18n.mjs --self-test
+    node {{ repo_root }}/tooling/scripts/check-i18n.mjs --self-test
 
 # 真机测试（niri + grim + 已登录 dsh web；普通终端执行）
 [group('test')]

@@ -18,31 +18,53 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 
 ## 依赖方向
 
-- 根级任务与 CI 可以委派给应用内任务；应用代码不得导入根级 tooling/。
+- 根级任务与 CI 可以委派给应用内任务；应用**源码**不得依赖根级 tooling/（构建/检查脚本可以调用 `tooling/scripts/` 的共享工具）。
 - 根级工具只依赖标准系统工具和项目显式声明的运行时。
 - 根级文档引用应用文档，应用文档不得复制根级规范。
 - 应用内部的 internal/、src/、packages/ 等边界由各自 AGENTS.md 定义，根级重构不跨越这些边界。
 
+## 共享工具层（不要造轮子）
+
+构建工具、检查脚本与发布辅助必须共享，禁止每个项目各造一份：
+
+- **先查后造**：新增构建/检查/发布逻辑前，先查共享层有没有能用的实现；有就做多项目适配（配置驱动），不要把脚本复制到项目里再改。
+- **抽离阈值**：同一机制被 ≥2 个项目复制、且差异只在配置 → 必须抽到共享层；只服务单个项目或含领域逻辑（打包格式、主题生成、第三方库构建）→ 留在项目内。
+- **软件内组件**：跨应用可复用的 Rust 组件抽成共享 crate，放在 `packages/`；共享层只能被应用依赖，禁止反向依赖与循环依赖。
+- **验证**：共享工具必须有测试；修改共享工具必须跑所有受影响项目的门禁（至少 `just check` 与受影响项目 `just ci`）。
+- **新增项目**：登记矩阵 → 选 `ci_profile` → 复用共享 just 片段与共享脚本（不得复制现有项目再改）→ 在矩阵 `docs` 字段登记文档根 → 写文档入口。
+
+| 共享层目录 | 内容 |
+| :--- | :--- |
+| `tooling/` | 项目矩阵、发布编排、跨语言脚本与单测 |
+| `tooling/just/` | 共享 just 片段（`rust-guix.just`：Guix 环境包装与通用 Rust 配方） |
+| `tooling/scripts/` | 共享 Node 脚本（`release.mjs` 版本同步与 release notes、`workspace.mjs` Cargo workspace 查询） |
+| `apps/android/` | Android 共享 Gradle 根：单一 wrapper、版本目录、settings 与 build-logic |
+| `packages/` | 共享 Rust crate（跨应用复用的软件内组件） |
+| `.agents/skills/` | 跨项目共享 Agent 技能 |
+| `modules/` | 开发期 Guix 包定义 |
+
 ## 共享组件裁决
 
-当前没有发现可在不同语言栈之间安全复用的业务组件。现有高质量实现留在其领域内，由根任务统一编排。跨项目共享的事实采用以下 SSOT。
+跨语言栈之间没有可直接复用的业务组件；共享的是上表的工具层与同语言栈的共享 crate。现有高质量实现留在其领域内，由根任务统一编排。跨项目共享的事实采用以下 SSOT。
 
 | 事实                                                 | 唯一来源                                                   |
 | ---------------------------------------------------- | ---------------------------------------------------------- |
-| 项目/嵌套包名、路径、类别、局部 Justfile、发布前缀与 CI 环境 profile | tooling/project-matrix.toml                                |
+| 项目/嵌套包名、路径、类别、局部 Justfile、文档根、发布前缀与 CI 环境 profile | tooling/project-matrix.toml                                |
 | 根级任务契约与局部配方透传                           | justfile、tooling/monorepo-task.sh                         |
 | 矩阵解析、嵌套包路由与发布目标解析                   | tooling/monorepo_registry.py                               |
 | 统一发版流程（版本累加、版本声明同步、CHANGELOG、tag/push） | tooling/release.py                                          |
+| 版本号同步与 release notes                           | tooling/scripts/release.mjs（项目配置：`scripts/release.json`） |
 | 变更路径到项目矩阵的映射                             | tooling/changed-projects.py                                |
 | 常规 CI 触发、环境档案和矩阵编排                     | .github/workflows/monorepo-ci.yml                          |
 | 发版触发、tag 路由与项目 profile                     | .github/workflows/release.yml、tooling/project-matrix.toml |
 | GitHub Release 创建、更新与资产上传策略              | .github/scripts/publish-release.sh                         |
-| 文档路径、图片、标题锚点和矩阵校验                   | tooling/check-docs.py                                      |
+| 文档路径、图片、标题锚点、docs 根与矩阵校验          | tooling/check-docs.py                                      |
+| 文档站的项目分组                                     | tooling/project-matrix.toml 的 `docs` 字段（`site/src/utils/matrix.ts` 读取） |
 | workflow YAML、哈希格式与项目工作目录校验            | .github/scripts/check-workflows.rb                         |
 | 跨项目 UI/UX 设计准则                               | docs/DESIGN.md（全仓库最高设计准则；项目级设计规范只做领域落地） |
 | 项目内语义源                                         | 各项目自己的 AGENTS.md、spec/ 与 ADR（不得违背 docs/DESIGN.md） |
 
-候选组件的审计证据、保留基准与不合并理由见 [初始统一审计](decisions/0001-monorepo-unification.md)；CI 与 Release 的单入口裁决见 [ADR 0002](decisions/0002-unified-ci-release.md)。
+候选组件的审计证据、保留基准与不合并理由见 [初始统一审计](decisions/0001-monorepo-unification.md)；CI 与 Release 的单入口裁决见 [ADR 0002](decisions/0002-unified-ci-release.md)；共享 Rust 组件的审计与抽离设计见 [ADR 0003](decisions/0003-shared-rust-components.md)。
 
 ## 项目任务契约
 

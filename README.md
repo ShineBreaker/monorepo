@@ -7,7 +7,7 @@
 - `apps/agents/`、`apps/android/`、`apps/games/`、`apps/linux/` — 按领域分组的独立应用
 - `docs/` — 唯一的文档目录：仓库级规范、裁决与全部项目内容文档（按项目名分目录）
 - `site/` — 文档站点，内容源就是 `docs/`
-- `tooling/` — 项目矩阵、根级校验与任务委派
+- `tooling/` — 项目矩阵、根级校验与任务委派；`tooling/just/` 共享 just 片段，`tooling/scripts/` 共享 Node 脚本（版本同步等）
 - `.agents/skills/` — 跨项目共享的 Agent 技能
 - `.github/` — CI、发布 workflow 与复用 Action
 - `modules/` — 开发期 Guix 包定义

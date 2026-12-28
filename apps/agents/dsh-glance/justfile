@@ -30,7 +30,7 @@ env-probe:
 
 [group('code')]
 code-arch:
-    node scripts/check-i18n.mjs
+    node {{ repo_root }}/tooling/scripts/check-i18n.mjs
 
 [group('app')]
 app-run *ARGS:
@@ -47,7 +47,7 @@ app-run-release *ARGS:
 [group('test')]
 test-plugin:
     node --test plugins/dsh-glance-plugin/test/*.test.mjs
-    node scripts/check-i18n.mjs --self-test
+    node {{ repo_root }}/tooling/scripts/check-i18n.mjs --self-test
 
 [group('app')]
 app-debug *ARGS: outside-guix

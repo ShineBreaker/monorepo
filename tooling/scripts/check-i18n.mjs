@@ -1,28 +1,37 @@
 // 防回归检查：校验 Rust 与插件语言目录对齐、schema 元数据以及源码中遗留的用户可见硬编码。
-// 架构依据：.agents/workfile/i18n/architecture.md §7；白名单：scripts/i18n-allowlist.json。
+// 跨项目共享（tooling/scripts/check-i18n.mjs）：项目配置在 scripts/i18n.json，白名单在 scripts/i18n-allowlist.json。
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, dirname, join, relative } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { basename, join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = process.cwd();
+const CONFIG_PATH = join(ROOT, 'scripts', 'i18n.json');
 const ALLOWLIST_PATH = join(ROOT, 'scripts', 'i18n-allowlist.json');
+const CONFIG = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'));
 
 function relPath(absolutePath) {
   return relative(ROOT, absolutePath).split('\\').join('/');
 }
 
-const RUST_LOCALES = ['zh-CN', 'en'];
-const RUST_GROUPS = ['core', 'main_window', 'widget_tray', 'pet_a', 'pet_b'];
-const RUST_GROUP_PREFIX = {
+const RUST_LOCALES = CONFIG.rustLocales ?? ['zh-CN', 'en'];
+const RUST_GROUPS = CONFIG.rustGroups ?? ['core', 'main_window', 'widget_tray', 'pet_a', 'pet_b'];
+const RUST_GROUP_PREFIX = CONFIG.rustGroupPrefix ?? {
   core: null,
   main_window: 'mw.',
   widget_tray: 'wt.',
   pet_a: 'pa.',
   pet_b: 'pb.',
 };
-const PLUGIN_LOCALES = ['zh-CN', 'en'];
-const PLUGIN_DIR = 'plugins/dsh-glance-plugin/lib';
-const PLUGIN_KEY_PREFIXES = ['ui.', 'schema.', 'validation.', 'toml.', 'host.', 'advanced.'];
+const RUST_LOCALES_DIR = CONFIG.rustLocalesDir;
+const RUST_SOURCE_ROOTS = CONFIG.rustSourceRoots;
+const RUST_CONFIG_PATH = CONFIG.rustConfig;
+const PLUGIN_LOCALES = CONFIG.pluginLocales ?? ['zh-CN', 'en'];
+const PLUGIN_DIR = CONFIG.pluginDir ?? '';
+const PLUGIN_REL = PLUGIN_DIR.replace(/^plugins\//, '');
+const PLUGIN_KEY_PREFIXES = CONFIG.pluginKeyPrefixes ?? ['ui.', 'schema.', 'validation.', 'toml.', 'host.', 'advanced.'];
+const BRANDS = new Set(CONFIG.brands ?? []);
+const OWNERSHIP = CONFIG.ownership ?? {};
+const ALLOWLIST_REQUIRED = CONFIG.allowlist !== false;
 const KEY_PATTERN = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/;
 const PLACEHOLDER_NAME = /^[a-z0-9_]+$/;
 const HAN = /\p{Script=Han}/u;
@@ -282,7 +291,7 @@ function validateRustDictionariesFromText(textByPath, errors) {
   for (const locale of RUST_LOCALES) {
     localeMaps[locale] = {};
     for (const group of RUST_GROUPS) {
-      const rel = `src/i18n/locales/${locale}/${group}.json`;
+      const rel = `${RUST_LOCALES_DIR}/${locale}/${group}.json`;
       const text = textByPath[rel];
       if (typeof text !== 'string') {
         errors.push(`缺少 Rust 语言目录文件：${rel}`);
@@ -1709,49 +1718,27 @@ function describeScope(namedRangeIndex, file, tokenIndex) {
   return best ? best.name : null;
 }
 
+function ownershipGroup(group) {
+  return { group, prefix: `${group}.` };
+}
+
 function rustOwnership(file) {
-  // 领域模块从 src/pet/ 抽到 core 后仍属 pb 组；状态与素材模块沿用原归属。
-  if (
-    file === 'src/status.rs' ||
-    file === 'src/pet_assets.rs' ||
-    file === 'src/pet.rs'
-  ) {
-    return { group: 'pb', prefix: 'pb.' };
+  // 文件归属规则来自 scripts/i18n.json 的 ownership 配置（按项目布局声明）。
+  for (const [group, files] of Object.entries(OWNERSHIP.rawFiles ?? {})) {
+    if (files.includes(file)) return ownershipGroup(group);
   }
   // 工作区路径归一化成旧布局相对路径，self-test 的 src/ 夹具路径保持原样。
-  const normalized = file
-    .replace(/^crates\/dsh-glance-core\/src\//, 'src/')
-    .replace(/^crates\/dsh-glance\/src\//, 'src/');
-  const coreFiles = new Set([
-    'src/i18n/mod.rs',
-    'src/i18n/locale.rs',
-    'src/i18n/message.rs',
-    'src/config.rs',
-    'src/main.rs',
-    'src/debug.rs',
-    'src/logging.rs',
-    'src/blur.rs',
-    'src/blur/wayland.rs',
-    'src/style.rs',
-  ]);
-  const mwFiles = new Set([
-    'src/onboarding.rs',
-    'src/retry.rs',
-    'src/auth.rs',
-    'src/dsh_client.rs',
-    'src/session_tracker.rs',
-    'src/window_types.rs',
-    'src/main_window_stub.rs',
-  ]);
-  const wtFiles = new Set(['src/tray.rs', 'src/file_watch.rs', 'src/backend_runtime.rs']);
-  const paFiles = new Set(['src/pet/mod.rs', 'src/pet/menu.rs', 'src/pet/bubble.rs']);
-  if (coreFiles.has(normalized)) return { group: 'core', prefix: 'core.' };
-  if (normalized.startsWith('src/main_window/') || mwFiles.has(normalized)) return { group: 'mw', prefix: 'mw.' };
-  if (normalized.startsWith('src/widget/') || wtFiles.has(normalized)) return { group: 'wt', prefix: 'wt.' };
-  if (normalized.startsWith('src/settings/')) return { group: 'wt', prefix: 'wt.' };
-  if (paFiles.has(normalized)) return { group: 'pa', prefix: 'pa.' };
-  if (normalized.startsWith('src/pet/')) return { group: 'pb', prefix: 'pb.' };
-  return { group: 'core', prefix: 'core.' };
+  let normalized = file;
+  for (const pattern of OWNERSHIP.normalize ?? []) {
+    normalized = normalized.replace(new RegExp(pattern), 'src/');
+  }
+  for (const [group, files] of Object.entries(OWNERSHIP.files ?? {})) {
+    if (files.includes(normalized)) return ownershipGroup(group);
+  }
+  for (const [prefix, group] of Object.entries(OWNERSHIP.prefixes ?? {})) {
+    if (normalized.startsWith(prefix)) return ownershipGroup(group);
+  }
+  return ownershipGroup(OWNERSHIP.default ?? 'core');
 }
 
 function collectRustHardcodeViolations({ file, src, model, allowlistIndex, namedRangesByFile }) {
@@ -1838,7 +1825,7 @@ function collectRustKeyViolations({ file, src, model, zhKeys, enKeys }) {
 }
 
 // ---------------------------------------------------------------------------
-// JavaScript 词法与扫描（dsh-glance-plugin/lib）
+// JavaScript 词法与扫描（插件 lib 目录）
 
 function decodeJsEscapes(raw) {
   return raw.replace(
@@ -2407,7 +2394,7 @@ function collectJsHardcodeViolations({ file, src, model, allowlistIndex, namedRa
       rules.add('js.han');
     }
     const trimmed = text.trim();
-    const brand = trimmed === 'dsh-glance' || trimmed === 'dsh-glance' || trimmed === 'dsh-glance-plugin';
+    const brand = BRANDS.has(trimmed);
     if (!isExcludedEnglishText(text)) {
       if (!brand && looksEnglishSentence(text)) rules.add('js.english');
       if (visibleTokens.has(k)) {
@@ -2540,38 +2527,46 @@ async function runRepositoryCheck() {
   const rustTexts = {};
   for (const locale of RUST_LOCALES) {
     for (const group of RUST_GROUPS) {
-      const rel = `src/i18n/locales/${locale}/${group}.json`;
+      const rel = `${RUST_LOCALES_DIR}/${locale}/${group}.json`;
       const abs = join(ROOT, rel);
       if (existsSync(abs)) rustTexts[rel] = readFileSync(abs, 'utf8');
     }
   }
   const rustMaps = validateRustDictionariesFromText(rustTexts, errors);
-  const pluginTexts = {};
-  for (const locale of PLUGIN_LOCALES) {
-    const rel = `${PLUGIN_DIR}/i18n/${locale}.json`;
-    const abs = join(ROOT, rel);
-    if (existsSync(abs)) pluginTexts[rel] = readFileSync(abs, 'utf8');
-  }
-  const pluginMaps = validatePluginDictionariesFromText(pluginTexts, errors);
-  const pluginKeys = {};
-  for (const locale of PLUGIN_LOCALES) {
-    pluginKeys[locale] = new Set(pluginMaps[locale].plugin.keys());
+  // 插件目录带 i18n 词典时逐语言校验；随包的 DSH 适配插件没有词典与 schema.js。
+  const hasPluginDir = existsSync(join(ROOT, PLUGIN_DIR));
+  const hasPluginI18n = existsSync(join(ROOT, PLUGIN_DIR, 'i18n'));
+  const pluginKeys = { 'zh-CN': new Set(), en: new Set() };
+  if (hasPluginI18n) {
+    const pluginTexts = {};
+    for (const locale of PLUGIN_LOCALES) {
+      const rel = `${PLUGIN_DIR}/i18n/${locale}.json`;
+      const abs = join(ROOT, rel);
+      if (existsSync(abs)) pluginTexts[rel] = readFileSync(abs, 'utf8');
+    }
+    const pluginMaps = validatePluginDictionariesFromText(pluginTexts, errors);
+    for (const locale of PLUGIN_LOCALES) {
+      pluginKeys[locale] = new Set(pluginMaps[locale].plugin.keys());
+    }
   }
   const rustKeys = dictionaryKeys(rustMaps);
 
   let schemaModule = null;
   let schemaEntriesCount = 0;
-  try {
-    schemaModule = await import(pathToFileURL(join(ROOT, PLUGIN_DIR, 'schema.js')).href);
-  } catch (error) {
-    errors.push(`无法导入 ${PLUGIN_DIR}/schema.js：${error.message}`);
+  const pluginSchemaPath = join(ROOT, PLUGIN_DIR, 'schema.js');
+  if (existsSync(pluginSchemaPath)) {
+    try {
+      schemaModule = await import(pathToFileURL(pluginSchemaPath).href);
+    } catch (error) {
+      errors.push(`无法导入 ${PLUGIN_DIR}/schema.js：${error.message}`);
+    }
   }
   if (schemaModule) {
     try {
       validateSchemaMetadata({
         module: schemaModule,
         pluginKeys,
-        rustConfigSource: readFileSync(join(ROOT, 'src/config.rs'), 'utf8'),
+        rustConfigSource: readFileSync(join(ROOT, RUST_CONFIG_PATH), 'utf8'),
         errors,
       });
       schemaEntriesCount = schemaModule.schemaEntries().length;
@@ -2597,10 +2592,10 @@ async function runRepositoryCheck() {
   const rawScopes = new Map();
   const scannedFiles = new Set();
   const rustModels = new Map();
-  const rustFiles = [
-    ...walkFiles(join(ROOT, 'src'), '.rs'),
-    ...walkFiles(join(ROOT, 'src'), '.rs'),
-  ].sort();
+  const rustFiles = RUST_SOURCE_ROOTS
+    .flatMap((root) => walkFiles(join(ROOT, root), '.rs'))
+    .filter((path) => path.split('/').includes('src'))
+    .sort();
   for (const abs of rustFiles) {
     const file = relPath(abs);
     scannedFiles.add(file);
@@ -2610,7 +2605,7 @@ async function runRepositoryCheck() {
     rustModels.set(file, { src, model });
   }
   const jsModels = new Map();
-  const jsFiles = walkFiles(join(ROOT, PLUGIN_DIR), '.js');
+  const jsFiles = hasPluginDir ? walkFiles(join(ROOT, PLUGIN_DIR), '.js') : [];
   for (const abs of jsFiles) {
     const file = relPath(abs);
     scannedFiles.add(file);
@@ -2693,8 +2688,11 @@ async function runRepositoryCheck() {
     process.exitCode = 1;
     return;
   }
+  const pluginSummary = hasPluginDir
+    ? `、插件 ${PLUGIN_LOCALES.length} 语言（${pluginKeys['zh-CN'].size} keys）、schema 元数据 ${schemaEntriesCount} 项`
+    : '';
   console.log(
-    `i18n 检查通过: Rust ${RUST_GROUPS.length} 组 × ${RUST_LOCALES.length} 语言（${rustKeys['zh-CN'].size} keys）、插件 ${PLUGIN_LOCALES.length} 语言（${pluginKeys['zh-CN'].size} keys）、schema 元数据 ${schemaEntriesCount} 项、源码 ${scannedFiles.size} 个文件（Rust ${rustFiles.length}、JS ${jsFiles.length}），白名单 ${allowlistEntries.length} 条`,
+    `i18n 检查通过: Rust ${RUST_GROUPS.length} 组 × ${RUST_LOCALES.length} 语言（${rustKeys['zh-CN'].size} keys）${pluginSummary}、源码 ${scannedFiles.size} 个文件（Rust ${rustFiles.length}、JS ${jsFiles.length}），白名单 ${allowlistEntries.length} 条`,
   );
 }
 
@@ -3253,8 +3251,8 @@ fn f() {
   }
 
   // JS 硬编码夹具
-  const clientFile = 'dsh-glance-plugin/lib/client.js';
-  const tomlFile = 'dsh-glance-plugin/lib/toml.js';
+  const clientFile = `${PLUGIN_REL}/client.js`;
+  const tomlFile = `${PLUGIN_REL}/toml.js`;
   {
     const parserSrc = `
 function parserDiagnostic(code, params) {
@@ -3289,9 +3287,9 @@ function other() { throw new Error('something went wrong here'); }
 
     const falsePositiveSrc = `
 function f(ctx) {
-  ctx.effect(() => {}, 'dsh-glance: config route');
+  ctx.effect(() => {}, 'bot-glance: config route');
   ctx.slots.inject('settings.section', function* () {});
-  ctx.slots.register({ name: 'settings.section', id: 'dsh-glance' }, X);
+  ctx.slots.register({ name: 'settings.section', id: 'bot-glance' }, X);
   return h('a', { href: 'https://github.com/PC2005-cloud/dsh-pet', target: '_blank', rel: 'noopener noreferrer' }, t('ui.nav.label'));
 }
 `;
@@ -3301,7 +3299,7 @@ function f(ctx) {
     );
 
     const visibleSrc =
-      "function f() { return h('div', { className: 'dsh-glance-field dsh-glance-row-inline', 'aria-label': 'Retry' }, 'Save now'); }";
+      "function f() { return h('div', { className: 'bot-glance-field bot-glance-row-inline', 'aria-label': 'Retry' }, 'Save now'); }";
     const visible = scanJsHardcodeFixture(visibleSrc, clientFile, []);
     expect(
       visible.some(
@@ -3316,17 +3314,18 @@ function f(ctx) {
       '自检: aria-label 可见属性英文必须被拦截',
     );
     expect(
-      !visible.some((v) => v.message.includes('dsh-glance-field')),
+      !visible.some((v) => v.message.includes('bot-glance-field')),
       '自检: className 属性值不误报',
     );
 
+    const brandFixture = [...BRANDS].find((brand) => /^[a-z0-9-]+$/.test(brand)) ?? 'brand';
     expect(
       scanJsHardcodeFixture(
-        "function f() { return h('h2', { className: 'dsh-glance-title' }, 'dsh-glance'); }",
+        `function f() { return h('h2', { className: '${brandFixture}-title' }, '${brandFixture}'); }`,
         clientFile,
         [],
       ).length === 0,
-      '自检: 品牌名 dsh-glance 不误报',
+      `自检: 品牌名 ${brandFixture} 不误报`,
     );
     expect(
       scanJsHardcodeFixture(
@@ -3369,7 +3368,7 @@ function f(ctx) {
       '自检: aria-valuetext 经 t() 本地化不误报',
     );
     const cssSrc =
-      "function f() { const CSS_TEXT = `\\n.dsh-glance-settings{\\n  color:#fff;\\n}\\n`; return CSS_TEXT; }";
+      "function f() { const CSS_TEXT = `\\n.bot-glance-settings{\\n  color:#fff;\\n}\\n`; return CSS_TEXT; }";
     expect(
       scanJsHardcodeFixture(cssSrc, clientFile, []).length === 0,
       '自检: CSS_TEXT 模板不误报',
@@ -3377,7 +3376,7 @@ function f(ctx) {
     const schemaFieldSrc =
       "const FIELDS = [{ key: 'ui.language', section: 'ui', kind: 'enum', options: ['two words'] }];";
     expect(
-      scanJsHardcodeFixture(schemaFieldSrc, 'dsh-glance-plugin/lib/schema.js', []).length === 0,
+      scanJsHardcodeFixture(schemaFieldSrc, `${PLUGIN_REL}/schema.js`, []).length === 0,
       '自检: schema.js 的 key/section/kind/options 原始值不误报',
     );
   }
@@ -3403,7 +3402,7 @@ function f(ctx) {
       '自检: client.js 非 schema 动态 key 必须报错',
     );
 
-    const hostFile = 'dsh-glance-plugin/lib/config-file.js';
+    const hostFile = `${PLUGIN_REL}/config-file.js`;
     const hostKeys = new Set([
       'host.config.read_failed',
       'host.config.write_failed',
@@ -3424,7 +3423,7 @@ function f(ctx) {
       `自检: 宿主缺失 t/LocalizedError/descriptor key 必须报错（实际 ${badHostViolations.length}）`,
     );
 
-    const i18nFile = 'dsh-glance-plugin/lib/i18n.js';
+    const i18nFile = `${PLUGIN_REL}/i18n.js`;
     const i18nSrc = 'function t(locale, key, params) { return key; } function f(locale, key) { return t(locale, key, {}); }';
     expect(
       scanJsKeysFixture(i18nSrc, i18nFile, new Set(), new Set()).length === 0,
