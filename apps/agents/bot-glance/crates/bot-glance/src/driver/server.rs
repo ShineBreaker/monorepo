@@ -285,13 +285,16 @@ pub fn bind_socket(path: &Path) -> Result<UnixListener, String> {
                 .map_err(|error| format!("cannot create socket directory: {error}"))?;
         }
     }
-    if path.exists() {
-        // 还有进程在监听就拒绝抢占；连不上说明是上一次留下的死 socket，清掉重建。
-        if std::os::unix::net::UnixStream::connect(path).is_ok() {
-            return Err(format!(
-                "another instance is listening on {}",
-                path.display()
-            ));
+    use std::os::unix::fs::FileTypeExt;
+    if let Ok(meta) = path.symlink_metadata() {
+        // 仅回收明确拒绝连接的旧套接字；其他路径和正在监听的实例不能动。
+        if !meta.file_type().is_socket()
+            || !matches!(
+                std::os::unix::net::UnixStream::connect(path),
+                Err(ref error) if error.kind() == std::io::ErrorKind::ConnectionRefused
+            )
+        {
+            return Err(format!("driver socket path is in use: {}", path.display()));
         }
         std::fs::remove_file(path)
             .map_err(|error| format!("cannot remove stale socket: {error}"))?;
@@ -349,12 +352,12 @@ impl DriverService {
                         Ok(listener) => {
                             let _ = ready.send(Ok(()));
                             serve(thread_core, listener, shutdown_rx).await;
+                            let _ = std::fs::remove_file(&thread_path);
                         }
                         Err(reason) => {
                             let _ = ready.send(Err(reason));
                         }
                     }
-                    let _ = std::fs::remove_file(&thread_path);
                 });
             })
             .map_err(|error| format!("cannot spawn driver thread: {error}"))?;

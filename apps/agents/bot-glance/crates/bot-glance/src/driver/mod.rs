@@ -304,6 +304,20 @@ mod tests {
         assert!(path.ends_with(SOCKET_NAME));
     }
 
+    #[test]
+    fn driver_only_unlinks_its_own_listener() {
+        let dir = TestDir::new("ownership");
+        let path = dir.socket();
+        let start = || DriverService::start(Arc::new(host::NoHost), path.clone());
+        let mut first = start().unwrap();
+        assert!(start().is_err());
+        assert!(std::os::unix::net::UnixStream::connect(&path).is_ok());
+        first.shutdown();
+        std::fs::write(&path, b"unrelated").unwrap();
+        assert!(start().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"unrelated");
+    }
+
     /// 文档里的示例会话每一帧都必须能被本模块解析：`DRIVER.md` 与代码不漂移。
     #[test]
     fn documented_example_frames_match_the_protocol() {
@@ -740,7 +754,8 @@ mod tests {
         service.shutdown();
 
         // 残留文件（例如上次进程被杀死）会被新实例清掉重建。
-        std::fs::write(&socket, b"stale").expect("write stale socket file");
+        let stale = std::os::unix::net::UnixListener::bind(&socket).expect("bind stale socket");
+        drop(stale);
         let mut restarted = DriverService::start(host.clone(), socket.clone()).expect("restart");
         assert!(restarted.socket_path().exists());
         let mut client = TestClient::connect(&socket).await;
