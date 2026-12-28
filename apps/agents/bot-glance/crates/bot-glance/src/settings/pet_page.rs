@@ -1087,8 +1087,15 @@ impl PetPage {
             return;
         }
         let source = source.to_owned();
-        let result = crate::update_config(|config| config.pet.quota.source = source.clone());
-        // 换源后旧来源的发现结果不再成立，已选目标原样保留等待重新发现。
+        // 主动换源时不沿用另一种来源的标识；同一来源暂时离线则保留原选择。
+        let result = crate::update_config(|config| {
+            let quota = &mut config.pet.quota;
+            quota.source.clone_from(&source);
+            quota.display.clear();
+            if quota.watch != [FOLLOW_DISPLAY_KEY] {
+                quota.watch.clear();
+            }
+        });
         *self.quota_rows.borrow_mut() = None;
         self.refresh_quota_controls(&crate::current_config());
         match result {
@@ -1178,6 +1185,9 @@ impl PetPage {
         let source = config.pet.quota.source.clone();
         let magpie_url = crate::pet::balance::resolved_magpie_url(&config.pet.magpie_url);
         self.quota_refresh_button.set_sensitive(false);
+        self.quota_source_magpie.set_sensitive(false);
+        self.quota_source_usagebar.set_sensitive(false);
+        self.balance_url.set_sensitive(false);
         self.quota_spinner.set_visible(true);
         self.quota_spinner.start();
         self.show_quota_status(&i18n::t("wt.settings.quota_refreshing"), false);
@@ -1211,6 +1221,9 @@ impl PetPage {
         self.quota_spinner.stop();
         self.quota_spinner.set_visible(false);
         self.quota_refresh_button.set_sensitive(true);
+        self.quota_source_magpie.set_sensitive(true);
+        self.quota_source_usagebar.set_sensitive(true);
+        self.balance_url.set_sensitive(true);
         match outcome {
             Ok(Some(rows)) if !rows.is_empty() => {
                 let plans = rows

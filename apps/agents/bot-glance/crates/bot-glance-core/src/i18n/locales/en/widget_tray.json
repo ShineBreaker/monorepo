@@ -184,7 +184,7 @@
   "wt.settings.quota_any_empty": "Alert when any plan is empty",
   "wt.settings.quota_any_empty_note": "Zero remaining counts as empty, never as a failed read.",
   "wt.settings.quota_all_empty": "Alert when all plans are empty",
-  "wt.settings.quota_all_empty_note": "Fires only when every entry in scope reaches zero.",
+  "wt.settings.quota_all_empty_note": "Alerts when every watched plan has at least one empty window.",
   "wt.settings.quota_full": "Alert when back to full",
   "wt.settings.quota_full_note": "Fires once when remaining returns to 100%.",
   "wt.settings.quota_first_note": "The first valid reading only sets the baseline and never alerts; a low reading does not repeat until it recovers above the threshold.",

@@ -1087,7 +1087,6 @@ switch.dsh-settings-switch {
     min-height: 20px;
     padding: 2px;
     border-radius: 999px;
-    font-size: 0;
     transition: background-color 140ms ease;
 }
 switch.dsh-settings-switch > slider {
