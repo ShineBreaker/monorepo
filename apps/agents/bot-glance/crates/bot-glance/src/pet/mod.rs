@@ -73,9 +73,9 @@ const MEME_THUMB_PX: i32 = 72;
 /// 上移到 `0.050` 留出干净呼吸间隙，同时避免远离角色。
 const BUBBLE_OVERLAP_RATIO: f64 = 0.050;
 
-/// 气泡底部小尖角（对话气泡感）的绘制尺寸（逻辑像素）：宽 24、高 9，水平居中贴在气泡底边。
+/// 气泡底部小尖角（对话气泡感）的绘制尺寸（逻辑像素）：宽 30、高 9，水平居中贴在气泡底边。
 /// 尖角占住 `bubble_strip_bottom` 下方这 9px，气泡本体因此自然上移同样的高度。
-const BUBBLE_TAIL_WIDTH: i32 = 24;
+const BUBBLE_TAIL_WIDTH: i32 = 30;
 const BUBBLE_TAIL_HEIGHT: i32 = 9;
 
 fn bubble_strip_bottom(layout: &PetLayout) -> i32 {
