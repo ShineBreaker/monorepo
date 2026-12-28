@@ -46,6 +46,8 @@ The WebKit workspace window and its appearance configuration moved to the standa
 | `ds_bot_id` | string (`""`) | **Immediate** | Bot id (or name) to bind; empty keeps the native DSH workspace flow. Populated from the live bot list in **Backends & Plugins** and Quick Prompt's bot switcher dropdown. |
 | `ds_bot_endpoint` | string (`""`) | **Immediate** | DS-Bot API base URL (loopback `http://127.0.0.1`, `localhost`, or `[::1]` only, compared without a trailing `/`); empty auto-discovers from configured `dsh.home`, `$DSH_HOME`, then `~/.local/share/dsh`, `~/.dsh`, `~/.ds-bot` (`bot/api-endpoint.json`); `DS_BOT_API_ENDPOINT` is also honored (config value first, then env, then candidate homes). Configurable in DSH → **Connection & advanced**. |
 | `ds_bot_token` | string (`""`) | **Immediate** | DS-Bot Bearer token; empty reads the `DS_BOT_API_TOKEN` environment variable. Configurable (masked) in DSH → **Connection & advanced** and never shown in logs or plain text UI. |
+| `balance_enabled` | bool (`true`) | **Immediate** | Show the lowest remaining Magpie quota window in the pet bubble and refresh it periodically (disabled hides the **Check balance** menu item). |
+| `magpie_url` | string (`""`) | **Immediate** | Magpie API base URL (loopback `http://127.0.0.1`, `localhost`, or `[::1]` only, without credentials); empty uses `http://127.0.0.1:3425`. |
 | `[pet.positions.<id>]` | `x`, `y` (`-32768..=32768`) | Restart / Reload | Persisted logical coordinates per pet instance. |
 
 ### `[ui]` — Interface Language

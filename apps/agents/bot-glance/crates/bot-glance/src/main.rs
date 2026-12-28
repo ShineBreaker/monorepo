@@ -518,6 +518,7 @@ fn reconcile_companion(config: &Rc<config::Config>, old: &config::Config) {
             Companion::Pet(pet) => {
                 pet.set_done_toast_secs(config.widget.done_toast_secs);
                 pet.set_long_press_ms(config.widget.long_press_ms);
+                pet.apply_balance_config(config);
             }
         }
     }

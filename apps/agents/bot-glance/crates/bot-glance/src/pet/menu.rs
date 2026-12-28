@@ -689,6 +689,7 @@ pub enum MenuCommand {
     BigBang,
     NewChat,
     Reconnect,
+    ShowBalance,
     OpenSettings,
     About,
     Quit,
@@ -720,6 +721,7 @@ pub fn dispatch_menu_action(
             MenuAction::BigBang => vec![MenuCommand::BigBang],
             MenuAction::NewChat => vec![MenuCommand::NewChat],
             MenuAction::Reconnect => vec![MenuCommand::Reconnect],
+            MenuAction::ShowBalance => vec![MenuCommand::ShowBalance],
             MenuAction::Settings => vec![MenuCommand::OpenSettings],
             MenuAction::About => vec![MenuCommand::About],
             MenuAction::Quit => vec![MenuCommand::Quit],
@@ -734,7 +736,6 @@ pub fn dispatch_menu_action(
                 None => Vec::new(),
             },
             MenuAction::OpenSite
-            | MenuAction::ShowBalance
             | MenuAction::ShowBalanceProvider
             | MenuAction::ShowEnvironment
             | MenuAction::Chat
@@ -789,6 +790,7 @@ pub struct NativeMenuFlags {
     pub has_sleep: bool,
     pub ds_bot_bound: bool,
     pub dsh_main_available: bool,
+    pub balance_enabled: bool,
 }
 
 /// 原生菜单默认项（未套白名单）。绑定 DS-Bot 时不提供「新建对话」：会话由 DS-Bot 管理。
@@ -802,6 +804,7 @@ fn native_menu_defaults(
         has_sleep,
         ds_bot_bound,
         dsh_main_available,
+        balance_enabled,
     } = flags;
     let mut nodes = Vec::new();
     if dsh_main_available {
@@ -832,6 +835,12 @@ fn native_menu_defaults(
         &i18n::t("pa.menu.reconnect"),
         MenuAction::Reconnect,
     )));
+    if balance_enabled {
+        nodes.push(MenuNode::Leaf(MenuLeaf::action(
+            &i18n::t("pa.menu.show_balance"),
+            MenuAction::ShowBalance,
+        )));
+    }
     nodes.extend(build_menu_tree(anims));
     if let Some(entry) = meme_entry {
         nodes.push(entry);
@@ -1495,6 +1504,7 @@ mod tests {
             has_sleep: true,
             ds_bot_bound: false,
             dsh_main_available: false,
+            balance_enabled: false,
         };
         let tree = build_native_menu_with(&anims, None, flags, Some(leaf_node.clone()));
         let labels = top_level_labels(&tree);
@@ -1629,6 +1639,7 @@ mod tests {
                 has_sleep: true,
                 ds_bot_bound: false,
                 dsh_main_available: true,
+                balance_enabled: true,
             },
         );
         assert_eq!(
@@ -1640,6 +1651,7 @@ mod tests {
                 crate::i18n::t("pa.menu.big_bang"),
                 crate::i18n::t("pa.menu.new_chat"),
                 crate::i18n::t("pa.menu.reconnect"),
+                crate::i18n::t("pa.menu.show_balance"),
                 crate::i18n::t("pa.menu.anim"),
                 crate::i18n::t("pa.menu.sleep"),
                 crate::i18n::t("pa.menu.home"),
@@ -1656,6 +1668,7 @@ mod tests {
                 has_sleep: true,
                 ds_bot_bound: false,
                 dsh_main_available: true,
+                balance_enabled: true,
             },
         );
         assert_eq!(
@@ -1667,6 +1680,7 @@ mod tests {
                 crate::i18n::t("pa.menu.big_bang"),
                 crate::i18n::t("pa.menu.new_chat"),
                 crate::i18n::t("pa.menu.reconnect"),
+                crate::i18n::t("pa.menu.show_balance"),
                 crate::i18n::t("pa.menu.anim"),
                 crate::i18n::t("pa.menu.wake"),
                 crate::i18n::t("pa.menu.home"),
@@ -1691,6 +1705,7 @@ mod tests {
                 has_sleep: false,
                 ds_bot_bound: false,
                 dsh_main_available: true,
+                balance_enabled: true,
             },
         );
         assert!(!top_level_labels(&no_sleep_tree).contains(&crate::i18n::t("pa.menu.sleep")));
@@ -1704,6 +1719,7 @@ mod tests {
                 has_sleep: true,
                 ds_bot_bound: false,
                 dsh_main_available: true,
+                balance_enabled: true,
             },
         );
         assert_eq!(
@@ -1723,6 +1739,7 @@ mod tests {
                 has_sleep: true,
                 ds_bot_bound: false,
                 dsh_main_available: true,
+                balance_enabled: true,
             },
         );
         assert_eq!(fallback, tree);
@@ -1737,6 +1754,7 @@ mod tests {
                 has_sleep: true,
                 ds_bot_bound: false,
                 dsh_main_available: false,
+                balance_enabled: true,
             },
         );
         let no_dsh_labels = top_level_labels(&no_dsh);
@@ -1755,6 +1773,7 @@ mod tests {
                 has_sleep: true,
                 ds_bot_bound: true,
                 dsh_main_available: true,
+                balance_enabled: true,
             },
         );
         let bound_labels = top_level_labels(&bound);
@@ -1767,6 +1786,7 @@ mod tests {
                 crate::i18n::t("pa.menu.settings"),
                 crate::i18n::t("pa.menu.big_bang"),
                 crate::i18n::t("pa.menu.reconnect"),
+                crate::i18n::t("pa.menu.show_balance"),
                 crate::i18n::t("pa.menu.anim"),
                 crate::i18n::t("pa.menu.sleep"),
                 crate::i18n::t("pa.menu.home"),
@@ -1775,6 +1795,30 @@ mod tests {
                 crate::i18n::t("pa.menu.quit"),
             ]
         );
+    }
+
+    #[test]
+    fn show_balance_menu_item_is_hidden_when_disabled_and_gated_while_sleeping() {
+        let anims = animations();
+        let hidden = build_native_menu(
+            &anims,
+            None,
+            NativeMenuFlags {
+                sleeping: false,
+                has_sleep: true,
+                ds_bot_bound: false,
+                dsh_main_available: true,
+                balance_enabled: false,
+            },
+        );
+        assert!(!top_level_labels(&hidden).contains(&crate::i18n::t("pa.menu.show_balance")));
+        let leaf = MenuLeaf::action("查询余额", MenuAction::ShowBalance);
+        assert_eq!(
+            dispatch_menu_action(&leaf, false, Facing::Left, &anims, false, false),
+            vec![MenuCommand::ShowBalance]
+        );
+        assert!(sleep_blocked(&leaf, true, false));
+        assert!(dispatch_menu_action(&leaf, false, Facing::Left, &anims, true, false).is_empty());
     }
 
     #[test]

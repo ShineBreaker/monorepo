@@ -40,6 +40,8 @@ ds_bot_enabled = false # bind the pet to a DS-Bot bot when the plugin is install
 ds_bot_id = "" # bot id or name to bind; empty keeps the native session flow
 ds_bot_endpoint = "" # DS-Bot API base URL; empty auto-discovers from $DSH_HOME/bot/api-endpoint.json
 ds_bot_token = "" # DS-Bot Bearer token; empty reads the DS_BOT_API_TOKEN environment variable
+balance_enabled = true # show the lowest remaining Magpie quota window on the pet
+magpie_url = "" # Magpie API base URL; empty uses http://127.0.0.1:3425
 
 [ui]
 language = "zh-CN"   # "zh-CN", "en", or "auto" (follow system locale)
@@ -118,6 +120,10 @@ pub struct PetConfig {
     pub ds_bot_endpoint: String,
     /// DS-Bot API Bearer token；留空时读 `DS_BOT_API_TOKEN` 环境变量。
     pub ds_bot_token: String,
+    /// 是否在桌宠气泡显示本机 Magpie 余额并周期刷新。
+    pub balance_enabled: bool,
+    /// Magpie API 基址；留空使用 `http://127.0.0.1:3425`。
+    pub magpie_url: String,
     /// `[pet.positions.<id>]`：body 画布左上角相对主输出的逻辑像素。
     pub positions: BTreeMap<String, PetPosition>,
 }
@@ -270,6 +276,8 @@ impl Default for PetConfig {
             ds_bot_id: String::new(),
             ds_bot_endpoint: String::new(),
             ds_bot_token: String::new(),
+            balance_enabled: true,
+            magpie_url: String::new(),
             positions: BTreeMap::new(),
         }
     }
@@ -619,6 +627,15 @@ impl Config {
                     ),
                 });
             }
+        }
+        if !self.pet.magpie_url.is_empty()
+            && bot_glance_backend_api::normalize_loopback_http_base_url(&self.pet.magpie_url)
+                .is_err()
+        {
+            return Err(ConfigError::OutOfRange {
+                field: "pet.magpie_url",
+                message: "must be a loopback http URL without credentials".to_owned(),
+            });
         }
         for (pet_id, position) in &self.pet.positions {
             if !bot_glance_core::pet::is_valid_pet_id(pet_id) {
@@ -1550,6 +1567,36 @@ mod tests {
             "[pet]\nauto_new_session_secs = 86401\n",
             "pet.auto_new_session_secs",
         );
+    }
+
+    #[test]
+    fn magpie_balance_settings_validate_loopback_and_credentials() {
+        let default = load_document("").expect("default config");
+        assert!(default.pet.balance_enabled);
+        assert_eq!(default.pet.magpie_url, "");
+        let off = load_document("[pet]\nbalance_enabled = false\n").expect("off switch");
+        assert!(!off.pet.balance_enabled);
+        for valid in [
+            "http://127.0.0.1:3425",
+            "http://localhost:3425/",
+            "http://[::1]:3425/prefix/",
+        ] {
+            let config = load_document(&format!("[pet]\nmagpie_url = {valid:?}\n"))
+                .expect("valid magpie url");
+            assert_eq!(config.pet.magpie_url, valid);
+        }
+        for invalid in [
+            "http://example.com:3425",
+            "https://127.0.0.1:3425",
+            "http://alice:pw@127.0.0.1:3425",
+            "http://alice@localhost:3425",
+            "http://127.0.0.1:3425/?token=1",
+        ] {
+            assert_out_of_range(
+                &format!("[pet]\nmagpie_url = {invalid:?}\n"),
+                "pet.magpie_url",
+            );
+        }
     }
 
     #[test]

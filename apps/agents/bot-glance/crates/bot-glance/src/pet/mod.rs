@@ -5,6 +5,7 @@
 //! 没有任何可用实例时 `PetWorld::try_start` 返回 `None`，由 `main.rs` 回退到 M6 悬浮徽章。
 
 pub use bot_glance_core::pet_assets as assets;
+pub mod balance;
 pub mod bubble;
 pub mod config;
 pub mod download;
@@ -23,6 +24,7 @@ pub mod walk;
 pub mod watch;
 mod wayland_input;
 
+use self::balance::BalanceReading;
 use self::bubble::{BubbleSlot, BubbleSlotInput, BubbleState, LocalSay};
 use self::config::{Animations, EntryConfig, Facing, PetInstanceConfig, PetRoots, PositionSpec};
 use self::flow::{AnimationFlow, ClickDispatch, FlowPort, MoveOutcome, SquashPort};
@@ -474,6 +476,7 @@ pub struct PetInstance {
     meme_popup: RefCell<Option<gtk4::Popover>>,
     bubble_rect: Cell<Option<(i32, i32, i32, i32)>>,
     bubble_clickable: Cell<bool>,
+    balance_manual: Cell<bool>,
     frozen: Cell<bool>,
     pending_squash: Cell<bool>,
     squash_count: Cell<u64>,
@@ -674,6 +677,7 @@ impl PetInstance {
             meme_popup: RefCell::new(None),
             bubble_rect: Cell::new(None),
             bubble_clickable: Cell::new(false),
+            balance_manual: Cell::new(false),
             frozen: Cell::new(false),
             pending_squash: Cell::new(false),
             squash_count: Cell::new(0),
@@ -931,8 +935,15 @@ impl PetInstance {
     }
 
     fn bubble_slot_input(&self) -> BubbleSlotInput {
+        let balance_available = self
+            .world
+            .upgrade()
+            .is_some_and(|world| world.balance_reading.borrow().is_some());
         BubbleSlotInput {
             work_status_enabled: self.config.work_status_enabled,
+            balance_available,
+            balance_enabled: self.config.balance_enabled,
+            balance_manual: self.balance_manual.get(),
             ..Default::default()
         }
     }
@@ -944,6 +955,7 @@ impl PetInstance {
         let text = match slot {
             BubbleSlot::Work | BubbleSlot::WorkTerminal => bubble.work_text().map(str::to_owned),
             BubbleSlot::Whisper => bubble.whisper_text().map(str::to_owned),
+            BubbleSlot::Balance => bubble.balance_text().map(str::to_owned),
             _ => None,
         };
         // 配图只是点缀：缺图时调用方仍然按文字显示气泡。
@@ -1665,6 +1677,68 @@ impl PetInstance {
         crate::pet::player::play_click_sound(self.config.entry.click_sound_enabled, &self.roots);
     }
 
+    fn balance_blocked(&self) -> bool {
+        let sleeping = self.sleep.borrow().sleeping();
+        let bubble = self.bubble_state.borrow();
+        !balance::display_allowed(balance::DisplayGate {
+            sleeping,
+            work_on: bubble.work_on(),
+            work_terminal: bubble.work_terminal(),
+            work_text_present: bubble.work_text().is_some_and(|text| !text.is_empty()),
+            work_status_enabled: self.config.work_status_enabled,
+        })
+    }
+
+    fn start_manual_balance_query(self: &Rc<Self>) {
+        if self.balance_blocked() {
+            log::debug!(
+                "pet[{}]: balance query skipped by sleep/terminal gate",
+                self.config.id
+            );
+            return;
+        }
+        let Some(world) = self.world.upgrade() else {
+            return;
+        };
+        world.request_balance_query(true, Instant::now());
+    }
+
+    fn show_balance_reading(&self, reading: &BalanceReading, manual: bool, now: Instant) -> bool {
+        if self.balance_blocked() {
+            log::debug!(
+                "pet[{}]: balance bubble suppressed by sleep/terminal gate",
+                self.config.id
+            );
+            return false;
+        }
+        self.balance_manual.set(manual);
+        let text = reading.bubble_text();
+        self.bubble_state.borrow_mut().show_balance(&text, now);
+        if let Some(name) =
+            balance::balance_animation(&self.config.entry.animations, reading.tier())
+        {
+            self.stop_autonomy();
+            self.play_balance_anim(&name);
+        }
+        self.sync_bubble_ui(now);
+        log::debug!(
+            "pet[{}]: balance bubble shown (remaining={:.1}, tier={})",
+            self.config.id,
+            reading.remaining,
+            reading.tier()
+        );
+        true
+    }
+
+    fn play_balance_anim(&self, name: &str) {
+        let mut anim = self.anim.borrow_mut();
+        anim.once = true;
+        anim.current_anim = name.to_owned();
+        anim.force_once = false;
+        anim.seq = anim.seq.wrapping_add(1);
+        log::debug!("pet[{}]: balance animation {name:?}", self.config.id);
+    }
+
     fn unfreeze_local(&self) {
         if self.frozen.replace(false) {
             log::info!("pet[{}]: unfrozen by pointer press", self.config.id);
@@ -2098,7 +2172,10 @@ impl PetInstance {
             .world
             .upgrade()
             .is_some_and(|world| (world.actions.dsh_main_available)());
-        // 驱动协议注册的第三方菜单项：桌面端可见（target 概念只对旧宿主有意义）。
+        let balance_enabled = self
+            .world
+            .upgrade()
+            .is_some_and(|world| world.balance_enabled.get());
         let more = crate::driver::menu_entries()
             .into_iter()
             .map(|(owner, label)| menu::MenuMoreItem { owner, label })
@@ -2111,6 +2188,7 @@ impl PetInstance {
                 has_sleep: menu::has_usable_sleep(&self.config.entry.animations),
                 ds_bot_bound,
                 dsh_main_available,
+                balance_enabled,
             },
             menu::meme_menu_leaf(!self.memes.is_empty()),
             &more,
@@ -2166,6 +2244,7 @@ impl PetInstance {
                 }
                 MenuCommand::StopMotion => self.stop_autonomy(),
                 MenuCommand::PlayOnce(name) => self.play_once_anim(name),
+                MenuCommand::ShowBalance => self.start_manual_balance_query(),
                 MenuCommand::TryMove(name) => {
                     let outcome = self.try_move(Some(name));
                     if matches!(outcome, MoveOutcome::Busy) {
@@ -2687,6 +2766,22 @@ pub struct PetWorld {
     bot_phrase_cursor: Cell<usize>,
     /// 事件自带的工具级安全摘要（`StatusChanged.task`）；有值时气泡显示它，不再轮换气氛台词。
     bot_work_task: RefCell<Option<String>>,
+    balance_enabled: Cell<bool>,
+    magpie_url: RefCell<String>,
+    magpie_url_explicit: Cell<bool>,
+    balance_interval_secs: Cell<Option<f64>>,
+    balance_started_at: Cell<Instant>,
+    balance_last_query: Cell<Option<Instant>>,
+    balance_in_flight: Cell<bool>,
+    balance_reading: RefCell<Option<BalanceReading>>,
+}
+
+fn balance_interval_from_merged(merged: &config::MergedConfig) -> Option<f64> {
+    let configured = merged
+        .entries
+        .first()
+        .and_then(|(_, entry)| entry.events_refresh_sec.get("balance").copied());
+    balance::refresh_interval_secs(configured)
 }
 
 /// 解析素材根与用户覆盖根：下载到 bot-glance 管理目录的素材不叠加 dsh-pet 的用户主配置（
@@ -2773,6 +2868,7 @@ impl PetWorld {
             .entries
             .first()
             .is_some_and(|(_, entry)| entry.automation_silent);
+        let balance_interval = balance_interval_from_merged(&merged);
         let flattened = select_pets(config::flatten_pets(&merged), &config.pet.selected);
         let layer = layer(&config.pet.layer);
         let layer_name = if layer == Layer::Top {
@@ -2816,6 +2912,14 @@ impl PetWorld {
             bot_last_phrase: RefCell::new(None),
             bot_phrase_cursor: Cell::new(0),
             bot_work_task: RefCell::new(None),
+            balance_enabled: Cell::new(config.pet.balance_enabled),
+            magpie_url: RefCell::new(balance::resolved_magpie_url(&config.pet.magpie_url)),
+            magpie_url_explicit: Cell::new(!config.pet.magpie_url.trim().is_empty()),
+            balance_interval_secs: Cell::new(balance_interval),
+            balance_started_at: Cell::new(Instant::now()),
+            balance_last_query: Cell::new(None),
+            balance_in_flight: Cell::new(false),
+            balance_reading: RefCell::new(None),
         });
         let instances = build_instances(&world, specs, config, &roots, layer, layer_name, screen);
         if instances.is_empty() {
@@ -2873,6 +2977,7 @@ impl PetWorld {
             .entries
             .first()
             .is_some_and(|(_, entry)| entry.automation_silent);
+        let balance_interval = balance_interval_from_merged(&merged);
         let flattened = select_pets(config::flatten_pets(&merged), &config.pet.selected);
         let layer = layer(&config.pet.layer);
         let layer_name = if layer == Layer::Top {
@@ -2895,6 +3000,8 @@ impl PetWorld {
         *self.roots.borrow_mut() = roots;
         self.done_toast_secs.set(config.widget.done_toast_secs);
         *self.config_path.borrow_mut() = crate::config::config_path().ok();
+        self.balance_interval_secs.set(balance_interval);
+        self.apply_balance_config(config);
         let count = instances.len();
         let old = self.instances.replace(instances);
         drop(old);
@@ -2912,8 +3019,18 @@ impl PetWorld {
         let roots = self.roots.borrow();
         let work_mode = self.work_machine.borrow().mode();
         let work_state = self.work_snapshot.borrow().state;
+        let balance_state = if !self.balance_enabled.get() {
+            "off".to_owned()
+        } else if self.balance_in_flight.get() {
+            "querying".to_owned()
+        } else {
+            self.balance_reading.borrow().as_ref().map_or_else(
+                || "none".to_owned(),
+                |reading| format!("min={:.1} tier={}", reading.remaining, reading.tier()),
+            )
+        };
         let header = format!(
-            "pet: instances={} layer={} screen={}x{} package_assets={} user_root={} work_mode={} work_state={}",
+            "pet: instances={} layer={} screen={}x{} package_assets={} user_root={} work_mode={} work_state={} balance={}",
             instances.len(),
             self.layer_name.get(),
             screen.0,
@@ -2921,7 +3038,8 @@ impl PetWorld {
             roots.package_root.display(),
             roots.user_root.display(),
             work_mode,
-            work_state.map_or("idle", WorkState::as_str)
+            work_state.map_or("idle", WorkState::as_str),
+            balance_state
         );
         let mut lines = vec![header];
         for instance in instances {
@@ -2935,11 +3053,112 @@ impl PetWorld {
         let outputs = self.work_machine.borrow_mut().poll(now, &NoActivityProbe);
         self.handle_watch_outputs(outputs, now);
         self.tick_bot_work_rotation(now);
+        self.tick_balance(now);
         let instances = self.instances.borrow().clone();
         for instance in &instances {
             instance.tick_frames(now);
         }
         self.step_motion(now, &instances);
+    }
+
+    /// 配置热重载时同步余额开关与 Magpie 地址。
+    pub fn apply_balance_config(&self, config: &Config) {
+        let enabled = config.pet.balance_enabled;
+        let url = balance::resolved_magpie_url(&config.pet.magpie_url);
+        self.magpie_url_explicit
+            .set(!config.pet.magpie_url.trim().is_empty());
+        if *self.magpie_url.borrow() != url {
+            *self.magpie_url.borrow_mut() = url;
+            self.balance_last_query.set(None);
+            *self.balance_reading.borrow_mut() = None;
+        }
+        if !enabled {
+            *self.balance_reading.borrow_mut() = None;
+        }
+        self.balance_enabled.set(enabled);
+    }
+
+    fn tick_balance(self: &Rc<Self>, now: Instant) {
+        let any_balance_enabled = self
+            .instances
+            .borrow()
+            .iter()
+            .any(|instance| instance.config.balance_enabled);
+        let elapsed_since_start = now
+            .saturating_duration_since(self.balance_started_at.get())
+            .as_secs_f64();
+        let elapsed_since_last = self
+            .balance_last_query
+            .get()
+            .map(|last| now.saturating_duration_since(last).as_secs_f64());
+        if balance::should_query_periodic(
+            self.balance_enabled.get(),
+            any_balance_enabled,
+            self.balance_in_flight.get(),
+            self.balance_interval_secs.get(),
+            elapsed_since_start,
+            elapsed_since_last,
+        ) {
+            self.request_balance_query(false, now);
+        }
+    }
+
+    fn request_balance_query(self: &Rc<Self>, manual: bool, now: Instant) {
+        if !self.balance_enabled.get() || self.balance_in_flight.get() {
+            return;
+        }
+        let base = self.magpie_url.borrow().clone();
+        #[cfg(test)]
+        if base == balance::DEFAULT_MAGPIE_URL && !self.magpie_url_explicit.get() {
+            self.balance_last_query.set(Some(now));
+            return;
+        }
+        self.balance_in_flight.set(true);
+        self.balance_last_query.set(Some(now));
+        let (sender, receiver) = async_channel::bounded::<Option<BalanceReading>>(1);
+        let spawned = std::thread::Builder::new()
+            .name("pet-balance".to_owned())
+            .spawn(move || {
+                let result = balance::fetch_blocking(&base);
+                let _ = sender.send_blocking(result);
+            });
+        if spawned.is_err() {
+            log::warn!("pet: cannot start the balance query thread");
+            self.balance_in_flight.set(false);
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::MainContext::default().spawn_local(async move {
+            let result = receiver.recv().await.unwrap_or(None);
+            if let Some(world) = weak.upgrade() {
+                world.on_balance_result(result, manual, Instant::now());
+            }
+        });
+    }
+
+    fn on_balance_result(&self, result: Option<BalanceReading>, manual: bool, now: Instant) {
+        self.balance_in_flight.set(false);
+        if !self.balance_enabled.get() {
+            log::debug!("pet: balance result discarded while disabled");
+            return;
+        }
+        let Some(reading) = result else {
+            *self.balance_reading.borrow_mut() = None;
+            log::debug!("pet: balance query returned no usable quota");
+            return;
+        };
+        log::debug!(
+            "pet: balance query ok (remaining={:.1}, tier={}, manual={manual})",
+            reading.remaining,
+            reading.tier()
+        );
+        *self.balance_reading.borrow_mut() = Some(reading.clone());
+        let instances = self.instances.borrow().clone();
+        for instance in instances {
+            if manual || instance.config.balance_enabled {
+                instance.show_balance_reading(&reading, manual, now);
+            }
+        }
     }
 
     /// 连接桥的工作状态协议入口（`BridgeEvent::Work` 原样转来）。
@@ -6577,6 +6796,7 @@ mod tests {
                 crate::i18n::t("pa.menu.open_main"),
                 crate::i18n::t("pa.menu.prompt"),
                 crate::i18n::t("pa.menu.reconnect"),
+                crate::i18n::t("pa.menu.show_balance"),
                 crate::i18n::t("pa.menu.anim"),
                 crate::i18n::t("pa.menu.sleep"),
                 crate::i18n::t("pa.menu.home"),

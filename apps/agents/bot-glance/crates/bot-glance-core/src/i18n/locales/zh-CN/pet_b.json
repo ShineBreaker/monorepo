@@ -7,6 +7,8 @@
   "pb.assets.missing_idle_array": "缺少 animations.idle 数组",
   "pb.assets.read_manifest": "无法读取 {path}：{error}",
   "pb.assets.webm_not_directory": "{path} 不是目录",
+  "pb.balance.brand": "BOT Glance",
+  "pb.balance.bubble": "{source} · 剩余 {percent}%",
   "pb.config.unterminated_block_comment": "JSONC 块注释未闭合（起始字节 {start}）",
   "pb.download.client_init": "无法初始化下载客户端：{error}",
   "pb.download.create_dir": "无法创建 {path}：{error}",
