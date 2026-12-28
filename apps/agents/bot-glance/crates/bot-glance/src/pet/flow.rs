@@ -5,13 +5,13 @@
 //! [`WorkState`] / [`WorkStatusSnapshot`] 与恢复逻辑。
 
 use super::config::{Animations, EventSlot, Facing, Weights};
+use super::lines::WorkLine;
 use super::pickers::{
     is_event_anim, next_work_status_anim, pick, pick_category_action, pick_event_slot, pick_slot,
     pool_includes, roll_kind, RollKind,
 };
 use super::sleep::{SleepCmd, SleepMachine, SleepPhase, SleepState};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use super::status::{WorkState, WorkStatusSnapshot};
 
@@ -43,24 +43,10 @@ pub struct NextAnimation {
 }
 
 /// 缺省随机源（仅给不带 rng 的规格接口用；运行时与确定性测试走 `_with_rng`）。
-static FALLBACK_RNG_STATE: AtomicU64 = AtomicU64::new(0);
-
-fn default_random() -> f64 {
-    let mut x = FALLBACK_RNG_STATE.load(Ordering::Relaxed);
-    if x == 0 {
-        x = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0x9E37_79B9_7F4A_7C15, |duration| duration.as_nanos() as u64)
-            ^ u64::from(std::process::id());
-        if x == 0 {
-            x = 0x9E37_79B9_7F4A_7C15;
-        }
-    }
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    FALLBACK_RNG_STATE.store(x, Ordering::Relaxed);
-    ((x >> 11) as f64) / ((1u64 << 53) as f64)
+///
+/// 实现放在 [`pickers::default_random`]，与用户台词包共用同一个进程内掷骰。
+pub fn default_random() -> f64 {
+    super::pickers::default_random()
 }
 
 /// 决定播完之后进哪条分支（§3.2.2 签名；随机轮换使用缺省随机源）。
@@ -209,6 +195,10 @@ pub trait FlowPort {
     fn work_status_enabled(&self) -> bool;
     /// 条目级 `workStatusTexts`（外层索引 = 档位，每档多句候选）。
     fn work_texts(&self) -> &[Vec<String>];
+    /// 用户台词包对该档位的覆盖；缺省读全局词库，测试可注入固定词库。
+    fn work_line(&self, state: WorkState) -> WorkLine {
+        super::lines::work_line(state)
+    }
     /// 更新工作气泡文本（显隐不动）。
     fn update_work_text(&mut self, text: Option<String>);
     /// 可用于工作气泡配图的本地表情包名称（缺图/未配置时为空）。
@@ -416,15 +406,31 @@ impl AnimationFlow {
         port.stop_motion();
         // 同档位且没有新的任务详情时保留当前气泡文字：工具调用之间（call → result → call）
         // 不再反复回落到随机气氛台词，避免气泡文字来回闪动。
+        // 用户台词包覆盖了这个档位就只用用户句子，不与素材包/内置台词混合；空数组静默到
+        // 连配图也不发。
+        let mut silent = false;
         if state_changed || snapshot.task.is_some() {
-            // 台词取池规则与 Alma 路径共用：中文优先素材包台词，英文或素材缺失回退内置台词。
-            let pool = crate::backend_runtime::work_phrase_pool(state, port.work_texts());
-            let text = super::bubble::pick_work_text(snapshot.task.as_deref(), &[pool], 0, rng);
+            let text = match port.work_line(state) {
+                WorkLine::Custom(text) => Some(text),
+                WorkLine::Silent => {
+                    silent = true;
+                    None
+                }
+                WorkLine::Default => {
+                    // 台词取池规则与 Alma 路径共用：中文优先素材包台词，英文或素材缺失回退内置台词。
+                    let pool = crate::backend_runtime::work_phrase_pool(state, port.work_texts());
+                    super::bubble::pick_work_text(snapshot.task.as_deref(), &[pool], 0, rng)
+                }
+            };
             port.update_work_text(text);
         }
         // 完成/出错/等待档位切换时随机配一张表情包；同档位的后续事件不重抽，避免每帧换图。
         if state_changed {
-            let image = super::memes::random_name_for_state(&port.work_memes(), state, rng);
+            let image = if silent {
+                None
+            } else {
+                super::memes::random_name_for_state(&port.work_memes(), state, rng)
+            };
             port.update_work_image(image);
         }
         let terminal = state.is_terminal();
@@ -764,6 +770,7 @@ mod tests {
         work_status: Option<WorkStatusSnapshot>,
         work_status_enabled: bool,
         work_texts: Vec<Vec<String>>,
+        work_line: WorkLine,
         work_text: Option<String>,
         work_memes: Vec<String>,
         work_image: Option<String>,
@@ -793,6 +800,7 @@ mod tests {
                 work_status: None,
                 work_status_enabled: true,
                 work_texts: Vec::new(),
+                work_line: WorkLine::Default,
                 work_text: None,
                 work_memes: Vec::new(),
                 work_image: None,
@@ -925,6 +933,9 @@ mod tests {
         }
         fn work_texts(&self) -> &[Vec<String>] {
             &self.work_texts
+        }
+        fn work_line(&self, _state: WorkState) -> WorkLine {
+            self.work_line.clone()
         }
         fn update_work_text(&mut self, text: Option<String>) {
             self.work_text = text;
@@ -2153,6 +2164,68 @@ mod tests {
             &mut rng,
         );
         assert_eq!(port.work_text.as_deref(), Some("翻翻 main.rs 看看嘛"));
+    }
+
+    #[test]
+    fn consume_work_status_uses_user_lines_over_pack_phrases_and_tool_detail() {
+        let mut flow = AnimationFlow::new();
+        let mut port = FakePort::new(animations());
+        port.work_texts = vec![vec!["想".to_owned()], vec!["干".to_owned()]];
+        port.work_memes = vec!["可爱".to_owned()];
+        port.work_line = WorkLine::Custom("用户自己的干活台词".to_owned());
+        let mut rng = rng_values(&[0.0, 0.0, 0.0]);
+        // 素材包有台词、事件还带工具摘要：用户台词包优先，两条都不掺进来。
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Working),
+                task: Some("翻翻 main.rs 看看嘛".to_owned()),
+                ..Default::default()
+            },
+            1,
+            &mut rng,
+        );
+        assert_eq!(port.work_text.as_deref(), Some("用户自己的干活台词"));
+        assert_eq!(port.anim, "ws-working");
+        assert_eq!(port.light_work_calls, vec![false]);
+
+        // 换档但用户没覆盖这个场景：回落到素材包/内置逻辑，不受其它场景影响。
+        port.work_line = WorkLine::Default;
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Thinking),
+                ..Default::default()
+            },
+            2,
+            &mut rng,
+        );
+        assert_eq!(port.work_text.as_deref(), Some("想"));
+    }
+
+    #[test]
+    fn consume_work_status_silences_the_work_bubble_and_its_meme() {
+        let mut flow = AnimationFlow::new();
+        let mut port = FakePort::new(animations());
+        port.work_texts = vec![vec!["干".to_owned()]];
+        port.work_memes = vec!["可爱".to_owned()];
+        port.work_line = WorkLine::Silent;
+        let mut rng = rng_values(&[0.0, 0.0]);
+        // 终态本来会点亮气泡并配图；空数组静默后既不出文字也不配图。
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Success),
+                task: Some("任务完成".to_owned()),
+                ..Default::default()
+            },
+            1,
+            &mut rng,
+        );
+        assert_eq!(port.work_text, None, "静默档位不发文字");
+        assert_eq!(port.work_image, None, "静默档位连图也不发");
+        assert_eq!(port.anim, "ws-success");
+        assert_eq!(port.light_work_calls, vec![true]);
     }
 
     #[test]

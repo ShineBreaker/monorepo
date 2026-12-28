@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "lines": {
+    "work.thinking": [
+      "先让我理一理思路，别急",
+      "嗯……这一步得想想从哪下手",
+      "想两秒，马上就有办法"
+    ],
+    "work.working": [
+      "手上有活，给我一点时间",
+      "正在敲敲打打，快好了",
+      "这一段在跑，等它出来"
+    ],
+    "work.result": [
+      "这一步有点进展了，接着往下走",
+      "刚跑完一小段，顺手收个尾"
+    ],
+    "work.waiting": [
+      "这里等你拍板，我停在这儿",
+      "需要你点个头，我等着"
+    ],
+    "work.success": "这一轮收工啦，随时可以再来一件",
+    "work.error": [
+      "这步卡住了，等你来看看",
+      "没跑通，我把现场留着"
+    ],
+    "balance.low": "{plan} 的 {window} 只剩 {remaining}，咱们省着点用",
+    "balance.empty": "{plan} 的 {window} 用完了（{remaining}），换个套餐或者等重置",
+    "balance.all_empty": "所有套餐都空了，先歇口气，等它回血",
+    "balance.full": "{plan} 的 {window} 回满啦，现在 {remaining}",
+    "balance.query": [
+      "现在最紧的是 {plan} 的 {window}，还剩 {remaining}",
+      "{source}：{plan} 的 {window} 还有 {remaining}"
+    ]
+  }
+}

@@ -5,6 +5,29 @@
 
 use super::config::{Category, EventSlot, Facing, Weights};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// 缺省随机源（仅给不带 rng 的规格接口用；运行时与确定性测试走 `_with_rng`）。
+static FALLBACK_RNG_STATE: AtomicU64 = AtomicU64::new(0);
+
+/// 进程内共享的缺省掷骰：xorshift64，首次用时间与进程号播种。
+pub fn default_random() -> f64 {
+    let mut x = FALLBACK_RNG_STATE.load(Ordering::Relaxed);
+    if x == 0 {
+        x = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0x9E37_79B9_7F4A_7C15, |duration| duration.as_nanos() as u64)
+            ^ u64::from(std::process::id());
+        if x == 0 {
+            x = 0x9E37_79B9_7F4A_7C15;
+        }
+    }
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    FALLBACK_RNG_STATE.store(x, Ordering::Relaxed);
+    ((x >> 11) as f64) / ((1u64 << 53) as f64)
+}
 
 fn index_of(roll: f64, len: usize) -> usize {
     if len == 0 {
