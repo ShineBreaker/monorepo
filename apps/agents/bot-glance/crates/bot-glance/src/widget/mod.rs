@@ -388,6 +388,7 @@ impl Widget {
                 state,
                 summary,
                 title,
+                ..
             } => {
                 let key = (*backend, bot_id.clone());
                 let notice_key = bot_notice_key(*backend, bot_id);
@@ -414,7 +415,7 @@ impl Widget {
                         .with_title(title.as_deref());
                     if let Some(notice) = toast::notice_from_bot(
                         *backend,
-                        bot.name(),
+                        &bot.name(),
                         bot_id,
                         bot.conversation().as_deref(),
                         *state,
@@ -671,7 +672,7 @@ impl Widget {
                     ("backend", &crate::backend_display_name(backend)),
                     (
                         "bot",
-                        crate::backend_runtime::EventBot::lookup(*backend, bot_id)
+                        &crate::backend_runtime::EventBot::lookup(*backend, bot_id)
                             .with_title(title.map(String::as_str))
                             .name(),
                     ),

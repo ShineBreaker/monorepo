@@ -97,6 +97,7 @@ impl MockBackend {
             state: BotRunState::Working,
             summary: "working".into(),
             title: None,
+            task: None,
         };
         let mut senders = self.event_senders.lock().unwrap();
         senders.retain(|sender| sender.try_send(event.clone()).is_ok());

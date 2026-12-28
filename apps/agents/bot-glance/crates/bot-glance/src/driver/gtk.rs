@@ -141,15 +141,6 @@ fn apply_pet(
 ) -> Result<EffectOutcome, ProtocolError> {
     if let DriverEffect::WorkStatus(work) = effect {
         crate::handle_bot_event(work_event(work));
-        // 状态事件只把档位切过去；协议里的 `task` 是这一轮的任务文案，直接钉到可见气泡，
-        // 不让它只停在事件的 summary 里等台词轮换。
-        if let Some(task) = work.task.as_deref() {
-            if work.state.is_some() && !world.set_bot_work_task(task) {
-                log::debug!(
-                    "driver: work task could not be pinned to the bubble (no active work state)"
-                );
-            }
-        }
         return Ok(EffectOutcome::default());
     }
     let pet = world.first_pet_id().ok_or_else(no_companion)?;
@@ -198,14 +189,19 @@ fn apply_pet(
                     ))
                 }
             }
-            PetReactionBehavior::PlayOnce(anim) => match world.play_anim(&pet, &anim, true) {
-                PetAnimOutcome::Played => Ok(EffectOutcome {
-                    animation: Some(anim),
-                    ..outcome(&pet)
-                }),
-                PetAnimOutcome::UnknownPet => Err(no_companion()),
-                PetAnimOutcome::UnknownAnimation => Err(unknown_animation(&anim)),
-            },
+            PetReactionBehavior::PlayOnce(reaction) => {
+                let anim = world
+                    .reaction_clip(&pet, &reaction)
+                    .ok_or_else(|| unknown_animation(&reaction))?;
+                match world.play_anim(&pet, &anim, true) {
+                    PetAnimOutcome::Played => Ok(EffectOutcome {
+                        animation: Some(anim),
+                        ..outcome(&pet)
+                    }),
+                    PetAnimOutcome::UnknownPet => Err(no_companion()),
+                    PetAnimOutcome::UnknownAnimation => Err(unknown_animation(&anim)),
+                }
+            }
         },
         DriverEffect::PlayAnim { name, once } => match world.play_anim(&pet, name, *once) {
             PetAnimOutcome::Played => Ok(EffectOutcome {
@@ -277,11 +273,7 @@ fn apply_badge(
     }
 }
 
-/// 把协议的 `work_status` 折成既有的 [`BotEvent::StatusChanged`]（字段集不变）。
-///
-/// `state` 映射到 `BotRunState`，`summary` 放状态记号让 `bot_event_work_state` 精确落到对应
-/// 工作档位；协议里的可读 `task` 走 `title` 字段（它是现有事件里唯一的人类可读标签），
-/// `StatusChanged` 将来加 `task` 字段后可以直接换过来。
+/// 工作详情只进气泡，标题与点击目标保留会话语义。
 pub fn work_event(work: &WorkStatusRequest) -> BotEvent {
     let backend = BackendId::parse(&work.backend).unwrap_or_else(default_backend);
     let (state, token) = match work.state.as_deref() {
@@ -299,7 +291,8 @@ pub fn work_event(work: &WorkStatusRequest) -> BotEvent {
         bot_id: work.bot_id.clone(),
         state,
         summary: token.to_owned(),
-        title: work.task.clone().or_else(|| work.title.clone()),
+        title: work.title.clone(),
+        task: work.task.as_ref().map(|text| compact_bubble_text(text, 72)),
     }
 }
 
@@ -392,6 +385,7 @@ mod tests {
             bot_id,
             summary,
             title,
+            task,
             ..
         } = work_event(&request)
         else {
@@ -400,7 +394,8 @@ mod tests {
         assert_eq!(backend, BackendId::Alma);
         assert_eq!(bot_id, "helper");
         assert_eq!(summary, "working");
-        assert_eq!(title.as_deref(), Some("翻翻 README"));
+        assert_eq!(title, None);
+        assert_eq!(task.as_deref(), Some("翻翻 README"));
 
         // 默认后端不落在 dsh / alma 上，避免和真实后端的桌宠工作态互相覆盖。
         let default = work(json!({ "v": 1, "type": "work_status", "state": "working" }));

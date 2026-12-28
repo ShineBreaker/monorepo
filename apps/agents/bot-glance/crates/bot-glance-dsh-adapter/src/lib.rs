@@ -911,6 +911,7 @@ fn status_event(bot_id: &str, state: BotRunState, summary: impl Into<String>) ->
         state,
         summary: summary.into(),
         title: None,
+        task: None,
     }
 }
 
@@ -1445,6 +1446,7 @@ mod tests {
                 state: BotRunState::Working,
                 summary: "working".to_string(),
                 title: None,
+                task: None,
             }]
         );
         assert_eq!(
@@ -1459,6 +1461,7 @@ mod tests {
                 state: BotRunState::NeedsInput,
                 summary: "choose one".to_string(),
                 title: None,
+                task: None,
             }]
         );
         assert_eq!(
@@ -1472,6 +1475,7 @@ mod tests {
                 state: BotRunState::Done,
                 summary: "done".to_string(),
                 title: None,
+                task: None,
             }]
         );
         assert_eq!(
@@ -1486,6 +1490,7 @@ mod tests {
                 state: BotRunState::Error,
                 summary: "boom".to_string(),
                 title: None,
+                task: None,
             }]
         );
         assert_eq!(
@@ -1498,6 +1503,7 @@ mod tests {
                 state: BotRunState::Idle,
                 summary: "removed".to_string(),
                 title: None,
+                task: None,
             }]
         );
 
@@ -1595,6 +1601,7 @@ mod tests {
                 state: BotRunState::Working,
                 summary: "working".to_string(),
                 title: None,
+                task: None,
             }
         );
         assert_eq!(
@@ -1620,6 +1627,7 @@ mod tests {
                 state: BotRunState::Working,
                 summary: "sending".to_string(),
                 title: None,
+                task: None,
             }
         );
         assert_eq!(
@@ -1640,6 +1648,7 @@ mod tests {
                 state: BotRunState::Done,
                 summary: "done".to_string(),
                 title: None,
+                task: None,
             }
         );
 
@@ -1671,6 +1680,7 @@ mod tests {
                 state: BotRunState::Working,
                 summary: "sending".to_string(),
                 title: None,
+                task: None,
             }
         );
         match next_event(&active).await {

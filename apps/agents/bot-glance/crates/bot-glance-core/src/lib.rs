@@ -6,4 +6,5 @@ pub mod pet;
 pub mod pet_assets;
 pub mod security;
 pub mod status;
+pub mod tool_summary;
 pub mod ui_state;
