@@ -2291,6 +2291,10 @@ mod tests {
             std::env::temp_dir().join(format!("bot-glance-stream-reload-{}", std::process::id()));
         let path = dir.join("config.toml");
         let _scope = crate::use_test_config_file(path.clone());
+        // 先经一次空更新把当前配置归一化（~ 展开、DSH_HOME 覆盖）。否则在没有
+        // DSH_HOME 的环境里，首次 update_config 会把默认的 `~/.dsh` 与重载后的
+        // 绝对路径判成 dsh.home 变化，误触发连接重建并换掉本测试注册的 MockBackend。
+        crate::update_config(|_| {}).unwrap();
         let initial = Config::default();
         initial.save_full(&path).unwrap();
         let runtime = BackendRuntime::new(&initial).unwrap();
