@@ -1857,9 +1857,9 @@ impl PetInstance {
         let mut stop_autonomy = || {
             self.stop_autonomy();
         };
-        let mut start_flight = |(x, y): (f64, f64), (vx, vy): (f64, f64)| {
-            self.start_flight_at(x, y, vx, vy, now);
-        };
+        // 落位和抛掷可能重新绑定显示器。等待拖拽控制器释放可变借用再操作窗口。
+        let mut flight = None;
+        let mut start_flight = |pos, velocity| flight = Some((pos, velocity));
         let mut play_once = |name: &str| {
             self.play_once_anim(name);
         };
@@ -1870,9 +1870,8 @@ impl PetInstance {
             let mut anim = self.anim.borrow_mut();
             anim.seq = anim.seq.wrapping_add(1);
         };
-        let mut on_place = |point: (f64, f64)| {
-            self.place_at(point);
-        };
+        let mut placement = None;
+        let mut on_place = |point| placement = Some(point);
         let mut on_click_sound = || {
             self.play_click_sound();
         };
@@ -1912,7 +1911,14 @@ impl PetInstance {
             on_set_once: &mut on_set_once,
             on_unfreeze: &mut on_unfreeze,
         };
-        f(&mut ctx)
+        let result = f(&mut ctx);
+        if let Some(point) = placement {
+            self.place_at(point);
+        }
+        if let Some(((x, y), (vx, vy))) = flight {
+            self.start_flight_at(x, y, vx, vy, now);
+        }
+        result
     }
 
     fn stop_autonomy(&self) {
@@ -2888,8 +2894,13 @@ impl PetInstance {
                 if let Some(instance) = weak.upgrade() {
                     let global = instance.pointer_global((x, y));
                     let now = Instant::now();
-                    instance.pointer_up_at(global, now);
-                    instance.on_click_at(now);
+                    // layer-shell 切换输出会重建 surface，等 GTK 派发完本次松手再重绑。
+                    if instance.motion.drag.borrow().is_dragging() {
+                        glib::idle_add_local_once(move || instance.pointer_up_at(global, now));
+                    } else {
+                        instance.pointer_up_at(global, now);
+                        instance.on_click_at(now);
+                    }
                 }
             });
         }
