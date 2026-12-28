@@ -118,7 +118,10 @@
              (for-each (lambda (file)
                          (copy-file (string-append "plugins/bot-glance-alma-plugin/" file)
                                     (string-append plugin "/" file)))
-                       '("manifest.json" "main.ts" "LICENSE")))))
+                       '("manifest.json" "main.ts" "LICENSE"))
+             ;; 统一驱动协议客户端：唯一实现放在 plugins/shared，两个插件安装位各取同一份。
+             (copy-file "plugins/shared/bot-glance-driver-client.mjs"
+                        (string-append plugin "/driver-client.mjs")))))
        ;; DSH 设置插件：随包携带，启用 DSH 后端时由 bot-glance 装进 DSH web profile。
        (add-after 'install-bot-glance-alma-plugin 'install-bot-glance-dsh-plugin
          (lambda* (#:key outputs #:allow-other-keys)
@@ -132,7 +135,9 @@
              (for-each (lambda (file)
                          (copy-file (string-append "plugins/bot-glance-dsh-plugin/lib/" file)
                                     (string-append plugin "/lib/" file)))
-                       '("index.js" "client.js")))))
+                       '("index.js" "client.js"))
+             (copy-file "plugins/shared/bot-glance-driver-client.mjs"
+                        (string-append plugin "/lib/driver-client.mjs")))))
        (add-after 'install 'glib-or-gtk-compile-schemas
          (assoc-ref glib-or-gtk:%standard-phases 'glib-or-gtk-compile-schemas))
        (add-after 'install 'glib-or-gtk-wrap

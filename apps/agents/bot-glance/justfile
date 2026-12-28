@@ -34,6 +34,7 @@ env-probe:
 code-arch:
     node scripts/check-module-boundaries.mjs
     node scripts/check-private-write-contract.mjs
+    node scripts/check-driver-client.mjs
     node {{ repo_root }}/tooling/scripts/check-i18n.mjs
 
 # 运行 debug 版（构建用 Guix 环境，二进制在普通环境执行，WebKit 沙箱才起得来）。

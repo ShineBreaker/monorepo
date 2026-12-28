@@ -2,7 +2,7 @@
   "id": "bot-glance",
   "name": "BOT Glance Desktop Pet Bridge",
   "version": "0.2.0",
-  "description": "Bridge Alma bots, chat events and pet directives to the BOT Glance desktop pet over a local Unix socket.",
+  "description": "Bridge Alma bots, chat events and pet directives to the BOT Glance desktop pet over the unified local driver socket.",
   "author": {
     "name": "BrokenShine"
   },
@@ -25,6 +25,11 @@
         "id": "pet_express",
         "name": "Pet Express",
         "description": "Trigger a BOT Glance desktop pet reaction/expression with an optional caption."
+      },
+      {
+        "id": "pet_toast",
+        "name": "Pet Toast",
+        "description": "Show a BOT Glance reminder bar (title + short text). This is an in-app toast, not a system notification."
       }
     ],
     "commands": [
