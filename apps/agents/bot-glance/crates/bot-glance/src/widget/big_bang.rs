@@ -4,11 +4,11 @@
 //! （惰性初始化，首次打开大爆炸时才加载词典，DAG + HMM 精准分词），忽略纯空白与孤立标点；
 //! 分句模式按中英文句末标点与换行切成语义句子块。
 
-use crate::displays;
-use crate::pet::geometry::displays as gd;
 use super::Actions;
+use crate::displays;
 use crate::i18n;
 use crate::icons::{self, Icon};
+use crate::pet::geometry::displays as gd;
 use gtk4::gio::prelude::*;
 use gtk4::prelude::*;
 use gtk4::{

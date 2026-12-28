@@ -788,6 +788,10 @@ impl Widget {
     }
 
     fn handle_monitors_changed(&self, infos: &[MonitorInfo]) {
+        if infos.is_empty() {
+            // 暂时全部显示器拔出时保留已存 monitor key 与位置，等新屏接入再迁移。
+            return;
+        }
         let prev_entries = badge_entries(&self.infos.borrow(), self.screen.get());
         let prev_key = self.monitor_key.borrow().clone();
         *self.infos.borrow_mut() = infos.to_vec();

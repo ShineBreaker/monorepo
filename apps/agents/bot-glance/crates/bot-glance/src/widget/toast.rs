@@ -2,8 +2,8 @@
 
 use super::Actions;
 use super::BackendWindowTarget;
-use crate::dsh_client::SessionEvent;
 use crate::displays;
+use crate::dsh_client::SessionEvent;
 use crate::i18n;
 use crate::icons::{self, Icon};
 use crate::pet::geometry::displays as gd;
@@ -258,12 +258,8 @@ impl ToastHost {
 
     fn show_toast(&self, notice: &Notice) {
         let toast = self.toast();
-        let at = displays::popup_target_global(
-            (self.anchor)(),
-            SIZE,
-            gd::PopupStyle::AboveFirst,
-            GAP,
-        );
+        let at =
+            displays::popup_target_global((self.anchor)(), SIZE, gd::PopupStyle::AboveFirst, GAP);
         toast.show(notice, at);
     }
 

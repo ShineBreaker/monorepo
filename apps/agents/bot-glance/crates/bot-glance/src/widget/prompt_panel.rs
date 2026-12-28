@@ -8,8 +8,8 @@ use crate::backend_runtime::PromptOpenTarget;
 use crate::backend_runtime::{resolve_prompt_open_target, PromptTarget, PromptTargetState};
 use crate::displays;
 use crate::i18n;
-use crate::pet::geometry::displays as gd;
 use crate::icons::{self, Icon};
+use crate::pet::geometry::displays as gd;
 use bot_glance_core::backend::BackendId;
 use gtk4::prelude::*;
 use gtk4::{
@@ -109,7 +109,6 @@ pub(super) fn place(
     place_rect((badge.0, badge.1, badge_size, badge_size), screen, panel)
 }
 
-
 /// 共享快捷输入面板宿主：徽章与桌宠共用同一套面板生命周期、定位与大爆炸接线。
 pub(crate) struct PromptHost {
     application: gtk4::Application,
@@ -173,12 +172,8 @@ impl PromptHost {
     }
 
     fn show_prompt(&self, panel: &PromptPanel) {
-        let at = displays::popup_target_global(
-            (self.anchor)(),
-            SIZE,
-            gd::PopupStyle::BelowFirst,
-            GAP,
-        );
+        let at =
+            displays::popup_target_global((self.anchor)(), SIZE, gd::PopupStyle::BelowFirst, GAP);
         panel.show_at(at);
     }
 

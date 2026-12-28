@@ -14,6 +14,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 - Split the backend Port and adapter config schema into `bot-glance-backend-api`, move DSH and Alma integrations into independent adapter crates, and provide a shared black-box conformance testkit.
 - Add adapter-owned config field validation and generic window-target routing for backend launchers.
 - The DSH backend now owns the bundled `bot-glance-dsh-plugin`: it detects the plugin from the DSH web profile's `dsh.profile.bundles` and installed version, installs or updates it with `dsh plugin --profile web add file:<dir>`, and uninstalls it with `dsh plugin --profile web remove <package>`. The plugin action button reads **Install plugin** / **Update plugin** / **Resync plugin** depending on the detected state.
+- Multi-monitor support on GTK Wayland: the pet can be dragged across monitors (the part that leaves the bound monitor is mirrored on the adjacent one), thrown and left to roam over the whole monitor union, restores its per-monitor position on startup, relocates itself when a monitor is unplugged or moved, and the badge, prompt panel and toast now follow the monitor they belong to.
 
 ### Changed
 
