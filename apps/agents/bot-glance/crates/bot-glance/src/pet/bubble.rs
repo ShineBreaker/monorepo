@@ -286,6 +286,16 @@ impl BubbleState {
         self.pending.push(BubbleEvent::ShowWhisper);
     }
 
+    /// 当前说话气泡的文案与表情包（驱动协议 `state` 快照用）。
+    pub fn whisper_content(&self) -> (Option<String>, Option<String>) {
+        (self.whisper_text.clone(), self.whisper_image.clone())
+    }
+
+    /// 当前工作气泡文字（驱动协议 `state` 快照用）。
+    pub fn work_content(&self) -> Option<String> {
+        self.work_text.clone()
+    }
+
     /// 收起说话气泡：清空文本/配图/链接并清掉保持状态与计时器。
     pub fn clear_whisper(&mut self) {
         self.whisper_text = None;

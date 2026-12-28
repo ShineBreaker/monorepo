@@ -7,9 +7,10 @@
 //!   `POST /api/threads/:id/activate`；
 //! - 插件：`GET/POST /api/plugins`、`POST /api/plugins/bot-glance/enable|disable`、
 //!   `POST /api/plugins/refresh`、`DELETE /api/plugins/bot-glance`；
-//! - 取消：WS `/ws/threads` 发送 `{"type":"stop_generation","data":{"threadId":"..."}}`；
-//! - 桥接：`$XDG_RUNTIME_DIR/bot-glance-alma.sock` 接收 `bot-glance-alma-plugin` 的
-//!   NDJSON `pet_directive` / `hook_event`。
+//! - 取消：WS `/ws/threads` 发送 `{"type":"stop_generation","data":{"threadId":"..."}}`。
+//!
+//! 随包 Alma 插件与桌面桌宠之间的指令/工作态**不再**经过本适配器：它们直连应用级统一驱动
+//! 协议（见 `docs/bot-glance/DRIVER.md`），这里只保留 Alma 自己的 HTTP 与 WS 协议。
 //!
 //! Alma 不提供审批/提问协议，`approvals`/`questions` 能力为 `false`；`activate_thread`
 //! 仅激活服务端线程，不伪造桌面窗口聚焦。
@@ -19,7 +20,7 @@ use bot_glance_backend_api::{
     ActionResponse, Attachment, BackendAdapter, BackendCapabilities, BackendConfigConstraint,
     BackendConfigField, BackendConfigSchema, BackendConfigValueType, BackendDetection,
     BackendError, BackendId, BotClient, BotEvent, BotEventStream, BotProfile, BotRunState,
-    HistoryMessage, HistoryPage, MessageRole, PetAction, PluginInstaller, PluginState, StreamKind,
+    HistoryMessage, HistoryPage, MessageRole, PluginInstaller, PluginState, StreamKind,
 };
 use bot_glance_core::backend::http::http_get_sync;
 use bot_glance_core::security;
@@ -28,7 +29,6 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -74,8 +74,6 @@ fn config_url(values: &toml::Table) -> Result<String, BackendError> {
 
 /// 覆盖随包插件目录（测试与开发用）。
 const PLUGIN_DIR_ENV: &str = "BOT_GLANCE_ALMA_PLUGIN_DIR";
-/// 覆盖 Unix Socket 路径（测试与开发用）。
-const SOCKET_PATH_ENV: &str = "BOT_GLANCE_ALMA_SOCKET";
 /// Alma 本地服务端口环境变量。
 const PORT_ENV: &str = "ALMA_PORT";
 /// 同步探测单次 HTTP 请求超时。
@@ -98,8 +96,6 @@ pub struct AlmaOptions {
     pub pid_dir: Option<PathBuf>,
     /// 随包 `bot-glance-alma-plugin` 目录。
     pub plugin_dir: Option<PathBuf>,
-    /// 本地 NDJSON 桥接 Socket 路径。
-    pub socket_path: PathBuf,
     /// 覆盖安装探针；`None` 时按本机痕迹判断。
     pub installed: Option<bool>,
 }
@@ -118,16 +114,11 @@ impl AlmaOptions {
         let pid_dir = xdg_config
             .or_else(|| home.map(|home| home.join(".config")))
             .map(|root| root.join("alma"));
-        let socket_path = std::env::var_os(SOCKET_PATH_ENV)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(default_socket_path);
         Self {
             url: url.to_owned(),
             port,
             pid_dir,
             plugin_dir: locate_plugin_dir(),
-            socket_path,
             installed: None,
         }
     }
@@ -138,14 +129,6 @@ fn env_port() -> Option<u16> {
         .ok()
         .and_then(|value| value.trim().parse::<u16>().ok())
         .filter(|port| *port > 0)
-}
-
-fn default_socket_path() -> PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    dir.join("bot-glance-alma.sock")
 }
 
 /// 查找随包 `bot-glance-alma-plugin` 目录：环境变量 → 安装前缀 → 源码树。
@@ -175,7 +158,6 @@ fn locate_plugin_dir() -> Option<PathBuf> {
 struct ActiveRuntime {
     shutdown: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
-    socket_path: PathBuf,
 }
 
 struct AlmaShared {
@@ -186,8 +168,6 @@ struct AlmaShared {
     thread_titles: Mutex<HashMap<String, (Option<String>, Instant)>>,
     subscribers: Mutex<Vec<Sender<BotEvent>>>,
     runtime: Mutex<Option<ActiveRuntime>>,
-    /// 每次启停都会递增；任务只在代际仍属于自己时才清理 socket 文件。
-    runtime_generation: Arc<AtomicU64>,
 }
 
 impl AlmaShared {
@@ -255,12 +235,10 @@ impl AlmaShared {
 
 impl Drop for AlmaShared {
     fn drop(&mut self) {
-        self.runtime_generation.fetch_add(1, Ordering::SeqCst);
         let Ok(mut runtime) = self.runtime.lock() else {
             return;
         };
         if let Some(active) = runtime.take() {
-            let _ = fs::remove_file(&active.socket_path);
             let _ = active.shutdown.send(true);
             for task in active.tasks {
                 task.abort();
@@ -303,7 +281,6 @@ impl AlmaBackend {
                 thread_titles: Mutex::new(HashMap::new()),
                 subscribers: Mutex::new(Vec::new()),
                 runtime: Mutex::new(None),
-                runtime_generation: Arc::new(AtomicU64::new(0)),
             }),
         })
     }
@@ -316,7 +293,7 @@ impl AlmaBackend {
             .unwrap_or_else(|| Url::parse(DEFAULT_URL).expect("default Alma URL is valid"))
     }
 
-    /// 干净停止实时事件流（WS `/ws/threads` 与 Unix Socket 监听）；关闭后端开关时调用。
+    /// 干净停止实时事件流（WS `/ws/threads`）；关闭后端开关时调用。
     /// 重复调用无副作用；之后再次 `subscribe()` 会重新拉起监听。
     pub fn stop_runtime(&self) {
         let active = {
@@ -324,16 +301,7 @@ impl AlmaBackend {
                 Ok(guard) => guard,
                 Err(poisoned) => poisoned.into_inner(),
             };
-            // 先递增代际：上一代任务退出时失去 socket 清理权，不会误删新监听。
-            self.shared
-                .runtime_generation
-                .fetch_add(1, Ordering::SeqCst);
-            let active = guard.take();
-            if let Some(active) = &active {
-                // 持锁删除旧代际 socket，避免新 ensure_runtime 在删除前绑定同一路径。
-                let _ = fs::remove_file(&active.socket_path);
-            }
-            active
+            guard.take()
         };
         if let Some(active) = active {
             let _ = active.shutdown.send(true);
@@ -522,38 +490,17 @@ impl AlmaBackend {
         }
         let base_url = self.base_url();
         let ws_url = ws_threads_url(&base_url)?;
-        let generation = self
-            .shared
-            .runtime_generation
-            .fetch_add(1, Ordering::SeqCst)
-            .wrapping_add(1);
         let (shutdown, shutdown_rx) = watch::channel(false);
-        let socket_path = self.shared.options.socket_path.clone();
         let weak = Arc::downgrade(&self.shared);
-        let runtime_generation = Arc::clone(&self.shared.runtime_generation);
-        let tasks = vec![
-            tokio::spawn(run_ws_loop(
-                weak.clone(),
-                base_url.clone(),
-                ws_url,
-                shutdown_rx.clone(),
-            )),
-            tokio::spawn(run_unix_socket(
-                weak,
-                base_url,
-                socket_path.clone(),
-                shutdown_rx,
-                generation,
-                runtime_generation,
-            )),
-        ];
+        let tasks = vec![tokio::spawn(run_ws_loop(
+            weak,
+            base_url,
+            ws_url,
+            shutdown_rx,
+        ))];
         // 检查与登记在同一临界区内完成：并发 subscribe 只创建一个 runtime，
         // 且 stop_runtime 不会落在两次取锁之间留下关不掉的孤儿任务。
-        *runtime = Some(ActiveRuntime {
-            shutdown,
-            tasks,
-            socket_path,
-        });
+        *runtime = Some(ActiveRuntime { shutdown, tasks });
         Ok(())
     }
 }
@@ -563,7 +510,6 @@ impl std::fmt::Debug for AlmaBackend {
         formatter
             .debug_struct("AlmaBackend")
             .field("url", &self.shared.options.url)
-            .field("socket_path", &self.shared.options.socket_path)
             .finish()
     }
 }
@@ -1483,79 +1429,6 @@ fn delta_kind(delta: &Value) -> StreamKind {
     }
 }
 
-/// 解析来自 `bot-glance-alma-plugin` 的一行 NDJSON 桥接消息。
-pub(crate) fn parse_bridge_line(line: &str) -> Vec<BotEvent> {
-    let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
-        return Vec::new();
-    };
-    let kind = value.get("type").and_then(Value::as_str).unwrap_or("");
-    match kind {
-        "pet_directive" => {
-            let action = value.get("action").and_then(Value::as_str).unwrap_or("");
-            let mut events = Vec::new();
-            match action {
-                "notify" => {
-                    let message = value
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|text| !text.is_empty());
-                    if let Some(message) = message {
-                        events.push(BotEvent::PetDirective(PetAction::Say {
-                            text: message.chars().take(240).collect(),
-                        }));
-                    }
-                }
-                "express" => {
-                    let reaction = value
-                        .get("reaction")
-                        .and_then(Value::as_str)
-                        .unwrap_or("happy");
-                    let reaction = match reaction {
-                        "happy" | "sleepy" | "curious" | "alert" | "celebrate" => reaction,
-                        _ => "happy",
-                    };
-                    events.push(BotEvent::PetDirective(PetAction::Emote {
-                        name: reaction.to_owned(),
-                    }));
-                    if let Some(text) = value
-                        .get("text")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|text| !text.is_empty())
-                    {
-                        events.push(BotEvent::PetDirective(PetAction::Say {
-                            text: text.chars().take(240).collect(),
-                        }));
-                    }
-                }
-                _ => {}
-            }
-            events
-        }
-        "hook_event" => {
-            let event = value.get("event").and_then(Value::as_str).unwrap_or("");
-            let data = value.get("data").cloned().unwrap_or(Value::Null);
-            let thread = string_field(&data, &["threadId", "thread_id", "botId", "bot_id"])
-                .unwrap_or_else(|| "alma".to_owned());
-            let mapped = match event {
-                "chat.message.willSend" => Some((BotRunState::Working, "message will send")),
-                "chat.message.didReceive" => Some((BotRunState::Done, "message received")),
-                "tool.didExecute" => Some((BotRunState::Working, "tool executed")),
-                "tool.onError" => Some((BotRunState::Error, "tool error")),
-                "thread.activated" => Some((BotRunState::Idle, "thread activated")),
-                "chat.subagent.didComplete" => Some((BotRunState::Working, "subagent completed")),
-                "app.willQuit" => Some((BotRunState::Idle, "app will quit")),
-                _ => None,
-            };
-            mapped
-                .map(|(state, summary)| vec![status_event(thread, state, summary)])
-                .unwrap_or_default()
-        }
-        _ => Vec::new(),
-    }
-}
-
 async fn run_ws_loop(
     shared: Weak<AlmaShared>,
     base_url: Url,
@@ -1609,66 +1482,6 @@ async fn run_ws_loop(
             _ = tokio::time::sleep(backoff) => {}
         }
         backoff = (backoff * 2).min(Duration::from_secs(5));
-    }
-}
-
-async fn run_unix_socket(
-    shared: Weak<AlmaShared>,
-    base_url: Url,
-    socket_path: PathBuf,
-    mut shutdown: watch::Receiver<bool>,
-    generation: u64,
-    runtime_generation: Arc<AtomicU64>,
-) {
-    if let Some(parent) = socket_path.parent() {
-        if !parent.as_os_str().is_empty() && fs::create_dir_all(parent).is_err() {
-            return;
-        }
-    }
-    if socket_path.exists() {
-        if std::os::unix::net::UnixStream::connect(&socket_path).is_ok() {
-            return;
-        }
-        let _ = fs::remove_file(&socket_path);
-    }
-    let Ok(listener) = tokio::net::UnixListener::bind(&socket_path) else {
-        return;
-    };
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600));
-    }
-    loop {
-        tokio::select! {
-            _ = shutdown.changed() => break,
-            accepted = listener.accept() => {
-                let Ok((stream, _)) = accepted else { continue };
-                tokio::spawn(handle_unix_client(shared.clone(), base_url.clone(), stream));
-            }
-        }
-    }
-    if runtime_generation.load(Ordering::SeqCst) == generation {
-        let _ = fs::remove_file(&socket_path);
-    }
-}
-
-async fn handle_unix_client(
-    shared: Weak<AlmaShared>,
-    base_url: Url,
-    stream: tokio::net::UnixStream,
-) {
-    use tokio::io::AsyncBufReadExt;
-    let mut lines = tokio::io::BufReader::new(stream).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        if line.len() > 64 * 1024 {
-            continue;
-        }
-        if let Some(shared) = shared.upgrade() {
-            for event in parse_bridge_line(&line) {
-                let event = with_thread_title(&shared, &base_url, event).await;
-                shared.emit(event);
-            }
-        }
     }
 }
 
@@ -1964,17 +1777,12 @@ mod tests {
         .expect("write plugin manifest");
     }
 
-    fn test_backend(
-        server: &MockServer,
-        plugin_dir: Option<PathBuf>,
-        socket_path: PathBuf,
-    ) -> AlmaBackend {
+    fn test_backend(server: &MockServer, plugin_dir: Option<PathBuf>) -> AlmaBackend {
         AlmaBackend::with_options(AlmaOptions {
             url: server.base_url.clone(),
             port: None,
             pid_dir: None,
             plugin_dir,
-            socket_path,
             installed: Some(true),
         })
         .expect("build Alma backend")
@@ -1987,7 +1795,6 @@ mod tests {
             port: None,
             pid_dir: None,
             plugin_dir: None,
-            socket_path: temp_dir("sock").join("test.sock"),
             installed: Some(false),
         })
         .expect("build backend");
@@ -2017,7 +1824,6 @@ mod tests {
             port: None,
             pid_dir: None,
             plugin_dir: None,
-            socket_path: temp_dir("conformance").join("bot-glance-alma.sock"),
             installed: Some(true),
         })
         .expect("build Alma backend");
@@ -2038,7 +1844,6 @@ mod tests {
                 port: None,
                 pid_dir: None,
                 plugin_dir: None,
-                socket_path: temp_dir("sock").join("test.sock"),
                 installed: Some(true),
             })
             .expect_err("reject non-loopback url");
@@ -2063,7 +1868,7 @@ mod tests {
             dm_requests: 0,
             send_bodies: Vec::new(),
         });
-        let backend = test_backend(&server, None, temp_dir("sock").join("test.sock"));
+        let backend = test_backend(&server, None);
         assert_eq!(backend.detect(), BackendDetection::Ready { bots_count: 2 });
 
         let mut unhealthy_state = MockState {
@@ -2082,7 +1887,7 @@ mod tests {
             dm_requests: 0,
             send_bodies: Vec::new(),
         });
-        let stopped = test_backend(&unhealthy, None, temp_dir("sock").join("test.sock"));
+        let stopped = test_backend(&unhealthy, None);
         assert_eq!(stopped.detect(), BackendDetection::Stopped);
 
         let missing = AlmaBackend::with_options(AlmaOptions {
@@ -2090,7 +1895,6 @@ mod tests {
             port: None,
             pid_dir: None,
             plugin_dir: None,
-            socket_path: temp_dir("sock").join("test.sock"),
             installed: Some(false),
         })
         .expect("build missing backend");
@@ -2141,11 +1945,7 @@ mod tests {
         });
         let plugin_dir = temp_dir("plugin");
         write_plugin_manifest(&plugin_dir, "0.1.0");
-        let backend = test_backend(
-            &server,
-            Some(plugin_dir.clone()),
-            temp_dir("sock").join("test.sock"),
-        );
+        let backend = test_backend(&server, Some(plugin_dir.clone()));
         assert_eq!(backend.plugin_state(), PluginState::NotInstalled);
 
         backend
@@ -2227,7 +2027,7 @@ mod tests {
             dm_requests: 0,
             send_bodies: Vec::new(),
         });
-        let backend = test_backend(&server, None, temp_dir("sock").join("test.sock"));
+        let backend = test_backend(&server, None);
         let error = backend
             .enable_backend()
             .await
@@ -2245,7 +2045,7 @@ mod tests {
             dm_requests: 0,
             send_bodies: Vec::new(),
         });
-        let not_ready = test_backend(&healthy_stopped, None, temp_dir("sock").join("test.sock"));
+        let not_ready = test_backend(&healthy_stopped, None);
         assert!(matches!(
             not_ready.enable_backend().await,
             Err(BackendError::NotReady)
@@ -2269,7 +2069,7 @@ mod tests {
             dm_requests: 0,
             send_bodies: Vec::new(),
         });
-        let backend = test_backend(&server, None, temp_dir("sock").join("test.sock"));
+        let backend = test_backend(&server, None);
         let bots = backend.list_bots().await.expect("list bots");
         assert_eq!(bots.len(), 2);
         assert_eq!(bots[0].bot_id, "alma");
@@ -2483,73 +2283,6 @@ mod tests {
         assert!(parse_ws_event(r#"{"type":"unrelated","data":{}}"#).is_empty());
     }
 
-    #[test]
-    fn bridge_line_parser_maps_pet_directives_and_hook_events() {
-        assert_eq!(
-            parse_bridge_line(
-                r#"{"type":"pet_directive","action":"notify","message":"任务完成","mood":"success"}"#
-            ),
-            vec![BotEvent::PetDirective(PetAction::Say {
-                text: "任务完成".to_string(),
-            })]
-        );
-        assert_eq!(
-            parse_bridge_line(
-                r#"{"type":"pet_directive","action":"express","reaction":"celebrate","text":"好耶"}"#
-            ),
-            vec![
-                BotEvent::PetDirective(PetAction::Emote {
-                    name: "celebrate".to_string(),
-                }),
-                BotEvent::PetDirective(PetAction::Say {
-                    text: "好耶".to_string(),
-                }),
-            ]
-        );
-        assert_eq!(
-            parse_bridge_line(
-                r#"{"type":"pet_directive","action":"express","reaction":"unknown"}"#
-            ),
-            vec![BotEvent::PetDirective(PetAction::Emote {
-                name: "happy".to_string(),
-            })]
-        );
-        let hooks = [
-            (
-                "chat.message.willSend",
-                BotRunState::Working,
-                "message will send",
-            ),
-            (
-                "chat.message.didReceive",
-                BotRunState::Done,
-                "message received",
-            ),
-            ("tool.didExecute", BotRunState::Working, "tool executed"),
-            ("tool.onError", BotRunState::Error, "tool error"),
-            ("thread.activated", BotRunState::Idle, "thread activated"),
-            (
-                "chat.subagent.didComplete",
-                BotRunState::Working,
-                "subagent completed",
-            ),
-            ("app.willQuit", BotRunState::Idle, "app will quit"),
-        ];
-        for (event, state, summary) in hooks {
-            let line = json!({
-                "type": "hook_event",
-                "event": event,
-                "data": {"threadId": "thread-9", "text": "should not leak"},
-            });
-            assert_eq!(
-                parse_bridge_line(&line.to_string()),
-                vec![status_event("thread-9", state, summary)]
-            );
-        }
-        assert!(parse_bridge_line("not json").is_empty());
-        assert!(parse_bridge_line(r#"{"type":"other"}"#).is_empty());
-    }
-
     #[tokio::test]
     async fn cancel_run_sends_stop_generation_over_ws() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -2581,7 +2314,6 @@ mod tests {
             port: None,
             pid_dir: None,
             plugin_dir: None,
-            socket_path: temp_dir("sock").join("test.sock"),
             installed: Some(true),
         })
         .expect("build backend");
@@ -2603,7 +2335,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn subscribe_receives_ws_events_and_unix_socket_directives() {
+    async fn subscribe_receives_ws_events_with_resolved_titles() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -2650,14 +2382,11 @@ mod tests {
             http.abort();
         });
 
-        let socket_dir = temp_dir("runtime");
-        let socket_path = socket_dir.join("bot-glance-alma.sock");
         let backend = AlmaBackend::with_options(AlmaOptions {
             url: format!("http://{address}/"),
             port: None,
             pid_dir: None,
             plugin_dir: None,
-            socket_path: socket_path.clone(),
             installed: Some(true),
         })
         .expect("build backend");
@@ -2698,78 +2427,6 @@ mod tests {
             ]
         );
 
-        // 等待 Unix socket 就绪后发送两条桥接指令与一行无效 JSON。
-        let mut found_socket = false;
-        for _ in 0..200 {
-            if socket_path.exists() {
-                found_socket = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert!(found_socket, "unix socket should be created");
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(&socket_path)
-                .expect("socket metadata")
-                .permissions()
-                .mode()
-                & 0o777;
-            assert_eq!(mode, 0o600, "bridge socket must be 0600");
-        }
-        let client_stream = tokio::net::UnixStream::connect(&socket_path)
-            .await
-            .expect("connect unix socket");
-        let lines = [
-            json!({"type":"pet_directive","action":"notify","message":"任务完成"}).to_string(),
-            "not json at all".to_string(),
-            json!({"type":"hook_event","event":"tool.onError","data":{"threadId":"t2"}})
-                .to_string(),
-        ];
-        let mut writer = client_stream;
-        for line in lines {
-            writer
-                .write_all(format!("{line}\n").as_bytes())
-                .await
-                .expect("write bridge line");
-        }
-        writer.flush().await.expect("flush bridge lines");
-        // 留出一点时间让 listener 读取。
-        let first = tokio::time::timeout(Duration::from_secs(2), stream.recv())
-            .await
-            .expect("bridge event timeout")
-            .expect("bridge event");
-        assert_eq!(
-            first,
-            BotEvent::PetDirective(PetAction::Say {
-                text: "任务完成".to_string(),
-            })
-        );
-        let second = tokio::time::timeout(Duration::from_secs(2), stream.recv())
-            .await
-            .expect("bridge hook timeout")
-            .expect("bridge hook");
-        assert_eq!(
-            second,
-            BotEvent::StatusChanged {
-                backend: BackendId::Alma,
-                bot_id: "t2".to_string(),
-                state: BotRunState::Error,
-                summary: "tool error".to_string(),
-                title: Some("标题 t2".to_string()),
-            }
-        );
-
-        drop(backend);
-        let mut cleaned = false;
-        for _ in 0..100 {
-            if !socket_path.exists() {
-                cleaned = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(cleaned, "bridge socket should be removed on exit");
         ws_server.abort();
     }
 
@@ -2783,7 +2440,7 @@ mod tests {
             dm_requests: 0,
             send_bodies: Vec::new(),
         });
-        let backend = test_backend(&server, None, temp_dir("sock").join("t.sock"));
+        let backend = test_backend(&server, None);
         let base_url = backend.base_url();
 
         let event = with_thread_title(
@@ -2840,32 +2497,18 @@ mod tests {
         assert_eq!(server.requests_matching("GET", "/api/threads/alma"), 1);
     }
 
-    async fn wait_for_socket(path: &Path) {
-        for _ in 0..200 {
-            if path.exists() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("unix socket was not created: {}", path.display());
-    }
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn concurrent_subscribe_and_stop_keep_new_socket_isolated() {
-        use tokio::io::AsyncWriteExt;
-        let socket_dir = temp_dir("runtime-restart");
-        let socket_path = socket_dir.join("bot-glance-alma.sock");
+    async fn concurrent_subscribe_installs_one_runtime_and_stop_can_resubscribe() {
         let backend = AlmaBackend::with_options(AlmaOptions {
             url: "http://127.0.0.1:9/".to_owned(),
             port: None,
             pid_dir: None,
             plugin_dir: None,
-            socket_path: socket_path.clone(),
             installed: Some(true),
         })
         .expect("build backend");
 
-        // 并发 subscribe 只应创建一个 ActiveRuntime 与一份 Unix Socket 监听。
+        // 并发 subscribe 只应创建一个 ActiveRuntime。
         let barrier = Arc::new(tokio::sync::Barrier::new(2));
         let first = {
             let backend = backend.clone();
@@ -2888,7 +2531,6 @@ mod tests {
             .await
             .expect("join second")
             .expect("second subscribe");
-        wait_for_socket(&socket_path).await;
         assert!(
             backend
                 .shared
@@ -2899,12 +2541,7 @@ mod tests {
             "subscribe should install exactly one runtime"
         );
 
-        // 停止后 socket 必须清理，且再次订阅建立新代际监听。
         backend.stop_runtime();
-        assert!(
-            !socket_path.exists(),
-            "stop_runtime must remove the bridge socket"
-        );
         assert!(
             backend
                 .shared
@@ -2914,42 +2551,15 @@ mod tests {
                 .is_none(),
             "stop_runtime must take the active runtime"
         );
-
-        let stream_c = backend.subscribe().await.expect("resubscribe after stop");
-        wait_for_socket(&socket_path).await;
-        // 留出时间让上一代任务完成退出：代际保护阻止它删除新 socket。
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        assert!(
-            socket_path.exists(),
-            "old task must not delete the new generation socket"
-        );
-
-        let mut client = tokio::net::UnixStream::connect(&socket_path)
-            .await
-            .expect("connect new socket");
-        let line = json!({"type":"pet_directive","action":"notify","message":"新代际"}).to_string();
-        client
-            .write_all(format!("{line}\n").as_bytes())
-            .await
-            .expect("write bridge line");
-        client.flush().await.expect("flush bridge line");
-        let event = tokio::time::timeout(Duration::from_secs(2), stream_c.recv())
-            .await
-            .expect("new socket event timeout")
-            .expect("new socket event");
-        assert_eq!(
-            event,
-            BotEvent::PetDirective(PetAction::Say {
-                text: "新代际".to_string(),
-            })
-        );
-
+        // 停掉之后还能重新拉起实时流。
+        let _stream_c = backend.subscribe().await.expect("resubscribe after stop");
+        assert!(backend
+            .shared
+            .runtime
+            .lock()
+            .expect("runtime lock")
+            .is_some());
         backend.stop_runtime();
-        assert!(
-            !socket_path.exists(),
-            "final stop must remove the bridge socket"
-        );
-        let _ = fs::remove_dir_all(&socket_dir);
     }
 
     #[test]

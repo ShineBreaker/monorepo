@@ -1,0 +1,29 @@
+{"v":1,"type":"hello","protocol":1,"socket":"/run/user/1000/bot-glance.sock","max_frame_bytes":8192,"max_clients":32,"requests":["say","notify","express","anim","sleep","wake","position","throw","work_status","menu","lock","lock_release","state"],"events":["hello","state","menu_click","lock_revoked"]}
+{"v":1,"type":"state","state":{"companion":"pet","pets":[{"id":"cindy","sleeping":false,"position":{"x":1320.0,"y":640.0},"animation":"idle1","bubble":{"text":null,"image":null},"work_bubble":null}],"work":{"state":null,"task":null,"title":null,"backend":null,"bot_id":null,"conversation_id":null,"active_state":null},"lock":null,"menu":[],"clients":0}}
+{"v":1,"id":"r1","type":"say","text":"任务完成","image":"cat-happy","duration_ms":6000,"lock":"alma"}
+{"v":1,"type":"response","id":"r1","ok":true,"result":{"delivered":true,"pet":"cindy","image":"cat-happy"}}
+{"v":1,"type":"state","state":{"companion":"pet","pets":[{"id":"cindy","sleeping":false,"position":{"x":1320.0,"y":640.0},"animation":"idle1","bubble":{"text":"任务完成","image":"cat-happy"},"work_bubble":null}],"work":{"state":null,"task":null,"title":null,"backend":null,"bot_id":null,"conversation_id":null,"active_state":null},"lock":{"owner":"alma","label":"alma","remaining_ms":30000,"ttl_ms":30000},"menu":[],"clients":1}}
+{"v":1,"id":"r2","type":"notify","title":"线程 A","text":"跑完了","level":"success"}
+{"v":1,"type":"response","id":"r2","ok":true,"result":{"shown":true}}
+{"v":1,"id":"r3","type":"express","reaction":"celebrate"}
+{"v":1,"type":"response","id":"r3","ok":true,"result":{"delivered":true,"reaction":"celebrate","pet":"cindy","sleeping":false}}
+{"v":1,"type":"state","state":{"companion":"pet","pets":[{"id":"cindy","sleeping":false,"position":{"x":1320.0,"y":640.0},"animation":"celebrate","bubble":{"text":"任务完成","image":"cat-happy"},"work_bubble":null}],"work":{"state":null,"task":null,"title":null,"backend":null,"bot_id":null,"conversation_id":null,"active_state":null},"lock":{"owner":"alma","label":"alma","remaining_ms":29000,"ttl_ms":30000},"menu":[],"clients":1}}
+{"v":1,"id":"r4","type":"anim","name":"no-such-animation"}
+{"v":1,"type":"response","id":"r4","ok":false,"error":{"code":"unknown_animation","message":"animation \"no-such-animation\" is not available in this pet pack"}}
+{"v":1,"id":"r5","type":"work_status","state":"working","task":"翻翻 README","backend":"alma","bot_id":"helper","conversation_id":"thread-1"}
+{"v":1,"type":"response","id":"r5","ok":true,"result":{"state":"working","cleared":false}}
+{"v":1,"type":"state","state":{"companion":"pet","pets":[{"id":"cindy","sleeping":false,"position":{"x":1320.0,"y":640.0},"animation":"workStatus-1","bubble":{"text":"任务完成","image":"cat-happy"},"work_bubble":"翻翻 README"}],"work":{"state":"working","task":"翻翻 README","title":null,"backend":"alma","bot_id":"helper","conversation_id":"thread-1","active_state":"working"},"lock":{"owner":"alma","label":"alma","remaining_ms":28000,"ttl_ms":30000},"menu":[],"clients":1}}
+{"v":1,"id":"r6","type":"menu","owner":"alma","items":[{"id":"open-thread","label":"打开 Alma 线程","action":"thread"},{"id":"mute","label":"静音","action":"mute"}]}
+{"v":1,"type":"response","id":"r6","ok":true,"result":{"owner":"alma","items":2}}
+{"v":1,"type":"state","state":{"companion":"pet","pets":[{"id":"cindy","sleeping":false,"position":{"x":1320.0,"y":640.0},"animation":"workStatus-1","bubble":{"text":"任务完成","image":"cat-happy"},"work_bubble":"翻翻 README"}],"work":{"state":"working","task":"翻翻 README","title":null,"backend":"alma","bot_id":"helper","conversation_id":"thread-1","active_state":"working"},"lock":{"owner":"alma","label":"alma","remaining_ms":27000,"ttl_ms":30000},"menu":[{"owner":"alma","items":[{"id":"open-thread","label":"打开 Alma 线程","action":"thread"},{"id":"mute","label":"静音","action":"mute"}]}],"clients":1}}
+{"v":1,"type":"menu_click","owner":"alma","id":"mute","label":"静音","action":"mute"}
+{"v":1,"id":"r7","type":"lock","label":"dsh","ttl_ms":30000}
+{"v":1,"type":"response","id":"r7","ok":false,"error":{"code":"locked","message":"lock is held by alma"}}
+{"v":1,"id":"r8","type":"say","text":"用户接管后这条也会被拒绝"}
+{"v":1,"type":"response","id":"r8","ok":false,"error":{"code":"locked","message":"lock is held by alma"}}
+{"v":1,"type":"lock_revoked","owner":"alma","label":"alma","cause":"user"}
+{"v":1,"type":"state","state":{"companion":"pet","pets":[{"id":"cindy","sleeping":false,"position":{"x":1320.0,"y":640.0},"animation":"workStatus-1","bubble":{"text":"任务完成","image":"cat-happy"},"work_bubble":"翻翻 README"}],"work":{"state":"working","task":"翻翻 README","title":null,"backend":"alma","bot_id":"helper","conversation_id":"thread-1","active_state":"working"},"lock":null,"menu":[{"owner":"alma","items":[{"id":"open-thread","label":"打开 Alma 线程","action":"thread"},{"id":"mute","label":"静音","action":"mute"}]}],"clients":2}}
+{"v":1,"id":"r9","type":"work_status","state":null}
+{"v":1,"type":"response","id":"r9","ok":true,"result":{"state":null,"cleared":true}}
+{"v":1,"id":"r10","type":"teleport","to":"moon"}
+{"v":1,"type":"response","id":"r10","ok":false,"error":{"code":"unsupported","message":"unsupported request type \"teleport\""}}

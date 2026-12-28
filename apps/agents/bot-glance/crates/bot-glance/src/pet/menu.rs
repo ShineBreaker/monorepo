@@ -882,16 +882,34 @@ pub fn build_native_menu_with(
     flags: NativeMenuFlags,
     meme_entry: Option<MenuNode>,
 ) -> Vec<MenuNode> {
+    build_native_menu_with_more(anims, menu, flags, meme_entry, &[])
+}
+
+/// 与 [`build_native_menu`] 相同，并在末尾追加驱动协议注册的第三方「更多」分组
+/// （`more` 为空时不出现该分组，白名单也只筛内置项）。
+pub fn build_native_menu_with_more(
+    anims: &Animations,
+    menu: Option<&[String]>,
+    flags: NativeMenuFlags,
+    meme_entry: Option<MenuNode>,
+    more: &[MenuMoreItem],
+) -> Vec<MenuNode> {
     let defaults = native_menu_defaults(anims, flags, meme_entry);
-    if menu.is_some_and(|items| !items.is_empty()) {
+    let mut tree = if menu.is_some_and(|items| !items.is_empty()) {
         let filtered = apply_menu_config(defaults.clone(), menu);
         if filtered.is_empty() {
             log::warn!("pet: menu whitelist matched no native item; falling back to the full menu");
-            return defaults;
+            defaults
+        } else {
+            filtered
         }
-        return filtered;
+    } else {
+        defaults
+    };
+    if let Some(branch) = build_more_branch(more) {
+        tree.push(branch);
     }
-    defaults
+    tree
 }
 
 /// 原生菜单树的空标签检查/调试用辅助（测试与日志共用：一级节点标签）。

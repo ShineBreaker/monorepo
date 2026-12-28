@@ -10,7 +10,7 @@ The repository is a Cargo Workspace:
 - `crates/bot-glance-dsh-adapter` and `crates/bot-glance-alma-adapter` — independent protocol translation and adapter-owned config schema crates; neither depends on the other. The DSH adapter owns `DshConfig`, retry, auth, the DSH bridge, DS-Bot, deep links and session tracking.
 - `crates/bot-glance` — GTK4 desktop binary (`bot-glance`): application TOML, pet/badge, tray, Quick Prompt, native settings, multi-backend runtime and the `dsh://` frontend launcher. The DSH WebKit6 frontend lives in `apps/agents/dsh-glance/`.
 - `apps/agents/dsh-glance/plugins/` — DSH appearance and DS-Bot UI plugins; this separate project owns their WebKit host integration.
-- `plugins/bot-glance-alma-plugin` — zero-third-party-dependency Alma bridge (`manifest.json` + `main.ts`), exposing `pet_notify` / `pet_express` to Alma bots and translating them to core `PetAction::{Say, Emote, Remind}`; it runs on Alma's bundled Bun.
+- `plugins/bot-glance-alma-plugin` — zero-third-party-dependency Alma bridge (`manifest.json` + `main.ts`), exposing `pet_notify` / `pet_express` / `pet_toast` to Alma bots and sending them over the unified driver protocol ([DRIVER.md](DRIVER.md)); it runs on Alma's bundled Bun. `plugins/bot-glance-dsh-plugin` carries the DSH host half of the same client (`lib/index.js`), and both plugins hold byte-identical copies of `plugins/shared/bot-glance-driver-client.mjs` (checked by `scripts/check-driver-client.mjs`).
 
 ## Architecture Overview
 

@@ -432,12 +432,6 @@
       "reason": "WS 事件摘要（固定状态标签，供 UI 状态通道展示），暂未入词典"
     },
     {
-      "file": "crates/bot-glance-alma-adapter/src/lib.rs",
-      "item": "parse_bridge_line",
-      "rule": "rust.english",
-      "reason": "Alma 插件 hook 事件摘要（固定状态标签，供 UI 状态通道展示），暂未入词典"
-    },
-    {
       "file": "crates/bot-glance-core/src/backend/http.rs",
       "item": "http_get_sync_with_headers",
       "rule": "rust.english",
@@ -610,6 +604,180 @@
       "item": "BackendWindowRouter::open",
       "rule": "rust.english",
       "reason": "launcher 打开错误，仅路由诊断通道"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/gtk.rs",
+      "item": "GtkHost::on_gtk",
+      "rule": "rust.english",
+      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/gtk.rs",
+      "item": "apply_badge",
+      "rule": "rust.english",
+      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/gtk.rs",
+      "item": "apply_pet",
+      "rule": "rust.english",
+      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/gtk.rs",
+      "item": "no_companion",
+      "rule": "rust.english",
+      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/gtk.rs",
+      "item": "unknown_animation",
+      "rule": "rust.english",
+      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/host.rs",
+      "item": "NoHost::apply",
+      "rule": "rust.english",
+      "reason": "无桌面宿主时的驱动协议错误说明，经 socket 回给外部客户端，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "bounded_name",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "bounded_number",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "enum_field",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "optional_bool",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "optional_integer",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "optional_label",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "optional_text",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "parse_id",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "parse_line",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "parse_menu",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "parse_request",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "parse_say",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "parse_work_status",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "required_str",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/protocol.rs",
+      "item": "text_field",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 的机器可读错误说明（写给外部客户端，随 docs/bot-glance/DRIVER.md 契约），不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/server.rs",
+      "item": "DriverCore::dispatch",
+      "rule": "rust.english",
+      "reason": "驱动服务 socket 绑定与传输层的错误说明，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/server.rs",
+      "item": "DriverService::start",
+      "rule": "rust.english",
+      "reason": "驱动服务 socket 绑定与传输层的错误说明，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/server.rs",
+      "item": "bind_socket",
+      "rule": "rust.english",
+      "reason": "驱动服务 socket 绑定与传输层的错误说明，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/server.rs",
+      "item": "handle_connection",
+      "rule": "rust.english",
+      "reason": "驱动服务 socket 绑定与传输层的错误说明，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/state.rs",
+      "item": "DriverState::acquire_lock",
+      "rule": "rust.english",
+      "reason": "驱动协议状态机回给外部客户端的错误说明，随 DRIVER.md 契约，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/state.rs",
+      "item": "DriverState::connect",
+      "rule": "rust.english",
+      "reason": "驱动协议状态机回给外部客户端的错误说明，随 DRIVER.md 契约，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/state.rs",
+      "item": "DriverState::register_menu",
+      "rule": "rust.english",
+      "reason": "驱动协议状态机回给外部客户端的错误说明，随 DRIVER.md 契约，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/state.rs",
+      "item": "DriverState::release_lock",
+      "rule": "rust.english",
+      "reason": "驱动协议状态机回给外部客户端的错误说明，随 DRIVER.md 契约，不是界面文案"
     }
   ]
 }

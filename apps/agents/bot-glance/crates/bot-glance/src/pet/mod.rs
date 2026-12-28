@@ -418,6 +418,29 @@ impl MotionState {
     }
 }
 
+/// 驱动协议 `state` 快照里的单只桌宠事实（`driver/gtk.rs` 再转成协议结构）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PetDriverFacts {
+    pub id: String,
+    pub sleeping: bool,
+    /// 角色本体左上角在屏幕上的位置（逻辑像素）。
+    pub position: (f64, f64),
+    pub animation: Option<String>,
+    /// 当前说话气泡（whisper）。
+    pub bubble_text: Option<String>,
+    pub bubble_image: Option<String>,
+    /// 当前工作气泡文字。
+    pub work_bubble: Option<String>,
+}
+
+/// 驱动协议点播动画的结果。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PetAnimOutcome {
+    Played,
+    UnknownPet,
+    UnknownAnimation,
+}
+
 /// 原生桌宠实例。
 pub struct PetInstance {
     world: Weak<PetWorld>,
@@ -1583,6 +1606,40 @@ impl PetInstance {
         log::debug!("pet[{}]: play once {name:?}", self.config.id);
     }
 
+    /// 驱动协议点播：`once=false` 时把这段动画当作新的常驻动画。
+    fn play_anim_named(&self, name: &str, once: bool) {
+        let mut anim = self.anim.borrow_mut();
+        anim.once = once;
+        anim.current_anim = name.to_owned();
+        log::debug!(
+            "pet[{}]: driver play {name:?} (once={once})",
+            self.config.id
+        );
+    }
+
+    /// 驱动协议 `state` 快照：本实例此刻的可见事实。
+    fn driver_facts(&self) -> PetDriverFacts {
+        let (bubble_text, bubble_image, work_bubble) = {
+            let bubble = self.bubble_state.borrow();
+            let (text, image) = bubble.whisper_content();
+            (text, image, bubble.work_content())
+        };
+        PetDriverFacts {
+            id: self.config.id.clone(),
+            sleeping: self.sleep.borrow().sleeping(),
+            position: self.layout.borrow().body_box,
+            animation: Some(self.anim.borrow().current_anim.clone()),
+            bubble_text,
+            bubble_image,
+            work_bubble,
+        }
+    }
+
+    /// 素材包里是否存在这段动画（驱动协议点播前置校验）。
+    fn has_animation(&self, name: &str) -> bool {
+        assets::resolve_animation_path(&self.roots, &self.config.asset_root, name).is_some()
+    }
+
     fn play_click_sound(&self) {
         crate::pet::player::play_click_sound(self.config.entry.click_sound_enabled, &self.roots);
     }
@@ -1622,6 +1679,8 @@ impl PetInstance {
     }
 
     fn pointer_down_at(&self, button: PointerButton, pos: (f64, f64), now: Instant) {
+        // 用户直接上手（点击/拖拽）即接管桌宠：撤销外部占用锁。
+        crate::driver::revoke_lock_by_user();
         let _events = self.with_motion_ctx_at(now, |ctx| {
             self.motion
                 .drag
@@ -2018,7 +2077,12 @@ impl PetInstance {
             .world
             .upgrade()
             .is_some_and(|world| (world.actions.dsh_main_available)());
-        menu::build_native_menu_with(
+        // 驱动协议注册的第三方菜单项：桌面端可见（target 概念只对旧宿主有意义）。
+        let more = crate::driver::menu_entries()
+            .into_iter()
+            .map(|(owner, label)| menu::MenuMoreItem { owner, label })
+            .collect::<Vec<_>>();
+        menu::build_native_menu_with_more(
             &self.config.entry.animations,
             self.config.entry.menu.as_deref(),
             menu::NativeMenuFlags {
@@ -2028,6 +2092,7 @@ impl PetInstance {
                 dsh_main_available,
             },
             menu::meme_menu_leaf(!self.memes.is_empty()),
+            &more,
         )
     }
 
@@ -2041,6 +2106,21 @@ impl PetInstance {
                 leaf.action
             );
             self.say_refusal();
+            return;
+        }
+        // 第三方菜单项：把点击按 owner + label 回给注册它的驱动客户端。
+        if leaf.action == Some(menu::MenuAction::ThirdParty) {
+            let clicked = leaf
+                .owner
+                .as_deref()
+                .is_some_and(|owner| crate::driver::click_menu(owner, &leaf.label));
+            if !clicked {
+                log::debug!(
+                    "pet[{}]: third-party menu item {:?} has no live driver owner",
+                    self.config.id,
+                    leaf.label
+                );
+            }
             return;
         }
         let facing = self.anim.borrow().facing;
@@ -3545,6 +3625,16 @@ impl PetWorld {
         }
     }
 
+    /// 驱动协议 `notify`：只走现有提醒条（Toast），不发系统通知、不弹气泡。
+    pub fn show_toast(self: &Rc<Self>, title: &str, text: &str) -> bool {
+        if self.instances.borrow().is_empty() {
+            return false;
+        }
+        let host = self.ensure_toast_host();
+        host.show_hint(title, text);
+        true
+    }
+
     /// 跨后端提示（Alma 激活结果等）：桌宠气泡低语 + 提醒条诚实话语。
     pub fn announce(self: &Rc<Self>, text: &str) -> bool {
         self.speak_bubble_all(text, Some(8_000));
@@ -3625,6 +3715,93 @@ impl PetWorld {
             return;
         };
         instance.request_wake();
+    }
+
+    /// 驱动协议：第一只桌宠的 id（没有实例时为 `None`）。
+    pub fn first_pet_id(&self) -> Option<String> {
+        self.instances
+            .borrow()
+            .first()
+            .map(|instance| instance.config.id.clone())
+    }
+
+    /// 驱动协议：点播一段动画；`once=false` 时把它当作新的常驻动画。
+    /// 素材包里没有这段动画时如实返回 [`PetAnimOutcome::UnknownAnimation`]，不假装成功。
+    pub fn play_anim(&self, pet_id: &str, name: &str, once: bool) -> PetAnimOutcome {
+        let Some(instance) = self.find(pet_id) else {
+            log::warn!("pet: play_anim for unknown pet id {pet_id:?}");
+            return PetAnimOutcome::UnknownPet;
+        };
+        if !instance.has_animation(name) {
+            log::info!("pet[{pet_id}]: animation {name:?} is unavailable in this pet pack");
+            return PetAnimOutcome::UnknownAnimation;
+        }
+        instance.play_anim_named(name, once);
+        PetAnimOutcome::Played
+    }
+
+    /// 驱动协议：把桌宠放到指定位置（按屏幕范围钳制），返回落地后的坐标。
+    pub fn place_pet_at(&self, pet_id: &str, x: f64, y: f64) -> Option<(f64, f64)> {
+        let instance = self.find(pet_id)?;
+        instance.place_at((x, y));
+        let body = instance.layout.borrow().body_box;
+        Some(body)
+    }
+
+    /// 驱动协议：以给定速度把桌宠抛出去。
+    pub fn throw_pet(&self, pet_id: &str, vx: f64, vy: f64) -> bool {
+        let Some(instance) = self.find(pet_id) else {
+            log::warn!("pet: throw_pet for unknown pet id {pet_id:?}");
+            return false;
+        };
+        instance.fly_victim((vx, vy), Instant::now());
+        true
+    }
+
+    /// 驱动协议 `state` 快照：桌宠此刻真实的工作档位（`None` 表示没在干活）。
+    pub fn current_work_state(&self) -> Option<&'static str> {
+        self.work_snapshot
+            .borrow()
+            .state
+            .or_else(|| self.bot_work_state.get())
+            .map(WorkState::as_str)
+    }
+
+    /// 驱动协议 `work_status.task`：把工作气泡直接钉到任务文案（不等台词轮换）。
+    /// 没有活动工作态或文案为空时返回 `false`。
+    pub fn set_bot_work_task(&self, task: &str) -> bool {
+        if !self.bot_work_active.get() {
+            return false;
+        }
+        let Some(state) = self.bot_work_state.get() else {
+            return false;
+        };
+        let phrase = crate::backend_runtime::compact_bubble_text(task, 72);
+        if phrase.is_empty() {
+            return false;
+        }
+        let now = Instant::now();
+        *self.bot_last_phrase.borrow_mut() = Some(phrase.clone());
+        self.bot_phrase_rotated_at.set(Some(now));
+        let session = self.bot_work_session.borrow().clone();
+        *self.work_snapshot.borrow_mut() = WorkStatusSnapshot {
+            state: Some(state),
+            task: Some(phrase),
+            session_id: session,
+            ts: 0,
+        };
+        self.work_tick.set(self.work_tick.get().wrapping_add(1));
+        self.dispatch_work_snapshot(now);
+        true
+    }
+
+    /// 驱动协议 `state` 快照：所有实例此刻的可见事实。
+    pub fn driver_facts(&self) -> Vec<PetDriverFacts> {
+        self.instances
+            .borrow()
+            .iter()
+            .map(|instance| instance.driver_facts())
+            .collect()
     }
 
     /// 内部点击入口（M9.2 live 测试与 M9.3 指针事件共用同一路径）。
