@@ -3114,8 +3114,12 @@ impl PetWorld {
                         )
                     },
                 );
-                let target_changed = self.bot_work_target.borrow().as_ref() != Some(&target);
-                if !self.bot_work_active.get() || target_changed {
+                let republish = crate::backend_runtime::should_republish_bot_work_from_stream(
+                    self.bot_work_active.get(),
+                    self.bot_work_session.borrow().as_deref(),
+                    session,
+                );
+                if republish {
                     let now = Instant::now();
                     self.publish_bot_work_phrase(
                         WorkState::Working,
@@ -3174,7 +3178,8 @@ impl PetWorld {
             self.reset_bot_work_status(now);
             return;
         };
-        // 同处于进行中档位且距上次换句不足轮询间隔时保持当前台词稳定，避免高频事件把气泡闪成走马灯。
+        // 同处于进行中且距上次换句不足轮换间隔时只跟随档位动画，保持当前台词稳定，
+        // 避免高频事件（档位切换、重复状态）把气泡闪成走马灯。
         let session = conversation_id.as_deref().unwrap_or(bot_id);
         let target = crate::window_router::BackendWindowTarget::bot(
             backend,
@@ -3182,18 +3187,32 @@ impl PetWorld {
             conversation_id.clone(),
         );
         let target_changed = self.bot_work_target.borrow().as_ref() != Some(&target);
-        if self.bot_work_active.get()
-            && current == Some(next_state)
-            && !next_state.is_terminal()
-            && !target_changed
-            && self
-                .bot_phrase_rotated_at
-                .get()
-                .is_some_and(|prev| now.duration_since(prev) < BOT_WORK_ROTATE_INTERVAL)
-        {
+        let within_interval = self
+            .bot_phrase_rotated_at
+            .get()
+            .is_some_and(|prev| now.duration_since(prev) < BOT_WORK_ROTATE_INTERVAL);
+        if crate::backend_runtime::should_keep_bot_work_phrase(
+            self.bot_work_active.get(),
+            current,
+            next_state,
+            target_changed,
+            within_interval,
+        ) {
+            self.update_bot_work_state(next_state, now);
             return;
         }
         self.publish_bot_work_phrase(next_state, Some(session), Some(target), now);
+    }
+
+    /// 仅切换工作档位（动画），保留当前气泡台词与轮换计时。
+    fn update_bot_work_state(&self, work_state: WorkState, now: Instant) {
+        if self.bot_work_state.get() == Some(work_state) {
+            return;
+        }
+        self.bot_work_state.set(Some(work_state));
+        self.work_snapshot.borrow_mut().state = Some(work_state);
+        self.work_tick.set(self.work_tick.get().wrapping_add(1));
+        self.dispatch_work_snapshot(now);
     }
 
     fn publish_bot_work_phrase(

@@ -25,6 +25,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ### Fixed
 
+- Work-status bubbles no longer reshuffle their phrase on every streamed delta, work-state transition, or tool result: deltas only re-arm the work state when the session changes, state changes within the 6-second rotation interval update the animation slot while keeping the current phrase, and same-slot updates without a task keep the previous bubble text.
 - Alma thread events now carry the readable thread title (resolved from `GET /api/threads/:id` and cached briefly) instead of showing the raw thread id as the toast / tooltip title.
 - Dropping a file from a drag source that only offers a URL-encoded absolute path as `text/plain` now resolves to the local file path instead of opening the Big Bang popup with the encoded path.
 

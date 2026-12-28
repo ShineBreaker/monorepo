@@ -410,11 +410,15 @@ impl AnimationFlow {
         ));
         self.prev_work_state = Some(state);
         port.stop_motion();
-        let text = {
-            let texts = port.work_texts();
-            super::bubble::pick_work_text(snapshot.task.as_deref(), texts, idx, rng)
-        };
-        port.update_work_text(text);
+        // 同档位且没有新的任务详情时保留当前气泡文字：工具调用之间（call → result → call）
+        // 不再反复回落到随机气氛台词，避免气泡文字来回闪动。
+        if state_changed || snapshot.task.is_some() {
+            let text = {
+                let texts = port.work_texts();
+                super::bubble::pick_work_text(snapshot.task.as_deref(), texts, idx, rng)
+            };
+            port.update_work_text(text);
+        }
         let terminal = state.is_terminal();
         if state_changed {
             port.light_work(terminal);
@@ -2015,6 +2019,48 @@ mod tests {
         assert!(port.once);
         assert_eq!(port.anim, "ws-error");
         assert_eq!(port.work_text, None);
+    }
+
+    #[test]
+    fn consume_work_status_keeps_the_phrase_when_a_same_slot_task_is_missing() {
+        let mut flow = AnimationFlow::new();
+        let mut port = FakePort::new(animations());
+        port.work_texts = vec![vec!["想".to_owned()], vec!["干".to_owned()]];
+        let mut rng = rng_values(&[0.0]);
+        // 进入 working 时抽一句气氛台词。
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Working),
+                ..Default::default()
+            },
+            1,
+            &mut rng,
+        );
+        assert_eq!(port.work_text.as_deref(), Some("干"));
+        // 工具详情覆盖文字。
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Working),
+                task: Some("翻翻 main.rs 看看嘛".to_owned()),
+                ..Default::default()
+            },
+            2,
+            &mut rng,
+        );
+        assert_eq!(port.work_text.as_deref(), Some("翻翻 main.rs 看看嘛"));
+        // 同档位 task 缺失（如 tool/result 后）：保留当前文字，不回落到随机台词。
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Working),
+                ..Default::default()
+            },
+            3,
+            &mut rng,
+        );
+        assert_eq!(port.work_text.as_deref(), Some("翻翻 main.rs 看看嘛"));
     }
 
     #[test]

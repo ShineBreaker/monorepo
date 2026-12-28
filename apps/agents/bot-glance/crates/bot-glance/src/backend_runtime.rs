@@ -334,6 +334,32 @@ pub fn bot_event_work_state(
     }
 }
 
+/// 工作台词是否应保持当前这一句：进行中的高频事件（档位切换/重复状态）在轮换间隔内
+/// 只更新动画档位，不重新抽台词，避免气泡文字被闪成走马灯。终态切换或换会话时允许立即刷新。
+pub fn should_keep_bot_work_phrase(
+    active: bool,
+    current: Option<WorkState>,
+    next: WorkState,
+    target_changed: bool,
+    within_interval: bool,
+) -> bool {
+    active
+        && !next.is_terminal()
+        && !current.is_some_and(WorkState::is_terminal)
+        && !target_changed
+        && within_interval
+}
+
+/// 流式增量是否应重新点亮工作态：仅在尚未进入工作态或切换到另一会话时；
+/// 同一会话的 token 级 delta 不应反复触发台词轮换。
+pub fn should_republish_bot_work_from_stream(
+    active: bool,
+    current_session: Option<&str>,
+    session: &str,
+) -> bool {
+    !active || current_session.is_some_and(|current| current != session)
+}
+
 /// 内置人性化多语言桌宠工作台词池（每个档位多句轮询，避免冰冷的内部事件名）。
 pub fn humanized_work_phrases(state: WorkState) -> Vec<String> {
     match state {
@@ -1593,6 +1619,81 @@ mod tests {
     }
 
     #[test]
+    fn bot_work_phrase_rotation_keeps_phrases_stable_within_the_interval() {
+        // 同会话进行中的档位切换在轮换间隔内保留当前台词。
+        assert!(should_keep_bot_work_phrase(
+            true,
+            Some(WorkState::Working),
+            WorkState::Result,
+            false,
+            true
+        ));
+        // 终态立即刷新。
+        assert!(!should_keep_bot_work_phrase(
+            true,
+            Some(WorkState::Working),
+            WorkState::Success,
+            false,
+            true
+        ));
+        // 终态后的新工作立即刷新。
+        assert!(!should_keep_bot_work_phrase(
+            true,
+            Some(WorkState::Success),
+            WorkState::Working,
+            false,
+            true
+        ));
+        // 切换目标或超过轮换间隔时刷新。
+        assert!(!should_keep_bot_work_phrase(
+            true,
+            Some(WorkState::Working),
+            WorkState::Working,
+            true,
+            true
+        ));
+        assert!(!should_keep_bot_work_phrase(
+            true,
+            Some(WorkState::Working),
+            WorkState::Working,
+            false,
+            false
+        ));
+        // 尚未进入工作态时正常点亮。
+        assert!(!should_keep_bot_work_phrase(
+            false,
+            None,
+            WorkState::Working,
+            false,
+            true
+        ));
+
+        // 流式 delta：同会话进行中不重复点亮，换会话或尚未点亮时才发布。
+        assert!(should_republish_bot_work_from_stream(false, None, "t1"));
+        assert!(!should_republish_bot_work_from_stream(
+            true,
+            Some("t1"),
+            "t1"
+        ));
+        assert!(should_republish_bot_work_from_stream(
+            true,
+            Some("t1"),
+            "t2"
+        ));
+    }
+
+    #[test]
+    fn event_titles_are_used_when_no_bot_profile_matches() {
+        let titled = EventBot::lookup(BackendId::Alma, "thread-123")
+            .with_title(Some("Monorepo 结构梳理与优化建议"));
+        assert_eq!(titled.name(), "Monorepo 结构梳理与优化建议");
+        let blank = EventBot::lookup(BackendId::Alma, "thread-123").with_title(Some("   "));
+        assert_eq!(blank.name(), "thread-123");
+        let untitled = EventBot::lookup(BackendId::Alma, "thread-123");
+        assert_eq!(untitled.name(), "thread-123");
+    }
+
+    #[test]
     fn startup_enabled_backends_follows_config_flags_and_defaults_to_none() {
         let mut config = Config::default();
         assert!(config.backends.enabled_ids().is_empty());
@@ -1612,17 +1713,6 @@ mod tests {
         assert!(!startup_opens_main_window(&config));
         config.backends.dsh.enabled = true;
         assert!(startup_opens_main_window(&config));
-    }
-
-    #[test]
-    fn event_titles_are_used_when_no_bot_profile_matches() {
-        let titled = EventBot::lookup(BackendId::Alma, "thread-123")
-            .with_title(Some("Monorepo 结构梳理与优化建议"));
-        assert_eq!(titled.name(), "Monorepo 结构梳理与优化建议");
-        let blank = EventBot::lookup(BackendId::Alma, "thread-123").with_title(Some("   "));
-        assert_eq!(blank.name(), "thread-123");
-        let untitled = EventBot::lookup(BackendId::Alma, "thread-123");
-        assert_eq!(untitled.name(), "thread-123");
     }
 
     #[test]
