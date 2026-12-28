@@ -1,14 +1,14 @@
-//! 页 4「通用」：界面语言分段选择、DSH 前端选择与启动行为（DSH 启用时显示）、
-//! 配置与日志目录操作，以及带实时汇总反馈的后端重探测。
+//! 页 6「通用与关于」：界面语言三选一、DSH 前端选择与启动行为（DSH 启用时显示）、
+//! 配置与日志目录卡、关于卡，以及带实时汇总反馈的后端重探测。
 
 use super::model::{error_line, save_error_line, status_badge};
 use super::{
-    body_label, heading_label, muted_label, open_with_default_app, page_shell, row_divider,
-    secondary_button, section_card, setting_row, settings_switch,
+    body_label, heading_label, icon_tile, muted_label, open_with_default_app, page_shell,
+    row_divider, section_card, section_header, setting_row, settings_switch, texture_preview,
 };
 use crate::backend_runtime::{RuntimeCommand, RuntimeOutcome};
 use crate::i18n;
-use crate::icons::Icon;
+use crate::icons::{self, Icon};
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -41,34 +41,39 @@ impl GeneralPage {
                 &i18n::t("wt.settings.general_description"),
             );
 
-            // 一、界面语言。
+            // 一、界面语言：三选一。
             let language_card = section_card();
+            language_card.append(&section_header(
+                Icon::Translate,
+                &i18n::t("wt.settings.language_title"),
+                Some(&i18n::t("wt.settings.language_restart_note")),
+            ));
             let language_segmented = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
             language_segmented.add_css_class("dsh-segmented");
+            language_segmented.set_halign(gtk4::Align::Start);
             let language_auto = gtk4::Button::with_label(&i18n::t("wt.settings.language_auto"));
             let language_zh = gtk4::Button::with_label(&i18n::t("wt.settings.language_zh"));
             let language_en = gtk4::Button::with_label(&i18n::t("wt.settings.language_en"));
             language_segmented.append(&language_auto);
             language_segmented.append(&language_zh);
             language_segmented.append(&language_en);
-            language_card.append(&setting_row(
-                Icon::Globe,
-                &i18n::t("wt.settings.language_title"),
-                Some(&i18n::t("wt.settings.language_restart_note")),
-                &language_segmented,
-            ));
+            language_card.append(&language_segmented);
             content.append(&language_card);
 
             // 二、DSH 前端选择与启动行为（DSH 后端启用时显示）。
             let dsh_section = section_card();
-            dsh_section.append(&heading_label(&i18n::t("wt.settings.dsh_frontend_title")));
+            dsh_section.append(&section_header(
+                Icon::OpenWindow,
+                &i18n::t("wt.settings.dsh_frontend_title"),
+                None,
+            ));
             let frontend_dropdown = gtk4::DropDown::from_strings(crate::dsh_frontend::SUPPORTED);
             frontend_dropdown.set_valign(gtk4::Align::Center);
             frontend_dropdown.update_property(&[gtk4::accessible::Property::Label(&i18n::t(
                 "wt.settings.dsh_frontend_label",
             ))]);
             dsh_section.append(&setting_row(
-                Icon::OpenWindow,
+                Icon::Layers,
                 &i18n::t("wt.settings.dsh_frontend_label"),
                 Some(&i18n::t("wt.settings.dsh_frontend_help")),
                 &frontend_dropdown,
@@ -84,50 +89,73 @@ impl GeneralPage {
             ));
             content.append(&dsh_section);
 
-            // 三、配置与日志目录 + 诊断动作。
-            let info_card = section_card();
-            info_card.append(&heading_label(&i18n::t("wt.settings.paths_title")));
-
-            let open_config_button = secondary_button(&i18n::t("wt.settings.open_config_dir"));
-            let config_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 16);
-            config_row.add_css_class("dsh-settings-switch-row");
-            config_row.set_valign(gtk4::Align::Center);
-            let config_info = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
-            config_info.set_hexpand(true);
-            config_info.append(&body_label(&i18n::t("wt.settings.config_path_label")));
+            // 三、配置与日志目录：行图标 + 可读路径 + 带图标打开按钮。
+            let paths_card = section_card();
+            paths_card.append(&section_header(
+                Icon::Folder,
+                &i18n::t("wt.settings.paths_title"),
+                None,
+            ));
+            let open_config_button = icons::pill_button(
+                Icon::Folder,
+                &i18n::t("wt.settings.open_config_dir"),
+                "dsh-btn-secondary",
+            );
             let config_path_label = muted_label(&config_path_text());
             config_path_label.add_css_class("dsh-settings-path");
-            config_info.append(&config_path_label);
-            config_row.append(&config_info);
-            config_row.append(&open_config_button);
-            info_card.append(&config_row);
-
-            info_card.append(&row_divider());
-            let open_logs_button = secondary_button(&i18n::t("wt.settings.open_logs"));
-            let logs_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 16);
-            logs_row.add_css_class("dsh-settings-switch-row");
-            logs_row.set_valign(gtk4::Align::Center);
-            let logs_info = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
-            logs_info.set_hexpand(true);
-            logs_info.append(&body_label(&i18n::t("wt.settings.logs_path_label")));
+            paths_card.append(&path_row(
+                Icon::File,
+                &i18n::t("wt.settings.config_path_label"),
+                &config_path_label,
+                &open_config_button,
+            ));
+            paths_card.append(&row_divider());
+            let open_logs_button = icons::pill_button(
+                Icon::Folder,
+                &i18n::t("wt.settings.open_logs"),
+                "dsh-btn-secondary",
+            );
             let logs_path_label = muted_label(&logs_path_text());
             logs_path_label.add_css_class("dsh-settings-path");
-            logs_info.append(&logs_path_label);
-            logs_row.append(&logs_info);
-            logs_row.append(&open_logs_button);
-            info_card.append(&logs_row);
+            paths_card.append(&path_row(
+                Icon::File,
+                &i18n::t("wt.settings.logs_path_label"),
+                &logs_path_label,
+                &open_logs_button,
+            ));
+            content.append(&paths_card);
 
-            info_card.append(&row_divider());
+            // 四、诊断：带图标的重探测按钮 + 实时汇总反馈。
+            let diagnose_card = section_card();
+            diagnose_card.append(&section_header(
+                Icon::Wrench,
+                &i18n::t("wt.settings.diagnose_title"),
+                Some(&i18n::t("wt.settings.diagnose_note")),
+            ));
             let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
             actions.set_valign(gtk4::Align::Center);
-            let redetect_button = secondary_button(&i18n::t("wt.settings.redetect_backends"));
+            let redetect_button = icons::pill_button(
+                Icon::Refresh,
+                &i18n::t("wt.settings.redetect_backends"),
+                "dsh-btn-secondary",
+            );
             let feedback = muted_label("");
             feedback.set_hexpand(true);
             feedback.set_visible(false);
             actions.append(&redetect_button);
             actions.append(&feedback);
-            info_card.append(&actions);
-            content.append(&info_card);
+            diagnose_card.append(&actions);
+            content.append(&diagnose_card);
+
+            // 五、关于：应用图标 + 项目名 + 版本。
+            let about_card = section_card();
+            about_card.append(&section_header(
+                Icon::Info,
+                &i18n::t("wt.settings.about_title"),
+                None,
+            ));
+            about_card.append(&about_row());
+            content.append(&about_card);
 
             let page = Rc::new(Self {
                 root: root.clone(),
@@ -347,6 +375,54 @@ impl GeneralPage {
     }
 }
 
+/// 目录卡里的一行：行图标 + 标题 + 可读路径（需随刷新改写，故由调用方持有标签）+ 打开按钮。
+fn path_row(icon: Icon, title: &str, path: &gtk4::Label, action: &gtk4::Button) -> gtk4::Box {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    row.add_css_class("dsh-settings-switch-row");
+    row.set_valign(gtk4::Align::Center);
+    row.append(&icon_tile(icon, 18, 34, "dsh-settings-row-icon"));
+    let text = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    text.set_hexpand(true);
+    text.set_valign(gtk4::Align::Center);
+    text.append(&body_label(title));
+    text.append(path);
+    row.append(&text);
+    action.set_valign(gtk4::Align::Center);
+    row.append(action);
+    row
+}
+
+/// 关于卡主体：应用图标 + 项目名 + 版本与一句话定位。
+fn about_row() -> gtk4::Box {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+    row.add_css_class("dsh-settings-switch-row");
+    row.set_valign(gtk4::Align::Center);
+    row.append(&app_icon());
+    let text = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    text.set_hexpand(true);
+    text.set_valign(gtk4::Align::Center);
+    text.append(&heading_label(&i18n::t("wt.settings.nav_brand")));
+    let version = i18n::t_args(
+        "wt.settings.brand_version",
+        &[("version", env!("CARGO_PKG_VERSION"))],
+    );
+    text.append(&muted_label(&format!(
+        "{version} · {}",
+        i18n::t("wt.settings.about_tagline")
+    )));
+    row.append(&text);
+    row
+}
+
+/// 关于卡的应用图标：按 56px 等比绘制内嵌 PNG，解码失败时退回通用机器人图标。
+fn app_icon() -> gtk4::Widget {
+    let bytes = glib::Bytes::from_static(super::APP_ICON_PNG);
+    gtk4::gdk::Texture::from_bytes(&bytes)
+        .ok()
+        .and_then(|texture| texture_preview(&texture, 56))
+        .unwrap_or_else(|| icon_tile(Icon::Bot, 28, 56, "dsh-settings-page-icon").upcast())
+}
+
 fn config_path_text() -> String {
     crate::config::config_path()
         .map(|path| path.display().to_string())
@@ -357,4 +433,41 @@ fn logs_path_text() -> String {
     crate::logging::state_dir()
         .map(|path| path.display().to_string())
         .unwrap_or_else(|| i18n::t("wt.settings.path_unavailable"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GeneralPage;
+    use gtk4::prelude::*;
+
+    /// 语言三选一、DSH 前端偏好与目录卡都读回当前配置，路径标签不留空。
+    #[test]
+    fn general_page_reads_back_language_dsh_and_paths() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let page = GeneralPage::new();
+            let config = crate::current_config();
+            let language = config.ui.language.as_str();
+            assert_eq!(
+                page.language_auto.has_css_class("is-active"),
+                language == "auto"
+            );
+            assert_eq!(
+                page.language_zh.has_css_class("is-active"),
+                language == "zh-CN"
+            );
+            assert_eq!(
+                page.language_en.has_css_class("is-active"),
+                language == "en"
+            );
+            assert_eq!(page.open_on_startup.is_active(), config.dsh.open_on_startup);
+            assert_eq!(page.dsh_section.is_visible(), config.backends.dsh.enabled);
+            let frontend_index = crate::dsh_frontend::SUPPORTED
+                .iter()
+                .position(|item| *item == config.dsh.frontend.trim())
+                .unwrap_or(0) as u32;
+            assert_eq!(page.frontend_dropdown.selected(), frontend_index);
+            assert!(!page.config_path_label.label().is_empty());
+            assert!(!page.logs_path_label.label().is_empty());
+        });
+    }
 }
