@@ -1342,7 +1342,8 @@ impl PetInstance {
         } else {
             0
         };
-        let max_height = progress::panel_max_height(available, self.screen.1);
+        let max_height =
+            progress::panel_max_height(available, self.bound_area.get().height.round() as i32);
         self.progress_ui.sync(list.as_ref(), max_height);
     }
 
@@ -1992,7 +1993,8 @@ impl PetInstance {
         let (bubble_text, bubble_image, work_bubble) = {
             let bubble = self.bubble_state.borrow();
             let (text, image) = bubble.whisper_content();
-            (text, image, bubble.work_content())
+            let summary = self.active_progress().as_ref().map(progress::summary_text);
+            (text, image, summary.or_else(|| bubble.work_content()))
         };
         PetDriverFacts {
             id: self.config.id.clone(),

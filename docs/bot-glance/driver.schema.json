@@ -185,8 +185,8 @@
         "bot_id": { "$ref": "#/$defs/name", "default": "driver" },
         "conversation_id": { "$ref": "#/$defs/name" },
         "steps": {
-          "description": "可选的只读任务清单（agent 真实步骤，不是工具调用次数）；空数组等于清空。",
-          "type": "array",
+          "description": "可选的只读任务清单；空数组或 null 表示清空，不传则保留当前会话的清单。",
+          "type": ["array", "null"],
           "maxItems": 40,
           "items": {
             "type": "object",

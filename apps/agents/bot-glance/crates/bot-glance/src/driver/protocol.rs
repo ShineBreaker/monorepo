@@ -478,7 +478,8 @@ fn parse_work_status(object: &Map<String, Value>) -> Result<WorkStatusRequest, P
 /// 状态取值不在三档内，一律回 `invalid_field`。
 fn parse_steps(object: &Map<String, Value>) -> Result<Option<ProgressList>, ProtocolError> {
     let raw = match object.get("steps") {
-        None | Some(Value::Null) => return Ok(None),
+        None => return Ok(None),
+        Some(Value::Null) => return Ok(Some(ProgressList::default())),
         Some(Value::Array(items)) => items,
         Some(_) => {
             return Err(ProtocolError::new(
@@ -497,6 +498,15 @@ fn parse_steps(object: &Map<String, Value>) -> Result<Option<ProgressList>, Prot
         let record = entry.as_object().ok_or_else(|| {
             ProtocolError::new(ErrorCode::InvalidField, "steps item must be an object")
         })?;
+        if record
+            .keys()
+            .any(|key| !matches!(key.as_str(), "content" | "status"))
+        {
+            return Err(ProtocolError::new(
+                ErrorCode::InvalidField,
+                "unknown step field",
+            ));
+        }
         // 逐项过一遍文本边界：缺字段、空白或超长都按 invalid_field 拒绝。
         text_field(record, "content", PROGRESS_STEP_TEXT_MAX)?;
         if let Some(status) = record.get("status") {
@@ -1068,6 +1078,21 @@ mod tests {
             error_code(json!({ "v": 1, "type": "menu", "owner": "alma", "items": too_many })),
             ErrorCode::InvalidField
         );
+    }
+
+    #[test]
+    fn steps_omitted_keeps_progress_and_explicit_empty_clears_it() {
+        let empty = serde_json::Map::new();
+        assert_eq!(parse_steps(&empty).unwrap(), None);
+        for value in [json!(null), json!([])] {
+            let frame = json!({"steps": value});
+            assert_eq!(
+                parse_steps(frame.as_object().unwrap()).unwrap(),
+                Some(ProgressList::default())
+            );
+        }
+        let extra = json!({"steps": [{"content":"编译", "extra":true}]});
+        assert!(parse_steps(extra.as_object().unwrap()).is_err());
     }
 
     #[test]
