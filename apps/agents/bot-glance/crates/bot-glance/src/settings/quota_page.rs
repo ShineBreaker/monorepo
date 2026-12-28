@@ -473,6 +473,16 @@ impl QuotaPage {
         match reading {
             Some(reading) => {
                 let remaining = reading.remaining.clamp(0.0, 100.0);
+                self.hero_fill.remove_css_class("is-warning");
+                self.hero_fill.remove_css_class("is-empty");
+                if remaining <= 0.0 {
+                    self.hero_fill.add_css_class("is-empty");
+                } else if thresholds
+                    .iter()
+                    .any(|threshold| remaining <= f64::from(*threshold))
+                {
+                    self.hero_fill.add_css_class("is-warning");
+                }
                 self.hero_percent.set(remaining);
                 let percent = (remaining.round() as i64).to_string();
                 self.hero_value.set_label(&i18n::t_args(
@@ -484,6 +494,8 @@ impl QuotaPage {
                 self.hero_empty.set_visible(false);
             }
             None => {
+                self.hero_fill.remove_css_class("is-warning");
+                self.hero_fill.remove_css_class("is-empty");
                 self.hero_percent.set(0.0);
                 self.hero_body.set_visible(false);
                 self.hero_empty.set_visible(true);
@@ -1057,6 +1069,25 @@ mod tests {
             vec![99, 20, 5, 1]
         );
         assert!(normalize_thresholds(std::iter::empty()).is_empty());
+    }
+
+    #[test]
+    fn quota_hero_fill_signals_low_and_empty_readings() {
+        use std::rc::Rc;
+
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let page = super::QuotaPage::new();
+            let config = crate::current_config();
+            *page.quota_rows.borrow_mut() = Some(Rc::new(vec![reading("demo", "weekly", 9.0)]));
+            page.refresh_hero(&config);
+            assert!(page.hero_fill.has_css_class("is-warning"));
+            assert!(!page.hero_fill.has_css_class("is-empty"));
+
+            *page.quota_rows.borrow_mut() = Some(Rc::new(vec![reading("demo", "weekly", 0.0)]));
+            page.refresh_hero(&config);
+            assert!(page.hero_fill.has_css_class("is-empty"));
+            assert!(!page.hero_fill.has_css_class("is-warning"));
+        });
     }
 
     /// 设置回读：页面按当前配置点亮来源、开关、阈值，不依赖任何手填标识。

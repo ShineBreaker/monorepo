@@ -491,6 +491,8 @@ entry.dsh-find-entry:focus-within,
 .dsh-quota-hero {{ background-color: {surface_raised}; }}
 .dsh-quota-track {{ background-color: {segment_track}; }}
 .dsh-quota-fill {{ color: {accent}; }}
+.dsh-quota-fill.is-warning {{ color: {warning}; }}
+.dsh-quota-fill.is-empty {{ color: {error}; }}
 .dsh-quota-marks {{ color: {ink_secondary}; }}
 .dsh-lines-sample {{ background-color: {surface_raised}; color: {ink}; }}
 .dsh-lines-code {{ background-color: {surface_raised}; color: {ink_secondary}; }}
