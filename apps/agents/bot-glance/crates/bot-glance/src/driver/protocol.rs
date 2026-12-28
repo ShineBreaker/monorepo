@@ -507,10 +507,7 @@ fn parse_steps(object: &Map<String, Value>) -> Result<Option<ProgressList>, Prot
                 )
             })?;
             let normalized = text.trim().to_ascii_lowercase();
-            if !matches!(
-                normalized.as_str(),
-                "pending" | "in_progress" | "completed"
-            ) {
+            if !matches!(normalized.as_str(), "pending" | "in_progress" | "completed") {
                 return Err(ProtocolError::new(
                     ErrorCode::InvalidField,
                     "\"steps[].status\" must be one of pending, in_progress, completed",

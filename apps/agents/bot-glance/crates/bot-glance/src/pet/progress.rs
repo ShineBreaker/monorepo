@@ -6,7 +6,9 @@
 //! 也不抢键盘（按钮不取焦点，窗口本来就是 `KeyboardMode::None`）。
 
 use super::status::WorkState;
-use bot_glance_backend_api::progress::{counts_label, truncate_chars, ProgressList, ProgressStepStatus};
+use bot_glance_backend_api::progress::{
+    counts_label, truncate_chars, ProgressList, ProgressStepStatus,
+};
 use bot_glance_core::i18n;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};

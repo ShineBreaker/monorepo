@@ -320,6 +320,7 @@ export class DriverClient {
       backend: options.backend,
       bot_id: options.botId,
       conversation_id: options.conversationId,
+      steps: options.steps,
     });
   }
 

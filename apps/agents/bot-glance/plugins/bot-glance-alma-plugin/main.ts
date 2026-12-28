@@ -43,6 +43,53 @@ function cleanIdentifier(value, maxLength = 128) {
   return bounded === '' ? undefined : bounded;
 }
 
+/** 认得的清单类工具名（归一后）：`TodoWrite` 与计划更新工具。 */
+const PROGRESS_TOOL_NAMES = new Set(['todowrite', 'todo_write', 'update_plan', 'updateplan']);
+const PROGRESS_STATUSES = new Set(['pending', 'in_progress', 'completed']);
+const MAX_PROGRESS_STEPS = 40;
+const MAX_STEP_CONTENT = 80;
+
+function hookToolName(input) {
+  const rawTool = input.toolName ?? input.tool ?? input.toolCall?.name;
+  return typeof rawTool === 'string'
+    ? rawTool
+    : rawTool && typeof rawTool === 'object'
+      ? rawTool.name
+      : undefined;
+}
+
+/**
+ * 只从清单类工具的参数里取出步骤清单 `[{ content, status }]`。
+ *
+ * 仅认 `TodoWrite` / `update_plan`：其它工具参数、文件路径、命令、正文与凭据一律不读，
+ * 取出的每条也只有步骤文案与状态下发，不带任何额外字段。
+ */
+export function progressStepsFromHook(input) {
+  if (input === null || typeof input !== 'object') return undefined;
+  const toolName = hookToolName(input);
+  if (typeof toolName !== 'string') return undefined;
+  const normalized = toolName.trim().toLowerCase().replace(/[-\s]/g, '_');
+  if (!PROGRESS_TOOL_NAMES.has(normalized)) return undefined;
+  const args =
+    input.input ?? input.arguments ?? input.args ?? input.toolCall?.input ?? input.payload?.input;
+  const raw = Array.isArray(args) ? args : args?.todos ?? args?.plan ?? args?.steps ?? args?.items;
+  if (!Array.isArray(raw)) return undefined;
+  const steps = [];
+  for (const item of raw.slice(0, MAX_PROGRESS_STEPS)) {
+    if (item === null || typeof item !== 'object') continue;
+    const content = cleanIdentifier(
+      typeof item.content === 'string' ? item.content : item.step ?? item.title,
+      MAX_STEP_CONTENT,
+    );
+    if (!content) continue;
+    const rawStatus =
+      typeof item.status === 'string' ? item.status.trim().toLowerCase().replace(/[-\s]/g, '_') : '';
+    const status = PROGRESS_STATUSES.has(rawStatus) ? rawStatus : 'pending';
+    steps.push({ content, status });
+  }
+  return steps.length > 0 ? steps : undefined;
+}
+
 /** 只提取白名单里的安全标识字段，绝不转发正文、提示词、工具参数或凭据。 */
 export function sanitizeHookData(input) {
   const data = {};
@@ -55,13 +102,8 @@ export function sanitizeHookData(input) {
   if (threadId) data.threadId = threadId;
   const botId = cleanIdentifier(input.botId) || cleanIdentifier(input.bot?.id);
   if (botId) data.botId = botId;
-  const rawTool = input.toolName ?? input.tool ?? input.toolCall?.name;
-  const toolName =
-    typeof rawTool === 'string'
-      ? cleanIdentifier(rawTool, 64)
-      : rawTool && typeof rawTool === 'object'
-        ? cleanIdentifier(rawTool.name, 64)
-        : undefined;
+  const rawTool = hookToolName(input);
+  const toolName = typeof rawTool === 'string' ? cleanIdentifier(rawTool, 64) : undefined;
   if (toolName) data.toolName = toolName;
   const subagentId =
     cleanIdentifier(input.context?.taskId, 64) || cleanIdentifier(input.taskId, 64);
@@ -103,6 +145,9 @@ export function hookWorkStatus(eventName, input) {
     botId: data.botId ?? data.threadId ?? 'alma',
   };
   if (data.threadId) payload.conversationId = data.threadId;
+  // 可选：清单类工具只把步骤清单带出来，其它工具参数一个字段都不发。
+  const steps = progressStepsFromHook(input);
+  if (steps) payload.steps = steps;
   return payload;
 }
 

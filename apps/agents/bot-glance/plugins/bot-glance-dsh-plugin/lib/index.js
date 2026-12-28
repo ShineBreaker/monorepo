@@ -49,7 +49,7 @@ export function express(reaction) {
   return clientFor().express(reaction);
 }
 
-/** 写入桌宠工作态；`state: null` 清空。 */
+/** 写入桌宠工作态；`state: null` 清空，`steps` 为可选的只读任务清单。 */
 export function workStatus(options = {}) {
   return clientFor().workStatus({
     state: Object.prototype.hasOwnProperty.call(options, 'state') ? options.state : null,
@@ -58,6 +58,7 @@ export function workStatus(options = {}) {
     backend: options.backend ?? DRIVER_BACKEND,
     botId: options.botId,
     conversationId: options.conversationId,
+    steps: options.steps,
   });
 }
 

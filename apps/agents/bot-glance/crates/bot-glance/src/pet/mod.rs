@@ -1121,7 +1121,9 @@ impl PetInstance {
         let max_h = layout.window_size.1.round().max(1.0) as i32;
         let mut rects = Vec::new();
         let widgets = [
-            self.progress_ui.toggle_widget().upcast_ref::<gtk4::Widget>(),
+            self.progress_ui
+                .toggle_widget()
+                .upcast_ref::<gtk4::Widget>(),
             self.progress_ui.panel_widget().upcast_ref::<gtk4::Widget>(),
         ];
         for widget in widgets {

@@ -16,13 +16,13 @@
 //! 仅激活服务端线程，不伪造桌面窗口聚焦。
 
 use async_channel::Sender;
+use bot_glance_backend_api::progress::{parse_progress, ProgressList};
 use bot_glance_backend_api::{
     ActionResponse, Attachment, BackendAdapter, BackendCapabilities, BackendConfigConstraint,
     BackendConfigField, BackendConfigSchema, BackendConfigValueType, BackendDetection,
     BackendError, BackendId, BotClient, BotEvent, BotEventStream, BotProfile, BotRunState,
     HistoryMessage, HistoryPage, MessageRole, PluginInstaller, PluginState, StreamKind,
 };
-use bot_glance_backend_api::progress::{parse_progress, ProgressList};
 use bot_glance_core::backend::http::http_get_sync;
 use bot_glance_core::security;
 use futures_util::{SinkExt, StreamExt};
