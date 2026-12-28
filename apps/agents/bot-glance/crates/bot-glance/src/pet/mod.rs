@@ -634,7 +634,7 @@ impl PetInstance {
         bubble_text.set_vhomogeneous(false);
         bubble_text.set_interpolate_size(true);
         bubble_text.set_transition_duration(180);
-        bubble_text.set_transition_type(gtk4::StackTransitionType::Crossfade);
+        bubble_text.set_transition_type(gtk4::StackTransitionType::SlideUp);
         let bubble_labels = std::array::from_fn(|_| {
             let label = configure_bubble_label(max_chars, &attrs);
             bubble_text.add_child(&label);
@@ -1319,12 +1319,18 @@ impl PetInstance {
                     (b, a)
                 };
             if current.text().as_str() != text {
-                if self.bubble_text.is_mapped() {
-                    next.set_text(&text);
-                    self.bubble_text.set_visible_child(next);
+                let label = if self.bubble_text.is_mapped() {
+                    next
                 } else {
-                    current.set_text(&text);
-                }
+                    current
+                };
+                label.set_text(&text);
+                // 能在一行内排完的台词不要在窄框展开时反复换行。
+                let layout = label.create_pango_layout(Some(&text));
+                layout.set_attributes(label.attributes().as_ref());
+                let width = label.measure(gtk4::Orientation::Horizontal, -1).1;
+                label.set_lines(if layout.pixel_size().0 <= width { 1 } else { 3 });
+                self.bubble_text.set_visible_child(label);
             }
             self.sync_bubble_image(image.as_deref());
             self.bubble_box.set_can_target(clickable);
