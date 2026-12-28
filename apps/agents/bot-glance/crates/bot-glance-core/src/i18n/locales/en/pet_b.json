@@ -7,6 +7,8 @@
   "pb.assets.missing_idle_array": "missing animations.idle array",
   "pb.assets.read_manifest": "cannot read {path}: {error}",
   "pb.assets.webm_not_directory": "{path} is not a directory",
+  "pb.balance.brand": "BOT Glance",
+  "pb.balance.bubble": "{source} · {percent}% left",
   "pb.config.unterminated_block_comment": "unterminated JSONC block comment at byte {start}",
   "pb.download.client_init": "cannot initialize download client: {error}",
   "pb.download.create_dir": "cannot create {path}: {error}",

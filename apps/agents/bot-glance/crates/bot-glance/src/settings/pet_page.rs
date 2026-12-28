@@ -5,7 +5,7 @@ use super::model::save_error_line;
 use super::{
     body_label, choice_card, connect_entry_save, flow_box, heading_label, icon_tile, muted_label,
     open_with_default_app, page_shell, row_divider, secondary_button, section_card, setting_row,
-    settings_entry, settings_spin_button, settings_value_label, texture_preview,
+    settings_entry, settings_spin_button, settings_switch, settings_value_label, texture_preview,
 };
 use crate::config::CompanionMode;
 use crate::i18n;
@@ -29,6 +29,8 @@ pub struct PetPage {
     pets_missing: gtk4::Box,
     pet_layer_overlay: gtk4::Button,
     pet_layer_top: gtk4::Button,
+    balance_switch: gtk4::Switch,
+    balance_url: gtk4::Entry,
     pet_positions_label: gtk4::Label,
     reset_pet_positions: gtk4::Button,
     widget_size: gtk4::SpinButton,
@@ -147,6 +149,29 @@ impl PetPage {
                 &i18n::t("wt.settings.pet_layer_title"),
                 None,
                 &layer_segmented,
+            ));
+
+            pet_details_card.append(&row_divider());
+            let balance_switch = settings_switch();
+            balance_switch.set_active(config.pet.balance_enabled);
+            pet_details_card.append(&setting_row(
+                &i18n::t("wt.settings.balance_enabled"),
+                Some(&i18n::t("wt.settings.balance_enabled_note")),
+                &balance_switch,
+            ));
+
+            pet_details_card.append(&row_divider());
+            let balance_url = settings_entry();
+            balance_url.set_hexpand(true);
+            balance_url.set_width_chars(28);
+            balance_url.set_max_width_chars(32);
+            balance_url.set_text(&config.pet.magpie_url);
+            balance_url
+                .set_placeholder_text(Some(&i18n::t("wt.settings.balance_magpie_url_placeholder")));
+            pet_details_card.append(&setting_row(
+                &i18n::t("wt.settings.balance_magpie_url"),
+                Some(&i18n::t("wt.settings.balance_magpie_url_note")),
+                &balance_url,
             ));
 
             pet_details_card.append(&row_divider());
@@ -297,6 +322,8 @@ impl PetPage {
                 pets_missing,
                 pet_layer_overlay,
                 pet_layer_top,
+                balance_switch,
+                balance_url,
                 pet_positions_label,
                 reset_pet_positions,
                 widget_size,
@@ -360,6 +387,61 @@ impl PetPage {
                     }
                 }
             });
+        }
+        {
+            let page = weak.clone();
+            let updating = Rc::clone(&self.updating);
+            self.balance_switch.connect_active_notify(move |switch| {
+                if updating.get() {
+                    return;
+                }
+                let Some(page_x) = page.upgrade() else {
+                    return;
+                };
+                let active = switch.is_active();
+                if let Err(detail) =
+                    crate::update_config(|config| config.pet.balance_enabled = active)
+                {
+                    updating.set(true);
+                    switch.set_active(crate::current_config().pet.balance_enabled);
+                    updating.set(false);
+                    page_x.show_form_status_error(&detail);
+                }
+            });
+        }
+        {
+            let page = weak.clone();
+            let entry = self.balance_url.clone();
+            let save = move || {
+                let Some(page_x) = page.upgrade() else {
+                    return;
+                };
+                let trimmed = entry.text().trim().to_owned();
+                let normalized = if trimmed.is_empty() {
+                    String::new()
+                } else {
+                    match super::model::validate_loopback_http_base_url(&trimmed) {
+                        Ok(url) => url,
+                        Err(message) => {
+                            page_x.show_form_status_error(&message);
+                            return;
+                        }
+                    }
+                };
+                if crate::current_config().pet.magpie_url == normalized {
+                    return;
+                }
+                if let Err(detail) =
+                    crate::update_config(|config| config.pet.magpie_url = normalized.clone())
+                {
+                    entry.set_text(&crate::current_config().pet.magpie_url);
+                    page_x.show_form_status_error(&detail);
+                }
+            };
+            connect_entry_save(&self.balance_url, save.clone());
+            let focus = gtk4::EventControllerFocus::new();
+            focus.connect_leave(move |_| save());
+            self.balance_url.add_controller(focus);
         }
         {
             let page = weak.clone();
@@ -470,6 +552,7 @@ impl PetPage {
         self.refresh_layer_controls();
         self.refresh_positions_label();
         self.refresh_widget_controls(&config);
+        self.refresh_balance_controls(&config);
         self.refresh_pets(&config);
         self.refresh_assets_status(&assets);
     }
@@ -585,6 +668,15 @@ impl PetPage {
         self.update_opacity_preview(config.widget.opacity);
         if self.widget_icon.text() != config.widget.icon_path {
             self.widget_icon.set_text(&config.widget.icon_path);
+        }
+        self.updating.set(false);
+    }
+
+    fn refresh_balance_controls(&self, config: &crate::config::Config) {
+        self.updating.set(true);
+        self.balance_switch.set_active(config.pet.balance_enabled);
+        if self.balance_url.text() != config.pet.magpie_url {
+            self.balance_url.set_text(&config.pet.magpie_url);
         }
         self.updating.set(false);
     }

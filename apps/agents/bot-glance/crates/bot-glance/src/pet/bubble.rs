@@ -234,6 +234,7 @@ pub struct BubbleState {
     whisper_url: Option<String>,
     hold: BubbleHoldState,
     balance_on: bool,
+    balance_text: Option<String>,
     env_on: bool,
     whisper_deadline: Option<Instant>,
     work_deadline: Option<Instant>,
@@ -259,6 +260,7 @@ impl BubbleState {
             whisper_url: None,
             hold: BUBBLE_HOLD_IDLE,
             balance_on: false,
+            balance_text: None,
             env_on: false,
             whisper_deadline: None,
             work_deadline: None,
@@ -334,9 +336,10 @@ impl BubbleState {
         self.pending.push(BubbleEvent::HideWork);
     }
 
-    /// 点亮余额气泡并重置 10s 停留计时（原生输入恒 false，纯状态保留）。
-    pub fn show_balance(&mut self, now: Instant) {
+    /// 点亮余额气泡并重置 10s 停留计时。
+    pub fn show_balance(&mut self, text: &str, now: Instant) {
         self.balance_on = true;
+        self.balance_text = Some(text.to_owned());
         self.balance_deadline = Some(now + Duration::from_millis(BUBBLE_DURATION_MS));
         let slot = self.current_slot();
         self.pending.push(BubbleEvent::RenderSlot(slot));
@@ -496,6 +499,9 @@ impl BubbleState {
         self.balance_on
     }
 
+    pub fn balance_text(&self) -> Option<&str> {
+        self.balance_text.as_deref()
+    }
     pub fn env_on(&self) -> bool {
         self.env_on
     }
@@ -1143,8 +1149,9 @@ mod tests {
     fn balance_and_env_timers_retrigger_and_priority() {
         let base = Instant::now();
         let mut state = BubbleState::default();
-        state.show_balance(base);
+        state.show_balance("余额 80%", base);
         assert!(state.balance_on());
+        assert_eq!(state.balance_text(), Some("余额 80%"));
         assert_eq!(state.next_deadline(), Some(ms(base, 10_000)));
         assert_eq!(
             state.decide(&BubbleSlotInput::default()),
@@ -1178,7 +1185,7 @@ mod tests {
         );
 
         // 重触发重置 10s
-        state.show_balance(ms(base, 5_000));
+        state.show_balance("余额 90%", ms(base, 5_000));
         let _ = state.tick(ms(base, 5_000));
         assert_eq!(state.next_deadline(), Some(ms(base, 15_000)));
         assert!(state.tick(ms(base, 14_999)).is_empty());
@@ -1209,7 +1216,7 @@ mod tests {
 
         // balance 压过 env；whisper 压过 balance
         let mut state = BubbleState::default();
-        state.show_balance(base);
+        state.show_balance("余额 80%", base);
         state.show_env(base);
         let _ = state.tick(base);
         assert_eq!(
