@@ -4,7 +4,7 @@ All notable changes to dsh-glance are documented in this file.
 
 ## [Unreleased]
 
-## [3.0.0] - 2026-12-29
+## [2.0.1] - 2026-12-29
 
 ### Removed
 

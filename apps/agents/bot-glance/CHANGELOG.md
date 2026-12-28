@@ -8,7 +8,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-29
+## [0.5.0] - 2026-12-29
 
 ### Added
 
