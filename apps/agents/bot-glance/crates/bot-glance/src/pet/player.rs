@@ -13,6 +13,7 @@ use gstreamer_app as gst_app;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// 素材画布宽度（dsh-pet 的 640×360）。
 pub const FRAME_WIDTH: i32 = 640;
@@ -377,9 +378,138 @@ fn element(name: &str) -> Result<gst::Element, String> {
     })
 }
 
+/// 点击音效（dsh-pet 素材包自带 `sound/click-duck.wav`）。
+const CLICK_SOUND_REL: &str = "sound/click-duck.wav";
+/// 连点节流：100ms 内只响一次，避免连点变成噪音。
+const CLICK_SOUND_THROTTLE: Duration = Duration::from_millis(100);
+/// 点击音效音量（与 dsh-pet 一致）。
+const CLICK_SOUND_VOLUME: f64 = 0.5;
+/// 音效很短，超时兜底释放管线。
+const CLICK_SOUND_MAX_WAIT: Duration = Duration::from_secs(3);
+
+/// 全局节流时间戳：多实例同时点击也只响一次。
+static LAST_CLICK_SOUND: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// 点击音效素材路径：用户覆盖优先，其次素材包内。
+pub fn click_sound_path(roots: &bot_glance_core::pet::PetRoots) -> Option<std::path::PathBuf> {
+    [
+        roots.user_root.join(CLICK_SOUND_REL),
+        roots.package_root.join(CLICK_SOUND_REL),
+    ]
+    .into_iter()
+    .find(|path| path.is_file())
+}
+
+/// 节流判定（纯函数，便于单测）。
+pub fn click_sound_allowed(enabled: bool, last: Option<Instant>, now: Instant) -> bool {
+    enabled && last.is_none_or(|prev| now.saturating_duration_since(prev) >= CLICK_SOUND_THROTTLE)
+}
+
+/// 播放一次点击音效；开关关闭、节流中、素材缺失或播放失败都静默。
+pub fn play_click_sound(enabled: bool, roots: &bot_glance_core::pet::PetRoots) {
+    if !enabled {
+        return;
+    }
+    let now = Instant::now();
+    {
+        let Ok(mut last) = LAST_CLICK_SOUND.lock() else {
+            return;
+        };
+        if !click_sound_allowed(enabled, *last, now) {
+            return;
+        }
+        *last = Some(now);
+    }
+    let Some(path) = click_sound_path(roots) else {
+        return;
+    };
+    let Ok(uri) = gst::glib::filename_to_uri(&path, None) else {
+        return;
+    };
+    let Ok(playbin) = gst::ElementFactory::make("playbin").build() else {
+        return;
+    };
+    playbin.set_property("uri", uri.as_str());
+    playbin.set_property("volume", CLICK_SOUND_VOLUME);
+    if playbin.set_state(gst::State::Playing).is_err() {
+        return;
+    }
+    // 在后台线程等播完再释放管线，避免阻塞 GTK 主线程。
+    std::thread::spawn(move || {
+        let Some(bus) = playbin.bus() else {
+            let _ = playbin.set_state(gst::State::Null);
+            return;
+        };
+        let deadline = Instant::now() + CLICK_SOUND_MAX_WAIT;
+        while Instant::now() < deadline {
+            let message = bus.timed_pop_filtered(
+                gst::ClockTime::from_mseconds(100),
+                &[gst::MessageType::Eos, gst::MessageType::Error],
+            );
+            match message.as_ref().map(|message| message.view()) {
+                Some(gst::MessageView::Eos(_)) | Some(gst::MessageView::Error(_)) => break,
+                _ => {}
+            }
+        }
+        let _ = playbin.set_state(gst::State::Null);
+    });
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{fix_alpha, rgba_caps, vp9_alpha_caps, FRAME_HEIGHT, FRAME_SIZE, FRAME_WIDTH};
+    use super::{
+        click_sound_allowed, click_sound_path, fix_alpha, rgba_caps, vp9_alpha_caps, FRAME_HEIGHT,
+        FRAME_SIZE, FRAME_WIDTH,
+    };
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn click_sound_path_prefers_user_override_and_requires_the_asset() {
+        let base = std::env::temp_dir().join(format!(
+            "bot-glance-click-sound-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|time| time.as_nanos())
+                .unwrap_or(0)
+        ));
+        let package = base.join("package");
+        let user = base.join("user");
+        let roots = bot_glance_core::pet::PetRoots {
+            package_root: package.clone(),
+            user_root: user.clone(),
+        };
+        assert_eq!(click_sound_path(&roots), None);
+
+        let package_sound = package.join("sound/click-duck.wav");
+        std::fs::create_dir_all(package_sound.parent().unwrap()).expect("create package sound dir");
+        std::fs::write(&package_sound, b"wav").expect("write package sound");
+        assert_eq!(click_sound_path(&roots), Some(package_sound.clone()));
+
+        let user_sound = user.join("sound/click-duck.wav");
+        std::fs::create_dir_all(user_sound.parent().unwrap()).expect("create user sound dir");
+        std::fs::write(&user_sound, b"wav").expect("write user sound");
+        assert_eq!(click_sound_path(&roots), Some(user_sound));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn click_sound_throttles_repeated_clicks_and_respects_the_switch() {
+        let now = Instant::now();
+        assert!(click_sound_allowed(true, None, now));
+        assert!(!click_sound_allowed(
+            true,
+            Some(now - Duration::from_millis(50)),
+            now
+        ));
+        assert!(click_sound_allowed(
+            true,
+            Some(now - Duration::from_millis(100)),
+            now
+        ));
+        assert!(!click_sound_allowed(false, None, now));
+    }
 
     #[test]
     fn frame_constants_match_the_640x360_canvas() {

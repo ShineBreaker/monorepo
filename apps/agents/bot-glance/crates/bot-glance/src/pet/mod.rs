@@ -1503,12 +1503,7 @@ impl PetInstance {
     }
 
     fn play_click_sound(&self) {
-        if self.config.entry.click_sound_enabled {
-            log::debug!(
-                "pet[{}]: click sound requested (audio deferred in M9)",
-                self.config.id
-            );
-        }
+        crate::pet::player::play_click_sound(self.config.entry.click_sound_enabled, &self.roots);
     }
 
     fn unfreeze_local(&self) {

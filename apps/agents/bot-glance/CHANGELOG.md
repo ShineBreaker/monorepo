@@ -10,6 +10,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ### Added
 
+- Clicking a pet now plays the bundled `sound/click-duck.wav` from the dsh-pet asset pack (0.5 volume, 100ms throttle shared across instances); the existing `clickSoundEnabled` pet switch controls it.
 - Split the backend Port and adapter config schema into `bot-glance-backend-api`, move DSH and Alma integrations into independent adapter crates, and provide a shared black-box conformance testkit.
 - Add adapter-owned config field validation and generic window-target routing for backend launchers.
 - The DSH backend now owns the bundled `bot-glance-dsh-plugin`: it detects the plugin from the DSH web profile's `dsh.profile.bundles` and installed version, installs or updates it with `dsh plugin --profile web add file:<dir>`, and uninstalls it with `dsh plugin --profile web remove <package>`. The plugin action button reads **Install plugin** / **Update plugin** / **Resync plugin** depending on the detected state.
