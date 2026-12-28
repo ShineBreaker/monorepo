@@ -17,8 +17,8 @@ flowchart TD
     CLI --> UI_STATE["界面提示状态<br/>core: ui_state.rs"]
     CLI --> RUNTIME["多后端运行时<br/>backend_runtime.rs → BackendManager"]
     RUNTIME --> MANAGER["BackendManager<br/>core: backend/manager.rs · BackendPort only"]
-    RUNTIME -. composition + DSH bridge event ingestion .-> DSHB["DshBackend<br/>crates/bot-glance-dsh-adapter"]
-    RUNTIME -. composition .-> ALMA["AlmaBackend<br/>crates/bot-glance-alma-adapter"]
+    CLI -. create_backend_registry .-> DSHB["DshBackend<br/>crates/bot-glance-dsh-adapter"]
+    CLI -. create_backend_registry .-> ALMA["AlmaBackend<br/>crates/bot-glance-alma-adapter"]
     BRIDGE --> EVENTS["工具事件与群聊中继归约<br/>DSH adapter: work_status.rs"]
     EVENTS --> STATE["工作状态与会话聚合<br/>core: status.rs"]
     BRIDGE --> TRACKER["会话状态折叠<br/>DSH adapter: session_tracker.rs"]
@@ -59,7 +59,8 @@ Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类�
 | 多后端契约 | `crates/bot-glance-backend-api/src/lib.rs` | `BackendId`、能力、检测、Bot/事件/错误模型、对象安全 `BackendPort` 与 adapter-owned 配置 schema 校验契约 |
 | 注册与调度 | `crates/bot-glance-core/src/backend/manager.rs` | `BackendManager` 仅按 `BackendPort` 注册、去重、统一分派、按 id 订阅与 shutdown，不导入具体适配器 |
 | 内置适配器 | `crates/bot-glance-dsh-adapter/src/lib.rs`、`crates/bot-glance-alma-adapter/src/lib.rs` | 各自归一化 DSH / DS-Bot 与 Alma 协议；共用 `crates/bot-glance-backend-testkit` 黑盒 conformance 断言 |
-| 多后端运行时与窗口目标路由 | `crates/bot-glance/src/backend_runtime.rs`、`crates/bot-glance/src/window_router.rs` | 运行时组合注册 adapters；通用 `BackendWindowTarget` 由 launcher 按后端处理深链 |
+| 运行时及窗口组合 | `crates/bot-glance/src/main.rs`、`crates/bot-glance/src/backend_runtime.rs` | `create_backend_registry` 注册 Port；`configured_window_router` 注册窗口；运行时按 id 调度，`EventBot` 统一匹配 Bot 名称与会话 |
+| 窗口协议 | `crates/bot-glance/src/window_router.rs`、`crates/bot-glance/src/window_router/alma.rs`、`crates/bot-glance/src/window_router/dsh.rs` | router 负责注册、可用性、分派；launcher 负责事件标识解释、深链与激活，不在核心分叉 |
 | DSH API 与事件契约 | `references/DSH_API_NOTES.md` | 忽略在 git 外，源自本机 DSH 源码快照 |
 | DSH 登录 URL、cookie 形状与 authority | `crates/bot-glance-dsh-adapter/src/auth.rs` | DSH adapter 消费统一解析结果；DSH 前端窗口由 `dsh-glance` 自己持有 |
 | 连接状态与事件 | `crates/bot-glance-dsh-adapter/src/dsh_client.rs` + `session_tracker.rs` | DSH bridge 负责传输与生命周期；事件折叠器持有会话状态规则 |
@@ -93,6 +94,6 @@ Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类�
 | --- | --- | --- | --- |
 | DSH / DS-Bot | 工作区桥与 mux；Bot 本地 HTTP/SSE | 工作区保留单桥；DS-Bot 支持审批与提问；插件由独立前端管理 | DSH 前端或会话 |
 | Alma | HTTP、WS、Unix Socket | 无审批与提问，返回 `Unavailable`；无增强插件时主通道仍可用 | Alma 主窗口或线程 |
-| 扩展 | 实现 Port 并在应用注册 | 按能力协商；未知配置原样保留 | 没有 launcher 时隐藏入口 |
+| 扩展 | 实现 Port 并在应用注册 | 按能力协商；未知配置键值保留 | 没有 launcher 时隐藏入口 |
 
 已确认的重复实现与偏离统一记在 [规范化任务池](BACKLOG.md)。

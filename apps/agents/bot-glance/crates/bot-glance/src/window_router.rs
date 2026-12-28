@@ -3,7 +3,7 @@
 pub(super) mod alma;
 pub(super) mod dsh;
 
-use bot_glance_core::backend::BackendId;
+use bot_glance_core::backend::{BackendId, BotProfile};
 use std::rc::Rc;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -46,6 +46,9 @@ impl BackendWindowTarget {
 pub trait BackendWindowLauncher {
     fn backend(&self) -> BackendId;
     fn is_available(&self) -> bool;
+    fn event_conversation(&self, _event_id: &str, profile: Option<&BotProfile>) -> Option<String> {
+        profile.and_then(|bot| bot.dm_thread_id.clone())
+    }
     fn open(&self, target: &BackendWindowTarget) -> Result<(), String>;
 }
 
@@ -56,11 +59,7 @@ pub struct BackendWindowRouter {
 
 impl BackendWindowRouter {
     pub fn register(&mut self, launcher: Rc<dyn BackendWindowLauncher>) -> Result<(), String> {
-        if self
-            .launchers
-            .iter()
-            .any(|current| current.backend() == launcher.backend())
-        {
+        if self.launcher(launcher.backend()).is_some() {
             return Err(format!(
                 "a window launcher is already registered for {}",
                 launcher.backend()
@@ -70,29 +69,43 @@ impl BackendWindowRouter {
         Ok(())
     }
 
-    pub fn is_available(&self, backend: BackendId) -> bool {
+    fn launcher(&self, backend: BackendId) -> Option<&dyn BackendWindowLauncher> {
         self.launchers
             .iter()
-            .any(|launcher| launcher.backend() == backend && launcher.is_available())
+            .find(|launcher| launcher.backend() == backend)
+            .map(Rc::as_ref)
+    }
+
+    pub fn event_conversation(
+        &self,
+        backend: BackendId,
+        event_id: &str,
+        profile: Option<&BotProfile>,
+    ) -> Option<String> {
+        let event_id = event_id.trim();
+        if event_id.is_empty() {
+            return None;
+        }
+        self.launcher(backend)?
+            .event_conversation(event_id, profile)
+            .filter(|id| !id.trim().is_empty())
+    }
+
+    pub fn is_available(&self, backend: BackendId) -> bool {
+        self.launcher(backend)
+            .is_some_and(BackendWindowLauncher::is_available)
     }
 
     pub fn open(&self, target: &BackendWindowTarget) -> Result<(), String> {
         let launcher = self
-            .launchers
-            .iter()
-            .find(|launcher| launcher.backend() == target.backend)
+            .launcher(target.backend)
+            .filter(|launcher| launcher.is_available())
             .ok_or_else(|| {
                 crate::i18n::t_args(
                     "core.backend_window.unavailable",
                     &[("backend", target.backend.as_str())],
                 )
             })?;
-        if !launcher.is_available() {
-            return Err(crate::i18n::t_args(
-                "core.backend_window.unavailable",
-                &[("backend", target.backend.as_str())],
-            ));
-        }
         launcher.open(target)
     }
 }
@@ -119,6 +132,27 @@ mod tests {
             self.opened.borrow_mut().push(target.clone());
             Ok(())
         }
+    }
+
+    #[test]
+    fn missing_and_disabled_launchers_never_open_a_different_backend() {
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let mut router = BackendWindowRouter::default();
+        for (name, available) in [("active", true), ("disabled", false)] {
+            router
+                .register(Rc::new(MockLauncher {
+                    id: BackendId::parse(name).unwrap(),
+                    available,
+                    opened: opened.clone(),
+                }))
+                .unwrap();
+        }
+        for name in ["missing", "disabled"] {
+            let id = BackendId::parse(name).unwrap();
+            assert!(!router.is_available(id));
+            assert!(router.open(&BackendWindowTarget::main(id)).is_err());
+        }
+        assert!(opened.borrow().is_empty());
     }
 
     #[test]

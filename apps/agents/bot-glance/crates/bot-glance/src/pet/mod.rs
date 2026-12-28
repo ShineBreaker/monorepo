@@ -3152,25 +3152,11 @@ impl PetWorld {
             }
             return;
         }
-        // Alma 插件事件里的 bot 标识可能是 threadId：同时按 bot_id / slug / dm_thread_id 匹配 Bot。
-        let profile = crate::runtime().and_then(|runtime| {
-            runtime.prompt_target_state().bots.into_iter().find(|bot| {
-                bot.backend == backend
-                    && (bot.bot_id == bot_id
-                        || bot.slug == bot_id
-                        || bot.dm_thread_id.as_deref() == Some(bot_id))
-            })
-        });
-        let bot_name = profile
-            .as_ref()
-            .map(|bot| bot.name.clone())
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| bot_id.to_owned());
-        let conversation_id =
-            crate::runtime().and_then(|runtime| runtime.conversation_for(backend, bot_id));
+        let bot = crate::backend_runtime::EventBot::lookup(backend, bot_id);
+        let conversation_id = bot.conversation();
         if let Some(notice) = crate::widget::toast_notice_from_bot(
             backend,
-            &bot_name,
+            bot.name(),
             bot_id,
             conversation_id.as_deref(),
             state,

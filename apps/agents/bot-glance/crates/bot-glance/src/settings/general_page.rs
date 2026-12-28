@@ -6,7 +6,7 @@ use super::{
     body_label, heading_label, muted_label, open_with_default_app, page_shell, row_divider,
     secondary_button, section_card, setting_row, settings_switch,
 };
-use crate::backend_runtime::{backend_display_name, RuntimeCommand, RuntimeOutcome};
+use crate::backend_runtime::{RuntimeCommand, RuntimeOutcome};
 use crate::i18n;
 use gtk4::prelude::*;
 use std::cell::Cell;
@@ -271,7 +271,7 @@ impl GeneralPage {
                         .iter()
                         .map(|status| {
                             let (_, badge) = status_badge(&status.detection, status.enabled);
-                            format!("{} {badge}", backend_display_name(&status.id))
+                            format!("{} {badge}", crate::backend_display_name(&status.id))
                         })
                         .collect::<Vec<_>>()
                         .join(" · ");

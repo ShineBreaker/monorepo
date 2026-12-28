@@ -9,63 +9,21 @@
 use crate::config::Config;
 use crate::dsh_client::{BridgeCommand, BridgeEvent, SessionEvent};
 use crate::i18n;
-use bot_glance_alma_adapter::AlmaBackend;
+use crate::{backend_display_name, create_backend_registry};
 use bot_glance_backend_api::BackendAdapter;
 use bot_glance_core::backend::manager::{BackendManager, TargetBot};
 use bot_glance_core::backend::{
-    Attachment, BackendCapabilities, BackendDetection, BackendError, BackendId, BackendPort,
-    BackendRegistration, BotEvent, BotProfile, BotRunState, PluginState,
+    Attachment, BackendCapabilities, BackendDetection, BackendError, BackendId, BotEvent,
+    BotProfile, BotRunState, PluginState,
 };
 use bot_glance_core::status::WorkState;
-use bot_glance_dsh_adapter::{DshBackend, DshOptions};
+use bot_glance_dsh_adapter::DshBackend;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-
-/// 稳定展示名（设置中心、Quick Prompt 芯片共用）。
-pub fn backend_display_name(id: &BackendId) -> &str {
-    match id {
-        BackendId::Dsh => "DSH",
-        BackendId::Alma => "Alma",
-        BackendId::Other(name) => name.as_str(),
-    }
-}
-
-/// 从配置字符串解析后端标识。
-pub fn parse_backend_str(value: &str) -> Option<BackendId> {
-    BackendId::parse(value)
-}
-
-/// 启动时是否自动打开 DSH 前端：要求 DSH 后端已启用且用户勾选了 `dsh.open_on_startup`。
-pub fn startup_opens_main_window(config: &Config) -> bool {
-    config.backends.dsh.enabled && config.dsh.open_on_startup
-}
-
-fn create_backend_registry(
-    config: &Config,
-) -> Result<(BackendManager, Arc<DshBackend>), BackendError> {
-    let options = DshOptions::from_config(
-        &config.dsh,
-        &config.pet.ds_bot_endpoint,
-        &config.pet.ds_bot_token,
-    );
-    let dsh = Arc::new(DshBackend::from_config(
-        &config.backends.adapter_values(BackendId::Dsh)?,
-        options,
-    )?);
-    let alma = Arc::new(AlmaBackend::from_config(
-        &config.backends.adapter_values(BackendId::Alma)?,
-    )?);
-    let backends: Vec<Arc<dyn BackendPort>> = vec![
-        Arc::new(BackendRegistration::new(Arc::clone(&dsh))),
-        Arc::new(BackendRegistration::new(Arc::clone(&alma))),
-    ];
-    let manager = BackendManager::new(backends)?;
-    Ok((manager, dsh))
-}
 
 // ---------------------------------------------------------------------------
 // Quick Prompt 多 Bot 目标
@@ -200,7 +158,7 @@ pub fn prompt_target_label(target: &PromptTarget, bots: &[BotProfile]) -> String
                 .unwrap_or_else(|| bot_id.clone());
             i18n::t_args(
                 "wt.prompt.target_bot",
-                &[("backend", backend_display_name(backend)), ("bot", &name)],
+                &[("backend", &backend_display_name(backend)), ("bot", &name)],
             )
         }
     }
@@ -208,34 +166,51 @@ pub fn prompt_target_label(target: &PromptTarget, bots: &[BotProfile]) -> String
 /// Quick Prompt「打开」按钮当前应打开的通用后端窗口目标。
 pub type PromptOpenTarget = crate::window_router::BackendWindowTarget;
 
-fn conversation_for_backend(
+fn event_profile<'a>(
     backend: BackendId,
-    bot_id: &str,
-    bots: &[BotProfile],
-) -> Option<String> {
-    let bot_id = bot_id.trim();
-    if bot_id.is_empty() {
-        return None;
+    event_id: &str,
+    bots: &'a [BotProfile],
+) -> Option<&'a BotProfile> {
+    let mut candidates = bots.iter().filter(|bot| bot.backend == backend);
+    candidates
+        .clone()
+        .find(|bot| bot.bot_id == event_id || bot.slug == event_id)
+        .or_else(|| candidates.find(|bot| bot.dm_thread_id.as_deref() == Some(event_id)))
+}
+
+pub(crate) struct EventBot<'a> {
+    backend: BackendId,
+    event_id: &'a str,
+    profile: Option<BotProfile>,
+}
+
+impl<'a> EventBot<'a> {
+    pub(crate) fn lookup(backend: BackendId, event_id: &'a str) -> Self {
+        let event_id = event_id.trim();
+        let profile = crate::runtime()
+            .and_then(|runtime| event_profile(backend, event_id, &runtime.bots.borrow()).cloned());
+        Self {
+            backend,
+            event_id,
+            profile,
+        }
     }
-    if backend == BackendId::Alma && bot_id == "alma" {
-        return None;
+
+    pub(crate) fn name(&self) -> &str {
+        self.profile
+            .as_ref()
+            .map(|bot| bot.name.as_str())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(self.event_id)
     }
-    if let Some(profile) = bots
-        .iter()
-        .find(|bot| bot.backend == backend && (bot.bot_id == bot_id || bot.slug == bot_id))
-    {
-        return profile
-            .dm_thread_id
-            .clone()
-            .filter(|conversation| !conversation.trim().is_empty());
+
+    pub(crate) fn conversation(&self) -> Option<String> {
+        crate::configured_window_router(&crate::current_config()).event_conversation(
+            self.backend,
+            self.event_id,
+            self.profile.as_ref(),
+        )
     }
-    if bots
-        .iter()
-        .any(|bot| bot.backend == backend && bot.dm_thread_id.as_deref() == Some(bot_id))
-    {
-        return Some(bot_id.to_owned());
-    }
-    (backend == BackendId::Alma).then(|| bot_id.to_owned())
 }
 
 /// 按注册 launcher 的可用性解析目标；窗口协议不在目标选择逻辑中分叉。
@@ -243,47 +218,51 @@ pub fn resolve_prompt_open_target(
     state: &PromptTargetState,
     is_available: &dyn Fn(BackendId) -> bool,
 ) -> Option<PromptOpenTarget> {
-    if state.is_empty() {
+    let (backend, bot_id, recent) = match &state.selected {
+        PromptTarget::Bot { backend, bot_id } => (*backend, bot_id, false),
+        PromptTarget::Auto => match &state.last_active {
+            Some(PromptTarget::Bot { backend, bot_id })
+                if state.enabled_backends.contains(backend) =>
+            {
+                (*backend, bot_id, true)
+            }
+            _ => {
+                return state
+                    .enabled_backends
+                    .iter()
+                    .copied()
+                    .find(|backend| is_available(*backend))
+                    .map(PromptOpenTarget::main)
+            }
+        },
+    };
+    if !state.enabled_backends.contains(&backend) || !is_available(backend) {
         return None;
     }
-    let from_bot = |backend: BackendId, bot_id: Option<&str>| {
-        if !state.enabled_backends.contains(&backend) || !is_available(backend) {
-            return None;
-        }
-        let profile = bot_id.and_then(|wanted| {
-            state
-                .bots
-                .iter()
-                .find(|bot| bot.backend == backend && (bot.bot_id == wanted || bot.slug == wanted))
-        });
-        Some(match profile {
-            Some(bot) => PromptOpenTarget::bot(
-                backend,
-                bot.bot_id.clone(),
-                bot.dm_thread_id.clone().filter(|id| !id.trim().is_empty()),
-            ),
-            None => PromptOpenTarget::main(backend),
-        })
-    };
-    match &state.selected {
-        PromptTarget::Bot { backend, bot_id } => from_bot(*backend, Some(bot_id)),
-        PromptTarget::Auto => {
-            if let Some(PromptTarget::Bot { backend, bot_id }) = &state.last_active {
-                if let Some(target) = from_bot(*backend, Some(bot_id)) {
-                    return Some(target);
-                }
-            }
-            state
-                .enabled_backends
-                .iter()
-                .find_map(|backend| from_bot(*backend, None))
+    if let Some(bot) = state
+        .bots
+        .iter()
+        .find(|bot| bot.backend == backend && (bot.bot_id == *bot_id || bot.slug == *bot_id))
+    {
+        return Some(PromptOpenTarget::bot(
+            backend,
+            bot.bot_id.clone(),
+            bot.dm_thread_id.clone().filter(|id| !id.trim().is_empty()),
+        ));
+    }
+    if recent {
+        if let Some(conversation) = crate::configured_window_router(&crate::current_config())
+            .event_conversation(backend, bot_id, event_profile(backend, bot_id, &state.bots))
+        {
+            return Some(PromptOpenTarget::conversation(backend, conversation));
         }
     }
+    Some(PromptOpenTarget::main(backend))
 }
 
 /// 配置里固定的默认目标；`default_backend` 为空或无效时返回 `Auto`。
 pub fn initial_prompt_target(config: &Config) -> PromptTarget {
-    let Some(backend) = parse_backend_str(&config.backends.default_backend) else {
+    let Some(backend) = BackendId::parse(&config.backends.default_backend) else {
         return PromptTarget::Auto;
     };
     let bot_id = config.backends.default_bot_id.trim();
@@ -933,16 +912,7 @@ impl BackendRuntime {
         } = &event
         {
             if *state != BotRunState::Idle {
-                let canonical_bot_id = self
-                    .bots
-                    .borrow()
-                    .iter()
-                    .find(|bot| {
-                        bot.backend == *backend
-                            && (bot.bot_id == *bot_id
-                                || bot.slug == *bot_id
-                                || bot.dm_thread_id.as_deref() == Some(bot_id.as_str()))
-                    })
+                let canonical_bot_id = event_profile(*backend, bot_id, &self.bots.borrow())
                     .map(|bot| bot.bot_id.clone())
                     .unwrap_or_else(|| bot_id.clone());
                 *self.last_active.borrow_mut() = Some(PromptTarget::Bot {
@@ -1022,11 +992,6 @@ impl BackendRuntime {
     pub fn select_prompt_target(&self, target: PromptTarget) {
         let enabled = self.config_enabled_backends();
         *self.prompt_target.borrow_mut() = target.normalized(&enabled);
-    }
-
-    /// 按后端与 Bot 标识查找 launcher 可用的统一会话目标。
-    pub fn conversation_for(&self, backend: BackendId, bot_id: &str) -> Option<String> {
-        conversation_for_backend(backend, bot_id, &self.bots.borrow())
     }
 
     // -----------------------------------------------------------------------
@@ -1601,6 +1566,8 @@ fn detection_detail(detection: BackendDetection) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::startup_opens_main_window;
+    use bot_glance_core::backend::BackendRegistration;
 
     fn profile(backend: BackendId, bot_id: &str, name: &str) -> BotProfile {
         BotProfile {
@@ -1876,11 +1843,52 @@ mod tests {
     }
 
     #[test]
+    fn recent_targets_never_open_an_unrelated_window() {
+        let other = BackendId::parse("headless").unwrap();
+        let mut state = PromptTargetState {
+            enabled_backends: vec![other, BackendId::Alma],
+            last_active: Some(PromptTarget::Bot {
+                backend: other,
+                bot_id: "helper".into(),
+            }),
+            ..PromptTargetState::default()
+        };
+        let available = |id| id == BackendId::Alma;
+        assert_eq!(resolve_prompt_open_target(&state, &available), None);
+        state.last_active = Some(PromptTarget::Bot {
+            backend: BackendId::Alma,
+            bot_id: "thread-new".into(),
+        });
+        assert_eq!(
+            resolve_prompt_open_target(&state, &available),
+            Some(PromptOpenTarget::conversation(
+                BackendId::Alma,
+                "thread-new"
+            ))
+        );
+        state.selected = state.last_active.take().unwrap();
+        assert_eq!(
+            resolve_prompt_open_target(&state, &available),
+            Some(PromptOpenTarget::main(BackendId::Alma))
+        );
+    }
+
+    #[test]
     fn alma_thread_ids_without_a_cached_dm_route_to_the_original_conversation() {
         let alma = profile(BackendId::Alma, "alma", "Alma");
+        let mut conflicting = profile(BackendId::Alma, "other", "Other");
+        conflicting.dm_thread_id = Some("helper".into());
         let mut helper = profile(BackendId::Alma, "helper", "Helper");
         helper.dm_thread_id = Some("cached-thread".to_owned());
-        let bots = vec![alma, helper];
+        let bots = vec![alma, conflicting, helper];
+        let router = crate::configured_window_router(&crate::current_config());
+        let conversation_for_backend = |backend, event_id: &str, bots: &[BotProfile]| {
+            router.event_conversation(backend, event_id, event_profile(backend, event_id, bots))
+        };
+        assert_eq!(
+            conversation_for_backend(BackendId::Alma, "helper", &bots),
+            Some("cached-thread".to_owned())
+        );
         assert_eq!(
             conversation_for_backend(BackendId::Alma, "alma", &bots),
             None
@@ -1963,12 +1971,12 @@ mod tests {
     fn backend_names_and_parsing_are_stable() {
         assert_eq!(backend_display_name(&BackendId::Alma), "Alma");
         assert_eq!(backend_display_name(&BackendId::Dsh), "DSH");
-        assert_eq!(parse_backend_str("alma"), Some(BackendId::Alma));
-        assert_eq!(parse_backend_str(" dsh "), Some(BackendId::Dsh));
-        assert_eq!(parse_backend_str(""), None);
-        assert_eq!(parse_backend_str("minimax").unwrap().as_str(), "minimax");
+        assert_eq!(BackendId::parse("alma"), Some(BackendId::Alma));
+        assert_eq!(BackendId::parse(" dsh "), Some(BackendId::Dsh));
+        assert_eq!(BackendId::parse(""), None);
+        assert_eq!(BackendId::parse("minimax").unwrap().as_str(), "minimax");
         assert_eq!(
-            parse_backend_str("MiniMax-Code").unwrap().as_str(),
+            BackendId::parse("MiniMax-Code").unwrap().as_str(),
             "minimax-code"
         );
     }

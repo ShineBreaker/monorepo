@@ -20,10 +20,13 @@ pub mod window_types;
 
 use crate::dsh_client::{BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
 use crate::window_types::BridgeSnapshot;
+use bot_glance_core::backend::{manager::BackendManager, BackendError, BackendId};
+use bot_glance_dsh_adapter::DshBackend;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -273,7 +276,7 @@ fn main() -> glib::ExitCode {
             COMPANION.with(|slot| *slot.borrow_mut() = Some(companion));
         }
         install_tray(application);
-        if dsh_main_available() && config.dsh.open_on_startup {
+        if startup_opens_main_window(&config) {
             open_dsh_main_window();
         }
         // 多后端运行时：共享一份 BackendManager；DSH bridge 只在 DSH 启用时启动，
@@ -817,10 +820,10 @@ fn shared_actions(_application: &gtk4::Application) -> widget::Actions {
         }),
         dsh_main_available: Rc::new(dsh_main_available),
         backend_window_available: Rc::new(|backend| {
-            configured_window_router().is_available(backend)
+            configured_window_router(&current_config()).is_available(backend)
         }),
         open_backend_window: Rc::new(|target| {
-            if let Err(error) = configured_window_router().open(&target) {
+            if let Err(error) = configured_window_router(&current_config()).open(&target) {
                 log::warn!("cannot open backend window: {error}");
                 announce_companion(&error);
             }
@@ -846,8 +849,51 @@ fn shared_actions(_application: &gtk4::Application) -> widget::Actions {
     }
 }
 
-fn configured_window_router() -> window_router::BackendWindowRouter {
-    let config = current_config();
+fn backend_display_name(id: &BackendId) -> String {
+    if let Some(active) = runtime() {
+        if let Ok(name) = active.manager().display_name(id) {
+            return name.to_owned();
+        }
+    }
+    match id {
+        BackendId::Dsh => DshBackend::DISPLAY_NAME,
+        BackendId::Alma => bot_glance_alma_adapter::AlmaBackend::DISPLAY_NAME,
+        BackendId::Other(name) => name.as_str(),
+    }
+    .to_owned()
+}
+
+fn create_backend_registry(
+    config: &config::Config,
+) -> Result<(BackendManager, Arc<DshBackend>), BackendError> {
+    use bot_glance_alma_adapter::AlmaBackend;
+    use bot_glance_core::backend::{BackendPort, BackendRegistration};
+    use bot_glance_dsh_adapter::DshOptions;
+    let options = DshOptions::from_config(
+        &config.dsh,
+        &config.pet.ds_bot_endpoint,
+        &config.pet.ds_bot_token,
+    );
+    let dsh = Arc::new(DshBackend::from_config(
+        &config.backends.adapter_values(BackendId::Dsh)?,
+        options,
+    )?);
+    let alma = Arc::new(AlmaBackend::from_config(
+        &config.backends.adapter_values(BackendId::Alma)?,
+    )?);
+    let backends: Vec<Arc<dyn BackendPort>> = vec![
+        Arc::new(BackendRegistration::new(Arc::clone(&dsh))),
+        Arc::new(BackendRegistration::new(alma)),
+    ];
+    let manager = BackendManager::new(backends)?;
+    Ok((manager, dsh))
+}
+
+fn startup_opens_main_window(config: &config::Config) -> bool {
+    config.dsh.open_on_startup && configured_window_router(config).is_available(BackendId::Dsh)
+}
+
+fn configured_window_router(config: &config::Config) -> window_router::BackendWindowRouter {
     let mut router = window_router::BackendWindowRouter::default();
     for launcher in [
         Rc::new(window_router::dsh::DshWindowLauncher {
@@ -863,87 +909,9 @@ fn configured_window_router() -> window_router::BackendWindowRouter {
     router
 }
 
-/// 构造 Alma 桌面深度链接：有线程 id 时直达该会话，否则只唤起并前置 Alma 主窗口。
-pub(crate) fn alma_deep_link(thread_id: Option<&str>) -> String {
-    match thread_id.map(str::trim).filter(|id| !id.is_empty()) {
-        Some(id) => format!("alma://thread/{}", percent_encode_uri_segment(id)),
-        None => "alma://thread".to_owned(),
-    }
-}
-
-/// RFC 3986 非保留字符以外的字节做百分号编码，供 URI 单个 path segment 使用。
-fn percent_encode_uri_segment(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for byte in input.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
-/// 用通用 XDG 激活流程启动 Alma 深链：通过当前 GDK 显示器的 `GAppLaunchContext`
-/// 申请 xdg-activation token（Wayland 下自动带上最近一次用户输入的 serial），并注入
-/// `XDG_ACTIVATION_TOKEN` / `DESKTOP_STARTUP_ID` 后再交给 GIO 拉起注册的 scheme handler。
-/// Alma 的 URL handler desktop entry 没有声明 `StartupNotify=true`，所以不能依赖
-/// `launch_default_for_uri` 自动申请 token，改为显式调用 `startup_notify_id`。
-fn launch_alma_uri(uri: &str) -> Result<(), String> {
-    let display = gtk4::gdk::Display::default().ok_or_else(|| i18n::t("core.alma.no_display"))?;
-    let context = display.app_launch_context();
-    let app = gtk4::gio::AppInfo::default_for_uri_scheme("alma")
-        .ok_or_else(|| i18n::t("core.alma.no_handler"))?;
-    if let Some(token) = context.startup_notify_id(Some(&app), &[]) {
-        context.setenv("XDG_ACTIVATION_TOKEN", token.as_str());
-        context.setenv("DESKTOP_STARTUP_ID", token.as_str());
-    }
-    app.launch_uris(&[uri], Some(&context))
-        .map_err(|error| error.to_string())
-}
-
-/// 经 XDG scheme handler 唤起并前置 Alma 桌面窗口（`alma.desktop` 注册了 `x-scheme-handler/alma`）。
-/// `alma://thread/<id>` 在 Alma 内部走 `menusDeliverLink`：先前置主窗口再切到对应会话。
-pub(crate) fn open_alma_window(thread_id: Option<&str>) -> Result<(), String> {
-    let uri = alma_deep_link(thread_id);
-    let result: Result<(), String> =
-        launch_alma_uri(&uri).or_else(|gio_error| -> Result<(), String> {
-            log::debug!("GIO launch for {uri} failed ({gio_error}); falling back to xdg-open");
-            let mut child = std::process::Command::new("xdg-open")
-                .arg(&uri)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .map_err(|error| error.to_string())?;
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-            Ok(())
-        });
-    result.map_err(|error| i18n::t_args("core.alma.open_failed", &[("reason", &error)]))?;
-    // 启动请求发出后，用标准 foreign-toplevel 管理协议再显式激活 Alma 主窗口：
-    // xdg-activation token 在 Alma 的异步单实例回调里会被 GDK 清掉，而该协议由合成器直接
-    // 执行窗口激活（niri / sway / Hyprland 等 wlroots 系合成器均实现），不依赖特定 CLI。
-    std::thread::spawn(|| {
-        for _ in 0..20 {
-            match crate::alma_focus::activate_alma_window() {
-                Ok(true) => return,
-                Ok(false) => std::thread::sleep(Duration::from_millis(150)),
-                Err(error) => {
-                    log::debug!("foreign-toplevel activation unavailable: {error}");
-                    return;
-                }
-            }
-        }
-    });
-    Ok(())
-}
-
 /// 「打开 DSH 前端」入口可用条件：DSH 后端已启用且配置的前端受支持。
 fn dsh_main_available() -> bool {
-    let config = current_config();
-    config.backends.dsh.enabled && dsh_frontend::supports(&config.dsh.frontend)
+    configured_window_router(&current_config()).is_available(BackendId::Dsh)
 }
 
 /// 桌面伴侣只有一个：按 `pet.resolved_mode()` 决定桌宠、极简徽章或隐藏；
@@ -1590,19 +1558,5 @@ mod tests {
         config.pet.ds_bot_enabled = false;
         let routing = crate::prompt_routing_from_config(&config, &mut |_| None);
         assert_eq!(routing.ds_bot, crate::dsh_client::DsBotRouting::Off);
-    }
-
-    #[test]
-    fn alma_deep_link_encodes_thread_ids_and_targets_the_home_window_without_one() {
-        assert_eq!(
-            crate::alma_deep_link(Some("thread-123")),
-            "alma://thread/thread-123"
-        );
-        assert_eq!(
-            crate::alma_deep_link(Some(" thread/a b?c ")),
-            "alma://thread/thread%2Fa%20b%3Fc"
-        );
-        assert_eq!(crate::alma_deep_link(Some("  ")), "alma://thread");
-        assert_eq!(crate::alma_deep_link(None), "alma://thread");
     }
 }

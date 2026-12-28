@@ -11,8 +11,8 @@ use super::{
     selectable_chip, setting_row, settings_entry, settings_switch,
 };
 use crate::backend_runtime::{
-    backend_display_name, initial_prompt_target, prompt_target_label, BackendSnapshot,
-    BackendStatusSnapshot, PromptTarget, RuntimeCommand, RuntimeOutcome,
+    initial_prompt_target, prompt_target_label, BackendSnapshot, BackendStatusSnapshot,
+    PromptTarget, RuntimeCommand, RuntimeOutcome,
 };
 use crate::i18n;
 use crate::icons::{self, Icon};
@@ -762,8 +762,8 @@ fn build_row(
 
     let title_line = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     title_line.set_valign(gtk4::Align::Center);
-    let name_text = backend_display_name(&id);
-    let name = gtk4::Label::new(Some(name_text));
+    let name_text = crate::backend_display_name(&id);
+    let name = gtk4::Label::new(Some(&name_text));
     name.add_css_class("dsh-settings-heading");
     name.set_xalign(0.0);
     let status_pill = gtk4::Label::new(None);
@@ -791,7 +791,7 @@ fn build_row(
     let switch = settings_switch();
     switch.set_valign(gtk4::Align::Center);
     switch.set_active(backend_enabled(config, id));
-    switch.update_property(&[gtk4::accessible::Property::Label(name_text)]);
+    switch.update_property(&[gtk4::accessible::Property::Label(&name_text)]);
 
     right_controls.append(&spinner);
     right_controls.append(&switch);
@@ -841,7 +841,7 @@ fn build_row(
     let reconnect_button = secondary_button(&i18n::t("wt.settings.reconnect_backend"));
     reconnect_button.set_tooltip_text(Some(&i18n::t_args(
         "wt.settings.reconnect_backend_tooltip",
-        &[("backend", backend_display_name(&id))],
+        &[("backend", &crate::backend_display_name(&id))],
     )));
     let resync_button = secondary_button(&i18n::t("wt.settings.resync_plugin"));
     plugin_row.append(&plugin_text);
@@ -1085,7 +1085,7 @@ impl BackendsPage {
     fn confirm_uninstall(self: &Rc<Self>, id: BackendId, parent: Option<gtk4::Window>) {
         let title_text = i18n::t_args(
             "wt.settings.uninstall_confirm_title",
-            &[("backend", backend_display_name(&id))],
+            &[("backend", &crate::backend_display_name(&id))],
         );
         let dialog = gtk4::Window::new();
         dialog.set_title(Some(&title_text));

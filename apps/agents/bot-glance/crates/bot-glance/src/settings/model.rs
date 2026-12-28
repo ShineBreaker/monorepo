@@ -1,8 +1,8 @@
 //! 原生设置中心的纯状态辅助：页面标识、loopback URL 校验、探测摘要与失败三要素文案。
 
-use crate::backend_runtime::{backend_display_name, BackendOpError, BackendOpKind};
+use crate::backend_runtime::{BackendOpError, BackendOpKind};
 use crate::i18n;
-use bot_glance_core::backend::{BackendDetection, BackendId, PluginState};
+use bot_glance_core::backend::{BackendDetection, PluginState};
 
 /// 设置中心左侧固定导航的四页。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -125,30 +125,30 @@ pub fn plugin_state_label(state: PluginState) -> String {
     }
 }
 
-fn backend_arg(id: &BackendId) -> &str {
-    backend_display_name(id)
-}
-
 /// 失败操作用户可读名称（「失败什么」）。
 pub fn operation_label(operation: &BackendOpKind) -> String {
     match operation {
-        BackendOpKind::Enable(id) => {
-            i18n::t_args("wt.settings.op_enable", &[("backend", backend_arg(id))])
-        }
-        BackendOpKind::Disable(id) => {
-            i18n::t_args("wt.settings.op_disable", &[("backend", backend_arg(id))])
-        }
-        BackendOpKind::ResyncPlugin(id) => {
-            i18n::t_args("wt.settings.op_resync", &[("backend", backend_arg(id))])
-        }
-        BackendOpKind::UninstallPlugin(id) => {
-            i18n::t_args("wt.settings.op_uninstall", &[("backend", backend_arg(id))])
-        }
+        BackendOpKind::Enable(id) => i18n::t_args(
+            "wt.settings.op_enable",
+            &[("backend", &crate::backend_display_name(id))],
+        ),
+        BackendOpKind::Disable(id) => i18n::t_args(
+            "wt.settings.op_disable",
+            &[("backend", &crate::backend_display_name(id))],
+        ),
+        BackendOpKind::ResyncPlugin(id) => i18n::t_args(
+            "wt.settings.op_resync",
+            &[("backend", &crate::backend_display_name(id))],
+        ),
+        BackendOpKind::UninstallPlugin(id) => i18n::t_args(
+            "wt.settings.op_uninstall",
+            &[("backend", &crate::backend_display_name(id))],
+        ),
         BackendOpKind::DetectAll => i18n::t("wt.settings.op_detect"),
         BackendOpKind::ListAllBots => i18n::t("wt.settings.op_list_bots"),
         BackendOpKind::RefreshBackend(id) => i18n::t_args(
             "wt.settings.op_refresh_backend",
-            &[("backend", backend_arg(id))],
+            &[("backend", &crate::backend_display_name(id))],
         ),
     }
 }
@@ -259,6 +259,7 @@ impl RowCommandTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bot_glance_core::backend::BackendId;
 
     #[test]
     fn settings_pages_have_stable_names_and_titles() {

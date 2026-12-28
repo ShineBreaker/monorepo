@@ -86,8 +86,8 @@ flowchart TD
 - `BackendRegistration<T>` 把 `BackendAdapter`、`PluginInstaller` 与 `BotClient` 收敛为对象安全 `BackendPort`；应用组合入口注册 `Vec<Arc<dyn BackendPort>>`，`BackendManager` 检查重复 id 后统一分派操作、按 id 订阅事件流，不导入任何具体适配器类型或 id。
 - `BackendId` 保留 DSH/Alma 内置 id，并以固定容量 `BackendName` 表示扩展 id。配置保留 `[backends.dsh]` / `[backends.alma]` 内置节与 `[backends.<id>]` 扩展表；schema 描述字段类型、必填、默认值及约束，默认保留未知 TOML 字段。当前应用仍只在组合入口注册 DSH、Alma；通用 schema 不是动态表单，扩展后端 UI 暂不自动生成。
 - 注册时必须用 `BackendsConfig::adapter_values(id)` 读取适配器字段；`enabled` 是应用开关，不送入私有 schema。DSH 的历史 `[dsh]` 和 `[pet]` 绑定仅由组合入口提供给 `DshOptions`。禁止让 manager 或适配器依赖完整 `Config`。
-- DSH 的 `can_enable_without_auth` 与工作区目标识别由适配器声明。`BackendManager` 不引用具体 adapter 或内置 id；统一操作与按 id 的事件订阅均通过 Port；通用 `BackendWindowTarget` / `BackendWindowRouter` 把目标选择与窗口协议解耦，DSH / Alma launcher 仅处理各自深链。DSH 前端启动配置和重连入口仍由应用显式组装；当前 adapter 是独立静态 crate，不是动态插件 ABI。
-- DSH adapter 与 Alma adapter 已位于独立 crate，统一依赖 `bot-glance-backend-api`，adapter 间禁止相互依赖；`bot-glance-backend-testkit` 提供黑盒 Port 契约断言和 `MockBackend`，重复 id 注册和 manager 的订阅/关停由 `bot-glance-core` 自身测试验证，避免 testkit 反向依赖实现层。通用窗口 router 只含目标选择与 launcher 分派；内置 launcher 在应用组合入口逐一注册。DSH adapter 持有 `DshConfig`、`retry`、`auth`、`dsh_client`、`ds_bot`、`session_tracker`、`work_status` 与 `dsh_link`；core 提供共用的文件、脱敏与基址校验工具。
+- DSH 的 `can_enable_without_auth` 与工作区目标识别由适配器声明。`BackendManager` 不引用具体 adapter 或内置 id；统一操作与按 id 的事件订阅均通过 Port；通用 `BackendWindowTarget` / `BackendWindowRouter` 把目标选择与窗口协议解耦，各 launcher 处理各自深链、激活及事件标识回退。DSH 前端启动配置和重连入口仍由应用显式组装；当前 adapter 是独立静态 crate，不是动态插件 ABI。
+- DSH adapter 与 Alma adapter 已位于独立 crate，统一依赖 `bot-glance-backend-api`，adapter 间禁止相互依赖；`bot-glance-backend-testkit` 提供黑盒 Port 契约断言和 `MockBackend`，重复 id 注册和 manager 的订阅/关停由 `bot-glance-core` 自身测试验证，避免 testkit 反向依赖实现层。通用窗口 router 只含目标选择与 launcher 分派；内置 launcher 在 `main.rs::configured_window_router` 注册，Port 在同一文件的 `create_backend_registry` 注册。DSH adapter 持有 `DshConfig`、`retry`、`auth`、`dsh_client`、`ds_bot`、`session_tracker`、`work_status` 与 `dsh_link`；core 提供共用的文件、脱敏与基址校验工具。
 
 ## 4. 设置三权分立
 

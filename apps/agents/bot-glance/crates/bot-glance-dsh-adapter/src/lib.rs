@@ -176,6 +176,8 @@ impl std::fmt::Debug for DshBackend {
 }
 
 impl DshBackend {
+    pub const DISPLAY_NAME: &'static str = "DSH";
+
     /// 从应用配置构造适配器。
     pub fn from_config(values: &toml::Table, options: DshOptions) -> Result<Self, BackendError> {
         backend_config_schema().validate(values)?;
@@ -271,7 +273,7 @@ impl BackendAdapter for DshBackend {
     }
 
     fn display_name(&self) -> &str {
-        "DSH"
+        Self::DISPLAY_NAME
     }
 
     fn config_schema(&self) -> BackendConfigSchema {

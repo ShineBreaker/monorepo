@@ -166,15 +166,16 @@ for (const module of dshProtocolModules) {
   }
 }
 
-const windowRouterPath = join(APP_DIR, 'src/window_router.rs');
-if (!existsSync(windowRouterPath)) {
-  violations.push(windowRouterPath + ': generic window router missing');
-} else {
-  const production = readFileSync(windowRouterPath, 'utf8');
-  for (const token of ['BackendId::Dsh', 'BackendId::Alma']) {
-    if (production.includes(token)) {
-      violations.push(windowRouterPath + ': generic window router must not branch on ' + token);
-    }
+const builtinReference = /\bBackendId\s*::\s*(Dsh|Alma)\b|"(?:dsh|alma)"/;
+for (const module of ['window_router.rs', 'backend_runtime.rs']) {
+  const path = join(APP_DIR, 'src', module);
+  const source = readFileSync(path, 'utf8');
+  const production = source.replace(/^#\[cfg\(test\)\]\s*mod tests\s*\{[^]*?^\}/gm, '');
+  if (builtinReference.test(production)) {
+    violations.push(path + ': 通用路由与订阅不得按内置后端分派');
+  }
+  if (/\.subscribe\s*\(\s*BackendId\s*::/.test(source)) {
+    violations.push(path + ': 必须按注册表订阅后端');
   }
 }
 
@@ -190,7 +191,7 @@ for (const path of coreSources) {
       violations.push(`${path}: use ${dependency}`);
     }
   }
-  if (/\bBackendId\s*::\s*(Dsh|Alma)\b|(?:super|crate)::(?:alma|dsh)::|"(?:dsh|alma)"|\bbot_glance_\w+_adapter\b/.test(source)) {
+  if (builtinReference.test(source) || /(?:super|crate)::(?:alma|dsh|config)\b|\bbot_glance_\w+_adapter\b/.test(source)) {
     violations.push(path + ': core 禁止绑定具体后端');
   }
   for (const module of dshProtocolModules) {
@@ -202,11 +203,6 @@ for (const path of coreSources) {
 }
 
 // 后端注册表只通过共享 Port 分派，不引用具体适配器或后端标识。
-const runtimePath = join(APP_DIR, 'src/backend_runtime.rs');
-const runtimeSource = readFileSync(runtimePath, 'utf8');
-if (/\.subscribe\s*\(\s*BackendId\s*::/.test(runtimeSource)) {
-  violations.push(runtimePath + ': 必须按注册表订阅后端，禁止按具体后端订阅');
-}
 const backendManagerPath = join(CORE_DIR, 'src/backend/manager.rs');
 if (!existsSync(backendManagerPath)) {
   violations.push(backendManagerPath + ': 后端注册管理器缺失');

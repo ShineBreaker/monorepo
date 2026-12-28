@@ -255,6 +255,8 @@ pub struct AlmaBackend {
 }
 
 impl AlmaBackend {
+    pub const DISPLAY_NAME: &'static str = "Alma";
+
     /// 校验并归一化 adapter-owned 配置后，构造 Alma 连接选项。
     pub fn from_config(values: &toml::Table) -> Result<Self, BackendError> {
         Self::from_validated_options(AlmaOptions::from_config_url(&config_url(values)?))
@@ -543,7 +545,7 @@ impl BackendAdapter for AlmaBackend {
     }
 
     fn display_name(&self) -> &str {
-        "Alma"
+        Self::DISPLAY_NAME
     }
 
     fn config_schema(&self) -> BackendConfigSchema {

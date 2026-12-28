@@ -26,8 +26,8 @@
 | B12 | 已完成 | `src/auth.rs` 的 cookie 名 authority 规则与 launch URL 校验是凭据核心，但部分私有辅助函数通过模块内测试覆盖 | 逐项核对已有 17 项 auth 测试，已覆盖命名、authority 绑定、Set-Cookie、启动行、URL 拒绝、文件权限、并发写与脱敏；未增加重复测试，后续拆分时原样迁移这些测试 |
 | B13 | 已完成 | Rust 默认配置文本写 `dsh.url = "http://127.0.0.1:3080"`，加载后补尾斜杠；插件默认值保持不带斜杠，设置页保存不补斜杠 | 用户决定统一为带尾斜杠形态：Rust `DEFAULT_CONFIG` 与 JS 默认值加 `/`，新增 `normalizeDshUrl` 在 `configFromDocument`/`mergeSubmittedConfig` 出口规范化，与 `parse_base_url` 运行时形态一致；契约、handler、config-file 测试固定该形态 |
 | B14 | 已完成 | `tooling/release.py` 的 `bot-glance` 分支漏同步 `plugins/bot-glance-dsbot-plugin/package.json`，发版校验会失败回滚 | 补齐四处版本文件同步并加单测；`python3 tooling/release.py bot-glance 1.3.3 --dry-run` 现覆盖 `Cargo.toml`、两个插件 `package.json`、`Cargo.lock` 与 `CHANGELOG.md` |
-| B15 | 已完成 | `bot-glance` 单体二进制同时承载桌宠、GTK 设置中心、WebKit 主窗与 TUI，且旧命名混用 | 阶段 1 已落地：`apps/agents/bot-glance/` Cargo Workspace（`bot-glance-core` + `bot-glance` + 三个 `plugins/`），TUI 拆为独立顶层项目 `apps/agents/dsh-tui/`，干净改名与全仓引用同步（CI/Release、Guix、`nosdshell`、skills、`site/`、`.gitattributes`、dependabot、skills-lock）完成；见 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) 与 D24/D29 |
-| B16 | 部分完成 | 后端能力（Alma、DSH/DS-Bot）未接入统一 Trait 抽象，设置 UI 依赖 DSH 插件的全量配置字段 | 阶段 2 已落地：`bot-glance-core` 的 `BackendAdapter`/`BotClient`/`PluginInstaller` 与 `BackendManager`/`DshBackend`/`AlmaBackend`；原生 GTK4 四页设置中心（后端与插件 / 宠物与形象 / 助手与交互 / 通用）；DSH 插件瘦身为 7 个外观字段 + `launch-url` 同步；Alma 插件零第三方依赖；离线测试与版本检查通过，图形键盘/IME/对比度/热区/截图验收待在虚拟桌面补做 |
+| B15 | 已完成 | 原单体同时承载桌宠、GTK 设置中心、WebKit 主窗与 TUI | 当前项目、crate 与插件归属见 [工作区拓扑](BOT_GLANCE_ARCHITECTURE.md) 和 D24/D29 |
+| B16 | 部分完成 | API、core、独立适配器与 GTK4 原生四页设置中心已分离；DSH 外观插件归独立前端 | 当前后端契约见 B21–B24；键盘、IME、对比度、热区与截图仍属虚拟桌面专项验收 |
 | B17 | 部分完成 | Alma 的多 Bot 对话、实时流与插件自动安装尚未接入，取消/审批/聚焦窗口端点待实机核实 | 阶段 3 已落地：`AlmaBackend`（HTTP 控制 + WS `/ws/threads` + Unix Socket 宠物桥）、`bot-glance-alma-plugin`（安装/启停/热刷新 + `pet_notify`/`pet_express` → `PetAction::{Say,Emote,Remind}`）、Quick Prompt 多 Bot 切换；Alma 无 approvals/questions、取消走 WS `stop_generation`、打开 Alma 会话走 `alma://thread/<id>` 桌面深链（D26、D30）；mock HTTP/WS/Unix Socket 单测通过；实机 Alma 服务开关闭环与抓包证据待真机验证 |
 | B18 | 部分完成 | TUI 仍与 GTK/WebKit 主程序共用 crate 与 CI 环境，无法独立安装与发版 | 阶段 4 已落地：`apps/agents/dsh-tui/` 独立自包含、零 GUI 依赖，保留 DSH Workspace 与 DS-Bot 能力，独立 `rust` CI 与 `dsh-tui-v` 源码发布 profile；`just ci dsh-tui` 与 dry-run 见集成验收；PTY 冒烟与 `ldd` 依赖树核验待补 |
 | B19 | 待处理 | MiniMax Code（`mcode` v0.8.5）无对外本地 Bot HTTP/WS 服务，仅暴露 ACP stdio 与 Plugin Hooks | 阶段 5（后续阶段）：实现 `mcode acp` stdio JSON-RPC 适配与 `~/.minimax/plugins/bot-glance/` Hooks 插件一键安装，作为 ACP 准 Bot 代理；见 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) |
@@ -35,7 +35,7 @@
 | B21 | 已完成 | DSH 凭据、bridge、深链、会话跟踪及 DS-Bot 曾由 core 持有 | DSH adapter 独占协议模块；桌面直接组合，core 不再依赖协议客户端。模块边界门禁、权限与协议回归见 D47 |
 | B22 | 已完成 | 共享黑盒 conformance suite 已从 core 移到 `bot-glance-backend-testkit` | 两个 adapter 的集成测试均复用仅依赖 API 的 Port testkit，固定 schema 默认值、Bot 归属、工作区能力、输入和动作的领域错误、重复 shutdown 后关闭与重新订阅；重复 id 注册及 manager subscribe/shutdown 由 core manager 单测覆盖 |
 | B23 | 已完成 | API 定义字段、默认值、未知键策略与约束；适配器声明自己的 schema，组合时校验 | 设置与加载复用同一校验器。通用动态表单不属于 schema 契约；出现真实扩展 UI 需求后单独评估 |
-| B24 | 部分完成 | Quick Prompt、Toast、桌宠会话打开已通过通用 `BackendWindowTarget` / `BackendWindowRouter` 选择 launcher；DSH 前端启动、设置控件和部分运行时重连仍有内置语义，adapter 注册仍静态发生在应用组合入口 | 后续让有桌面目标的 adapter 独立注册 launcher，并保留 DSH frontend / Alma 深链在适配器边界；只有出现动态加载真实需求时才考虑 ABI，不为假想场景建工厂 |
+| B24 | 已完成 | 通用 `BackendWindowTarget` / `BackendWindowRouter` 为 Quick Prompt、Toast、桌宠分派窗口目标，launcher 负责协议与回退 | 通过 `main.rs` 注册可选 launcher；已有目标缺少 launcher 时隐藏入口，不跨后端打开。覆盖线程冲突、未缓存事件、缺失和不可用 launcher；详见 D52 |
 
 ## 完成记录
 

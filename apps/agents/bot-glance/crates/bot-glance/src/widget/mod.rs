@@ -393,14 +393,12 @@ impl Widget {
                     host.dismiss(&notice_key);
                 } else {
                     self.bot_states.borrow_mut().insert(key, *state);
-                    let bot_name = self.bot_display_name(*backend, bot_id);
-                    let conversation_id = crate::runtime()
-                        .and_then(|runtime| runtime.conversation_for(*backend, bot_id));
+                    let bot = crate::backend_runtime::EventBot::lookup(*backend, bot_id);
                     if let Some(notice) = toast::notice_from_bot(
                         *backend,
-                        &bot_name,
+                        bot.name(),
                         bot_id,
-                        conversation_id.as_deref(),
+                        bot.conversation().as_deref(),
                         *state,
                         summary,
                         self.config.borrow().done_toast_secs,
@@ -429,25 +427,6 @@ impl Widget {
             },
             BotEvent::StreamDelta { .. } | BotEvent::ActionRequired(_) => {}
         }
-    }
-
-    fn bot_display_name(&self, backend: BackendId, bot_id: &str) -> String {
-        crate::runtime()
-            .and_then(|runtime| {
-                runtime
-                    .prompt_target_state()
-                    .bots
-                    .into_iter()
-                    .find(|bot| {
-                        bot.backend == backend
-                            && (bot.bot_id == bot_id
-                                || bot.slug == bot_id
-                                || bot.dm_thread_id.as_deref() == Some(bot_id))
-                    })
-                    .map(|bot| bot.name)
-            })
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| bot_id.to_owned())
     }
 
     /// 后端被关闭：收起它留下的状态、粘滞提醒条与运行计数。
@@ -669,11 +648,11 @@ impl Widget {
                 Some(i18n::t_args(
                     "wt.widget.tooltip_bot",
                     &[
+                        ("backend", &crate::backend_display_name(backend)),
                         (
-                            "backend",
-                            crate::backend_runtime::backend_display_name(backend),
+                            "bot",
+                            crate::backend_runtime::EventBot::lookup(*backend, bot_id).name(),
                         ),
-                        ("bot", &self.bot_display_name(*backend, bot_id)),
                         ("status", &status),
                     ],
                 ))

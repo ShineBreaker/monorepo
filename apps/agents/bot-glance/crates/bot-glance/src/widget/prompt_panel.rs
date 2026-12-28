@@ -1322,7 +1322,7 @@ impl PromptPanel {
                     (
                         if is_ws { Icon::Session } else { Icon::Bot },
                         name,
-                        Some(crate::backend_runtime::backend_display_name(backend).to_owned()),
+                        Some(crate::backend_display_name(backend)),
                     )
                 }
             };
