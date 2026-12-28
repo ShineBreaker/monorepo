@@ -388,15 +388,38 @@ fn add_file_drop(
     target.add_controller(drop);
 }
 
-/// `text/uri-list` 里的本地文件路径：每行一个 URI，`#` 开头是注释；非本地 file URI 忽略。
+/// 拖入的本地文件路径：每行一项，`#` 开头是注释；非本地 URI 忽略。
+///
+/// 标准 `text/uri-list` 每行是 `file://` URI；部分拖放源的 `text/plain` 只给
+/// URL 编码后的绝对路径（`/home/a/%E4%B8%AD.txt`），这里一并解码。
 pub(super) fn parse_uri_list(text: &str) -> Vec<PathBuf> {
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .filter_map(|line| url::Url::parse(line).ok())
-        .filter(|url| url.scheme() == "file")
-        .filter_map(|url| url.to_file_path().ok())
+        .filter_map(parse_dropped_path)
         .collect()
+}
+
+fn parse_dropped_path(line: &str) -> Option<PathBuf> {
+    if let Ok(url) = url::Url::parse(line) {
+        if url.scheme() != "file" {
+            return None;
+        }
+        return url.to_file_path().ok();
+    }
+    // 无 scheme：只认已存在的绝对路径（可能被 URL 编码）。
+    if !line.starts_with('/') {
+        return None;
+    }
+    let raw = PathBuf::from(line);
+    if raw.exists() {
+        return Some(raw);
+    }
+    let decoded = url::Url::parse(&format!("file://{line}"))
+        .ok()?
+        .to_file_path()
+        .ok()?;
+    decoded.exists().then_some(decoded)
 }
 
 /// 长按手势的延迟是 GTK 的长按时间乘一个系数，系数只认 0.5 到 2 倍。
@@ -781,6 +804,27 @@ mod tests {
             ]
         );
         assert!(super::parse_uri_list("  \n# only a comment\n").is_empty());
+    }
+
+    #[test]
+    fn url_encoded_absolute_paths_without_scheme_are_local_files() {
+        let dir = std::env::temp_dir().join(format!("bot-glance-drop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("数据库处理.zip");
+        std::fs::write(&file, b"x").unwrap();
+        let encoded = format!(
+            "{}/%E6%95%B0%E6%8D%AE%E5%BA%93%E5%A4%84%E7%90%86.zip",
+            dir.display()
+        );
+        assert_eq!(super::parse_uri_list(&encoded), vec![file.clone()]);
+        assert_eq!(
+            super::parse_uri_list(file.to_str().unwrap()),
+            vec![file.clone()]
+        );
+        // 不存在的路径不当文件，仍留给文本分支处理。
+        assert!(super::parse_uri_list("/nonexistent/%E4%B8%AD.txt").is_empty());
+        assert!(super::parse_uri_list("hello world").is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

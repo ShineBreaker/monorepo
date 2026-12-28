@@ -19,6 +19,10 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 - Keep run identifiers separate from optional conversation targets; DSH pet state remains driven by the bridge path to avoid duplicate stream updates.
 - Route per-backend event subscriptions through the manager Port instead of retaining an Alma adapter handle in the desktop runtime.
 
+### Fixed
+
+- Dropping a file from a drag source that only offers a URL-encoded absolute path as `text/plain` now resolves to the local file path instead of opening the Big Bang popup with the encoded path.
+
 ## [0.2.0] - 2026-12-28
 
 ### Changed
