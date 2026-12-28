@@ -3077,9 +3077,13 @@ impl PetWorld {
                 state,
                 summary,
             } => self.on_bot_status(*backend, bot_id, *state, summary),
-            BotEvent::StreamDelta { backend, .. } if *backend == BackendId::Dsh => {
-                // DSH 工作流事件已由 BridgeEvent 驱动工作状态；DS-Bot 状态事件也覆盖发送生命周期。
-                // 忽略 adapter 镜像的 DSH StreamDelta，避免两条路径竞争写桌宠快照。
+            BotEvent::StreamDelta {
+                backend,
+                run_id,
+                conversation_id,
+                ..
+            } if is_workspace_stream_delta(*backend, run_id, conversation_id.as_deref()) => {
+                // DSH Workspace 已由 BridgeEvent 驱动工作状态；只忽略其 adapter 镜像。
             }
             BotEvent::StreamDelta {
                 backend,
@@ -3500,6 +3504,14 @@ impl PetWorld {
     }
 }
 
+fn is_workspace_stream_delta(
+    backend: BackendId,
+    run_id: &str,
+    conversation_id: Option<&str>,
+) -> bool {
+    backend == BackendId::Dsh && conversation_id == Some(run_id)
+}
+
 fn build_instances(
     world: &Rc<PetWorld>,
     specs: Vec<InstanceSpec>,
@@ -3873,6 +3885,25 @@ mod tests {
         let target = super::work_bubble_target(BackendId::Alma, "thread-1".to_owned());
         assert_eq!(target.backend, BackendId::Alma);
         assert_eq!(target.conversation_id.as_deref(), Some("thread-1"));
+    }
+
+    #[test]
+    fn workspace_stream_filter_only_ignores_dsh_mirrors() {
+        assert!(super::is_workspace_stream_delta(
+            BackendId::Dsh,
+            "session-1",
+            Some("session-1")
+        ));
+        assert!(!super::is_workspace_stream_delta(
+            BackendId::Dsh,
+            "run-1",
+            Some("session-1")
+        ));
+        assert!(!super::is_workspace_stream_delta(
+            BackendId::Alma,
+            "run-1",
+            Some("run-1")
+        ));
     }
 
     #[test]
