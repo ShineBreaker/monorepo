@@ -1329,8 +1329,10 @@ impl PetInstance {
                 // 能在一行内排完的台词不要在窄框展开时反复换行。
                 let layout = label.create_pango_layout(Some(&text));
                 layout.set_attributes(label.attributes().as_ref());
+                label.set_wrap(true);
                 let width = label.measure(gtk4::Orientation::Horizontal, -1).1;
-                label.set_lines(if layout.pixel_size().0 <= width { 1 } else { 3 });
+                let available = self.bubble_strip.width_request().saturating_sub(48);
+                label.set_wrap(layout.pixel_size().0 > width.min(available));
                 self.bubble_text.set_visible_child(label);
             }
             self.sync_bubble_image(image.as_deref());
