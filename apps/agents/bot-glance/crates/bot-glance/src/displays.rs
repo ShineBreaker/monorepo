@@ -18,7 +18,6 @@ pub(crate) struct MonitorInfo {
     pub key: String,
     pub monitor: gdk::Monitor,
     pub geometry: (i32, i32, i32, i32),
-    pub scale_factor: i32,
 }
 
 impl MonitorInfo {
@@ -77,14 +76,10 @@ fn enumerate_monitors_of(display: &gdk::Display) -> Vec<MonitorInfo> {
     let keys = gd::monitor_keys(&connectors, &models, &origins);
     raw.into_iter()
         .zip(keys)
-        .map(|((monitor, g), key)| {
-            let scale_factor = monitor.scale_factor().max(1);
-            MonitorInfo {
-                key,
-                monitor,
-                geometry: (g.x(), g.y(), g.width(), g.height()),
-                scale_factor,
-            }
+        .map(|((monitor, g), key)| MonitorInfo {
+            key,
+            monitor,
+            geometry: (g.x(), g.y(), g.width(), g.height()),
         })
         .collect()
 }
@@ -98,20 +93,9 @@ pub(crate) fn same_monitor(a: &gdk::Monitor, b: &gdk::Monitor) -> bool {
         )
 }
 
-/// 窗口当前绑定的 monitor（优先 layer-shell 请求值，退回合成器实际 surface 所在 monitor）。
-pub(crate) fn bound_monitor(window: &gtk4::Window) -> Option<gdk::Monitor> {
-    window.monitor().or_else(|| {
-        let surface = window.surface()?;
-        gdk::Display::default()?.monitor_at_surface(&surface)
-    })
-}
-
 /// 仅在目标 monitor 变化时调用 `set_monitor`（避免每帧或无意义重映射 layer surface）。
 /// 返回是否发起了切换。
-pub(crate) fn bind_window_monitor(
-    window: &gtk4::Window,
-    monitor: Option<&gdk::Monitor>,
-) -> bool {
+pub(crate) fn bind_window_monitor(window: &gtk4::Window, monitor: Option<&gdk::Monitor>) -> bool {
     if !window.is_layer_window() {
         return false;
     }
@@ -136,7 +120,13 @@ pub(crate) fn popup_target_in_areas(
     let cx = f64::from(anchor.0 + anchor.2 / 2);
     let cy = f64::from(anchor.1 + anchor.3 / 2);
     let index = gd::monitor_index_for_point(areas, cx, cy)?;
-    Some(gd::place_popup_in_area(anchor, areas[index], item, style, gap))
+    Some(gd::place_popup_in_area(
+        anchor,
+        areas[index],
+        item,
+        style,
+        gap,
+    ))
 }
 
 pub(crate) fn popup_target_global(
@@ -185,10 +175,12 @@ pub(crate) fn place_window_at_global(window: &gtk4::Window, global: (i32, i32)) 
 }
 
 /// 监听 GDK monitor 列表变化及每块 monitor 的 geometry/scale-factor 变化（合并同一事件循环节拍内的连发）。
+type MonitorListener = Box<dyn Fn(&[MonitorInfo])>;
+
 pub(crate) struct MonitorTracker {
     display: gdk::Display,
     monitors: RefCell<Vec<MonitorInfo>>,
-    listeners: RefCell<Vec<Box<dyn Fn(&[MonitorInfo])>>>,
+    listeners: RefCell<Vec<MonitorListener>>,
     model_signal: RefCell<Option<glib::SignalHandlerId>>,
     monitor_signals: RefCell<Vec<(gdk::Monitor, Vec<glib::SignalHandlerId>)>>,
     pending: Cell<bool>,
@@ -294,8 +286,18 @@ mod tests {
     #[test]
     fn popup_target_resolves_anchor_monitor_and_global_position() {
         let areas = vec![
-            Rect { x: -1920.0, y: 0.0, width: 1920.0, height: 1080.0 },
-            Rect { x: 0.0, y: 0.0, width: 2560.0, height: 1440.0 },
+            Rect {
+                x: -1920.0,
+                y: 0.0,
+                width: 1920.0,
+                height: 1080.0,
+            },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 2560.0,
+                height: 1440.0,
+            },
         ];
         // 左侧负坐标屏上的锚点：弹窗落在左屏全局范围内。
         let left = popup_target_in_areas(
