@@ -492,8 +492,10 @@ jobs:
           VERSION="${TAG#bot-glance-v}"
           mkdir -p release-assets
           mv dist/* release-assets/
-          git archive --format=tar.gz --prefix="bot-glance-${VERSION}/" \
-            -o "release-assets/bot-glance-${VERSION}.tar.gz" HEAD:apps/agents/bot-glance
+          python3 tooling/scripts/archive-release-source.py \
+            --ref HEAD --project apps/agents/bot-glance \
+            --prefix "bot-glance-${VERSION}" \
+            --out "release-assets/bot-glance-${VERSION}.tar.gz"
           (cd release-assets && sha256sum * > SHA256SUMS)
           (cd apps/agents/bot-glance && node "$GITHUB_WORKSPACE/tooling/scripts/release.mjs" notes "${TAG#bot-glance-}") > release-notes.md
           mkdir -p release-output/assets
@@ -581,8 +583,10 @@ jobs:
           set -euo pipefail
           VERSION="${TAG#dsh-tui-v}"
           mkdir -p release-output/assets
-          git archive --format=tar.gz --prefix="dsh-tui-${VERSION}/" \
-            -o "release-output/assets/dsh-tui-${VERSION}.tar.gz" HEAD:apps/agents/dsh-tui
+          python3 tooling/scripts/archive-release-source.py \
+            --ref HEAD --project apps/agents/dsh-tui \
+            --prefix "dsh-tui-${VERSION}" \
+            --out "release-output/assets/dsh-tui-${VERSION}.tar.gz"
           (cd release-output/assets && sha256sum "dsh-tui-${VERSION}.tar.gz" > SHA256SUMS)
           (cd apps/agents/dsh-tui && node "$GITHUB_WORKSPACE/tooling/scripts/release.mjs" notes "${TAG#dsh-tui-}") > release-output/release-notes.md
       - uses: actions/upload-artifact@v7
@@ -667,8 +671,10 @@ jobs:
           set -euo pipefail
           VERSION="${TAG#dsh-glance-v}"
           mkdir -p release-output/assets
-          git archive --format=tar.gz --prefix="dsh-glance-${VERSION}/" \
-            -o "release-output/assets/dsh-glance-${VERSION}.tar.gz" HEAD:apps/agents/dsh-glance
+          python3 tooling/scripts/archive-release-source.py \
+            --ref HEAD --project apps/agents/dsh-glance \
+            --prefix "dsh-glance-${VERSION}" \
+            --out "release-output/assets/dsh-glance-${VERSION}.tar.gz"
           (cd release-output/assets && sha256sum "dsh-glance-${VERSION}.tar.gz" > SHA256SUMS)
           (cd apps/agents/dsh-glance && node "$GITHUB_WORKSPACE/tooling/scripts/release.mjs" notes "${TAG#dsh-glance-}") > release-output/release-notes.md
       - uses: actions/upload-artifact@v7
