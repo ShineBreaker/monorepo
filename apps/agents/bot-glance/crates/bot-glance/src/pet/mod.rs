@@ -499,7 +499,8 @@ pub struct PetInstance {
     progress_ui: Rc<progress::ProgressUi>,
     bubble_box: gtk4::Box,
     bubble_picture: gtk4::Picture,
-    bubble_label: gtk4::Label,
+    bubble_text: gtk4::Stack,
+    bubble_labels: [gtk4::Label; 2],
     bubble_provider: gtk4::CssProvider,
     available_idles: Vec<String>,
     anim: RefCell<AnimState>,
@@ -511,7 +512,6 @@ pub struct PetInstance {
     player: RefCell<PlayerSlot>,
     work_status: RefCell<WorkStatusSnapshot>,
     bubble_state: RefCell<BubbleState>,
-    bubble_render_key: RefCell<Option<(BubbleSlot, String, bool)>>,
     /// 已加载到 `bubble_picture` 的表情包名称（避免同一张图每帧重新读盘解码）。
     bubble_image_key: RefCell<Option<String>>,
     /// 可用本地表情包目录（描述表 + 存在的 png；缺图条目不进目录）。
@@ -626,7 +626,20 @@ impl PetInstance {
         let attrs = gtk4::pango::AttrList::new();
         attrs.insert(gtk4::pango::AttrFontDesc::new(&font_desc));
 
-        let bubble_label = configure_bubble_label(max_chars, &attrs);
+        // 只过渡正文，气泡外框、进度控件和配图保留原来的对象和点击目标。
+        // GtkStack 负责帧时钟、尺寸插值和系统“关闭动画”偏好。
+        let bubble_text = gtk4::Stack::new();
+        bubble_text.set_can_target(false);
+        bubble_text.set_hhomogeneous(false);
+        bubble_text.set_vhomogeneous(false);
+        bubble_text.set_interpolate_size(true);
+        bubble_text.set_transition_duration(180);
+        bubble_text.set_transition_type(gtk4::StackTransitionType::Crossfade);
+        let bubble_labels = std::array::from_fn(|_| {
+            let label = configure_bubble_label(max_chars, &attrs);
+            bubble_text.add_child(&label);
+            label
+        });
 
         // GtkPicture 的自然尺寸会把高分辨率原图撑到气泡外，按显示尺寸解码。
         let image_px = (whisper_px * pet_font::BUBBLE_METRICS.img_width)
@@ -647,7 +660,7 @@ impl PetInstance {
         bubble_box.set_vexpand(false);
         bubble_box.set_can_target(false);
         bubble_box.append(&bubble_picture);
-        bubble_box.append(&bubble_label);
+        bubble_box.append(&bubble_text);
 
         let bubble_class = format!(
             "dsh-pet-bubble-{}",
@@ -754,7 +767,8 @@ impl PetInstance {
             progress_ui,
             bubble_box,
             bubble_picture,
-            bubble_label,
+            bubble_text,
+            bubble_labels,
             bubble_provider,
             available_idles,
             anim: RefCell::new(AnimState {
@@ -776,7 +790,6 @@ impl PetInstance {
             }),
             work_status: RefCell::new(WorkStatusSnapshot::default()),
             bubble_state: RefCell::new(BubbleState::new()),
-            bubble_render_key: RefCell::new(None),
             bubble_image_key: RefCell::new(None),
             memes: meme_catalog,
             meme_popup: RefCell::new(None),
@@ -1284,8 +1297,6 @@ impl PetInstance {
             if self.bubble_box.is_visible() || self.bubble_strip.is_visible() {
                 self.bubble_box.set_visible(false);
                 self.bubble_strip.set_visible(false);
-                self.bubble_label.set_text("");
-                *self.bubble_render_key.borrow_mut() = None;
             }
             self.sync_bubble_image(None);
             self.bubble_box.set_can_target(false);
@@ -1300,10 +1311,20 @@ impl PetInstance {
             && text.as_deref().is_some_and(|text| !text.is_empty());
         if displayable {
             let text = text.unwrap_or_default();
-            let key = (slot, text.clone(), clickable);
-            if self.bubble_render_key.borrow().as_ref() != Some(&key) {
-                *self.bubble_render_key.borrow_mut() = Some(key);
-                self.bubble_label.set_text(&text);
+            let [a, b] = &self.bubble_labels;
+            let (current, next) =
+                if self.bubble_text.visible_child().as_ref() == Some(a.upcast_ref()) {
+                    (a, b)
+                } else {
+                    (b, a)
+                };
+            if current.text().as_str() != text {
+                if self.bubble_text.is_mapped() {
+                    next.set_text(&text);
+                    self.bubble_text.set_visible_child(next);
+                } else {
+                    current.set_text(&text);
+                }
             }
             self.sync_bubble_image(image.as_deref());
             self.bubble_box.set_can_target(clickable);
@@ -1314,12 +1335,10 @@ impl PetInstance {
             self.update_bubble_rect();
         } else {
             if self.bubble_box.is_visible() || self.bubble_strip.is_visible() {
-                self.bubble_label.set_text("");
                 self.bubble_box.set_visible(false);
                 self.bubble_strip.set_visible(false);
             }
             self.sync_bubble_image(None);
-            *self.bubble_render_key.borrow_mut() = None;
             self.bubble_box.set_can_target(false);
             self.bubble_clickable.set(false);
             self.bubble_rect.set(None);
