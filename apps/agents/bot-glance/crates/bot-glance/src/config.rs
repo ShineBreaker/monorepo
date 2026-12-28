@@ -837,7 +837,7 @@ mod tests {
         clear_pet_position, save_pet_position, save_widget_position, AdditionalBackendConfig,
         CompanionMode, Config, ConfigError,
     };
-    use crate::i18n::locale::read_language_setting;
+    use crate::i18n::read_language_setting;
     use std::collections::{BTreeMap, HashMap};
     use std::error::Error;
     use std::fs;

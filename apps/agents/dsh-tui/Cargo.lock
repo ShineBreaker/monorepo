@@ -519,12 +519,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dsh-i18n"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde_json",
+]
+
+[[package]]
 name = "dsh-tui"
 version = "0.1.0"
 dependencies = [
  "async-channel",
  "base64 0.23.1",
  "crossterm",
+ "dsh-i18n",
  "futures-util",
  "libc",
  "log",

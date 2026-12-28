@@ -1,0 +1,11 @@
+[package]
+name = "dsh-i18n"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96"
+license-file = "LICENSE"
+description = "Shared bilingual i18n runtime: locale, catalog, interpolation and localized messages"
+
+[dependencies]
+log = "0.4"
+serde_json = "1"

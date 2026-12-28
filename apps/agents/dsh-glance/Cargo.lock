@@ -251,6 +251,7 @@ dependencies = [
  "async-channel",
  "base64",
  "cc",
+ "dsh-i18n",
  "futures-util",
  "gdk4-wayland-sys",
  "gio",
@@ -267,6 +268,14 @@ dependencies = [
  "toml",
  "url",
  "webkit6",
+]
+
+[[package]]
+name = "dsh-i18n"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde_json",
 ]
 
 [[package]]

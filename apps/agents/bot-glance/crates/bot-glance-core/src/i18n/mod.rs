@@ -1,16 +1,10 @@
-//! Rust 侧多语言核心：编译期内嵌语言目录、翻译查找、参数插值与进程语言解析。
+//! 项目语言目录与共享多语言运行时的绑定：字典内容在本项目，语言/目录/插值/消息运行时在 `dsh-i18n`。
 
-pub mod locale;
-pub mod message;
-
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::path::Path;
 use std::sync::OnceLock;
 
-pub use locale::{resolve_locale, resolve_process_locale, Locale};
-pub use message::{Argument, Localizable, LocalizedMessage};
+use dsh_i18n::{Catalog, CatalogSource};
 
-/// 各语言的分组文件：迁移组只编辑自己组的两个 JSON。新增分组或语言时同步登记。
 const ZH_CN_GROUPS: [(&str, &str); 5] = [
     ("core", include_str!("locales/zh-CN/core.json")),
     (
@@ -32,122 +26,103 @@ const EN_GROUPS: [(&str, &str); 5] = [
     ("pet_b", include_str!("locales/en/pet_b.json")),
 ];
 
-/// 进程当前生效的语言；仅在 `main()` 启动最早阶段由 [`set_active`] 写入一次。
-static ACTIVE: AtomicU8 = AtomicU8::new(0);
+/// 环境变量名：按方案覆盖配置里的界面语言。
+const LANGUAGE_OVERRIDE_ENV: &str = "BOT_GLANCE_LANG";
 
-struct Catalog {
-    zh_cn: HashMap<String, String>,
-    en: HashMap<String, String>,
-}
+/// 本项目语言目录的标记类型：`LocalizedMessage` 通过它取模板。
+pub struct ProjectCatalog;
 
-impl Catalog {
-    fn load() -> Self {
-        Self {
-            zh_cn: load_locale("zh-CN", &ZH_CN_GROUPS),
-            en: load_locale("en", &EN_GROUPS),
-        }
-    }
-
-    fn table(&self, locale: Locale) -> &HashMap<String, String> {
-        match locale {
-            Locale::ZhCn => &self.zh_cn,
-            Locale::En => &self.en,
-        }
-    }
-
-    /// 请求语言缺失时回退 `zh-CN`；两步都缺失返回 `None`。
-    fn get(&self, locale: Locale, key: &str) -> Option<&str> {
-        match locale {
-            Locale::ZhCn => self.zh_cn.get(key),
-            Locale::En => self.en.get(key).or_else(|| self.zh_cn.get(key)),
-        }
-        .map(String::as_str)
+impl CatalogSource for ProjectCatalog {
+    fn catalog() -> &'static Catalog {
+        static CATALOG: OnceLock<Catalog> = OnceLock::new();
+        CATALOG.get_or_init(|| Catalog::from_groups(&ZH_CN_GROUPS, &EN_GROUPS))
     }
 }
 
-fn load_locale(locale: &str, groups: &[(&str, &str)]) -> HashMap<String, String> {
-    let mut messages = HashMap::new();
-    for &(group, contents) in groups {
-        let entries: HashMap<String, String> = serde_json::from_str(contents)
-            .unwrap_or_else(|error| panic!("i18n catalog {locale}/{group} is invalid: {error}"));
-        messages.extend(entries);
-    }
-    messages
+pub type LocalizedMessage = dsh_i18n::LocalizedMessage<ProjectCatalog>;
+pub type Argument = dsh_i18n::Argument<ProjectCatalog>;
+
+pub use dsh_i18n::{active, set_active, Locale};
+
+/// 实现者提供可本地化的结构化消息，供展示点按当前语言渲染。
+pub trait Localizable {
+    fn localize(&self) -> LocalizedMessage;
 }
 
-fn catalog() -> &'static Catalog {
-    static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(Catalog::load)
+/// 按优先级解析语言：`BOT_GLANCE_LANG` > `config.toml` 的 `[ui].language` > 系统 locale > `zh-CN`。
+/// `configured` 由 [`read_language_setting`] 或 `Config::load` 归一化；只有精确值
+/// `"auto"` 才读取系统 locale，非法值按缺失处理并回退 `zh-CN`。
+pub fn resolve_locale(configured: &str, env_lookup: &dyn Fn(&str) -> Option<String>) -> Locale {
+    dsh_i18n::resolve_locale(LANGUAGE_OVERRIDE_ENV, configured, env_lookup)
 }
 
-fn translate(catalog: &Catalog, locale: Locale, key: &str) -> String {
-    catalog.get(locale, key).unwrap_or(key).to_owned()
-}
-
-fn template(locale: Locale, key: &str) -> String {
-    translate(catalog(), locale, key)
-}
-
-fn interpolate(locale: Locale, key: &str, args: &[(&str, &str)]) -> String {
-    let template = template(locale, key);
-    message::interpolate(&template, args)
-}
-
-/// 当前进程生效的语言；未调用 [`set_active`] 时默认 `zh-CN`。
-pub fn active() -> Locale {
-    match ACTIVE.load(Ordering::SeqCst) {
-        1 => Locale::En,
-        _ => Locale::ZhCn,
-    }
-}
-
-/// 设置进程生效语言；仅由 `main()` 在创建任何界面线程之前调用。
-pub fn set_active(locale: Locale) {
-    let value = match locale {
-        Locale::ZhCn => 0,
-        Locale::En => 1,
+/// 启动早期只读解析 `[ui].language`：缺文件、解析失败、缺键或非法值都按 `"zh-CN"`；
+/// 不创建默认文件，也不改写原文件。
+pub fn read_language_setting(path: impl AsRef<Path>) -> String {
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        return Locale::DEFAULT.id().to_owned();
     };
-    ACTIVE.store(value, Ordering::SeqCst);
+    let Ok(document) = toml::from_str::<toml::Value>(&contents) else {
+        return Locale::DEFAULT.id().to_owned();
+    };
+    let language = document
+        .get("ui")
+        .and_then(toml::Value::as_table)
+        .and_then(|ui| ui.get("language"))
+        .and_then(toml::Value::as_str);
+    match language {
+        Some("zh-CN") => "zh-CN".to_owned(),
+        Some("en") => "en".to_owned(),
+        Some("auto") => "auto".to_owned(),
+        _ => Locale::DEFAULT.id().to_owned(),
+    }
+}
+
+/// 启动最早阶段解析进程语言：读取环境变量覆盖和原始配置文件里的 `[ui].language`，不创建或改写文件。
+pub fn resolve_process_locale(
+    env_lookup: &dyn Fn(&str) -> Option<String>,
+    config_path: &Path,
+) -> Locale {
+    let configured = read_language_setting(config_path);
+    resolve_locale(&configured, env_lookup)
 }
 
 /// 用当前生效语言翻译 `key`；缺 key 回退 `zh-CN`，再缺失返回 `key` 本身。
 pub fn t(key: &str) -> String {
-    template(active(), key)
+    ProjectCatalog::catalog().translate(active(), key)
 }
 
 /// 用当前生效语言翻译 `key` 并替换 `{name}` 占位符；缺参保留原样。
 pub fn t_args(key: &str, args: &[(&str, &str)]) -> String {
-    interpolate(active(), key, args)
+    ProjectCatalog::catalog().interpolate(active(), key, args)
 }
 
 /// 按指定语言翻译 `key`；查找顺序为 `locale -> zh-CN -> key`。
 pub fn t_in(locale: Locale, key: &str) -> String {
-    template(locale, key)
+    ProjectCatalog::catalog().translate(locale, key)
 }
 
 /// 按指定语言翻译并插值；缺参保留原样。
 pub fn t_args_in(locale: Locale, key: &str, args: &[(&str, &str)]) -> String {
-    interpolate(locale, key, args)
+    ProjectCatalog::catalog().interpolate(locale, key, args)
 }
 
 /// 指定语言的字典是否直接包含 `key`。
 pub fn has_key(locale: Locale, key: &str) -> bool {
-    catalog().table(locale).contains_key(key)
-}
-
-/// 供 [`LocalizedMessage::render`] 按字面量 key 取模板，避免核心实现里出现动态公共 API 调用。
-pub(crate) fn render_template(locale: Locale, key: &str) -> String {
-    template(locale, key)
+    ProjectCatalog::catalog().table(locale).contains_key(key)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        active, has_key, t, t_args, t_args_in, t_in, translate, Catalog, Locale, EN_GROUPS,
-        ZH_CN_GROUPS,
+        active, has_key, resolve_locale, resolve_process_locale, t, t_args, t_args_in, t_in,
+        Locale, EN_GROUPS, ZH_CN_GROUPS,
     };
     use serde::de::Error as _;
     use std::collections::{BTreeSet, HashMap, HashSet};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Entries(Vec<(String, String)>);
 
@@ -384,25 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn lookup_falls_back_from_requested_locale_to_zh_cn_to_key() {
-        let mut zh_cn = HashMap::new();
-        zh_cn.insert("core.sample".to_owned(), "示例".to_owned());
-        let catalog = Catalog {
-            zh_cn,
-            en: HashMap::new(),
-        };
-        assert_eq!(translate(&catalog, Locale::En, "core.sample"), "示例");
-        assert_eq!(
-            translate(&catalog, Locale::En, "core.missing"),
-            "core.missing"
-        );
-        assert_eq!(
-            translate(&catalog, Locale::ZhCn, "core.missing"),
-            "core.missing"
-        );
-    }
-
-    #[test]
     fn lookup_apis_interpolate_in_the_requested_locale_and_keep_missing_values() {
         assert_eq!(
             t_args_in(
@@ -446,5 +402,140 @@ mod tests {
         );
         assert_eq!(t("core.missing"), "core.missing");
         assert!(!has_key(Locale::En, "core.missing"));
+    }
+
+    static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
+
+    struct TempConfig {
+        root: PathBuf,
+        path: PathBuf,
+    }
+
+    impl TempConfig {
+        fn new(contents: Option<&str>) -> Self {
+            let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+            let root = std::env::temp_dir().join(format!(
+                "bot-glance-i18n-locale-{}-{id}",
+                std::process::id()
+            ));
+            let path = root.join("config.toml");
+            if let Some(contents) = contents {
+                fs::create_dir_all(&root).expect("create temporary config directory");
+                fs::write(&path, contents).expect("write temporary config");
+            }
+            Self { root, path }
+        }
+
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempConfig {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let values: HashMap<String, String> = pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect();
+        move |key: &str| values.get(key).cloned()
+    }
+
+    #[test]
+    fn environment_override_uses_bot_glance_lang() {
+        assert_eq!(
+            resolve_locale("zh-CN", &lookup(&[("BOT_GLANCE_LANG", "en")])),
+            Locale::En
+        );
+        assert_eq!(
+            resolve_locale("en", &lookup(&[("BOT_GLANCE_LANG", "zh-CN")])),
+            Locale::ZhCn
+        );
+    }
+
+    #[test]
+    fn process_locale_reads_raw_config_without_writing_and_defaults_to_zh_cn() {
+        let missing = TempConfig::new(None);
+        assert_eq!(
+            resolve_process_locale(&lookup(&[]), missing.path()),
+            Locale::ZhCn
+        );
+        assert!(
+            !missing.path().exists(),
+            "locale resolution must not create the config file"
+        );
+        assert_eq!(
+            resolve_process_locale(&lookup(&[("BOT_GLANCE_LANG", "en")]), missing.path()),
+            Locale::En
+        );
+        assert!(
+            !missing.path().exists(),
+            "locale resolution must stay side-effect free"
+        );
+
+        let old = TempConfig::new(Some("[widget]\nsize = 52\n"));
+        assert_eq!(
+            resolve_process_locale(&lookup(&[]), old.path()),
+            Locale::ZhCn
+        );
+
+        let en = TempConfig::new(Some("[ui]\nlanguage = \"en\"\n"));
+        assert_eq!(resolve_process_locale(&lookup(&[]), en.path()), Locale::En);
+        assert_eq!(
+            resolve_process_locale(&lookup(&[("LANG", "zh_CN.UTF-8")]), en.path()),
+            Locale::En
+        );
+        assert_eq!(
+            resolve_process_locale(&lookup(&[("BOT_GLANCE_LANG", "zh-CN")]), en.path()),
+            Locale::ZhCn
+        );
+
+        let auto = TempConfig::new(Some("[ui]\nlanguage = \"auto\"\n"));
+        assert_eq!(
+            resolve_process_locale(&lookup(&[("LANG", "en_US.UTF-8")]), auto.path()),
+            Locale::En
+        );
+        assert_eq!(
+            resolve_process_locale(&lookup(&[("LANG", "zh_CN.UTF-8")]), auto.path()),
+            Locale::ZhCn
+        );
+        assert_eq!(
+            resolve_process_locale(
+                &lookup(&[("BOT_GLANCE_LANG", "auto"), ("LANG", "en_US.UTF-8")]),
+                auto.path()
+            ),
+            Locale::En
+        );
+        assert_eq!(
+            resolve_process_locale(
+                &lookup(&[("BOT_GLANCE_LANG", "fr"), ("LANG", "en_US.UTF-8")]),
+                auto.path()
+            ),
+            Locale::En,
+            "an unrecognized env override falls through to the config value"
+        );
+
+        let invalid = TempConfig::new(Some("[ui]\nlanguage = \"fr\"\n"));
+        assert_eq!(
+            resolve_process_locale(&lookup(&[("LANG", "en_US.UTF-8")]), invalid.path()),
+            Locale::ZhCn,
+            "illegal config value must not trigger system detection"
+        );
+
+        let malformed = TempConfig::new(Some("[ui\n"));
+        assert_eq!(
+            resolve_process_locale(&lookup(&[]), malformed.path()),
+            Locale::ZhCn
+        );
+
+        let non_string = TempConfig::new(Some("[ui]\nlanguage = 1\n"));
+        assert_eq!(
+            resolve_process_locale(&lookup(&[]), non_string.path()),
+            Locale::ZhCn
+        );
     }
 }
