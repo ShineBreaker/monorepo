@@ -230,6 +230,9 @@ pub enum BotEvent {
         /// 事件来源的可读标题（如会话/线程标题）；缺省时由 UI 按 Bot 档案回退。
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
+        /// 事件自带的安全任务摘要（如工具级人话文案）；缺省时 UI 用本地台词池。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<String>,
     },
     StreamDelta {
         backend: BackendId,
@@ -835,6 +838,7 @@ mod tests {
                 state: BotRunState::Working,
                 summary: "working".to_string(),
                 title: None,
+                task: None,
             };
             let _ = sender.try_send(event);
             drop(sender);
@@ -918,6 +922,7 @@ mod tests {
                 state: BotRunState::NeedsInput,
                 summary: "waiting for approval".to_string(),
                 title: None,
+                task: None,
             },
             BotEvent::StreamDelta {
                 backend: BackendId::Dsh,
@@ -1127,6 +1132,7 @@ mod tests {
                 state: BotRunState::Working,
                 summary: "working".to_string(),
                 title: None,
+                task: None,
             }
         );
     }

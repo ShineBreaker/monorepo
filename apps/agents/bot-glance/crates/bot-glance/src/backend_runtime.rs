@@ -204,13 +204,18 @@ impl<'a> EventBot<'a> {
         self
     }
 
-    pub(crate) fn name(&self) -> &str {
+    /// 展示名：Bot 档案名 → 事件标题 → 本地化的「未命名会话」。
+    ///
+    /// 事件 id 是线程/会话的内部标识（Alma 线程 id 形如 UUID），没有标题时宁可显示
+    /// 通用占位名，也不把裸 id 摆给用户看。
+    pub(crate) fn name(&self) -> String {
         self.profile
             .as_ref()
-            .map(|bot| bot.name.as_str())
-            .filter(|name| !name.trim().is_empty())
+            .map(|bot| bot.name.trim())
+            .filter(|name| !name.is_empty())
             .or(self.title)
-            .unwrap_or(self.event_id)
+            .map(str::to_owned)
+            .unwrap_or_else(|| i18n::t("wt.bot.untitled"))
     }
 
     pub(crate) fn conversation(&self) -> Option<String> {
@@ -348,6 +353,17 @@ pub fn should_keep_bot_work_phrase(
         && !current.is_some_and(WorkState::is_terminal)
         && !target_changed
         && within_interval
+}
+
+/// 别的会话正在等待/终态时，是否忽略这条低优先级工作态事件：跨会话高频消息
+/// （如另一个线程的 `message_added`）不该把等待或终态从气泡上挤掉。
+pub fn should_ignore_bot_work_update(
+    active: bool,
+    current: Option<WorkState>,
+    other_session: bool,
+    next: WorkState,
+) -> bool {
+    active && other_session && current.is_some_and(|current| current.priority() > next.priority())
 }
 
 /// 流式增量是否应重新点亮工作态：仅在尚未进入工作态或切换到另一会话时；
@@ -1715,9 +1731,14 @@ mod tests {
             .with_title(Some("Monorepo 结构梳理与优化建议"));
         assert_eq!(titled.name(), "Monorepo 结构梳理与优化建议");
         let blank = EventBot::lookup(BackendId::Alma, "thread-123").with_title(Some("   "));
-        assert_eq!(blank.name(), "thread-123");
+        assert_eq!(
+            blank.name(),
+            crate::i18n::t("wt.bot.untitled"),
+            "没有标题时不显示裸线程 id"
+        );
         let untitled = EventBot::lookup(BackendId::Alma, "thread-123");
-        assert_eq!(untitled.name(), "thread-123");
+        assert_eq!(untitled.name(), crate::i18n::t("wt.bot.untitled"));
+        assert_ne!(untitled.name(), "thread-123");
     }
 
     #[test]
@@ -1820,6 +1841,47 @@ mod tests {
                 bot_id: "helper".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn cross_session_lower_priority_updates_do_not_displace_waiting_or_terminal() {
+        // 别的会话正在等待/终态：低优先级的工作态事件被忽略，等待与终态不被挤掉。
+        for held in [WorkState::Waiting, WorkState::Success, WorkState::Error] {
+            for incoming in [WorkState::Working, WorkState::Thinking, WorkState::Result] {
+                assert!(should_ignore_bot_work_update(
+                    true,
+                    Some(held),
+                    true,
+                    incoming
+                ));
+            }
+        }
+        // 同会话（等待后继续干活）与新事件优先级更高时照常更新。
+        assert!(!should_ignore_bot_work_update(
+            true,
+            Some(WorkState::Waiting),
+            false,
+            WorkState::Working
+        ));
+        assert!(!should_ignore_bot_work_update(
+            true,
+            Some(WorkState::Working),
+            true,
+            WorkState::Waiting
+        ));
+        assert!(!should_ignore_bot_work_update(
+            true,
+            Some(WorkState::Working),
+            true,
+            WorkState::Error
+        ));
+        // 尚未点亮时永远照常点亮。
+        assert!(!should_ignore_bot_work_update(
+            false,
+            None,
+            true,
+            WorkState::Working
+        ));
     }
 
     #[test]
@@ -2349,6 +2411,7 @@ mod tests {
                 state: BotRunState::Done,
                 summary: "done".to_owned(),
                 title: None,
+                task: None,
             })
         );
 

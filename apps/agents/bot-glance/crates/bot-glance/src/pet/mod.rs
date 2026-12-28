@@ -2579,6 +2579,8 @@ pub struct PetWorld {
     bot_phrase_rotated_at: Cell<Option<Instant>>,
     bot_last_phrase: RefCell<Option<String>>,
     bot_phrase_cursor: Cell<usize>,
+    /// 事件自带的工具级安全摘要（`StatusChanged.task`）；有值时气泡显示它，不再轮换气氛台词。
+    bot_work_task: RefCell<Option<String>>,
 }
 
 /// 解析素材根与用户覆盖根：下载到 bot-glance 管理目录的素材不叠加 dsh-pet 的用户主配置（
@@ -2707,6 +2709,7 @@ impl PetWorld {
             bot_phrase_rotated_at: Cell::new(None),
             bot_last_phrase: RefCell::new(None),
             bot_phrase_cursor: Cell::new(0),
+            bot_work_task: RefCell::new(None),
         });
         let instances = build_instances(&world, specs, config, &roots, layer, layer_name, screen);
         if instances.is_empty() {
@@ -3261,7 +3264,15 @@ impl PetWorld {
                 state,
                 summary,
                 title,
-            } => self.on_bot_status(*backend, bot_id, *state, summary, title.as_deref()),
+                task,
+            } => self.on_bot_status(
+                *backend,
+                bot_id,
+                *state,
+                summary,
+                title.as_deref(),
+                task.as_deref(),
+            ),
             BotEvent::StreamDelta {
                 backend,
                 run_id,
@@ -3320,6 +3331,7 @@ impl PetWorld {
         state: BotRunState,
         summary: &str,
         title: Option<&str>,
+        task: Option<&str>,
     ) {
         let now = Instant::now();
         let host = self.ensure_toast_host();
@@ -3340,7 +3352,7 @@ impl PetWorld {
         let conversation_id = bot.conversation();
         if let Some(notice) = crate::widget::toast_notice_from_bot(
             backend,
-            bot.name(),
+            &bot.name(),
             bot_id,
             conversation_id.as_deref(),
             state,
@@ -3356,19 +3368,48 @@ impl PetWorld {
             self.reset_bot_work_status(now);
             return;
         };
-        // 同处于进行中且距上次换句不足轮换间隔时只跟随档位动画，保持当前台词稳定，
-        // 避免高频事件（档位切换、重复状态）把气泡闪成走马灯。
+        // 别的会话正在等待/终态时，低优先级的工作态事件不能把它挤掉（也不闪回）；
+        // 跨会话高频消息只在优先级更高或同一会话时才允许更新气泡。
         let session = conversation_id.as_deref().unwrap_or(bot_id);
         let target = crate::window_router::BackendWindowTarget::bot(
             backend,
             bot_id.to_owned(),
             conversation_id.clone(),
         );
+        let current_session = self.bot_work_session.borrow().clone();
+        let other_session = current_session
+            .as_deref()
+            .is_some_and(|current| current != session);
+        if crate::backend_runtime::should_ignore_bot_work_update(
+            self.bot_work_active.get(),
+            current,
+            other_session,
+            next_state,
+        ) {
+            return;
+        }
+        // 同处于进行中且距上次换句不足轮换间隔时只跟随档位动画，保持当前台词稳定，
+        // 避免高频事件（档位切换、重复状态）把气泡闪成走马灯。
         let target_changed = self.bot_work_target.borrow().as_ref() != Some(&target);
         let within_interval = self
             .bot_phrase_rotated_at
             .get()
             .is_some_and(|prev| now.duration_since(prev) < BOT_WORK_ROTATE_INTERVAL);
+        let task = task.map(str::trim).filter(|task| !task.is_empty());
+        // 事件自带工具摘要时：先把任务文案落到当前档位（同档位换工具也更新文字），
+        // 台词轮换让位给具体工具文案，等下一次抽台词再恢复。
+        if let Some(task) = task {
+            if self.bot_work_task.borrow().as_deref() != Some(task) {
+                self.publish_bot_work_task(
+                    next_state,
+                    task,
+                    Some(session),
+                    Some(target.clone()),
+                    now,
+                );
+                return;
+            }
+        }
         if crate::backend_runtime::should_keep_bot_work_phrase(
             self.bot_work_active.get(),
             current,
@@ -3377,6 +3418,11 @@ impl PetWorld {
             within_interval,
         ) {
             self.update_bot_work_state(next_state, now);
+            // 台词保持不动，但点击目标跟随当前会话，避免高亮旧会话。
+            if other_session {
+                *self.bot_work_target.borrow_mut() = Some(target);
+                *self.bot_work_session.borrow_mut() = Some(session.to_owned());
+            }
             return;
         }
         self.publish_bot_work_phrase(next_state, Some(session), Some(target), now);
@@ -3417,6 +3463,7 @@ impl PetWorld {
         self.bot_phrase_cursor.set(cursor.wrapping_add(1));
         self.bot_phrase_rotated_at.set(Some(now));
         *self.bot_last_phrase.borrow_mut() = Some(phrase.clone());
+        *self.bot_work_task.borrow_mut() = None;
         self.bot_work_active.set(true);
         self.bot_work_state.set(Some(work_state));
         if let Some(target) = target {
@@ -3458,10 +3505,44 @@ impl PetWorld {
             WorkState::Thinking | WorkState::Working | WorkState::Result
         ) && elapsed >= BOT_WORK_ROTATE_INTERVAL
         {
+            // 有工具级摘要时保持具体任务文案，不轮换气氛台词（避免每 6 秒把工具文案闪掉）。
+            if self.bot_work_task.borrow().is_some() {
+                return;
+            }
             // 持续运行期间每 6 秒自动换一句有趣的人性化台词，思考/阶段完成后平滑并入干活态。
             let next_state = WorkState::Working;
             self.publish_bot_work_phrase(next_state, None, None, now);
         }
+    }
+
+    /// 用事件自带的工具摘要点亮/更新工作气泡：同档位也换文字，但不重抽台词、不换动画。
+    fn publish_bot_work_task(
+        &self,
+        work_state: WorkState,
+        task: &str,
+        session_id: Option<&str>,
+        target: Option<crate::window_router::BackendWindowTarget>,
+        now: Instant,
+    ) {
+        *self.bot_work_task.borrow_mut() = Some(task.to_owned());
+        self.bot_work_active.set(true);
+        self.bot_work_state.set(Some(work_state));
+        if let Some(target) = target {
+            *self.bot_work_target.borrow_mut() = Some(target);
+        }
+        if let Some(id) = session_id {
+            *self.bot_work_session.borrow_mut() = Some(id.to_owned());
+        }
+        let session = self.bot_work_session.borrow().clone();
+        *self.work_snapshot.borrow_mut() = WorkStatusSnapshot {
+            state: Some(work_state),
+            task: Some(task.to_owned()),
+            session_id: session,
+            ts: 0,
+        };
+        self.bot_phrase_rotated_at.set(Some(now));
+        self.work_tick.set(self.work_tick.get().wrapping_add(1));
+        self.dispatch_work_snapshot(now);
     }
 
     fn clear_bot_work_tracker(&self) {
@@ -3470,6 +3551,7 @@ impl PetWorld {
         *self.bot_work_target.borrow_mut() = None;
         self.bot_phrase_rotated_at.set(None);
         *self.bot_work_session.borrow_mut() = None;
+        *self.bot_work_task.borrow_mut() = None;
     }
 
     fn reset_bot_work_status(&self, now: Instant) {

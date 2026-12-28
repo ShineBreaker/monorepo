@@ -10,7 +10,8 @@
         "crates/bot-glance-dsh-adapter/src/work_status.rs",
         "crates/bot-glance-core/src/status.rs",
         "crates/bot-glance-core/src/pet_assets.rs",
-        "crates/bot-glance-core/src/pet.rs"
+        "crates/bot-glance-core/src/pet.rs",
+        "crates/bot-glance-core/src/tool_summary.rs"
       ]
     },
     "normalize": ["^crates\\/bot-glance(?:-core|-dsh-adapter)?\\/src\\/"],

@@ -7,13 +7,11 @@
 
 use super::status::{WorkState, WorkStatusSnapshot, WorkStatusStore};
 use crate::dsh_client::{FallbackUpdate, SessionMeta, WorkEvent};
-use crate::i18n::{t, t_args};
 use bot_glance_dsh_adapter::work_status::{
     current_task_from_todo, goal_update_action, is_group_relay_post_message,
-    is_group_relay_tool_call, reduce_work_status, TurnContext, GOAL_UPDATE_TOOL, GROUP_RELAY_TOOL,
-    TASK_TEXT_MAX,
+    is_group_relay_tool_call, reduce_work_status, TurnContext, GOAL_UPDATE_TOOL,
 };
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
@@ -243,243 +241,16 @@ fn tool_call_id_of(data: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-// ---- 最小工具详情（完整文案表按规格 D20 可推迟；账本测试不依赖文案表） ----
+// ---- 工具详情：文案表与安全摘要统一在 core::tool_summary（Alma 路径共用同一份实现） ----
 
-const SILENT_TOOLS: [&str; 7] = [
-    "todo_write",
-    "ask_user_question",
-    "create_goal",
-    "get_goal",
-    "update_goal",
-    "exit_plan_mode",
-    GROUP_RELAY_TOOL,
-];
-const MAX_ARGS_CHARS: usize = 64 * 1024;
-const TARGET_DISPLAY_MAX: usize = 20;
-const TARGET_MAX: usize = 22;
-
-fn parse_tool_args(raw: Option<&Value>) -> Option<Map<String, Value>> {
-    match raw? {
-        Value::Object(map) => Some(map.clone()),
-        Value::String(text) => {
-            if text.is_empty() || text.chars().count() > MAX_ARGS_CHARS {
-                return None;
-            }
-            match serde_json::from_str::<Value>(text) {
-                Ok(Value::Object(map)) => Some(map),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
-fn first_str(args: Option<&Map<String, Value>>, keys: &[&str]) -> Option<String> {
-    let args = args?;
-    for key in keys {
-        if let Some(value) = args.get(*key).and_then(Value::as_str) {
-            let trimmed = value.trim();
-            if !trimmed.is_empty() {
-                return Some(trimmed.to_owned());
-            }
-        }
-    }
-    None
-}
-
-fn compact_path(raw: &str) -> String {
-    let normalized = raw.replace('\\', "/");
-    let trimmed = normalized.trim_end_matches('/');
-    if trimmed.chars().count() <= TARGET_MAX {
-        return trimmed.to_owned();
-    }
-    trimmed
-        .rsplit('/')
-        .find(|part| !part.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| trimmed.to_owned())
-}
-
-fn query_target(args: Option<&Map<String, Value>>) -> Option<String> {
-    let args = args?;
-    if let Some(Value::Array(items)) = args.get("queries") {
-        for item in items {
-            if let Some(text) = item.as_str() {
-                let trimmed = text.trim();
-                if !trimmed.is_empty() {
-                    return Some(trimmed.to_owned());
-                }
-            }
-        }
-        return None;
-    }
-    first_str(Some(args), &["queries", "query"])
-}
-
-fn files_target(args: Option<&Map<String, Value>>) -> Option<String> {
-    let args = args?;
-    let Value::Array(items) = args.get("files")? else {
-        return None;
-    };
-    for item in items {
-        let Some(object) = item.as_object() else {
-            continue;
-        };
-        for key in ["path", "description"] {
-            if let Some(text) = object.get(key).and_then(Value::as_str) {
-                let trimmed = text.trim();
-                if !trimmed.is_empty() {
-                    return Some(trimmed.to_owned());
-                }
-            }
-        }
-    }
-    None
-}
-
-fn url_host(raw: &str) -> Option<String> {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return None;
-    }
-    let rest = match raw.find("://") {
-        Some(index) => &raw[index + 3..],
-        None => raw,
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = authority
-        .rsplit('@')
-        .next()
-        .unwrap_or(authority)
-        .split(':')
-        .next()
-        .unwrap_or(authority);
-    if host.is_empty() {
-        None
-    } else {
-        Some(host.to_owned())
-    }
-}
-
-fn pwsh_detail(args: Option<&Map<String, Value>>) -> Option<String> {
-    let command = first_str(args, &["command"])?;
-    if command.contains(';')
-        || command.contains('|')
-        || command.contains("&&")
-        || command.contains('\n')
-        || command.contains('\r')
-    {
-        return None;
-    }
-    let token = command.split_whitespace().next()?;
-    let valid = token.chars().count() >= 2
-        && token
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic())
-        && token
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
-    if !valid {
-        return None;
-    }
-    if token.chars().count() > TARGET_DISPLAY_MAX {
-        return Some(t("pb.watch.pwsh_long"));
-    }
-    Some(t_args("pb.watch.pwsh_short", &[("token", token)]))
-}
-
-fn clip_task(text: &str) -> String {
-    if text.chars().count() > TASK_TEXT_MAX {
-        let prefix: String = text.chars().take(TASK_TEXT_MAX).collect();
-        t_args("pb.task.truncated", &[("prefix", prefix.as_str())])
-    } else {
-        text.to_owned()
-    }
-}
-
+/// DSH `tool/call` 事件 → 安全摘要文案（只给人话档位名，不含路径/命令/搜索词/正文）。
 fn tool_detail_from_event(data: &Value) -> Option<String> {
     let name = data
         .get("name")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())?;
-    if SILENT_TOOLS.contains(&name) {
-        return None;
-    }
-    let args = parse_tool_args(data.get("arguments"));
-    let detail = match name {
-        "pwsh" => pwsh_detail(args.as_ref())?,
-        "read" | "read_image" | "write" | "edit" | "str_replace_editor" => {
-            let target = first_str(args.as_ref(), &["file_path", "filePath", "path"])?;
-            let target = compact_path(&target);
-            if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some(match name {
-                    "read" | "read_image" => t("pb.watch.read_long"),
-                    "write" => t("pb.watch.write_long"),
-                    _ => t("pb.watch.edit_long"),
-                });
-            }
-            match name {
-                "read" | "read_image" => {
-                    t_args("pb.watch.read_target", &[("target", target.as_str())])
-                }
-                "write" => t_args("pb.watch.write_target", &[("target", target.as_str())]),
-                _ => t_args("pb.watch.edit_target", &[("target", target.as_str())]),
-            }
-        }
-        "glob" | "grep" => {
-            let target = first_str(args.as_ref(), &["pattern", "path"])?;
-            if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some(t("pb.watch.find_long"));
-            }
-            t_args("pb.watch.find_target", &[("target", target.as_str())])
-        }
-        "web_fetch" => {
-            let target = first_str(args.as_ref(), &["url"]).and_then(|url| url_host(&url))?;
-            if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some(t("pb.watch.fetch_long"));
-            }
-            t_args("pb.watch.fetch_target", &[("target", target.as_str())])
-        }
-        "web_search" => {
-            let target = query_target(args.as_ref())?;
-            if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some(t("pb.watch.search_long"));
-            }
-            t_args("pb.watch.search_target", &[("target", target.as_str())])
-        }
-        "present" => {
-            let target = compact_path(&files_target(args.as_ref())?);
-            if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some(t("pb.watch.present_long"));
-            }
-            t_args("pb.watch.present_target", &[("target", target.as_str())])
-        }
-        "subagent" | "subagent_fork" => {
-            let target = first_str(args.as_ref(), &["description"])?;
-            if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some(t("pb.watch.subagent_long"));
-            }
-            t_args("pb.watch.subagent_target", &[("target", target.as_str())])
-        }
-        "skill" => {
-            let target = first_str(args.as_ref(), &["name"])?;
-            if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some(t("pb.watch.skill_long"));
-            }
-            t_args("pb.watch.skill_target", &[("target", target.as_str())])
-        }
-        "workflow" => match first_str(args.as_ref(), &["name", "description"]) {
-            Some(target) if target.chars().count() <= TARGET_DISPLAY_MAX => {
-                t_args("pb.watch.workflow_target", &[("target", target.as_str())])
-            }
-            Some(_) => t("pb.watch.workflow_long"),
-            None => t("pb.watch.workflow_none"),
-        },
-        _ => t("pb.watch.unknown_tool"),
-    };
-    Some(clip_task(&detail))
+    bot_glance_core::tool_summary::tool_summary(name, data.get("arguments"))
 }
 
 /// 完成态 1.5s 延迟判定的待处理项。
@@ -1192,8 +963,9 @@ fn publish_key(snapshot: &WorkStatusSnapshot) -> String {
 mod tests {
     use super::*;
     use crate::dsh_client::{FallbackUpdate, SessionMeta, WorkEvent};
-    use crate::i18n::{t_args_in, t_in, Locale};
+    use crate::i18n::{t, t_args, t_args_in, t_in, Locale};
     use crate::pet::status::WorkState;
+    use bot_glance_core::tool_summary::{clip_task_in, TOOL_TASK_TEXT_MAX};
     use serde_json::{json, Value};
     use std::time::{Duration, Instant};
 
@@ -3296,23 +3068,21 @@ mod tests {
                 "name": "read",
                 "arguments": json!({ "file_path": "src/active.ts" }).to_string(),
             })),
-            Some(t_args(
-                "pb.watch.read_target",
-                &[("target", "src/active.ts")]
-            ))
+            Some(t_args("pb.watch.read_target", &[("target", "active.ts")])),
+            "文件只显示最后一段名字"
         );
         assert_eq!(
             t_args_in(
                 Locale::En,
                 "pb.watch.read_target",
-                &[("target", "src/active.ts")]
+                &[("target", "active.ts")]
             ),
-            "Looking at src/active.ts"
+            "Looking at active.ts"
         );
         assert_eq!(
             tool_detail_from_event(&json!({ "name": "read" })),
-            None,
-            "拿不到目标不覆盖已有文案"
+            Some(t("pb.watch.read_long")),
+            "拿不到目标时换档位兜底文案，不静默"
         );
         assert_eq!(
             tool_detail_from_event(&json!({ "name": "get_goal", "arguments": "{}" })),
@@ -3347,8 +3117,8 @@ mod tests {
                 "name": "pwsh",
                 "arguments": json!({ "command": "git status && npm test" }).to_string(),
             })),
-            None,
-            "复合命令不猜"
+            Some(t("pb.watch.pwsh_long")),
+            "复合命令不猜参数，只说在跑命令"
         );
         assert_eq!(
             tool_detail_from_event(&json!({
@@ -3378,18 +3148,20 @@ mod tests {
             Some(t("pb.watch.read_long"))
         );
         assert_eq!(t_in(Locale::En, "pb.watch.read_long"), "Checking the code");
-        // 文案本身超长按码点截断到 40 + 省略号
-        let clipped = clip_task(&"字".repeat(TASK_TEXT_MAX + 1));
-        assert_eq!(clipped.chars().count(), TASK_TEXT_MAX + 1);
-        let prefix = "字".repeat(TASK_TEXT_MAX);
+        // 文案本身超长按码点截断到 40 + 省略号（截断归 core::tool_summary 共用）。
+        let clipped = clip_task_in(Locale::ZhCn, &"字".repeat(TOOL_TASK_TEXT_MAX + 1));
+        assert_eq!(clipped.chars().count(), TOOL_TASK_TEXT_MAX + 1);
+        let prefix = "字".repeat(TOOL_TASK_TEXT_MAX);
         assert_eq!(
             clipped,
             t_args("pb.task.truncated", &[("prefix", prefix.as_str())])
         );
         assert!(clipped.ends_with('…'));
         assert_eq!(
-            clip_task(&"字".repeat(TASK_TEXT_MAX)).chars().count(),
-            TASK_TEXT_MAX
+            clip_task_in(Locale::ZhCn, &"字".repeat(TOOL_TASK_TEXT_MAX))
+                .chars()
+                .count(),
+            TOOL_TASK_TEXT_MAX
         );
         assert_eq!(
             t_args_in(Locale::En, "pb.task.truncated", &[("prefix", "abc")]),

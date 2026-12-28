@@ -1148,13 +1148,52 @@ fn status_event(
     state: BotRunState,
     summary: impl Into<String>,
 ) -> BotEvent {
+    status_event_with_task(bot_id, state, summary, None)
+}
+
+/// 与 [`status_event`] 相同，另带一条安全任务摘要（工具级人话文案）。
+fn status_event_with_task(
+    bot_id: impl Into<String>,
+    state: BotRunState,
+    summary: impl Into<String>,
+    task: Option<String>,
+) -> BotEvent {
     BotEvent::StatusChanged {
         backend: BackendId::Alma,
         bot_id: bot_id.into(),
         state,
         summary: sanitize_summary(&summary.into()),
         title: None,
+        task,
     }
+}
+
+/// 从 `message_added` 的消息 parts 里取一条工具级安全摘要。
+///
+/// 只认 `tool-*` / `tool_*` part 的工具名与 `input`，交给 `core::tool_summary` 折叠成
+/// 人话文案：路径只留文件名、命令只留简单词元、搜索词/参数/正文/凭据一律不出现在结果里。
+/// 非工具消息（纯文字回复等）返回 `None`，UI 回落到本地台词池。
+fn tool_task_from_message(data: &Value) -> Option<String> {
+    let parts = data
+        .pointer("/message/parts")
+        .or_else(|| data.get("parts"))
+        .and_then(Value::as_array)?;
+    for part in parts {
+        let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
+        let normalized = kind.to_ascii_lowercase();
+        if !(normalized.starts_with("tool-") || normalized.starts_with("tool_")) {
+            continue;
+        }
+        let name = kind
+            .split_once(['-', '_'])
+            .map(|(_, rest)| rest)
+            .unwrap_or("");
+        let input = part.get("input").or_else(|| part.get("arguments"));
+        if let Some(task) = bot_glance_core::tool_summary::tool_summary(name, input) {
+            return Some(task);
+        }
+    }
+    None
 }
 
 /// 给 Alma 线程状态事件补上可读标题：Alma 的 WS / 插件事件只带 thread id，
@@ -1167,6 +1206,7 @@ async fn with_thread_title(shared: &AlmaShared, base_url: &Url, event: BotEvent)
             state,
             summary,
             title: None,
+            task,
         } => {
             let title = resolve_thread_title(shared, base_url, &bot_id).await;
             BotEvent::StatusChanged {
@@ -1175,6 +1215,7 @@ async fn with_thread_title(shared: &AlmaShared, base_url: &Url, event: BotEvent)
                 state,
                 summary,
                 title,
+                task,
             }
         }
         other => other,
@@ -1274,7 +1315,13 @@ pub(crate) fn parse_ws_event(text: &str) -> Vec<BotEvent> {
             }) else {
                 return Vec::new();
             };
-            vec![status_event(thread, BotRunState::Working, "message added")]
+            let task = tool_task_from_message(data);
+            vec![status_event_with_task(
+                thread,
+                BotRunState::Working,
+                "message added",
+                task,
+            )]
         }
         "message_delta" => {
             let run_id = thread
@@ -1305,10 +1352,12 @@ pub(crate) fn parse_ws_event(text: &str) -> Vec<BotEvent> {
         }
         "subagent_message_added" => {
             let run_id = subagent_thread(data).unwrap_or_else(|| "subagent".to_owned());
-            vec![status_event(
+            let task = tool_task_from_message(data);
+            vec![status_event_with_task(
                 run_id,
                 BotRunState::Working,
                 "subagent message added",
+                task,
             )]
         }
         "subagent_message_delta" => {
@@ -1548,8 +1597,16 @@ pub(crate) fn parse_bridge_line(line: &str) -> Vec<BotEvent> {
                 "app.willQuit" => Some((BotRunState::Idle, "app will quit")),
                 _ => None,
             };
+            // 工具钩子只带工具名（不带参数）：同样走安全摘要，拿不到就是「这工具是干嘛的」。
+            let task = match event {
+                "tool.didExecute" | "tool.onError" => {
+                    string_field(&data, &["toolName", "tool_name", "toolId", "tool"])
+                        .and_then(|name| bot_glance_core::tool_summary::tool_summary(&name, None))
+                }
+                _ => None,
+            };
             mapped
-                .map(|(state, summary)| vec![status_event(thread, state, summary)])
+                .map(|(state, summary)| vec![status_event_with_task(thread, state, summary, task)])
                 .unwrap_or_default()
         }
         _ => Vec::new(),
@@ -2484,6 +2541,111 @@ mod tests {
     }
 
     #[test]
+    fn message_added_tool_parts_become_safe_task_summaries() {
+        // tool-* part：只给安全摘要，原命令/路径/正文都不进文案。
+        let events = parse_ws_event(
+            r#"{"type":"message_added","data":{"threadId":"t1","role":"assistant","parts":[
+                {"type":"text","text":"我来跑一下"},
+                {"type":"tool-Bash","input":{"command":"git status --short && cat /etc/passwd"}},
+                {"type":"tool-Read","input":{"file_path":"/home/me/Projects/app/src/main.rs"}}
+            ]}}"#,
+        );
+        match &events[0] {
+            BotEvent::StatusChanged { task, state, .. } => {
+                assert_eq!(*state, BotRunState::Working);
+                let task = task.as_deref().expect("task summary");
+                assert_eq!(
+                    task,
+                    bot_glance_core::tool_summary::tool_summary(
+                        "Bash",
+                        Some(
+                            &serde_json::json!({"command": "git status --short && cat /etc/passwd"})
+                        )
+                    )
+                    .unwrap()
+                );
+                for needle in ["git status", "/etc/passwd", "cat", "main.rs", "我来跑一下"] {
+                    assert!(!task.contains(needle), "task leaks {needle:?}: {task}");
+                }
+            }
+            other => panic!("unexpected event {other:?}"),
+        }
+
+        // 单独的文件工具：只显示最后一段名字。
+        let events = parse_ws_event(
+            r#"{"type":"message_added","data":{"threadId":"t1","parts":[{"type":"tool-Edit","input":{"file_path":"/home/me/app/src/main.rs"}}]}}"#,
+        );
+        match &events[0] {
+            BotEvent::StatusChanged { task, .. } => {
+                let task = task.as_deref().unwrap();
+                assert!(task.contains("main.rs"), "{task}");
+                assert!(!task.contains("/home/me"), "{task}");
+                assert!(!task.contains("src/"), "{task}");
+            }
+            other => panic!("unexpected event {other:?}"),
+        }
+
+        // 纯文字消息（没有任何 tool-* part）不产出任务，UI 回落到本地台词池。
+        let events = parse_ws_event(
+            r#"{"type":"message_added","data":{"threadId":"t1","role":"assistant","parts":[{"text":"secret body"}]}}"#,
+        );
+        match &events[0] {
+            BotEvent::StatusChanged { task, summary, .. } => {
+                assert_eq!(task, &None);
+                assert_eq!(summary, "message added");
+            }
+            other => panic!("unexpected event {other:?}"),
+        }
+
+        // 凭据类的工具参数不会出现在摘要里。
+        let events = parse_ws_event(
+            r#"{"type":"message_added","data":{"threadId":"t1","parts":[{"type":"tool-WebFetch","input":{"url":"https://alice:pw@example.com/secret?token=abc"}}]}}"#,
+        );
+        match &events[0] {
+            BotEvent::StatusChanged { task, .. } => {
+                let task = task.as_deref().unwrap();
+                assert!(task.contains("example.com"), "{task}");
+                for needle in ["alice", "pw", "secret", "token", "abc"] {
+                    assert!(!task.contains(needle), "leaks {needle:?}: {task}");
+                }
+            }
+            other => panic!("unexpected event {other:?}"),
+        }
+    }
+
+    #[test]
+    fn tool_hook_events_carry_safe_task_summaries() {
+        for (event, expected_state) in [
+            ("tool.didExecute", BotRunState::Working),
+            ("tool.onError", BotRunState::Error),
+        ] {
+            let events = parse_bridge_line(&format!(
+                r#"{{"type":"hook_event","event":"{event}","data":{{"threadId":"t9","toolName":"Bash","command":"rm -rf /"}}}}"#
+            ));
+            match &events[0] {
+                BotEvent::StatusChanged { task, state, .. } => {
+                    assert_eq!(*state, expected_state);
+                    let task = task.as_deref().expect("tool hook summary");
+                    assert_eq!(
+                        task,
+                        &bot_glance_core::tool_summary::tool_summary("Bash", None).unwrap()
+                    );
+                    assert!(!task.contains("rm -rf"));
+                }
+                other => panic!("unexpected event {other:?}"),
+            }
+        }
+        // 非工具钩子不带任务摘要。
+        let events = parse_bridge_line(
+            r#"{"type":"hook_event","event":"chat.message.didReceive","data":{"threadId":"t9"}}"#,
+        );
+        match &events[0] {
+            BotEvent::StatusChanged { task, .. } => assert_eq!(task, &None),
+            other => panic!("unexpected event {other:?}"),
+        }
+    }
+
+    #[test]
     fn bridge_line_parser_maps_pet_directives_and_hook_events() {
         assert_eq!(
             parse_bridge_line(
@@ -2680,6 +2842,7 @@ mod tests {
                     state: BotRunState::Working,
                     summary: "generating".to_string(),
                     title: Some("标题 t1".to_string()),
+                    task: None,
                 },
                 BotEvent::StreamDelta {
                     backend: BackendId::Alma,
@@ -2694,6 +2857,7 @@ mod tests {
                     state: BotRunState::Done,
                     summary: "generation completed".to_string(),
                     title: Some("标题 t1".to_string()),
+                    task: None,
                 },
             ]
         );
@@ -2757,6 +2921,7 @@ mod tests {
                 state: BotRunState::Error,
                 summary: "tool error".to_string(),
                 title: Some("标题 t2".to_string()),
+                task: None,
             }
         );
 
@@ -2800,6 +2965,7 @@ mod tests {
                 state: BotRunState::Error,
                 summary: "generation error: boom".to_string(),
                 title: Some("Thread thread-abc".to_string()),
+                task: None,
             }
         );
         // 第二次命中缓存，不再重复请求标题。
