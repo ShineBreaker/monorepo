@@ -6,7 +6,9 @@ use super::Actions;
 #[cfg(test)]
 use crate::backend_runtime::PromptOpenTarget;
 use crate::backend_runtime::{resolve_prompt_open_target, PromptTarget, PromptTargetState};
+use crate::displays;
 use crate::i18n;
+use crate::pet::geometry::displays as gd;
 use crate::icons::{self, Icon};
 use bot_glance_core::backend::BackendId;
 use gtk4::prelude::*;
@@ -26,7 +28,7 @@ const NAMESPACE: &str = "bot-glance-prompt";
 pub(super) const SIZE: (i32, i32) = (416, 232);
 
 /// 面板与徽章之间留的空隙。
-const GAP: i32 = 8;
+pub(super) const GAP: i32 = 8;
 
 /// 路径标签太宽时用省略号截住，面板宽度不被它撑开。
 const CHIP_CHARS: i32 = 28;
@@ -76,24 +78,24 @@ fn key_action_for(
 
 /// 相对任意锚点矩形 `(x, y, w, h)` 算面板左上角：优先放在锚点下方，放不下就翻到上方；
 /// 水平居中并钳制在屏幕内。
+#[cfg(test)]
 pub(super) fn place_rect(
     anchor: (i32, i32, i32, i32),
     screen: (i32, i32),
     panel: (i32, i32),
 ) -> (i32, i32) {
-    let max_x = (screen.0 - panel.0).max(0);
-    let x = (anchor.0 + anchor.2 / 2 - panel.0 / 2).clamp(0, max_x);
-    let below = anchor.1 + anchor.3 + GAP;
-    let above = anchor.1 - GAP - panel.1;
-    let y = if below + panel.1 <= screen.1 {
-        below
-    } else if above >= 0 {
-        above
-    } else {
-        below
-    };
-    let max_y = (screen.1 - panel.1).max(0);
-    (x, y.clamp(0, max_y))
+    gd::place_popup_in_area(
+        anchor,
+        crate::pet::geometry::Rect {
+            x: 0.0,
+            y: 0.0,
+            width: f64::from(screen.0),
+            height: f64::from(screen.1),
+        },
+        panel,
+        gd::PopupStyle::BelowFirst,
+        GAP,
+    )
 }
 
 /// 相对悬浮徽章算面板左上角（徽章是正方形锚点）。
@@ -107,18 +109,6 @@ pub(super) fn place(
     place_rect((badge.0, badge.1, badge_size, badge_size), screen, panel)
 }
 
-/// 主显示器逻辑尺寸；面板定位在无合成器额外信息时用。
-pub(super) fn display_screen_size() -> (i32, i32) {
-    gtk4::gdk::Display::default()
-        .and_then(|display| {
-            display
-                .monitors()
-                .item(0)
-                .and_downcast::<gtk4::gdk::Monitor>()
-        })
-        .map(|monitor| monitor.geometry())
-        .map_or((0, 0), |geometry| (geometry.width(), geometry.height()))
-}
 
 /// 共享快捷输入面板宿主：徽章与桌宠共用同一套面板生命周期、定位与大爆炸接线。
 pub(crate) struct PromptHost {
@@ -183,7 +173,12 @@ impl PromptHost {
     }
 
     fn show_prompt(&self, panel: &PromptPanel) {
-        let at = place_rect((self.anchor)(), display_screen_size(), SIZE);
+        let at = displays::popup_target_global(
+            (self.anchor)(),
+            SIZE,
+            gd::PopupStyle::BelowFirst,
+            GAP,
+        );
         panel.show_at(at);
     }
 
@@ -897,8 +892,7 @@ impl PromptPanel {
         }
         self.history_index.set(None);
         self.refresh_one_step_actions();
-        self.window.set_margin(Edge::Left, at.0);
-        self.window.set_margin(Edge::Top, at.1);
+        displays::place_window_at_global(&self.window, at);
         self.window.set_keyboard_mode(KeyboardMode::OnDemand);
         self.window.present();
         self.focus_input();

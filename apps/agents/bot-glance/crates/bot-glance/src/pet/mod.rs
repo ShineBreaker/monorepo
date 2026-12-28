@@ -20,7 +20,7 @@ pub mod sleep;
 pub use bot_glance_core::status;
 pub mod walk;
 pub mod watch;
-mod wayland_input;
+pub(crate) mod wayland_input;
 
 use self::bubble::{BubbleSlot, BubbleSlotInput, BubbleState, LocalSay};
 use self::config::{Animations, EntryConfig, Facing, PetInstanceConfig, PetRoots, PositionSpec};

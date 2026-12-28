@@ -7,6 +7,7 @@ pub mod blur;
 pub mod config;
 pub mod debug;
 pub mod dsh_frontend;
+pub mod displays;
 pub mod file_watch;
 pub mod icons;
 pub mod logging;

@@ -4,7 +4,8 @@
 //! （惰性初始化，首次打开大爆炸时才加载词典，DAG + HMM 精准分词），忽略纯空白与孤立标点；
 //! 分句模式按中英文句末标点与换行切成语义句子块。
 
-use super::prompt_panel::{display_screen_size, place_rect};
+use crate::displays;
+use crate::pet::geometry::displays as gd;
 use super::Actions;
 use crate::i18n;
 use crate::icons::{self, Icon};
@@ -654,7 +655,12 @@ impl BigBangHost {
     /// 带着给定的文本展开大爆炸弹窗。
     pub(crate) fn open_with(self: &Rc<Self>, text: &str) {
         let popup = self.popup();
-        let at = place_rect((self.anchor)(), display_screen_size(), SIZE);
+        let at = displays::popup_target_global(
+            (self.anchor)(),
+            SIZE,
+            gd::PopupStyle::BelowFirst,
+            super::prompt_panel::GAP,
+        );
         popup.show_at(text, at);
     }
 
@@ -1054,8 +1060,7 @@ impl BigBangPopup {
         self.sync_mode_buttons();
         self.refresh_preview();
         self.set_status("", false);
-        self.window.set_margin(Edge::Left, at.0);
-        self.window.set_margin(Edge::Top, at.1);
+        displays::place_window_at_global(&self.window, at);
         self.window.set_keyboard_mode(KeyboardMode::OnDemand);
         self.window.present();
         if let Some(first_button) = self.buttons.borrow().first() {
