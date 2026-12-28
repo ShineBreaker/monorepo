@@ -4,10 +4,12 @@
 package nativeui
 
 import (
-	s "github.com/egoist/mygo/style"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	kit "github.com/shinebreaker/monorepo/packages/go/mygokit"
 )
 
 // 几何图标（ui.ts ICONS 内联 SVG 逐字移植；Icon 以文字色画 currentColor）。
@@ -55,7 +57,7 @@ func Chip[V ui.StringValue](label V, count func() int, off bool, attrs ...s.Attr
 }
 
 var (
-	chipStyle = s.Of(s.Align(s.Center), s.Gap(Space1), s.Padding(Space1, Space3), s.BorderWidth(StrokeBase), s.BorderColor(ColorBorder), s.Radius(RadiusFull), s.TextColor(ColorTextMid), s.FontSize(FontBody))
+	chipStyle = s.Of(s.Align(s.Center), s.Gap(Space1), s.Padding(Space1, Space3), s.BorderWidth(StrokeBase), s.BorderColor(ColorBorder), s.Radius(kit.RadiusFull), s.TextColor(ColorTextMid), s.FontSize(FontBody))
 	chipCount = s.Of(s.FontWeight(s.Bold), s.TextColor(ColorTextHi))
 )
 

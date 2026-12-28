@@ -654,8 +654,8 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 						style.NoWrap(true),
 						style.Padding(space0, padBadgeX),
 						style.Radius(pillRadius),
-						style.TextColor(func() style.Color { return chipPair(tone)().fg }),
-						style.Background(func() style.Color { return chipPair(tone)().bg }),
+						style.TextColor(func() style.Color { return chipPair(tone)().Fg }),
+						style.Background(func() style.Color { return chipPair(tone)().Bg }),
 					)
 				})
 			}

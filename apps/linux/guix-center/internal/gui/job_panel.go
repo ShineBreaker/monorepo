@@ -463,16 +463,16 @@ func (s *Shell) jobPanel() {
 			}
 			var acts []bannerAction
 			acts = append(acts, bannerAction{
-				label: locales.JobViewDetails(),
-				onClick: func() {
+				Label: locales.JobViewDetails(),
+				OnClick: func() {
 					s.jobTab.Set("log")
 					s.jobOpen.Set(true)
 				},
 			})
 			if v.clipboard != "" {
 				acts = append(acts, bannerAction{
-					label: locales.JobCopyLog(),
-					onClick: func() {
+					Label: locales.JobCopyLog(),
+					OnClick: func() {
 						if err := copyText(v.clipboard); err != nil {
 							s.toastError(locales.JobCopyFailed(), err.Error())
 							return

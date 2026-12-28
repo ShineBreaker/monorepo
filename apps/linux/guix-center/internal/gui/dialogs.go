@@ -734,14 +734,14 @@ func (s *Shell) snippetDialog() {
 				}
 				inlineBannerActions("warn", locales.RenameTitle(oldName, newName), body, []bannerAction{
 					{
-						label: locales.PasswordCancel(),
-						onClick: func() {
+						Label: locales.PasswordCancel(),
+						OnClick: func() {
 							s.config.renameOpen.Set(false)
 						},
 					},
 					{
-						label: locales.RenameConfirm(),
-						onClick: func() {
+						Label: locales.RenameConfirm(),
+						OnClick: func() {
 							s.confirmSnippetRename()
 						},
 					},

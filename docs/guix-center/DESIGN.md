@@ -59,7 +59,7 @@ Guix Center 是控制中心，不是展示品。全部视觉工作服务于一�
 MD3 的 container 阶梯没有跨极性的一致方向：亮色里越高越白，暗色里越高越亮。
 所以「画布 → 卡片 → 弹层 → 内陷」必须按极性取角色，否则暗色下会把卡片做进地里。
 `fillRail()` / `fillCanvas()` / `fillWell()` / `fillCard()` / `fillTint()` / `fillSearchRest()` / `fillSearchHover()` / `fillOverlay()` 是表面色唯一入口，定义在
-`internal/gui/theme.go`；禁止调用点自己挑 container 角色，也禁止在两套极性里
+共享库 `packages/go/mygokit/theme.go`（gui 包内经 `internal/gui/kit_aliases.go` 映射）；禁止调用点自己挑 container 角色，也禁止在两套极性里
 各写一份。状态类属性（`Hover` / `Pressed` / `Focused`）只接受常量主题色，
 不能用函数绑定；实心按钮的悬停与按下走 `stateAccentHover` / `stateAccentPressed`，
 其余走 `stateHover` / `statePressed` / `stateSelected`。
@@ -94,13 +94,13 @@ colors:
   outline_variant: "#C5C6D0"
 ```
 
-上表是 MD3 baseline 浅色，作为回退与参照。暗色对应值在 `internal/gui/theme.go` 的实现里，取 MD3 baseline dark 的对应角色。
+上表是 MD3 baseline 浅色，作为回退与参照。暗色对应值在共享库 `packages/go/mygokit/theme.go` 的 `baselineDark` 表里，取 MD3 baseline dark 的对应角色。
 
 ## 字体排印
 
 系统字体（GTK 平台的 fontconfig 默认），中文落 Noto Sans CJK，西文落 Inter 或 Cantarell 一族；等宽用 JetBrains Mono 或 system mono。控制中心不指定品牌字体，它是系统组件，用系统的字。
 
-层级克制为九档字号阶梯加等宽代码，全部定义在 `internal/gui/tokens.go`（`textStyle*()`），禁止调用点写裸 `FontSize`；图标尺寸独立使用 `iconXS`（12px）、`iconSM`（14px）、`iconMD`（16px）、`iconLG`（24px）与 `iconSize()`，禁止用 `style.FontSize` 给 `ui.Icon` 定尺寸：
+层级克制为九档字号阶梯加等宽代码，全部定义在共享库 `packages/go/mygokit/tokens.go`（`textStyle*()`，gui 包内经 `kit_aliases.go` 映射），禁止调用点写裸 `FontSize`；图标尺寸独立使用 `iconXS`（12px）、`iconSM`（14px）、`iconMD`（16px）、`iconLG`（24px）与 `iconSize()`，禁止用 `style.FontSize` 给 `ui.Icon` 定尺寸：
 
 ```yaml
 typography:
@@ -158,7 +158,7 @@ typography:
 
 ## 形状、空间与弹层高度
 
-全部间距、圆角、尺寸与弹层高度 token 定义在 `internal/gui/tokens.go`，禁止调用点写裸数字字面量（包括 `0`，统一使用 `space0` / `radiusNone`）。
+全部间距、圆角、尺寸与弹层高度 token 定义在共享库 `packages/go/mygokit/tokens.go`，禁止调用点写裸数字字面量（包括 `0`，统一使用 `space0` / `radiusNone`）。
 
 ### 全局 4px 间距体系与格式塔原则
 
@@ -326,7 +326,7 @@ radius:
 
 ## 动效
 
-按 MD3 Expressive 物理弹簧系统设计，全部词表与 `*ui.Transition` 实例集中在 `internal/gui/motion.go`：
+按 MD3 Expressive 物理弹簧系统设计，全部词表与 `*ui.Transition` 实例集中在共享库 `packages/go/mygokit/motion.go`：
 
 - **Effects 弹簧**（临界阻尼 `Bounce: 0`，启用 `Oklab: true` 混色，绝不过冲，用于颜色、透明度与边框色）：
   - `motionFastEffects`：`150ms`，用于行悬停、输入框焦点与纯色反馈（`trEffect`）。

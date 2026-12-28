@@ -181,36 +181,38 @@ N = 全部目标端将写入项之和。没有客户端、或没有任何写入�
 
 ## 6. 视觉
 
+视觉 token 来自共享 UI 组件库 `packages/go/mygokit`（guix-center 的 MD3 设计系统）；`internal/nativeui/theme.go` 只把共享角色映射到本应用的层级名，页面与组件仍只引用 token，不写裸色值/裸数值。
+
 ### 6.1 颜色
 
-- **不用任何渐变**，一律纯色。深色唯一主题。所有色值只定义在 `internal/nativeui/theme.go`，页面与组件只引用颜色 token，不写裸色值；透明度叠层由 token 派生。
+- **不用任何渐变**，一律纯色。深色唯一主题（取共享库的暗色基线调色板）。所有色值只定义在 `internal/nativeui/theme.go`，页面与组件只引用颜色 token；透明度叠层由 token 派生。
 - **表面层级**（由底到顶，按元素所在容器选层）：
-  - `ColorBase` `#0E1116` — 窗口底与凹陷井：内容区、状态条、日志框、胶囊底。
-  - `ColorRaise` `#161B22` — 抬起层：侧栏、内嵌块（取值卡）、行悬停抬升、MyGo 控件底。
-  - `ColorCard` `#1D232C` — 内容卡片：库卡、资料库 / 收件箱行、设置卡片。
-  - `ColorHover` `#262D38` — 浮层与交互面：按钮、弹层、Toast、暂存条、激活项；浮层内悬停退一层用 `ColorCard`。
+  - `ColorBase` `#121318`（共享库 `Surface`）— 窗口底与凹陷井：内容区、状态条、日志框、胶囊底。
+  - `ColorRaise` `#0D0E13`（`SurfaceContainerLowest`）— 抬起层：侧栏、内嵌块（取值卡）、行悬停抬升、MyGo 控件底。
+  - `ColorCard` `#1E1F25`（`SurfaceContainer`）— 内容卡片：库卡、资料库 / 收件箱行、设置卡片。
+  - `ColorHover` `#292A2F`（`SurfaceContainerHigh`）— 浮层与交互面：按钮、弹层、Toast、暂存条、激活项；浮层内悬停退一层用 `ColorCard`。
   - `ColorScrim` — 封面遮罩（`ColorBase` 55%）；`ColorShadow` — 浮层投影底色（黑 45%，各级阴影见 §6.3）。
-- **文字层级**（由强到弱）：`ColorTextMax` `#FFFFFF`（高饱和面 / 封面反白）→ `ColorTextHi` `#E9EDF3`（主文）→ `ColorTextMid` `#AAB2BF`（次要说明）→ `ColorTextLow` `#6B7280`（弱化元信息）。亮色填充上的深墨用 `ColorOnOk` `#082B1A` / `ColorOnWarn` `#1A1A1A`。
-- **边框层级**：`ColorBorder` `#2E3540`（基础）→ `ColorBorderStrong` `#4A5265`（强调 / 关闭态）；灰色状态（该端没有且不会有、已删除）用 `ColorBorderStrong`。
-- 品牌紫 `ColorBrand` `#7C6CF0`（悬停 `ColorBrandHi` `#8F80F3`）：主按钮、激活态、进度填充、选中态。青 `ColorCyan` `#57C8E8` 只用于图标。
-- 语义：成功 `ColorOk` `#3DDC97`、冲突 `ColorDanger` `#F06C7A`、待确认 / 运行中 `ColorWarn` `#F0B35C`；危险按钮底色用 `ColorDangerSoft`（`ColorDanger` 12%）。
-- 客户端色**只用于圆点与色环**：lazer `#66CCFF`、delta `#C88BF5`、ez2lazer `#FF7EB6`、g0v0 `#7CE8B8`、stable `#F5C86B`、未知 `ColorForkUnknown` `#3A4150`。
+- **文字层级**（由强到弱）：`ColorTextMax` `#FFFFFF`（高饱和面 / 封面反白）→ `ColorTextHi` `#E3E1E9`（`OnSurface`，主文）→ `ColorTextMid` `#9597A6`（`OnSurfaceVariant`，次要说明）→ `ColorTextLow` `#8F909A`（`Outline`，弱化元信息）。亮色填充上的深墨用 `ColorOnOk` `#0B3D1F`（`OnSuccess`）/ `ColorOnWarn` `#4A2800`（`OnWarning`）。
+- **边框层级**：`ColorBorder` `#45464F`（`OutlineVariant`，基础）→ `ColorBorderStrong` `#8F909A`（`Outline`，强调 / 关闭态）；灰色状态（该端没有且不会有、已删除）用 `ColorBorderStrong`。
+- 品牌色 `ColorBrand` `#B4C5FF`（`Primary`，悬停 `ColorBrandHi` 为 8% onPrimary 叠加）：主按钮、激活态、进度填充、选中态。`ColorCyan` `#DEBCDF`（`Tertiary`）只用于图标。
+- 语义：成功 `ColorOk` `#8AD9A4`（`Success`）、冲突 `ColorDanger` `#FFB4AB`（`Error`）、待确认 / 运行中 `ColorWarn` `#F5C16C`（`Warning`）；危险按钮底色用 `ColorDangerSoft`（`ColorDanger` 12%）。
+- 客户端色**只用于圆点与色环**：lazer `#66CCFF`、delta `#C88BF5`、ez2lazer `#FF7EB6`、g0v0 `#7CE8B8`、stable `#F5C86B`、未知 `ColorForkUnknown` `#45464F`（`OutlineVariant`）。
 - 「关」态统一：1.5px 虚线 `ColorBorderStrong` + 低色文字。
 
 ### 6.2 字号与形状
 
-- 字号阶梯由 `internal/nativeui/theme.go` 的 `FontDisplay`–`FontCaption` 提供（下文记作 `font-display`…`font-caption`），按信息层级赋值：同一层级共用一档，子层级不大于父层级，页面不写裸字号。标题与分区用 700，重点正文按场景用 600 或 400。
+- 字号阶梯由 `internal/nativeui/theme.go` 的 `FontDisplay`–`FontCaption` 提供（取自共享库的 MD3 字号刻度），按信息层级赋值：同一层级共用一档，子层级不大于父层级，页面不写裸字号。标题与分区用 700，重点正文按场景用 600 或 400。
 
 | token | 值 | 层级与用途 |
 |---|---|---|
-| `font-display` | 22/700 | 页面标题 |
-| `font-title` | 15/700 | 条目标题、品牌字 |
-| `font-section` | 14/700 | 分区 / 分组标题（待处理标题、设置分区标题） |
-| `font-strong` | 13 | 重点正文：条目名、客户端名、设置项名、主按钮、暂存条主文 |
-| `font-body` | 12 | 正文与控件：说明、胶囊、普通按钮、菜单项、表单值、Toast 标题 |
-| `font-caption` | 11 | 次要信息：元信息、计数、徽标、小按钮、提示原文、小图形（进度圈 / 「?」） |
+| `font-display` | 22/700 | 页面标题（共享库 `FontPageTitle`） |
+| `font-title` | 15/700 | 条目标题、品牌字（`FontCardTitle`） |
+| `font-section` | 14/700 | 分区 / 分组标题、正文（`FontBody`） |
+| `font-strong` | 13 | 重点正文：条目名、客户端名、设置项名、主按钮、暂存条主文（`FontLabel`） |
+| `font-body` | 12 | 正文与控件：说明、胶囊、普通按钮、菜单项、表单值、Toast 标题（`FontCaption`） |
+| `font-caption` | 12 | 次要信息：元信息、计数、徽标、小按钮、提示原文、小图形（进度圈 / 「?」） |
 
-- 按钮不设固定高度，由内边距与字号决定（普通 8×16 / `font-body`，主按钮 12×20 / `font-strong`，小按钮 4×12 / `font-caption`，图标按钮 4×8）。
+- 按钮采用共享库的胶囊几何：圆角 `kit.ButtonPillRadius`（20），最小高度 `kit.MinHeightControl`（32）；普通按钮内距 4×12，主按钮 8×16。
 - 图标为内联 SVG（12–14px，描边 1.2–1.6，多数 1.5），集中在 `internal/nativeui/widgets.go` 的 `Icon*`。
 
 ### 6.3 圆角、描边与弹层高度

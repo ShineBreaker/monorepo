@@ -29,7 +29,7 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 
 - **先查后造**：新增构建/检查/发布逻辑前，先查共享层有没有能用的实现；有就做多项目适配（配置驱动），不要把脚本复制到项目里再改。
 - **抽离阈值**：同一机制被 ≥2 个项目复制、且差异只在配置 → 必须抽到共享层；只服务单个项目或含领域逻辑（打包格式、主题生成、第三方库构建）→ 留在项目内。
-- **软件内组件**：跨应用可复用的 Rust 组件抽成共享 crate，放在 `packages/`；共享层只能被应用依赖，禁止反向依赖与循环依赖。
+- **软件内组件**：跨应用可复用的 Rust 组件抽成共享 crate（`packages/rust/`），Go/mygo UI 组件抽成共享包（`packages/go/mygokit`）；共享层只能被应用依赖，禁止反向依赖与循环依赖。
 - **验证**：共享工具必须有测试；修改共享工具必须跑所有受影响项目的门禁（至少 `just check` 与受影响项目 `just ci`）。
 - **新增项目**：登记矩阵 → 选 `ci_profile` → 复用共享 just 片段与共享脚本（不得复制现有项目再改）→ 在矩阵 `docs` 字段登记文档根 → 写文档入口。
 
@@ -39,7 +39,7 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 | `tooling/just/` | 共享 just 片段（`rust-guix.just`：Guix 环境包装与通用 Rust 配方） |
 | `tooling/scripts/` | 共享 Node 脚本（`release.mjs` 版本同步与 release notes、`workspace.mjs` Cargo workspace 查询） |
 | `apps/android/` | Android 共享 Gradle 根：单一 wrapper、版本目录、settings 与共享 gradle.properties |
-| `packages/` | 共享 Rust crate（跨应用复用的软件内组件） |
+| `packages/` | 共享库：`packages/rust/` 放共享 Rust crate（`dsh-i18n`），`packages/go/` 放共享 Go 组件库（`mygokit`：主题/调色板/token/动效/组件/图标） |
 | `.agents/skills/` | 跨项目共享 Agent 技能 |
 | `modules/` | 开发期 Guix 包定义 |
 

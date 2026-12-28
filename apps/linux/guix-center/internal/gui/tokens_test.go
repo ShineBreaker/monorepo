@@ -171,9 +171,10 @@ func TestGUITokenDiscipline(t *testing.T) {
 		t.Fatalf("GUI sources: %v", err)
 	}
 	skip := map[string]bool{
-		"tokens.go": true,
-		"theme.go":  true,
-		"motion.go": true,
+		"tokens.go":      true,
+		"theme.go":       true,
+		"motion.go":      true,
+		"kit_aliases.go": true, // 共享 UI 组件库的机械别名表，不是视图代码
 	}
 	numericFuncs := map[string]bool{
 		"Gap": true, "GapX": true, "GapY": true,

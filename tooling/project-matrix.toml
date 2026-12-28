@@ -33,6 +33,7 @@ watch_paths = [
   "docs/bot-glance",
   "modules/monorepo/packages/bot-glance.scm",
   "apps/agents/dsh-glance/plugins/dsh-glance-plugin/lib/config-file.js",
+  "packages/rust/dsh-i18n",
 ]
 release_profile = "bot-glance"
 release_prefixes = ["bot-glance-v"]
@@ -45,7 +46,7 @@ taskfile = "apps/agents/dsh-glance/justfile"
 kind = "rust"
 ci_profile = "rust-desktop"
 ci_runner = "ubuntu-26.04"
-watch_paths = ["docs/dsh-glance", "modules/monorepo/packages/dsh-glance.scm"]
+watch_paths = ["docs/dsh-glance", "modules/monorepo/packages/dsh-glance.scm", "packages/rust/dsh-i18n"]
 release_profile = "dsh-glance"
 release_prefixes = ["dsh-glance-v"]
 
@@ -56,7 +57,7 @@ docs = "docs/dsh-tui"
 taskfile = "apps/agents/dsh-tui/justfile"
 kind = "rust"
 ci_profile = "rust"
-watch_paths = ["docs/dsh-tui", "modules/monorepo/packages/dsh-tui.scm"]
+watch_paths = ["docs/dsh-tui", "modules/monorepo/packages/dsh-tui.scm", "packages/rust/dsh-i18n"]
 release_profile = "dsh-tui"
 release_prefixes = ["dsh-tui-v"]
 
@@ -112,6 +113,7 @@ title = "LZSync"
 taskfile = "apps/games/lzsync/justfile"
 kind = "go"
 ci_profile = "go-native"
+watch_paths = ["packages/go/mygokit"]
 release_profile = "lzsync"
 release_prefixes = ["lzsync-v"]
 
@@ -130,6 +132,7 @@ docs = "docs/guix-center"
 taskfile = "apps/linux/guix-center/justfile"
 kind = "go"
 ci_profile = "go"
+watch_paths = ["packages/go/mygokit"]
 release_profile = "guix-center"
 release_prefixes = ["guix-center-v"]
 

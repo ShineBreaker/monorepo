@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
-package gui
+package mygokit
 
 import (
 	"bytes"
@@ -79,7 +79,7 @@ type ThemeState struct {
 // UITheme maps the MD3 roles to the fields mygo knows. Accent is the
 // primary; the sidebar subtree overrides Accent to primary_container for
 // its navigation-drawer pill, and filled buttons use Palette.Primary through
-// filledButton.
+// FilledButton.
 func (p Palette) UITheme() *ui.Theme {
 	t := &ui.Theme{
 		Dark:            p.Dark,
@@ -107,13 +107,13 @@ func (p Palette) UITheme() *ui.Theme {
 		Scrollbar:       p.Outline,
 		Radius:          8,
 		Spacing:         4,
-		FontSize:        fontBody,
+		FontSize:        FontBody,
 	}
 	return t
 }
 
-// baselineLight is DESIGN.md's MD3 baseline light table.
-var baselineLight = Palette{
+// BaselineLight is DESIGN.md's MD3 baseline light table.
+var BaselineLight = Palette{
 	Primary:                 style.Hex("#495D92"),
 	OnPrimary:               style.Hex("#FFFFFF"),
 	PrimaryContainer:        style.Hex("#DAE2FF"),
@@ -151,8 +151,8 @@ var baselineLight = Palette{
 	Scrim:                   style.RGBA(0, 0, 0, 0.45),
 }
 
-// baselineDark is the MD3 baseline dark counterpart of the light table.
-var baselineDark = Palette{
+// BaselineDark is the MD3 baseline dark counterpart of the light table.
+var BaselineDark = Palette{
 	Dark:                    true,
 	Primary:                 style.Hex("#B4C5FF"),
 	OnPrimary:               style.Hex("#1A2E5F"),
@@ -194,201 +194,201 @@ var baselineDark = Palette{
 // BaselinePalette returns the MD3 fallback for the requested appearance.
 func BaselinePalette(dark bool) Palette {
 	if dark {
-		return baselineDark
+		return BaselineDark
 	}
-	return baselineLight
+	return BaselineLight
 }
 
-// themePalettes maps a ui.Theme pointer to its full MD3 palette, so widgets
+// ThemePalettes maps a ui.Theme pointer to its full MD3 palette, so widgets
 // can read roles ui.Theme does not carry.
-var themePalettes sync.Map
+var ThemePalettes sync.Map
 
-func registerTheme(p Palette) *ui.Theme {
+func RegisterTheme(p Palette) *ui.Theme {
 	t := p.UITheme()
 	key := weak.Make(t)
-	themePalettes.Store(key, p)
-	runtime.AddCleanup(t, func(k weak.Pointer[ui.Theme]) { themePalettes.Delete(k) }, key)
+	ThemePalettes.Store(key, p)
+	runtime.AddCleanup(t, func(k weak.Pointer[ui.Theme]) { ThemePalettes.Delete(k) }, key)
 	return t
 }
 
-// themePaletteSig 与 themeObjSig 是主题状态的响应式出口：1.0 的视图只
+// ThemePaletteSig 与 ThemeObjSig 是主题状态的响应式出口：1.0 的视图只
 // 挂载一次，自定义角色色必须经信号跟踪才能随主题切换重算。SyncSignals
 // 在窗口线程把 ThemeManager 的当前值推进来；初始值是亮色基线，保证
 // 测试器与截图路径（不挂 ThemeManager）也有合法主题。
-var themePaletteSig = ui.NewSignal(baselineLight)
-var themeObjSig = ui.NewSignal(baselineLight.UITheme())
+var ThemePaletteSig = ui.NewSignal(BaselineLight)
+var ThemeObjSig = ui.NewSignal(BaselineLight.UITheme())
 
-// paletteOf returns the active MD3 palette, tracked: a binding or attribute
+// PaletteOf returns the active MD3 palette, tracked: a binding or attribute
 // function reading it runs again when SyncSignals publishes a new palette.
 // 直接读信号而不是反查 ui.Theme：Themed 子树的主题变化只标脏重绘，
 // 不会重跑属性绑定，信号是唯一可靠的跟踪源。
-func paletteOf() Palette {
-	return themePaletteSig.Get()
+func PaletteOf() Palette {
+	return ThemePaletteSig.Get()
 }
 
 // 包级角色函数：属性签名接受 func() Color，下面这些直接传给
 // s.Background / s.TextColor / s.BorderColor / s.Border 等，随主题重算。
-// 用法：s.Background(palSurfaceContainer)。禁止在视图里 paletteOf().X
+// 用法：s.Background(PalSurfaceContainer)。禁止在视图里 PaletteOf().X
 // 捕获具体色——那样颜色冻在挂载一刻。
-func palPrimary() style.Color                 { return paletteOf().Primary }
-func palOnPrimary() style.Color               { return paletteOf().OnPrimary }
-func palPrimaryContainer() style.Color        { return paletteOf().PrimaryContainer }
-func palOnPrimaryContainer() style.Color      { return paletteOf().OnPrimaryContainer }
-func palSecondary() style.Color               { return paletteOf().Secondary }
-func palOnSecondary() style.Color             { return paletteOf().OnSecondary }
-func palSecondaryContainer() style.Color      { return paletteOf().SecondaryContainer }
-func palOnSecondaryContainer() style.Color    { return paletteOf().OnSecondaryContainer }
-func palTertiary() style.Color                { return paletteOf().Tertiary }
-func palOnTertiary() style.Color              { return paletteOf().OnTertiary }
-func palTertiaryContainer() style.Color       { return paletteOf().TertiaryContainer }
-func palOnTertiaryContainer() style.Color     { return paletteOf().OnTertiaryContainer }
-func palError() style.Color                   { return paletteOf().Error }
-func palOnError() style.Color                 { return paletteOf().OnError }
-func palErrorContainer() style.Color          { return paletteOf().ErrorContainer }
-func palOnErrorContainer() style.Color        { return paletteOf().OnErrorContainer }
-func palSurface() style.Color                 { return paletteOf().Surface }
-func palOnSurface() style.Color               { return paletteOf().OnSurface }
-func palOnSurfaceVariant() style.Color        { return paletteOf().OnSurfaceVariant }
-func palSurfaceContainerLowest() style.Color  { return paletteOf().SurfaceContainerLowest }
-func palSurfaceContainerLow() style.Color     { return paletteOf().SurfaceContainerLow }
-func palSurfaceContainer() style.Color        { return paletteOf().SurfaceContainer }
-func palSurfaceContainerHigh() style.Color    { return paletteOf().SurfaceContainerHigh }
-func palSurfaceContainerHighest() style.Color { return paletteOf().SurfaceContainerHighest }
-func palOutline() style.Color                 { return paletteOf().Outline }
-func palOutlineVariant() style.Color          { return paletteOf().OutlineVariant }
-func palScrim() style.Color                   { return paletteOf().Scrim }
+func PalPrimary() style.Color                 { return PaletteOf().Primary }
+func PalOnPrimary() style.Color               { return PaletteOf().OnPrimary }
+func PalPrimaryContainer() style.Color        { return PaletteOf().PrimaryContainer }
+func PalOnPrimaryContainer() style.Color      { return PaletteOf().OnPrimaryContainer }
+func PalSecondary() style.Color               { return PaletteOf().Secondary }
+func PalOnSecondary() style.Color             { return PaletteOf().OnSecondary }
+func PalSecondaryContainer() style.Color      { return PaletteOf().SecondaryContainer }
+func PalOnSecondaryContainer() style.Color    { return PaletteOf().OnSecondaryContainer }
+func PalTertiary() style.Color                { return PaletteOf().Tertiary }
+func PalOnTertiary() style.Color              { return PaletteOf().OnTertiary }
+func PalTertiaryContainer() style.Color       { return PaletteOf().TertiaryContainer }
+func PalOnTertiaryContainer() style.Color     { return PaletteOf().OnTertiaryContainer }
+func PalError() style.Color                   { return PaletteOf().Error }
+func PalOnError() style.Color                 { return PaletteOf().OnError }
+func PalErrorContainer() style.Color          { return PaletteOf().ErrorContainer }
+func PalOnErrorContainer() style.Color        { return PaletteOf().OnErrorContainer }
+func PalSurface() style.Color                 { return PaletteOf().Surface }
+func PalOnSurface() style.Color               { return PaletteOf().OnSurface }
+func PalOnSurfaceVariant() style.Color        { return PaletteOf().OnSurfaceVariant }
+func PalSurfaceContainerLowest() style.Color  { return PaletteOf().SurfaceContainerLowest }
+func PalSurfaceContainerLow() style.Color     { return PaletteOf().SurfaceContainerLow }
+func PalSurfaceContainer() style.Color        { return PaletteOf().SurfaceContainer }
+func PalSurfaceContainerHigh() style.Color    { return PaletteOf().SurfaceContainerHigh }
+func PalSurfaceContainerHighest() style.Color { return PaletteOf().SurfaceContainerHighest }
+func PalOutline() style.Color                 { return PaletteOf().Outline }
+func PalOutlineVariant() style.Color          { return PaletteOf().OutlineVariant }
+func PalScrim() style.Color                   { return PaletteOf().Scrim }
 
 // 表面层差：MD3E 用同一色阶的明暗差划分区域，不用描边与横线。下面六个按当前
 // 明暗极性各取对应层级，调用点不再自己挑 container 角色：
 //
-//	fillRail    L-1  侧栏、状态栏、作业面板、文档抽屉外壳：框架面，退到画布之外
-//	fillCanvas  L0   内容画布：页面底板，与内容卡片保持层差
-//	fillWell    L-in 输入框、代码块、日志、行内编辑、键帽：内陷面，沉在内容面里
-//	fillCard    L+1  卡片、分段列表项、包瓦片、指标卡：内容面，浮在画布之上
-//	fillTint    L+1s 卡片内的概念格、目录导航、子主题列表、无图标底座：轻度色块，不抢正文
-//	fillOverlay L+2  下拉面板、浮动批量条、Toast、模态对话框：抬升弹层面（暗色较卡片抬升一档）
+//	FillRail    L-1  侧栏、状态栏、作业面板、文档抽屉外壳：框架面，退到画布之外
+//	FillCanvas  L0   内容画布：页面底板，与内容卡片保持层差
+//	FillWell    L-in 输入框、代码块、日志、行内编辑、键帽：内陷面，沉在内容面里
+//	FillCard    L+1  卡片、分段列表项、包瓦片、指标卡：内容面，浮在画布之上
+//	FillTint    L+1s 卡片内的概念格、目录导航、子主题列表、无图标底座：轻度色块，不抢正文
+//	FillOverlay L+2  下拉面板、浮动批量条、Toast、模态对话框：抬升弹层面（暗色较卡片抬升一档）
 //
 // 亮色页面画布是 SurfaceContainerLow（#F4F3FA），暗色页面画布是 Surface（#121318）。
-func fillCanvas() style.Color {
-	if paletteOf().Dark {
-		return palSurface()
+func FillCanvas() style.Color {
+	if PaletteOf().Dark {
+		return PalSurface()
 	}
-	return palSurfaceContainerLow()
+	return PalSurfaceContainerLow()
 }
 
-func fillRail() style.Color {
-	if paletteOf().Dark {
-		return palSurfaceContainerLowest()
+func FillRail() style.Color {
+	if PaletteOf().Dark {
+		return PalSurfaceContainerLowest()
 	}
-	return palSurfaceContainer()
+	return PalSurfaceContainer()
 }
 
-func fillCard() style.Color {
-	if paletteOf().Dark {
-		return palSurfaceContainer()
+func FillCard() style.Color {
+	if PaletteOf().Dark {
+		return PalSurfaceContainer()
 	}
-	return palSurfaceContainerLowest()
+	return PalSurfaceContainerLowest()
 }
 
-func fillWell() style.Color {
-	if paletteOf().Dark {
-		return palSurface()
+func FillWell() style.Color {
+	if PaletteOf().Dark {
+		return PalSurface()
 	}
-	return palSurfaceContainerHigh()
+	return PalSurfaceContainerHigh()
 }
 
-// fillOverlay 是抬升弹层面：亮色保持最亮白，暗色较 fillCard（SurfaceContainer）
+// FillOverlay 是抬升弹层面：亮色保持最亮白，暗色较 FillCard（SurfaceContainer）
 // 抬升一档至 SurfaceContainerHigh，保证无遮罩或带蒙层浮层在暗色下仍有清晰面层感。
-func fillOverlay() style.Color {
-	if paletteOf().Dark {
-		return palSurfaceContainerHigh()
+func FillOverlay() style.Color {
+	if PaletteOf().Dark {
+		return PalSurfaceContainerHigh()
 	}
-	return palSurfaceContainerLowest()
+	return PalSurfaceContainerLowest()
 }
 
-// wash 是透明底上的状态层：c 的半透明覆盖，叠在所在表面之上。
-func wash(c func() style.Color, a float32) func() style.Color {
+// Wash 是透明底上的状态层：c 的半透明覆盖，叠在所在表面之上。
+func Wash(c func() style.Color, a float32) func() style.Color {
 	return func() style.Color { return c().Alpha(a) }
 }
 
-// fillTint 是内容面里的轻度色块：首页卡片上的概念格、目录导航与子主题
+// FillTint 是内容面里的轻度色块：首页卡片上的概念格、目录导航与子主题
 // 列表。靠近卡片而不抢内容。
-func fillTint() style.Color {
-	if paletteOf().Dark {
-		return palSurfaceContainerHigh()
+func FillTint() style.Color {
+	if PaletteOf().Dark {
+		return PalSurfaceContainerHigh()
 	}
-	return palSurfaceContainerLow()
+	return PalSurfaceContainerLow()
 }
 
-// fillSearchRest 是悬浮搜索壳静息态的柔和底色：亮色对齐侧栏与输入控件，
-// 暗色较画布微抬一档，为聚焦/滚动态跃迁至 fillOverlay 留出层次。
-func fillSearchRest() style.Color {
-	if paletteOf().Dark {
-		return palSurfaceContainer()
+// FillSearchRest 是悬浮搜索壳静息态的柔和底色：亮色对齐侧栏与输入控件，
+// 暗色较画布微抬一档，为聚焦/滚动态跃迁至 FillOverlay 留出层次。
+func FillSearchRest() style.Color {
+	if PaletteOf().Dark {
+		return PalSurfaceContainer()
 	}
-	return palSurfaceContainerHigh()
+	return PalSurfaceContainerHigh()
 }
 
-// fillSearchHover 是悬浮搜索壳静息态悬停的柔和提亮底色。
-func fillSearchHover() style.Color {
-	if paletteOf().Dark {
-		return palSurfaceContainerHigh()
+// FillSearchHover 是悬浮搜索壳静息态悬停的柔和提亮底色。
+func FillSearchHover() style.Color {
+	if PaletteOf().Dark {
+		return PalSurfaceContainerHigh()
 	}
-	return palSurfaceContainerHighest()
+	return PalSurfaceContainerHighest()
 }
 
 // 文字与语义色阶 token（T1–T3 与 4 态语义色），供视图直接引用，替代零散的
-// palOnSurface* 与 style.Palette.* 混用。
-func palSuccess() style.Color            { return paletteOf().Success }
-func palOnSuccess() style.Color          { return paletteOf().OnSuccess }
-func palSuccessContainer() style.Color   { return paletteOf().SuccessContainer }
-func palOnSuccessContainer() style.Color { return paletteOf().OnSuccessContainer }
-func palWarning() style.Color            { return paletteOf().Warning }
-func palOnWarning() style.Color          { return paletteOf().OnWarning }
-func palWarningContainer() style.Color   { return paletteOf().WarningContainer }
-func palOnWarningContainer() style.Color { return paletteOf().OnWarningContainer }
+// PalOnSurface* 与 style.Palette.* 混用。
+func PalSuccess() style.Color            { return PaletteOf().Success }
+func PalOnSuccess() style.Color          { return PaletteOf().OnSuccess }
+func PalSuccessContainer() style.Color   { return PaletteOf().SuccessContainer }
+func PalOnSuccessContainer() style.Color { return PaletteOf().OnSuccessContainer }
+func PalWarning() style.Color            { return PaletteOf().Warning }
+func PalOnWarning() style.Color          { return PaletteOf().OnWarning }
+func PalWarningContainer() style.Color   { return PaletteOf().WarningContainer }
+func PalOnWarningContainer() style.Color { return PaletteOf().OnWarningContainer }
 
-func textPrimary() style.Color   { return paletteOf().OnSurface }
-func textSecondary() style.Color { return paletteOf().OnSurfaceVariant }
-func textDisabled() style.Color  { return paletteOf().Outline }
-func textAccent() style.Color    { return paletteOf().Primary }
-func textSuccess() style.Color   { return paletteOf().Success }
-func textWarn() style.Color      { return paletteOf().Warning }
-func textDanger() style.Color    { return paletteOf().Error }
+func TextPrimary() style.Color   { return PaletteOf().OnSurface }
+func TextSecondary() style.Color { return PaletteOf().OnSurfaceVariant }
+func TextDisabled() style.Color  { return PaletteOf().Outline }
+func TextAccent() style.Color    { return PaletteOf().Primary }
+func TextSuccess() style.Color   { return PaletteOf().Success }
+func TextWarn() style.Color      { return PaletteOf().Warning }
+func TextDanger() style.Color    { return PaletteOf().Error }
 
-// borderHairline 是浮层与阴影配合的 1px 柔和防融边描边（OutlineVariant），
+// BorderHairline 是浮层与阴影配合的 1px 柔和防融边描边（OutlineVariant），
 // 避免在无描边 MD3E 表面层级里画出刺眼深灰线框。
-func borderHairline() style.Color { return palOutlineVariant() }
+func BorderHairline() style.Color { return PalOutlineVariant() }
 
-// dividerSubtle 是极少数工具栏分隔色（实色低干扰角色，避免透明褪色）。
-func dividerSubtle() style.Color { return palOutlineVariant() }
+// DividerSubtle 是极少数工具栏分隔色（实色低干扰角色，避免透明褪色）。
+func DividerSubtle() style.Color { return PalOutlineVariant() }
 
-// semDetailBg 是语义变更摘要预览块的轻量叠底。
-func semDetailBg() style.Color { return palSurfaceContainerHighest().Alpha(0.4) }
+// SemDetailBg 是语义变更摘要预览块的轻量叠底。
+func SemDetailBg() style.Color { return PalSurfaceContainerHighest().Alpha(0.4) }
 
 // 静态主题色常量：MyGo 1.0 的 style.Hover / Pressed / Focused 与 Menu.Style /
 // SetTooltipStyle 仅接受静态 style.Color（不能传入响应式 func() Color），统一
 // 经下列常量别名访问 style.Palette.*，禁止在其余 GUI 文件直接引用 style.Palette。
 var (
-	stateHover         = style.Palette.SurfaceHover
-	statePressed       = style.Palette.SurfacePressed
-	stateSelected      = style.Palette.Selection
-	stateAccentHover   = style.Palette.AccentHover
-	stateAccentPressed = style.Palette.AccentPressed
-	borderHover        = style.Palette.Border
-	borderFocus        = style.Palette.Accent
-	colorOverlayBg     = style.Palette.Surface
-	colorOverlayText   = style.Palette.Text
+	StateHover         = style.Palette.SurfaceHover
+	StatePressed       = style.Palette.SurfacePressed
+	StateSelected      = style.Palette.Selection
+	StateAccentHover   = style.Palette.AccentHover
+	StateAccentPressed = style.Palette.AccentPressed
+	BorderHover        = style.Palette.Border
+	BorderFocus        = style.Palette.Accent
+	ColorOverlayBg     = style.Palette.Surface
+	ColorOverlayText   = style.Palette.Text
 )
 
-// themeFile is the on-disk schema: MD3 role names to hex strings, in a
+// ThemeFile is the on-disk schema: MD3 role names to hex strings, in a
 // light and a dark table.
-type themeFile struct {
+type ThemeFile struct {
 	Light map[string]string `json:"light"`
 	Dark  map[string]string `json:"dark"`
 }
 
-var hexRole = regexp.MustCompile(`^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$`)
+var HexRole = regexp.MustCompile(`^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$`)
 
 // DefaultThemePath is $XDG_STATE_HOME/guix-center/theme.json, or the
 // ~/.local/state default.
@@ -415,7 +415,7 @@ func LoadTheme(path string, dark bool) (Palette, error) {
 		}
 		return Palette{}, err
 	}
-	var f themeFile
+	var f ThemeFile
 	if err := json.Unmarshal(data, &f); err != nil {
 		return Palette{}, fmt.Errorf("%s: %w", path, err)
 	}
@@ -425,56 +425,56 @@ func LoadTheme(path string, dark bool) (Palette, error) {
 		roles = f.Dark
 	}
 	for name, value := range roles {
-		if err := applyRole(&p, name, value); err != nil {
+		if err := ApplyRole(&p, name, value); err != nil {
 			return Palette{}, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	ensureReadablePairs(&p)
+	EnsureReadablePairs(&p)
 	return p, nil
 }
 
-// ensureReadablePairs keeps every text/background role pair legible when a
+// EnsureReadablePairs keeps every text/background role pair legible when a
 // theme overrides only one half of a container pair. MD3's on_* role is
 // normally the right answer; a baseline on_* left beside a new dark or light
 // container can be unreadable, so choose black or white in that case.
-func ensureReadablePairs(p *Palette) {
-	p.OnPrimary = readableOn(p.Primary, p.OnPrimary)
-	p.OnPrimaryContainer = readableOn(p.PrimaryContainer, p.OnPrimaryContainer)
-	p.OnSecondary = readableOn(p.Secondary, p.OnSecondary)
-	p.OnSecondaryContainer = readableOn(p.SecondaryContainer, p.OnSecondaryContainer)
-	p.OnTertiary = readableOn(p.Tertiary, p.OnTertiary)
-	p.OnTertiaryContainer = readableOn(p.TertiaryContainer, p.OnTertiaryContainer)
-	p.OnError = readableOn(p.Error, p.OnError)
-	p.OnErrorContainer = readableOn(p.ErrorContainer, p.OnErrorContainer)
-	p.OnSuccess = readableOn(p.Success, p.OnSuccess)
-	p.OnSuccessContainer = readableOn(p.SuccessContainer, p.OnSuccessContainer)
-	p.OnWarning = readableOn(p.Warning, p.OnWarning)
-	p.OnWarningContainer = readableOn(p.WarningContainer, p.OnWarningContainer)
-	p.OnSurface = readableOn(p.Surface, p.OnSurface)
-	p.OnSurfaceVariant = readableOn(p.Surface, p.OnSurfaceVariant)
+func EnsureReadablePairs(p *Palette) {
+	p.OnPrimary = ReadableOn(p.Primary, p.OnPrimary)
+	p.OnPrimaryContainer = ReadableOn(p.PrimaryContainer, p.OnPrimaryContainer)
+	p.OnSecondary = ReadableOn(p.Secondary, p.OnSecondary)
+	p.OnSecondaryContainer = ReadableOn(p.SecondaryContainer, p.OnSecondaryContainer)
+	p.OnTertiary = ReadableOn(p.Tertiary, p.OnTertiary)
+	p.OnTertiaryContainer = ReadableOn(p.TertiaryContainer, p.OnTertiaryContainer)
+	p.OnError = ReadableOn(p.Error, p.OnError)
+	p.OnErrorContainer = ReadableOn(p.ErrorContainer, p.OnErrorContainer)
+	p.OnSuccess = ReadableOn(p.Success, p.OnSuccess)
+	p.OnSuccessContainer = ReadableOn(p.SuccessContainer, p.OnSuccessContainer)
+	p.OnWarning = ReadableOn(p.Warning, p.OnWarning)
+	p.OnWarningContainer = ReadableOn(p.WarningContainer, p.OnWarningContainer)
+	p.OnSurface = ReadableOn(p.Surface, p.OnSurface)
+	p.OnSurfaceVariant = ReadableOn(p.Surface, p.OnSurfaceVariant)
 }
 
-func readableOn(bg, fg style.Color) style.Color {
-	if contrastRatio(bg, fg) >= 4.5 {
+func ReadableOn(bg, fg style.Color) style.Color {
+	if ContrastRatio(bg, fg) >= 4.5 {
 		return fg
 	}
 	black := style.Hex("#000000")
 	white := style.Hex("#FFFFFF")
-	if contrastRatio(bg, black) >= contrastRatio(bg, white) {
+	if ContrastRatio(bg, black) >= ContrastRatio(bg, white) {
 		return black
 	}
 	return white
 }
 
-func contrastRatio(a, b style.Color) float64 {
-	la, lb := relativeLuminance(a), relativeLuminance(b)
+func ContrastRatio(a, b style.Color) float64 {
+	la, lb := RelativeLuminance(a), RelativeLuminance(b)
 	if la < lb {
 		la, lb = lb, la
 	}
 	return (la + 0.05) / (lb + 0.05)
 }
 
-func relativeLuminance(c style.Color) float64 {
+func RelativeLuminance(c style.Color) float64 {
 	channel := func(v uint8) float64 {
 		s := float64(v) / 255
 		if s <= 0.04045 {
@@ -485,9 +485,9 @@ func relativeLuminance(c style.Color) float64 {
 	return 0.2126*channel(c.R) + 0.7152*channel(c.G) + 0.0722*channel(c.B)
 }
 
-func applyRole(p *Palette, name, value string) error {
+func ApplyRole(p *Palette, name, value string) error {
 	value = strings.TrimSpace(value)
-	if !hexRole.MatchString(value) {
+	if !HexRole.MatchString(value) {
 		return fmt.Errorf("角色 %s 的颜色 %q 不是 #RRGGBB", name, value)
 	}
 	color := style.Hex(value)
@@ -581,14 +581,14 @@ type ThemeManager struct {
 	mu           sync.RWMutex
 	current      ThemeState
 	onChange     func()
-	pollInterval time.Duration
+	PollInterval time.Duration
 }
 
 // NewThemeManager loads the theme at path; a broken file falls back to the
 // baseline so the window always opens. dark is read once here (never under
 // reloadMu from Watch) to prevent AB-BA deadlocks with the UI thread.
 func NewThemeManager(path string, dark func() bool, mode string) *ThemeManager {
-	m := &ThemeManager{path: path, dark: dark, mode: mode, pollInterval: themePollInterval}
+	m := &ThemeManager{path: path, dark: dark, mode: mode, PollInterval: ThemePollInterval}
 	if dark != nil {
 		m.systemDark.Store(dark())
 	}
@@ -625,13 +625,13 @@ func (m *ThemeManager) OnChange(fn func()) {
 func (m *ThemeManager) SyncSignals() {
 	st := m.Current()
 	if st.UI != nil {
-		themeObjSig.Set(st.UI)
+		ThemeObjSig.Set(st.UI)
 	}
-	themePaletteSig.Set(st.Palette)
+	ThemePaletteSig.Set(st.Palette)
 }
 
 // ThemeSignal exposes the current ui.Theme as a signal for ui.Themed.
-func ThemeSignal() *ui.Signal[*ui.Theme] { return themeObjSig }
+func ThemeSignal() *ui.Signal[*ui.Theme] { return ThemeObjSig }
 
 // SetDark follows the system appearance; it reloads the matching table.
 func (m *ThemeManager) SetDark(dark bool) {
@@ -716,7 +716,7 @@ func (m *ThemeManager) reload(initial bool) bool {
 	m.mu.Lock()
 	changed := initial || m.current.Palette != p
 	if changed {
-		m.current = ThemeState{Palette: p, UI: registerTheme(p), Path: m.path}
+		m.current = ThemeState{Palette: p, UI: RegisterTheme(p), Path: m.path}
 	}
 	cb := m.onChange
 	m.mu.Unlock()
@@ -727,12 +727,12 @@ func (m *ThemeManager) reload(initial bool) bool {
 	return changed
 }
 
-const themePollInterval = 2 * time.Second
+const ThemePollInterval = 2 * time.Second
 
 // Watch reloads the small palette file at each poll. A file replaced with the
 // same size and timestamp can still carry different colors.
 func (m *ThemeManager) Watch(ctx context.Context) {
-	ticker := time.NewTicker(m.pollInterval)
+	ticker := time.NewTicker(m.PollInterval)
 	defer ticker.Stop()
 	for {
 		m.Reload()

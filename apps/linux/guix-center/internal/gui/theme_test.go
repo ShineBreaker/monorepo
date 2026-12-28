@@ -92,7 +92,7 @@ func TestThemeManagerKeepsLastGood(t *testing.T) {
 func TestThemeManagerWatch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theme.json")
 	m := NewThemeManager(path, func() bool { return false }, "system")
-	m.pollInterval = 10 * time.Millisecond
+	m.PollInterval = 10 * time.Millisecond
 	changed := make(chan struct{}, 1)
 	m.OnChange(func() { changed <- struct{}{} })
 	ctx, cancel := context.WithCancel(context.Background())
@@ -149,7 +149,7 @@ func TestLoadThemeReadableContainerPairs(t *testing.T) {
 		"tertiary": {p.TertiaryContainer, p.OnTertiaryContainer},
 		"error":    {p.ErrorContainer, p.OnErrorContainer},
 	} {
-		if got := contrastRatio(pair[0], pair[1]); got < 4.5 {
+		if got := ContrastRatio(pair[0], pair[1]); got < 4.5 {
 			t.Errorf("%s contrast = %.2f, want >= 4.5", name, got)
 		}
 	}
@@ -177,11 +177,11 @@ func TestPaletteWCAGContrast(t *testing.T) {
 			"surfaceVariant":     {p.Surface, p.OnSurfaceVariant},
 		}
 		for name, pair := range textPairs {
-			if got := contrastRatio(pair[0], pair[1]); got < 4.5 {
+			if got := ContrastRatio(pair[0], pair[1]); got < 4.5 {
 				t.Errorf("%s %s contrast = %.2f, want >= 4.5", mode, name, got)
 			}
 		}
-		if got := contrastRatio(p.Surface, p.Outline); got < 3.0 {
+		if got := ContrastRatio(p.Surface, p.Outline); got < 3.0 {
 			t.Errorf("%s outline contrast = %.2f, want >= 3.0", mode, got)
 		}
 	}
