@@ -182,6 +182,7 @@ pub(crate) struct EventBot<'a> {
     backend: BackendId,
     event_id: &'a str,
     profile: Option<BotProfile>,
+    title: Option<&'a str>,
 }
 
 impl<'a> EventBot<'a> {
@@ -193,7 +194,14 @@ impl<'a> EventBot<'a> {
             backend,
             event_id,
             profile,
+            title: None,
         }
+    }
+
+    /// 事件携带的可读标题（如 Alma 线程标题）；没有对应 Bot 档案时用它。
+    pub(crate) fn with_title(mut self, title: Option<&'a str>) -> Self {
+        self.title = title.map(str::trim).filter(|title| !title.is_empty());
+        self
     }
 
     pub(crate) fn name(&self) -> &str {
@@ -201,6 +209,7 @@ impl<'a> EventBot<'a> {
             .as_ref()
             .map(|bot| bot.name.as_str())
             .filter(|name| !name.trim().is_empty())
+            .or(self.title)
             .unwrap_or(self.event_id)
     }
 
@@ -1606,6 +1615,17 @@ mod tests {
     }
 
     #[test]
+    fn event_titles_are_used_when_no_bot_profile_matches() {
+        let titled = EventBot::lookup(BackendId::Alma, "thread-123")
+            .with_title(Some("Monorepo 结构梳理与优化建议"));
+        assert_eq!(titled.name(), "Monorepo 结构梳理与优化建议");
+        let blank = EventBot::lookup(BackendId::Alma, "thread-123").with_title(Some("   "));
+        assert_eq!(blank.name(), "thread-123");
+        let untitled = EventBot::lookup(BackendId::Alma, "thread-123");
+        assert_eq!(untitled.name(), "thread-123");
+    }
+
+    #[test]
     fn prompt_target_state_is_empty_only_when_no_backend_is_enabled() {
         let mut config = Config::default();
         assert!(config.backends.enabled_ids().is_empty());
@@ -2211,6 +2231,7 @@ mod tests {
                 bot_id: "new".to_owned(),
                 state: BotRunState::Done,
                 summary: "done".to_owned(),
+                title: None,
             })
         );
 

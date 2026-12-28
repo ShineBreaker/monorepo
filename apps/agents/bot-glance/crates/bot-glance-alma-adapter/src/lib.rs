@@ -30,7 +30,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
@@ -82,6 +82,10 @@ const PORT_ENV: &str = "ALMA_PORT";
 const DETECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// 事件摘要最大字符数。
 const MAX_SUMMARY_CHARS: usize = 120;
+/// 线程标题缓存有效期：Alma 的自动标题可能在一轮对话后才生成。
+const THREAD_TITLE_TTL: Duration = Duration::from_secs(60);
+/// 线程标题查询单次请求上限，避免 Alma 无响应时拖慢事件投递。
+const THREAD_TITLE_TIMEOUT: Duration = Duration::from_millis(800);
 
 /// Alma 适配器的连接与测试选项。
 #[derive(Clone, Debug)]
@@ -178,6 +182,8 @@ struct AlmaShared {
     options: AlmaOptions,
     http: reqwest::Client,
     dm_cache: Mutex<HashMap<String, String>>,
+    /// thread id → (可读标题, 抓取时间)；`None` 也缓存，避免对非线程 id 反复查询。
+    thread_titles: Mutex<HashMap<String, (Option<String>, Instant)>>,
     subscribers: Mutex<Vec<Sender<BotEvent>>>,
     runtime: Mutex<Option<ActiveRuntime>>,
     /// 每次启停都会递增；任务只在代际仍属于自己时才清理 socket 文件。
@@ -196,6 +202,21 @@ impl AlmaShared {
         }
         if let Ok(mut cache) = self.dm_cache.lock() {
             cache.insert(bot.to_owned(), thread_id.to_owned());
+        }
+    }
+
+    fn cached_thread_title(&self, thread_id: &str) -> Option<Option<String>> {
+        let cache = self.thread_titles.lock().ok()?;
+        let (title, fetched_at) = cache.get(thread_id)?;
+        (fetched_at.elapsed() < THREAD_TITLE_TTL).then(|| title.clone())
+    }
+
+    fn cache_thread_title(&self, thread_id: &str, title: Option<String>) {
+        if thread_id.is_empty() {
+            return;
+        }
+        if let Ok(mut cache) = self.thread_titles.lock() {
+            cache.insert(thread_id.to_owned(), (title, Instant::now()));
         }
     }
 
@@ -279,6 +300,7 @@ impl AlmaBackend {
                 options,
                 http,
                 dm_cache: Mutex::new(HashMap::new()),
+                thread_titles: Mutex::new(HashMap::new()),
                 subscribers: Mutex::new(Vec::new()),
                 runtime: Mutex::new(None),
                 runtime_generation: Arc::new(AtomicU64::new(0)),
@@ -498,7 +520,8 @@ impl AlmaBackend {
         if runtime.is_some() {
             return Ok(());
         }
-        let ws_url = ws_threads_url(&self.base_url())?;
+        let base_url = self.base_url();
+        let ws_url = ws_threads_url(&base_url)?;
         let generation = self
             .shared
             .runtime_generation
@@ -509,9 +532,15 @@ impl AlmaBackend {
         let weak = Arc::downgrade(&self.shared);
         let runtime_generation = Arc::clone(&self.shared.runtime_generation);
         let tasks = vec![
-            tokio::spawn(run_ws_loop(weak.clone(), ws_url, shutdown_rx.clone())),
+            tokio::spawn(run_ws_loop(
+                weak.clone(),
+                base_url.clone(),
+                ws_url,
+                shutdown_rx.clone(),
+            )),
             tokio::spawn(run_unix_socket(
                 weak,
+                base_url,
                 socket_path.clone(),
                 shutdown_rx,
                 generation,
@@ -1124,7 +1153,73 @@ fn status_event(
         bot_id: bot_id.into(),
         state,
         summary: sanitize_summary(&summary.into()),
+        title: None,
     }
+}
+
+/// 给 Alma 线程状态事件补上可读标题：Alma 的 WS / 插件事件只带 thread id，
+/// UI 找不到对应 Bot 档案时会把它当标题显示。
+async fn with_thread_title(shared: &AlmaShared, base_url: &Url, event: BotEvent) -> BotEvent {
+    match event {
+        BotEvent::StatusChanged {
+            backend: BackendId::Alma,
+            bot_id,
+            state,
+            summary,
+            title: None,
+        } => {
+            let title = resolve_thread_title(shared, base_url, &bot_id).await;
+            BotEvent::StatusChanged {
+                backend: BackendId::Alma,
+                bot_id,
+                state,
+                summary,
+                title,
+            }
+        }
+        other => other,
+    }
+}
+
+async fn resolve_thread_title(
+    shared: &AlmaShared,
+    base_url: &Url,
+    thread_id: &str,
+) -> Option<String> {
+    let thread_id = thread_id.trim();
+    if thread_id.is_empty() {
+        return None;
+    }
+    if let Some(cached) = shared.cached_thread_title(thread_id) {
+        return cached;
+    }
+    let title = request_thread_title(shared, base_url, thread_id).await;
+    shared.cache_thread_title(thread_id, title.clone());
+    title
+}
+
+async fn request_thread_title(
+    shared: &AlmaShared,
+    base_url: &Url,
+    thread_id: &str,
+) -> Option<String> {
+    let url = base_url
+        .join(&format!("api/threads/{}", encode_segment(thread_id)))
+        .ok()?;
+    let response = shared
+        .http
+        .get(url)
+        .timeout(THREAD_TITLE_TIMEOUT)
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let json: Value = response.json().await.ok()?;
+    string_field(&json, &["title"])
+        .map(|title| title.trim().to_owned())
+        .filter(|title| !title.is_empty())
 }
 
 /// 解析一条 WS `/ws/threads` 广播文本为统一 `BotEvent`。
@@ -1463,6 +1558,7 @@ pub(crate) fn parse_bridge_line(line: &str) -> Vec<BotEvent> {
 
 async fn run_ws_loop(
     shared: Weak<AlmaShared>,
+    base_url: Url,
     ws_url: String,
     mut shutdown: watch::Receiver<bool>,
 ) {
@@ -1485,6 +1581,7 @@ async fn run_ws_loop(
                             Some(Ok(Message::Text(text))) => {
                                 if let Some(shared) = shared.upgrade() {
                                     for event in parse_ws_event(text.as_str()) {
+                                        let event = with_thread_title(&shared, &base_url, event).await;
                                         shared.emit(event);
                                     }
                                 }
@@ -1493,6 +1590,7 @@ async fn run_ws_loop(
                                 if let Some(shared) = shared.upgrade() {
                                     if let Ok(text) = String::from_utf8(bytes.to_vec()) {
                                         for event in parse_ws_event(&text) {
+                                            let event = with_thread_title(&shared, &base_url, event).await;
                                             shared.emit(event);
                                         }
                                     }
@@ -1516,6 +1614,7 @@ async fn run_ws_loop(
 
 async fn run_unix_socket(
     shared: Weak<AlmaShared>,
+    base_url: Url,
     socket_path: PathBuf,
     mut shutdown: watch::Receiver<bool>,
     generation: u64,
@@ -1544,7 +1643,7 @@ async fn run_unix_socket(
             _ = shutdown.changed() => break,
             accepted = listener.accept() => {
                 let Ok((stream, _)) = accepted else { continue };
-                tokio::spawn(handle_unix_client(shared.clone(), stream));
+                tokio::spawn(handle_unix_client(shared.clone(), base_url.clone(), stream));
             }
         }
     }
@@ -1553,7 +1652,11 @@ async fn run_unix_socket(
     }
 }
 
-async fn handle_unix_client(shared: Weak<AlmaShared>, stream: tokio::net::UnixStream) {
+async fn handle_unix_client(
+    shared: Weak<AlmaShared>,
+    base_url: Url,
+    stream: tokio::net::UnixStream,
+) {
     use tokio::io::AsyncBufReadExt;
     let mut lines = tokio::io::BufReader::new(stream).lines();
     while let Ok(Some(line)) = lines.next_line().await {
@@ -1562,6 +1665,7 @@ async fn handle_unix_client(shared: Weak<AlmaShared>, stream: tokio::net::UnixSt
         }
         if let Some(shared) = shared.upgrade() {
             for event in parse_bridge_line(&line) {
+                let event = with_thread_title(&shared, &base_url, event).await;
                 shared.emit(event);
             }
         }
@@ -1827,6 +1931,15 @@ mod tests {
         }
         if method == "POST" && path.starts_with("/api/threads/") && path.ends_with("/activate") {
             return (200, json!({"ok": true}));
+        }
+        if method == "GET" && path.starts_with("/api/threads/") && !path.contains("?") {
+            let thread_id = path.trim_start_matches("/api/threads/");
+            if thread_id.starts_with("thread-") && !thread_id.contains('/') {
+                return (
+                    200,
+                    json!({"id": thread_id, "title": format!("Thread {thread_id}")}),
+                );
+            }
         }
         (404, json!({"error": "not found"}))
     }
@@ -2491,7 +2604,7 @@ mod tests {
 
     #[tokio::test]
     async fn subscribe_receives_ws_events_and_unix_socket_directives() {
-        use tokio::io::AsyncWriteExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind mock ws");
@@ -2511,8 +2624,30 @@ mod tests {
             for frame in script {
                 let _ = ws.send(Message::Text(frame.to_string().into())).await;
             }
+            // 后续连接是事件补标题时的线程标题查询（HTTP GET /api/threads/:id）。
+            let http = tokio::spawn(async move {
+                while let Ok((mut stream, _)) = listener.accept().await {
+                    let mut request = [0u8; 1024];
+                    let read = stream.read(&mut request).await.unwrap_or(0);
+                    let text = String::from_utf8_lossy(&request[..read]).into_owned();
+                    let thread_id = text
+                        .split_whitespace()
+                        .nth(1)
+                        .and_then(|path| path.rsplit('/').next())
+                        .unwrap_or("t1")
+                        .to_owned();
+                    let body = format!(r#"{{"id":"{thread_id}","title":"标题 {thread_id}"}}"#);
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(response.as_bytes()).await;
+                    let _ = stream.flush().await;
+                }
+            });
             let mut read_half = ws;
             while read_half.next().await.is_some() {}
+            http.abort();
         });
 
         let socket_dir = temp_dir("runtime");
@@ -2539,7 +2674,13 @@ mod tests {
         assert_eq!(
             events,
             vec![
-                status_event("t1", BotRunState::Working, "generating"),
+                BotEvent::StatusChanged {
+                    backend: BackendId::Alma,
+                    bot_id: "t1".to_string(),
+                    state: BotRunState::Working,
+                    summary: "generating".to_string(),
+                    title: Some("标题 t1".to_string()),
+                },
                 BotEvent::StreamDelta {
                     backend: BackendId::Alma,
                     run_id: "t1".to_string(),
@@ -2547,7 +2688,13 @@ mod tests {
                     kind: StreamKind::Text,
                     chunk: "hello".to_string(),
                 },
-                status_event("t1", BotRunState::Done, "generation completed"),
+                BotEvent::StatusChanged {
+                    backend: BackendId::Alma,
+                    bot_id: "t1".to_string(),
+                    state: BotRunState::Done,
+                    summary: "generation completed".to_string(),
+                    title: Some("标题 t1".to_string()),
+                },
             ]
         );
 
@@ -2602,7 +2749,16 @@ mod tests {
             .await
             .expect("bridge hook timeout")
             .expect("bridge hook");
-        assert_eq!(second, status_event("t2", BotRunState::Error, "tool error"));
+        assert_eq!(
+            second,
+            BotEvent::StatusChanged {
+                backend: BackendId::Alma,
+                bot_id: "t2".to_string(),
+                state: BotRunState::Error,
+                summary: "tool error".to_string(),
+                title: Some("标题 t2".to_string()),
+            }
+        );
 
         drop(backend);
         let mut cleaned = false;
@@ -2615,6 +2771,73 @@ mod tests {
         }
         assert!(cleaned, "bridge socket should be removed on exit");
         ws_server.abort();
+    }
+
+    #[tokio::test]
+    async fn thread_status_events_carry_readable_titles_and_cache_them() {
+        let server = MockServer::start(MockState {
+            healthy: true,
+            bots: vec![json!({"id": "alma", "name": "瑞树"})],
+            plugin: None,
+            requests: Vec::new(),
+            dm_requests: 0,
+            send_bodies: Vec::new(),
+        });
+        let backend = test_backend(&server, None, temp_dir("sock").join("t.sock"));
+        let base_url = backend.base_url();
+
+        let event = with_thread_title(
+            &backend.shared,
+            &base_url,
+            status_event("thread-abc", BotRunState::Error, "generation error: boom"),
+        )
+        .await;
+        assert_eq!(
+            event,
+            BotEvent::StatusChanged {
+                backend: BackendId::Alma,
+                bot_id: "thread-abc".to_string(),
+                state: BotRunState::Error,
+                summary: "generation error: boom".to_string(),
+                title: Some("Thread thread-abc".to_string()),
+            }
+        );
+        // 第二次命中缓存，不再重复请求标题。
+        let again = with_thread_title(
+            &backend.shared,
+            &base_url,
+            status_event("thread-abc", BotRunState::Done, "generation completed"),
+        )
+        .await;
+        assert!(matches!(
+            again,
+            BotEvent::StatusChanged {
+                title: Some(ref title),
+                ..
+            } if title == "Thread thread-abc"
+        ));
+        assert_eq!(
+            server.requests_matching("GET", "/api/threads/thread-abc"),
+            1
+        );
+        // 非线程 id（如 Bot 档案 id）查不到标题时也缓存失败结果，避免每个事件都重试。
+        let missing = with_thread_title(
+            &backend.shared,
+            &base_url,
+            status_event("alma", BotRunState::Working, "generating"),
+        )
+        .await;
+        assert!(matches!(
+            missing,
+            BotEvent::StatusChanged { title: None, .. }
+        ));
+        let _ = with_thread_title(
+            &backend.shared,
+            &base_url,
+            status_event("alma", BotRunState::Working, "generating"),
+        )
+        .await;
+        assert_eq!(server.requests_matching("GET", "/api/threads/alma"), 1);
     }
 
     async fn wait_for_socket(path: &Path) {

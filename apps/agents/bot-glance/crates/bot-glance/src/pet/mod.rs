@@ -3082,7 +3082,8 @@ impl PetWorld {
                 bot_id,
                 state,
                 summary,
-            } => self.on_bot_status(*backend, bot_id, *state, summary),
+                title,
+            } => self.on_bot_status(*backend, bot_id, *state, summary, title.as_deref()),
             BotEvent::StreamDelta {
                 backend,
                 run_id,
@@ -3136,6 +3137,7 @@ impl PetWorld {
         bot_id: &str,
         state: BotRunState,
         summary: &str,
+        title: Option<&str>,
     ) {
         let now = Instant::now();
         let host = self.ensure_toast_host();
@@ -3152,7 +3154,7 @@ impl PetWorld {
             }
             return;
         }
-        let bot = crate::backend_runtime::EventBot::lookup(backend, bot_id);
+        let bot = crate::backend_runtime::EventBot::lookup(backend, bot_id).with_title(title);
         let conversation_id = bot.conversation();
         if let Some(notice) = crate::widget::toast_notice_from_bot(
             backend,

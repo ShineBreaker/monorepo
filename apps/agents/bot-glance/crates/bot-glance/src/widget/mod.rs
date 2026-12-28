@@ -152,6 +152,8 @@ pub struct Widget {
     sessions: RefCell<HashMap<String, Session>>,
     /// 统一 `BotEvent::StatusChanged` 维护的跨后端 Bot 状态（键：后端 + bot_id）。
     bot_states: RefCell<HashMap<(BackendId, String), BotRunState>>,
+    /// 事件携带的可读标题（如 Alma 线程标题），供 Tooltip 在缺少 Bot 档案时回退。
+    bot_titles: RefCell<HashMap<(BackendId, String), String>>,
     /// 翠绿高亮到这个时刻为止。
     done_until: RefCell<Option<Instant>>,
     /// 长按拖动的接线状态：拖动手势要回调悬浮窗，所以得先有悬浮窗、再装它。
@@ -225,6 +227,7 @@ impl Widget {
             bridge: RefCell::new(BridgeSnapshot::Connecting { attempt: 0 }),
             sessions: RefCell::new(HashMap::new()),
             bot_states: RefCell::new(HashMap::new()),
+            bot_titles: RefCell::new(HashMap::new()),
             done_until: RefCell::new(None),
             drag: OnceCell::new(),
             prompt: RefCell::new(None),
@@ -384,16 +387,31 @@ impl Widget {
                 bot_id,
                 state,
                 summary,
+                title,
             } => {
                 let key = (*backend, bot_id.clone());
                 let notice_key = bot_notice_key(*backend, bot_id);
                 let host = self.toast_host();
                 if *state == BotRunState::Idle {
                     self.bot_states.borrow_mut().remove(&key);
+                    self.bot_titles.borrow_mut().remove(&key);
                     host.dismiss(&notice_key);
                 } else {
-                    self.bot_states.borrow_mut().insert(key, *state);
-                    let bot = crate::backend_runtime::EventBot::lookup(*backend, bot_id);
+                    self.bot_states.borrow_mut().insert(key.clone(), *state);
+                    match title
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|title| !title.is_empty())
+                    {
+                        Some(title) => {
+                            self.bot_titles.borrow_mut().insert(key, title.to_owned());
+                        }
+                        None => {
+                            self.bot_titles.borrow_mut().remove(&key);
+                        }
+                    }
+                    let bot = crate::backend_runtime::EventBot::lookup(*backend, bot_id)
+                        .with_title(title.as_deref());
                     if let Some(notice) = toast::notice_from_bot(
                         *backend,
                         bot.name(),
@@ -432,6 +450,9 @@ impl Widget {
     /// 后端被关闭：收起它留下的状态、粘滞提醒条与运行计数。
     pub fn on_backend_disabled(&self, backend: BackendId) {
         self.bot_states
+            .borrow_mut()
+            .retain(|(candidate, _), _| *candidate != backend);
+        self.bot_titles
             .borrow_mut()
             .retain(|(candidate, _), _| *candidate != backend);
         if let Some(host) = self.toast.borrow().as_ref() {
@@ -633,30 +654,31 @@ impl Widget {
 
     /// 把最近的跨后端 Bot 状态写进徽章 Tooltip（带后端与状态文字，不单靠颜色）。
     fn refresh_tooltip(&self) {
-        let text = self
-            .bot_states
-            .borrow()
-            .iter()
-            .find_map(|((backend, bot_id), state)| {
-                let status = match state {
-                    BotRunState::Working => i18n::t("wt.bot.state_working"),
-                    BotRunState::NeedsInput => i18n::t("wt.toast.status_needs_input"),
-                    BotRunState::Done => i18n::t("wt.toast.status_done"),
-                    BotRunState::Error => i18n::t("wt.toast.status_error"),
-                    BotRunState::Idle => return None,
-                };
-                Some(i18n::t_args(
-                    "wt.widget.tooltip_bot",
-                    &[
-                        ("backend", &crate::backend_display_name(backend)),
-                        (
-                            "bot",
-                            crate::backend_runtime::EventBot::lookup(*backend, bot_id).name(),
-                        ),
-                        ("status", &status),
-                    ],
-                ))
-            });
+        let bot_states = self.bot_states.borrow();
+        let bot_titles = self.bot_titles.borrow();
+        let text = bot_states.iter().find_map(|((backend, bot_id), state)| {
+            let status = match state {
+                BotRunState::Working => i18n::t("wt.bot.state_working"),
+                BotRunState::NeedsInput => i18n::t("wt.toast.status_needs_input"),
+                BotRunState::Done => i18n::t("wt.toast.status_done"),
+                BotRunState::Error => i18n::t("wt.toast.status_error"),
+                BotRunState::Idle => return None,
+            };
+            let title = bot_titles.get(&(*backend, bot_id.clone()));
+            Some(i18n::t_args(
+                "wt.widget.tooltip_bot",
+                &[
+                    ("backend", &crate::backend_display_name(backend)),
+                    (
+                        "bot",
+                        crate::backend_runtime::EventBot::lookup(*backend, bot_id)
+                            .with_title(title.map(String::as_str))
+                            .name(),
+                    ),
+                    ("status", &status),
+                ],
+            ))
+        });
         self.pill.widget.set_tooltip_text(text.as_deref());
     }
 

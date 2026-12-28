@@ -227,6 +227,9 @@ pub enum BotEvent {
         bot_id: String,
         state: BotRunState,
         summary: String,
+        /// 事件来源的可读标题（如会话/线程标题）；缺省时由 UI 按 Bot 档案回退。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
     },
     StreamDelta {
         backend: BackendId,
@@ -831,6 +834,7 @@ mod tests {
                 bot_id: "main".to_string(),
                 state: BotRunState::Working,
                 summary: "working".to_string(),
+                title: None,
             };
             let _ = sender.try_send(event);
             drop(sender);
@@ -913,6 +917,7 @@ mod tests {
                 bot_id: "main".to_string(),
                 state: BotRunState::NeedsInput,
                 summary: "waiting for approval".to_string(),
+                title: None,
             },
             BotEvent::StreamDelta {
                 backend: BackendId::Dsh,
@@ -1121,6 +1126,7 @@ mod tests {
                 bot_id: "main".to_string(),
                 state: BotRunState::Working,
                 summary: "working".to_string(),
+                title: None,
             }
         );
     }

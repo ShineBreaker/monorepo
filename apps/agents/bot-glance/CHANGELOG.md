@@ -25,6 +25,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ### Fixed
 
+- Alma thread events now carry the readable thread title (resolved from `GET /api/threads/:id` and cached briefly) instead of showing the raw thread id as the toast / tooltip title.
 - Dropping a file from a drag source that only offers a URL-encoded absolute path as `text/plain` now resolves to the local file path instead of opening the Big Bang popup with the encoded path.
 
 ## [0.2.0] - 2026-12-28

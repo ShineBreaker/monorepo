@@ -56,5 +56,6 @@
 | D50 | 按注册 id 管理可取消订阅，工作区桥仅匹配所属 adapter，配置变更只走一个入口 | 已执行 | 依据 [SPEC.md](../SPEC.md) §9.3 与 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) §3。用注册表替代每后端任务类型；保留单一原生桥，不将会话 id 当 Bot id。只在连接输入变化时先构造新注册表，再关停旧实例；普通设置复用订阅。停桥中断回执时保留草稿，禁止隐式重发。一次高级连接设置变更的注册表重建从 2 次降到 1 次。 |
 | D51 | 将已有 manager 测试替身移入 API-only testkit | 已执行 | 依据 D36、D38 和 B22。core、应用仅通过开发依赖复用，不增加生产依赖；让测试用第三方 id 覆盖订阅和工作区隔离。边界门禁扫描完整核心源码而非在首个测试属性处截断。 |
 | D52 | 将静态注册集中到桌面组合入口，窗口协议归各自 launcher | 已执行 | 依据 [SPEC.md](../SPEC.md) §9.3–9.4 和 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) §3。显示名优先来自 Port；按同一后端的 Bot id / slug 优先、线程 id 其次解析事件。仅事件路径允许 launcher 解释未缓存标识；有目标但无可用 launcher 时不跨后端兜底。复用现有注册表，不引入 ABI 或重复协议层。 |
+| D53 | `BotEvent::StatusChanged` 增加可选 `title`；Alma adapter 对线程级 WS / 插件事件按需查询 `GET /api/threads/:id` 的 `title`（60 秒缓存，含失败结果），UI 在缺少 Bot 档案时用它回退 Toast / Tooltip 标题 | 已执行 | 依据 [SPEC.md](../SPEC.md) §9.3 与 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) §3.2：Alma 线程事件只带 thread id，UI 把 `bot_id` 当标题会显示裸 id；标题解析属于后端协议知识，应由 adapter 承担。被否决的方案是在 UI 里按后端名特例查询 Alma HTTP，以及把 thread id 直接截短当作标题。验证：`with_thread_title` 单元测试（命中/失败缓存、请求次数）、WS/Unix Socket 事件标题补全测试、`just check` / `just code-test` / `just test-plugin`。 |
 
 每批改动追加一条决策，说明所选方案、被否决方案以及验证凭据。决策一旦改变，保留原条目并补充新条目，不重写历史。

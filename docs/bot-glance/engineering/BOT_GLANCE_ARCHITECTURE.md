@@ -74,7 +74,7 @@ flowchart TD
 - `list_bots() -> Vec<BotProfile>`（统一 `backend_id`、`bot_id`、`name`、`slug`、`avatar/color`、`state`）。
 - `send_message(target_bot, text, attachments)`、`fetch_history(target_bot, cursor)`、`respond_action(id, answer)`、`cancel_run(run_id)`。
 - `subscribe() -> Stream<BotEvent>`：
-  - `StatusChanged { backend, bot_id, state: Idle | Working | NeedsInput | Done | Error, summary }`：驱动桌宠动画、状态气泡、Toast 与 TUI/托盘状态。
+  - `StatusChanged { backend, bot_id, state: Idle | Working | NeedsInput | Done | Error, summary, title?: String }`：驱动桌宠动画、状态气泡、Toast 与 TUI/托盘状态。`title` 是事件来源的可读标题（如会话/线程标题）；缺省时 UI 先按同后端的 Bot 档案名回退，最后才用 `bot_id`。Alma 的线程级 WS/插件事件只带 thread id，由 Alma adapter 按需查询并短时缓存 `GET /api/threads/:id` 的 `title` 后填入，UI 不直接解释后端标识。
   - `StreamDelta { backend, run_id, conversation_id, kind: Text | Thinking | ToolProgress, chunk }`；事件携带来源后端和可选会话目标，会话标识与 run id 分离，UI 不从全局活动目标猜测路由归属。
   - `ActionRequired(PendingAction::Approval | UserQuestion)`：桌面弹原生卡片/Toast，TUI 弹交互模态。
   - `PetDirective(PetAction)`：`PetAction::{Emote { name }, Say { text }, Remind { text, after_secs }}`，允许后端插件让桌宠执行动作、说话或发起提醒。

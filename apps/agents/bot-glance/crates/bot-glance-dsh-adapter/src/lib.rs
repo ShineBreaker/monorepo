@@ -910,6 +910,7 @@ fn status_event(bot_id: &str, state: BotRunState, summary: impl Into<String>) ->
         bot_id: bot_id.to_string(),
         state,
         summary: summary.into(),
+        title: None,
     }
 }
 
@@ -1443,6 +1444,7 @@ mod tests {
                 bot_id: "s1".to_string(),
                 state: BotRunState::Working,
                 summary: "working".to_string(),
+                title: None,
             }]
         );
         assert_eq!(
@@ -1456,6 +1458,7 @@ mod tests {
                 bot_id: "s1".to_string(),
                 state: BotRunState::NeedsInput,
                 summary: "choose one".to_string(),
+                title: None,
             }]
         );
         assert_eq!(
@@ -1468,6 +1471,7 @@ mod tests {
                 bot_id: "s1".to_string(),
                 state: BotRunState::Done,
                 summary: "done".to_string(),
+                title: None,
             }]
         );
         assert_eq!(
@@ -1481,6 +1485,7 @@ mod tests {
                 bot_id: "s1".to_string(),
                 state: BotRunState::Error,
                 summary: "boom".to_string(),
+                title: None,
             }]
         );
         assert_eq!(
@@ -1492,6 +1497,7 @@ mod tests {
                 bot_id: "s1".to_string(),
                 state: BotRunState::Idle,
                 summary: "removed".to_string(),
+                title: None,
             }]
         );
 
@@ -1588,6 +1594,7 @@ mod tests {
                 bot_id: "session-live".to_string(),
                 state: BotRunState::Working,
                 summary: "working".to_string(),
+                title: None,
             }
         );
         assert_eq!(
@@ -1612,6 +1619,7 @@ mod tests {
                 bot_id: "bot-1".to_string(),
                 state: BotRunState::Working,
                 summary: "sending".to_string(),
+                title: None,
             }
         );
         assert_eq!(
@@ -1631,6 +1639,7 @@ mod tests {
                 bot_id: "bot-1".to_string(),
                 state: BotRunState::Done,
                 summary: "done".to_string(),
+                title: None,
             }
         );
 
@@ -1661,6 +1670,7 @@ mod tests {
                 bot_id: "bot-1".to_string(),
                 state: BotRunState::Working,
                 summary: "sending".to_string(),
+                title: None,
             }
         );
         match next_event(&active).await {
@@ -1669,6 +1679,7 @@ mod tests {
                 bot_id,
                 state: BotRunState::Error,
                 summary,
+                ..
             } => {
                 assert_eq!(bot_id, "bot-1");
                 assert!(summary.contains("DS-Bot endpoint"), "{summary}");
