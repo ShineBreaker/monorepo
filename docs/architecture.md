@@ -38,7 +38,7 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 | `tooling/` | 项目矩阵、发布编排、跨语言脚本与单测 |
 | `tooling/just/` | 共享 just 片段（`rust-guix.just`：Guix 环境包装与通用 Rust 配方） |
 | `tooling/scripts/` | 共享 Node 脚本（`release.mjs` 版本同步与 release notes、`workspace.mjs` Cargo workspace 查询） |
-| `apps/android/` | Android 共享 Gradle 根：单一 wrapper、版本目录、settings 与 build-logic |
+| `apps/android/` | Android 共享 Gradle 根：单一 wrapper、版本目录、settings 与共享 gradle.properties |
 | `packages/` | 共享 Rust crate（跨应用复用的软件内组件） |
 | `.agents/skills/` | 跨项目共享 Agent 技能 |
 | `modules/` | 开发期 Guix 包定义 |
