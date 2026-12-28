@@ -198,12 +198,7 @@ impl WorkStatusStore {
     }
 
     /// 写该会话的任务清单（`None` = 清空）；会话无活动条目 → 不生效并返回 `false`。
-    pub fn set_progress(
-        &mut self,
-        id: &str,
-        progress: Option<ProgressList>,
-        now_ms: u64,
-    ) -> bool {
+    pub fn set_progress(&mut self, id: &str, progress: Option<ProgressList>, now_ms: u64) -> bool {
         let Some(entry) = self.entries.iter_mut().find(|entry| entry.session_id == id) else {
             return false;
         };
@@ -498,7 +493,10 @@ mod tests {
         let mut store = WorkStatusStore::default();
         let first = progress_list(&[("completed", "读代码"), ("in_progress", "改渲染")]);
         let other = progress_list(&[("pending", "别的会话")]);
-        assert!(!store.set_progress("a", Some(first.clone()), 10), "无条目时不生效");
+        assert!(
+            !store.set_progress("a", Some(first.clone()), 10),
+            "无条目时不生效"
+        );
 
         store.set_state("a", WorkState::Working, 1, 10);
         assert!(store.set_progress("a", Some(first.clone()), 20));
@@ -638,15 +636,8 @@ mod tests {
             "progress": [{ "content": "改渲染", "status": "in_progress" }]
         }))
         .unwrap();
-        assert_eq!(
-            snap.progress.as_ref().map(ProgressList::total),
-            Some(1)
-        );
-        for raw in [
-            json!([]),
-            json!("x"),
-            json!([{ "status": "pending" }]),
-        ] {
+        assert_eq!(snap.progress.as_ref().map(ProgressList::total), Some(1));
+        for raw in [json!([]), json!("x"), json!([{ "status": "pending" }])] {
             let snap = to_work_status(&json!({ "state": "working", "progress": raw })).unwrap();
             assert_eq!(snap.progress, None);
         }

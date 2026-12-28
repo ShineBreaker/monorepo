@@ -288,7 +288,10 @@ pub fn work_event(work: &WorkStatusRequest) -> BotEvent {
     };
     BotEvent::StatusChanged {
         backend,
-        bot_id: work.bot_id.clone(),
+        bot_id: work
+            .conversation_id
+            .clone()
+            .unwrap_or_else(|| work.bot_id.clone()),
         state,
         summary: token.to_owned(),
         title: work.title.clone(),
@@ -394,7 +397,7 @@ mod tests {
             panic!("expected status change");
         };
         assert_eq!(backend, BackendId::Alma);
-        assert_eq!(bot_id, "helper");
+        assert_eq!(bot_id, "thread-1");
         assert_eq!(summary, "working");
         assert_eq!(title, None);
         assert_eq!(task.as_deref(), Some("翻翻 README"));

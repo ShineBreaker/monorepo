@@ -267,7 +267,10 @@ mod tests {
         assert_eq!(parse_progress(&json!({})), None);
         assert_eq!(parse_progress(&json!({ "todos": "x" })), None);
         assert_eq!(parse_progress(&json!(null)), None);
-        assert_eq!(parse_progress(&json!({ "todos": [{ "status": "pending" }] })), None);
+        assert_eq!(
+            parse_progress(&json!({ "todos": [{ "status": "pending" }] })),
+            None
+        );
         assert_eq!(
             parse_progress(&todo(&[("in_progress", "   "), ("pending", "")])),
             None
@@ -276,8 +279,8 @@ mod tests {
 
     #[test]
     fn completed_lists_are_inactive_without_current_item() {
-        let progress = parse_progress(&todo(&[("completed", "a"), ("completed", "b")]))
-            .expect("清单可解析");
+        let progress =
+            parse_progress(&todo(&[("completed", "a"), ("completed", "b")])).expect("清单可解析");
         assert!(!progress.is_active());
         assert_eq!(progress.current(), None);
         assert_eq!(counts_label(&progress), "2/2");
@@ -311,8 +314,8 @@ mod tests {
         );
         assert!(progress.steps[1].content.ends_with('…'));
         let emoji = "😀".repeat(PROGRESS_STEP_TEXT_MAX + 1);
-        let progress = parse_progress(&json!({ "steps": [{ "content": emoji }] }))
-            .expect("清单可解析");
+        let progress =
+            parse_progress(&json!({ "steps": [{ "content": emoji }] })).expect("清单可解析");
         assert_eq!(
             progress.steps[0].content.chars().count(),
             PROGRESS_STEP_TEXT_MAX + 1
@@ -354,8 +357,14 @@ mod tests {
             ProgressStepStatus::parse("in_progress"),
             ProgressStepStatus::InProgress
         );
-        assert_eq!(ProgressStepStatus::parse("pending"), ProgressStepStatus::Pending);
-        assert_eq!(ProgressStepStatus::parse("whatever"), ProgressStepStatus::Pending);
+        assert_eq!(
+            ProgressStepStatus::parse("pending"),
+            ProgressStepStatus::Pending
+        );
+        assert_eq!(
+            ProgressStepStatus::parse("whatever"),
+            ProgressStepStatus::Pending
+        );
         for status in [
             ProgressStepStatus::Pending,
             ProgressStepStatus::InProgress,

@@ -6,7 +6,9 @@
 //! 也不抢键盘（按钮不取焦点，窗口本来就是 `KeyboardMode::None`）。
 
 use super::status::WorkState;
-use bot_glance_backend_api::progress::{counts_label, truncate_chars, ProgressList, ProgressStepStatus};
+use bot_glance_backend_api::progress::{
+    counts_label, truncate_chars, ProgressList, ProgressStepStatus,
+};
 use bot_glance_core::i18n;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -93,7 +95,7 @@ impl ProgressUi {
         toggle.add_css_class("dsh-pet-progress-toggle");
         toggle.set_focus_on_click(false);
         toggle.set_can_focus(false);
-        toggle.set_halign(gtk4::Align::Start);
+        toggle.set_halign(gtk4::Align::Center);
         toggle.set_tooltip_text(Some(&i18n::t("pb.progress.toggle_hint")));
         toggle.set_visible(false);
 
@@ -127,7 +129,9 @@ impl ProgressUi {
         panel.add_css_class("dsh-pet-progress");
         panel.append(&header);
         panel.append(&scroller);
-        panel.set_halign(gtk4::Align::Start);
+        panel.set_halign(gtk4::Align::Center);
+        panel.set_size_request(256, -1);
+        scroller.set_max_content_width(300);
         panel.set_visible(false);
 
         Rc::new(Self {
@@ -163,9 +167,7 @@ impl ProgressUi {
         }
         self.expanded.set(expanded);
         *self.key.borrow_mut() = None;
-        if !expanded {
-            self.collapse.set_visible(false);
-        }
+        self.collapse.set_visible(expanded);
     }
 
     /// 接线：点按钮展开、点「收起」回到摘要；回调在状态变更后触发，由调用方重排布局。
@@ -203,7 +205,7 @@ impl ProgressUi {
             return changed;
         };
         let visible_changed = !self.toggle.is_visible();
-        self.toggle.set_visible(true);
+        self.toggle.set_visible(!self.is_expanded());
         // 摘要被等待/出错/完成档位顶掉时自动收起面板，界面上不留一个孤立清单。
         if !self.expanded.get() {
             let changed = visible_changed || self.panel.is_visible();
@@ -281,7 +283,7 @@ mod tests {
     fn summary_only_replaces_busy_states() {
         assert!(summary_state(Some(WorkState::Working)));
         assert!(summary_state(Some(WorkState::Thinking)));
-        assert!(summary_state(None) == false);
+        assert!(!summary_state(None));
         for state in [
             WorkState::Waiting,
             WorkState::Success,

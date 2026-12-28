@@ -71,7 +71,7 @@ Socket 服务，用 NDJSON 请求/响应 + 事件广播驱动桌宠。协议里�
 | `wake` | — | 唤醒 | `{ sleeping: false, pet }` |
 | `position` | `x`、`y`（必填，有限数，±100000） | 移动桌宠；坐标按屏幕范围钳制 | `{ x, y, pet }`（落地后的实际坐标） |
 | `throw` | `vx`、`vy`（必填，有限数，±10000） | 把桌宠抛出去 | `{ vx, vy, pet }` |
-| `work_status` | `state`（必填：`thinking`/`working`/`result`/`waiting`/`success`/`error`，`null` 清空）；`task`（≤120）；`title`（≤80）；`backend`（默认 `driver`）；`bot_id`（默认 `driver`）；`conversation_id`（≤64） | 外部写入工作态；`task` 直接进工作气泡 | `{ state, cleared }` |
+| `work_status` | `state`（必填：`thinking`/`working`/`result`/`waiting`/`success`/`error`，`null` 清空）；`task`（≤120）；`title`（≤80）；`backend`（默认 `driver`）；`bot_id`（默认 `driver`）；`conversation_id`（≤64）；`steps`（可选，≤40 项 `{ content ≤80, status: pending/in_progress/completed }`） | 外部写入工作态；`task` 直接进工作气泡，`steps` 是只读任务清单 | `{ state, cleared }` |
 | `menu` | `owner`（必填，≤32，小写 kebab-case）；`items`（≤16 项，`{ id, label ≤48, action? }`） | 注册第三方右键菜单；`items: []` 注销 | `{ owner, items }` |
 | `lock` | `label`（≤64）；`ttl_ms`（100–3600000，默认 30000） | 取得/续期占用锁 | `{ owner, label, ttl_ms, expires_in_ms }` |
 | `lock_release` | — | 释放自己持有的锁 | `{ released }` |
@@ -79,6 +79,21 @@ Socket 服务，用 NDJSON 请求/响应 + 事件广播驱动桌宠。协议里�
 
 素材名 `image` / `name` 支持中文与标点，最长 64 字符，不含扩展名，不接受路径分隔符、控制字符、`.` 或 `..`。`bot_id` / `items[].id` 只允许 ASCII 字母、数字与 `._-`。
 同一 `owner` 的菜单项 `label` 必须唯一（点击按 `owner + label` 定位）。
+
+### `work_status.steps`：只读任务清单
+
+`steps` 是 **agent 自己写出来的清单**（DSH `todo/write`、Alma `TodoWrite` / `update_plan` 一类清单工具、
+第三方后端自己的清单），不是从工具调用次数推算的进度；协议里没有个人待办、提醒或持久化语义。
+
+- 每一项只有 `content`（必填，非空、≤80 字符）与 `status`（`pending` / `in_progress` / `completed`，
+  缺省 `pending`）；多带字段、类型不符、超长或超过 40 项一律 `invalid_field`，不静默截断。
+- `steps: []` 或 `steps: null` 等于清空；不传 `steps` 时保留原有清单。
+- 清单按 **会话** 归属：换 `conversation_id`（或 `bot_id`）后旧清单不再显示，也不串到别的会话。
+- 气泡按档位取舍：`thinking` / `working` / `result` 时工作气泡显示摘要「`2/5 · 当前项`」
+  （全部完成时「`2/5 已完成`」），等待 / 出错 / 完成档位保持各自的文案与优先级；没有清单时回到
+  普通工作台词或 `task`。
+- 展开/收起在桌宠侧完成（见 §5 的 `work_bubble`）：气泡下的「清单」按钮展开当前会话的只读步骤列表，
+  面板上的「收起」按钮回到摘要；气泡正文点击仍然直达原会话。
 
 未列出的 `type` 一律回 `unsupported`。桌宠形态特有的动作在徽章形态下回 `no_pet`；素材包里没有
 的动画名回 `unknown_animation`（不假装成功）；没有可用睡觉动作套时 `sleep` / 对应 `express` 回
@@ -130,7 +145,8 @@ Socket 服务，用 NDJSON 请求/响应 + 事件广播驱动桌宠。协议里�
 
 - `companion`：`pet` / `badge` / `none`。
 - `pets[]`：每只桌宠此刻的真实可见事实——`sleeping`、`position`、当前动画、说话气泡（`bubble`）与
-  工作气泡（`work_bubble`）。徽章形态下为空数组。
+  工作气泡（`work_bubble`）。徽章形态下为空数组。`work_bubble` 是气泡**正在显示的文字**，可能有
+  进度摘要（`2/5 · 当前项`）；原始步骤清单只留在桌宠侧，不进快照。
 - `work.state` / `task` / `title` / `backend` / `bot_id` / `conversation_id`：最近一次由驱动写入
   的记录（没人写过时全为 `null`）；`work.active_state` 是桌宠**此刻真实**的工作档位，来自 GTK
   侧的工作状态机，不依赖谁写的。
@@ -141,7 +157,8 @@ Socket 服务，用 NDJSON 请求/响应 + 事件广播驱动桌宠。协议里�
 
 GTK 侧沿用既有的事件管线，不新增事件字段：
 
-- `work_status` 折成既有的 `BotEvent::StatusChanged { backend, bot_id, state, summary, title }`：
+- `work_status` 折成既有的 `BotEvent::StatusChanged { backend, bot_id, state, summary, title, task, progress }`
+  （可选的 `progress` 是上面 §3 的只读清单，按会话隔离）：
   `state` 映射到 `BotRunState`（`thinking`/`working`/`result` → `Working`，`waiting` →
   `NeedsInput`，`success` → `Done`，`error` → `Error`，`null` → `Idle` 并清空），`summary` 放状态
   记号让既有映射精确落到对应档位；协议里的可读 `task` 走 `title`（现有事件里唯一的人类可读标签），
@@ -165,7 +182,10 @@ GTK 侧沿用既有的事件管线，不新增事件字段：
   `pet_toast` → `notify`；聊天/工具/线程 hook 事件 → `work_status`（`threadId` 进 `bot_id` /
   `conversation_id`，脱敏白名单之外的字段一律不转发）。
 - DSH 宿主插件（`plugins/bot-glance-dsh-plugin/lib/index.js`）：`apply(ctx)` 建立客户端并在
-  cordis 卸载时释放，导出 `say` / `notify` / `express` / `workStatus` / `on` 供宿主侧代码调用。
+  cordis 卸载时释放，导出 `say` / `notify` / `express` / `workStatus` / `on` 供宿主侧代码调用；
+  `workStatus({ steps })` 原样透传只读清单。
+- Alma 插件的 `tool.didExecute` hook 只对清单类工具（`TodoWrite` / `update_plan`）取出 `steps`
+  （`content` + `status`）：其它工具的参数、路径、命令与正文一律不读、不转发。
 
 ## 8. 示例会话
 

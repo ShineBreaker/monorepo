@@ -183,7 +183,21 @@
           "default": "driver"
         },
         "bot_id": { "$ref": "#/$defs/name", "default": "driver" },
-        "conversation_id": { "$ref": "#/$defs/name" }
+        "conversation_id": { "$ref": "#/$defs/name" },
+        "steps": {
+          "description": "可选的只读任务清单（agent 真实步骤，不是工具调用次数）；空数组等于清空。",
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["content"],
+            "properties": {
+              "content": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "status": { "enum": ["pending", "in_progress", "completed"], "default": "pending" }
+            }
+          }
+        }
       }
     },
     "menu": {

@@ -16,13 +16,13 @@
 //! 仅激活服务端线程，不伪造桌面窗口聚焦。
 
 use async_channel::Sender;
+use bot_glance_backend_api::progress::{parse_progress, ProgressList};
 use bot_glance_backend_api::{
     ActionResponse, Attachment, BackendAdapter, BackendCapabilities, BackendConfigConstraint,
     BackendConfigField, BackendConfigSchema, BackendConfigValueType, BackendDetection,
     BackendError, BackendId, BotClient, BotEvent, BotEventStream, BotProfile, BotRunState,
     HistoryMessage, HistoryPage, MessageRole, PluginInstaller, PluginState, StreamKind,
 };
-use bot_glance_backend_api::progress::{parse_progress, ProgressList};
 use bot_glance_core::backend::http::http_get_sync;
 use bot_glance_core::security;
 use futures_util::{SinkExt, StreamExt};
@@ -1157,7 +1157,7 @@ fn progress_from_message(data: &Value) -> Option<ProgressList> {
         .pointer("/message/parts")
         .or_else(|| data.get("parts"))
         .and_then(Value::as_array)?;
-    for part in parts {
+    for part in parts.iter().rev() {
         let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
         let normalized = kind.to_ascii_lowercase();
         if !(normalized.starts_with("tool-") || normalized.starts_with("tool_")) {
@@ -1172,8 +1172,18 @@ fn progress_from_message(data: &Value) -> Option<ProgressList> {
             continue;
         }
         let input = part.get("input").or_else(|| part.get("arguments"));
-        if let Some(list) = input.and_then(parse_progress) {
-            return Some(list);
+        if let Some(input) = input {
+            let items = input.as_array().or_else(|| {
+                ["todos", "plan", "steps", "items"]
+                    .iter()
+                    .find_map(|k| input.get(k)?.as_array())
+            });
+            if items.is_some_and(Vec::is_empty) {
+                return Some(ProgressList::default());
+            }
+            if let Some(list) = parse_progress(input) {
+                return Some(list);
+            }
         }
     }
     None

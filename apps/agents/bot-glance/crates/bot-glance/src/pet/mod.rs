@@ -600,7 +600,7 @@ impl PetInstance {
         bubble_box.add_css_class("dsh-pet-bubble");
         bubble_box.set_halign(gtk4::Align::Center);
         bubble_box.set_valign(gtk4::Align::End);
-        bubble_box.set_vexpand(true);
+        bubble_box.set_vexpand(false);
         bubble_box.set_can_target(false);
         bubble_box.append(&bubble_picture);
         bubble_box.append(&bubble_label);
@@ -633,9 +633,13 @@ impl PetInstance {
         // 必须可命中：`can_target(false)` 会让整个子树（含清单按钮）点不动。
         // 真正决定指针能不能进来的是 Wayland 输入区（见 `update_input_region`）。
         bubble_strip.set_can_target(true);
-        bubble_strip.append(progress_ui.panel_widget());
-        bubble_strip.append(progress_ui.toggle_widget());
-        bubble_strip.append(&bubble_box);
+        let content = gtk4::Box::new(gtk4::Orientation::Vertical, progress::PANEL_GAP);
+        content.set_vexpand(true);
+        content.set_valign(gtk4::Align::End);
+        content.append(progress_ui.panel_widget());
+        content.append(progress_ui.toggle_widget());
+        content.append(&bubble_box);
+        bubble_strip.append(&content);
         bubble_strip.set_visible(false);
 
         let overlay = gtk4::Overlay::new();
@@ -1121,7 +1125,9 @@ impl PetInstance {
         let max_h = layout.window_size.1.round().max(1.0) as i32;
         let mut rects = Vec::new();
         let widgets = [
-            self.progress_ui.toggle_widget().upcast_ref::<gtk4::Widget>(),
+            self.progress_ui
+                .toggle_widget()
+                .upcast_ref::<gtk4::Widget>(),
             self.progress_ui.panel_widget().upcast_ref::<gtk4::Widget>(),
         ];
         for widget in widgets {
@@ -3676,23 +3682,7 @@ impl PetWorld {
     /// 统一 `BotEvent` 入口：跨后端状态驱动工作态动画、人性化台词轮询与表情/低语联动。
     pub fn on_bot_event(self: &Rc<Self>, event: &BotEvent) {
         match event {
-            BotEvent::StatusChanged {
-                backend,
-                bot_id,
-                state,
-                summary,
-                title,
-                task,
-                progress,
-            } => self.on_bot_status(
-                *backend,
-                bot_id,
-                *state,
-                summary,
-                title.as_deref(),
-                task.as_deref(),
-                progress.as_ref(),
-            ),
+            BotEvent::StatusChanged { .. } => self.on_bot_status(event),
             BotEvent::StreamDelta {
                 backend,
                 run_id,
@@ -3751,16 +3741,21 @@ impl PetWorld {
     }
 
     /// `BotEvent::StatusChanged`：驱动工作态动画（Alma 等统一事件）、人性化台词轮询与提醒条。
-    fn on_bot_status(
-        self: &Rc<Self>,
-        backend: BackendId,
-        bot_id: &str,
-        state: BotRunState,
-        summary: &str,
-        title: Option<&str>,
-        task: Option<&str>,
-        progress: Option<&ProgressList>,
-    ) {
+    fn on_bot_status(self: &Rc<Self>, event: &BotEvent) {
+        let BotEvent::StatusChanged {
+            backend,
+            bot_id,
+            state,
+            summary,
+            title,
+            task,
+            progress,
+        } = event
+        else {
+            return;
+        };
+        let (backend, bot_id, state) = (*backend, bot_id.as_str(), *state);
+        let (title, task) = (title.as_deref(), task.as_deref());
         let now = Instant::now();
         let host = self.ensure_toast_host();
         let key = crate::widget::bot_notice_key(backend, bot_id);
@@ -3770,7 +3765,11 @@ impl PetWorld {
                 .bot_work_target
                 .borrow()
                 .as_ref()
-                .is_some_and(|target| target.backend == backend)
+                .is_some_and(|target| {
+                    target.backend == backend
+                        && (target.bot_id.as_deref() == Some(bot_id)
+                            || target.conversation_id.as_deref() == Some(bot_id))
+                })
             {
                 self.reset_bot_work_status(now);
             }
@@ -3799,10 +3798,6 @@ impl PetWorld {
         // 别的会话正在等待/终态时，低优先级的工作态事件不能把它挤掉（也不闪回）；
         // 跨会话高频消息只在优先级更高或同一会话时才允许更新气泡。
         let session = conversation_id.as_deref().unwrap_or(bot_id);
-        // 清单按会话归属：换会话后旧清单不再出现在气泡里，也不会串到别的会话。
-        if let Some(list) = progress {
-            *self.work_progress.borrow_mut() = Some((session.to_owned(), list.clone()));
-        }
         let target = crate::window_router::BackendWindowTarget::bot(
             backend,
             bot_id.to_owned(),
@@ -3811,7 +3806,12 @@ impl PetWorld {
         let current_session = self.bot_work_session.borrow().clone();
         let other_session = current_session
             .as_deref()
-            .is_some_and(|current| current != session);
+            .is_some_and(|current| current != session)
+            || self
+                .bot_work_target
+                .borrow()
+                .as_ref()
+                .is_some_and(|old| old.backend != backend);
         if crate::backend_runtime::should_ignore_bot_work_update(
             self.bot_work_active.get(),
             current,
@@ -3819,6 +3819,14 @@ impl PetWorld {
             next_state,
         ) {
             return;
+        }
+        // 清单有自己的更新频率：相同档位立即更新计数，不能被台词的六秒节流吞掉。
+        if other_session || next_state.is_terminal() {
+            self.work_progress.borrow_mut().take();
+        }
+        if let Some(list) = progress.as_ref().filter(|_| !next_state.is_terminal()) {
+            *self.work_progress.borrow_mut() =
+                (!list.is_empty()).then(|| (session.to_owned(), list.clone()));
         }
         // 同处于进行中且距上次换句不足轮换间隔时只跟随档位动画，保持当前台词稳定，
         // 避免高频事件（档位切换、重复状态）把气泡闪成走马灯。
@@ -3865,11 +3873,15 @@ impl PetWorld {
 
     /// 仅切换工作档位（动画），保留当前气泡台词与轮换计时。
     fn update_bot_work_state(&self, work_state: WorkState, now: Instant) {
-        if self.bot_work_state.get() == Some(work_state) {
+        let progress = self.attached_progress(self.bot_work_session.borrow().as_deref());
+        if self.bot_work_state.get() == Some(work_state)
+            && self.work_snapshot.borrow().progress == progress
+        {
             return;
         }
         self.bot_work_state.set(Some(work_state));
         self.work_snapshot.borrow_mut().state = Some(work_state);
+        self.work_snapshot.borrow_mut().progress = progress;
         self.work_tick.set(self.work_tick.get().wrapping_add(1));
         self.dispatch_work_snapshot(now);
     }
