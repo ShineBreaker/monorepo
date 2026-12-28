@@ -30,7 +30,7 @@ Rules:
   - `plugins/bot-glance-alma-plugin/manifest.json`
 
   List each member explicitly in `workspace.members` and inherit the workspace
-  version. The root release tool reads those manifests; `scripts/release.mjs check`
+  version. The root release tool reads those manifests; the shared `tooling/scripts/release.mjs check`
   validates them against `cargo metadata --no-deps`. The Guix package definition
   (`modules/monorepo/packages/bot-glance.scm` in the monorepo root) reads the
   version from `Cargo.toml`'s `[workspace.package]`, so it carries no copy.
@@ -54,7 +54,7 @@ Rules:
 - Use the standard `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`,
   `Security` subsections and link the version at the bottom of the file.
 - The GitHub Release body is extracted verbatim from the version section by
-  `node scripts/release.mjs notes vX.Y.Z`.
+  `node ../../../tooling/scripts/release.mjs notes vX.Y.Z`（在项目根目录执行）。
 
 ## Release procedure
 
@@ -62,7 +62,7 @@ Rules:
 2. Update `CHANGELOG.md` with an `## [Unreleased]` section or the target
    `## [X.Y.Z]` section.
 3. Set and synchronize the version. The monorepo root entry point delegates to
-   `tooling/release.py`, which calls `scripts/release.mjs` for validation and
+   `tooling/release.py`, which calls the shared `tooling/scripts/release.mjs` for validation and
    syncs `Cargo.toml`, the Alma plugin manifest, all workspace package
    versions in `Cargo.lock`, and the changelog; add `--dry-run` to preview and
    `--no-push` to stop before pushing:
@@ -170,12 +170,12 @@ creates the source archive, `SHA256SUMS` and GitHub Release. The standalone
 `dsh-tui-v*` release profile (see [`docs/dsh-tui/RELEASE.md`](../dsh-tui/RELEASE.md)).
 
 The release job has `contents: write` only; all other jobs are read-only.
-`scripts/release.mjs` supplies the project-local checks and helpers:
+`tooling/scripts/release.mjs`（跨项目共享，在项目根目录执行；JSON 版本清单读 `scripts/release.json`）提供检查与辅助：
 
 ```sh
-node scripts/release.mjs check [--tag vX.Y.Z]
-node scripts/release.mjs bump X.Y.Z
-node scripts/release.mjs notes vX.Y.Z
+node ../../../tooling/scripts/release.mjs check [--tag vX.Y.Z]
+node ../../../tooling/scripts/release.mjs bump X.Y.Z
+node ../../../tooling/scripts/release.mjs notes vX.Y.Z
 ```
 
 ## Supported build environments

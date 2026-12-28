@@ -102,7 +102,7 @@ app/src/main/java/com/dakala/app/
 - [BUILD.md](../../../docs/dakala/BUILD.md)：编译相关的教程
 - [GUIX_ANDROID_BUILD.md](../../../docs/dakala/GUIX_ANDROID_BUILD.md)：在 Guix 上从零准备 Android 构建环境的完整教程
 - [CONTRIBUTING.md](../../../docs/dakala/CONTRIBUTING.md)：改进循环、候选卡、门禁与提交规范
-- [CHANGELOG.md](../../../docs/dakala/CHANGELOG.md)：版本变更日志
+- [CHANGELOG.md](CHANGELOG.md)：版本变更日志
 
 ## 🚀 运行指南
 

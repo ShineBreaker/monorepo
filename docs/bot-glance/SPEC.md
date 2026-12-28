@@ -33,7 +33,7 @@
 
 ### 强制防踩坑规则
 
-1. **原型只读参考（历史）**：旧原型目录 `~/.config/Cindy/owners/bc4f4e92f16c2954d009/bots/cindy-default/workspace/dsh-shell-proto/` 已不在当前环境；若现场存在，其中的 `rust/{Cargo.toml,Cargo.lock,src/main.rs}`、`dsh-shell.py`、`transparent.css` 仅供只读参考，**绝对不要修改原型目录内的任何文件**。
+1. **原型只读参考（历史）**：旧 `dsh-shell-proto` 原型目录已不在当前环境；若现场存在，其中的 `rust/{Cargo.toml,Cargo.lock,src/main.rs}`、`dsh-shell.py`、`transparent.css` 仅供只读参考，**绝对不要修改原型目录内的任何文件**。
 2. **DSH 源码参考（禁止猜接口）**：
    - DSH 客户端源码以本机安装的 `deepseek-harness-bin` 里的 `@deepseek-ai/*` 包为准；如需上游快照，可 clone 至 `./references/dsh/`（`.gitignore` 已严格忽略 `references/`）。
    - 在编写任何 DSH HTTP/WebSocket/SSE 客户端代码之前，**必须先阅读本机安装包（`@deepseek-ai/*`）或 `./references/dsh/` 中的真实路由、鉴权、创建会话、事件推送代码**，并在 `./references/DSH_API_NOTES.md`（不进 git）中整理出真实接口契约。
@@ -598,7 +598,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - 桌面 `crates/bot-glance/src/backend_runtime.rs` 持有 `BackendManager`、后台 tokio 命令/事件泵和 Quick Prompt 目标状态；发送、Bot 汇总与事件流订阅经 Port。设置保存与文件重载共用配置入口，配置读取或组合失败时保留现有实例；按启用的注册项同步事件流。DSH 原生桥不接收其他后端的工作区命令。`window_router.rs` 定义无后端协议细节的 `BackendWindowTarget` / `BackendWindowRouter`；各 launcher 处理所属深链、窗口激活和事件标识回退；`main.rs` 负责静态注册。部分 DSH bridge / 重连和设置控件仍带内置后端语义。无启用后端时不建立连接，桌宠/徽章与托盘照常运行。
 - 如实说明 Alma 限制：Alma 不提供 approvals/questions 协议（`BackendCapabilities.approvals` / `questions` 均为 `false`，`respond_action` 返回 `Unavailable`）；取消生成经 WS `/ws/threads` 发送 `stop_generation`；打开 Alma 对应会话经已注册的 `alma://thread/<id>` 桌面链接唤起并置前 Alma 主窗口（Alma 桌面端 `menusDeliverLink` 先 `menusShowWindow` 再切到会话），没有线程 id 时用 `alma://thread` 只前置窗口，不伪造桌面聚焦。
 - `plugins/bot-glance-alma-plugin`（`manifest.json` + `main.ts`）零第三方依赖（仅 Node/Bun 标准库），向 Alma Bot 暴露 `pet_notify` / `pet_express` 工具并映射到 core `PetAction::{Say, Emote, Remind}`，经 Unix Socket 与 WS 事件桥接；由 `AlmaBackend::enable_backend()` 经 Alma API 安装/启用/刷新。
-- `plugins/bot-glance-dsh-plugin` 随包携带，由 `DshBackend` 经 `dsh plugin --profile web add|remove file:<dir>` 安装/更新/卸载到 DSH web profile，状态按 profile 的 `dsh.profile.bundles` 与 `node_modules` 里的版本判定；Guix 包与 `packaging/stage.sh` 把它装到 `share/bot-glance/dsh-plugin/`。DSH 外观插件与 `[main_window]` / `[theme]` schema 仍归独立 `apps/agents/dsh-glance/`。bot-glance 版本同步由 `scripts/release.mjs` 管理 Cargo workspace、Alma 插件 manifest 与 `Cargo.lock` 中全部六个 workspace crate 条目。
+- `plugins/bot-glance-dsh-plugin` 随包携带，由 `DshBackend` 经 `dsh plugin --profile web add|remove file:<dir>` 安装/更新/卸载到 DSH web profile，状态按 profile 的 `dsh.profile.bundles` 与 `node_modules` 里的版本判定；Guix 包与 `packaging/stage.sh` 把它装到 `share/bot-glance/dsh-plugin/`。DSH 外观插件与 `[main_window]` / `[theme]` schema 仍归独立 `apps/agents/dsh-glance/`。bot-glance 版本同步由共享的 `tooling/scripts/release.mjs` 管理 Cargo workspace、Alma 插件 manifest 与 `Cargo.lock` 中全部六个 workspace crate 条目。
 
 ### 9.4 CLI、主窗口与托盘条件
 

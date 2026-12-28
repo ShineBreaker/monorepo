@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
@@ -165,6 +166,35 @@ def check_links() -> list[str]:
     return errors
 
 
+def check_docs_roots() -> list[str]:
+    """docs/ 顶层目录必须被项目矩阵的 docs 字段认领；docs 路径必须存在。"""
+    errors: list[str] = []
+    try:
+        projects = tomllib.loads(MATRIX.read_text(encoding="utf-8")).get("project", [])
+    except tomllib.TOMLDecodeError as error:
+        return [f"无法解析项目矩阵：{error}"]
+    claimed: dict[str, str] = {}
+    for project in projects:
+        docs = project.get("docs")
+        if not docs:
+            continue
+        if not (ROOT / docs).is_dir():
+            errors.append(f"项目矩阵 docs 路径不存在：{docs}")
+            continue
+        if docs in claimed:
+            errors.append(f"项目矩阵 docs 路径重复：{docs}（{claimed[docs]} 与 {project['name']}）")
+        claimed[docs] = project["name"]
+    docs_dir = ROOT / "docs"
+    if docs_dir.is_dir():
+        for child in sorted(docs_dir.iterdir()):
+            if not child.is_dir() or child.name == "decisions":
+                continue
+            rel = child.relative_to(ROOT).as_posix()
+            if rel not in claimed:
+                errors.append(f"docs/ 目录未登记到项目矩阵 docs 字段：{rel}")
+    return errors
+
+
 def check_project_licenses() -> list[str]:
     """项目根许可证不得仍为 MIT；MITNC-1.0 是模板默认值。"""
     errors: list[str] = []
@@ -219,6 +249,7 @@ def main() -> int:
         errors.extend(check_project_taskfiles())
         errors.extend(validate_matrix(ROOT))
     errors.extend(check_project_licenses())
+    errors.extend(check_docs_roots())
     errors.extend(check_links())
     if errors:
         print("文档/矩阵校验失败：", file=sys.stderr)

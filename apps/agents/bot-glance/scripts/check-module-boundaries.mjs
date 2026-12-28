@@ -4,7 +4,7 @@
 // 3. 整个工作区零 TUI 代码目录、依赖与 i18n 目录残留。
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { workspacePackages } from './workspace.mjs';
+import { workspacePackages } from '../../../../tooling/scripts/workspace.mjs';
 
 const CORE_DIR = 'crates/bot-glance-core';
 const APP_DIR = 'crates/bot-glance';

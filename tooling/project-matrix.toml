@@ -3,6 +3,7 @@
 [[project]]
 name = "agenote"
 path = "apps/agents/agenote"
+docs = "docs/agenote"
 taskfile = "apps/agents/agenote/justfile"
 kind = "python"
 ci_profile = "python"
@@ -23,6 +24,7 @@ packages = [
 [[project]]
 name = "bot-glance"
 path = "apps/agents/bot-glance"
+docs = "docs/bot-glance"
 taskfile = "apps/agents/bot-glance/justfile"
 kind = "rust"
 ci_profile = "rust-desktop"
@@ -38,6 +40,7 @@ release_prefixes = ["bot-glance-v"]
 [[project]]
 name = "dsh-glance"
 path = "apps/agents/dsh-glance"
+docs = "docs/dsh-glance"
 taskfile = "apps/agents/dsh-glance/justfile"
 kind = "rust"
 ci_profile = "rust-desktop"
@@ -49,6 +52,7 @@ release_prefixes = ["dsh-glance-v"]
 [[project]]
 name = "dsh-tui"
 path = "apps/agents/dsh-tui"
+docs = "docs/dsh-tui"
 taskfile = "apps/agents/dsh-tui/justfile"
 kind = "rust"
 ci_profile = "rust"
@@ -59,6 +63,7 @@ release_prefixes = ["dsh-tui-v"]
 [[project]]
 name = "pi-ui"
 path = "apps/agents/pi-ui"
+docs = "docs/pi-ui"
 taskfile = "apps/agents/pi-ui/justfile"
 kind = "typescript"
 ci_profile = "bun"
@@ -68,6 +73,7 @@ release_prefixes = ["pi-ui-v"]
 [[project]]
 name = "crossinbox"
 path = "apps/android/crossinbox"
+docs = "docs/crossinbox"
 taskfile = "apps/android/crossinbox/justfile"
 kind = "android"
 ci_profile = "android"
@@ -78,6 +84,7 @@ release_prefixes = ["crossinbox-v"]
 [[project]]
 name = "dakala"
 path = "apps/android/dakala"
+docs = "docs/dakala"
 taskfile = "apps/android/dakala/justfile"
 kind = "android"
 ci_profile = "android"
@@ -88,6 +95,7 @@ release_prefixes = ["dakala-v"]
 [[project]]
 name = "termux-float-modern"
 path = "apps/android/termux-float-modern"
+docs = "docs/termux-float-modern"
 taskfile = "apps/android/termux-float-modern/justfile"
 kind = "android"
 ci_profile = "android"
@@ -98,8 +106,10 @@ release_event = "published"
 
 [[project]]
 name = "lzsync"
-path = "apps/games/LZSync"
-taskfile = "apps/games/LZSync/justfile"
+path = "apps/games/lzsync"
+docs = "docs/lzsync"
+title = "LZSync"
+taskfile = "apps/games/lzsync/justfile"
 kind = "go"
 ci_profile = "go-native"
 release_profile = "lzsync"
@@ -108,6 +118,7 @@ release_prefixes = ["lzsync-v"]
 [[project]]
 name = "termania"
 path = "apps/games/termania"
+docs = "docs/termania"
 taskfile = "apps/games/termania/justfile"
 kind = "rust"
 ci_profile = "rust-audio"
@@ -115,6 +126,7 @@ ci_profile = "rust-audio"
 [[project]]
 name = "guix-center"
 path = "apps/linux/guix-center"
+docs = "docs/guix-center"
 taskfile = "apps/linux/guix-center/justfile"
 kind = "go"
 ci_profile = "go"
@@ -124,6 +136,7 @@ release_prefixes = ["guix-center-v"]
 [[project]]
 name = "nosd"
 path = "apps/linux/nosd"
+docs = "docs/nosd"
 taskfile = "apps/linux/nosd/justfile"
 kind = "qml"
 ci_profile = "nosd"

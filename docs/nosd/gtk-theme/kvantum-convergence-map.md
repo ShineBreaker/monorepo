@@ -1,6 +1,6 @@
 # Kvantum → nosd GTK 收敛映射表（施工图）
 
-> **历史记录（已被统一令牌单源体系取代）**：现已通过 [`spec/tokens.toml`](../../apps/linux/nosd/spec/tokens.toml) 与 [`tools/gen-themes.py`](../../apps/linux/nosd/tools/gen-themes.py) 统一生成 `nosd` GTK3/GTK4 与 `nosd`/`nosdDark` Kvantum 主题，本文保留作为 2026-11 历史施工记录，现实现见 [`packages/nosd-kvantum-theme/README.md`](../../apps/linux/nosd/packages/nosd-kvantum-theme/README.md) 与 [`packages/nosdshell/DESIGN.md`](../nosdshell/DESIGN.md) §8。
+> **历史记录（已被统一令牌单源体系取代）**：现已通过 [`spec/tokens.toml`](../../../apps/linux/nosd/spec/tokens.toml) 与 [`tools/gen-themes.py`](../../../apps/linux/nosd/tools/gen-themes.py) 统一生成 `nosd` GTK3/GTK4 与 `nosd`/`nosdDark` Kvantum 主题，本文保留作为 2026-11 历史施工记录，现实现见 [`packages/nosd-kvantum-theme/README.md`](../../../apps/linux/nosd/packages/nosd-kvantum-theme/README.md) 与 [`packages/nosdshell/DESIGN.md`](../shell/DESIGN.md) §8。
 
 > 用途：把 `kvantum/nosd/`（KvAdapta 底子）收敛到 `nosd/`+`nosd-dark/`（DDE 视觉）的同一张脸。
 > 读者：Worker（照表改 `nosd.svg.tpl` 与 `nosd.kvconfig`）。

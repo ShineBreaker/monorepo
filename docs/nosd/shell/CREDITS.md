@@ -53,7 +53,7 @@ Every external CLI tool is optional. When a tool is not installed, only the feat
 
 ## License
 
-nosDshell is licensed under GPL-3.0. See [LICENSE](../../apps/linux/nosd/packages/nosdshell/LICENSE).
-Parts derived from upstream Noctalia remain under the MIT License. See [LICENSE-MIT](../../apps/linux/nosd/packages/nosdshell/LICENSE-MIT).
+nosDshell is licensed under GPL-3.0. See [LICENSE](../../../apps/linux/nosd/packages/nosdshell/LICENSE).
+Parts derived from upstream Noctalia remain under the MIT License. See [LICENSE-MIT](../../../apps/linux/nosd/packages/nosdshell/LICENSE-MIT).
 
 Each dependency listed above is governed by its own license.

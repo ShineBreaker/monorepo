@@ -267,7 +267,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${TAG#${PROJECT}-v}"
-          changelog="$GITHUB_WORKSPACE/docs/$PROJECT/CHANGELOG.md"
+          changelog="$GITHUB_WORKSPACE/apps/android/$PROJECT/CHANGELOG.md"
           awk -v v="$version" '
             $0 ~ "^## \\[" v "\\]" { found = 1; next }
             found && /^## \[/ { exit }
@@ -275,7 +275,7 @@ jobs:
           ' "$changelog" > release-notes.md
           if [ ! -s release-notes.md ]; then
             echo "Warning: $changelog has no section for $version" >&2
-            echo "See docs/$PROJECT/CHANGELOG.md" > release-notes.md
+            echo "See apps/android/$PROJECT/CHANGELOG.md" > release-notes.md
           fi
       - name: Prepare project signing key when configured
         working-directory: apps/android/${{ needs.route.outputs.project }}
@@ -379,7 +379,7 @@ jobs:
           ref: ${{  needs.route.outputs.tag }}
           persist-credentials: false
       - name: Validate tag, versions and changelog
-        run: node scripts/release.mjs check --tag "${TAG#bot-glance-}"
+        run: node ../../../tooling/scripts/release.mjs check --tag "${TAG#bot-glance-}"
 
   bot-glance-verify:
     needs: [route, bot-glance-preflight]
@@ -495,7 +495,7 @@ jobs:
           git archive --format=tar.gz --prefix="bot-glance-${VERSION}/" \
             -o "release-assets/bot-glance-${VERSION}.tar.gz" HEAD:apps/agents/bot-glance
           (cd release-assets && sha256sum * > SHA256SUMS)
-          node apps/agents/bot-glance/scripts/release.mjs notes "${TAG#bot-glance-}" > release-notes.md
+          (cd apps/agents/bot-glance && node "$GITHUB_WORKSPACE/tooling/scripts/release.mjs" notes "${TAG#bot-glance-}") > release-notes.md
           mkdir -p release-output/assets
           mv release-assets/* release-output/assets/
           mv release-notes.md release-output/release-notes.md
@@ -554,7 +554,7 @@ jobs:
         with:
           node-version: "22"
       - name: Validate tag, versions and changelog
-        run: node scripts/release.mjs check --tag "${TAG#dsh-tui-}"
+        run: node ../../../tooling/scripts/release.mjs check --tag "${TAG#dsh-tui-}"
 
   dsh-tui-verify:
     needs: [route, dsh-tui-preflight]
@@ -584,7 +584,7 @@ jobs:
           git archive --format=tar.gz --prefix="dsh-tui-${VERSION}/" \
             -o "release-output/assets/dsh-tui-${VERSION}.tar.gz" HEAD:apps/agents/dsh-tui
           (cd release-output/assets && sha256sum "dsh-tui-${VERSION}.tar.gz" > SHA256SUMS)
-          node apps/agents/dsh-tui/scripts/release.mjs notes "${TAG#dsh-tui-}" > release-output/release-notes.md
+          (cd apps/agents/dsh-tui && node "$GITHUB_WORKSPACE/tooling/scripts/release.mjs" notes "${TAG#dsh-tui-}") > release-output/release-notes.md
       - uses: actions/upload-artifact@v7
         with:
           name: dsh-tui-release
@@ -640,7 +640,7 @@ jobs:
         with:
           node-version: "22"
       - name: Validate tag, versions and changelog
-        run: node scripts/release.mjs check --tag "${TAG#dsh-glance-}"
+        run: node ../../../tooling/scripts/release.mjs check --tag "${TAG#dsh-glance-}"
 
   dsh-glance-verify:
     needs: [route, dsh-glance-preflight]
@@ -670,7 +670,7 @@ jobs:
           git archive --format=tar.gz --prefix="dsh-glance-${VERSION}/" \
             -o "release-output/assets/dsh-glance-${VERSION}.tar.gz" HEAD:apps/agents/dsh-glance
           (cd release-output/assets && sha256sum "dsh-glance-${VERSION}.tar.gz" > SHA256SUMS)
-          node apps/agents/dsh-glance/scripts/release.mjs notes "${TAG#dsh-glance-}" > release-output/release-notes.md
+          (cd apps/agents/dsh-glance && node "$GITHUB_WORKSPACE/tooling/scripts/release.mjs" notes "${TAG#dsh-glance-}") > release-output/release-notes.md
       - uses: actions/upload-artifact@v7
         with:
           name: dsh-glance-release
@@ -839,7 +839,7 @@ jobs:
           ref: ${{  needs.route.outputs.tag }}
           persist-credentials: false
       - id: version
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
         run: |
           set -euo pipefail
           version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' mygo.json | head -1)
@@ -862,35 +862,35 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: apps/games/LZSync/go.mod
-          cache-dependency-path: apps/games/LZSync/go.sum
+          go-version-file: apps/games/lzsync/go.mod
+          cache-dependency-path: apps/games/lzsync/go.sum
       - name: Install Realm build tools
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build gcc-13 g++-13
       - uses: actions/cache@v6
         with:
-          path: apps/games/LZSync/build/native
-          key: librealm-${{  env.REALM_VERSION }}-linux-amd64-${{  hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
+          path: apps/games/lzsync/build/native
+          key: librealm-${{  env.REALM_VERSION }}-linux-amd64-${{  hashFiles('apps/games/lzsync/scripts/build-librealm.sh') }}
       - name: Build Realm C API
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
         run: bash scripts/build-librealm.sh linux-amd64
       - name: Run Linux Go gates
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
         run: go vet ./... && go tool mygo vet . && go tool mygo vet ./internal/nativeui && go test ./... -count=1
       - name: Build Linux packages
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
         run: go tool mygo build -platform linux/amd64
       - name: Assemble AppImage
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
         run: bash scripts/package-appimage.sh
       - uses: actions/upload-artifact@v4
         with:
           name: lzsync-release-linux
           path: |
-            apps/games/LZSync/build/linux-amd64/*.deb
-            apps/games/LZSync/build/linux-amd64/*.rpm
-            apps/games/LZSync/build/linux-amd64/*.AppImage
-            apps/games/LZSync/build/linux-amd64/*.tar.gz
-            apps/games/LZSync/build/linux-amd64/install.sh
+            apps/games/lzsync/build/linux-amd64/*.deb
+            apps/games/lzsync/build/linux-amd64/*.rpm
+            apps/games/lzsync/build/linux-amd64/*.AppImage
+            apps/games/lzsync/build/linux-amd64/*.tar.gz
+            apps/games/lzsync/build/linux-amd64/install.sh
           if-no-files-found: error
 
   lzsync-windows:
@@ -900,7 +900,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
     env:
       REALM_VERSION: "20.1.1"
     steps:
@@ -910,12 +910,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: apps/games/LZSync/go.mod
-          cache-dependency-path: apps/games/LZSync/go.sum
+          go-version-file: apps/games/lzsync/go.mod
+          cache-dependency-path: apps/games/lzsync/go.sum
       - uses: actions/cache@v6
         with:
-          path: apps/games/LZSync/build/native
-          key: librealm-${{  env.REALM_VERSION }}-windows-x64-${{  hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
+          path: apps/games/lzsync/build/native
+          key: librealm-${{  env.REALM_VERSION }}-windows-x64-${{  hashFiles('apps/games/lzsync/scripts/build-librealm.sh') }}
       - name: Build Realm DLL for MSVC
         run: bash scripts/build-librealm.sh windows-x64
       - name: Include VC++ runtime when available
@@ -937,8 +937,8 @@ jobs:
         with:
           name: lzsync-release-windows
           path: |
-            apps/games/LZSync/build/windows-amd64/*.exe
-            apps/games/LZSync/build/windows-amd64/*.zip
+            apps/games/lzsync/build/windows-amd64/*.exe
+            apps/games/lzsync/build/windows-amd64/*.zip
           if-no-files-found: error
 
   lzsync-macos:
@@ -954,27 +954,27 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: apps/games/LZSync/go.mod
-          cache-dependency-path: apps/games/LZSync/go.sum
+          go-version-file: apps/games/lzsync/go.mod
+          cache-dependency-path: apps/games/lzsync/go.sum
       - uses: actions/cache@v6
         with:
-          path: apps/games/LZSync/build/native
-          key: librealm-${{  env.REALM_VERSION }}-macos-universal-${{  hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
+          path: apps/games/lzsync/build/native
+          key: librealm-${{  env.REALM_VERSION }}-macos-universal-${{  hashFiles('apps/games/lzsync/scripts/build-librealm.sh') }}
       - name: Build Realm universal library
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
         run: |
           command -v cmake >/dev/null || brew install cmake
           bash scripts/build-librealm.sh macos-universal
       - name: Run macOS Go gates
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
         run: go vet ./... && go tool mygo vet . && go tool mygo vet ./internal/nativeui && go test ./... -count=1
       - name: Build macOS universal app and DMG
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
         run: go tool mygo build -platform darwin/universal
       - uses: actions/upload-artifact@v4
         with:
           name: lzsync-release-macos
-          path: apps/games/LZSync/build/darwin-universal/*.dmg
+          path: apps/games/lzsync/build/darwin-universal/*.dmg
           if-no-files-found: error
 
   lzsync-publish:
@@ -1011,11 +1011,11 @@ jobs:
               split(line, f, /[ \t]/); if (f[1] == ver) in_sec=1; next
             }
             in_sec { print }
-          ' apps/games/LZSync/CHANGELOG.md > release-notes.md
+          ' apps/games/lzsync/CHANGELOG.md > release-notes.md
           test -s release-notes.md || { echo "Missing changelog section for $VERSION" >&2; exit 1; }
       - name: Create source archive
         working-directory: ${{  github.workspace }}
-        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/source-archive.sh" "$TAG" apps/games/LZSync
+        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/source-archive.sh" "$TAG" apps/games/lzsync
       - name: Create GitHub Release
         working-directory: ${{  github.workspace }}
         env:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vendor the archived Noctalia v4 docs into docs/nosdshell/legacy/ for the docs site.
+"""Vendor the archived Noctalia v4 docs into docs/nosd/shell/legacy/ for the docs site.
 
 Source: github.com/noctalia-dev/noctalia-docs @ ed33c13
         src/content/docs/noctalia-shell-legacy/**/*.mdx
@@ -31,7 +31,7 @@ generated index.md (just-the-docs needs a real parent page per nav level).
 Usage:
   Scripts/docs/vendor-legacy-docs.py /path/to/noctalia-docs-clone
 
-Idempotent: docs/nosdshell/legacy/ is fully regenerated on every run.
+Idempotent: docs/nosd/shell/legacy/ is fully regenerated on every run.
 """
 
 import json
@@ -43,7 +43,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 REPO = Path(__file__).resolve().parents[2]
-# 内容文档已统一到仓库根 docs/nosdshell/；脚本只写 legacy 子树。
+# 内容文档已统一到仓库根 docs/nosd/shell/；脚本只写 legacy 子树。
 WORKSPACE = REPO.parents[4]
 OUT = WORKSPACE / "docs" / "nosdshell" / "legacy"
 ASSET_OUT = OUT / "assets"
@@ -141,7 +141,7 @@ def json_to_nix(obj, indent=0):
 def patch_niri_page(text):
     """Fork adjustments on the vendored niri page.
 
-    The layer-rule block is replaced with Scripts/docs/nosdshell-layer-rules.kdl.
+    The layer-rule block is replaced with Scripts/docs/nosd/shell-layer-rules.kdl.
     The surrounding recommendations (window radius, no blanket app blur, blur
     tuning, overview namespace) are applied here so a regen does not restore
     the upstream advice that fights the shell.
@@ -151,7 +151,7 @@ def patch_niri_page(text):
                         'namespace="^nosdshell-overview(-.*)?$"')
     text = text.replace('namespace="^nosdshell-wallpaper*"',
                         'namespace="^nosdshell-wallpaper(-.*)?$"')
-    rules = (REPO / "Scripts/docs/nosdshell-layer-rules.kdl").read_text().strip()
+    rules = (REPO / "Scripts/docs/nosd/shell-layer-rules.kdl").read_text().strip()
     # Upstream has a single layer-rule under this comment. Replacing that one
     # block with the whole kdl is what a from-scratch vendor does; do not
     # widen the match or a second rule's closing brace gets swallowed.

@@ -23,37 +23,6 @@ class ReleaseError(RuntimeError):
     """发版前置条件或版本同步失败。"""
 
 
-AGENOTE_PACKAGES = frozenset(
-    {
-        "agenote",
-        "agenote-el",
-        "dsh-agenote",
-        "agenote-pi",
-        "agenote-hermes",
-        "agenote-skills",
-        "agenote-cindy",
-        "agenote-hooks",
-    }
-)
-NOSD_PACKAGES = frozenset(
-    {
-        "nosdshell",
-        "nosd-gtk-theme",
-        "nosd-kvantum-theme",
-        "fcitx5-theme-nosd",
-    }
-)
-PROJECT_CHANGELOGS = {
-    "bot-glance": "apps/agents/bot-glance/CHANGELOG.md",
-    "dsh-glance": "apps/agents/dsh-glance/CHANGELOG.md",
-    "dsh-tui": "apps/agents/dsh-tui/CHANGELOG.md",
-    "pi-ui": "apps/agents/pi-ui/CHANGELOG.md",
-    "crossinbox": "docs/crossinbox/CHANGELOG.md",
-    "dakala": "docs/dakala/CHANGELOG.md",
-    "termux-float-modern": "apps/android/termux-float-modern/CHANGELOG.md",
-    "lzsync": "apps/games/LZSync/CHANGELOG.md",
-    "guix-center": "apps/linux/guix-center/CHANGELOG.md",
-}
 NUMERIC_VERSION = re.compile(r"^\d+(?:\.\d+)*$")
 GENERAL_VERSION = re.compile(r"^\d+(?:\.\d+)*(?:-[0-9A-Za-z.-]+)?$")
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+(?:\.[0-9A-Za-z.-]+)*)?$")
@@ -244,9 +213,10 @@ def _project_current(name: str, path: Path) -> str:
 
 def current_version(name: str, target: dict, root: Path) -> str:
     path = root / target["path"]
-    if name in AGENOTE_PACKAGES:
+    project = target["project"]
+    if project == "agenote":
         return _agenote_current(name, path)
-    if name in NOSD_PACKAGES:
+    if project == "nosd":
         return _nosd_current(name, path)
     return _project_current(name, path)
 
@@ -465,20 +435,17 @@ def _update_project(name: str, version: str, path: Path) -> dict[Path, str]:
 
 def build_changes(name: str, target: dict, version: str, root: Path) -> dict[Path, str]:
     path = root / target["path"]
-    if name in AGENOTE_PACKAGES:
+    project = target["project"]
+    if project == "agenote":
         return _update_agenote(name, version, path)
-    if name in NOSD_PACKAGES:
+    if project == "nosd":
         return _update_nosd(name, version, path)
     return _update_project(name, version, path)
 
 
 def changelog_path(name: str, target: dict, root: Path) -> Path:
-    if name in AGENOTE_PACKAGES or name in NOSD_PACKAGES:
-        return root / target["path"] / "CHANGELOG.md"
-    relative = PROJECT_CHANGELOGS.get(name)
-    if not relative:
-        raise ReleaseError(f"{name} 没有登记 CHANGELOG 路径")
-    return root / relative
+    # 约定：每个发布目标（顶层项目或嵌套包）的 CHANGELOG 位于其路径根。
+    return root / target["path"] / "CHANGELOG.md"
 
 
 def _section_body(text: str, heading_end: int) -> str:
@@ -544,7 +511,8 @@ def validate_release(
     root: Path,
 ) -> None:
     path = root / target["path"]
-    if name in AGENOTE_PACKAGES:
+    project = target["project"]
+    if project in {"agenote", "nosd"}:
         _run(
             [
                 sys.executable,
@@ -558,23 +526,9 @@ def validate_release(
             path.parents[1],
             f"{name} 发布脚本校验",
         )
-    elif name in NOSD_PACKAGES:
+    elif (path / "Cargo.toml").is_file():
         _run(
-            [
-                sys.executable,
-                "tools/release/build.py",
-                "--component",
-                name,
-                "--tag",
-                f"{name}-v{version}",
-                "--notes-only",
-            ],
-            path.parents[1],
-            f"{name} 发布脚本校验",
-        )
-    elif name in {"bot-glance", "dsh-glance", "dsh-tui"}:
-        _run(
-            ["node", "scripts/release.mjs", "check", "--tag", f"v{version}"],
+            ["node", str(root / "tooling/scripts/release.mjs"), "check", "--tag", f"v{version}"],
             path,
             f"{name} 发布校验",
         )

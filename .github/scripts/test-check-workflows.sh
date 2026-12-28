@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
     steps:
       - run: sed -n 's/x/y/p' mygo.json
       - run: go tool mygo vet ./internal/nativeui

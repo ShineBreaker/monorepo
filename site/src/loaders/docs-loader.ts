@@ -37,7 +37,6 @@ export interface DocsLoaderOptions {
 export function docRoute(repoPath: string): string {
   const cleaned = repoPath.replace(/^docs\//, '').replace(/\.md$/i, '');
   const parts = cleaned.split('/').filter(Boolean);
-  if (parts[0] === 'nosd-monorepo') parts[0] = 'nosd';
   // index.md 是所在目录的落地页：路由就是目录本身。
   if (parts[parts.length - 1] === 'index') parts.pop();
   if (parts.length === 0) return '/';

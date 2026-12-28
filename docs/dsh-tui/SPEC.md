@@ -80,7 +80,7 @@ dsh-tui -V | --version
 
 ## 6. 验收门槛
 
-- `just ci`（位于 `apps/agents/dsh-tui`）通过：`fmt-check`、`node scripts/check-i18n.mjs`、`clippy --all-targets -- -D warnings`、`cargo test --locked`、`cargo check --locked`、`node scripts/release.mjs check`。
+- `just ci`（位于 `apps/agents/dsh-tui`）通过：`fmt-check`、`node scripts/check-i18n.mjs`、`clippy --all-targets -- -D warnings`、`cargo test --locked`、`cargo check --locked`、`node ../../../tooling/scripts/release.mjs check`。
 - `cargo tree | grep -iE 'gtk|webkit|gstreamer|wayland'` 无输出（退出码 1）。
 - `./target/debug/dsh-tui --help` 与 `--version` 输出正常且不依赖 TTY；非 TTY 启动返回 `1`，参数错误返回 `2`，`Ctrl+Q` 返回 `0`，`Ctrl+C`/SIGINT 返回 `130`，SIGTERM 返回 `143`。
 - 所有凭据/配置读取测试使用临时目录，DSH 客户端测试使用本地 mock TCP HTTP/WebSocket，不依赖真实 `dsh web`、DS-Bot 或图形显示。

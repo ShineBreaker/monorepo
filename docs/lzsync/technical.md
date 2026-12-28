@@ -2,7 +2,7 @@
 
 **English** | [简体中文](technical.zh-CN.md)
 
-This document covers LZSync's storage architecture, sync decision model, client compatibility rules, database safety guards, and build instructions. For the product overview and downloads, see the [main README](../../apps/games/LZSync/README.md).
+This document covers LZSync's storage architecture, sync decision model, client compatibility rules, database safety guards, and build instructions. For the product overview and downloads, see the [main README](../../apps/games/lzsync/README.md).
 
 ## Hub-and-spoke storage model
 

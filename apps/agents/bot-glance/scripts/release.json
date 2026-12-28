@@ -1,0 +1,6 @@
+{
+  "jsonFiles": [
+    "plugins/bot-glance-alma-plugin/manifest.json",
+    "plugins/bot-glance-dsh-plugin/package.json"
+  ]
+}

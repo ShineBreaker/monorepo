@@ -29,7 +29,7 @@
 - 打 tag 前把条目移入 `## [X.Y.Z] - YYYY-MM-DD`，并保留空的 `## [Unreleased]`。
 - 正式版（`X.Y.Z`）必须带日期；预发布可省略日期。
 - 使用标准小节：`Added`、`Changed`、`Deprecated`、`Removed`、`Fixed`、`Security`。
-- Release 正文由 `node scripts/release.mjs notes vX.Y.Z` 从对应版本小节原样提取（脚本接受 `v` 前缀，不包含项目名前缀）。
+- Release 正文由 `node ../../../tooling/scripts/release.mjs notes vX.Y.Z` 从对应版本小节原样提取（脚本接受 `v` 前缀，不包含项目名前缀）。
 
 ## 发布流程
 

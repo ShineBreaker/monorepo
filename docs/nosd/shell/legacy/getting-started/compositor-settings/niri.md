@@ -158,7 +158,7 @@ window-rule {
                           is the dominant compositor cost, and it flashes
                           off during niri open/close animations.
 
-  Canonical copy: nosDshell repo, Scripts/docs/nosdshell-layer-rules.kdl
+  Canonical copy: nosDshell repo, Scripts/docs/nosd/shell-layer-rules.kdl
   (check-layer-namespaces.py keeps it in sync with emitted namespaces).
 */
 

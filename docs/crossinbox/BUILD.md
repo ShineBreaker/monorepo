@@ -61,7 +61,7 @@ storePassword=<口令>
 ## 发版
 
 推 `crossinbox-v*` tag 后由仓库根唯一 `.github/workflows/release.yml` 路由：CI 构建 APK → 从
-`docs/crossinbox/CHANGELOG.md` 提取该版本段落作 release notes → 创建 GitHub Release。
+`apps/android/crossinbox/CHANGELOG.md` 提取该版本段落作 release notes → 创建 GitHub Release。
 
 ```bash
 git tag crossinbox-v1.0.0 && git push origin crossinbox-v1.0.0
@@ -72,7 +72,7 @@ git tag crossinbox-v1.0.0 && git push origin crossinbox-v1.0.0
 workflow 降级为 debug 构建。
 
 **版本号有两处要同步**：`app/build.gradle.kts` 的 `versionName`/`versionCode`，
-以及 `docs/crossinbox/CHANGELOG.md` 的 `## [x.y.z] - 日期` 段落。
+以及 `apps/android/crossinbox/CHANGELOG.md` 的 `## [x.y.z] - 日期` 段落。
 
 ## 安装
 

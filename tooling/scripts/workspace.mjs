@@ -1,9 +1,9 @@
+// 跨项目共享：读取当前目录所在 Cargo workspace 的全部包（name/version）。
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 
 export function workspacePackages() {
   const metadata = execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], {
-    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    cwd: process.cwd(),
     encoding: 'utf8',
     timeout: 30_000,
   });

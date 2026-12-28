@@ -3,6 +3,8 @@ import { DOC_ROOTS } from '../consts';
 
 const GROUP_TITLES: Record<string, string> = {
   adr: '架构决策（ADR）',
+  shell: 'nosdshell',
+  'gtk-theme': 'GTK 主题',
   research: '调研记录',
   engineering: '工程文档',
   design: '设计文档',

@@ -1,0 +1,5 @@
+{
+  "jsonFiles": [
+    "plugins/dsh-glance-plugin/package.json"
+  ]
+}

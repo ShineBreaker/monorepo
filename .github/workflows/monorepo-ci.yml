@@ -176,7 +176,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build gcc-13 g++-13
       - name: Build LZSync native Realm library
         if: matrix.profile == 'go-native'
-        working-directory: apps/games/LZSync
+        working-directory: apps/games/lzsync
         run: bash scripts/build-librealm.sh linux-amd64
       - name: Set up Go toolchain
         if: matrix.profile == 'go' || matrix.profile == 'go-native'

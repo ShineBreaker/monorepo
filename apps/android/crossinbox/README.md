@@ -22,7 +22,7 @@ CrossInbox 是 Android 分享目标，用来把文件从当前用户资料保存
 
 ## 变更记录
 
-参见 [docs/crossinbox/CHANGELOG.md](../../../docs/crossinbox/CHANGELOG.md)。
+参见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可证
 

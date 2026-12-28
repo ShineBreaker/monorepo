@@ -1,3 +1,5 @@
+import { matrixDocRoots } from './utils/matrix';
+
 export const SITE = {
   title: 'DOCS',
   subtitle: '仓库所有文档的统一入口',
@@ -21,23 +23,11 @@ export const MENU = [
   { label: 'GitHub', href: 'https://github.com/ShineBreaker/monorepo' },
 ] as const;
 
-/** docs/ 顶层目录与侧栏分组；path 为空表示仓库级文档。 */
+/** docs/ 顶层目录与侧栏分组：仓库级 + 项目矩阵中登记了 docs 的项目。 */
 export const DOC_ROOTS = [
   { id: 'repo', label: 'REPO', title: '仓库级', path: '' },
-  { id: 'agenote', label: 'AGENOTE', title: 'agenote', path: 'agenote' },
-  { id: 'bot-glance', label: 'BOT-GLANCE', title: 'bot-glance', path: 'bot-glance' },
-  { id: 'crossinbox', label: 'CROSSINBOX', title: 'crossinbox', path: 'crossinbox' },
-  { id: 'dakala', label: 'DAKALA', title: 'dakala', path: 'dakala' },
-  { id: 'dsh-glance', label: 'DSH-GLANCE', title: 'dsh-glance', path: 'dsh-glance' },
-  { id: 'dsh-tui', label: 'DSH-TUI', title: 'dsh-tui', path: 'dsh-tui' },
-  { id: 'guix-center', label: 'GUIX-CENTER', title: 'guix-center', path: 'guix-center' },
-  { id: 'lzsync', label: 'LZSYNC', title: 'LZSync', path: 'lzsync' },
-  { id: 'nosd', label: 'NOSD', title: 'nosd', path: 'nosd-monorepo' },
-  { id: 'nosdshell', label: 'NOSDSHELL', title: 'nosdshell', path: 'nosdshell' },
-  { id: 'nosd-gtk-theme', label: 'NOSD-GTK', title: 'nosd-gtk-theme', path: 'nosd-gtk-theme' },
-  { id: 'pi-ui', label: 'PI-UI', title: 'pi-ui', path: 'pi-ui' },
-  { id: 'termux-float-modern', label: 'TERMUX', title: 'termux-float-modern', path: 'termux-float-modern' },
-] as const;
+  ...matrixDocRoots(),
+];
 
 export const EXCERPT_LENGTH = 220;
 

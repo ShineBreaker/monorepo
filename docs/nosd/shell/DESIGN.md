@@ -1,6 +1,6 @@
 # nosDshell 设计规范：DDE 15 视觉语言
 
-> 本文件服从 [全局设计准则](../DESIGN.md)；与全局准则冲突时以全局准则为准。
+> 本文件服从 [全局设计准则](../../DESIGN.md)；与全局准则冲突时以全局准则为准。
 
 本文件规定 nosDshell 的视觉和交互风格，目标是让 Noctalia 的每项功能都以 deepin 15（DDE 15）的界面方式呈现。所有界面改动都要符合本规范。代码与规范冲突时改代码；确实要改规范，就单独提交，并在提交说明里写清理由。
 
@@ -820,7 +820,7 @@ Noctalia 卡片的对应关系：
 - **同样绝不**给发布会话区域或填充蒙版的表面钉 `blur false`：niri 的 `blur false` 连客户端 `ext-background-effect` 区域一起强制关闭，蒙版下透出的是清晰内容——2026-10 的 popupmenu 对话框事故即此。`blur false` 只许用于不画任何蒙版的表面。
 - **绝不**在 nosdshell 面的 surface 级规则里写 `blur true`：niri 会按整个面（含透明区）施加模糊，而 `nosdshell-background`、`popupmenu`、`notifications`、`toast` 等大多是全屏面，这就是 2026-10 的巨型模糊事故。整面 `blur true` 只许写在 `popups {}` 里（xdg_popup 天然内容尺寸）。
 - 三档取舍（性能由低到高：无模糊 < xray < 真模糊）：Tier 2 真模糊（`xray false`）只给大块、会盖住任意窗口的发布面（`background`、`popupmenu`、`polkit`、`keyring`、`launcher-mini`）。`dock`、`notifications`、`toast`、`osd` 面积小或寿命短，用 xray：观感接近，非 xray 是合成器侧的主要开销，而且 niri 在开合动画期间会丢掉非 xray。Tier 1 xray 给底下只有壁纸的面（`launcher-full` 要的就是"模糊壁纸"观感，`desktop-widgets` 在 `WlrLayer.Bottom` 同理；xray 本就是 layer 面的默认，这条规则用来把 namespace 归类）。Tier 0 给其余（壁纸面是模糊源本身、overview/关机界面/向导自画预模糊、`bar-content` 透传已模糊区域、`fade-overlay` 是压暗纱幕不是玻璃、辅助面不可见）。不要给所有应用窗口写 `blur true`：不透明窗口也付非 xray 的代价，而且和「只糊客户端发布的区域」矛盾。
-- 规则集的仓库内唯一事实源是 `Scripts/docs/nosdshell-layer-rules.kdl`，`check-layer-namespaces.py` 校验全部发射的 namespace 被归类且阻止 surface 级 `blur true` 回归；该文件经 `vendor-legacy-docs.py` 注入 docs 站的 niri 页。
+- 规则集的仓库内唯一事实源是 `Scripts/docs/nosd/shell-layer-rules.kdl`，`check-layer-namespaces.py` 校验全部发射的 namespace 被归类且阻止 surface 级 `blur true` 回归；该文件经 `vendor-legacy-docs.py` 注入 docs 站的 niri 页。
 
 ### 4.3 `nosd-helpers portal`
 

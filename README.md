@@ -20,7 +20,7 @@
 
 - 全仓库最高设计准则：`docs/DESIGN.md`（所有面向用户界面的设计、实现与评审以此为准）
 - 仓库级：`docs/architecture.md`、`docs/workflow.md`、`docs/engineering-principles.md`、`docs/user-preferences.md`、`docs/decisions/`
-- 项目级：`docs/<项目名>/`，例如 `docs/lzsync/design.md`、`docs/nosdshell/DESIGN.md`、`docs/guix-center/SPEC.md`
+- 项目级：`docs/<项目名>/`，例如 `docs/lzsync/design.md`、`docs/nosd/shell/DESIGN.md`、`docs/guix-center/SPEC.md`
 - 文档站：`just docs-dev` 本地预览，`just docs-build` 生成静态站点；`just docs-check` 校验链接与矩阵
 
 `.github/workflows/docs-pages.yml` 把 `site/` 的构建产物发布到 GitHub Pages，是本仓库唯一的 Pages 站点。

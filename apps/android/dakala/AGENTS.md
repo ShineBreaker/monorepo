@@ -107,7 +107,7 @@ app/src/main/java/com/dakala/app/
 - `docs/dakala/ARCHITECTURE.md` — 系统架构全景、数据流图、连击算法、小部件交互契约与缓存失效矩阵（跨会话防失忆权威参考）
 - `docs/dakala/BUILD.md` — 构建指南（含 Guix 环境特殊说明）
 - `docs/dakala/GUIX_ANDROID_BUILD.md` — Guix 系统上构建 Android 的详细文档
-- `docs/dakala/CHANGELOG.md` — 版本变更日志
+- `CHANGELOG.md` — 版本变更日志
 - `docs/dakala/CONTRIBUTING.md` — 改进循环、候选卡、门禁与提交规范
 - `docs/dakala/DESIGN.md` — 视觉与交互设计原则（服从全局设计准则；配色、明暗切换、每日仪式感、小部件、Org 待办、设置页）
 - `docs/dakala/IMPROVEMENTS.md` — 分区审计与需求迭代候选卡及验收记录

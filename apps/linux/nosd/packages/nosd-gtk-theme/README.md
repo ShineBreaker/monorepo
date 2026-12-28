@@ -1,12 +1,12 @@
 <div align="center">
 
-![header](../../../../../docs/nosd-gtk-theme/img/header.png)
+![header](../../../../../docs/nosd/gtk-theme/img/header.png)
 
 # nosd-gtk-theme
 
 ### GTK 2/3/4 (and libadwaita) themes in the nosDshell visual language, sharing one token source with nosDshell
 
-[简体中文](README.zh_CN.md) · [Changelog](CHANGELOG.md) · [Design spec](../../../../../docs/nosdshell/DESIGN.md)
+[简体中文](README.zh_CN.md) · [Changelog](CHANGELOG.md) · [Design spec](../../../../../docs/nosd/shell/DESIGN.md)
 
 [![License](https://img.shields.io/badge/license-GPL--3.0-red?style=for-the-badge)](LICENSE)
 [![GTK](https://img.shields.io/badge/GTK-2%20%7C%203%20%7C%204-blue?style=for-the-badge)](https://www.gtk.org)
@@ -114,7 +114,7 @@ The contract the theme upholds: every colour goes through `@define-color` / `:ro
 
 ## Shape tokens and validation
 
-The authoritative source for spacing, radii, hairlines, overlays, and widget geometry is nosDshell's [`docs/nosdshell/DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md) §1 and §8. [`spec/tokens.toml`](../../spec/tokens.toml) restates those values in machine-readable form, [`tools/gen-themes.py`](../../tools/gen-themes.py) generates all GTK3, GTK4, and Kvantum outputs, and [`tools/check-tokens.py`](../../tools/check-tokens.py) checks for drift across all implementations:
+The authoritative source for spacing, radii, hairlines, overlays, and widget geometry is nosDshell's [`docs/nosd/shell/DESIGN.md`](../../../../../docs/nosd/shell/DESIGN.md) §1 and §8. [`spec/tokens.toml`](../../spec/tokens.toml) restates those values in machine-readable form, [`tools/gen-themes.py`](../../tools/gen-themes.py) generates all GTK3, GTK4, and Kvantum outputs, and [`tools/check-tokens.py`](../../tools/check-tokens.py) checks for drift across all implementations:
 
 ```bash
 make check
@@ -128,7 +128,7 @@ What it verifies:
 - that Kvantum `.kvconfig` files supply all 28 `[GeneralColors]` roles and token-matched `[%General]` metrics, and SVG files parse cleanly with zero broken internal references;
 - that Cinnamon / GNOME Shell skins contain no `@` colour references (St cannot parse them), and generated files match `tools/gen-themes.py --check`.
 
-The current baseline is zero findings. When changing a token, edit `docs/nosdshell/DESIGN.md` → `spec/tokens.toml` → run `python3 tools/gen-themes.py` (alongside Shell `Style.qml`/`Colors.qml`) and verify with `make check`.
+The current baseline is zero findings. When changing a token, edit `docs/nosd/shell/DESIGN.md` → `spec/tokens.toml` → run `python3 tools/gen-themes.py` (alongside Shell `Style.qml`/`Colors.qml`) and verify with `make check`.
 
 ---
 
@@ -149,15 +149,15 @@ make check               # token consistency check
 ./build-deb -d           # build the deb (-c cleans up)
 ```
 
-Acceptance screenshots live in `screenshots/`; design decisions and working notes live in `docs/nosd-gtk-theme/`:
+Acceptance screenshots live in `screenshots/`; design decisions and working notes live in `docs/nosd/gtk-theme/`:
 
 | Document | Contents |
 | --- | --- |
-| [`docs/nosd-gtk-theme/kvantum-convergence-map.md`](../../../../../docs/nosd-gtk-theme/kvantum-convergence-map.md) | Item-by-item mapping from Kvantum to nosd GTK |
-| [`docs/nosd-gtk-theme/shell-accent-scheme.md`](../../../../../docs/nosd-gtk-theme/shell-accent-scheme.md) | Cinnamon / GNOME Shell accent scheme and measurements |
-| [`docs/nosd-gtk-theme/shell-accent-decision.md`](../../../../../docs/nosd-gtk-theme/shell-accent-decision.md) | Trade-offs behind that scheme |
-| [`docs/nosd-gtk-theme/radius-notes.md`](../../../../../docs/nosd-gtk-theme/radius-notes.md) | Upstream research behind the radius tokens |
-| [`docs/nosd-gtk-theme/packaging-release-checklist.md`](../../../../../docs/nosd-gtk-theme/packaging-release-checklist.md) | Packaging and release checklist |
+| [`docs/nosd/gtk-theme/kvantum-convergence-map.md`](../../../../../docs/nosd/gtk-theme/kvantum-convergence-map.md) | Item-by-item mapping from Kvantum to nosd GTK |
+| [`docs/nosd/gtk-theme/shell-accent-scheme.md`](../../../../../docs/nosd/gtk-theme/shell-accent-scheme.md) | Cinnamon / GNOME Shell accent scheme and measurements |
+| [`docs/nosd/gtk-theme/shell-accent-decision.md`](../../../../../docs/nosd/gtk-theme/shell-accent-decision.md) | Trade-offs behind that scheme |
+| [`docs/nosd/gtk-theme/radius-notes.md`](../../../../../docs/nosd/gtk-theme/radius-notes.md) | Upstream research behind the radius tokens |
+| [`docs/nosd/gtk-theme/packaging-release-checklist.md`](../../../../../docs/nosd/gtk-theme/packaging-release-checklist.md) | Packaging and release checklist |
 
 ---
 

@@ -9,7 +9,7 @@
 
 ### 变更
 
-- **仓库迁移**：源码改在 monorepo 的 `apps/games/LZSync` 下维护，发版流水线随迁；Releases 页面由全部项目共用，按 `lzsync-v*` 标签前缀区分。
+- **仓库迁移**：源码改在 monorepo 的 `apps/games/lzsync` 下维护，发版流水线随迁；Releases 页面由全部项目共用，按 `lzsync-v*` 标签前缀区分。
 - **源码包**：Release 另附 `lzsync-<版本>-src.tar.gz`，只含本项目目录、保留仓库内布局，供 Linux 发行版打包使用。
 
 ## [1.7.1] - 2026-12-18

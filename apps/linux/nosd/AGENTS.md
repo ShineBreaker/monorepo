@@ -2,7 +2,7 @@
 
 nosDshell 生态的 monorepo：shell 本体与周边主题集中管理，用单一 UI 契约
 （`spec/tokens.toml` + `tools/check-tokens.py`）保证各端界面一致。
-布局与独立发版决策见 [`docs/nosd-monorepo/adr/0001`](../../../docs/nosd-monorepo/adr/0001-monorepo.md)；
+布局与独立发版决策见 [`docs/nosd/adr/0001`](../../../docs/nosd/adr/0001-monorepo.md)；
 开发期 Guix 包定义在仓库根的 `modules/monorepo/packages/`（`just build` 用它构建
 当前检出）；固定版本的 Guix 定义与 Nix flake 在独立的 `nosd-pkgs` 仓。
 
@@ -28,8 +28,8 @@ nosDshell 生态的 monorepo：shell 本体与周边主题集中管理，用单�
 ## 2. 单一真相源
 
 - UI 数值只有一条来路：`spec/tokens.toml` 是机器可读声明，
-  `docs/nosdshell/DESIGN.md` 是可读权威。改可见数值：
-  `docs/nosdshell/DESIGN.md` → spec/tokens.toml → shell（Style.qml / Colors.qml）与
+  `docs/nosd/shell/DESIGN.md` 是可读权威。改可见数值：
+  `docs/nosd/shell/DESIGN.md` → spec/tokens.toml → shell（Style.qml / Colors.qml）与
   `python3 tools/gen-themes.py` 生成的 GTK3/GTK4 及 Kvantum 产物，
   同提交落地，`check-tokens` 与 `gen-themes --check` 必须过。
 - 组件版本各管各的：nosdshell 看 `Commons/Version.qml` 的 `baseVersion`，

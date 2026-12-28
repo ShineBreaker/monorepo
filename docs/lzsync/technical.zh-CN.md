@@ -2,7 +2,7 @@
 
 [English](technical.md) | **简体中文**
 
-本文档介绍 LZSync 的存储架构、同步判定模型、跨客户端兼容规则、数据库安全机制与源码构建方式。产品总览与安装包下载请见 [主 README](../../apps/games/LZSync/README.zh-CN.md)。
+本文档介绍 LZSync 的存储架构、同步判定模型、跨客户端兼容规则、数据库安全机制与源码构建方式。产品总览与安装包下载请见 [主 README](../../apps/games/lzsync/README.zh-CN.md)。
 
 ## 中枢辐射存储架构
 

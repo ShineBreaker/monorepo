@@ -65,7 +65,7 @@ Plugin tests and the release metadata checker (also used by CI):
 
 ```sh
 just test-plugin              # node --test plugins/bot-glance-alma-plugin/test/*.test.mjs + i18n self-test
-node scripts/release.mjs check --tag vX.Y.Z
+node ../../../tooling/scripts/release.mjs check --tag vX.Y.Z
 ```
 
 The `dsh-webview` feature was removed together with the WebKit frontend split into `dsh-glance`.

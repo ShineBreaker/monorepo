@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Guard against the docs-sync CI failure mode: the generated settings
-reference block in docs/nosdshell/legacy/getting-started/nixos.md drifts from
+reference block in docs/nosd/shell/legacy/getting-started/nixos.md drifts from
 Assets/settings-default.json when keys are added/removed without
-regenerating docs/nosdshell/legacy (the full vendor script needs a network clone,
+regenerating docs/nosd/shell/legacy (the full vendor script needs a network clone,
 so lint can only approximate the check locally).
 
 Compares the SET of key names: any name in the JSON but missing from the
@@ -16,10 +16,10 @@ import re
 import sys
 from pathlib import Path
 
-# 内容文档在仓库根 docs/nosdshell/；本脚本位于 <repo>/apps/linux/nosd/packages/nosdshell/Scripts/dev/
+# 内容文档在仓库根 docs/nosd/shell/；本脚本位于 <repo>/apps/linux/nosd/packages/nosdshell/Scripts/dev/
 SCRIPT_DIR = Path(__file__).resolve().parent
 WORKSPACE = SCRIPT_DIR.parents[6]
-DOC = WORKSPACE / "docs/nosdshell/legacy/getting-started/nixos.md"
+DOC = WORKSPACE / "docs/nosd/shell/legacy/getting-started/nixos.md"
 ASSETS = SCRIPT_DIR.parent.parent / "Assets/settings-default.json"
 MARKER = "complete settings reference"
 
@@ -54,7 +54,7 @@ def main():
         print(f"{DOC}: key '{k}' in {ASSETS} but not in the settings reference", file=sys.stderr)
     for k in extra:
         print(f"{DOC}: '{k}' in the settings reference but not in {ASSETS}", file=sys.stderr)
-    print("regenerate docs/nosdshell/legacy (see docs-sync-ci in apps/linux/nosd/justfile)", file=sys.stderr)
+    print("regenerate docs/nosd/shell/legacy (see docs-sync-ci in apps/linux/nosd/justfile)", file=sys.stderr)
     return 1
 
 

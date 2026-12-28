@@ -1,11 +1,11 @@
 <div align="center">
 
-![header](../../../../../docs/nosd-gtk-theme/img/header.png)
+![header](../../../../../docs/nosd/gtk-theme/img/header.png)
 
 # nosd-gtk-theme
 ### 基于统一令牌构建的 DDE 15 视觉 GTK 2/3/4（含 libadwaita）主题，与 nosDshell 完全同源
 
-[English](README.md) · [更新日志](CHANGELOG.md) · [设计规范](../../../../../docs/nosdshell/DESIGN.md)
+[English](README.md) · [更新日志](CHANGELOG.md) · [设计规范](../../../../../docs/nosd/shell/DESIGN.md)
 
 
 [![License](https://img.shields.io/badge/license-GPL--3.0-red?style=for-the-badge)](LICENSE)
@@ -122,7 +122,7 @@ Qt 5 需要发行版额外提供 Kvantum 的 Qt5 插件（见兄弟组件说明�
 
 ## 形状令牌与校验
 
-间距、圆角、描边、叠加梯与控件几何的权威来源是 nosDshell 的 [`docs/nosdshell/DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md) §1 与 §8。仓根 [`spec/tokens.toml`](../../spec/tokens.toml) 是机器可读声明，[`tools/gen-themes.py`](../../tools/gen-themes.py) 单源生成 GTK3/GTK4 与 Kvantum 产物，[`tools/check-tokens.py`](../../tools/check-tokens.py) 检查全部实现间的漂移：
+间距、圆角、描边、叠加梯与控件几何的权威来源是 nosDshell 的 [`docs/nosd/shell/DESIGN.md`](../../../../../docs/nosd/shell/DESIGN.md) §1 与 §8。仓根 [`spec/tokens.toml`](../../spec/tokens.toml) 是机器可读声明，[`tools/gen-themes.py`](../../tools/gen-themes.py) 单源生成 GTK3/GTK4 与 Kvantum 产物，[`tools/check-tokens.py`](../../tools/check-tokens.py) 检查全部实现间的漂移：
 
 ```bash
 make check
@@ -136,7 +136,7 @@ make check
 - Kvantum 的 4 套 `kvconfig`/`svg` 是否完备声明 `[GeneralColors]` 全 28 角色、对齐 `[%General]` 几何且 XML 良构；
 - Cinnamon / GNOME Shell 皮肤是否零 `@` 颜色引用，以及派生产物是否通过 `tools/gen-themes.py --check`。
 
-当前基线为零告警。修改令牌的顺序是：先改 `docs/nosdshell/DESIGN.md`，再改 `spec/tokens.toml`，运行 `python3 tools/gen-themes.py`（并同步 shell 侧 `Style.qml`/`Colors.qml`），再跑 `make check` 验证。
+当前基线为零告警。修改令牌的顺序是：先改 `docs/nosd/shell/DESIGN.md`，再改 `spec/tokens.toml`，运行 `python3 tools/gen-themes.py`（并同步 shell 侧 `Style.qml`/`Colors.qml`），再跑 `make check` 验证。
 
 ---
 
@@ -157,15 +157,15 @@ make check               # 令牌一致性检查
 ./build-deb -d           # 构建 deb（-c 清理）
 ```
 
-仓库内的 `screenshots/` 保存验收截图，`docs/nosd-gtk-theme/` 保存设计决策与施工图：
+仓库内的 `screenshots/` 保存验收截图，`docs/nosd/gtk-theme/` 保存设计决策与施工图：
 
 | 文档                                                                         | 内容                                  |
 | ---                                                                          | ---                                   |
-| [`docs/nosd-gtk-theme/kvantum-convergence-map.md`](../../../../../docs/nosd-gtk-theme/kvantum-convergence-map.md)         | Kvantum 到 nosd GTK 的逐项收敛映射  |
-| [`docs/nosd-gtk-theme/shell-accent-scheme.md`](../../../../../docs/nosd-gtk-theme/shell-accent-scheme.md)                 | Cinnamon / GNOME Shell 取色方案与实测 |
-| [`docs/nosd-gtk-theme/shell-accent-decision.md`](../../../../../docs/nosd-gtk-theme/shell-accent-decision.md)             | 上述方案的取舍记录                    |
-| [`docs/nosd-gtk-theme/radius-notes.md`](../../../../../docs/nosd-gtk-theme/radius-notes.md)                               | 圆角令牌的上游考据                    |
-| [`docs/nosd-gtk-theme/packaging-release-checklist.md`](../../../../../docs/nosd-gtk-theme/packaging-release-checklist.md) | 打包与发版核对清单                    |
+| [`docs/nosd/gtk-theme/kvantum-convergence-map.md`](../../../../../docs/nosd/gtk-theme/kvantum-convergence-map.md)         | Kvantum 到 nosd GTK 的逐项收敛映射  |
+| [`docs/nosd/gtk-theme/shell-accent-scheme.md`](../../../../../docs/nosd/gtk-theme/shell-accent-scheme.md)                 | Cinnamon / GNOME Shell 取色方案与实测 |
+| [`docs/nosd/gtk-theme/shell-accent-decision.md`](../../../../../docs/nosd/gtk-theme/shell-accent-decision.md)             | 上述方案的取舍记录                    |
+| [`docs/nosd/gtk-theme/radius-notes.md`](../../../../../docs/nosd/gtk-theme/radius-notes.md)                               | 圆角令牌的上游考据                    |
+| [`docs/nosd/gtk-theme/packaging-release-checklist.md`](../../../../../docs/nosd/gtk-theme/packaging-release-checklist.md) | 打包与发版核对清单                    |
 
 ---
 
