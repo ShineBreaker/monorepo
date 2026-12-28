@@ -6,8 +6,10 @@
 pub mod assistant_page;
 pub mod backends_page;
 pub mod general_page;
+pub mod lines_page;
 mod model;
 pub mod pet_page;
+pub mod quota_page;
 
 pub use model::SettingsPage;
 
@@ -45,6 +47,8 @@ struct SettingsWindow {
     nav_buttons: Vec<(SettingsPage, gtk4::Button)>,
     backends: Rc<backends_page::BackendsPage>,
     pet: Rc<pet_page::PetPage>,
+    quota: Rc<quota_page::QuotaPage>,
+    lines: Rc<lines_page::LinesPage>,
     assistant: Rc<assistant_page::AssistantPage>,
     general: Rc<general_page::GeneralPage>,
 }
@@ -54,8 +58,8 @@ impl SettingsWindow {
         crate::style::install_shared();
         let window = gtk4::Window::new();
         window.set_title(Some(&i18n::t("wt.settings.window_title")));
-        window.set_default_size(880, 640);
-        window.set_size_request(760, 520);
+        window.set_default_size(960, 720);
+        window.set_size_request(820, 600);
         window.add_css_class("dsh-settings-window");
         window.set_hide_on_close(true);
 
@@ -66,7 +70,7 @@ impl SettingsWindow {
         nav.set_hexpand(false);
         nav.set_halign(gtk4::Align::Start);
         nav.set_valign(gtk4::Align::Fill);
-        nav.set_size_request(196, -1);
+        nav.set_size_request(228, -1);
 
         let brand_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         brand_row.add_css_class("dsh-settings-brand-row");
@@ -92,12 +96,16 @@ impl SettingsWindow {
 
         let backends = backends_page::BackendsPage::new();
         let pet = pet_page::PetPage::new();
+        let quota = quota_page::QuotaPage::new();
+        let lines = lines_page::LinesPage::new();
         let assistant = assistant_page::AssistantPage::new();
         let general = general_page::GeneralPage::new();
 
         for (page, content) in [
             (SettingsPage::Backends, wrap_scrolled(backends.root())),
             (SettingsPage::Pet, wrap_scrolled(pet.root())),
+            (SettingsPage::Quota, wrap_scrolled(quota.root())),
+            (SettingsPage::Lines, wrap_scrolled(lines.root())),
             (SettingsPage::Assistant, wrap_scrolled(assistant.root())),
             (SettingsPage::General, wrap_scrolled(general.root())),
         ] {
@@ -105,10 +113,19 @@ impl SettingsWindow {
         }
 
         let mut nav_buttons = Vec::new();
+        let mut current_group = None;
         for page in SettingsPage::ALL {
-            let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+            let group = page.group();
+            if current_group != Some(group) {
+                current_group = Some(group);
+                let group_label = gtk4::Label::new(Some(&group.title()));
+                group_label.add_css_class("dsh-settings-nav-group");
+                group_label.set_xalign(0.0);
+                nav.append(&group_label);
+            }
+            let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
             row.set_valign(gtk4::Align::Center);
-            row.append(&icons::widget(nav_icon(page), 16));
+            row.append(&icon_tile(nav_icon(page), 18, 32, "dsh-settings-nav-tile"));
             let label = gtk4::Label::new(Some(&page.title()));
             label.set_xalign(0.0);
             label.set_hexpand(true);
@@ -130,6 +147,8 @@ impl SettingsWindow {
             nav_buttons,
             backends,
             pet,
+            quota,
+            lines,
             assistant,
             general,
         });
@@ -181,6 +200,8 @@ impl SettingsWindow {
         match page {
             SettingsPage::Backends => self.backends.refresh(),
             SettingsPage::Pet => self.pet.refresh(),
+            SettingsPage::Quota => self.quota.refresh(),
+            SettingsPage::Lines => self.lines.refresh(),
             SettingsPage::Assistant => self.assistant.refresh(),
             SettingsPage::General => self.general.refresh(),
         }
@@ -306,38 +327,43 @@ pub(crate) fn texture_preview(texture: &gtk4::gdk::Texture, size: i32) -> Option
     Some(area.upcast())
 }
 
-/// 页面骨架：标题 + 单行说明 + 内容容器。
-pub(crate) fn page_shell(title: &str, description: &str) -> (gtk4::Box, gtk4::Box) {
-    page_shell_inner(title, description, None)
+/// 页面骨架：大图标标题区 + 布局容器。
+pub(crate) fn page_shell(icon: Icon, title: &str, description: &str) -> (gtk4::Box, gtk4::Box) {
+    page_shell_inner(icon, title, description, None)
 }
 
 /// 带右上角操作按钮的页面骨架（「后端与插件」页的刷新按钮使用）。
 pub(crate) fn page_shell_with_action(
+    icon: Icon,
     title: &str,
     description: &str,
     action: &gtk4::Button,
 ) -> (gtk4::Box, gtk4::Box) {
-    page_shell_inner(title, description, Some(action))
+    page_shell_inner(icon, title, description, Some(action))
 }
 
 fn page_shell_inner(
+    icon: Icon,
     title: &str,
     description: &str,
     action: Option<&gtk4::Button>,
 ) -> (gtk4::Box, gtk4::Box) {
-    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
+    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 18);
     page.add_css_class("dsh-settings-page");
-    let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
-    header.set_valign(gtk4::Align::Start);
-    let heading = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+    header.set_valign(gtk4::Align::Center);
+    header.add_css_class("dsh-settings-page-head");
+    header.append(&icon_tile(icon, 28, 56, "dsh-settings-page-icon"));
+    let heading = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
     heading.set_hexpand(true);
+    heading.set_valign(gtk4::Align::Center);
     let title_label = gtk4::Label::new(Some(title));
     title_label.add_css_class("dsh-settings-title");
     title_label.set_xalign(0.0);
     heading.append(&title_label);
     if !description.is_empty() {
         let description_label = gtk4::Label::new(Some(description));
-        description_label.add_css_class("dsh-settings-muted");
+        description_label.add_css_class("dsh-settings-description");
         description_label.set_xalign(0.0);
         description_label.set_wrap(true);
         heading.append(&description_label);
@@ -348,7 +374,7 @@ fn page_shell_inner(
         header.append(action);
     }
     page.append(&header);
-    let content = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
+    let content = gtk4::Box::new(gtk4::Orientation::Vertical, 18);
     content.set_hexpand(true);
     page.append(&content);
     (page, content)
@@ -357,7 +383,9 @@ fn page_shell_inner(
 fn nav_icon(page: SettingsPage) -> Icon {
     match page {
         SettingsPage::Backends => Icon::Plug,
-        SettingsPage::Pet => Icon::Sparkle,
+        SettingsPage::Pet => Icon::Companion,
+        SettingsPage::Quota => Icon::Gauge,
+        SettingsPage::Lines => Icon::Quote,
         SettingsPage::Assistant => Icon::Sliders,
         SettingsPage::General => Icon::Settings,
     }
@@ -370,15 +398,37 @@ pub(crate) fn section_card() -> gtk4::Box {
     card
 }
 
-/// 统一左标题/说明 + 右控件的设置行，确保四页垂直对齐节奏一致。
+/// 卡片顶部标题行：图标底座 + 标题 + 可选一句说明。
+pub(crate) fn section_header(icon: Icon, title: &str, subtitle: Option<&str>) -> gtk4::Box {
+    let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    header.add_css_class("dsh-settings-section-head");
+    header.set_valign(gtk4::Align::Center);
+    header.append(&icon_tile(icon, 18, 32, "dsh-settings-section-icon"));
+    let text = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    text.set_hexpand(true);
+    text.set_valign(gtk4::Align::Center);
+    let title_label = gtk4::Label::new(Some(title));
+    title_label.add_css_class("dsh-settings-section-title");
+    title_label.set_xalign(0.0);
+    text.append(&title_label);
+    if let Some(sub) = subtitle.filter(|value| !value.trim().is_empty()) {
+        text.append(&muted_label(sub));
+    }
+    header.append(&text);
+    header
+}
+
+/// 统一左图标/标题/说明 + 右控件的设置行，确保六页垂直对齐节奏一致。
 pub(crate) fn setting_row(
+    icon: Icon,
     title: &str,
     subtitle: Option<&str>,
     control: &impl IsA<gtk4::Widget>,
 ) -> gtk4::Box {
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 16);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
     row.add_css_class("dsh-settings-switch-row");
     row.set_valign(gtk4::Align::Center);
+    row.append(&icon_tile(icon, 18, 34, "dsh-settings-row-icon"));
     let text = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
     text.set_hexpand(true);
     text.set_valign(gtk4::Align::Center);

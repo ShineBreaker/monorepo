@@ -8,6 +8,7 @@ use super::{
 };
 use crate::backend_runtime::{RuntimeCommand, RuntimeOutcome};
 use crate::i18n;
+use crate::icons::Icon;
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -35,6 +36,7 @@ impl GeneralPage {
         {
             let config = crate::current_config();
             let (root, content) = page_shell(
+                Icon::Settings,
                 &i18n::t("wt.settings.general_title"),
                 &i18n::t("wt.settings.general_description"),
             );
@@ -50,6 +52,7 @@ impl GeneralPage {
             language_segmented.append(&language_zh);
             language_segmented.append(&language_en);
             language_card.append(&setting_row(
+                Icon::Globe,
                 &i18n::t("wt.settings.language_title"),
                 Some(&i18n::t("wt.settings.language_restart_note")),
                 &language_segmented,
@@ -65,6 +68,7 @@ impl GeneralPage {
                 "wt.settings.dsh_frontend_label",
             ))]);
             dsh_section.append(&setting_row(
+                Icon::OpenWindow,
                 &i18n::t("wt.settings.dsh_frontend_label"),
                 Some(&i18n::t("wt.settings.dsh_frontend_help")),
                 &frontend_dropdown,
@@ -73,6 +77,7 @@ impl GeneralPage {
             let open_on_startup = settings_switch();
             open_on_startup.set_active(config.dsh.open_on_startup);
             dsh_section.append(&setting_row(
+                Icon::Refresh,
                 &i18n::t("wt.settings.dsh_open_on_startup"),
                 None,
                 &open_on_startup,

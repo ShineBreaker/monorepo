@@ -45,6 +45,19 @@ pub enum Icon {
     Companion,
     Badge,
     EyeOff,
+    Gauge,
+    Quote,
+    Palette,
+    Info,
+    Globe,
+    Clock,
+    Bell,
+    Wrench,
+    Download,
+    Target,
+    Mouse,
+    Layers,
+    Warning,
 }
 
 /// 构造一枚按 `size`（逻辑像素）渲染的矢量图标，自动跟随父控件当前 CSS 文字色。
@@ -487,6 +500,156 @@ fn paint(cr: &Context, icon: Icon) {
             cr.move_to(3.2, 3.2);
             cr.line_to(12.8, 12.8);
             let _ = cr.stroke();
+        }
+        Icon::Gauge => {
+            // 半圆仪表弧 + 指针 + 中心圆点。
+            cr.arc(8.0, 10.6, 5.8, PI, 2.0 * PI);
+            let _ = cr.stroke();
+            for step in 0..5 {
+                let angle = PI + f64::from(step) * PI / 4.0;
+                let (sin, cos) = angle.sin_cos();
+                cr.move_to(8.0 + 4.4 * cos, 10.6 + 4.4 * sin);
+                cr.line_to(8.0 + 5.4 * cos, 10.6 + 5.4 * sin);
+            }
+            let _ = cr.stroke();
+            cr.move_to(8.0, 10.6);
+            cr.line_to(10.7, 6.8);
+            let _ = cr.stroke();
+            cr.arc(8.0, 10.6, 1.1, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+        }
+        Icon::Quote => {
+            // 对话气泡 + 小尾巴，与桌宠气泡尖角呼应。
+            rounded_rect(cr, 2.4, 3.2, 11.2, 8.2, 2.6);
+            let _ = cr.stroke();
+            cr.move_to(5.6, 11.2);
+            cr.line_to(4.8, 13.6);
+            cr.line_to(7.8, 11.4);
+            let _ = cr.stroke();
+            cr.move_to(5.2, 6.4);
+            cr.line_to(10.8, 6.4);
+            cr.move_to(5.2, 8.5);
+            cr.line_to(9.0, 8.5);
+            let _ = cr.stroke();
+        }
+        Icon::Palette => {
+            // 圆角调色盘 + 三个取色孔。
+            cr.move_to(8.0, 2.6);
+            cr.curve_to(12.2, 2.6, 14.0, 5.4, 14.0, 8.2);
+            cr.curve_to(14.0, 10.7, 12.1, 12.0, 10.4, 12.0);
+            cr.curve_to(9.2, 12.0, 8.6, 12.6, 8.9, 13.4);
+            cr.curve_to(7.2, 13.9, 3.8, 12.8, 2.7, 9.6);
+            cr.curve_to(1.8, 6.6, 3.8, 2.6, 8.0, 2.6);
+            cr.close_path();
+            let _ = cr.stroke();
+            for (x, y) in [(5.3, 6.0), (8.0, 4.7), (10.6, 6.3)] {
+                cr.arc(x, y, 0.9, 0.0, 2.0 * PI);
+                let _ = cr.fill();
+            }
+        }
+        Icon::Info => {
+            cr.arc(8.0, 8.0, 5.8, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            cr.move_to(8.0, 7.4);
+            cr.line_to(8.0, 11.0);
+            let _ = cr.stroke();
+            cr.arc(8.0, 5.1, 0.85, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+        }
+        Icon::Globe => {
+            cr.arc(8.0, 8.0, 5.8, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            let _ = cr.save();
+            let _ = cr.scale(0.48, 1.0);
+            cr.arc(8.0 / 0.48, 8.0, 5.8, 0.0, 2.0 * PI);
+            let _ = cr.restore();
+            let _ = cr.stroke();
+            cr.move_to(2.4, 8.0);
+            cr.line_to(13.6, 8.0);
+            let _ = cr.stroke();
+        }
+        Icon::Clock => {
+            cr.arc(8.0, 8.0, 5.8, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            cr.move_to(8.0, 4.7);
+            cr.line_to(8.0, 8.2);
+            cr.line_to(10.6, 9.8);
+            let _ = cr.stroke();
+        }
+        Icon::Bell => {
+            cr.move_to(3.7, 11.2);
+            cr.curve_to(4.6, 9.8, 4.4, 8.2, 4.5, 6.8);
+            cr.curve_to(4.6, 4.8, 6.1, 3.4, 8.0, 3.4);
+            cr.curve_to(9.9, 3.4, 11.4, 4.8, 11.5, 6.8);
+            cr.curve_to(11.6, 8.2, 11.4, 9.8, 12.3, 11.2);
+            cr.close_path();
+            let _ = cr.stroke();
+            cr.move_to(6.6, 12.8);
+            cr.curve_to(7.2, 13.6, 8.8, 13.6, 9.4, 12.8);
+            let _ = cr.stroke();
+            cr.move_to(8.0, 1.9);
+            cr.line_to(8.0, 3.4);
+            let _ = cr.stroke();
+        }
+        Icon::Wrench => {
+            cr.move_to(3.0, 13.0);
+            cr.line_to(9.2, 6.8);
+            let _ = cr.stroke();
+            cr.arc(10.6, 5.4, 2.9, PI * 0.15, PI * 1.35);
+            let _ = cr.stroke();
+            cr.arc(8.5, 3.3, 1.6, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+        }
+        Icon::Download => {
+            cr.move_to(8.0, 2.6);
+            cr.line_to(8.0, 10.0);
+            cr.move_to(4.9, 7.1);
+            cr.line_to(8.0, 10.2);
+            cr.line_to(11.1, 7.1);
+            cr.move_to(3.0, 12.9);
+            cr.line_to(13.0, 12.9);
+            let _ = cr.stroke();
+        }
+        Icon::Target => {
+            cr.arc(8.0, 8.0, 5.8, 0.0, 2.0 * PI);
+            cr.arc(8.0, 8.0, 2.9, 0.0, 2.0 * PI);
+            let _ = cr.stroke();
+            cr.arc(8.0, 8.0, 1.1, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+        }
+        Icon::Mouse => {
+            rounded_rect(cr, 4.3, 2.3, 7.4, 11.4, 3.4);
+            let _ = cr.stroke();
+            cr.move_to(8.0, 2.7);
+            cr.line_to(8.0, 6.6);
+            let _ = cr.stroke();
+        }
+        Icon::Layers => {
+            cr.move_to(8.0, 2.8);
+            cr.line_to(13.8, 6.0);
+            cr.line_to(8.0, 9.2);
+            cr.line_to(2.2, 6.0);
+            cr.close_path();
+            let _ = cr.stroke();
+            cr.move_to(2.5, 8.9);
+            cr.line_to(8.0, 12.0);
+            cr.line_to(13.5, 8.9);
+            cr.move_to(2.5, 11.4);
+            cr.line_to(8.0, 14.5);
+            cr.line_to(13.5, 11.4);
+            let _ = cr.stroke();
+        }
+        Icon::Warning => {
+            cr.move_to(8.0, 2.4);
+            cr.line_to(14.1, 13.2);
+            cr.line_to(1.9, 13.2);
+            cr.close_path();
+            let _ = cr.stroke();
+            cr.move_to(8.0, 6.2);
+            cr.line_to(8.0, 9.8);
+            let _ = cr.stroke();
+            cr.arc(8.0, 11.4, 0.75, 0.0, 2.0 * PI);
+            let _ = cr.fill();
         }
     }
 }

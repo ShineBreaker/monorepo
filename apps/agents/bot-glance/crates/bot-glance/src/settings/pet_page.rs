@@ -96,6 +96,7 @@ impl PetPage {
         {
             let config = crate::current_config();
             let (root, content) = page_shell(
+                Icon::Companion,
                 &i18n::t("wt.settings.pet_title"),
                 &i18n::t("wt.settings.pet_description"),
             );
@@ -172,6 +173,7 @@ impl PetPage {
             layer_segmented.append(&pet_layer_overlay);
             layer_segmented.append(&pet_layer_top);
             pet_details_card.append(&setting_row(
+                Icon::Layers,
                 &i18n::t("wt.settings.pet_layer_title"),
                 None,
                 &layer_segmented,
@@ -181,6 +183,7 @@ impl PetPage {
             let balance_switch = settings_switch();
             balance_switch.set_active(config.pet.balance_enabled);
             pet_details_card.append(&setting_row(
+                Icon::Gauge,
                 &i18n::t("wt.settings.balance_enabled"),
                 Some(&i18n::t("wt.settings.balance_enabled_note")),
                 &balance_switch,
@@ -195,6 +198,7 @@ impl PetPage {
             balance_url
                 .set_placeholder_text(Some(&i18n::t("wt.settings.balance_magpie_url_placeholder")));
             pet_details_card.append(&setting_row(
+                Icon::Plug,
                 &i18n::t("wt.settings.balance_magpie_url"),
                 Some(&i18n::t("wt.settings.balance_magpie_url_note")),
                 &balance_url,
@@ -224,6 +228,7 @@ impl PetPage {
             source_segmented.append(&quota_source_magpie);
             source_segmented.append(&quota_source_usagebar);
             quota_card.append(&setting_row(
+                Icon::Gauge,
                 &i18n::t("wt.settings.quota_source"),
                 Some(&i18n::t("wt.settings.quota_source_note")),
                 &source_segmented,
@@ -246,6 +251,7 @@ impl PetPage {
             refresh_controls.append(&quota_spinner);
             refresh_controls.append(&quota_refresh_button);
             quota_card.append(&setting_row(
+                Icon::Refresh,
                 &i18n::t("wt.settings.quota_discover"),
                 Some(&i18n::t("wt.settings.quota_discover_note")),
                 &refresh_controls,
@@ -293,6 +299,7 @@ impl PetPage {
             quota_card.append(&row_divider());
             let quota_any_empty_switch = settings_switch();
             quota_card.append(&setting_row(
+                Icon::Warning,
                 &i18n::t("wt.settings.quota_any_empty"),
                 Some(&i18n::t("wt.settings.quota_any_empty_note")),
                 &quota_any_empty_switch,
@@ -300,6 +307,7 @@ impl PetPage {
             quota_card.append(&row_divider());
             let quota_all_empty_switch = settings_switch();
             quota_card.append(&setting_row(
+                Icon::Warning,
                 &i18n::t("wt.settings.quota_all_empty"),
                 Some(&i18n::t("wt.settings.quota_all_empty_note")),
                 &quota_all_empty_switch,
@@ -307,6 +315,7 @@ impl PetPage {
             quota_card.append(&row_divider());
             let quota_full_switch = settings_switch();
             quota_card.append(&setting_row(
+                Icon::Sparkle,
                 &i18n::t("wt.settings.quota_full"),
                 Some(&i18n::t("wt.settings.quota_full_note")),
                 &quota_full_switch,
@@ -346,6 +355,7 @@ impl PetPage {
             size_controls.append(&size_stage);
             size_controls.append(&widget_size);
             widget_card.append(&setting_row(
+                Icon::Companion,
                 &i18n::t("wt.settings.widget_size"),
                 Some(&i18n::t("wt.settings.widget_size_note")),
                 &size_controls,
@@ -377,6 +387,7 @@ impl PetPage {
             opacity_controls.append(&widget_opacity);
             opacity_controls.append(&widget_opacity_value);
             widget_card.append(&setting_row(
+                Icon::Palette,
                 &i18n::t("wt.settings.widget_opacity"),
                 None,
                 &opacity_controls,
@@ -386,6 +397,7 @@ impl PetPage {
             let widget_icon = settings_entry();
             widget_icon.set_text(&config.widget.icon_path);
             widget_card.append(&setting_row(
+                Icon::Info,
                 &i18n::t("wt.settings.widget_icon"),
                 None,
                 &widget_icon,
@@ -395,6 +407,7 @@ impl PetPage {
             let reset_widget_position =
                 secondary_button(&i18n::t("wt.settings.reset_widget_position"));
             widget_card.append(&setting_row(
+                Icon::Info,
                 &i18n::t("wt.settings.reset_widget_position"),
                 Some(&i18n::t("wt.settings.widget_restart_note")),
                 &reset_widget_position,

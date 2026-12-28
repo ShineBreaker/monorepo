@@ -7,6 +7,7 @@ use super::{
     setting_row, settings_entry, settings_spin_button,
 };
 use crate::i18n;
+use crate::icons::Icon;
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -28,6 +29,7 @@ impl AssistantPage {
         {
             let config = crate::current_config();
             let (root, content) = page_shell(
+                Icon::Sliders,
                 &i18n::t("wt.settings.assistant_title"),
                 &i18n::t("wt.settings.assistant_description"),
             );
@@ -40,6 +42,7 @@ impl AssistantPage {
             let long_press = settings_spin_button(120.0, 1500.0, 10.0);
             long_press.set_value(config.widget.long_press_ms as f64);
             interaction_card.append(&setting_row(
+                Icon::Mouse,
                 &i18n::t("wt.settings.assistant_long_press_label"),
                 Some(&i18n::t("wt.settings.assistant_long_press_note")),
                 &long_press,
@@ -49,6 +52,7 @@ impl AssistantPage {
             let done_toast = settings_spin_button(0.0, 60.0, 1.0);
             done_toast.set_value(config.widget.done_toast_secs as f64);
             interaction_card.append(&setting_row(
+                Icon::Bell,
                 &i18n::t("wt.settings.assistant_done_toast_label"),
                 Some(&i18n::t("wt.settings.assistant_toast_note")),
                 &done_toast,
@@ -65,6 +69,7 @@ impl AssistantPage {
             cwd_entry.set_placeholder_text(Some(&i18n::t("wt.settings.assistant_cwd_placeholder")));
             cwd_entry.set_text(&config.pet.default_cwd);
             dsh_prompt_card.append(&setting_row(
+                Icon::Folder,
                 &i18n::t("wt.settings.assistant_cwd_label"),
                 Some(&i18n::t("wt.settings.assistant_cwd_note")),
                 &cwd_entry,
@@ -74,6 +79,7 @@ impl AssistantPage {
             let auto_session = settings_spin_button(60.0, 86400.0, 60.0);
             auto_session.set_value(config.pet.auto_new_session_secs as f64);
             dsh_prompt_card.append(&setting_row(
+                Icon::Clock,
                 &i18n::t("wt.settings.assistant_auto_session_label"),
                 Some(&i18n::t("wt.settings.assistant_auto_session_note")),
                 &auto_session,

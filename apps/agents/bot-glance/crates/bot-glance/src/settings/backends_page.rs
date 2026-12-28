@@ -86,6 +86,7 @@ impl BackendsPage {
             refresh_button.set_tooltip_text(Some(&i18n::t("wt.settings.refresh_all_tooltip")));
             refresh_button.update_property(&[gtk4::accessible::Property::Label(&refresh_label)]);
             let (root, content) = page_shell_with_action(
+                Icon::Plug,
                 &i18n::t("wt.settings.backends_title"),
                 &i18n::t("wt.settings.backends_description"),
                 &refresh_button,
@@ -126,6 +127,7 @@ impl BackendsPage {
             segmented.append(&target_auto);
             segmented.append(&target_fixed);
             target_card.append(&setting_row(
+                Icon::Target,
                 &i18n::t("wt.settings.default_target_title"),
                 Some(&i18n::t("wt.settings.default_target_help")),
                 &segmented,

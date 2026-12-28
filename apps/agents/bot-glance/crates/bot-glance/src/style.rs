@@ -466,6 +466,35 @@ entry.dsh-find-entry:focus-within,
     background-color: {surface_raised};
     color: {ink};
 }}
+.dsh-settings-nav-group {{ color: {ink_muted}; }}
+.dsh-settings-nav-tile {{ background-color: {surface_raised}; color: {ink_secondary}; }}
+.dsh-settings-nav-item:hover .dsh-settings-nav-tile {{
+    background-color: {surface_raised_hover};
+    color: {ink};
+}}
+.dsh-settings-nav-item.is-active .dsh-settings-nav-tile {{
+    background-color: {accent_soft};
+    color: {accent_ink};
+}}
+.dsh-settings-page-icon {{
+    background-color: {accent_soft};
+    color: {accent_ink};
+}}
+.dsh-settings-description {{ color: {ink_muted}; }}
+.dsh-settings-section-icon,
+.dsh-settings-row-icon,
+.dsh-settings-preview-stage {{ background-color: {surface_raised}; color: {ink_secondary}; }}
+.dsh-settings-hero,
+.dsh-settings-preview-stage {{ background-color: {surface_raised}; }}
+.dsh-settings-stat {{ color: {ink}; }}
+.dsh-settings-preview-caption {{ color: {ink_secondary}; }}
+.dsh-quota-hero {{ background-color: {surface_raised}; }}
+.dsh-quota-track {{ background-color: {segment_track}; }}
+.dsh-quota-fill {{ color: {accent}; }}
+.dsh-quota-marks {{ color: {ink_secondary}; }}
+.dsh-lines-sample {{ background-color: {surface_raised}; color: {ink}; }}
+.dsh-lines-code {{ background-color: {surface_raised}; color: {ink_secondary}; }}
+.dsh-pet-tail {{ color: {surface}; }}
 .dsh-settings-section .dsh-btn-secondary,
 .dsh-settings-section button.dsh-btn-secondary {{
     background-image: none;
@@ -1036,23 +1065,45 @@ button.dsh-route-pill {
     border: none;
     box-shadow: none;
 }
-.dsh-settings-page { padding: 24px 32px 32px 32px; }
-.dsh-settings-nav { padding: 16px 8px; min-width: 196px; }
-.dsh-settings-brand-row { padding: 4px 12px 12px 12px; }
-.dsh-settings-brand { font-size: 15px; font-weight: 700; }
+.dsh-settings-page { padding: 26px 32px 36px 32px; }
+.dsh-settings-page-head { min-height: 56px; }
+.dsh-settings-nav { padding: 18px 12px; min-width: 228px; }
+.dsh-settings-brand-row { padding: 2px 10px 14px 10px; }
+.dsh-settings-brand { font-size: 16px; font-weight: 700; }
 .dsh-settings-version { font-size: 12px; font-variant-numeric: tabular-nums; }
+.dsh-settings-nav-group { font-size: 11px; font-weight: 700; padding: 16px 10px 5px 10px; }
 .dsh-settings-nav-item {
-    min-height: 44px;
-    padding: 6px 12px;
-    border-radius: 10px;
+    min-height: 46px;
+    padding: 5px 10px;
+    border-radius: 12px;
     font-size: 14px;
     font-weight: 500;
+}
+.dsh-settings-nav-tile { min-width: 32px; min-height: 32px; border-radius: 10px; }
+.dsh-settings-page-icon { min-width: 56px; min-height: 56px; border-radius: 17px; }
+.dsh-settings-description { font-size: 13px; }
+.dsh-settings-section-head { min-height: 32px; }
+.dsh-settings-section-title { font-size: 15px; font-weight: 600; }
+.dsh-settings-section-icon { min-width: 32px; min-height: 32px; border-radius: 10px; }
+.dsh-settings-row-icon { min-width: 34px; min-height: 34px; border-radius: 10px; }
+.dsh-settings-hero { border-radius: 16px; padding: 16px; }
+.dsh-settings-preview-stage { border-radius: 14px; padding: 10px; min-height: 160px; min-width: 160px; }
+.dsh-settings-stat { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dsh-settings-preview-caption { font-size: 12px; }
+.dsh-quota-hero { border-radius: 14px; padding: 14px; }
+.dsh-quota-track { min-height: 10px; border-radius: 999px; }
+.dsh-lines-sample { border-radius: 14px; padding: 12px 14px; font-size: 14px; }
+.dsh-lines-code {
+    border-radius: 12px;
+    padding: 12px;
+    font-family: monospace;
+    font-size: 12px;
 }
 .dsh-settings-dialog { padding: 20px; }
 .dsh-settings-switch-row { min-height: 44px; }
 .dsh-settings-row-divider { min-height: 1px; margin: 0; }
 .dsh-settings-nav-item.is-active { font-weight: 600; }
-.dsh-settings-title { font-size: 20px; font-weight: 700; }
+.dsh-settings-title { font-size: 24px; font-weight: 700; }
 .dsh-settings-heading { font-size: 16px; font-weight: 600; }
 .dsh-settings-body { font-size: 14px; font-weight: 500; }
 .dsh-settings-muted { font-size: 12px; }

@@ -4,25 +4,65 @@ use crate::backend_runtime::{BackendOpError, BackendOpKind};
 use crate::i18n;
 use bot_glance_core::backend::{BackendDetection, PluginState};
 
-/// 设置中心左侧固定导航的四页。
+/// 左侧导航的分组：连接 / 桌宠 / 助手 / 系统。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettingsGroup {
+    Connection,
+    Companion,
+    Assistant,
+    System,
+}
+
+impl SettingsGroup {
+    pub fn title(self) -> String {
+        match self {
+            Self::Connection => i18n::t("wt.settings.group_connection"),
+            Self::Companion => i18n::t("wt.settings.group_companion"),
+            Self::Assistant => i18n::t("wt.settings.group_assistant"),
+            Self::System => i18n::t("wt.settings.group_system"),
+        }
+    }
+}
+
+/// 设置中心左侧导航的六个专注页面。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsPage {
     Backends,
     Pet,
+    Quota,
+    Lines,
     Assistant,
     General,
 }
 
 impl SettingsPage {
-    pub const ALL: [Self; 4] = [Self::Backends, Self::Pet, Self::Assistant, Self::General];
+    pub const ALL: [Self; 6] = [
+        Self::Backends,
+        Self::Pet,
+        Self::Quota,
+        Self::Lines,
+        Self::Assistant,
+        Self::General,
+    ];
 
     /// `gtk4::Stack` 页面名（稳定 ASCII，避免本地化影响切换）。
     pub const fn name(self) -> &'static str {
         match self {
             Self::Backends => "backends",
             Self::Pet => "pet",
+            Self::Quota => "quota",
+            Self::Lines => "lines",
             Self::Assistant => "assistant",
             Self::General => "general",
+        }
+    }
+
+    pub const fn group(self) -> SettingsGroup {
+        match self {
+            Self::Backends => SettingsGroup::Connection,
+            Self::Pet | Self::Quota | Self::Lines => SettingsGroup::Companion,
+            Self::Assistant => SettingsGroup::Assistant,
+            Self::General => SettingsGroup::System,
         }
     }
 
@@ -30,6 +70,8 @@ impl SettingsPage {
         match self {
             Self::Backends => i18n::t("wt.settings.nav_backends"),
             Self::Pet => i18n::t("wt.settings.nav_pet"),
+            Self::Quota => i18n::t("wt.settings.nav_quota"),
+            Self::Lines => i18n::t("wt.settings.nav_lines"),
             Self::Assistant => i18n::t("wt.settings.nav_assistant"),
             Self::General => i18n::t("wt.settings.nav_general"),
         }
@@ -274,16 +316,24 @@ mod tests {
 
     #[test]
     fn settings_pages_have_stable_names_and_titles() {
-        assert_eq!(SettingsPage::ALL.len(), 4);
+        assert_eq!(SettingsPage::ALL.len(), 6);
         assert_eq!(
             SettingsPage::ALL.map(SettingsPage::name),
-            ["backends", "pet", "assistant", "general"]
+            ["backends", "pet", "quota", "lines", "assistant", "general"]
         );
         assert_eq!(
             SettingsPage::Backends.title(),
             i18n::t("wt.settings.nav_backends")
         );
         assert_eq!(SettingsPage::Pet.title(), i18n::t("wt.settings.nav_pet"));
+        assert_eq!(
+            SettingsPage::Quota.title(),
+            i18n::t("wt.settings.nav_quota")
+        );
+        assert_eq!(
+            SettingsPage::Lines.title(),
+            i18n::t("wt.settings.nav_lines")
+        );
         assert_eq!(
             SettingsPage::Assistant.title(),
             i18n::t("wt.settings.nav_assistant")
@@ -292,6 +342,9 @@ mod tests {
             SettingsPage::General.title(),
             i18n::t("wt.settings.nav_general")
         );
+        assert_eq!(SettingsPage::Pet.group(), SettingsGroup::Companion);
+        assert_eq!(SettingsPage::Quota.group(), SettingsGroup::Companion);
+        assert_eq!(SettingsPage::Lines.group(), SettingsGroup::Companion);
     }
 
     #[test]
