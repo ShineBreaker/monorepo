@@ -10,7 +10,7 @@
   "pb.balance.all_empty_1": "I checked all our watched plans. They're out for now. Tea break?",
   "pb.balance.all_empty_2": "Every plan we're watching needs a refill. Let's take a breather.",
   "pb.balance.brand": "BOT Glance",
-  "pb.balance.bubble": "{source} · {percent}% left",
+  "pb.balance.period": "current quota",
   "pb.balance.empty_1": "{plan} {window} is used up ({remaining}) — switch plans or wait for the reset",
   "pb.balance.empty_2": "{plan} {window} hit zero; pausing here until you decide what's next",
   "pb.balance.empty_3": "Quota alert: {plan} {window} is at {remaining} and cannot take another round",

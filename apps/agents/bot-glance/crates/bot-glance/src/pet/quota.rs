@@ -84,35 +84,7 @@ impl Reading {
     }
 }
 
-/// 提醒规则，与 `config::QuotaSettings` 除来源外的字段一一对应。
-#[derive(Clone, Debug, PartialEq)]
-pub struct Rules {
-    /// 显示目标：空 = 全局最低，或套餐 ID / 窗口键。
-    pub display: String,
-    /// 提醒范围：空 = 全部；可含 [`WATCH_DISPLAY`] 与套餐 ID / 窗口键。
-    pub watch: Vec<String>,
-    /// 低额阈值（剩余百分比，1..=99）；空 = 关闭低额提醒。
-    pub thresholds: Vec<u8>,
-    /// 任一关注窗口耗尽时提醒。
-    pub any_empty: bool,
-    /// 全部关注窗口耗尽时提醒。
-    pub all_empty: bool,
-    /// 关注窗口回满时提醒。
-    pub full: bool,
-}
-
-impl Default for Rules {
-    fn default() -> Self {
-        Self {
-            display: String::new(),
-            watch: Vec::new(),
-            thresholds: vec![20, 5],
-            any_empty: true,
-            all_empty: true,
-            full: false,
-        }
-    }
-}
+pub use crate::config::QuotaSettings as Rules;
 
 /// 一次判定命中的提醒。
 #[derive(Clone, Debug, PartialEq)]

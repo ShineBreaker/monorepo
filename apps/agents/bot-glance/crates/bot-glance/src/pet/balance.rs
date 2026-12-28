@@ -1,12 +1,12 @@
 //! Magpie 额度查询：最低剩余解析、六档分档、气泡文案与周期/展示纯判定。
 //!
-//! 网络抓取在本模块的 [`fetch_blocking`] 中同步完成，调用方负责丢到后台线程并把结果
+//! 网络抓取在本模块的 [`fetch_body_blocking`] 中同步完成，调用方负责丢到后台线程并把结果
 //! 经 `async_channel` 送回主线程；本模块不碰 GTK 主循环。失败一律返回 `None`，不抛错、
 //! 不写响应体或错误正文到日志。
 
 use super::config::{Animations, EventSlot};
+use super::{lines, quota};
 use crate::i18n;
-use serde_json::Value;
 use std::time::Duration;
 
 /// 未配置 `pet.magpie_url` 时使用的本机默认地址。
@@ -18,14 +18,25 @@ pub const FIRST_DELAY_SECS: f64 = 3.0;
 /// 单次请求总超时。
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// Magpie 额度查询路径（拼在基址后）。
+#[cfg(test)]
 const QUOTAS_PATH: &str = "v1/magpie/quotas";
 
-/// 一次解析得到的有效额度：跨全部 provider/window 的最低剩余。
+/// 桌宠只接收可展示的套餐与窗口，不携带账户标识。
 #[derive(Clone, Debug, PartialEq)]
 pub struct BalanceReading {
     pub remaining: f64,
     pub provider: Option<String>,
     pub window: Option<String>,
+}
+
+impl From<&quota::Reading> for BalanceReading {
+    fn from(row: &quota::Reading) -> Self {
+        Self {
+            remaining: row.remaining,
+            provider: Some(row.plan.clone()),
+            window: (!row.window.is_empty()).then(|| row.window.clone()),
+        }
+    }
 }
 
 impl BalanceReading {
@@ -47,16 +58,29 @@ impl BalanceReading {
         }
     }
 
-    /// 气泡文本：来源 + 向下取整的剩余百分比（不虚报）。
-    pub fn bubble_text(&self) -> String {
+    pub fn line(&self, scene: &str, source: &str, threshold: Option<u8>) -> Option<String> {
         let percent = if self.remaining > 0.0 && self.remaining < 1.0 {
             "<1".to_owned()
         } else {
             self.remaining.floor().to_string()
         };
-        i18n::t_args(
-            "pb.balance.bubble",
-            &[("source", &self.source_label()), ("percent", &percent)],
+        let name = if source == quota::SOURCE_USAGEBAR {
+            i18n::t("common.quota_source_usagebar")
+        } else {
+            i18n::t("common.quota_source_magpie")
+        };
+        let source = name.as_str();
+        let fallback = i18n::t("pb.balance.period");
+        let boundary = threshold.map(|n| n.to_string()).unwrap_or_default();
+        lines::balance_line(
+            scene,
+            &[
+                ("source", source),
+                ("plan", self.provider.as_deref().unwrap_or(source)),
+                ("window", self.window.as_deref().unwrap_or(&fallback)),
+                ("remaining", &percent),
+                ("threshold", &boundary),
+            ],
         )
     }
 }
@@ -76,53 +100,9 @@ pub fn is_valid_magpie_base_url(url: &str) -> bool {
     bot_glance_backend_api::normalize_loopback_http_base_url(url).is_ok()
 }
 
-/// 解析 `/v1/magpie/quotas` 响应体；非法 JSON、"data" 缺失或没有任何有效窗口都返回 `None`。
-pub fn parse_quotas(body: &[u8]) -> Option<BalanceReading> {
-    let value: Value = serde_json::from_slice(body).ok()?;
-    parse_quotas_value(&value)
-}
-
-/// 解析已反序列化的 JSON 值；跨全部 provider/window 取最低有效 `remaining`，并列保留先出现项。
-pub fn parse_quotas_value(value: &Value) -> Option<BalanceReading> {
-    let data = value.get("data")?.as_array()?;
-    let mut best: Option<BalanceReading> = None;
-    for item in data {
-        let provider =
-            non_empty_str(item.get("name")).or_else(|| non_empty_str(item.get("provider")));
-        let Some(windows) = item.get("windows").and_then(Value::as_array) else {
-            continue;
-        };
-        for window in windows {
-            let Some(remaining) = valid_remaining(window.get("remaining")) else {
-                continue;
-            };
-            let better = best
-                .as_ref()
-                .is_none_or(|current| remaining < current.remaining);
-            if better {
-                best = Some(BalanceReading {
-                    remaining,
-                    provider: provider.clone(),
-                    window: non_empty_str(window.get("name")),
-                });
-            }
-        }
-    }
-    best
-}
-
-fn non_empty_str(value: Option<&Value>) -> Option<String> {
-    value
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned)
-}
-
-fn valid_remaining(value: Option<&Value>) -> Option<f64> {
-    value
-        .and_then(Value::as_f64)
-        .filter(|remaining| remaining.is_finite() && (0.0..=100.0).contains(remaining))
+#[cfg(test)]
+fn parse_quotas(body: &[u8]) -> Option<BalanceReading> {
+    quota::select(&quota::parse_magpie(body)?, "").map(BalanceReading::from)
 }
 
 /// 已用百分比分档：每 20% 一档，共六档；`used = 100`（remaining = 0）独占下标 5。
@@ -211,7 +191,7 @@ async fn fetch_body_async(endpoint: &str) -> Option<Vec<u8>> {
         .build()
         .map_err(|_| log::debug!("pet: balance client init failed"))
         .ok()?;
-    let response = client
+    let mut response = client
         .get(endpoint)
         .send()
         .await
@@ -222,16 +202,19 @@ async fn fetch_body_async(endpoint: &str) -> Option<Vec<u8>> {
         log::debug!("pet: balance request returned HTTP {}", status.as_u16());
         return None;
     }
-    let body = response
-        .bytes()
-        .await
-        .map_err(|_| log::debug!("pet: balance response read failed"))
-        .ok()?;
-    Some(body.to_vec())
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if body.len() + chunk.len() > 4 * 1024 * 1024 {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Some(body)
 }
 
 /// 在后台线程调用：限时 5 秒、禁重定向、禁代理，失败静默返回 `None`。
-pub fn fetch_blocking(base_url: &str) -> Option<BalanceReading> {
+#[cfg(test)]
+fn fetch_blocking(base_url: &str) -> Option<BalanceReading> {
     let body = fetch_body_blocking(base_url, QUOTAS_PATH)?;
     let reading = parse_quotas(&body);
     if reading.is_none() {
@@ -340,8 +323,11 @@ mod tests {
             window: Some("Weekly".to_owned()),
         };
         assert_eq!(full.source_label(), "Command Code · Weekly");
-        let text = full.bubble_text();
-        assert!(text.contains("Command Code · Weekly"), "{text}");
+        let text = full.line("balance.query", "magpie", None).unwrap();
+        assert!(
+            text.contains("Command Code") && text.contains("Weekly"),
+            "{text}"
+        );
         assert!(text.contains("86%"), "{text}");
         assert!(!text.contains("87%"), "{text}");
 
@@ -357,12 +343,16 @@ mod tests {
             window: Some("W".to_owned()),
         };
         assert_eq!(window_only.source_label(), "W");
-        assert!(window_only.bubble_text().contains("0%"));
+        assert!(window_only
+            .line("balance.query", "magpie", None)
+            .unwrap()
+            .contains("0%"));
         assert!(BalanceReading {
             remaining: 0.1,
             ..window_only
         }
-        .bubble_text()
+        .line("balance.query", "magpie", None)
+        .unwrap()
         .contains("<1%"));
         let bare = BalanceReading {
             remaining: 12.0,

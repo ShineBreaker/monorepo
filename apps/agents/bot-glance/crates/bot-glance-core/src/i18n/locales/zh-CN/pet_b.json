@@ -10,7 +10,7 @@
   "pb.balance.all_empty_1": "我挨个看过啦，咱们盯着的套餐都见底了。先歇一会儿吧？",
   "pb.balance.all_empty_2": "这下得等补给了，关注的套餐都用完啦。",
   "pb.balance.brand": "BOT Glance",
-  "pb.balance.bubble": "{source} · 剩余 {percent}%",
+  "pb.balance.period": "本期额度",
   "pb.balance.empty_1": "欸，{plan} 的{window}到 {remaining} 了。换一个，还是歇会儿？",
   "pb.balance.empty_2": "{plan} 的{window}见底了，我陪你等等补给吧。",
   "pb.balance.empty_3": "翻到底也没啦，{plan} 的{window}只剩 {remaining}。",

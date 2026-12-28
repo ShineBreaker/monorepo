@@ -362,6 +362,13 @@ impl BubbleState {
         self.pending.push(BubbleEvent::HideWork);
     }
 
+    /// 数据源、套餐或提醒规则改变时，上一条额度提示不应再次露出。
+    pub fn clear_balance(&mut self) {
+        self.balance_on = false;
+        self.balance_text = None;
+        self.balance_deadline = None;
+    }
+
     /// 点亮余额气泡并重置 10s 停留计时。
     pub fn show_balance(&mut self, text: &str, now: Instant) {
         self.balance_on = true;

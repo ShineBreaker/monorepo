@@ -1198,7 +1198,7 @@ impl PetInstance {
         let balance_available = self
             .world
             .upgrade()
-            .is_some_and(|world| world.balance_reading.borrow().is_some());
+            .is_some_and(|world| world.balance_enabled.get());
         BubbleSlotInput {
             work_status_enabled: self.config.work_status_enabled,
             balance_available,
@@ -2071,7 +2071,13 @@ impl PetInstance {
         world.request_balance_query(true, Instant::now());
     }
 
-    fn show_balance_reading(&self, reading: &BalanceReading, manual: bool, now: Instant) -> bool {
+    fn show_balance_reading(
+        &self,
+        reading: &BalanceReading,
+        text: &str,
+        manual: bool,
+        now: Instant,
+    ) -> bool {
         if self.balance_blocked() {
             log::debug!(
                 "pet[{}]: balance bubble suppressed by sleep/terminal gate",
@@ -2080,8 +2086,7 @@ impl PetInstance {
             return false;
         }
         self.balance_manual.set(manual);
-        let text = reading.bubble_text();
-        self.bubble_state.borrow_mut().show_balance(&text, now);
+        self.bubble_state.borrow_mut().show_balance(text, now);
         if let Some(name) =
             balance::balance_animation(&self.config.entry.animations, reading.tier())
         {
@@ -3279,6 +3284,10 @@ pub struct PetWorld {
     balance_last_query: Cell<Option<Instant>>,
     balance_in_flight: Cell<bool>,
     balance_reading: RefCell<Option<BalanceReading>>,
+    quota_rules: RefCell<quota::Rules>,
+    quota_tracker: RefCell<quota::Tracker>,
+    quota_generation: Cell<u64>,
+    balance_manual_pending: Cell<bool>,
 }
 
 fn balance_interval_from_merged(merged: &config::MergedConfig) -> Option<f64> {
@@ -3435,6 +3444,10 @@ impl PetWorld {
             balance_last_query: Cell::new(None),
             balance_in_flight: Cell::new(false),
             balance_reading: RefCell::new(None),
+            quota_rules: RefCell::new(config.pet.quota.clone()),
+            quota_tracker: RefCell::new(quota::Tracker::default()),
+            quota_generation: Cell::new(0),
+            balance_manual_pending: Cell::new(false),
             monitors: RefCell::new(monitors.clone()),
             monitor_rects: RefCell::new(monitor_rects),
             walk_space: RefCell::new(walk_space),
@@ -3560,7 +3573,7 @@ impl PetWorld {
         } else {
             self.balance_reading.borrow().as_ref().map_or_else(
                 || "none".to_owned(),
-                |reading| format!("min={:.1} tier={}", reading.remaining, reading.tier()),
+                |reading| format!("remaining={:.1} tier={}", reading.remaining, reading.tier()),
             )
         };
         let header = format!(
@@ -3615,13 +3628,21 @@ impl PetWorld {
         let url = balance::resolved_magpie_url(&config.pet.magpie_url);
         self.magpie_url_explicit
             .set(!config.pet.magpie_url.trim().is_empty());
-        if *self.magpie_url.borrow() != url {
-            *self.magpie_url.borrow_mut() = url;
+        if *self.magpie_url.borrow() != url
+            || *self.quota_rules.borrow() != config.pet.quota
+            || self.balance_enabled.get() != enabled
+        {
+            self.magpie_url.replace(url);
+            self.quota_rules.replace(config.pet.quota.clone());
+            self.quota_tracker.replace(quota::Tracker::default());
+            self.quota_generation
+                .set(self.quota_generation.get().wrapping_add(1));
             self.balance_last_query.set(None);
-            *self.balance_reading.borrow_mut() = None;
-        }
-        if !enabled {
-            *self.balance_reading.borrow_mut() = None;
+            self.balance_manual_pending.set(false);
+            self.balance_reading.borrow_mut().take();
+            for pet in self.instances.borrow().iter() {
+                pet.bubble_state.borrow_mut().clear_balance();
+            }
         }
         self.balance_enabled.set(enabled);
     }
@@ -3652,59 +3673,87 @@ impl PetWorld {
     }
 
     fn request_balance_query(self: &Rc<Self>, manual: bool, now: Instant) {
-        if !self.balance_enabled.get() || self.balance_in_flight.get() {
+        if !self.balance_enabled.get() {
+            return;
+        }
+        if self.balance_in_flight.get() {
+            if manual {
+                self.balance_manual_pending.set(true);
+            }
             return;
         }
         let base = self.magpie_url.borrow().clone();
+        let source = self.quota_rules.borrow().source.clone();
+        self.balance_last_query.set(Some(now));
         #[cfg(test)]
-        if base == balance::DEFAULT_MAGPIE_URL && !self.magpie_url_explicit.get() {
-            self.balance_last_query.set(Some(now));
+        if source == quota::SOURCE_USAGEBAR
+            || (base == balance::DEFAULT_MAGPIE_URL && !self.magpie_url_explicit.get())
+        {
+            return;
+        }
+        let generation = self.quota_generation.get();
+        let (sender, receiver) = async_channel::bounded(1);
+        if std::thread::Builder::new()
+            .name("pet-balance".to_owned())
+            .spawn(move || {
+                let _ = sender.send_blocking(quota::fetch(&source, &base));
+            })
+            .is_err()
+        {
+            log::warn!("pet: cannot start the balance query thread");
             return;
         }
         self.balance_in_flight.set(true);
-        self.balance_last_query.set(Some(now));
-        let (sender, receiver) = async_channel::bounded::<Option<BalanceReading>>(1);
-        let spawned = std::thread::Builder::new()
-            .name("pet-balance".to_owned())
-            .spawn(move || {
-                let result = balance::fetch_blocking(&base);
-                let _ = sender.send_blocking(result);
-            });
-        if spawned.is_err() {
-            log::warn!("pet: cannot start the balance query thread");
-            self.balance_in_flight.set(false);
-            return;
-        }
         let weak = Rc::downgrade(self);
         glib::MainContext::default().spawn_local(async move {
             let result = receiver.recv().await.unwrap_or(None);
-            if let Some(world) = weak.upgrade() {
-                world.on_balance_result(result, manual, Instant::now());
+            let Some(world) = weak.upgrade() else {
+                return;
+            };
+            world.balance_in_flight.set(false);
+            let pending = world.balance_manual_pending.replace(false);
+            // 改选来源或套餐后，旧请求不能回填新基线。
+            if generation != world.quota_generation.get() {
+                if pending {
+                    world.request_balance_query(true, Instant::now());
+                }
+                return;
             }
+            world.on_balance_result(result, manual || pending, Instant::now());
         });
     }
 
-    fn on_balance_result(&self, result: Option<BalanceReading>, manual: bool, now: Instant) {
-        self.balance_in_flight.set(false);
+    fn on_balance_result(&self, result: Option<Vec<quota::Reading>>, manual: bool, now: Instant) {
         if !self.balance_enabled.get() {
-            log::debug!("pet: balance result discarded while disabled");
             return;
         }
-        let Some(reading) = result else {
-            *self.balance_reading.borrow_mut() = None;
-            log::debug!("pet: balance query returned no usable quota");
+        let rules = self.quota_rules.borrow();
+        let rows = result.as_deref().unwrap_or_default();
+        let selected = quota::select(rows, &rules.display).filter(|row| !row.stale);
+        self.balance_reading
+            .replace(selected.map(BalanceReading::from));
+        // 手查与定时刷新共用基线，但手查只回答选中的目标，不把另一套餐当答案。
+        let alert = self.quota_tracker.borrow_mut().observe(rows, &rules);
+        let (row, scene, threshold) = if manual {
+            let Some(row) = selected else {
+                return;
+            };
+            (row, "balance.query", None)
+        } else {
+            let Some(alert) = alert.as_ref() else {
+                return;
+            };
+            (&alert.reading, alert.scene, alert.threshold)
+        };
+        let reading = BalanceReading::from(row);
+        let Some(text) = reading.line(scene, &rules.source, threshold) else {
             return;
         };
-        log::debug!(
-            "pet: balance query ok (remaining={:.1}, tier={}, manual={manual})",
-            reading.remaining,
-            reading.tier()
-        );
-        *self.balance_reading.borrow_mut() = Some(reading.clone());
-        let instances = self.instances.borrow().clone();
-        for instance in instances {
-            if manual || instance.config.balance_enabled {
-                instance.show_balance_reading(&reading, manual, now);
+        for instance in self.instances.borrow().iter() {
+            if (manual || instance.config.balance_enabled)
+                && instance.show_balance_reading(&reading, &text, manual, now)
+            {
+                break;
             }
         }
     }
