@@ -447,9 +447,9 @@ jobs:
           ref: ${{  needs.route.outputs.tag }}
           persist-credentials: false
       - name: Build RPM inside Fedora 44
-        working-directory: ${{ github.workspace }}
+        working-directory: apps/agents/bot-glance
         run: |
-          docker run --rm -v "$PWD:/repo" -w /repo/apps/agents/bot-glance registry.fedoraproject.org/fedora:44 bash -c '
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo/apps/agents/bot-glance registry.fedoraproject.org/fedora:44 bash -c '
             set -eux
             dnf -y install gcc gcc-c++ pkgconf-pkg-config rpm-build curl \
               gtk4-devel webkitgtk6.0-devel gtk4-layer-shell-devel \
