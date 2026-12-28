@@ -655,6 +655,13 @@ fn bounded_name(value: &str, key: &str) -> Result<String, ProtocolError> {
             format!("\"{key}\" exceeds {MAX_NAME_CHARS} characters"),
         ));
     }
+    // 素材来自本地文件名，事件和菜单标识仍限定为 ASCII。
+    if matches!(key, "image" | "name")
+        && bot_glance_core::pet_assets::is_safe_animation_name(trimmed)
+        && !trimmed.chars().any(char::is_control)
+    {
+        return Ok(trimmed.to_owned());
+    }
     if !trimmed
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
@@ -869,6 +876,18 @@ mod tests {
         assert_eq!(say.duration_ms, Some(3000));
         assert!(say.anim);
         assert_eq!(say.lock.as_deref(), Some("alma"));
+    }
+
+    #[test]
+    fn local_asset_names_are_not_machine_ids() {
+        for name in ["可爱", "工作状态-思考冒泡", "是啊，吃什么", "午后·小憩"]
+        {
+            assert!(parse(json!({"v":1,"type":"say","text":"hi","image":name})).is_ok());
+            assert!(parse(json!({"v":1,"type":"anim","name":name})).is_ok());
+        }
+        for name in [".", "..", "a/b", "a\\b", "a\nb"] {
+            assert!(parse(json!({"v":1,"type":"anim","name":name})).is_err());
+        }
     }
 
     #[test]

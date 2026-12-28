@@ -12,6 +12,11 @@
       "maxLength": 64,
       "pattern": "^[A-Za-z0-9._-]+$"
     },
+    "assetName": {
+      "type": "string", "minLength": 1, "maxLength": 64,
+      "pattern": "^[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+$",
+      "not": { "enum": [".", ".."] }
+    },
     "text240": { "type": "string", "minLength": 1, "maxLength": 240 },
     "lockLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
     "errorCode": {
@@ -66,7 +71,7 @@
         "id": { "$ref": "#/$defs/requestId" },
         "type": { "const": "say" },
         "text": { "$ref": "#/$defs/text240" },
-        "image": { "$ref": "#/$defs/name" },
+        "image": { "$ref": "#/$defs/assetName" },
         "duration_ms": { "type": "integer", "minimum": 500, "maximum": 60000 },
         "anim": { "type": "boolean", "default": false },
         "lock": { "$ref": "#/$defs/lockLabel" }
@@ -104,7 +109,7 @@
         "v": { "$ref": "#/$defs/version" },
         "id": { "$ref": "#/$defs/requestId" },
         "type": { "const": "anim" },
-        "name": { "$ref": "#/$defs/name" },
+        "name": { "$ref": "#/$defs/assetName" },
         "once": { "type": "boolean", "default": true },
         "lock": { "$ref": "#/$defs/lockLabel" }
       }

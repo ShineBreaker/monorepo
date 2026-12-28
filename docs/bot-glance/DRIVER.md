@@ -33,7 +33,7 @@ Socket 服务，用 NDJSON 请求/响应 + 事件广播驱动桌宠。协议里�
 { "v": 1, "id": "r1", "type": "say", "text": "任务完成" }
 
 // 服务端 → 客户端：响应（有 `id` 的请求恰好一条响应）
-{ "v": 1, "type": "response", "id": "r1", "ok": true, "result": { "delivered": true, "pet": "cindy", "image": null } }
+{ "v": 1, "type": "response", "id": "r1", "ok": true, "result": { "delivered": true, "pet": "main", "image": null } }
 { "v": 1, "type": "response", "id": "r1", "ok": false, "error": { "code": "locked", "message": "lock is held by alma" } }
 
 // 服务端 → 客户端：事件（无 `id`）
@@ -77,7 +77,7 @@ Socket 服务，用 NDJSON 请求/响应 + 事件广播驱动桌宠。协议里�
 | `lock_release` | — | 释放自己持有的锁 | `{ released }` |
 | `state` | — | 读当前快照（与 `state` 事件同形） | 快照对象 |
 
-`image` / `name` / `bot_id` / `items[].id` 只允许字母、数字与 `. _ -`（禁止路径分隔符与空白）。
+素材名 `image` / `name` 支持中文与标点，最长 64 字符，不含扩展名，不接受路径分隔符、控制字符、`.` 或 `..`。`bot_id` / `items[].id` 只允许 ASCII 字母、数字与 `._-`。
 同一 `owner` 的菜单项 `label` 必须唯一（点击按 `owner + label` 定位）。
 
 未列出的 `type` 一律回 `unsupported`。桌宠形态特有的动作在徽章形态下回 `no_pet`；素材包里没有
@@ -105,7 +105,7 @@ Socket 服务，用 NDJSON 请求/响应 + 事件广播驱动桌宠。协议里�
   "companion": "pet",
   "pets": [
     {
-      "id": "cindy",
+      "id": "main",
       "sleeping": false,
       "position": { "x": 12.5, "y": 34.0 },
       "animation": "idle1",
