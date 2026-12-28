@@ -12,6 +12,7 @@ pub mod download;
 pub mod flow;
 pub mod font;
 pub mod geometry;
+pub mod lines;
 pub mod memes;
 pub mod menu;
 pub mod motion;

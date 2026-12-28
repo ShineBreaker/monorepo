@@ -146,6 +146,7 @@ Technical details, configuration keys, and developer workflows live in focused g
 | [User Guide](../../../docs/bot-glance/GUIDE.md) | Installation, setup flow, DSH login flow, multi-backend settings, controls, CLI flags, Wayland/niri rules, and known limitations |
 | [Configuration & Plugin](../../../docs/bot-glance/CONFIGURATION.md) | Current `config.toml` reference (including `[backends]`), hot-reload vs restart rules, language resolution, and plugin ownership boundaries |
 | [Native Desktop Pet](../../../docs/bot-glance/DESKTOP_PET.md) | Asset discovery, pet packs, GStreamer playback, Wayland input shaping, physics, and resource footprint |
+| [Pet lines file](../../../docs/bot-glance/PET_LINES.md) | Writing your own lines JSON: scenes, variables, random pools, silence/override rules, limits, and troubleshooting |
 | [Development & Verification](../../../docs/bot-glance/DEVELOPMENT.md) | Guix dev shell, `justfile` recipes, static gates, i18n checks, and live Wayland testing |
 | [Architecture Map](../../../docs/bot-glance/engineering/ARCHITECTURE.md) | Runtime topology, multi-backend state ownership, and module boundaries |
 

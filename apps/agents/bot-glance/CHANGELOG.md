@@ -10,6 +10,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ### Added
 
+- Point the setting at a local lines JSON (`version: 1`) to replace the generated work and quota lines per scene: missing scenes keep the built-in behaviour, an empty array silences that scene (no bubble text and no meme), provided scenes use only your sentences, invalid files report a located Chinese/English message, and the bundled guide [`docs/bot-glance/PET_LINES.md`](../../../docs/bot-glance/PET_LINES.md) walks through writing one.
 - Prefer the active pet pack’s work phrases in Chinese, show local meme thumbnails on demand and pick a picture when waiting, finishing or reporting an error. Alma and DSH share compact tool descriptions.
 - Read-only agent checklists show completed steps and the current item. Expand or collapse the list in the work bubble; no personal task storage or reminders are installed.
 - Check the lowest remaining Magpie quota in the pet menu or on a timer; configure the switch and local endpoint in Pet & Appearance.
