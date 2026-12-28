@@ -60,4 +60,6 @@
 | D54 | 工作态气泡台词节流：`StreamDelta` 只在尚未点亮或会话变化时重新发布工作态；`StatusChanged` 在 6 秒轮换间隔内只更新档位动画、保留当前台词；`consume_work_status` 在同档位且没有新 task 时保留当前文字 | 已执行 | 修复干活时流式 delta、档位切换与工具事件触发气泡台词快速轮换（走马灯）的问题；台词轮换统一由 `tick_bot_work_rotation` 每 6 秒驱动。被否决的方案是缩小台词池或忽略流式 delta 的初始点亮。验证：`should_keep_bot_work_phrase` / `should_republish_bot_work_from_stream` / `consume_work_status_keeps_the_phrase_when_a_same_slot_task_is_missing` 单测与完整 `just ci`（348 桌面测试）。 |
 | D55 | 点击音效使用素材包 `sound/click-duck.wav`（用户覆盖优先）经 GStreamer `playbin` 播放，100ms 跨实例节流、音量 0.5、失败静默 | 已执行 | 补齐 dsh-pet 已有点击音效；沿用素材包与 `clickSoundEnabled` 配置，不新增资源。被否决的方案是内置合成音或引入新的音频依赖。验证：`click_sound_path` / `click_sound_allowed` 单测与完整 `just ci`（350 桌面测试）。 |
 
+| D56 | 素材生产沿用独立的上游工具链，应用只读成品 | 已执行 | 不将 Python、FFmpeg、生成服务或源视频塞进应用。见 [素材指南](../DESKTOP_PET.md#making-your-own-assets)。上游 `e80878a` 的绿幕和透明 MOV 两条路线都用 24 帧样片验收；本地工作台对齐前景时间基后，归一化丢帧由 1/24 降至 0/24，两个 640×360 成品均逐帧检测了背景与前景。 |
+
 每批改动追加一条决策，说明所选方案、被否决方案以及验证凭据。决策一旦改变，保留原条目并补充新条目，不重写历史。

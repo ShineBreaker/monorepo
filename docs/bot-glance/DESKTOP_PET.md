@@ -18,6 +18,17 @@ When `pet.enabled = true` and valid pet assets are available, `bot-glance` autom
 
 If you previously installed the `dsh-pet` web plugin, you can either keep it (only `display` values `desktop` and `both` appear on the desktop) or uninstall it and download standalone assets inside `bot-glance` so you don't see a second pet inside the web UI.
 
+### Making your own assets
+
+Use the upstream [pet creation guide](https://github.com/PC2005-cloud/dsh-pet/blob/e80878acfd76699e8af06a20b78b19236d18ef6c/MAKE-YOUR-OWN-PET.md) and its [prompt recipes](https://github.com/PC2005-cloud/dsh-pet/tree/e80878acfd76699e8af06a20b78b19236d18ef6c/prompts). Work in a separate checkout with source footage you have permission to use. BOT Glance loads the finished pack; it does not install a video generator, run model requests or package the build tools.
+
+1. Start with **1280×720, 24 fps** footage. For a clean green-screen MP4, put it in `step01/` and run `python3 scripts/chroma_step02.py`. For a hand-keyed MOV with alpha, put it in `pr/` and run `python3 scripts/pr_import_step02.py` instead.
+2. Run `python3 scripts/normalize_step03.py` and `python3 scripts/encode_thumbs.py` in that checkout. The `step04/` files must be **640×360 VP9-alpha WebM at 24 fps**. The upstream HEVC-with-alpha route is for Apple playback, not this Linux player.
+3. Compare decoded frame counts with the input and check transparency using `ffmpeg -c:v libvpx-vp9 -i step04/idle.webm -vf alphaextract -f null -`. Inspect the alpha plane, not just the codec tag: an opaque background also produces a valid VP9 file. Test loop seams, including sleep start → loop → wake.
+4. Copy only finished clips into the corresponding `webm/` or flat pack directory above. In `config.jsonc`, list the idle clip under `animations.idle` without the extension. Point `pet.assets_dir` at the directory containing `config.jsonc`, not at a video. No DSH plugin installation is required.
+
+Linux notes (upstream `e80878a`, checked 2026-12-28): `guix shell ffmpeg python python-numpy python-scipy` supplies the tools. The scripts use `ffmpeg.exe` and `ffprobe.exe` under `.tools/ffmpeg-9.0.1-essentials_build/bin/`; in the local checkout map those names to the native executables. If `overlay=…:shortest=1` drops the final frame of a 24 fps clip, use `settb=1/24,setpts=N` before the foreground `scale` filter in `normalize_step03.py` to match the background time base.
+
 ## Playback & Wayland Window Model
 
 - **Decoding**: GStreamer pipeline decoding VP9-alpha WebM videos (`vp9alphadecodebin`) into native GTK paintables.
