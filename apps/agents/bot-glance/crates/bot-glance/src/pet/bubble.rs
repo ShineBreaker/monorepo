@@ -229,6 +229,8 @@ pub struct BubbleState {
     work_on: bool,
     work_terminal: bool,
     work_text: Option<String>,
+    /// 工作气泡配的表情包名称（`None` = 只显示文字）。
+    work_image: Option<String>,
     whisper_text: Option<String>,
     whisper_image: Option<String>,
     whisper_url: Option<String>,
@@ -254,6 +256,7 @@ impl BubbleState {
             work_on: false,
             work_terminal: false,
             work_text: None,
+            work_image: None,
             whisper_text: None,
             whisper_image: None,
             whisper_url: None,
@@ -305,6 +308,18 @@ impl BubbleState {
         }
     }
 
+    /// 设置/清空工作气泡的配图（表情包名称）；文字保持不动，配图缺失时调用方仍显示文字。
+    pub fn update_work_image(&mut self, image: Option<String>) {
+        if self.work_image == image {
+            return;
+        }
+        self.work_image = image;
+        if self.work_on {
+            let slot = self.current_slot();
+            self.pending.push(BubbleEvent::RenderSlot(slot));
+        }
+    }
+
     /// 点亮工作气泡：终态 10s 后自动收起，非终态常驻；重复调用先清旧定时器。
     pub fn light_work(&mut self, terminal: bool, now: Instant) {
         self.work_on = true;
@@ -325,12 +340,13 @@ impl BubbleState {
         self.pending.push(BubbleEvent::HideWork);
     }
 
-    /// 回空闲：收起工作气泡并清空文本。
+    /// 回空闲：收起工作气泡并清空文本与配图。
     pub fn reset_work(&mut self) {
         self.work_deadline = None;
         self.work_on = false;
         self.work_terminal = false;
         self.work_text = None;
+        self.work_image = None;
         self.pending.push(BubbleEvent::HideWork);
     }
 
@@ -470,6 +486,10 @@ impl BubbleState {
 
     pub fn work_text(&self) -> Option<&str> {
         self.work_text.as_deref()
+    }
+
+    pub fn work_image(&self) -> Option<&str> {
+        self.work_image.as_deref()
     }
 
     pub fn whisper_on(&self) -> bool {
@@ -1066,6 +1086,42 @@ mod tests {
         assert_eq!(state.work_text(), Some("跑完了（新）"));
         assert!(state.tick(ms(base, 12_000)).is_empty());
         assert_eq!(state.decide(&BubbleSlotInput::default()), BubbleSlot::None);
+    }
+
+    #[test]
+    fn work_image_follows_work_bubble_and_clears_on_reset() {
+        let base = Instant::now();
+        let mut state = BubbleState::default();
+        state.update_work_text(Some("跑完了".to_owned()));
+        state.light_work(true, base);
+        assert_eq!(
+            state.tick(base),
+            vec![BubbleEvent::RenderSlot(BubbleSlot::WorkTerminal)]
+        );
+        assert_eq!(state.work_image(), None);
+
+        // 配图变化只在可见时重新渲染；文字保持不变。
+        state.update_work_image(Some("可爱".to_owned()));
+        assert_eq!(state.work_image(), Some("可爱"));
+        assert_eq!(state.work_text(), Some("跑完了"));
+        assert_eq!(
+            state.tick(base),
+            vec![BubbleEvent::RenderSlot(BubbleSlot::WorkTerminal)]
+        );
+        // 同值不重复排队。
+        state.update_work_image(Some("可爱".to_owned()));
+        assert!(state.tick(base).is_empty());
+        assert_eq!(
+            state.decide(&BubbleSlotInput::default()),
+            BubbleSlot::WorkTerminal,
+            "配图不改变槽位判定"
+        );
+        // 收起只关显隐，配图时间到期后保留；回空闲才清空配图。
+        assert_eq!(state.tick(ms(base, 10_000)), vec![BubbleEvent::HideWork]);
+        assert_eq!(state.work_image(), Some("可爱"));
+        state.reset_work();
+        assert_eq!(state.work_image(), None);
+        assert_eq!(state.work_text(), None);
     }
 
     #[test]

@@ -211,6 +211,10 @@ pub trait FlowPort {
     fn work_texts(&self) -> &[Vec<String>];
     /// 更新工作气泡文本（显隐不动）。
     fn update_work_text(&mut self, text: Option<String>);
+    /// 可用于工作气泡配图的本地表情包名称（缺图/未配置时为空）。
+    fn work_memes(&self) -> Vec<String>;
+    /// 设置/清空工作气泡配图（表情包名称）；`None` 只显示文字。
+    fn update_work_image(&mut self, image: Option<String>);
     /// 点亮工作气泡；终态带 10s 停留计时。
     fn light_work(&mut self, terminal: bool);
     /// 回空闲：收起工作气泡并清空文本。
@@ -413,11 +417,15 @@ impl AnimationFlow {
         // 同档位且没有新的任务详情时保留当前气泡文字：工具调用之间（call → result → call）
         // 不再反复回落到随机气氛台词，避免气泡文字来回闪动。
         if state_changed || snapshot.task.is_some() {
-            let text = {
-                let texts = port.work_texts();
-                super::bubble::pick_work_text(snapshot.task.as_deref(), texts, idx, rng)
-            };
+            // 台词取池规则与 Alma 路径共用：中文优先素材包台词，英文或素材缺失回退内置台词。
+            let pool = crate::backend_runtime::work_phrase_pool(state, port.work_texts());
+            let text = super::bubble::pick_work_text(snapshot.task.as_deref(), &[pool], 0, rng);
             port.update_work_text(text);
+        }
+        // 完成/出错/等待档位切换时随机配一张表情包；同档位的后续事件不重抽，避免每帧换图。
+        if state_changed {
+            let image = super::memes::random_name_for_state(&port.work_memes(), state, rng);
+            port.update_work_image(image);
         }
         let terminal = state.is_terminal();
         if state_changed {
@@ -757,6 +765,8 @@ mod tests {
         work_status_enabled: bool,
         work_texts: Vec<Vec<String>>,
         work_text: Option<String>,
+        work_memes: Vec<String>,
+        work_image: Option<String>,
         light_work_calls: Vec<bool>,
         reset_work_calls: u32,
         stop_looping_calls: u32,
@@ -784,6 +794,8 @@ mod tests {
                 work_status_enabled: true,
                 work_texts: Vec::new(),
                 work_text: None,
+                work_memes: Vec::new(),
+                work_image: None,
                 light_work_calls: Vec::new(),
                 reset_work_calls: 0,
                 stop_looping_calls: 0,
@@ -917,6 +929,13 @@ mod tests {
         fn update_work_text(&mut self, text: Option<String>) {
             self.work_text = text;
             self.trail.push(format!("workText:{:?}", self.work_text));
+        }
+        fn work_memes(&self) -> Vec<String> {
+            self.work_memes.clone()
+        }
+        fn update_work_image(&mut self, image: Option<String>) {
+            self.work_image = image;
+            self.trail.push(format!("workImage:{:?}", self.work_image));
         }
         fn light_work(&mut self, terminal: bool) {
             self.light_work_calls.push(terminal);
@@ -2005,7 +2024,7 @@ mod tests {
             &mut rng,
         );
         assert_eq!(port.work_text.as_deref(), Some(""));
-        // error 终态；未配置档位文本时回退 None
+        // error 终态；素材包缺该档台词时回退内置本地化台词池（不再留空气泡）
         port.work_texts.clear();
         flow.consume_work_status(
             &mut port,
@@ -2018,7 +2037,80 @@ mod tests {
         );
         assert!(port.once);
         assert_eq!(port.anim, "ws-error");
-        assert_eq!(port.work_text, None);
+        let fallback = port.work_text.clone().expect("fallback phrase");
+        assert!(
+            crate::backend_runtime::humanized_work_phrases(WorkState::Error).contains(&fallback),
+            "unexpected fallback phrase: {fallback}"
+        );
+    }
+
+    #[test]
+    fn consume_work_status_picks_one_meme_per_state_change_only() {
+        let mut flow = AnimationFlow::new();
+        let mut port = FakePort::new(animations());
+        port.work_memes = vec!["可爱".to_owned(), "深度睡眠".to_owned()];
+        let mut rng = rng_values(&[0.0, 0.0, 0.0]);
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Working),
+                task: Some("翻翻代码".to_owned()),
+                ..Default::default()
+            },
+            1,
+            &mut rng,
+        );
+        assert_eq!(
+            port.work_image, None,
+            "干活中的档位不配图，且没有配图时不消耗随机数"
+        );
+        // 进入成功档位：抽一张图。
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Success),
+                ..Default::default()
+            },
+            2,
+            &mut rng,
+        );
+        assert_eq!(port.work_image.as_deref(), Some("可爱"));
+        // 同档位后续事件（新 task / 重复快照）不重新抽图，也不每帧换图。
+        for tick in 3..6 {
+            flow.consume_work_status(
+                &mut port,
+                &WorkStatusSnapshot {
+                    state: Some(WorkState::Success),
+                    task: Some(format!("任务 {tick}")),
+                    ..Default::default()
+                },
+                tick,
+                &mut rng,
+            );
+            assert_eq!(port.work_image.as_deref(), Some("可爱"));
+        }
+        // 回到干活态清掉配图。
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Working),
+                ..Default::default()
+            },
+            6,
+            &mut rng,
+        );
+        assert_eq!(port.work_image, None);
+        // 等待档位也随机配图。
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Waiting),
+                ..Default::default()
+            },
+            7,
+            &mut rng,
+        );
+        assert_eq!(port.work_image.as_deref(), Some("可爱"));
     }
 
     #[test]

@@ -49,6 +49,7 @@ pub enum MenuAction {
     ShowEnvironment,
     Whisper,
     Chat,
+    Meme,
     Todo,
     Note,
     Home,
@@ -77,6 +78,7 @@ impl MenuAction {
             Self::ShowEnvironment => "show-environment",
             Self::Whisper => "whisper",
             Self::Chat => "chat",
+            Self::Meme => "meme",
             Self::Todo => "todo",
             Self::Note => "note",
             Self::Home => "home",
@@ -661,6 +663,12 @@ pub fn build_meme_branch(
     })
 }
 
+/// 原生「配图」入口：上游是带缩略图的子菜单，原生换成打开本地表情包缩略图面板
+/// （`GtkPopoverMenu` 只支持主题图标名，画不了本地 png 缩略图）。没有可用表情包时返回 `None`。
+pub fn meme_menu_leaf(has_memes: bool) -> Option<MenuNode> {
+    has_memes.then(|| MenuNode::Leaf(MenuLeaf::action(&i18n::t("pa.menu.meme"), MenuAction::Meme)))
+}
+
 /// 原生菜单命令：由 `PetInstance` 执行。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MenuCommand {
@@ -668,6 +676,10 @@ pub enum MenuCommand {
     StopMotion,
     PlayOnce(String),
     TryMove(String),
+    /// 打开本地表情包缩略图面板。
+    OpenMemePicker,
+    /// 点播一张表情包：说话气泡显示图片（本地 `memes/<名称>.png`）。
+    ShowMeme(String),
     Sleep,
     Wake,
     Home,
@@ -711,11 +723,20 @@ pub fn dispatch_menu_action(
             MenuAction::Settings => vec![MenuCommand::OpenSettings],
             MenuAction::About => vec![MenuCommand::About],
             MenuAction::Quit => vec![MenuCommand::Quit],
+            MenuAction::Meme => vec![MenuCommand::OpenMemePicker],
+            MenuAction::Whisper => match leaf
+                .image
+                .as_deref()
+                .map(str::trim)
+                .filter(|image| !image.is_empty())
+            {
+                Some(image) => vec![MenuCommand::ShowMeme(image.to_owned())],
+                None => Vec::new(),
+            },
             MenuAction::OpenSite
             | MenuAction::ShowBalance
             | MenuAction::ShowBalanceProvider
             | MenuAction::ShowEnvironment
-            | MenuAction::Whisper
             | MenuAction::Chat
             | MenuAction::Todo
             | MenuAction::Note
@@ -771,7 +792,11 @@ pub struct NativeMenuFlags {
 }
 
 /// 原生菜单默认项（未套白名单）。绑定 DS-Bot 时不提供「新建对话」：会话由 DS-Bot 管理。
-fn native_menu_defaults(anims: &Animations, flags: NativeMenuFlags) -> Vec<MenuNode> {
+fn native_menu_defaults(
+    anims: &Animations,
+    flags: NativeMenuFlags,
+    meme_entry: Option<MenuNode>,
+) -> Vec<MenuNode> {
     let NativeMenuFlags {
         sleeping,
         has_sleep,
@@ -808,6 +833,9 @@ fn native_menu_defaults(anims: &Animations, flags: NativeMenuFlags) -> Vec<MenuN
         MenuAction::Reconnect,
     )));
     nodes.extend(build_menu_tree(anims));
+    if let Some(entry) = meme_entry {
+        nodes.push(entry);
+    }
     if has_sleep {
         let (label, action) = if sleeping {
             (i18n::t("pa.menu.wake"), MenuAction::Wake)
@@ -844,7 +872,17 @@ pub fn build_native_menu(
     menu: Option<&[String]>,
     flags: NativeMenuFlags,
 ) -> Vec<MenuNode> {
-    let defaults = native_menu_defaults(anims, flags);
+    build_native_menu_with(anims, menu, flags, None)
+}
+
+/// 与 [`build_native_menu`] 相同，额外挂上本地表情包「配图」分支（`None` = 不显示该项）。
+pub fn build_native_menu_with(
+    anims: &Animations,
+    menu: Option<&[String]>,
+    flags: NativeMenuFlags,
+    meme_entry: Option<MenuNode>,
+) -> Vec<MenuNode> {
+    let defaults = native_menu_defaults(anims, flags, meme_entry);
     if menu.is_some_and(|items| !items.is_empty()) {
         let filtered = apply_menu_config(defaults.clone(), menu);
         if filtered.is_empty() {
@@ -1402,6 +1440,64 @@ mod tests {
         assert_eq!(
             meme_thumb_url("/base/", Some("  "), "大 的"),
             "/base//pic/memes/main/%E5%A4%A7%20%E7%9A%84.png"
+        );
+    }
+
+    #[test]
+    fn native_meme_picker_entry_sits_between_anim_and_sleep() {
+        let anims = animations();
+        assert!(meme_menu_leaf(false).is_none());
+        let leaf_node = meme_menu_leaf(true).expect("meme leaf");
+        let MenuNode::Leaf(leaf) = &leaf_node else {
+            panic!("leaf expected");
+        };
+        assert_eq!(leaf.action, Some(MenuAction::Meme));
+        assert_eq!(leaf.label, crate::i18n::t("pa.menu.meme"));
+        assert_eq!(menu_key_of(&leaf_node).as_deref(), Some("meme"));
+        assert_eq!(
+            dispatch_menu_action(leaf, false, Facing::Left, &anims, false, false),
+            vec![MenuCommand::OpenMemePicker]
+        );
+        // 睡着时被睡眠闸门拦下。
+        assert!(dispatch_menu_action(leaf, false, Facing::Left, &anims, true, false).is_empty());
+
+        // 没有图片的 whisper 叶子不发命令；带图片的点播走 ShowMeme。
+        let bare = MenuLeaf::action("说话", MenuAction::Whisper);
+        assert!(dispatch_menu_action(&bare, false, Facing::Left, &anims, false, false).is_empty());
+        let mut image_leaf = MenuLeaf::action("可爱", MenuAction::Whisper);
+        image_leaf.image = Some("可爱".to_owned());
+        assert_eq!(
+            dispatch_menu_action(&image_leaf, false, Facing::Left, &anims, false, false),
+            vec![MenuCommand::ShowMeme("可爱".to_owned())]
+        );
+
+        // 挂进原生菜单：出现在动作树之后、睡觉之前，并受 menu 白名单裁剪。
+        let flags = NativeMenuFlags {
+            sleeping: false,
+            has_sleep: true,
+            ds_bot_bound: false,
+            dsh_main_available: false,
+        };
+        let tree = build_native_menu_with(&anims, None, flags, Some(leaf_node.clone()));
+        let labels = top_level_labels(&tree);
+        let position = labels
+            .iter()
+            .position(|label| label == &crate::i18n::t("pa.menu.meme"))
+            .expect("meme entry in native menu");
+        assert_eq!(labels[position - 1], crate::i18n::t("pa.menu.anim"));
+        assert_eq!(labels[position + 1], crate::i18n::t("pa.menu.sleep"));
+        let filtered = build_native_menu_with(
+            &anims,
+            Some(&["meme".to_owned(), "home".to_owned()]),
+            flags,
+            Some(leaf_node),
+        );
+        assert_eq!(
+            labels_owned(&filtered),
+            [
+                crate::i18n::t("pa.menu.meme"),
+                crate::i18n::t("pa.menu.home")
+            ]
         );
     }
 

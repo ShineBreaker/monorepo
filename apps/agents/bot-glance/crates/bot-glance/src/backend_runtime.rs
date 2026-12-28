@@ -362,65 +362,92 @@ pub fn should_republish_bot_work_from_stream(
 
 /// 内置人性化多语言桌宠工作台词池（每个档位多句轮询，避免冰冷的内部事件名）。
 pub fn humanized_work_phrases(state: WorkState) -> Vec<String> {
-    match state {
-        WorkState::Thinking => vec![
-            i18n::t("wt.pet_work.thinking_1"),
-            i18n::t("wt.pet_work.thinking_2"),
-            i18n::t("wt.pet_work.thinking_3"),
-            i18n::t("wt.pet_work.thinking_4"),
-            i18n::t("wt.pet_work.thinking_5"),
-        ],
-        WorkState::Working => vec![
-            i18n::t("wt.pet_work.working_1"),
-            i18n::t("wt.pet_work.working_2"),
-            i18n::t("wt.pet_work.working_3"),
-            i18n::t("wt.pet_work.working_4"),
-            i18n::t("wt.pet_work.working_5"),
-            i18n::t("wt.pet_work.working_6"),
-        ],
-        WorkState::Result => vec![
-            i18n::t("wt.pet_work.result_1"),
-            i18n::t("wt.pet_work.result_2"),
-            i18n::t("wt.pet_work.result_3"),
-        ],
-        WorkState::Waiting => vec![
-            i18n::t("wt.pet_work.waiting_1"),
-            i18n::t("wt.pet_work.waiting_2"),
-            i18n::t("wt.pet_work.waiting_3"),
-        ],
-        WorkState::Success => vec![
-            i18n::t("wt.pet_work.success_1"),
-            i18n::t("wt.pet_work.success_2"),
-            i18n::t("wt.pet_work.success_3"),
-            i18n::t("wt.pet_work.success_4"),
-        ],
-        WorkState::Error => vec![
-            i18n::t("wt.pet_work.error_1"),
-            i18n::t("wt.pet_work.error_2"),
-            i18n::t("wt.pet_work.error_3"),
-        ],
-    }
+    humanized_work_phrases_in(i18n::active(), state)
 }
 
-/// 合并内置台词池与角色包自有 `workStatusTexts`，按游标轮询抽取下一句，避免相邻两句重复。
+/// 按指定语言取内置工作台词池（便于测试固定语言，不受进程当前语言影响）。
+pub fn humanized_work_phrases_in(locale: i18n::Locale, state: WorkState) -> Vec<String> {
+    let lines: Vec<String> = match state {
+        WorkState::Thinking => vec![
+            i18n::t_in(locale, "wt.pet_work.thinking_1"),
+            i18n::t_in(locale, "wt.pet_work.thinking_2"),
+            i18n::t_in(locale, "wt.pet_work.thinking_3"),
+            i18n::t_in(locale, "wt.pet_work.thinking_4"),
+            i18n::t_in(locale, "wt.pet_work.thinking_5"),
+        ],
+        WorkState::Working => vec![
+            i18n::t_in(locale, "wt.pet_work.working_1"),
+            i18n::t_in(locale, "wt.pet_work.working_2"),
+            i18n::t_in(locale, "wt.pet_work.working_3"),
+            i18n::t_in(locale, "wt.pet_work.working_4"),
+            i18n::t_in(locale, "wt.pet_work.working_5"),
+            i18n::t_in(locale, "wt.pet_work.working_6"),
+        ],
+        WorkState::Result => vec![
+            i18n::t_in(locale, "wt.pet_work.result_1"),
+            i18n::t_in(locale, "wt.pet_work.result_2"),
+            i18n::t_in(locale, "wt.pet_work.result_3"),
+        ],
+        WorkState::Waiting => vec![
+            i18n::t_in(locale, "wt.pet_work.waiting_1"),
+            i18n::t_in(locale, "wt.pet_work.waiting_2"),
+            i18n::t_in(locale, "wt.pet_work.waiting_3"),
+        ],
+        WorkState::Success => vec![
+            i18n::t_in(locale, "wt.pet_work.success_1"),
+            i18n::t_in(locale, "wt.pet_work.success_2"),
+            i18n::t_in(locale, "wt.pet_work.success_3"),
+            i18n::t_in(locale, "wt.pet_work.success_4"),
+        ],
+        WorkState::Error => vec![
+            i18n::t_in(locale, "wt.pet_work.error_1"),
+            i18n::t_in(locale, "wt.pet_work.error_2"),
+            i18n::t_in(locale, "wt.pet_work.error_3"),
+        ],
+    };
+    lines
+        .into_iter()
+        .filter(|line| !line.trim().is_empty())
+        .collect()
+}
+
+/// 工作态台词池：中文界面优先用素材包 `workStatusTexts` 的同档台词，英文界面或素材缺失/
+/// 空组时回退内置本地化台词池。Alma/Bot 状态路径与 DSH 工作态路径共用这一条取材规则。
+pub fn work_phrase_pool(state: WorkState, pack_texts: &[Vec<String>]) -> Vec<String> {
+    work_phrase_pool_in(i18n::active(), state, pack_texts)
+}
+
+/// 与 [`work_phrase_pool`] 相同，但显式指定语言。
+pub fn work_phrase_pool_in(
+    locale: i18n::Locale,
+    state: WorkState,
+    pack_texts: &[Vec<String>],
+) -> Vec<String> {
+    if locale == i18n::Locale::ZhCn {
+        if let Some(group) = pack_texts.get(state.index()) {
+            let mut lines: Vec<String> = Vec::new();
+            for line in group {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() && !lines.iter().any(|existing| existing == trimmed) {
+                    lines.push(trimmed.to_owned());
+                }
+            }
+            if !lines.is_empty() {
+                return lines;
+            }
+        }
+    }
+    humanized_work_phrases_in(locale, state)
+}
+
+/// 按游标轮询抽取下一句工作台词，避免相邻两句重复。
 pub fn next_rotating_work_phrase(
     state: WorkState,
     pack_texts: &[Vec<String>],
     prev: Option<&str>,
     cursor: usize,
 ) -> String {
-    let mut pool = humanized_work_phrases(state);
-    // dsh-pet 素材包内置的 workStatusTexts 为中文人设台词；中文界面下并入去重池增加丰富度。
-    if i18n::active() == i18n::Locale::ZhCn {
-        if let Some(group) = pack_texts.get(state.index()) {
-            for line in group {
-                let trimmed = line.trim();
-                if !trimmed.is_empty() && !pool.iter().any(|existing| existing == trimmed) {
-                    pool.push(trimmed.to_owned());
-                }
-            }
-        }
-    }
+    let pool = work_phrase_pool(state, pack_texts);
     if pool.is_empty() {
         return i18n::t("wt.bot.state_working");
     }
