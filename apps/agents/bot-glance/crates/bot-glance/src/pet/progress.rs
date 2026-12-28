@@ -95,7 +95,7 @@ impl ProgressUi {
         toggle.add_css_class("dsh-pet-progress-toggle");
         toggle.set_focus_on_click(false);
         toggle.set_can_focus(false);
-        toggle.set_halign(gtk4::Align::Start);
+        toggle.set_halign(gtk4::Align::Center);
         toggle.set_tooltip_text(Some(&i18n::t("pb.progress.toggle_hint")));
         toggle.set_visible(false);
 
@@ -129,7 +129,9 @@ impl ProgressUi {
         panel.add_css_class("dsh-pet-progress");
         panel.append(&header);
         panel.append(&scroller);
-        panel.set_halign(gtk4::Align::Start);
+        panel.set_halign(gtk4::Align::Center);
+        panel.set_size_request(256, -1);
+        scroller.set_max_content_width(300);
         panel.set_visible(false);
 
         Rc::new(Self {
@@ -203,7 +205,7 @@ impl ProgressUi {
             return changed;
         };
         let visible_changed = !self.toggle.is_visible();
-        self.toggle.set_visible(true);
+        self.toggle.set_visible(!self.is_expanded());
         // 摘要被等待/出错/完成档位顶掉时自动收起面板，界面上不留一个孤立清单。
         if !self.expanded.get() {
             let changed = visible_changed || self.panel.is_visible();

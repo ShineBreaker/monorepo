@@ -600,7 +600,7 @@ impl PetInstance {
         bubble_box.add_css_class("dsh-pet-bubble");
         bubble_box.set_halign(gtk4::Align::Center);
         bubble_box.set_valign(gtk4::Align::End);
-        bubble_box.set_vexpand(true);
+        bubble_box.set_vexpand(false);
         bubble_box.set_can_target(false);
         bubble_box.append(&bubble_picture);
         bubble_box.append(&bubble_label);
@@ -633,9 +633,13 @@ impl PetInstance {
         // 必须可命中：`can_target(false)` 会让整个子树（含清单按钮）点不动。
         // 真正决定指针能不能进来的是 Wayland 输入区（见 `update_input_region`）。
         bubble_strip.set_can_target(true);
-        bubble_strip.append(progress_ui.panel_widget());
-        bubble_strip.append(progress_ui.toggle_widget());
-        bubble_strip.append(&bubble_box);
+        let content = gtk4::Box::new(gtk4::Orientation::Vertical, progress::PANEL_GAP);
+        content.set_vexpand(true);
+        content.set_valign(gtk4::Align::End);
+        content.append(progress_ui.panel_widget());
+        content.append(progress_ui.toggle_widget());
+        content.append(&bubble_box);
+        bubble_strip.append(&content);
         bubble_strip.set_visible(false);
 
         let overlay = gtk4::Overlay::new();
