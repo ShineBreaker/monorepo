@@ -308,9 +308,7 @@ impl ToastHost {
 
     /// 跨后端 Bot 状态提醒：收走同 Bot 旧提醒后按新状态弹出。
     pub(crate) fn show_bot_notice(&self, notice: &Notice) {
-        if notice.kind != NoticeKind::Done {
-            self.dismiss(&notice.session_id);
-        }
+        self.dismiss(&notice.session_id);
         self.show_toast(notice);
     }
 

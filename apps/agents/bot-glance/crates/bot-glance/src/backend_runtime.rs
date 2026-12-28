@@ -501,6 +501,7 @@ pub fn sanitize_bot_toast_summary(summary: &str) -> Option<String> {
             | "done"
             | "error"
             | "needs_input"
+            | "waiting"
             | "message_added"
             | "subagent_message_added"
             | "subagent_completed"
