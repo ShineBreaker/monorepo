@@ -1,6 +1,6 @@
 //! 持久化少量与配置无关的界面提示状态。
 
-use crate::auth;
+use crate::security;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ pub struct UiState {
 }
 
 fn state_path() -> Result<PathBuf, String> {
-    auth::config_dir()
+    security::config_dir()
         .map(|directory| directory.join(STATE_FILE))
         .map_err(|error| error.to_string())
 }

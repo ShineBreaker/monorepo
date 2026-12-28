@@ -172,17 +172,11 @@ name = "bot-glance-core"
 version = "0.2.0"
 dependencies = [
  "async-channel",
- "base64",
  "bot-glance-backend-api",
- "futures-util",
- "libc",
  "log",
- "reqwest",
  "serde",
  "serde_json",
- "sha2",
  "tokio",
- "tokio-tungstenite",
  "toml",
  "url",
 ]
@@ -192,12 +186,19 @@ name = "bot-glance-dsh-adapter"
 version = "0.2.0"
 dependencies = [
  "async-channel",
+ "base64",
  "bot-glance-backend-api",
  "bot-glance-backend-testkit",
  "bot-glance-core",
+ "futures-util",
+ "libc",
+ "log",
  "reqwest",
+ "serde",
  "serde_json",
+ "sha2",
  "tokio",
+ "tokio-tungstenite",
  "toml",
  "url",
 ]

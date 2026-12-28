@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | B01 | 已完成 | 主工作区有一组未提交的 launch URL 同步/凭据重连改动；隔离分支已完整带入并通过基线校验 | 用户指示回写后，逐文件比对确认主工作区改动已包含在 `a58ea5b`，以 stash 移除并 `git merge --ff-only` 快进到 `635eb47`，主工作区干净 |
 | B02 | 已完成 | `src/main.rs` 将凭据监视、配置重载、桥状态、CLI 和 GTK 应用生命周期放在一起，职责过宽 | 已提取到 `src/file_watch.rs`，保留 200ms 合并、路径匹配和失败态重连语义；`just code-verify` 通过 |
-| B03 | 已完成 | `dsh-glance/plugins/dsh-glance-plugin/lib/config-file.js` 的 `atomicWrite` 与 `bot-glance` 的 Rust 私有文件原子写重复实现 | 保持跨语言各自实现；新增 `apps/agents/bot-glance/scripts/check-private-write-contract.mjs` 把 3 处写入的独占创建、0600、落盘、rename 与失败清理固定为机器约束，并接入 `just code-arch`/`code-verify`；DSH 配置文件变化也触发 bot-glance 门禁 |
+| B03 | 已完成 | `dsh-glance/plugins/dsh-glance-plugin/lib/config-file.js` 的 `atomicWrite` 与 `bot-glance` 的 Rust 私有文件原子写重复实现 | 保持跨语言各自实现；新增 `apps/agents/bot-glance/scripts/check-private-write-contract.mjs` 把 Rust 共享写入器与 JS 写入器的独占创建、0600、落盘、rename 与失败清理固定为机器约束，并接入 `just code-arch`/`code-verify`；DSH 配置文件变化也触发 bot-glance 门禁 |
 | B04 | 已完成 | 规格 §4.7 定义托盘 `Event(2, clicked)` 展开快捷输入、`Event(5, clicked)` 退出；`src/tray.rs` 的菜单 id 需要核对是否一致 | 已核对 id 一致，提取动作分发纯函数并新增测试固定 id 2/5 的语义；D-Bus 方法入口仍调用同一分发函数 |
 | B05 | 待处理 | 桌宠子系统分项验收记录较多，而 git 历史合并为单条 `feat(pet)` 提交 | 仅记录不一致；如后续需要拆分子提交，另立迁移任务 |
 | B06 | 已完成 | 仓库代码已覆盖全部核心功能，原有文档未记录 launch URL 插件同步与凭据重连行为 | 追加「当前工程基线」记录插件同步、凭据重连与治理入口 |
@@ -32,7 +32,7 @@
 | B18 | 部分完成 | TUI 仍与 GTK/WebKit 主程序共用 crate 与 CI 环境，无法独立安装与发版 | 阶段 4 已落地：`apps/agents/dsh-tui/` 独立自包含、零 GUI 依赖，保留 DSH Workspace 与 DS-Bot 能力，独立 `rust` CI 与 `dsh-tui-v` 源码发布 profile；`just ci dsh-tui` 与 dry-run 见集成验收；PTY 冒烟与 `ldd` 依赖树核验待补 |
 | B19 | 待处理 | MiniMax Code（`mcode` v0.8.5）无对外本地 Bot HTTP/WS 服务，仅暴露 ACP stdio 与 Plugin Hooks | 阶段 5（后续阶段）：实现 `mcode acp` stdio JSON-RPC 适配与 `~/.minimax/plugins/bot-glance/` Hooks 插件一键安装，作为 ACP 准 Bot 代理；见 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) |
 | B20 | 已完成 | `bot-glance` 与 `dsh-tui` 尚未在 monorepo 根级矩阵/发布/站点/skills 锁中登记 | 已登记并同步：`project-matrix.toml`（`bot-glance` 为 `rust-desktop` / `dsh-tui` 为 `rust`）、`release.py`（Cargo.toml、Alma manifest、Cargo.lock 六项版本声明、CHANGELOG 共四个更新文件；dsh-tui 两个版本源文件）、`monorepo-ci.yml`、`release.yml`（bot-glance 6 jobs + dsh-tui 4 jobs）、dependabot、`site/`、`skills-lock.json`、根 docs 与 CHANGELOG（D29）；本分支经验证后快进合并回 `main` |
-| B21 | 部分完成 | DSH/Alma adapters 已拆为独立 crate，契约抽到 API crate；但 DSH bridge / DS-Bot 服务仍在 core，且应用运行时仍持有 DSH bridge（用于单一 bridge 事件投递） | 本批保持 core 不依赖 adapter；后续只在迁移真实应用调用方时才移动 DSH bridge / DS-Bot 服务，避免只搬文件导致新增转发层或协议行为回归 |
+| B21 | 已完成 | DSH 凭据、bridge、深链、会话跟踪及 DS-Bot 曾由 core 持有 | DSH adapter 独占协议模块；桌面直接组合，core 不再依赖协议客户端。模块边界门禁、权限与协议回归见 D47 |
 | B22 | 已完成 | 共享黑盒 conformance suite 已从 core 移到 `bot-glance-backend-testkit` | 两个 adapter 的集成测试均复用仅依赖 API 的 Port testkit，固定 Bot backend ID 归属、输入错误保持领域类型、不支持动作的领域错误与重复 shutdown 后事件流关闭；重复 id 注册及 manager subscribe/shutdown 由 core manager 单测覆盖 |
 | B23 | 部分完成 | API crate 已定义 adapter-owned schema 字段类型、必填/默认值、未知字段策略与 URL / 非空 / 整数范围约束；Alma 设置 URL 与启动组合均使用共享校验器；扩展设置表单仍未自动生成 | 继续复用现有 schema 校验契约；只有出现真实扩展 adapter 和对应 UI 需求时，再实现不泄漏后端类型的配置展示入口，不新增空壳动态表单框架 |
 | B24 | 部分完成 | Quick Prompt、Toast、桌宠会话打开已通过通用 `BackendWindowTarget` / `BackendWindowRouter` 选择 launcher；DSH 前端启动、设置控件和部分运行时重连仍有内置语义，adapter 注册仍静态发生在应用组合入口 | 后续让有桌面目标的 adapter 独立注册 launcher，并保留 DSH frontend / Alma 深链在适配器边界；只有出现动态加载真实需求时才考虑 ABI，不为假想场景建工厂 |

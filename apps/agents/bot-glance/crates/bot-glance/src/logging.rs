@@ -104,7 +104,7 @@ fn record_line(record: &Record<'_>) -> String {
         timestamp(),
         record.level(),
         record.target(),
-        crate::auth::redact_text(&record.args().to_string())
+        crate::security::redact_text(&record.args().to_string())
     )
 }
 

@@ -125,6 +125,9 @@ for (const pkg of packages) {
     if ((members.has(name) || name.endsWith('-adapter')) && !dependencies.includes(name) && !testkit) {
       violations.push(`${manifest}: ${kind ?? 'normal'} 禁止依赖 ${name}`);
     }
+    if ([API, CORE].includes(pkg.name) && ['reqwest', 'tokio-tungstenite'].includes(name)) {
+      violations.push(manifest + ': 协议传输依赖应由适配器持有 ' + name);
+    }
     if (pkg.name !== APP && GUI_AND_TUI_DEPENDENCIES.has(name)) {
       violations.push(`${manifest}: 非桌面层禁止依赖 ${name}`);
     }
@@ -148,6 +151,21 @@ for (const retired of ['alma.rs', 'dsh.rs']) {
   if (existsSync(path)) violations.push(`${path}: 具体适配器不得留在 core`);
 }
 
+const dshProtocolModules = ['auth.rs', 'ds_bot.rs', 'dsh_client.rs', 'dsh_link.rs', 'session_tracker.rs', 'work_status.rs'];
+const dshAdapterDir = 'crates/bot-glance-dsh-adapter/src';
+for (const module of dshProtocolModules) {
+  const adapterPath = join(dshAdapterDir, module);
+  if (!existsSync(adapterPath)) {
+    violations.push(adapterPath + ': DSH 协议模块必须归属 DSH adapter');
+  }
+  for (const pkg of packages) {
+    if (pkg.name === APP || pkg.name === 'bot-glance-dsh-adapter') continue;
+    if (module === 'auth.rs' && adapterNames.includes(pkg.name)) continue;
+    const path = join(dirname(pkg.manifest_path), 'src', module);
+    if (existsSync(path)) violations.push(path + ': 不得复制 DSH 协议模块');
+  }
+}
+
 const windowRouterPath = join(APP_DIR, 'src/window_router.rs');
 if (!existsSync(windowRouterPath)) {
   violations.push(windowRouterPath + ': generic window router missing');
@@ -167,6 +185,12 @@ for (const path of coreSources) {
   for (const dependency of CORE_FORBIDDEN_SOURCE_TOKENS) {
     if (source.includes(dependency)) {
       violations.push(`${path}: use ${dependency}`);
+    }
+  }
+  for (const module of dshProtocolModules) {
+    const name = module.slice(0, -3);
+    if (new RegExp('\\b(?:mod\\s+|::)' + name + '\\b').test(source)) {
+      violations.push(path + ': core 禁止引入具体协议模块 ' + name);
     }
   }
 }

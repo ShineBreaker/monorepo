@@ -49,4 +49,6 @@
 | D44 | `StreamDelta` 将 `run_id` 与可选 `conversation_id` 分开，DSH Workspace 工作态只由 BridgeEvent 推进，DS-Bot 仍用统一状态事件；DSH adapter 组合时也执行所属 schema 校验 | 已执行 | 依据 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) §3 与 [SPEC.md](../SPEC.md) §9.3；避免把 DS-Bot `runId` 当成 DSH sessionId，也避免 BridgeEvent 与 adapter 镜像事件双写桌宠状态；保留 Alma 无 id 的 `alma` 哨兵为主窗口目标。验证：adapter delta、旧 wire-format decode、Alma sentinel 与工作区契约测试，`just ci bot-glance`。
 | D45 | 模块依赖检查使用 Cargo metadata，而不手工解析 `Cargo.toml` 依赖表 | 已执行 | 依据项目 `AGENTS.md` 的单向 crate 边界与 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) §3；metadata 同时覆盖 dev/build/target-specific 依赖，并识别重命名依赖的实际 package，避免漏报边界违规。验证：`just code-arch` 和完整项目 CI。
 | D46 | 运行时通过 `BackendManager::subscribe(id)` 订阅 Alma/DSH adapter，保留 DSH bridge 的单一路径事件投递 | 已执行 | 依据 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) §3 与 B21：消除 Alma 具体句柄在运行时的无必要持有，同时避免把同一 DSH Work event 通过 bridge 与 StreamDelta 双写桌宠状态。验证：manager 按 id 订阅测试、315 项桌面测试、`just ci bot-glance`。
+| D47 | DSH 协议和认证归 DSH adapter；Rust 配置和凭据共用 core 私有写入器 | 已执行 | 依据 [SPEC.md](../SPEC.md) §4.1、§9 与 D37、D46；拒绝在 core 保留转发 API。工具事件和群聊中继只在 DSH adapter 归约；core 保留工作状态与展示快照。细化 D17：Rust 共用独占创建、0600、落盘、rename 与失败清理，凭据额外同步目录，JS 仍单独检查。验证：模块边界、私有写入门禁、凭据与脱敏回归、DSH/DS-Bot mock 测试。 |
+
 每批改动追加一条决策，说明所选方案、被否决方案以及验证凭据。决策一旦改变，保留原条目并补充新条目，不重写历史。

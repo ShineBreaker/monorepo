@@ -4,7 +4,7 @@ use std::env;
 use std::error::Error;
 use std::fmt;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use url::Url;
 
@@ -310,11 +310,11 @@ impl Default for WidgetConfig {
 pub enum ConfigError {
     Io(io::Error),
     /// 既没有可用的 `XDG_CONFIG_HOME` 也没有可用的 `HOME`，配置无处安放。
-    NoConfigDir(crate::auth::AuthError),
+    NoConfigDir(crate::security::PathError),
     Parse(toml::de::Error),
     Serialize(toml::ser::Error),
     InvalidDocument(&'static str),
-    InvalidUrl(crate::auth::AuthError),
+    InvalidUrl(crate::security::InvalidBaseUrl),
     UnsupportedRetrySettings {
         max_attempts: usize,
         step_secs: u64,
@@ -425,12 +425,7 @@ impl Config {
                 if !create_missing {
                     return Err(error.into());
                 }
-                if let Some(parent) = path.parent() {
-                    if !parent.as_os_str().is_empty() {
-                        fs::create_dir_all(parent)?;
-                    }
-                }
-                fs::write(path, DEFAULT_CONFIG)?;
+                crate::security::write_private(path, DEFAULT_CONFIG.as_bytes())?;
                 DEFAULT_CONFIG.to_owned()
             }
             Err(error) => return Err(error.into()),
@@ -440,7 +435,7 @@ impl Config {
         // 这样文件里写坏的 `url` 不会在 env 生效之前就让加载失败。
         let mut document: toml::Value = toml::from_str(&contents)?;
         if let Some(url) = env_value("DSH_URL") {
-            let base = crate::auth::parse_base_url(&url).map_err(ConfigError::InvalidUrl)?;
+            let base = crate::security::parse_base_url(&url).map_err(ConfigError::InvalidUrl)?;
             let root = document
                 .as_table_mut()
                 .ok_or(ConfigError::InvalidDocument("top level must be a table"))?;
@@ -486,14 +481,15 @@ impl Config {
         F: FnMut(&str) -> Option<String>,
     {
         if let Some(url) = env_value("DSH_URL") {
-            self.dsh.url = crate::auth::parse_base_url(&url).map_err(ConfigError::InvalidUrl)?;
+            self.dsh.url =
+                crate::security::parse_base_url(&url).map_err(ConfigError::InvalidUrl)?;
         }
         if let Some(home) = env_value("DSH_HOME").filter(|home| !home.trim().is_empty()) {
             self.dsh.home = PathBuf::from(home);
         }
         // 文件里的值与环境变量在这里一并定型，之后各处拿到的都是可直接拼接的基址。
-        self.dsh.url =
-            crate::auth::parse_base_url(self.dsh.url.as_str()).map_err(ConfigError::InvalidUrl)?;
+        self.dsh.url = crate::security::parse_base_url(self.dsh.url.as_str())
+            .map_err(ConfigError::InvalidUrl)?;
         self.backends.alma.url = normalize_alma_url(&self.backends.alma.url)?;
         Ok(())
     }
@@ -727,7 +723,7 @@ pub(crate) fn normalize_alma_url(value: &str) -> Result<String, ConfigError> {
 
 /// 应用配置目录（与凭据文件同一个目录）下的 `config.toml`。
 pub fn config_path() -> Result<PathBuf, ConfigError> {
-    crate::auth::config_dir()
+    crate::security::config_dir()
         .map(|dir| dir.join("config.toml"))
         .map_err(ConfigError::NoConfigDir)
 }
@@ -777,13 +773,9 @@ fn read_or_default_document(path: &Path) -> Result<toml::Value, ConfigError> {
 }
 
 fn write_document(path: &Path, document: &toml::Value) -> Result<(), ConfigError> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
     let contents = toml::to_string_pretty(document)?;
-    write_atomically(path, contents.as_bytes())
+    crate::security::write_private(path, contents.as_bytes())?;
+    Ok(())
 }
 
 pub fn save_widget_position(
@@ -887,45 +879,6 @@ pub fn clear_pet_position(path: impl AsRef<Path>, pet_id: &str) -> Result<(), Co
     write_document(path, &document)
 }
 
-/// 同目录下写 0600 的唯一临时文件再 rename 覆盖：读取方（以及目录监视器）看到的永远是完整文件。
-fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), ConfigError> {
-    let directory = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let name = path.file_name().map_or("config.toml".to_owned(), |name| {
-        name.to_string_lossy().into_owned()
-    });
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let temporary = directory.join(format!(".{name}.{}.{nanos}.tmp", std::process::id()));
-
-    let options = {
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        options
-    };
-    let mut file = options.open(&temporary)?;
-    let written = (|| -> io::Result<()> {
-        file.write_all(contents)?;
-        file.sync_all()?;
-        Ok(())
-    })();
-    drop(file);
-    let result = written.and_then(|()| fs::rename(&temporary, path));
-    if let Err(error) = result {
-        let _ = fs::remove_file(&temporary);
-        return Err(error.into());
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -999,6 +952,14 @@ mod tests {
         assert_eq!(config.dsh.home, PathBuf::from("/tmp/custom-dsh"));
         assert_eq!(config.ui.language, "zh-CN");
         let written = fs::read_to_string(&path).expect("default config file exists");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
         assert!(written.contains("# -1 aligns to the lower-right corner"));
         assert!(written.contains("[ui]\nlanguage = \"zh-CN\""));
         // 文件里的 URL 与运行时形态一致，设置页原样读出再写回也不会产生第二种保存形态。

@@ -1,13 +1,13 @@
 {
   "entries": [
     {
-      "file": "crates/bot-glance-core/src/auth.rs",
+      "file": "crates/bot-glance-dsh-adapter/src/auth.rs",
       "literal": "dsh web:",
       "rule": "rust.english",
       "reason": "启动行前缀协议标记，用于解析凭据文件，不是界面文案"
     },
     {
-      "file": "crates/bot-glance-core/src/auth.rs",
+      "file": "crates/bot-glance-dsh-adapter/src/auth.rs",
       "item": "SessionCookie::set_cookie_header",
       "rule": "rust.english",
       "reason": "HTTP Set-Cookie 协议头模板，仅交给浏览器，不是界面文案"
@@ -58,6 +58,16 @@
       "file": "crates/bot-glance-core/src/config.rs",
       "item": "impl Display for ConfigError",
       "reason": "ConfigError Display 仅日志诊断，§3.2 明确延后本地化"
+    },
+    {
+      "file": "crates/bot-glance-core/src/security.rs",
+      "item": "PathError::fmt",
+      "reason": "核心路径错误仅供配置诊断日志使用"
+    },
+    {
+      "file": "crates/bot-glance-core/src/security.rs",
+      "item": "InvalidBaseUrl::fmt",
+      "reason": "通用 URL 解析错误仅供配置诊断日志使用"
     },
     {
       "file": "crates/bot-glance-core/src/config.rs",
@@ -114,13 +124,13 @@
       "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance-core/src/dsh_client.rs",
+      "file": "crates/bot-glance-dsh-adapter/src/dsh_client.rs",
       "item": "DshClient::subscribe_with_work_timeout",
       "rule": "rust.english",
       "reason": "mux/observe 仅有日志诊断（含 ConnectError::Diagnostic 与 fallback 原因），§3.2 放行"
     },
     {
-      "file": "crates/bot-glance-core/src/dsh_client.rs",
+      "file": "crates/bot-glance-dsh-adapter/src/dsh_client.rs",
       "item": "map_websocket_error",
       "rule": "rust.english",
       "reason": "ConnectError::Diagnostic 仅日志诊断，§3.2 放行"
@@ -250,7 +260,7 @@
       "reason": "dsh-pet JSONC 反序列化诊断，仅日志（§3.2 配置解析诊断不本地化）"
     },
     {
-      "file": "crates/bot-glance-core/src/status.rs",
+      "file": "crates/bot-glance-dsh-adapter/src/work_status.rs",
       "item": "js_string",
       "rule": "rust.english",
       "reason": "JS String() 语义回退 \"[object Object]\"，非界面文案"

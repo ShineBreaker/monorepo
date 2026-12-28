@@ -2668,7 +2668,7 @@ impl PetWorld {
                     "pet: work observe closed for {session_id}: {:?}",
                     error
                         .as_deref()
-                        .map(|text| crate::auth::redact_text(&truncate_text(text)))
+                        .map(|text| crate::security::redact_text(&truncate_text(text)))
                 );
                 self.work_machine
                     .borrow_mut()
@@ -2680,7 +2680,7 @@ impl PetWorld {
             WorkStreamMsg::Fallback { reason } => {
                 log::warn!(
                     "pet: observe stream unavailable, switching to four-state fallback: {}",
-                    crate::auth::redact_text(&truncate_text(reason))
+                    crate::security::redact_text(&truncate_text(reason))
                 );
                 self.work_machine
                     .borrow_mut()

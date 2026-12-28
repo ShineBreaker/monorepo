@@ -1712,6 +1712,7 @@ function describeScope(namedRangeIndex, file, tokenIndex) {
 function rustOwnership(file) {
   // 领域模块从 src/pet/ 抽到 core 后仍属 pb 组；状态与素材模块沿用原归属。
   if (
+    file === 'crates/bot-glance-dsh-adapter/src/work_status.rs' ||
     file === 'crates/bot-glance-core/src/status.rs' ||
     file === 'crates/bot-glance-core/src/pet_assets.rs' ||
     file === 'crates/bot-glance-core/src/pet.rs'
@@ -1720,13 +1721,13 @@ function rustOwnership(file) {
   }
   // 工作区路径归一化成旧布局相对路径，self-test 的 src/ 夹具路径保持原样。
   const normalized = file
-    .replace(/^crates\/bot-glance-core\/src\//, 'src/')
-    .replace(/^crates\/bot-glance\/src\//, 'src/');
+    .replace(/^crates\/bot-glance(?:-core|-dsh-adapter)?\/src\//, 'src/');
   const coreFiles = new Set([
     'src/i18n/mod.rs',
     'src/i18n/locale.rs',
     'src/i18n/message.rs',
     'src/config.rs',
+    'src/security.rs',
     'src/main.rs',
     'src/debug.rs',
     'src/logging.rs',

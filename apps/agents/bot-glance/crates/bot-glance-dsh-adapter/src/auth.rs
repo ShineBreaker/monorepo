@@ -1,12 +1,12 @@
 use crate::i18n::{self, Localizable, LocalizedMessage};
 use base64::Engine as _;
+use bot_glance_core::security::{self, redact};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::error::Error;
-use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::Url;
@@ -210,40 +210,15 @@ pub fn session_path() -> Result<PathBuf, AuthError> {
 /// 应用配置目录：`$XDG_CONFIG_HOME/bot-glance`，未设置时是 `~/.config/bot-glance`。
 /// 空值或相对路径都算没有可用的配置目录：凭据不能落在随当前目录漂移的位置。
 pub fn config_dir() -> Result<PathBuf, AuthError> {
-    app_config_dir("bot-glance")
+    security::config_dir().map_err(|_| AuthError::NoConfigDir)
 }
 
 /// DSH 前端 dsh-glance 的配置目录：`$XDG_CONFIG_HOME/dsh-glance`。
 /// DSH 外观插件会把登录启动行同步到这里，bot-glance 的 DSH 后端可只读回退到这份凭据。
 pub fn frontend_config_dir() -> Result<PathBuf, AuthError> {
-    app_config_dir("dsh-glance")
-}
-
-fn app_config_dir(name: &str) -> Result<PathBuf, AuthError> {
-    config_dir_named_from(
-        name,
-        std::env::var_os("XDG_CONFIG_HOME"),
-        std::env::var_os("HOME"),
-    )
-}
-
-fn config_dir_named_from(
-    name: &str,
-    config_home: Option<OsString>,
-    home: Option<OsString>,
-) -> Result<PathBuf, AuthError> {
-    absolute_dir(config_home)
-        .or_else(|| absolute_dir(home).map(|home| home.join(".config")))
-        .ok_or(AuthError::NoConfigDir)
-        .map(|config_home| config_home.join(name))
-}
-
-#[cfg(test)]
-fn config_dir_from(
-    config_home: Option<OsString>,
-    home: Option<OsString>,
-) -> Result<PathBuf, AuthError> {
-    config_dir_named_from("bot-glance", config_home, home)
+    security::config_home()
+        .map(|home| home.join("dsh-glance"))
+        .map_err(|_| AuthError::NoConfigDir)
 }
 
 /// DSH 连接实际读取的 launch-url：优先 bot-glance 自己的凭据；缺失时只读回退到
@@ -266,10 +241,6 @@ pub fn resolve_session_path() -> Result<PathBuf, AuthError> {
         return session_path();
     };
     Ok(directory.join("session"))
-}
-
-fn absolute_dir(value: Option<OsString>) -> Option<PathBuf> {
-    value.map(PathBuf::from).filter(|path| path.is_absolute())
 }
 
 /// DSH 给会话 cookie 取的名字：`dsh-auth-` 加 authority 的 SHA-256 无填充 base64url。
@@ -409,37 +380,7 @@ fn read_private(path: &Path) -> Result<String, AuthError> {
 
 /// 先写同目录的 0600 临时文件，落盘后再重命名，避免中途崩溃留下半截凭据。
 fn write_private(path: &Path, contents: &str) -> Result<(), AuthError> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|source| io_error(path, source))?;
-        }
-    }
-    // 临时名带上进程号与纳秒时间：并发保存或此前崩溃留下的同名文件不会被覆盖，也不会被误删。
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    let temporary = path.with_extension(format!("tmp-{}-{nanos}", std::process::id()));
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    // 没创建成功就不是我们的文件，不能删。
-    let mut file = options
-        .open(&temporary)
-        .map_err(|source| io_error(path, source))?;
-    // 此后临时文件归本次调用所有，任何失败都要清掉它。
-    let written = file
-        .write_all(contents.as_bytes())
-        .and_then(|()| file.sync_all())
-        .and_then(|()| fs::rename(&temporary, path));
-    drop(file);
-    if let Err(source) = written {
-        let _ = fs::remove_file(&temporary);
-        return Err(io_error(path, source));
-    }
+    security::write_private(path, contents.as_bytes()).map_err(|source| io_error(path, source))?;
     // 目录项也要落盘，崩溃后重命名的结果才不会丢；做不到时凭据已可用，只是持久性没有保证。
     if let Some(parent) = path
         .parent()
@@ -482,25 +423,6 @@ fn validate_file_metadata(path: &Path, metadata: &fs::Metadata) -> Result<(), Au
     Ok(())
 }
 
-/// 校验 HTTP(S) 基址并保证以 `/` 结尾，才能可靠地拼接 `api/...` 这类相对端点。
-pub fn parse_base_url(value: &str) -> Result<Url, AuthError> {
-    let mut url = Url::parse(value).map_err(|_| AuthError::InvalidUrl)?;
-    if !matches!(url.scheme(), "http" | "https")
-        || url.host_str().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-    {
-        return Err(AuthError::InvalidUrl);
-    }
-    if !url.path().ends_with('/') {
-        url.path_segments_mut()
-            .map_err(|_| AuthError::InvalidUrl)?
-            .push("");
-    }
-    Ok(url)
-}
-
 fn parse_launch_url(value: &str) -> Result<LaunchUrl, AuthError> {
     // 允许整行粘贴启动行，省去手工截取 URL。
     let value = value
@@ -526,50 +448,9 @@ fn parse_launch_url(value: &str) -> Result<LaunchUrl, AuthError> {
 
     url.set_query(None);
     Ok(LaunchUrl {
-        base_url: parse_base_url(url.as_str())?,
+        base_url: security::parse_base_url(url.as_str()).map_err(|_| AuthError::InvalidUrl)?,
         token,
     })
-}
-
-/// 日志只保留 token 末 4 位，例如 `?token=***a1b2`。
-fn redact(secret: &str) -> String {
-    let visible = match secret.char_indices().nth_back(3) {
-        Some((index, _)) => &secret[index..],
-        None => secret,
-    };
-    format!("***{visible}")
-}
-
-/// 给准备写日志的任意文本打码：`token=<secret>` 的值，以及 `dsh-auth-<name>=<value>`
-/// 的 cookie 值。已经打过码的文本再过一遍不会变化。
-pub fn redact_text(text: &str) -> String {
-    let mut output = String::with_capacity(text.len());
-    let mut rest = text;
-    loop {
-        let token = rest.find("token=").map(|at| at + "token=".len());
-        let cookie = rest
-            .find(COOKIE_PREFIX)
-            .and_then(|at| rest[at..].find('=').map(|equals| at + equals + 1));
-        let Some(start) = [token, cookie].into_iter().flatten().min() else {
-            break;
-        };
-        let secret = &rest[start..];
-        let length = secret
-            .find(|character: char| {
-                !character.is_ascii() || !(is_base64url_byte(character as u8) || character == '.')
-            })
-            .unwrap_or(secret.len());
-        output.push_str(&rest[..start]);
-        if length == 0 {
-            // 模式后面没有值（或已是打码形式），跳过模式本身继续找。
-            rest = secret;
-            continue;
-        }
-        output.push_str(&redact(&secret[..length]));
-        rest = &secret[length..];
-    }
-    output.push_str(rest);
-    output
 }
 
 fn unix_seconds(time: SystemTime) -> u64 {
@@ -605,7 +486,7 @@ fn is_cookie_value(value: &str) -> bool {
 #[cfg(all(test, unix))]
 mod tests {
     use super::{
-        config_dir_from, load_launch_url_from_path, load_session_from_path, parse_session_cookie,
+        load_launch_url_from_path, load_session_from_path, parse_session_cookie,
         save_launch_url_to_path, save_session_to_path, session_path, AuthError, LaunchUrl,
     };
     use std::fs;
@@ -655,30 +536,6 @@ mod tests {
         assert!(session_path()
             .expect("a configuration directory exists")
             .ends_with("bot-glance/session"));
-    }
-
-    #[test]
-    fn the_config_directory_needs_an_absolute_base() {
-        let dsh = |base: &str| Some(PathBuf::from(base).join("bot-glance"));
-        assert_eq!(
-            config_dir_from(Some("/xdg".into()), Some("/home".into())).ok(),
-            dsh("/xdg")
-        );
-        // 空值与相对路径按 XDG 规范视为未设置，回退到 ~/.config。
-        assert_eq!(
-            config_dir_from(Some("relative".into()), Some("/home".into())).ok(),
-            dsh("/home/.config")
-        );
-        for (config_home, home) in [
-            (Some("".into()), Some("relative".into())),
-            (None, Some("".into())),
-            (None, None),
-        ] {
-            assert!(matches!(
-                config_dir_from(config_home, home),
-                Err(AuthError::NoConfigDir)
-            ));
-        }
     }
 
     /// 参考值由 Python `hashlib` + `base64.urlsafe_b64encode` 独立算出。
@@ -1005,15 +862,19 @@ mod tests {
     #[test]
     fn redact_text_masks_tokens_and_cookies_inside_log_lines() {
         let line = "GET http://127.0.0.1:3080/?token=AbCdEfGhIjKlMnOp 失败; Cookie: dsh-auth-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=v1.eyJhIjoxfQ.c2lnbmF0dXJl; Path=/; token= 空值 token=&x=1";
-        let redacted = super::redact_text(line);
+        let redacted = super::security::redact_text(line);
 
         assert_eq!(
             redacted,
             "GET http://127.0.0.1:3080/?token=***MnOp 失败; Cookie: dsh-auth-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=***dXJl; Path=/; token= 空值 token=&x=1"
         );
-        assert_eq!(super::redact_text(&redacted), redacted, "打码必须是幂等的");
         assert_eq!(
-            super::redact_text("没有任何凭据的普通日志"),
+            super::security::redact_text(&redacted),
+            redacted,
+            "打码必须是幂等的"
+        );
+        assert_eq!(
+            super::security::redact_text("没有任何凭据的普通日志"),
             "没有任何凭据的普通日志"
         );
     }

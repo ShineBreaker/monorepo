@@ -49,13 +49,13 @@ pub fn launch(frontend: &str, uri: &str) -> Result<(), String> {
 }
 
 pub fn open_uri(frontend: &str) -> Result<(), String> {
-    launch(frontend, &bot_glance_core::dsh_link::open_uri())
+    launch(frontend, &bot_glance_dsh_adapter::dsh_link::open_uri())
 }
 
 pub fn open_session(frontend: &str, session_id: &str) -> Result<(), String> {
     launch(
         frontend,
-        &bot_glance_core::dsh_link::session_uri(session_id),
+        &bot_glance_dsh_adapter::dsh_link::session_uri(session_id),
     )
 }
 

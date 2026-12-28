@@ -57,99 +57,9 @@
 
 ## 3. 总体架构与模块划分
 
-### 3.1 推荐目录结构
+### 3.1 工作区与模块归属
 
-```text
-.
-├── Cargo.toml                  # Cargo Workspace 根：[workspace.package] 版本、共享 lints
-├── Cargo.lock                  # Workspace 锁文件（bot-glance 与 bot-glance-core 两个包）
-├── clippy.toml                 # 测试允许 unwrap/expect/println 的 lint 配置
-├── manifest.scm                # Guix 全栈开发环境清单
-├── justfile                    # 高频开发/检查/运行/打包指令封装
-├── .gitignore                  # 忽略 target/, references/, 本地配置等
-├── README.md
-├── assets/
-│   ├── bot-glance.desktop      # 桌面启动入口模板（Exec=bot-glance、org.botglance.App）
-│   ├── bot-glance.svg          # 应用矢量图标
-│   ├── bot-glance.png          # 512×512 PNG 应用图标
-│   ├── tray-32.argb            # 32×32 SNI 托盘 ARGB32 位图（编译期内嵌）
-│   └── tray-64.argb            # 64×64 SNI 托盘 ARGB32 位图（编译期内嵌）
-├── plugins/
-│   ├── bot-glance-dsh-plugin/          # DSH 设置插件（纯 JS，无构建步骤，见 §4.6）
-│   │   ├── package.json
-│   │   ├── cordis.patch.yml
-│   │   └── lib/
-│   │       ├── index.js            # 宿主入口（ESM）：/api/bot-glance/config、pet-assets、i18n 路由
-│   │       ├── i18n.js             # 宿主多语言：字典读取、locale 解析、t/messagesFor、LocalizedError
-│   │       ├── i18n/               # 插件双语字典（单源，见 §4.9）
-│   │       │   ├── zh-CN.json
-│   │       │   └── en.json
-│   │       ├── pets.js             # 只读发现本机/已下载的桌宠列表与隐藏原因
-│   │       ├── pet-download.js     # 从 npm/jsDelivr 直接下载桌宠素材到 bot-glance 数据目录
-│   │       └── client.js           # 浏览器入口：settings.section 设置页（DSH 风格 + 高级折叠）
-│   └── bot-glance-dsbot-plugin/        # DS Bot 界面适配插件（纯 JS，软件包附带，见 §4.6 第 7 项）
-│       ├── package.json
-│       ├── cordis.patch.yml
-│       └── lib/
-│           ├── index.js            # 宿主入口（ESM）：无路由，仅声明 bundle 插件
-│           └── client.js           # 浏览器入口：DS Bot 设置意图搜索/完整设置全屏适配
-├── crates/
-│   ├── bot-glance-core/            # 零 GTK/WebKit/GStreamer/TUI 依赖的核心库
-│   │   ├── Cargo.toml
-│   │   └── src/
-│   │       ├── lib.rs              # 导出 config/auth/retry/dsh_client/session_tracker/ds_bot/i18n/onboarding/status/pet/pet_assets/backend
-│   │       ├── config.rs           # TOML 配置读写、默认值、环境变量覆盖、坐标回写
-│   │       ├── auth.rs             # 登录引导 URL 与浏览器会话 cookie 的读写、凭据脱敏
-│   │       ├── retry.rs            # 5 次线性退避重连状态机（5s/10s/15s/20s/25s）
-│   │       ├── dsh_client.rs       # 原生 DSH HTTP/RPC 与 mux 事件流客户端、四态归一化、连接桥
-│   │       ├── session_tracker.rs  # 会话状态折叠（标题/运行中/等待回答）
-│   │       ├── ds_bot.rs           # DS-Bot 本地 API 客户端：端点/token 发现、bot/历史/SSE run/respond/cancel
-│   │       ├── onboarding.rs       # 首次引导状态、DSH 插件探测与安装/刷新
-│   │       ├── status.rs           # 六档工作状态归约、任务详情提取与会话聚合
-│   │       ├── pet.rs              # dsh-pet 基础类型：PetRoots、JSONC 清理、pet id 规则
-│   │       ├── pet_assets.rs       # dsh-pet 素材定位、JSONC 解析、idle 动画清单
-│   │       ├── backend/            # 多后端领域契约：BackendId/能力/探测/插件状态/Bot 档案/事件/Trait
-│   │       └── i18n/               # 多语言核心：编译期内嵌字典与本地化消息（见 §4.9）
-│   │           ├── mod.rs          # 字典注册表、t/t_args/t_in/t_args_in、active/set_active
-│   │           ├── locale.rs       # Locale 枚举、tag 归一化与 resolve_locale/resolve_process_locale
-│   │           ├── message.rs      # LocalizedMessage、Argument、Localizable 与 {name} 插值
-│   │           └── locales/        # 双语分组字典：{zh-CN,en}/{core,main_window,widget_tray,pet_a,pet_b}.json
-│   └── bot-glance/                 # GTK4 桌面二进制（bin: bot-glance）
-│       ├── Cargo.toml              # 默认 features: blur-fallback, dsh-webview
-│       ├── build.rs                # 条件探测 GTK4 版本；< 4.24 时调用 wayland-scanner
-│       └── src/
-│           ├── main.rs             # 入口、单实例 Application、CLI 参数路由
-│           ├── window_types.rs     # BridgeSnapshot 与 PageError（跨 feature 可用）
-│           ├── main_window_stub.rs # 关闭 dsh-webview 时的主窗口占位
-│           ├── logging.rs          # 日志：默认 warn，RUST_LOG 覆盖；时间戳/级别/模块目标、凭据打码、环形缓冲与崩溃报告
-│           ├── debug.rs            # 调试开关 BOT_GLANCE_DEBUG：日志级别、协议跟踪、--status / --eval 放行
-│           ├── style.rs            # 应用自己的样式表：装进显示器，并绑上系统的明暗偏好
-│           ├── blur.rs             # 自持毛玻璃后端选择与窗口生命周期（GTK >= 4.24 CSS / < 4.24 Wayland）
-│           ├── blur/wayland.rs     # ext-background-effect-v1 客户端绑定、独立事件队列与像素能量验收
-│           ├── tray.rs             # 通知栏图标：StatusNotifierItem + com.canonical.dbusmenu
-│           ├── file_watch.rs       # config.toml 文件监视与热重载触发
-│           ├── icons.rs            # 应用/托盘图标渲染与缓存
-│           ├── widget/             # 悬浮窗生命周期与状态协调（layer-shell 窗口、汇总规则、右键菜单）
-│           │   ├── mod.rs
-│           │   ├── pill.rs         # 透明徽章本体：六种状态的样子、自定义 PNG/SVG、样式表
-│           │   ├── drag.rs         # 左键长按自由拖动：按下锚点 + 屏幕边界钳制
-│           │   ├── prompt_panel.rs # 点击展开的原生输入框 + 文件拖放（路径提取）
-│           │   ├── big_bang.rs     # 大爆炸分词/分句面板
-│           │   └── toast.rs        # 会话提问/出错/完成原生提醒浮条
-│           ├── pet/                # M9 原生桌宠（不依赖 Electron）
-│           │   ├── mod.rs          # 桌宠窗口生命周期、层/位置、输入区接线与真机测试
-│           │   ├── config.rs       # dsh-pet 配置链、字体与事件动画
-│           │   ├── player.rs       # GStreamer VP9-alpha 解码管线、alpha 修正、EOS 循环
-│           │   ├── wayland_input.rs# wl_surface.set_input_region：把输入区限制到角色包围盒
-│           │   └── ...             # bubble/flow/geometry/menu/motion/physics/pickers/sleep/walk/watch 等
-│           └── main_window/        # 延迟加载 WebKit6 主窗口（dsh-webview feature）
-│               ├── mod.rs          # 主窗口、状态页与 Web 页切换、空闲销毁计时器
-│               ├── onboarding.rs   # 欢迎向导与连接页
-│               ├── webview.rs      # 主题化的双层透明、CSS 注入、Cookie 鉴权、会话直达
-│               └── error_page.rs   # 重试中 / 5 次失败后的友好错误页与手动重试按钮
-├── packaging/                      # deb/rpm/AppImage 打包脚本与 spec 模板
-└── scripts/                        # 模块边界、i18n、私有写契约、release 与图标渲染脚本
-```
+工作区成员以 `Cargo.toml` 为准。依赖方向与扩展契约见[架构约定](engineering/BOT_GLANCE_ARCHITECTURE.md) §2–3，模块路径和状态所有权见[当前架构地图](engineering/ARCHITECTURE.md)。本节以下的历史里程碑保留当时路径；涉及独立前端、插件、配置和 CLI 的当前行为以 §9 为准。
 
 ### 3.2 单实例与 CLI 路由（历史；当前 CLI 见 §9）
 
@@ -666,7 +576,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 
 ### 9.1 仓库与模块
 
-- `apps/agents/bot-glance/` 是 Cargo Workspace：`bot-glance-backend-api` 唯一拥有后端领域契约与 adapter 配置 schema；`bot-glance-backend-testkit` 提供共享黑盒契约断言；`bot-glance-core` 持有 `BackendManager`、应用配置与共享服务；`bot-glance-dsh-adapter` / `bot-glance-alma-adapter` 各自隔离协议映射、彼此不依赖；`bot-glance` 是 GTK4 + Layer-Shell + GStreamer 桌面二进制；`plugins/` 仅含 `bot-glance-alma-plugin`。DSH bridge / DS-Bot 服务仍留在 core，现由 DSH adapter 复用，属于待继续收敛的服务边界。
+- `apps/agents/bot-glance/` 是 Cargo Workspace：`bot-glance-backend-api` 唯一拥有后端领域契约与 adapter 配置 schema；`bot-glance-backend-testkit` 提供共享黑盒契约断言；`bot-glance-core` 持有 `BackendManager`、应用配置与共享服务；`bot-glance-dsh-adapter` / `bot-glance-alma-adapter` 各自隔离协议映射、彼此不依赖；`bot-glance` 是 GTK4 + Layer-Shell + GStreamer 桌面二进制；`plugins/` 仅含 `bot-glance-alma-plugin`。DSH adapter 持有凭据、连接桥、会话折叠、深链和 DS-Bot 客户端，core 不得持有这些协议实现。
 - DSH WebKit 工作区已独立为 `apps/agents/dsh-glance/`；`bot-glance` 不包含 WebKit crate、主窗口实现或 `dsh-webview` feature，通过配置的 DSH 前端启动器派发 `dsh://` 深链。
 - 原 `--tui` 已拆为独立顶层项目 `apps/agents/dsh-tui/`（零 GTK/WebKit/GStreamer、零 `bot-glance` 依赖，自己的配置命名空间 `~/.config/dsh-tui`、`DSH_TUI_*`、OSC 7501 `app=dsh-tui`、`rust` CI profile 与 `dsh-tui-v*` 源码发布）；`bot-glance` 不再接受 `--tui`，无 TUI crate/依赖/i18n 分组。
 
@@ -678,7 +588,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - 助手与交互页：Quick Prompt 默认目录（仅 DSH 新会话）、自动新会话间隔、长按拖动阈值、完成 Toast 停留、DS-Bot 绑定（开关 + bot id）；修改即时保存生效。
 - 通用页：语言 3 选项（简体中文 `zh-CN`、English `en`、跟随系统 `auto`，重启生效）、重新探测后端、配置/日志路径与 DSH 前端启动偏好（`dsh.open_on_startup`）。
 - 语言默认值现状：`UiConfig::default()` 的 `ui.language = "zh-CN"`（`DEFAULT_LANGUAGE`），合法值仅 `zh-CN`/`en`/`auto`；解析优先级 `BOT_GLANCE_LANG` > `[ui].language` > 系统 locale（仅 `auto`）> `zh-CN`。
-- 配置写回由 `Config::save_full` 保留未知节与既有位置与格式；`[backends]` 含默认目标、内置 DSH/Alma 子表及规范化扩展表 `[backends.<id>]`（通用 `enabled` + 适配器字段）。
+- 配置写回由 `Config::save_full` 保留未知节与既有位置，重新序列化 TOML（不保留注释或排版）；`[backends]` 含默认目标、内置 DSH/Alma 子表及规范化扩展表 `[backends.<id>]`（通用 `enabled` + 适配器字段）。
 
 ### 9.3 多后端架构与插件
 

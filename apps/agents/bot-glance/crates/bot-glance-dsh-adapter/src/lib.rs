@@ -5,6 +5,14 @@
 //! - BotClient：列出 DS-Bot 列表并附加默认 DSH Workspace 会话入口；消息按目标路由到
 //!   DS-Bot 本地 API 或 DSH 会话桥。
 
+pub mod auth;
+pub mod ds_bot;
+pub mod dsh_client;
+pub mod dsh_link;
+pub mod session_tracker;
+pub mod work_status;
+
+use self::ds_bot::DsBotEndpoint;
 use async_channel::Sender;
 use bot_glance_backend_api::{
     ActionResponse, Attachment, BackendAdapter, BackendCapabilities, BackendConfigSchema,
@@ -14,8 +22,7 @@ use bot_glance_backend_api::{
 };
 use bot_glance_core::backend::http::http_get_sync_with_headers;
 use bot_glance_core::config::Config;
-use bot_glance_core::ds_bot::{self, DsBotEndpoint};
-use bot_glance_core::{auth, dsh_client};
+pub(crate) use bot_glance_core::{i18n, retry, status};
 use serde_json::Value;
 use std::fs;
 use std::net::{TcpStream, ToSocketAddrs};
@@ -1194,11 +1201,11 @@ mod tests {
 
     #[test]
     fn bridge_event_to_bot_events_maps_states_and_stream_deltas() {
-        let session_event = |event: bot_glance_core::dsh_client::SessionEvent| {
-            bridge_event_to_bot_events(&bot_glance_core::dsh_client::BridgeEvent::Session(event))
+        let session_event = |event: dsh_client::SessionEvent| {
+            bridge_event_to_bot_events(&dsh_client::BridgeEvent::Session(event))
         };
         assert_eq!(
-            session_event(bot_glance_core::dsh_client::SessionEvent::Working {
+            session_event(dsh_client::SessionEvent::Working {
                 session_id: "s1".to_string(),
                 title: Some("fix".to_string()),
             }),
@@ -1210,7 +1217,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            session_event(bot_glance_core::dsh_client::SessionEvent::NeedsInput {
+            session_event(dsh_client::SessionEvent::NeedsInput {
                 session_id: "s1".to_string(),
                 title: None,
                 summary: "choose one".to_string(),
@@ -1223,7 +1230,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            session_event(bot_glance_core::dsh_client::SessionEvent::Done {
+            session_event(dsh_client::SessionEvent::Done {
                 session_id: "s1".to_string(),
                 title: None,
             }),
@@ -1235,7 +1242,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            session_event(bot_glance_core::dsh_client::SessionEvent::Error {
+            session_event(dsh_client::SessionEvent::Error {
                 session_id: "s1".to_string(),
                 title: None,
                 message: "boom".to_string(),
@@ -1248,7 +1255,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            session_event(bot_glance_core::dsh_client::SessionEvent::Removed {
+            session_event(dsh_client::SessionEvent::Removed {
                 session_id: "s1".to_string(),
             }),
             vec![BotEvent::StatusChanged {
@@ -1260,20 +1267,18 @@ mod tests {
         );
 
         let work_event = |event_type: &str, data: Value| {
-            bridge_event_to_bot_events(&bot_glance_core::dsh_client::BridgeEvent::Work(
-                bot_glance_core::dsh_client::WorkStreamMsg::Event(
-                    bot_glance_core::dsh_client::WorkEvent {
+            bridge_event_to_bot_events(&dsh_client::BridgeEvent::Work(
+                dsh_client::WorkStreamMsg::Event(dsh_client::WorkEvent {
+                    session_id: "s1".to_string(),
+                    meta: dsh_client::SessionMeta {
                         session_id: "s1".to_string(),
-                        meta: bot_glance_core::dsh_client::SessionMeta {
-                            session_id: "s1".to_string(),
-                            origin: None,
-                            delegation_depth: None,
-                        },
-                        event_type: event_type.to_string(),
-                        seq: 1,
-                        data,
+                        origin: None,
+                        delegation_depth: None,
                     },
-                ),
+                    event_type: event_type.to_string(),
+                    seq: 1,
+                    data,
+                }),
             ))
         };
         assert_eq!(
@@ -1308,14 +1313,12 @@ mod tests {
         );
         assert!(work_event("message/delta", Value::Null).is_empty());
         assert!(work_event("turn/start", serde_json::json!({})).is_empty());
-        assert!(
-            bridge_event_to_bot_events(&bot_glance_core::dsh_client::BridgeEvent::Work(
-                bot_glance_core::dsh_client::WorkStreamMsg::Ready {
-                    session_id: "s1".to_string(),
-                }
-            ))
-            .is_empty()
-        );
+        assert!(bridge_event_to_bot_events(&dsh_client::BridgeEvent::Work(
+            dsh_client::WorkStreamMsg::Ready {
+                session_id: "s1".to_string(),
+            }
+        ))
+        .is_empty());
     }
 
     #[tokio::test]
@@ -1328,28 +1331,26 @@ mod tests {
         );
         let stream = backend.subscribe().await.expect("subscribe");
 
-        backend.publish_bridge_event(&bot_glance_core::dsh_client::BridgeEvent::Session(
-            bot_glance_core::dsh_client::SessionEvent::Working {
+        backend.publish_bridge_event(&dsh_client::BridgeEvent::Session(
+            dsh_client::SessionEvent::Working {
                 session_id: "session-live".to_string(),
                 title: None,
             },
         ));
-        backend.publish_bridge_event(&bot_glance_core::dsh_client::BridgeEvent::Work(
-            bot_glance_core::dsh_client::WorkStreamMsg::Event(
-                bot_glance_core::dsh_client::WorkEvent {
+        backend.publish_bridge_event(&dsh_client::BridgeEvent::Work(
+            dsh_client::WorkStreamMsg::Event(dsh_client::WorkEvent {
+                session_id: "session-live".to_string(),
+                meta: dsh_client::SessionMeta {
                     session_id: "session-live".to_string(),
-                    meta: bot_glance_core::dsh_client::SessionMeta {
-                        session_id: "session-live".to_string(),
-                        origin: None,
-                        delegation_depth: None,
-                    },
-                    event_type: "assistant/message".to_string(),
-                    seq: 7,
-                    data: serde_json::json!({
-                        "message": {"content": [{"type": "text", "text": "streamed"}]}
-                    }),
+                    origin: None,
+                    delegation_depth: None,
                 },
-            ),
+                event_type: "assistant/message".to_string(),
+                seq: 7,
+                data: serde_json::json!({
+                    "message": {"content": [{"type": "text", "text": "streamed"}]}
+                }),
+            }),
         ));
         assert_eq!(
             next_event(&stream).await,

@@ -5,13 +5,14 @@
 //! Cordis 定时器：所有超时都折算为 `Instant` 截止时间，由 [`WorkStatusMachine::poll`] /
 //! `WatchInput::Tick` 推进，便于注入合成时间测试。
 
-use super::status::{
-    current_task_from_todo, goal_update_action, is_group_relay_post_message,
-    is_group_relay_tool_call, reduce_work_status, TurnContext, WorkState, WorkStatusSnapshot,
-    WorkStatusStore, GOAL_UPDATE_TOOL, GROUP_RELAY_TOOL, TASK_TEXT_MAX,
-};
+use super::status::{WorkState, WorkStatusSnapshot, WorkStatusStore};
 use crate::dsh_client::{FallbackUpdate, SessionMeta, WorkEvent};
 use crate::i18n::{t, t_args};
+use bot_glance_dsh_adapter::work_status::{
+    current_task_from_todo, goal_update_action, is_group_relay_post_message,
+    is_group_relay_tool_call, reduce_work_status, TurnContext, GOAL_UPDATE_TOOL, GROUP_RELAY_TOOL,
+    TASK_TEXT_MAX,
+};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};

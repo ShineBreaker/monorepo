@@ -1015,7 +1015,7 @@ impl DshClient {
                                     match parsed {
                                         Some(ObserveFrame::Event(event)) => {
                                             if event.event_type == "tool/call" {
-                                                if crate::status::is_group_relay_tool_call(
+                                                if crate::work_status::is_group_relay_tool_call(
                                                     &event.data,
                                                 ) {
                                                     group_relay_sessions
@@ -1024,7 +1024,7 @@ impl DshClient {
                                                     group_relay_sessions.remove(&session_id);
                                                 }
                                             } else if event.event_type == "user/message"
-                                                && crate::status::is_group_relay_post_message(
+                                                && crate::work_status::is_group_relay_post_message(
                                                     &event.data,
                                                 )
                                             {
@@ -1212,7 +1212,7 @@ impl DshClient {
             )
             .await;
         match page {
-            Ok(page) => crate::status::is_group_relay_turn_records(&page.records),
+            Ok(page) => crate::work_status::is_group_relay_turn_records(&page.records),
             Err(_) => false,
         }
     }

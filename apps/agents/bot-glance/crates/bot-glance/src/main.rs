@@ -1,6 +1,5 @@
-pub use bot_glance_core::{
-    auth, config, ds_bot, dsh_client, i18n, retry, session_tracker, ui_state,
-};
+pub use bot_glance_core::{config, i18n, retry, security, ui_state};
+pub use bot_glance_dsh_adapter::{auth, ds_bot, dsh_client, dsh_link, session_tracker};
 
 pub mod alma_focus;
 pub mod backend_runtime;
@@ -385,7 +384,7 @@ fn status_report() -> String {
     );
     format!(
         "bridge: {}\n{frontend}\n{companion}",
-        auth::redact_text(&format!("{bridge:?}"))
+        security::redact_text(&format!("{bridge:?}"))
     )
 }
 
@@ -443,7 +442,7 @@ pub(crate) fn open_dsh_main_window() {
         log::debug!("open_dsh_main_window skipped: DSH frontend unavailable");
         return;
     }
-    open_dsh_frontend_uri(&bot_glance_core::dsh_link::open_uri());
+    open_dsh_frontend_uri(&dsh_link::open_uri());
 }
 
 /// 打开 DSH 前端并直达指定会话（`dsh://session/<id>`，由 DSH 外观插件扩展）。
@@ -452,7 +451,7 @@ pub(crate) fn open_dsh_session(session_id: &str) {
         log::debug!("open_dsh_session skipped: DSH frontend unavailable");
         return;
     }
-    open_dsh_frontend_uri(&bot_glance_core::dsh_link::session_uri(session_id));
+    open_dsh_frontend_uri(&dsh_link::session_uri(session_id));
 }
 /// 配置只加载一次；读不出来时用默认值继续，连接比配置文件更要紧。
 fn load_config() -> Rc<config::Config> {
@@ -1100,10 +1099,10 @@ fn summarize_work(message: &WorkStreamMsg) -> String {
             truncate_text(session_id),
             error
                 .as_deref()
-                .map(|text| auth::redact_text(&truncate_text(text)))
+                .map(|text| security::redact_text(&truncate_text(text)))
         ),
         WorkStreamMsg::Fallback { reason } => {
-            format!("fallback {}", auth::redact_text(&truncate_text(reason)))
+            format!("fallback {}", security::redact_text(&truncate_text(reason)))
         }
         WorkStreamMsg::Event(event) => format!(
             "event {} {} seq={}",

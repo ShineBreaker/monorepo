@@ -21,9 +21,9 @@ use bot_glance_backend_api::{
     BackendError, BackendId, BotClient, BotEvent, BotEventStream, BotProfile, BotRunState,
     HistoryMessage, HistoryPage, MessageRole, PetAction, PluginInstaller, PluginState, StreamKind,
 };
-use bot_glance_core::auth;
 use bot_glance_core::backend::http::http_get_sync;
 use bot_glance_core::config::Config;
+use bot_glance_core::security;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -1095,7 +1095,7 @@ fn ws_threads_url(base: &Url) -> Result<String, BackendError> {
 }
 
 fn sanitize_summary(text: &str) -> String {
-    let redacted = auth::redact_text(text.trim());
+    let redacted = security::redact_text(text.trim());
     let mut out: String = redacted.chars().take(MAX_SUMMARY_CHARS).collect();
     if redacted.chars().count() > MAX_SUMMARY_CHARS {
         out.push('…');
