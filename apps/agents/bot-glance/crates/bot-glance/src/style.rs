@@ -368,6 +368,42 @@ entry.dsh-bigbang-preview:focus-within,
     border: none;
     box-shadow: none;
 }}
+.dsh-pet-progress {{
+    background-color: {surface};
+    color: {ink};
+    border: none;
+    box-shadow: none;
+    border-radius: 12px;
+    padding: 6px 10px;
+}}
+.dsh-pet-progress-title {{ color: {ink_secondary}; font-size: 12px; }}
+.dsh-pet-progress-toggle {{
+    background-color: {surface};
+    color: {ink_secondary};
+    border: none;
+    box-shadow: none;
+    border-radius: 10px;
+    padding: 2px 10px;
+    margin-top: 4px;
+    font-size: 12px;
+}}
+.dsh-pet-progress-toggle:hover {{ background-color: {surface_hover}; color: {ink}; }}
+.dsh-pet-progress-collapse {{
+    background: none;
+    color: {accent_ink};
+    border: none;
+    box-shadow: none;
+    border-radius: 8px;
+    padding: 2px 8px;
+    font-size: 12px;
+}}
+.dsh-pet-progress-collapse:hover {{ background-color: {surface_hover}; color: {ink}; }}
+.dsh-pet-progress-step {{ font-size: 12px; color: {ink}; }}
+.dsh-pet-progress-step.is-done {{ color: {ink_muted}; }}
+.dsh-pet-progress-step.is-current {{ color: {accent_ink}; }}
+.dsh-pet-progress-marker {{ color: {ink_secondary}; }}
+.dsh-pet-progress-step.is-done .dsh-pet-progress-marker {{ color: {success}; }}
+.dsh-pet-progress-step.is-current .dsh-pet-progress-marker {{ color: {accent_ink}; }}
 popover.dsh-popover > contents {{
     background-color: {surface};
     color: {ink};

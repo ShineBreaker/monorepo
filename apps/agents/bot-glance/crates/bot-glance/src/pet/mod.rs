@@ -18,6 +18,7 @@ pub mod motion;
 pub mod physics;
 pub mod pickers;
 pub mod player;
+pub mod progress;
 pub mod sleep;
 pub use bot_glance_core::status;
 pub mod walk;
@@ -455,6 +456,8 @@ pub struct PetInstance {
     fixed: gtk4::Fixed,
     picture: gtk4::Picture,
     bubble_strip: gtk4::Box,
+    /// 气泡旁的只读清单：展开按钮 + 清单面板（挂在与气泡同一条 strip 里）。
+    progress_ui: Rc<progress::ProgressUi>,
     bubble_box: gtk4::Box,
     bubble_picture: gtk4::Picture,
     bubble_label: gtk4::Label,
@@ -476,6 +479,8 @@ pub struct PetInstance {
     memes: Vec<memes::MemeEntry>,
     meme_popup: RefCell<Option<gtk4::Popover>>,
     bubble_rect: Cell<Option<(i32, i32, i32, i32)>>,
+    /// 进度按钮与展开面板的命中矩形（随可见性更新，进同一份 Wayland 输入区）。
+    progress_rects: RefCell<Vec<(i32, i32, i32, i32)>>,
     bubble_clickable: Cell<bool>,
     balance_manual: Cell<bool>,
     frozen: Cell<bool>,
@@ -621,10 +626,15 @@ impl PetInstance {
             );
         }
 
+        let progress_ui = progress::ProgressUi::new();
         let bubble_strip = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         bubble_strip.set_halign(gtk4::Align::Start);
         bubble_strip.set_valign(gtk4::Align::Start);
-        bubble_strip.set_can_target(false);
+        // 必须可命中：`can_target(false)` 会让整个子树（含清单按钮）点不动。
+        // 真正决定指针能不能进来的是 Wayland 输入区（见 `update_input_region`）。
+        bubble_strip.set_can_target(true);
+        bubble_strip.append(progress_ui.panel_widget());
+        bubble_strip.append(progress_ui.toggle_widget());
         bubble_strip.append(&bubble_box);
         bubble_strip.set_visible(false);
 
@@ -648,6 +658,7 @@ impl PetInstance {
             fixed,
             picture,
             bubble_strip,
+            progress_ui,
             bubble_box,
             bubble_picture,
             bubble_label,
@@ -677,6 +688,7 @@ impl PetInstance {
             memes: meme_catalog,
             meme_popup: RefCell::new(None),
             bubble_rect: Cell::new(None),
+            progress_rects: RefCell::new(Vec::new()),
             bubble_clickable: Cell::new(false),
             balance_manual: Cell::new(false),
             frozen: Cell::new(false),
@@ -949,12 +961,29 @@ impl PetInstance {
         }
     }
 
+    /// 此刻该展示的清单：只在忙档位（思考/工作/阶段完成）且有当前会话清单时给出。
+    ///
+    /// 等待/出错/完成档位与没有清单的情况都返回 `None`，气泡照旧显示台词或工具摘要。
+    fn active_progress(&self) -> Option<bot_glance_backend_api::progress::ProgressList> {
+        if !self.config.work_status_enabled {
+            return None;
+        }
+        let snapshot = self.work_status.borrow();
+        if !progress::summary_state(snapshot.state) {
+            return None;
+        }
+        snapshot.progress.clone().filter(|list| !list.is_empty())
+    }
+
     fn bubble_view(&self) -> (BubbleSlot, Option<String>, Option<String>, bool) {
         let input = self.bubble_slot_input();
         let bubble = self.bubble_state.borrow();
         let slot = bubble.decide(&input);
         let text = match slot {
-            BubbleSlot::Work | BubbleSlot::WorkTerminal => bubble.work_text().map(str::to_owned),
+            BubbleSlot::Work | BubbleSlot::WorkTerminal => self
+                .active_progress()
+                .map(|list| progress::summary_text(&list))
+                .or_else(|| bubble.work_text().map(str::to_owned)),
             BubbleSlot::Whisper => bubble.whisper_text().map(str::to_owned),
             BubbleSlot::Balance => bubble.balance_text().map(str::to_owned),
             _ => None,
@@ -1030,6 +1059,7 @@ impl PetInstance {
             self.bubble_box.set_can_target(false);
             self.bubble_clickable.set(false);
             self.bubble_rect.set(None);
+            self.sync_progress_ui(false);
             self.update_input_region();
             return;
         }
@@ -1048,6 +1078,7 @@ impl PetInstance {
             self.bubble_box.set_visible(true);
             self.bubble_strip.set_visible(true);
             self.bubble_clickable.set(clickable);
+            self.sync_progress_ui(true);
             self.update_bubble_rect();
         } else {
             if self.bubble_box.is_visible() || self.bubble_strip.is_visible() {
@@ -1060,13 +1091,61 @@ impl PetInstance {
             self.bubble_box.set_can_target(false);
             self.bubble_clickable.set(false);
             self.bubble_rect.set(None);
+            self.sync_progress_ui(false);
         }
         self.update_input_region();
+    }
+
+    /// 同步气泡旁的清单控件：没有清单、档位不对或气泡不可见时全部收起。
+    fn sync_progress_ui(&self, bubble_displayable: bool) {
+        let list = if bubble_displayable && !self.crop_mode.get() {
+            self.active_progress()
+        } else {
+            None
+        };
+        let available = if list.is_some() {
+            let layout = self.layout.borrow().clone();
+            let bubble_height = self.bubble_box.measure(gtk4::Orientation::Vertical, -1).1;
+            bubble_strip_bottom(&layout) - bubble_height - progress::PANEL_GAP
+        } else {
+            0
+        };
+        let max_height = progress::panel_max_height(available, self.screen.1);
+        self.progress_ui.sync(list.as_ref(), max_height);
+    }
+
+    /// 进度按钮与展开面板当前占用的命中矩形（左、上、宽、高）。
+    fn progress_hit_rects(&self) -> Vec<(i32, i32, i32, i32)> {
+        let layout = self.layout.borrow().clone();
+        let max_w = layout.window_size.0.round().max(1.0) as i32;
+        let max_h = layout.window_size.1.round().max(1.0) as i32;
+        let mut rects = Vec::new();
+        let widgets = [
+            self.progress_ui.toggle_widget().upcast_ref::<gtk4::Widget>(),
+            self.progress_ui.panel_widget().upcast_ref::<gtk4::Widget>(),
+        ];
+        for widget in widgets {
+            if !widget.is_visible() {
+                continue;
+            }
+            let Some(rect) = widget.compute_bounds(&self.window) else {
+                continue;
+            };
+            let x0 = (rect.x().round() as i32).clamp(0, max_w);
+            let y0 = (rect.y().round() as i32).clamp(0, max_h);
+            let x1 = ((rect.x() + rect.width()).round() as i32).clamp(0, max_w);
+            let y1 = ((rect.y() + rect.height()).round() as i32).clamp(0, max_h);
+            if x1 > x0 && y1 > y0 {
+                rects.push((x0, y0, x1 - x0, y1 - y0));
+            }
+        }
+        rects
     }
 
     fn update_bubble_rect(&self) {
         if self.crop_mode.get() || !self.bubble_box.is_visible() {
             self.bubble_rect.set(None);
+            self.progress_rects.borrow_mut().clear();
             return;
         }
         let layout = self.layout.borrow().clone();
@@ -1087,6 +1166,7 @@ impl PetInstance {
         } else {
             self.bubble_rect.set(None);
         }
+        *self.progress_rects.borrow_mut() = self.progress_hit_rects();
     }
 
     fn update_input_region(&self) {
@@ -1102,6 +1182,8 @@ impl PetInstance {
                 }
             }
         }
+        // 清单按钮与展开面板各自占一块命中区：列表吃自己的点击，不穿给桌宠也不漏给桌面。
+        rects.extend(self.progress_rects.borrow().iter().copied());
         if *self.applied_region.borrow() == rects {
             return;
         }
@@ -2572,6 +2654,13 @@ impl PetInstance {
             }
         });
         self.bubble_box.add_controller(bubble_click);
+        // 清单按钮与「收起」按钮：先改展开态，再重排气泡与输入区（不抢键盘焦点）。
+        let weak = Rc::downgrade(self);
+        progress::ProgressUi::connect_actions(&self.progress_ui, move || {
+            if let Some(instance) = weak.upgrade() {
+                instance.sync_bubble_ui(Instant::now());
+            }
+        });
     }
 
     fn describe(&self) -> String {
