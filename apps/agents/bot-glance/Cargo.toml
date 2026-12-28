@@ -1,6 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/bot-glance-core", "crates/bot-glance"]
+members = [
+  "crates/bot-glance-backend-api",
+  "crates/bot-glance-backend-testkit",
+  "crates/bot-glance-core",
+  "crates/bot-glance-dsh-adapter",
+  "crates/bot-glance-alma-adapter",
+  "crates/bot-glance",
+]
 
 [workspace.package]
 version = "0.2.0"

@@ -3,10 +3,15 @@
 // 2. 桌面领域模块不反向依赖 UI、WebKit 或托盘层（架构约定见 docs/engineering/ARCHITECTURE.md）；
 // 3. 整个工作区零 TUI 代码目录、依赖与 i18n 目录残留。
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
+import { workspacePackages } from './workspace.mjs';
 
 const CORE_DIR = 'crates/bot-glance-core';
 const APP_DIR = 'crates/bot-glance';
+const API = 'bot-glance-backend-api';
+const CORE = 'bot-glance-core';
+const APP = 'bot-glance';
+const TESTKIT = 'bot-glance-backend-testkit';
 
 const GUI_AND_TUI_DEPENDENCIES = new Set([
   'gtk4',
@@ -92,34 +97,65 @@ function walkDirectories(directory, out = []) {
   return out;
 }
 
-function dependencyNames(manifestPath) {
-  const lines = readFileSync(manifestPath, 'utf8').split('\n');
-  const names = [];
-  let section = '';
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    if (line.startsWith('[')) {
-      section = line;
-      const dependencySection = /^\[dependencies\.([A-Za-z0-9_-]+)\]$/.exec(line);
-      if (dependencySection) names.push(dependencySection[1]);
-      continue;
-    }
-    if (section !== '[dependencies]') continue;
-    const match = /^([A-Za-z0-9_-]+)\s*=/.exec(line);
-    if (match) names.push(match[1]);
+const packages = workspacePackages();
+const members = new Set(packages.map((pkg) => pkg.name));
+const adapters = packages.filter((pkg) => pkg.name.endsWith('-adapter'));
+const adapterNames = adapters.map((pkg) => pkg.name);
+const allowed = new Map([
+  [API, []],
+  [CORE, [API]],
+  [TESTKIT, [API]],
+  [APP, [CORE, API, ...adapterNames]],
+]);
+for (const name of allowed.keys()) {
+  if (!members.has(name)) violations.push(`缺少工作区成员 ${name}`);
+}
+if (!adapters.length) violations.push('没有登记后端适配器');
+for (const adapter of adapters) allowed.set(adapter.name, [API, CORE]);
+
+for (const pkg of packages) {
+  const manifest = relative(process.cwd(), pkg.manifest_path);
+  const dependencies = allowed.get(pkg.name);
+  if (!dependencies) {
+    violations.push(`${manifest}: 未声明模块边界，后端 crate 必须以 -adapter 结尾`);
+    continue;
   }
-  return names;
+  for (const { name, kind } of pkg.dependencies) {
+    const testkit = kind === 'dev' && name === TESTKIT && adapterNames.includes(pkg.name);
+    if ((members.has(name) || name.endsWith('-adapter')) && !dependencies.includes(name) && !testkit) {
+      violations.push(`${manifest}: ${kind ?? 'normal'} 禁止依赖 ${name}`);
+    }
+    if (pkg.name !== APP && GUI_AND_TUI_DEPENDENCIES.has(name)) {
+      violations.push(`${manifest}: 非桌面层禁止依赖 ${name}`);
+    }
+    if (TUI_DEPENDENCIES.includes(name)) violations.push(`${manifest}: 残留 TUI 依赖 ${name}`);
+  }
+  const required = pkg.name === APP ? dependencies : dependencies.filter((name) => name === API);
+  for (const name of required) {
+    if (!pkg.dependencies.some((dep) => dep.name === name && dep.kind === null)) {
+      violations.push(`${manifest}: 缺少运行时依赖 ${name}`);
+    }
+  }
+  if (!adapterNames.includes(pkg.name)) continue;
+  const sources = walkFiles(dirname(manifest), '.rs');
+  if (!pkg.dependencies.some((dep) => dep.name === TESTKIT && dep.kind === 'dev') ||
+      !sources.some((path) => readFileSync(path, 'utf8').includes('bot_glance_backend_testkit::assert_backend_conformance'))) {
+    violations.push(`${manifest}: 适配器测试必须复用共享契约断言`);
+  }
+}
+for (const retired of ['alma.rs', 'dsh.rs']) {
+  const path = join(CORE_DIR, 'src/backend', retired);
+  if (existsSync(path)) violations.push(`${path}: 具体适配器不得留在 core`);
 }
 
-// 1. core 的依赖清单零 GUI/TUI 依赖。
-const coreManifest = join(CORE_DIR, 'Cargo.toml');
-if (!existsSync(coreManifest)) {
-  violations.push(`${coreManifest}: 文件缺失`);
+const windowRouterPath = join(APP_DIR, 'src/window_router.rs');
+if (!existsSync(windowRouterPath)) {
+  violations.push(windowRouterPath + ': generic window router missing');
 } else {
-  for (const name of dependencyNames(coreManifest)) {
-    if (GUI_AND_TUI_DEPENDENCIES.has(name)) {
-      violations.push(`${coreManifest}: 禁止依赖 ${name}`);
+  const production = readFileSync(windowRouterPath, 'utf8').split('#[cfg(test)]')[0];
+  for (const token of ['BackendId::Dsh', 'BackendId::Alma']) {
+    if (production.includes(token)) {
+      violations.push(windowRouterPath + ': generic window router must not branch on ' + token);
     }
   }
 }
@@ -199,20 +235,12 @@ for (const path of tuiDirectories) {
   violations.push(`${path}: 工作区残留 TUI 目录`);
 }
 
-for (const manifest of ['Cargo.toml', join(CORE_DIR, 'Cargo.toml'), join(APP_DIR, 'Cargo.toml')]) {
-  if (!existsSync(manifest)) continue;
-  const names = new Set(dependencyNames(manifest));
-  for (const name of TUI_DEPENDENCIES) {
-    if (names.has(name)) violations.push(`${manifest}: 残留 TUI 依赖 ${name}`);
-  }
-}
-
 for (const locale of ['zh-CN', 'en']) {
   const legacyLocale = join(CORE_DIR, 'src/i18n/locales', locale, 'tui.json');
   if (existsSync(legacyLocale)) violations.push(`${legacyLocale}: 残留 TUI 语言目录`);
 }
 
-const rustSources = [...walkFiles(join(CORE_DIR, 'src'), '.rs'), ...walkFiles(join(APP_DIR, 'src'), '.rs')];
+const rustSources = walkFiles('crates', '.rs');
 for (const path of rustSources) {
   const source = readFileSync(path, 'utf8');
   for (const token of ['crate::tui', 'mod tui;', 'tui::run', 'is_tui_invocation']) {
@@ -225,6 +253,7 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
+console.log(`后端依赖与契约入口检查通过: ${adapterNames.join(', ')}`);
 console.log(`core 边界检查通过: ${coreSources.length} 个文件，零 GUI/WebKit/GStreamer/TUI 依赖`);
 console.log(`桌面领域边界检查通过: ${DOMAIN_MODULES.length} 个领域模块`);
 console.log(`原生设置中心边界检查通过: ${settingsSources.length} 个文件，零 WebKit6 与硬编码色值`);

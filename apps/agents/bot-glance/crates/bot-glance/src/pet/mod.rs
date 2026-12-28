@@ -1015,7 +1015,12 @@ impl PetInstance {
                     self.config.id
                 );
                 if let Some(world) = self.world.upgrade() {
-                    (world.actions.open_session)(session_id);
+                    let target = world
+                        .bot_work_target
+                        .borrow()
+                        .clone()
+                        .unwrap_or_else(|| work_bubble_target(BackendId::Dsh, session_id));
+                    (world.actions.open_backend_window)(target);
                 }
                 true
             }
@@ -2363,6 +2368,13 @@ const BOT_WORK_ROTATE_INTERVAL: Duration = Duration::from_secs(6);
 /// 非 DSH 后端进入终态（完成/出错）后在桌宠气泡上的停留时长，到期自动回到待机。
 const BOT_TERMINAL_HOLD: Duration = Duration::from_secs(5);
 
+fn work_bubble_target(
+    backend: BackendId,
+    session_id: String,
+) -> crate::window_router::BackendWindowTarget {
+    crate::window_router::BackendWindowTarget::conversation(backend, session_id)
+}
+
 /// 多实例桌宠管理器。
 pub struct PetWorld {
     instances: RefCell<Vec<Rc<PetInstance>>>,
@@ -2385,6 +2397,7 @@ pub struct PetWorld {
     bot_work_active: Cell<bool>,
     bot_work_state: Cell<Option<WorkState>>,
     bot_work_session: RefCell<Option<String>>,
+    bot_work_target: RefCell<Option<crate::window_router::BackendWindowTarget>>,
     bot_phrase_rotated_at: Cell<Option<Instant>>,
     bot_last_phrase: RefCell<Option<String>>,
     bot_phrase_cursor: Cell<usize>,
@@ -2512,6 +2525,7 @@ impl PetWorld {
             bot_work_active: Cell::new(false),
             bot_work_state: Cell::new(None),
             bot_work_session: RefCell::new(None),
+            bot_work_target: RefCell::new(None),
             bot_phrase_rotated_at: Cell::new(None),
             bot_last_phrase: RefCell::new(None),
             bot_phrase_cursor: Cell::new(0),
@@ -3063,17 +3077,41 @@ impl PetWorld {
                 state,
                 summary,
             } => self.on_bot_status(*backend, bot_id, *state, summary),
-            BotEvent::StreamDelta { run_id, .. } => {
+            BotEvent::StreamDelta { backend, .. } if *backend == BackendId::Dsh => {
+                // DSH 工作流事件已由 BridgeEvent 驱动工作状态；DS-Bot 状态事件也覆盖发送生命周期。
+                // 忽略 adapter 镜像的 DSH StreamDelta，避免两条路径竞争写桌宠快照。
+            }
+            BotEvent::StreamDelta {
+                backend,
+                run_id,
+                conversation_id,
+                ..
+            } => {
                 // 不把原始流式回复、文件路径或工具 JSON 倒进桌宠气泡；
                 // 若连接中途才收到增量流且尚未点亮工作态，则柔和切入工作动画并轮询人性化台词。
-                if !self.bot_work_active.get() {
+                let session = if run_id.trim().is_empty() {
+                    "unknown"
+                } else {
+                    run_id.as_str()
+                };
+                let target = conversation_id.as_ref().map_or_else(
+                    || crate::window_router::BackendWindowTarget::main(*backend),
+                    |conversation_id| {
+                        crate::window_router::BackendWindowTarget::conversation(
+                            *backend,
+                            conversation_id.clone(),
+                        )
+                    },
+                );
+                let target_changed = self.bot_work_target.borrow().as_ref() != Some(&target);
+                if !self.bot_work_active.get() || target_changed {
                     let now = Instant::now();
-                    let session = if run_id.trim().is_empty() {
-                        "alma"
-                    } else {
-                        run_id.as_str()
-                    };
-                    self.publish_bot_work_phrase(WorkState::Working, Some(session), now);
+                    self.publish_bot_work_phrase(
+                        WorkState::Working,
+                        Some(session),
+                        Some(target),
+                        now,
+                    );
                 }
             }
             BotEvent::PetDirective(action) => self.apply_pet_action(action),
@@ -3105,8 +3143,7 @@ impl PetWorld {
                 bot.backend == backend
                     && (bot.bot_id == bot_id
                         || bot.slug == bot_id
-                        || (backend == BackendId::Alma
-                            && bot.dm_thread_id.as_deref() == Some(bot_id)))
+                        || bot.dm_thread_id.as_deref() == Some(bot_id))
             })
         });
         let bot_name = profile
@@ -3114,14 +3151,13 @@ impl PetWorld {
             .map(|bot| bot.name.clone())
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| bot_id.to_owned());
-        let thread_id = (backend == BackendId::Alma)
-            .then(|| crate::runtime().and_then(|runtime| runtime.dm_thread_for(bot_id)))
-            .flatten();
+        let conversation_id =
+            crate::runtime().and_then(|runtime| runtime.conversation_for(backend, bot_id));
         if let Some(notice) = crate::widget::toast_notice_from_bot(
             backend,
             &bot_name,
             bot_id,
-            thread_id.as_deref(),
+            conversation_id.as_deref(),
             state,
             summary,
             self.done_toast_secs.get(),
@@ -3138,9 +3174,17 @@ impl PetWorld {
                 return;
             };
             // 同处于进行中档位且距上次换句不足轮询间隔时保持当前台词稳定，避免高频事件把气泡闪成走马灯。
+            let session = conversation_id.as_deref().unwrap_or(bot_id);
+            let target = crate::window_router::BackendWindowTarget::bot(
+                backend,
+                bot_id.to_owned(),
+                conversation_id.clone(),
+            );
+            let target_changed = self.bot_work_target.borrow().as_ref() != Some(&target);
             if self.bot_work_active.get()
                 && current == Some(next_state)
                 && !next_state.is_terminal()
+                && !target_changed
                 && self
                     .bot_phrase_rotated_at
                     .get()
@@ -3148,7 +3192,7 @@ impl PetWorld {
             {
                 return;
             }
-            self.publish_bot_work_phrase(next_state, Some(bot_id), now);
+            self.publish_bot_work_phrase(next_state, Some(session), Some(target), now);
         }
     }
 
@@ -3156,6 +3200,7 @@ impl PetWorld {
         &self,
         work_state: WorkState,
         session_id: Option<&str>,
+        target: Option<crate::window_router::BackendWindowTarget>,
         now: Instant,
     ) {
         let pack_texts = self
@@ -3177,6 +3222,9 @@ impl PetWorld {
         *self.bot_last_phrase.borrow_mut() = Some(phrase.clone());
         self.bot_work_active.set(true);
         self.bot_work_state.set(Some(work_state));
+        if let Some(target) = target {
+            *self.bot_work_target.borrow_mut() = Some(target);
+        }
         if let Some(id) = session_id {
             *self.bot_work_session.borrow_mut() = Some(id.to_owned());
         }
@@ -3215,13 +3263,14 @@ impl PetWorld {
         {
             // 持续运行期间每 6 秒自动换一句有趣的人性化台词，思考/阶段完成后平滑并入干活态。
             let next_state = WorkState::Working;
-            self.publish_bot_work_phrase(next_state, None, now);
+            self.publish_bot_work_phrase(next_state, None, None, now);
         }
     }
 
     fn clear_bot_work_tracker(&self) {
         self.bot_work_active.set(false);
         self.bot_work_state.set(None);
+        *self.bot_work_target.borrow_mut() = None;
         self.bot_phrase_rotated_at.set(None);
         *self.bot_work_session.borrow_mut() = None;
     }
@@ -3812,11 +3861,19 @@ mod tests {
     use crate::pet::bubble::LocalSay;
     use crate::pet::config::{Corner, Facing, PositionSpec};
     use crate::pet::menu::{MenuLeaf, MenuNode};
+    use bot_glance_core::backend::BackendId;
     use gtk4::prelude::*;
     use gtk4_layer_shell::{Edge, Layer, LayerShell};
     use serde_json::json;
     use std::cell::Cell;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn work_bubble_target_keeps_its_backend() {
+        let target = super::work_bubble_target(BackendId::Alma, "thread-1".to_owned());
+        assert_eq!(target.backend, BackendId::Alma);
+        assert_eq!(target.conversation_id.as_deref(), Some("thread-1"));
+    }
 
     #[test]
     fn hit_box_scales_to_the_462_window() {
@@ -4554,7 +4611,6 @@ mod tests {
             submit_prompt: std::rc::Rc::new(|_, _| Ok(())),
             new_chat: std::rc::Rc::new(|| {}),
             ds_bot_bound: std::rc::Rc::new(|| false),
-            open_session: std::rc::Rc::new(|_| {}),
             ..crate::widget::Actions::stub()
         };
         let widget = crate::widget::Widget::new(app, &config.widget, screen, actions);
@@ -5928,9 +5984,13 @@ mod tests {
             },
             new_chat: std::rc::Rc::new(|| {}),
             ds_bot_bound: std::rc::Rc::new(|| false),
-            open_session: {
+            open_backend_window: {
                 let sessions = std::rc::Rc::clone(&opened_sessions);
-                std::rc::Rc::new(move |session_id| sessions.borrow_mut().push(session_id))
+                std::rc::Rc::new(move |target| {
+                    sessions
+                        .borrow_mut()
+                        .push(target.conversation_id.unwrap_or_default())
+                })
             },
             ..crate::widget::Actions::stub()
         };
@@ -6387,9 +6447,13 @@ mod tests {
             submit_prompt: std::rc::Rc::new(|_, _| Ok(())),
             new_chat: std::rc::Rc::new(|| {}),
             ds_bot_bound: std::rc::Rc::new(|| false),
-            open_session: {
+            open_backend_window: {
                 let opened_sessions = std::rc::Rc::clone(&opened_sessions);
-                std::rc::Rc::new(move |session_id| opened_sessions.borrow_mut().push(session_id))
+                std::rc::Rc::new(move |target| {
+                    opened_sessions
+                        .borrow_mut()
+                        .push(target.conversation_id.unwrap_or_default())
+                })
             },
             ..crate::widget::Actions::stub()
         };

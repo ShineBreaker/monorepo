@@ -39,25 +39,21 @@ impl SettingsPage {
 /// 校验并规范化 `[backends.alma].url`：仅允许 loopback `http://`，自动补齐尾斜杠。
 /// 规则与 core 的配置校验一致，失焦时在此先报错，避免把非法值传给保存。
 pub fn validate_loopback_url(value: &str) -> Result<String, String> {
-    let trimmed = value.trim();
-    let invalid = || i18n::t("wt.settings.url_invalid");
-    let mut url = url::Url::parse(trimmed).map_err(|_| invalid())?;
-    let loopback = url
-        .host_str()
-        .is_some_and(|host| host == "127.0.0.1" || host == "localhost" || host == "[::1]");
-    if url.scheme() != "http"
-        || !loopback
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-        || url.query().is_some()
-    {
-        return Err(invalid());
-    }
-    if !url.path().ends_with('/') {
-        url.path_segments_mut().map_err(|_| invalid())?.push("");
-    }
-    Ok(url.to_string())
+    let mut values = toml::Table::new();
+    values.insert("url".to_owned(), toml::Value::String(value.to_owned()));
+    bot_glance_alma_adapter::backend_config_schema()
+        .validate(&values)
+        .map_err(|_| i18n::t("wt.settings.url_invalid"))?
+        .get("url")
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| i18n::t("wt.settings.url_invalid"))
+}
+
+/// 校验 DS-Bot 连接字段共用的 loopback HTTP 基址，不耦合到某个后端 schema。
+pub fn validate_loopback_http_base_url(value: &str) -> Result<String, String> {
+    bot_glance_backend_api::normalize_loopback_http_base_url(value)
+        .map_err(|_| i18n::t("wt.settings.url_invalid"))
 }
 
 /// 后端卡片顶部的紧凑状态胶囊样式等级。
@@ -308,6 +304,10 @@ mod tests {
         assert_eq!(
             validate_loopback_url("http://[::1]:23001").unwrap(),
             "http://[::1]:23001/"
+        );
+        assert_eq!(
+            validate_loopback_http_base_url("http://localhost:17830").unwrap(),
+            "http://localhost:17830/"
         );
         for bad in [
             "",

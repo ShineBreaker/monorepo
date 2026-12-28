@@ -81,7 +81,7 @@ bot-glance does not load or edit this section. The following legacy schema summa
 | `backends.alma.url` | loopback `http://` URL (`"http://127.0.0.1:23001/"`) | Immediate after reload | Only `127.0.0.1`, `localhost` or `[::1]`; no credentials/query/fragment; trailing slash is normalized. |
 | `backends.<id>` | table (`enabled = false`) | Immediate after reload | Extension backends use a lowercase ASCII kebab-case id of at most 32 bytes. `enabled` is common; other keys are retained for adapter configuration. Built-in ids are reserved. |
 
-Native settings saves use `Config::save_full`, preserving unknown sections and existing positions. Extension tables round-trip through this shared configuration, but extension-specific validation and settings UI are not yet implemented.
+Native settings saves use `Config::save_full`, preserving unknown sections and existing positions. Each registered adapter owns a `BackendConfigSchema` describing its fields, types, required/default values and supported constraints; the shared API validator normalizes defaults, validates known values and preserves unknown keys. The application validates the built-in DSH and Alma sections when composing the backend registry. Extension tables round-trip, but dynamic adapter discovery and generic extension settings UI are not implemented.
 
 ### Hot Reload Behavior
 

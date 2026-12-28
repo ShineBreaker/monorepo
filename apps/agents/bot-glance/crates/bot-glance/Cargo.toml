@@ -21,7 +21,10 @@ blur-fallback = []
 cc = "1"
 
 [dependencies]
+bot-glance-backend-api = { path = "../bot-glance-backend-api" }
+bot-glance-alma-adapter = { path = "../bot-glance-alma-adapter" }
 bot-glance-core = { path = "../bot-glance-core" }
+bot-glance-dsh-adapter = { path = "../bot-glance-dsh-adapter" }
 gtk4 = { version = "0.11", features = ["v4_12", "v4_20"] }
 gdk4-wayland-sys = { version = "0.11", features = ["v4_18"] }
 gio = { version = "0.22", features = ["v2_80"] }

@@ -4,7 +4,10 @@
 
 The repository is a Cargo Workspace:
 
-- `crates/bot-glance-core` — GUI-free core library (`config`, `auth`, `retry`, `dsh_client`, `session_tracker`, `ds_bot`, `i18n`, `ui_state`, `status`, `pet`, `pet_assets`, `backend`).
+- `crates/bot-glance-backend-api` — stable multi-backend Port, domain types and adapter config schema/validation contract.
+- `crates/bot-glance-backend-testkit` — API-only black-box Port contract assertions shared by every adapter; core manager registration and shutdown behavior has separate core tests.
+- `crates/bot-glance-core` — GUI-free core library (`config`, `auth`, `retry`, existing DSH/DS-Bot client services, `session_tracker`, `i18n`, `ui_state`, `status`, `pet`, `pet_assets`, `backend`); the manager depends only on shared Port types.
+- `crates/bot-glance-dsh-adapter` and `crates/bot-glance-alma-adapter` — independent protocol translation and adapter-owned config schema crates; neither depends on the other.
 - `crates/bot-glance` — GTK4 desktop binary (`bot-glance`): pet/badge, tray, Quick Prompt, native settings, multi-backend runtime and the `dsh://` frontend launcher. The DSH WebKit6 frontend lives in `apps/agents/dsh-glance/`.
 - `apps/agents/dsh-glance/plugins/` — DSH appearance and DS-Bot UI plugins; this separate project owns their WebKit host integration.
 - `plugins/bot-glance-alma-plugin` — zero-third-party-dependency Alma bridge (`manifest.json` + `main.ts`), exposing `pet_notify` / `pet_express` to Alma bots and translating them to core `PetAction::{Say, Emote, Remind}`; it runs on Alma's bundled Bun.
@@ -48,13 +51,13 @@ just pkg-rpm                   # Build an .rpm on Fedora 44
 just pkg-appimage              # Build an AppImage on Ubuntu 26.04
 just release-check             # Verify workspace version across Cargo.toml/Cargo.lock/plugins
 just release-bump X.Y.Z        # Synchronize workspace version, plugins and Cargo.lock
-just test-plugin               # All three bundled plugins' contract tests + i18n self-test
+just test-plugin               # Bundled Alma plugin contract tests + i18n self-test
 ```
 
 Plugin tests and the release metadata checker (also used by CI):
 
 ```sh
-just test-plugin              # node --test plugins/bot-glance-{dsh,dsbot,alma}-plugin/test/*.test.mjs + i18n self-test
+just test-plugin              # node --test plugins/bot-glance-alma-plugin/test/*.test.mjs + i18n self-test
 node scripts/release.mjs check --tag vX.Y.Z
 ```
 
@@ -67,13 +70,13 @@ cargo check -p bot-glance --no-default-features --features blur-fallback
 ## Code Quality Gates
 
 - **Clippy lints (workspace `Cargo.toml` `[workspace.lints.clippy]`)**: Denies `undocumented_unsafe_blocks`, `missing_safety_doc`, `allow_attributes_without_reason`, `dbg_macro`, `await_holding_lock`, and `fn_params_excessive_bools` (`clippy.toml` allows `unwrap`/`expect`/`println` in tests).
-- **Workspace boundaries (`scripts/check-module-boundaries.mjs`)**: Enforces that `crates/bot-glance-core` has zero GTK/WebKit/GStreamer/UI/TUI dependencies and source references, that desktop domain modules (`pet/{config,flow,geometry,physics,watch}.rs`) never depend back on GTK/WebKit/GLib/GIO/`gtk4-layer-shell`/widget/main_window/tray, and that the workspace has no `tui/` directory, TUI dependency, TUI i18n catalog or `crate::tui` references.
+- **Workspace boundaries (`scripts/check-module-boundaries.mjs`)**: Enforces one-way backend crate dependencies (API/core do not depend on concrete adapters, adapter crates cannot depend on one another, and the conformance testkit depends on the shared API), keeps `BackendManager` on `BackendPort`, rejects concrete backend branches in the generic window router, prevents core from importing GUI/WebKit/GStreamer/TUI dependencies, prevents desktop domain modules (`pet/{config,flow,geometry,physics,watch}.rs`) from depending back on GTK/WebKit/GLib/GIO/`gtk4-layer-shell`/widget/main_window/tray, and rejects `tui/` remnants. Existing DSH bridge / DS-Bot services remain in core and are explicitly tracked for later migration.
 - **Private file writes (`scripts/check-private-write-contract.mjs`)**: Enforces exclusive `0600` temp-file creation, sync, atomic rename, and failure cleanup across Rust and JS config/credential writers.
 - **i18n guard (`scripts/check-i18n.mjs`)**: Verifies bilingual dictionary key/placeholder parity across Rust (`crates/bot-glance-core/src/i18n/locales`, 5 groups × 2 locales, no `tui` group) and blocks hardcoded user-facing strings (with exact allowlist entries in `scripts/i18n-allowlist.json`). DSH plugin localization is checked by the standalone `dsh-glance` project.
 
 ### Rust test coverage
 
-The offline workspace tests cover `bot-glance-core` domain logic (config/defaults including `[backends]` and `Config::save_full`, auth/permissions, retry backoff, DSH client and mux subscribe/observe/fallback, session tracker events, DS-Bot mock HTTP/SSE, UI hint state, work-state reduction, pet assets/JSONC, backend contracts, a shared DSH/Alma conformance suite, `BackendManager`, `DshBackend` event bridge, and `AlmaBackend` HTTP/WS/Unix-socket adapters with mock servers) and `bot-glance` desktop logic (companion widget, Quick Prompt target routing, pet physics/geometry/flow, tray menu visibility, native settings pages/model and loopback URL validation, file watch, debug flags, and style). Live Wayland checks remain `#[ignore]` tests in the appropriate project (`just test-live`, `just test-blur`).
+ The offline workspace tests cover config/defaults and `Config::save_full`, auth/permissions, retry backoff, DSH client and mux subscribe/observe/fallback, session tracking, DS-Bot mock HTTP/SSE, UI hint state, work-state reduction, pet assets/JSONC, shared backend schema rules and DSH/Alma Port conformance, separate `BackendManager` registration/subscription tests, DSH bridge and Alma HTTP/WS/Unix-socket adapters with mock servers, plus desktop companion/widget behavior and generic `BackendWindowRouter` target dispatch. Live Wayland checks remain `#[ignore]` tests (`just test-live`, `just test-blur`).
 
 ## Live Desktop Testing
 

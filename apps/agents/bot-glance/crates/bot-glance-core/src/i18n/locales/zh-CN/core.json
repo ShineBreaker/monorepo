@@ -17,6 +17,7 @@
   "core.backend.duplicate_registration": "后端 {backend} 重复注册",
   "core.backend.not_registered": "后端 {backend} 未注册",
   "core.alma.open_failed": "打开 Alma 窗口失败：{reason}",
+  "core.backend_window.unavailable": "{backend} 窗口当前不可用。",
   "core.alma.no_display": "没有可用的图形显示",
   "core.alma.no_handler": "未找到 alma:// 链接处理程序",
   "core.dsh_frontend.unsupported": "不支持的 DSH 前端：{frontend}",

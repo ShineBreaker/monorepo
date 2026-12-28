@@ -5,16 +5,17 @@
 //! - BotClient：列出 DS-Bot 列表并附加默认 DSH Workspace 会话入口；消息按目标路由到
 //!   DS-Bot 本地 API 或 DSH 会话桥。
 
-use super::alma::http_get_sync_with_headers;
-use super::{
-    ActionResponse, Attachment, BackendAdapter, BackendCapabilities, BackendDetection,
-    BackendError, BackendId, BotClient, BotEvent, BotEventStream, BotProfile, BotRunState,
-    HistoryMessage, HistoryPage, MessageRole, PluginInstaller, PluginState, StreamKind,
-};
-use crate::config::Config;
-use crate::ds_bot::{self, DsBotEndpoint};
-use crate::{auth, dsh_client};
 use async_channel::Sender;
+use bot_glance_backend_api::{
+    ActionResponse, Attachment, BackendAdapter, BackendCapabilities, BackendConfigSchema,
+    BackendDetection, BackendError, BackendId, BotClient, BotEvent, BotEventStream, BotProfile,
+    BotRunState, HistoryMessage, HistoryPage, MessageRole, PluginInstaller, PluginState,
+    StreamKind,
+};
+use bot_glance_core::backend::http::http_get_sync_with_headers;
+use bot_glance_core::config::Config;
+use bot_glance_core::ds_bot::{self, DsBotEndpoint};
+use bot_glance_core::{auth, dsh_client};
 use serde_json::Value;
 use std::fs;
 use std::net::{TcpStream, ToSocketAddrs};
@@ -26,6 +27,11 @@ use url::Url;
 
 /// 默认 DSH Workspace 会话入口的 bot id。
 pub const WORKSPACE_BOT_ID: &str = "workspace";
+
+/// DSH currently has no adapter-owned fields under [backends.dsh].
+pub fn backend_config_schema() -> BackendConfigSchema {
+    BackendConfigSchema::default()
+}
 /// 默认 DSH Workspace 会话入口的别名。
 const WORKSPACE_ALIAS: &str = "dsh";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -133,6 +139,12 @@ impl std::fmt::Debug for DshBackend {
 impl DshBackend {
     /// 从应用配置构造适配器。
     pub fn from_config(config: &Config) -> Result<Self, BackendError> {
+        let values = toml::Value::try_from(&config.backends.dsh)
+            .map_err(|error| BackendError::InvalidInput(error.to_string()))?;
+        let values = values
+            .as_table()
+            .expect("backend config serializes to a table");
+        backend_config_schema().validate(values)?;
         Self::with_options(DshOptions::from_config(config))
     }
 
@@ -226,6 +238,10 @@ impl BackendAdapter for DshBackend {
 
     fn display_name(&self) -> &str {
         "DSH"
+    }
+
+    fn config_schema(&self) -> BackendConfigSchema {
+        backend_config_schema()
     }
 
     fn capabilities(&self) -> BackendCapabilities {
@@ -608,7 +624,9 @@ fn stream_delta_from_work_event(raw: &dsh_client::WorkEvent) -> Option<BotEvent>
         StreamKind::Text
     };
     Some(BotEvent::StreamDelta {
+        backend: BackendId::Dsh,
         run_id: raw.session_id.clone(),
+        conversation_id: Some(raw.session_id.clone()),
         kind,
         chunk,
     })
@@ -682,8 +700,16 @@ fn ds_bot_response_delta(bot_id: &str, response: &Value) -> Option<BotEvent> {
         .map(str::trim)
         .filter(|text| !text.is_empty())?
         .to_owned();
+    let conversation_id = ["sessionId", "session_id"]
+        .iter()
+        .find_map(|key| response.get(*key).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
     Some(BotEvent::StreamDelta {
+        backend: BackendId::Dsh,
         run_id,
+        conversation_id,
         kind: StreamKind::Text,
         chunk,
     })
@@ -764,8 +790,8 @@ fn sync_ds_bot_count(endpoint: &DsBotEndpoint) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::BackendPort;
-    use crate::config::Config;
+    use bot_glance_backend_api::{BackendPort, BackendRegistration};
+    use bot_glance_core::config::Config;
     use std::fs;
     use std::io::{Read, Write};
     use std::path::Path;
@@ -912,7 +938,12 @@ mod tests {
         if method == "POST" && path.ends_with("/messages") {
             return (
                 200,
-                serde_json::json!({"ok": true, "runId": "run-1", "text": "pong"}),
+                serde_json::json!({
+                    "ok": true,
+                    "runId": "run-1",
+                    "sessionId": "session-bot-1",
+                    "text": "pong"
+                }),
             );
         }
         if method == "POST" && path.ends_with("/cancel") {
@@ -1163,11 +1194,11 @@ mod tests {
 
     #[test]
     fn bridge_event_to_bot_events_maps_states_and_stream_deltas() {
-        let session_event = |event: crate::dsh_client::SessionEvent| {
-            bridge_event_to_bot_events(&crate::dsh_client::BridgeEvent::Session(event))
+        let session_event = |event: bot_glance_core::dsh_client::SessionEvent| {
+            bridge_event_to_bot_events(&bot_glance_core::dsh_client::BridgeEvent::Session(event))
         };
         assert_eq!(
-            session_event(crate::dsh_client::SessionEvent::Working {
+            session_event(bot_glance_core::dsh_client::SessionEvent::Working {
                 session_id: "s1".to_string(),
                 title: Some("fix".to_string()),
             }),
@@ -1179,7 +1210,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            session_event(crate::dsh_client::SessionEvent::NeedsInput {
+            session_event(bot_glance_core::dsh_client::SessionEvent::NeedsInput {
                 session_id: "s1".to_string(),
                 title: None,
                 summary: "choose one".to_string(),
@@ -1192,7 +1223,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            session_event(crate::dsh_client::SessionEvent::Done {
+            session_event(bot_glance_core::dsh_client::SessionEvent::Done {
                 session_id: "s1".to_string(),
                 title: None,
             }),
@@ -1204,7 +1235,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            session_event(crate::dsh_client::SessionEvent::Error {
+            session_event(bot_glance_core::dsh_client::SessionEvent::Error {
                 session_id: "s1".to_string(),
                 title: None,
                 message: "boom".to_string(),
@@ -1217,7 +1248,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            session_event(crate::dsh_client::SessionEvent::Removed {
+            session_event(bot_glance_core::dsh_client::SessionEvent::Removed {
                 session_id: "s1".to_string(),
             }),
             vec![BotEvent::StatusChanged {
@@ -1229,18 +1260,20 @@ mod tests {
         );
 
         let work_event = |event_type: &str, data: Value| {
-            bridge_event_to_bot_events(&crate::dsh_client::BridgeEvent::Work(
-                crate::dsh_client::WorkStreamMsg::Event(crate::dsh_client::WorkEvent {
-                    session_id: "s1".to_string(),
-                    meta: crate::dsh_client::SessionMeta {
+            bridge_event_to_bot_events(&bot_glance_core::dsh_client::BridgeEvent::Work(
+                bot_glance_core::dsh_client::WorkStreamMsg::Event(
+                    bot_glance_core::dsh_client::WorkEvent {
                         session_id: "s1".to_string(),
-                        origin: None,
-                        delegation_depth: None,
+                        meta: bot_glance_core::dsh_client::SessionMeta {
+                            session_id: "s1".to_string(),
+                            origin: None,
+                            delegation_depth: None,
+                        },
+                        event_type: event_type.to_string(),
+                        seq: 1,
+                        data,
                     },
-                    event_type: event_type.to_string(),
-                    seq: 1,
-                    data,
-                }),
+                ),
             ))
         };
         assert_eq!(
@@ -1256,7 +1289,9 @@ mod tests {
                 })
             ),
             vec![BotEvent::StreamDelta {
+                backend: BackendId::Dsh,
                 run_id: "s1".to_string(),
+                conversation_id: Some("s1".to_string()),
                 kind: StreamKind::Text,
                 chunk: "hello world".to_string(),
             }]
@@ -1264,7 +1299,9 @@ mod tests {
         assert_eq!(
             work_event("message/delta", serde_json::json!({ "delta": "lo" })),
             vec![BotEvent::StreamDelta {
+                backend: BackendId::Dsh,
                 run_id: "s1".to_string(),
+                conversation_id: Some("s1".to_string()),
                 kind: StreamKind::Text,
                 chunk: "lo".to_string(),
             }]
@@ -1272,8 +1309,8 @@ mod tests {
         assert!(work_event("message/delta", Value::Null).is_empty());
         assert!(work_event("turn/start", serde_json::json!({})).is_empty());
         assert!(
-            bridge_event_to_bot_events(&crate::dsh_client::BridgeEvent::Work(
-                crate::dsh_client::WorkStreamMsg::Ready {
+            bridge_event_to_bot_events(&bot_glance_core::dsh_client::BridgeEvent::Work(
+                bot_glance_core::dsh_client::WorkStreamMsg::Ready {
                     session_id: "s1".to_string(),
                 }
             ))
@@ -1291,26 +1328,28 @@ mod tests {
         );
         let stream = backend.subscribe().await.expect("subscribe");
 
-        backend.publish_bridge_event(&crate::dsh_client::BridgeEvent::Session(
-            crate::dsh_client::SessionEvent::Working {
+        backend.publish_bridge_event(&bot_glance_core::dsh_client::BridgeEvent::Session(
+            bot_glance_core::dsh_client::SessionEvent::Working {
                 session_id: "session-live".to_string(),
                 title: None,
             },
         ));
-        backend.publish_bridge_event(&crate::dsh_client::BridgeEvent::Work(
-            crate::dsh_client::WorkStreamMsg::Event(crate::dsh_client::WorkEvent {
-                session_id: "session-live".to_string(),
-                meta: crate::dsh_client::SessionMeta {
+        backend.publish_bridge_event(&bot_glance_core::dsh_client::BridgeEvent::Work(
+            bot_glance_core::dsh_client::WorkStreamMsg::Event(
+                bot_glance_core::dsh_client::WorkEvent {
                     session_id: "session-live".to_string(),
-                    origin: None,
-                    delegation_depth: None,
+                    meta: bot_glance_core::dsh_client::SessionMeta {
+                        session_id: "session-live".to_string(),
+                        origin: None,
+                        delegation_depth: None,
+                    },
+                    event_type: "assistant/message".to_string(),
+                    seq: 7,
+                    data: serde_json::json!({
+                        "message": {"content": [{"type": "text", "text": "streamed"}]}
+                    }),
                 },
-                event_type: "assistant/message".to_string(),
-                seq: 7,
-                data: serde_json::json!({
-                    "message": {"content": [{"type": "text", "text": "streamed"}]}
-                }),
-            }),
+            ),
         ));
         assert_eq!(
             next_event(&stream).await,
@@ -1324,7 +1363,9 @@ mod tests {
         assert_eq!(
             next_event(&stream).await,
             BotEvent::StreamDelta {
+                backend: BackendId::Dsh,
                 run_id: "session-live".to_string(),
+                conversation_id: Some("session-live".to_string()),
                 kind: StreamKind::Text,
                 chunk: "streamed".to_string(),
             }
@@ -1346,7 +1387,9 @@ mod tests {
         assert_eq!(
             next_event(&stream).await,
             BotEvent::StreamDelta {
+                backend: BackendId::Dsh,
                 run_id: "run-1".to_string(),
+                conversation_id: Some("session-bot-1".to_string()),
                 kind: StreamKind::Text,
                 chunk: "pong".to_string(),
             }
@@ -1412,9 +1455,8 @@ mod tests {
             temp_dir("conformance-config").join("launch-url"),
         );
         let registered: Arc<dyn BackendPort> =
-            Arc::new(crate::backend::BackendRegistration::new(Arc::new(backend)));
-
-        crate::backend::conformance::assert_backend_conformance(registered, BackendId::Dsh).await;
+            Arc::new(BackendRegistration::new(Arc::new(backend)));
+        bot_glance_backend_testkit::assert_backend_conformance(registered, BackendId::Dsh).await;
     }
 
     #[test]

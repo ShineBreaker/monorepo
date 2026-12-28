@@ -15,6 +15,7 @@ pub mod settings;
 pub mod style;
 pub mod tray;
 pub mod widget;
+pub mod window_router;
 pub mod window_types;
 
 use crate::dsh_client::{BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
@@ -827,12 +828,20 @@ fn shared_actions(_application: &gtk4::Application) -> widget::Actions {
         }),
         // 每次现读 CONFIG：热重载后无需重建界面，绑定开关的状态立即反映到按钮与菜单上。
         ds_bot_bound: Rc::new(|| current_config().pet.ds_bot_bound()),
-        open_session: Rc::new(|session_id| open_dsh_session(&session_id)),
         open_settings: Rc::new(|| settings::open_settings(settings::SettingsPage::Backends)),
         open_settings_backends: Rc::new(|| {
             settings::open_settings(settings::SettingsPage::Backends);
         }),
         dsh_main_available: Rc::new(dsh_main_available),
+        backend_window_available: Rc::new(|backend| {
+            configured_window_router().is_available(backend)
+        }),
+        open_backend_window: Rc::new(|target| {
+            if let Err(error) = configured_window_router().open(&target) {
+                log::warn!("cannot open backend window: {error}");
+                announce_companion(&error);
+            }
+        }),
         dsh_backend_enabled: Rc::new(|| current_config().backends.dsh.enabled),
         prompt_target_state: Rc::new(|| {
             runtime()
@@ -851,10 +860,24 @@ fn shared_actions(_application: &gtk4::Application) -> widget::Actions {
                 on_done();
             }
         }),
-        open_alma_thread: Rc::new(|thread_id| {
-            open_alma_window(thread_id.as_deref());
-        }),
     }
+}
+
+fn configured_window_router() -> window_router::BackendWindowRouter {
+    let config = current_config();
+    let mut router = window_router::BackendWindowRouter::default();
+    for launcher in [
+        Rc::new(window_router::dsh::DshWindowLauncher {
+            frontend: config.dsh.frontend.clone(),
+            enabled: config.backends.dsh.enabled,
+        }) as Rc<dyn window_router::BackendWindowLauncher>,
+        Rc::new(window_router::alma::AlmaWindowLauncher),
+    ] {
+        if let Err(error) = router.register(launcher) {
+            log::error!("cannot compose backend window launcher: {error}");
+        }
+    }
+    router
 }
 
 /// 构造 Alma 桌面深度链接：有线程 id 时直达该会话，否则只唤起并前置 Alma 主窗口。
@@ -898,7 +921,7 @@ fn launch_alma_uri(uri: &str) -> Result<(), String> {
 
 /// 经 XDG scheme handler 唤起并前置 Alma 桌面窗口（`alma.desktop` 注册了 `x-scheme-handler/alma`）。
 /// `alma://thread/<id>` 在 Alma 内部走 `menusDeliverLink`：先前置主窗口再切到对应会话。
-pub(crate) fn open_alma_window(thread_id: Option<&str>) {
+pub(crate) fn open_alma_window(thread_id: Option<&str>) -> Result<(), String> {
     let uri = alma_deep_link(thread_id);
     let result: Result<(), String> =
         launch_alma_uri(&uri).or_else(|gio_error| -> Result<(), String> {
@@ -915,12 +938,7 @@ pub(crate) fn open_alma_window(thread_id: Option<&str>) {
             });
             Ok(())
         });
-    if let Err(error) = result {
-        log::warn!("cannot open Alma window via {uri}: {error}");
-        let text = i18n::t_args("core.alma.open_failed", &[("reason", &error)]);
-        announce_companion(&text);
-        return;
-    }
+    result.map_err(|error| i18n::t_args("core.alma.open_failed", &[("reason", &error)]))?;
     // 启动请求发出后，用标准 foreign-toplevel 管理协议再显式激活 Alma 主窗口：
     // xdg-activation token 在 Alma 的异步单实例回调里会被 GDK 清掉，而该协议由合成器直接
     // 执行窗口激活（niri / sway / Hyprland 等 wlroots 系合成器均实现），不依赖特定 CLI。
@@ -936,6 +954,7 @@ pub(crate) fn open_alma_window(thread_id: Option<&str>) {
             }
         }
     });
+    Ok(())
 }
 
 /// 「打开 DSH 前端」入口可用条件：DSH 后端已启用且配置的前端受支持。

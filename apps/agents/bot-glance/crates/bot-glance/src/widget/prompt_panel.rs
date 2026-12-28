@@ -3,11 +3,12 @@
 use super::big_bang::{self, BigBangHost, ClipboardContent};
 use super::drag;
 use super::Actions;
-use crate::backend_runtime::{
-    resolve_prompt_open_target, PromptOpenTarget, PromptTarget, PromptTargetState,
-};
+#[cfg(test)]
+use crate::backend_runtime::PromptOpenTarget;
+use crate::backend_runtime::{resolve_prompt_open_target, PromptTarget, PromptTargetState};
 use crate::i18n;
 use crate::icons::{self, Icon};
+use bot_glance_core::backend::BackendId;
 use gtk4::prelude::*;
 use gtk4::{
     Align, Box, Button, EventControllerKey, Label, Orientation, PolicyType, PropagationPhase,
@@ -1232,14 +1233,15 @@ impl PromptPanel {
         self.refresh_open_button();
     }
 
-    /// 刷新「打开对应窗口」按钮的显隐与提示：Alma 目标直达其主窗口/会话，DSH 目标要求主窗口可用。
+    /// 刷新「打开对应窗口」按钮的显隐与提示：按当前目标后端的 launcher 可用性判断。
     fn refresh_open_button(&self) {
         let state = (self.actions.prompt_target_state)();
-        let target = resolve_prompt_open_target(&state, (self.actions.dsh_main_available)());
-        let tooltip = match &target {
-            Some(PromptOpenTarget::Alma { .. }) => i18n::t("wt.prompt.open_in_alma"),
-            Some(PromptOpenTarget::Dsh) => i18n::t("wt.prompt.open_in_dsh"),
+        let target = resolve_prompt_open_target(&state, &*self.actions.backend_window_available);
+        let tooltip = match target.as_ref().map(|target| target.backend) {
+            Some(BackendId::Alma) => i18n::t("wt.prompt.open_in_alma"),
+            Some(BackendId::Dsh) => i18n::t("wt.prompt.open_in_dsh"),
             None => i18n::t("wt.prompt.open_in_main"),
+            Some(BackendId::Other(_)) => i18n::t("wt.prompt.open_in_main"),
         };
         self.open_main.set_visible(target.is_some());
         self.open_main.set_tooltip_text(Some(&tooltip));
@@ -1247,15 +1249,13 @@ impl PromptPanel {
             .update_property(&[gtk4::accessible::Property::Label(&tooltip)]);
     }
 
-    /// 点击「打开对应窗口」：按当前选中的目标打开 Alma 或 DSH 窗口，而不是固定走 DSH。
+    /// 点击「打开对应窗口」：按当前目标交给后端 launcher，而不假设窗口协议。
     fn open_selected_target(&self) {
         let state = (self.actions.prompt_target_state)();
-        match resolve_prompt_open_target(&state, (self.actions.dsh_main_available)()) {
-            Some(PromptOpenTarget::Alma { thread_id }) => {
-                (self.actions.open_alma_thread)(thread_id);
-            }
-            Some(PromptOpenTarget::Dsh) => (self.actions.open_main)(),
-            None => {}
+        if let Some(target) =
+            resolve_prompt_open_target(&state, &*self.actions.backend_window_available)
+        {
+            (self.actions.open_backend_window)(target);
         }
     }
 
@@ -1506,7 +1506,7 @@ impl Drop for PromptPanel {
 mod tests {
     use super::{
         actions_for, add_unique_paths, compose_step_prompt, key_action, key_action_for, place,
-        remove_one_path, KeyAction, PromptPanel, StepAction, SIZE,
+        remove_one_path, KeyAction, PromptOpenTarget, PromptPanel, StepAction, SIZE,
     };
     use gtk4::prelude::*;
     use std::cell::Cell;
@@ -1533,7 +1533,6 @@ mod tests {
                     let bound = Rc::clone(&bound);
                     Rc::new(move || bound.get())
                 },
-                open_session: Rc::new(|_| {}),
                 ..super::Actions::stub()
             };
             let panel = PromptPanel::new(&app, actions, Rc::new(|_| {}));
@@ -1600,12 +1599,16 @@ mod tests {
                 workspace_targets: vec![(BackendId::Dsh, "workspace".to_owned())],
             }));
             let opened_dsh = Rc::new(Cell::new(0u32));
-            let opened_alma: Rc<std::cell::RefCell<Vec<Option<String>>>> =
+            let opened_targets: Rc<std::cell::RefCell<Vec<PromptOpenTarget>>> =
                 Rc::new(std::cell::RefCell::new(Vec::new()));
             let actions = super::Actions {
                 dsh_main_available: {
                     let available = Rc::clone(&dsh_available);
                     Rc::new(move || available.get())
+                },
+                backend_window_available: {
+                    let available = Rc::clone(&dsh_available);
+                    Rc::new(move |backend| backend == BackendId::Alma || available.get())
                 },
                 prompt_target_state: {
                     let state = Rc::clone(&state);
@@ -1615,9 +1618,9 @@ mod tests {
                     let opened = Rc::clone(&opened_dsh);
                     Rc::new(move || opened.set(opened.get() + 1))
                 },
-                open_alma_thread: {
-                    let opened = Rc::clone(&opened_alma);
-                    Rc::new(move |thread| opened.borrow_mut().push(thread))
+                open_backend_window: {
+                    let opened = Rc::clone(&opened_targets);
+                    Rc::new(move |target| opened.borrow_mut().push(target))
                 },
                 ..super::Actions::stub()
             };
@@ -1634,8 +1637,12 @@ mod tests {
             panel.open_main.emit_clicked();
             assert_eq!(opened_dsh.get(), 0);
             assert_eq!(
-                opened_alma.borrow().as_slice(),
-                [Some("thread-alma".to_owned())]
+                opened_targets.borrow().as_slice(),
+                [PromptOpenTarget::bot(
+                    BackendId::Alma,
+                    "alma",
+                    Some("thread-alma".to_owned())
+                )]
             );
 
             // 切换到 DSH Bot：按钮随 DSH 主窗口可用性显隐，点击走 DSH。
@@ -1653,8 +1660,11 @@ mod tests {
                 Some(crate::i18n::t("wt.prompt.open_in_dsh").as_str())
             );
             panel.open_main.emit_clicked();
-            assert_eq!(opened_dsh.get(), 1);
-            assert_eq!(opened_alma.borrow().len(), 1);
+            assert_eq!(opened_dsh.get(), 0);
+            assert_eq!(
+                opened_targets.borrow()[1],
+                PromptOpenTarget::bot(BackendId::Dsh, "ruishu", Some("sess-ruishu".to_owned()))
+            );
 
             // 自动模式跟随最近活跃的 Alma Bot，不回退成 DSH。
             state.borrow_mut().selected = PromptTarget::Auto;
@@ -1667,11 +1677,8 @@ mod tests {
             assert!(panel.open_main.get_visible());
             panel.open_main.emit_clicked();
             assert_eq!(
-                opened_alma.borrow().as_slice(),
-                [
-                    Some("thread-alma".to_owned()),
-                    Some("thread-alma".to_owned())
-                ]
+                opened_targets.borrow()[2],
+                PromptOpenTarget::bot(BackendId::Alma, "alma", Some("thread-alma".to_owned()))
             );
         });
     }

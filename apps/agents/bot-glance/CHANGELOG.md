@@ -8,6 +8,17 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+### Added
+
+- Split the backend Port and adapter config schema into `bot-glance-backend-api`, move DSH and Alma integrations into independent adapter crates, and provide a shared black-box conformance testkit.
+- Add adapter-owned config field validation and generic window-target routing for backend launchers.
+
+### Changed
+
+- Extend module-boundary and release-version checks to cover adapter crates and all Cargo Workspace package versions.
+- Keep run identifiers separate from optional conversation targets; DSH pet state remains driven by the bridge path to avoid duplicate stream updates.
+- Route per-backend event subscriptions through the manager Port instead of retaining an Alma adapter handle in the desktop runtime.
+
 ## [0.2.0] - 2026-12-28
 
 ### Changed

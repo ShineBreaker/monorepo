@@ -207,6 +207,8 @@ impl BackendsConfig {
 pub struct AlmaBackendConfig {
     pub enabled: bool,
     pub url: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, toml::Value>,
 }
 
 impl Default for AlmaBackendConfig {
@@ -214,6 +216,7 @@ impl Default for AlmaBackendConfig {
         Self {
             enabled: false,
             url: "http://127.0.0.1:23001/".to_owned(),
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -223,6 +226,8 @@ impl Default for AlmaBackendConfig {
 #[serde(default)]
 pub struct DshBackendConfig {
     pub enabled: bool,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, toml::Value>,
 }
 
 impl Default for DshConfig {
@@ -712,37 +717,12 @@ where
 
 /// 校验并规范化 `[backends.alma].url`：仅允许 loopback `http://`，自动补齐尾斜杠。
 pub(crate) fn normalize_alma_url(value: &str) -> Result<String, ConfigError> {
-    let trimmed = value.trim();
-    let mut url = Url::parse(trimmed).map_err(|_| ConfigError::OutOfRange {
-        field: "backends.alma.url",
-        message: format!("{trimmed:?} is not a valid loopback http URL"),
-    })?;
-    let loopback = url
-        .host_str()
-        .is_some_and(|host| host == "127.0.0.1" || host == "localhost" || host == "[::1]");
-    if url.scheme() != "http"
-        || !loopback
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-        || url.query().is_some()
-    {
-        return Err(ConfigError::OutOfRange {
+    bot_glance_backend_api::normalize_loopback_http_base_url(value).map_err(|error| {
+        ConfigError::OutOfRange {
             field: "backends.alma.url",
-            message: format!(
-                "{trimmed:?} must be a loopback http URL without credentials or query"
-            ),
-        });
-    }
-    if !url.path().ends_with('/') {
-        url.path_segments_mut()
-            .map_err(|_| ConfigError::OutOfRange {
-                field: "backends.alma.url",
-                message: format!("{trimmed:?} cannot be used as a base URL"),
-            })?
-            .push("");
-    }
-    Ok(url.to_string())
+            message: error.to_string(),
+        }
+    })
 }
 
 /// 应用配置目录（与凭据文件同一个目录）下的 `config.toml`。
@@ -1800,6 +1780,12 @@ enabled = true
 x = 11
 y = 22
 
+[backends.alma]
+future_endpoint = "http://127.0.0.1:24500/"
+
+[backends.dsh]
+future_mode = "bridge-v2"
+
 [future]
 flag = true
 "#,
@@ -1838,7 +1824,15 @@ flag = true
             document["backends"]["alma"]["url"].as_str(),
             Some("http://127.0.0.1:23001/")
         );
+        assert_eq!(
+            document["backends"]["alma"]["future_endpoint"].as_str(),
+            Some("http://127.0.0.1:24500/")
+        );
         assert_eq!(document["backends"]["dsh"]["enabled"].as_bool(), Some(true));
+        assert_eq!(
+            document["backends"]["dsh"]["future_mode"].as_str(),
+            Some("bridge-v2")
+        );
         assert_eq!(
             document["backends"]["minimax-code"]["enabled"].as_bool(),
             Some(true)
@@ -1860,6 +1854,14 @@ flag = true
         let reloaded = Config::load_from_path_with_env(&path, |_| None).expect("reload");
         assert_eq!(reloaded.backends.default_backend, "alma");
         assert_eq!(reloaded.backends.alma.url, "http://127.0.0.1:23001/");
+        assert_eq!(
+            reloaded.backends.alma.extra["future_endpoint"].as_str(),
+            Some("http://127.0.0.1:24500/")
+        );
+        assert_eq!(
+            reloaded.backends.dsh.extra["future_mode"].as_str(),
+            Some("bridge-v2")
+        );
         assert!(reloaded.backends.additional["minimax-code"].enabled);
         assert_eq!(reloaded.pet.positions["main"].x, 11);
 

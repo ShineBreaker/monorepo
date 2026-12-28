@@ -40,6 +40,7 @@ use crate::backend_runtime::{PromptTarget, PromptTargetState};
 use crate::config::{self, WidgetConfig};
 use crate::dsh_client::SessionEvent;
 use crate::i18n;
+use crate::window_router::BackendWindowTarget;
 use crate::window_types::BridgeSnapshot;
 use bot_glance_core::backend::{BackendId, BotEvent, BotRunState, PetAction};
 use gtk4::prelude::*;
@@ -83,14 +84,16 @@ pub struct Actions {
     pub new_chat: Rc<dyn Fn()>,
     /// 当前是否绑定了 DS-Bot；绑定后会话由 DS-Bot 管理，界面不再提供「新建对话」。
     pub ds_bot_bound: Rc<dyn Fn() -> bool>,
-    /// 打开主窗口并直达某个会话（点提醒条）。
-    pub open_session: Rc<dyn Fn(String)>,
     /// 打开原生设置中心。
     pub open_settings: Rc<dyn Fn()>,
     /// 直接打开原生设置中心的后端设置页。
     pub open_settings_backends: Rc<dyn Fn()>,
     /// 配置的 DSH 外部前端是否受支持且 DSH 后端已启用。
     pub dsh_main_available: Rc<dyn Fn() -> bool>,
+    /// 某后端是否有可用桌面窗口 launcher。
+    pub backend_window_available: Rc<dyn Fn(BackendId) -> bool>,
+    /// 通过统一目标路由器打开后端窗口。
+    pub open_backend_window: Rc<dyn Fn(BackendWindowTarget)>,
     /// DSH 后端开关是否启用（徽章按它决定是否呈现 DSH 连接态）。
     pub dsh_backend_enabled: Rc<dyn Fn() -> bool>,
     /// Quick Prompt 目标状态（已启用后端、Bot 列表与当前选中目标）。
@@ -99,8 +102,6 @@ pub struct Actions {
     pub select_prompt_target: Rc<dyn Fn(PromptTarget)>,
     /// 静默刷新已启用后端的 Bot 列表，并在完成后回调 UI 更新下拉项。
     pub refresh_prompt_targets: RefreshPromptTargetsFn,
-    /// 打开 Alma 主窗口并前置；带线程 id 时直达对应会话（Toast 与 Quick Prompt 共用）。
-    pub open_alma_thread: Rc<dyn Fn(Option<String>)>,
 }
 
 impl Actions {
@@ -113,15 +114,15 @@ impl Actions {
             submit_targeted_prompt: Rc::new(|_, _, _| Ok(())),
             new_chat: Rc::new(|| {}),
             ds_bot_bound: Rc::new(|| false),
-            open_session: Rc::new(|_| {}),
             open_settings: Rc::new(|| {}),
             open_settings_backends: Rc::new(|| {}),
             dsh_main_available: Rc::new(|| false),
+            backend_window_available: Rc::new(|_| false),
+            open_backend_window: Rc::new(|_| {}),
             dsh_backend_enabled: Rc::new(|| false),
             prompt_target_state: Rc::new(PromptTargetState::default),
             select_prompt_target: Rc::new(|_| {}),
             refresh_prompt_targets: Rc::new(|done| done()),
-            open_alma_thread: Rc::new(|_| {}),
         }
     }
 }
@@ -391,14 +392,13 @@ impl Widget {
                 } else {
                     self.bot_states.borrow_mut().insert(key, *state);
                     let bot_name = self.bot_display_name(*backend, bot_id);
-                    let thread_id = (*backend == BackendId::Alma)
-                        .then(|| crate::runtime().and_then(|runtime| runtime.dm_thread_for(bot_id)))
-                        .flatten();
+                    let conversation_id = crate::runtime()
+                        .and_then(|runtime| runtime.conversation_for(*backend, bot_id));
                     if let Some(notice) = toast::notice_from_bot(
                         *backend,
                         &bot_name,
                         bot_id,
-                        thread_id.as_deref(),
+                        conversation_id.as_deref(),
                         *state,
                         summary,
                         self.config.borrow().done_toast_secs,
@@ -440,8 +440,7 @@ impl Widget {
                         bot.backend == backend
                             && (bot.bot_id == bot_id
                                 || bot.slug == bot_id
-                                || (backend == BackendId::Alma
-                                    && bot.dm_thread_id.as_deref() == Some(bot_id)))
+                                || bot.dm_thread_id.as_deref() == Some(bot_id))
                     })
                     .map(|bot| bot.name)
             })
@@ -1580,7 +1579,6 @@ mod tests {
             }),
             new_chat: Rc::new(|| {}),
             ds_bot_bound: Rc::new(|| false),
-            open_session: Rc::new(|_| {}),
             ..Actions::stub()
         };
         // 悬浮窗出现之前，先把它将要占的那块屏幕截下来。

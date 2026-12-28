@@ -2602,10 +2602,9 @@ async function runRepositoryCheck() {
   const rawScopes = new Map();
   const scannedFiles = new Set();
   const rustModels = new Map();
-  const rustFiles = [
-    ...walkFiles(join(ROOT, 'crates/bot-glance-core/src'), '.rs'),
-    ...walkFiles(join(ROOT, 'crates/bot-glance/src'), '.rs'),
-  ].sort();
+  const rustFiles = walkFiles(join(ROOT, 'crates'), '.rs')
+    .filter((path) => path.split('/').includes('src'))
+    .sort();
   for (const abs of rustFiles) {
     const file = relPath(abs);
     scannedFiles.add(file);

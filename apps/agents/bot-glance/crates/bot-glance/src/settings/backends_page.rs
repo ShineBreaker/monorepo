@@ -413,7 +413,7 @@ impl BackendsPage {
             config.backends.default_bot_id = bot_id.clone();
             // 选择 DSH 下的具体 DS-Bot 时同步更新桥接默认绑定；选原生工作区则解绑。
             if backend == BackendId::Dsh {
-                if bot_id == bot_glance_core::backend::dsh::WORKSPACE_BOT_ID {
+                if bot_id == bot_glance_dsh_adapter::WORKSPACE_BOT_ID {
                     config.pet.ds_bot_enabled = false;
                     config.pet.ds_bot_id.clear();
                 } else {
@@ -1267,7 +1267,7 @@ fn wire_ds_bot_endpoint_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, err
             let normalized = if trimmed.is_empty() {
                 String::new()
             } else {
-                match super::model::validate_loopback_url(&trimmed) {
+                match super::model::validate_loopback_http_base_url(&trimmed) {
                     Ok(url) => url,
                     Err(message) => {
                         error.set_label(&message);

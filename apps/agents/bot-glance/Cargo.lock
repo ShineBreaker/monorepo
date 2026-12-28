@@ -102,7 +102,10 @@ version = "0.2.0"
 dependencies = [
  "async-channel",
  "base64",
+ "bot-glance-alma-adapter",
+ "bot-glance-backend-api",
  "bot-glance-core",
+ "bot-glance-dsh-adapter",
  "cc",
  "futures-util",
  "gdk4-wayland-sys",
@@ -126,11 +129,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "bot-glance-alma-adapter"
+version = "0.2.0"
+dependencies = [
+ "async-channel",
+ "bot-glance-backend-api",
+ "bot-glance-backend-testkit",
+ "bot-glance-core",
+ "futures-util",
+ "log",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "toml",
+ "url",
+]
+
+[[package]]
+name = "bot-glance-backend-api"
+version = "0.2.0"
+dependencies = [
+ "async-channel",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+ "url",
+]
+
+[[package]]
+name = "bot-glance-backend-testkit"
+version = "0.2.0"
+dependencies = [
+ "bot-glance-backend-api",
+ "tokio",
+]
+
+[[package]]
 name = "bot-glance-core"
 version = "0.2.0"
 dependencies = [
  "async-channel",
  "base64",
+ "bot-glance-backend-api",
  "futures-util",
  "libc",
  "log",
@@ -140,6 +183,21 @@ dependencies = [
  "sha2",
  "tokio",
  "tokio-tungstenite",
+ "toml",
+ "url",
+]
+
+[[package]]
+name = "bot-glance-dsh-adapter"
+version = "0.2.0"
+dependencies = [
+ "async-channel",
+ "bot-glance-backend-api",
+ "bot-glance-backend-testkit",
+ "bot-glance-core",
+ "reqwest",
+ "serde_json",
+ "tokio",
  "toml",
  "url",
 ]

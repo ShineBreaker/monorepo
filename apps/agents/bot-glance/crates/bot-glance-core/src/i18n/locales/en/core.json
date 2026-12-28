@@ -17,6 +17,7 @@
   "core.backend.duplicate_registration": "Backend {backend} is registered more than once",
   "core.backend.not_registered": "Backend {backend} is not registered",
   "core.alma.open_failed": "Failed to open Alma: {reason}",
+  "core.backend_window.unavailable": "The {backend} window is unavailable.",
   "core.alma.no_display": "No graphical display available",
   "core.alma.no_handler": "No handler registered for alma://",
   "core.dsh_frontend.unsupported": "Unsupported DSH frontend: {frontend}",

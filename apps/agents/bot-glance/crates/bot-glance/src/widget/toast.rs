@@ -1,6 +1,7 @@
 //! 会话提醒条：等回答、出错、完成时在徽章旁弹出一枚紧凑浮条。
 
 use super::Actions;
+use super::BackendWindowTarget;
 use crate::dsh_client::SessionEvent;
 use crate::i18n;
 use crate::icons::{self, Icon};
@@ -59,7 +60,7 @@ pub(crate) struct Notice {
     /// 多后端事件的来源后端；`None` 表示 DSH 桥的会话提醒。
     pub backend: Option<BackendId>,
     /// Alma 私有线程 id；点击提醒条时传给 `activate_thread`。
-    pub thread_id: Option<String>,
+    pub conversation_id: Option<String>,
 }
 
 /// 把一条粘滞提醒压入队列（同 session 去重），超限时淘汰最旧条目。
@@ -87,7 +88,7 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             kind: NoticeKind::NeedsInput,
             auto_hide: None,
             backend: None,
-            thread_id: None,
+            conversation_id: Some(session_id.clone()),
         }),
         SessionEvent::Error {
             session_id,
@@ -100,7 +101,7 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             kind: NoticeKind::Error,
             auto_hide: None,
             backend: None,
-            thread_id: None,
+            conversation_id: Some(session_id.clone()),
         }),
         SessionEvent::Done { session_id, title } => (done_toast_secs > 0).then(|| Notice {
             session_id: session_id.clone(),
@@ -109,7 +110,7 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             kind: NoticeKind::Done,
             auto_hide: Some(Duration::from_secs(done_toast_secs)),
             backend: None,
-            thread_id: None,
+            conversation_id: Some(session_id.clone()),
         }),
         SessionEvent::Working { .. } | SessionEvent::Removed { .. } => None,
     }
@@ -125,14 +126,14 @@ pub(crate) fn notice_from_bot(
     backend: BackendId,
     bot_name: &str,
     bot_id: &str,
-    thread_id: Option<&str>,
+    conversation_id: Option<&str>,
     state: BotRunState,
     summary: &str,
     done_toast_secs: u64,
 ) -> Option<Notice> {
     let title = non_empty(bot_name).unwrap_or_else(|| display_title(None, bot_id));
     let session_id = bot_notice_key(backend, bot_id);
-    let thread_id = thread_id.map(str::to_owned);
+    let conversation_id = conversation_id.map(str::to_owned);
     match state {
         BotRunState::NeedsInput => Some(Notice {
             session_id,
@@ -142,7 +143,7 @@ pub(crate) fn notice_from_bot(
             kind: NoticeKind::NeedsInput,
             auto_hide: None,
             backend: Some(backend),
-            thread_id,
+            conversation_id,
         }),
         BotRunState::Error => Some(Notice {
             session_id,
@@ -152,7 +153,7 @@ pub(crate) fn notice_from_bot(
             kind: NoticeKind::Error,
             auto_hide: None,
             backend: Some(backend),
-            thread_id,
+            conversation_id,
         }),
         BotRunState::Done => (done_toast_secs > 0).then(|| Notice {
             session_id,
@@ -161,7 +162,7 @@ pub(crate) fn notice_from_bot(
             kind: NoticeKind::Done,
             auto_hide: Some(Duration::from_secs(done_toast_secs)),
             backend: Some(backend),
-            thread_id,
+            conversation_id,
         }),
         BotRunState::Working | BotRunState::Idle => None,
     }
@@ -308,7 +309,7 @@ impl ToastHost {
             kind: NoticeKind::Info,
             auto_hide: Some(Duration::from_secs(10)),
             backend: None,
-            thread_id: None,
+            conversation_id: None,
         });
     }
 
@@ -653,14 +654,12 @@ impl Toast {
     fn open_session(self: &Rc<Self>) {
         let notice = self.current.borrow().clone();
         if let Some(notice) = notice.filter(|notice| !notice.session_id.is_empty()) {
-            match notice.backend {
-                // Alma：直接通过 `alma://thread/<id>` 唤起并前置 Alma 窗口；没有线程 id 时只前置主窗口，
-                // 绝不把 `alma:<bot>` 会话键当成线程 id。
-                Some(BackendId::Alma) => {
-                    (self.actions.open_alma_thread)(notice.thread_id.clone());
-                }
-                _ => (self.actions.open_session)(notice.session_id.clone()),
-            }
+            let backend = notice.backend.unwrap_or(BackendId::Dsh);
+            let target = notice.conversation_id.map_or_else(
+                || BackendWindowTarget::main(backend),
+                |conversation_id| BackendWindowTarget::conversation(backend, conversation_id),
+            );
+            (self.actions.open_backend_window)(target);
         }
         self.close_current();
     }
@@ -743,7 +742,7 @@ mod tests {
         assert_eq!(waiting.status, "选哪个方案？");
         assert_eq!(waiting.kind, NoticeKind::NeedsInput);
         assert_eq!(waiting.backend, Some(BackendId::Alma));
-        assert_eq!(waiting.thread_id.as_deref(), Some("thread-9"));
+        assert_eq!(waiting.conversation_id.as_deref(), Some("thread-9"));
         assert_eq!(waiting.auto_hide, None);
 
         let error = notice_from_bot(
@@ -932,7 +931,7 @@ mod tests {
             kind: NoticeKind::NeedsInput,
             auto_hide: None,
             backend: None,
-            thread_id: None,
+            conversation_id: None,
         };
         let mut sticky = Vec::new();
         for id in 0..(MAX_STICKY_NOTICES + 4) {
