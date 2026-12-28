@@ -8,6 +8,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Added
 
 - Redesigned the native settings center into six focused pages in a grouped sidebar (Backends & Plugins, Appearance, Quota & alerts, Lines, Assistant & Interaction, General & about) with 960×720 layout, icon-backed settings rows, a large pet preview with thumbnail grid, a visual quota overview with threshold marks and semantic warning/error colors, and a lines-pack reference page.
