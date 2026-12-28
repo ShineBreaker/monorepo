@@ -9,7 +9,6 @@ const SEMVER =
 const files = {
   cargo: join(ROOT, 'Cargo.toml'),
   plugin: join(ROOT, 'plugins', 'dsh-glance-plugin', 'package.json'),
-  dsbotPlugin: join(ROOT, 'plugins', 'dsh-glance-dsbot-plugin', 'package.json'),
   lock: join(ROOT, 'Cargo.lock'),
   changelog: join(ROOT, 'CHANGELOG.md'),
 };
@@ -36,7 +35,6 @@ function checkVersions() {
   const versions = {
     'Cargo.toml': readCargoVersion(),
     'plugins/dsh-glance-plugin/package.json': JSON.parse(readFileSync(files.plugin, 'utf8')).version,
-    'plugins/dsh-glance-dsbot-plugin/package.json': JSON.parse(readFileSync(files.dsbotPlugin, 'utf8')).version,
     'Cargo.lock (dsh-glance)': readLockVersion('dsh-glance'),
   };
   for (const [source, version] of Object.entries(versions)) assertSemver(version, source);
@@ -76,17 +74,15 @@ function bump(version) {
   updateFile(files.cargo, (source) =>
     source.replace(/(\[package\][\s\S]*?^version\s*=\s*")[^"]+(")/m, `$1${version}$2`),
   );
-  for (const path of [files.plugin, files.dsbotPlugin]) {
-    updateFile(path, (source) => {
-      const json = JSON.parse(source);
-      json.version = version;
-      return `${JSON.stringify(json, null, 2)}\n`;
-    });
-  }
+  updateFile(files.plugin, (source) => {
+    const json = JSON.parse(source);
+    json.version = version;
+    return `${JSON.stringify(json, null, 2)}\n`;
+  });
   updateFile(files.lock, (source) =>
     source.replace(/(\[\[package\]\]\nname = "dsh-glance"\nversion = ")[^"]+(")/, `$1${version}$2`),
   );
-  console.log(`已将 Cargo.toml、两个插件 package.json 与 Cargo.lock 更新为 ${version}`);
+  console.log(`已将 Cargo.toml、dsh-glance-plugin 的 package.json 与 Cargo.lock 更新为 ${version}`);
 }
 function parseArgs(argv) {
   const [command, ...args] = argv;

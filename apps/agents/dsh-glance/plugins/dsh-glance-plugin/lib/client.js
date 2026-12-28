@@ -332,7 +332,7 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
         applyPaused();
 
         // 只认宿主官方设置面板；DS Bot 的设置意图对话框也带 data-shortcut-modal，
-        // 但不以 _panel 结尾，它的全屏与背景保留由 dsh-glance-dsbot-plugin 适配。
+        // 但不以 _panel 结尾，它的全屏与背景保留由 bot-glance-dsh-plugin 适配。
         const FULL_PANEL_SELECTOR = "[data-shortcut-modal='settings'][class$='_panel']";
         const resolveFullPanelHost = node => {
           if (!node) return null;

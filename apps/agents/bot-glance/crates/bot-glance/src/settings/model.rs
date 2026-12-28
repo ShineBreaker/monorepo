@@ -125,6 +125,17 @@ pub fn plugin_state_label(state: PluginState) -> String {
     }
 }
 
+/// 插件操作按钮文案：未安装/过期分别是安装与更新，其余是重新同步。
+pub fn plugin_action_label(state: PluginState) -> String {
+    match state {
+        PluginState::NotInstalled => i18n::t("wt.settings.install_plugin"),
+        PluginState::Outdated => i18n::t("wt.settings.update_plugin"),
+        PluginState::InstalledDisabled | PluginState::Active => {
+            i18n::t("wt.settings.resync_plugin")
+        }
+    }
+}
+
 /// 失败操作用户可读名称（「失败什么」）。
 pub fn operation_label(operation: &BackendOpKind) -> String {
     match operation {
@@ -361,6 +372,7 @@ mod tests {
             PluginState::Outdated,
         ] {
             assert!(!plugin_state_label(state).is_empty());
+            assert!(!plugin_action_label(state).is_empty());
         }
         let error = BackendOpError {
             operation: BackendOpKind::Enable(BackendId::Alma),

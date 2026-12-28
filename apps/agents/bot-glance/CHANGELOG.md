@@ -12,12 +12,16 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 - Split the backend Port and adapter config schema into `bot-glance-backend-api`, move DSH and Alma integrations into independent adapter crates, and provide a shared black-box conformance testkit.
 - Add adapter-owned config field validation and generic window-target routing for backend launchers.
+- The DSH backend now owns the bundled `bot-glance-dsh-plugin`: it detects the plugin from the DSH web profile's `dsh.profile.bundles` and installed version, installs or updates it with `dsh plugin --profile web add file:<dir>`, and uninstalls it with `dsh plugin --profile web remove <package>`. The plugin action button reads **Install plugin** / **Update plugin** / **Resync plugin** depending on the detected state.
 
 ### Changed
 
 - Extend module-boundary and release-version checks to cover adapter crates and all Cargo Workspace package versions.
 - Keep run identifiers separate from optional conversation targets; DSH pet state remains driven by the bridge path to avoid duplicate stream updates.
 - Route per-backend event subscriptions through the manager Port instead of retaining an Alma adapter handle in the desktop runtime.
+- Backend marks now use each project's own official icon (Alma app icon and DSH whale), embedded as assets; the Alma icon is re-cropped to fill the canvas so both marks render at the same size.
+- Tray icons now render a background-free mark from `assets/bot-glance-tray.svg` (the speech-bubble companion with a thin brand outline) instead of the full squircle app icon.
+- The bundled DSH plugin is renamed to `bot-glance-dsh-plugin` (package name, Cordis patch id/name, client module id/name and its own CSS variables/data attributes) and its version is aligned with the bot-glance release; `scripts/release.mjs` now checks and bumps it alongside the Alma plugin manifest.
 
 ### Fixed
 

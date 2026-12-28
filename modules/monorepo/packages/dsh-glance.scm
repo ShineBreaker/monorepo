@@ -107,7 +107,7 @@
              (mkdir-p (dirname png))
              (copy-file "assets/dsh-glance.svg" svg)
              (copy-file "assets/dsh-glance.png" png))))
-       ;; 外观插件与 DS-Bot 适配插件：纯 JS，只在构建期安装运行时文件，测试留在仓库。
+       ;; 外观插件：纯 JS，只在构建期安装运行时文件，测试留在仓库。
        (add-after 'install 'install-dsh-glance-plugin
          (lambda* (#:key outputs #:allow-other-keys)
            (let* ((out (assoc-ref outputs "out"))
@@ -118,17 +118,6 @@
                                     (string-append plugin "/" file)))
                        '("cordis.patch.yml" "package.json" "LICENSE"))
              (copy-recursively "plugins/dsh-glance-plugin/lib"
-                               (string-append plugin "/lib")))))
-       (add-after 'install-dsh-glance-plugin 'install-dsh-glance-dsbot-plugin
-         (lambda* (#:key outputs #:allow-other-keys)
-           (let* ((out (assoc-ref outputs "out"))
-                  (plugin (string-append out "/share/dsh-glance/dsbot-plugin")))
-             (mkdir-p (string-append plugin "/lib"))
-             (for-each (lambda (file)
-                         (copy-file (string-append "plugins/dsh-glance-dsbot-plugin/" file)
-                                    (string-append plugin "/" file)))
-                       '("cordis.patch.yml" "package.json" "LICENSE"))
-             (copy-recursively "plugins/dsh-glance-dsbot-plugin/lib"
                                (string-append plugin "/lib")))))
        (add-after 'install 'glib-or-gtk-compile-schemas
          (assoc-ref glib-or-gtk:%standard-phases 'glib-or-gtk-compile-schemas))

@@ -1,7 +1,8 @@
 //! DSH / DS-Bot 后端适配器：把 DSH bridge 与 DS-Bot 客户端封装为统一契约。
 //!
 //! - 探测：`dsh.home` / `dsh web` TCP 可达性 / `launch-url` 凭据 / DS-Bot 本地端点；
-//! - 插件：DSH 外观与 DS-Bot 页面插件由独立 `dsh-glance` 管理，本适配器不安装它们；
+//! - 插件：随包 `bot-glance-dsh-plugin` 通过 `dsh plugin --profile web add file:<dir>`
+//!   装进 DSH web profile，状态按 profile 的 bundles 与 node_modules 版本判定；
 //! - BotClient：列出 DS-Bot 列表并附加默认 DSH Workspace 会话入口；消息按目标路由到
 //!   DS-Bot 本地 API 或 DSH 会话桥。
 
@@ -28,7 +29,7 @@ use serde_json::Value;
 use std::env;
 use std::fs;
 use std::net::{TcpStream, ToSocketAddrs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -45,6 +46,12 @@ pub fn backend_config_schema() -> BackendConfigSchema {
 const WORKSPACE_ALIAS: &str = "dsh";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 const DETECT_TIMEOUT: Duration = Duration::from_secs(2);
+/// 随包 DSH 插件的目录覆盖（测试与非常规安装布局用）。
+const DSH_PLUGIN_DIR_ENV: &str = "BOT_GLANCE_DSH_PLUGIN_DIR";
+/// 插件安装进 DSH 的 web profile。
+const DSH_PROFILE: &str = "web";
+/// 随包 DSH 插件目录名（开发检出）。
+const DSH_PLUGIN_DIR_NAME: &str = "bot-glance-dsh-plugin";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
@@ -93,6 +100,8 @@ pub struct DshOptions {
     pub dsh_binary: Option<PathBuf>,
     /// 覆盖安装探针；`None` 时按本机痕迹判断。
     pub installed: Option<bool>,
+    /// 随包 `bot-glance-dsh-plugin` 目录。
+    pub plugin_dir: Option<PathBuf>,
 }
 
 impl DshOptions {
@@ -116,8 +125,33 @@ impl DshOptions {
             ds_bot,
             dsh_binary: find_dsh(),
             installed: None,
+            plugin_dir: locate_dsh_plugin_dir(),
         }
     }
+}
+
+/// 查找随包 `bot-glance-dsh-plugin` 目录：环境变量 → 安装前缀 → 源码树。
+fn locate_dsh_plugin_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os(DSH_PLUGIN_DIR_ENV).filter(|value| !value.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    let mut candidates = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("plugins")
+        .join(DSH_PLUGIN_DIR_NAME)];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(prefix) = exe.parent().and_then(|bin| bin.parent()) {
+            candidates.push(prefix.join("share/bot-glance/dsh-plugin"));
+        }
+    }
+    candidates.push(PathBuf::from("/usr/share/bot-glance/dsh-plugin"));
+    candidates.push(PathBuf::from("/usr/local/share/bot-glance/dsh-plugin"));
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("plugins").join(DSH_PLUGIN_DIR_NAME));
+    }
+    candidates
+        .into_iter()
+        .find(|dir| dir.join("package.json").is_file())
 }
 
 fn find_dsh() -> Option<PathBuf> {
@@ -344,21 +378,185 @@ impl BackendAdapter for DshBackend {
 }
 
 impl PluginInstaller for DshBackend {
-    /// DSH 外观插件已随前端迁到 dsh-glance；bot-glance 的 DSH 后端不再安装/管理插件。
+    /// 按 DSH web profile 的 bundles 与 node_modules 安装版本判定插件状态。
     fn plugin_state(&self) -> PluginState {
-        PluginState::Active
+        let Some(plugin_dir) = self.shared.options.plugin_dir.as_ref() else {
+            return PluginState::NotInstalled;
+        };
+        let Some(local) = read_package_manifest(plugin_dir) else {
+            return PluginState::NotInstalled;
+        };
+        let profile_dir = self.profile_dir();
+        let Some(manifest) = read_json_file(&profile_dir.join("package.json")) else {
+            return PluginState::NotInstalled;
+        };
+        if !profile_lists_bundle(&manifest, &local.name) {
+            return PluginState::NotInstalled;
+        }
+        let Some(installed) =
+            read_package_manifest(&profile_dir.join("node_modules").join(&local.name))
+        else {
+            return PluginState::NotInstalled;
+        };
+        if installed.version == local.version {
+            PluginState::Active
+        } else {
+            PluginState::Outdated
+        }
     }
 
     async fn enable_backend(&self) -> Result<(), BackendError> {
-        Ok(())
+        let backend = self.clone();
+        tokio::task::spawn_blocking(move || {
+            if backend.plugin_state() == PluginState::Active {
+                return Ok(());
+            }
+            backend.install_plugin()?;
+            match backend.plugin_state() {
+                PluginState::Active => Ok(()),
+                state => Err(BackendError::PluginInstallFailed(format!(
+                    "DSH plugin is still {state:?} after install"
+                ))),
+            }
+        })
+        .await
+        .map_err(|error| BackendError::PluginInstallFailed(error.to_string()))?
     }
 
     async fn disable_backend(&self) -> Result<(), BackendError> {
+        // DSH 插件没有独立的启停开关：关闭后端只断开连接，插件留在 profile 里。
         Ok(())
     }
 
     async fn uninstall_plugin(&self) -> Result<(), BackendError> {
-        Ok(())
+        let backend = self.clone();
+        tokio::task::spawn_blocking(move || backend.remove_plugin())
+            .await
+            .map_err(|error| BackendError::PluginInstallFailed(error.to_string()))?
+    }
+}
+
+struct PackageManifest {
+    name: String,
+    version: String,
+}
+
+fn read_json_file(path: &Path) -> Option<Value> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
+fn read_package_manifest(dir: &Path) -> Option<PackageManifest> {
+    let json = read_json_file(&dir.join("package.json"))?;
+    let name = json.get("name").and_then(Value::as_str)?.trim().to_owned();
+    if name.is_empty() {
+        return None;
+    }
+    let version = json
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    Some(PackageManifest { name, version })
+}
+
+/// DSH profile 的 `dsh.profile.bundles` 是否列了这个插件包。
+fn profile_lists_bundle(manifest: &Value, name: &str) -> bool {
+    manifest
+        .pointer("/dsh/profile/bundles")
+        .and_then(Value::as_array)
+        .is_some_and(|bundles| {
+            bundles
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|entry| entry == name)
+        })
+}
+
+/// 跑一条 `dsh plugin --profile web <args...>`，把非零退出与输出尾巴拼成失败原因。
+fn run_dsh_plugin(dsh: &Path, home: &Path, args: &[&str]) -> Result<(), BackendError> {
+    let output = std::process::Command::new(dsh)
+        .arg("plugin")
+        .arg("--profile")
+        .arg(DSH_PROFILE)
+        .args(args)
+        .env("DSH_HOME", home)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| {
+            BackendError::PluginInstallFailed(format!(
+                "cannot run {} plugin: {error}",
+                dsh.display()
+            ))
+        })?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let detail = if stderr.trim().is_empty() {
+        stdout.trim()
+    } else {
+        stderr.trim()
+    };
+    let tail: String = detail
+        .chars()
+        .rev()
+        .take(400)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    Err(BackendError::PluginInstallFailed(format!(
+        "dsh plugin {} failed ({}): {tail}",
+        args.join(" "),
+        output.status
+    )))
+}
+
+impl DshBackend {
+    fn profile_dir(&self) -> PathBuf {
+        self.shared.options.home.join("profiles").join(DSH_PROFILE)
+    }
+
+    /// 安装或更新随包插件：`dsh plugin --profile web add file:<dir>`。
+    fn install_plugin(&self) -> Result<(), BackendError> {
+        let dir = self
+            .shared
+            .options
+            .plugin_dir
+            .as_ref()
+            .filter(|dir| dir.join("package.json").is_file())
+            .ok_or_else(|| {
+                BackendError::PluginInstallFailed(
+                    "bundled DSH plugin directory is unavailable".to_string(),
+                )
+            })?;
+        let dsh = self.shared.options.dsh_binary.as_ref().ok_or_else(|| {
+            BackendError::PluginInstallFailed("dsh executable not found".to_string())
+        })?;
+        let argument = format!("file:{}", dir.display());
+        run_dsh_plugin(dsh, &self.shared.options.home, &["add", &argument])
+    }
+
+    /// 卸载随包插件：`dsh plugin --profile web remove <package>`。
+    fn remove_plugin(&self) -> Result<(), BackendError> {
+        let dir = self.shared.options.plugin_dir.as_ref().ok_or_else(|| {
+            BackendError::PluginInstallFailed(
+                "bundled DSH plugin directory is unavailable".to_string(),
+            )
+        })?;
+        let name = read_package_manifest(dir)
+            .map(|package| package.name)
+            .ok_or_else(|| {
+                BackendError::PluginInstallFailed(
+                    "bundled DSH plugin manifest is unreadable".to_string(),
+                )
+            })?;
+        let dsh = self.shared.options.dsh_binary.as_ref().ok_or_else(|| {
+            BackendError::PluginInstallFailed("dsh executable not found".to_string())
+        })?;
+        run_dsh_plugin(dsh, &self.shared.options.home, &["remove", &name])
     }
 }
 
@@ -1046,6 +1244,7 @@ mod tests {
             }),
             dsh_binary: None,
             installed: Some(true),
+            plugin_dir: None,
         })
         .expect("build DSH backend")
     }
@@ -1098,6 +1297,7 @@ mod tests {
             ds_bot: None,
             dsh_binary: None,
             installed: Some(true),
+            plugin_dir: None,
         })
         .expect("build stopped backend");
         assert_eq!(stopped.detect(), BackendDetection::Stopped);
@@ -1137,6 +1337,7 @@ mod tests {
             ds_bot: None,
             dsh_binary: None,
             installed: Some(true),
+            plugin_dir: None,
         })
         .expect("build backend");
         assert!(!no_ds_bot.capabilities().multi_bot);
@@ -1442,6 +1643,7 @@ mod tests {
             ds_bot: None,
             dsh_binary: None,
             installed: Some(true),
+            plugin_dir: None,
         })
         .expect("build backend");
         let closed = no_ds_bot.subscribe().await.expect("closed subscribe");
@@ -1494,5 +1696,121 @@ mod tests {
         let options = DshOptions::from_config(&config, "", "");
         assert_eq!(options.url, config.url.to_string());
         assert_eq!(options.home, config.home);
+    }
+
+    fn write_plugin_manifest(dir: &Path, name: &str, version: &str) {
+        fs::create_dir_all(dir).expect("create plugin dir");
+        fs::write(
+            dir.join("package.json"),
+            format!("{{\"name\":\"{name}\",\"version\":\"{version}\"}}"),
+        )
+        .expect("write plugin manifest");
+    }
+
+    fn plugin_backend(home: &Path, plugin_dir: &Path) -> DshBackend {
+        DshBackend::with_options(DshOptions {
+            home: home.to_path_buf(),
+            url: "http://127.0.0.1:3080/".to_string(),
+            launch_url_path: home.join("launch-url"),
+            session_path: home.join("session"),
+            ds_bot: None,
+            dsh_binary: None,
+            installed: Some(true),
+            plugin_dir: Some(plugin_dir.to_path_buf()),
+        })
+        .expect("build plugin backend")
+    }
+
+    #[test]
+    fn plugin_state_follows_profile_bundles_and_installed_version() {
+        let home = temp_dir("plugin-home");
+        let plugin = temp_dir("plugin-bundle");
+        write_plugin_manifest(&plugin, "bot-glance-dsh-plugin", "0.2.0");
+        let backend = plugin_backend(&home, &plugin);
+        // 尚未有 web profile → 未安装。
+        assert_eq!(backend.plugin_state(), PluginState::NotInstalled);
+
+        let profile = home.join("profiles/web");
+        write_plugin_manifest(
+            &profile.join("node_modules/bot-glance-dsh-plugin"),
+            "bot-glance-dsh-plugin",
+            "0.2.0",
+        );
+        fs::write(
+            profile.join("package.json"),
+            r#"{"dsh":{"profile":{"bundles":["bot-glance-dsh-plugin"]}}}"#,
+        )
+        .expect("write profile manifest");
+        assert_eq!(backend.plugin_state(), PluginState::Active);
+
+        // 本地插件升级后，profile 里装的还是旧版本 → 过期。
+        write_plugin_manifest(
+            &profile.join("node_modules/bot-glance-dsh-plugin"),
+            "bot-glance-dsh-plugin",
+            "0.1.0",
+        );
+        assert_eq!(backend.plugin_state(), PluginState::Outdated);
+
+        // 从 bundles 移除 → 未安装。
+        fs::write(
+            profile.join("package.json"),
+            r#"{"dsh":{"profile":{"bundles":[]}}}"#,
+        )
+        .expect("rewrite profile manifest");
+        assert_eq!(backend.plugin_state(), PluginState::NotInstalled);
+    }
+
+    #[tokio::test]
+    async fn enable_and_uninstall_call_dsh_plugin_commands() {
+        let home = temp_dir("dsh-plugin-cli-home");
+        let plugin = temp_dir("dsh-plugin-cli-bundle");
+        write_plugin_manifest(&plugin, "bot-glance-dsh-plugin", "0.2.0");
+        let log = home.join("dsh-args.txt");
+        let profile = home.join("profiles/web");
+        // 假 dsh：记下参数，并把 profile 改成装好插件的样子，让 enable 后的状态校验通过。
+        let bin = temp_dir("dsh-plugin-cli-bin").join("dsh");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}\nmkdir -p {profile}/node_modules/bot-glance-dsh-plugin\ncp {plugin}/package.json {profile}/node_modules/bot-glance-dsh-plugin/package.json\nprintf '%s' '{{\"dsh\":{{\"profile\":{{\"bundles\":[\"bot-glance-dsh-plugin\"]}}}}}}' > {profile}/package.json\n",
+            log = log.display(),
+            profile = profile.display(),
+            plugin = plugin.display(),
+        );
+        fs::write(&bin, script).expect("write fake dsh");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = fs::metadata(&bin).expect("stat fake dsh").permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(&bin, permissions).expect("chmod fake dsh");
+        }
+        let backend = DshBackend::with_options(DshOptions {
+            home: home.clone(),
+            url: "http://127.0.0.1:3080/".to_string(),
+            launch_url_path: home.join("launch-url"),
+            session_path: home.join("session"),
+            ds_bot: None,
+            dsh_binary: Some(bin),
+            installed: Some(true),
+            plugin_dir: Some(plugin.clone()),
+        })
+        .expect("build plugin backend");
+        assert_eq!(backend.plugin_state(), PluginState::NotInstalled);
+        backend.enable_backend().await.expect("install plugin");
+        assert_eq!(backend.plugin_state(), PluginState::Active);
+        let add_args = fs::read_to_string(&log).expect("read add args");
+        assert!(add_args.contains("plugin"), "{add_args}");
+        assert!(add_args.contains("--profile\nweb\n"), "{add_args}");
+        assert!(add_args.contains("add\n"), "{add_args}");
+        assert!(
+            add_args.contains(&format!("file:{}", plugin.display())),
+            "{add_args}"
+        );
+
+        backend.uninstall_plugin().await.expect("remove plugin");
+        let remove_args = fs::read_to_string(&log).expect("read remove args");
+        assert!(remove_args.contains("remove\n"), "{remove_args}");
+        assert!(
+            remove_args.contains("bot-glance-dsh-plugin"),
+            "{remove_args}"
+        );
     }
 }

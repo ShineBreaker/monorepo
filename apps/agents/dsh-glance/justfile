@@ -110,7 +110,6 @@ app-run-release *ARGS:
 [group('test')]
 test-plugin:
     node --test plugins/dsh-glance-plugin/test/*.test.mjs
-    node --test plugins/dsh-glance-dsbot-plugin/test/*.test.mjs
     node scripts/check-i18n.mjs --self-test
 
 [group('app')]

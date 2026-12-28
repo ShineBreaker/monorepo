@@ -1,0 +1,3 @@
+- insert:
+    - id: bot-glance-dsh
+      name: 'bot-glance-dsh-plugin'

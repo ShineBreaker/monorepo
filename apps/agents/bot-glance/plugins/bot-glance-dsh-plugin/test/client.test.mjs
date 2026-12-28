@@ -73,10 +73,10 @@ async function loadPlugin(extraWindow = {}, extras = {}) {
 
 test('客户端以包名注册，只导出一个无宿主依赖的 web 插件', async () => {
   const { loaded } = await loadPlugin();
-  assert.equal(loaded.id, 'dsh-glance-dsbot-plugin');
+  assert.equal(loaded.id, 'bot-glance-dsh-plugin');
   assert.equal(typeof loaded.factory, 'function');
   const plugin = loaded.factory();
-  assert.equal(plugin.name, 'dsh-glance-dsbot-plugin');
+  assert.equal(plugin.name, 'bot-glance-dsh-plugin');
   assert.deepEqual([...plugin.inject], []);
   assert.equal(typeof plugin.apply, 'function');
 });
@@ -121,8 +121,8 @@ test('设置搜索阶段不触发全屏；只有完整设置 sheet 出现时才�
   assert.equal(fake.root.getAttribute(plugin.PANEL_ATTR), '1');
   assert.equal(fake.root.getAttribute(plugin.VEIL_ATTR), '1');
   assert.equal(fake.mask.getAttribute(plugin.KEEP_ATTR), '1');
-  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-light-alpha'), '86%');
-  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-dark-alpha'), '56%');
+  assert.equal(fake.root.style.props.get('--bot-glance-dsh-light-alpha'), '86%');
+  assert.equal(fake.root.style.props.get('--bot-glance-dsh-dark-alpha'), '56%');
 
   // 透明样式关闭时仍然全屏，但不把设置面板换成半透明底色。
   window.__dshGlanceShell.transparent = false;
@@ -147,11 +147,11 @@ test('样式只针对完整设置面板，且不再用 data-shortcut-modal 误�
   const { loaded } = await loadPlugin();
   const plugin = loaded.factory();
   const css = plugin.CSS;
-  assert.ok(css.includes('html[data-dsh-glance-dsbot-fullpanel="1"] .bt-intent-sheet.bt-settings'));
-  assert.ok(css.includes('html[data-dsh-glance-dsbot-fullpanel="1"] .bt-ui-dialog.bt-intent .bt-liquid.bt-intent-pane'));
-  assert.ok(css.includes('html[data-dsh-glance-dsbot-fullpanel="1"] body > :not([data-dsh-glance-dsbot-keep="1"])'));
-  assert.ok(css.includes('--dsh-glance-dsbot-light-alpha'));
-  assert.ok(css.includes('--dsh-glance-dsbot-dark-alpha'));
+  assert.ok(css.includes('html[data-bot-glance-dsh-fullpanel="1"] .bt-intent-sheet.bt-settings'));
+  assert.ok(css.includes('html[data-bot-glance-dsh-fullpanel="1"] .bt-ui-dialog.bt-intent .bt-liquid.bt-intent-pane'));
+  assert.ok(css.includes('html[data-bot-glance-dsh-fullpanel="1"] body > :not([data-bot-glance-dsh-keep="1"])'));
+  assert.ok(css.includes('--bot-glance-dsh-light-alpha'));
+  assert.ok(css.includes('--bot-glance-dsh-dark-alpha'));
   // 只认完整设置 sheet 的状态属性，不依赖搜索界面也带的 data-shortcut-modal。
   assert.ok(!css.includes('data-shortcut-modal'));
   assert.ok(!css.includes('[data-dsh-glance-fullpanel'));
@@ -174,18 +174,18 @@ test('透明壳层给 DS Bot 左栏叠半透明主题侧栏层，主设置面板
   const dispose = plugin.install(fake.document);
 
   assert.equal(fake.root.getAttribute(plugin.SKIN_ATTR), '1');
-  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-light-alpha'), '86%');
-  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-dark-alpha'), '56%');
-  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-sidebar-light-alpha'), '59%');
-  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-sidebar-dark-alpha'), '32%');
+  assert.equal(fake.root.style.props.get('--bot-glance-dsh-light-alpha'), '86%');
+  assert.equal(fake.root.style.props.get('--bot-glance-dsh-dark-alpha'), '56%');
+  assert.equal(fake.root.style.props.get('--bot-glance-dsh-sidebar-light-alpha'), '59%');
+  assert.equal(fake.root.style.props.get('--bot-glance-dsh-sidebar-dark-alpha'), '32%');
 
   const css = plugin.CSS;
-  assert.ok(css.includes("html[data-dsh-glance-shell='1'][data-dsh-glance-dsbot-skin='1'] .bt-leftcol"));
+  assert.ok(css.includes("html[data-dsh-glance-shell='1'][data-bot-glance-dsh-skin='1'] .bt-leftcol"));
   assert.ok(css.includes(
-    'background-color: color-mix(in srgb, var(--bt-leftcol-fill, var(--bt-sidebar)) var(--dsh-glance-dsbot-sidebar-light-alpha, 59%), transparent) !important'
+    'background-color: color-mix(in srgb, var(--bt-leftcol-fill, var(--bt-sidebar)) var(--bot-glance-dsh-sidebar-light-alpha, 59%), transparent) !important'
   ));
   assert.ok(css.includes(
-    "html[data-dsh-glance-shell='1'][data-dsh-glance-dsbot-skin='1'] body[data-ds-dark-theme] .bt-leftcol"
+    "html[data-dsh-glance-shell='1'][data-bot-glance-dsh-skin='1'] body[data-ds-dark-theme] .bt-leftcol"
   ));
   assert.ok(css.includes(
     'var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--bt-main, var(--base00, #f9fafb))))'
@@ -195,10 +195,10 @@ test('透明壳层给 DS Bot 左栏叠半透明主题侧栏层，主设置面板
   window.__dshGlanceShell.opacity = 0.7;
   observers[1].callback();
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-light-alpha'), '67%');
-  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-dark-alpha'), '43%');
-  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-sidebar-light-alpha'), '24%');
-  assert.equal(fake.root.style.props.get('--dsh-glance-dsbot-sidebar-dark-alpha'), '25%');
+  assert.equal(fake.root.style.props.get('--bot-glance-dsh-light-alpha'), '67%');
+  assert.equal(fake.root.style.props.get('--bot-glance-dsh-dark-alpha'), '43%');
+  assert.equal(fake.root.style.props.get('--bot-glance-dsh-sidebar-light-alpha'), '24%');
+  assert.equal(fake.root.style.props.get('--bot-glance-dsh-sidebar-dark-alpha'), '25%');
 
   // 透明样式关闭时撤销覆盖，侧栏回到 DS Bot 自己的实心背景。
   window.__dshGlanceShell.transparent = false;
@@ -206,10 +206,10 @@ test('透明壳层给 DS Bot 左栏叠半透明主题侧栏层，主设置面板
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(fake.root.hasAttribute(plugin.SKIN_ATTR), false);
   for (const name of [
-    '--dsh-glance-dsbot-light-alpha',
-    '--dsh-glance-dsbot-dark-alpha',
-    '--dsh-glance-dsbot-sidebar-light-alpha',
-    '--dsh-glance-dsbot-sidebar-dark-alpha',
+    '--bot-glance-dsh-light-alpha',
+    '--bot-glance-dsh-dark-alpha',
+    '--bot-glance-dsh-sidebar-light-alpha',
+    '--bot-glance-dsh-sidebar-dark-alpha',
   ]) {
     assert.equal(fake.root.style.props.has(name), false);
   }

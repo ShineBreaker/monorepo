@@ -53,7 +53,8 @@ language = "zh-CN"
 
 ## 4. 插件
 
-随包附带两个纯 JS DSH 插件（安装到 `share/dsh-glance/plugin` 与 `share/dsh-glance/dsbot-plugin`）：
+随包附带一个纯 JS DSH 插件（安装到 `share/dsh-glance/plugin`）：
 
 - `dsh-glance-plugin`：外观设置页、`config.toml` 读写、`launch-url` 同步、`window.__dshGlanceOpenUrl` 与 `dsh://session/<id>` 链接拦截。
-- `dsh-glance-dsbot-plugin`：DS-Bot 设置面板适配，搜索阶段保留窗口背景。
+
+DS-Bot 的界面与设置面板适配已迁到 `bot-glance` 项目的 `bot-glance-dsh-plugin`。

@@ -1,4 +1,5 @@
-// Renders assets/bot-glance.svg into 512x512 PNG and 32x32 / 64x64 SNI ARGB32 bitmaps.
+// Renders assets/bot-glance.svg into the 512x512 application PNG and
+// assets/bot-glance-tray.svg (mark only, no backdrop) into the 32x32 / 64x64 SNI ARGB32 bitmaps.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -7,11 +8,12 @@ import { inflateSync } from 'node:zlib';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SVG_PATH = join(ROOT, 'assets', 'bot-glance.svg');
+const TRAY_SVG_PATH = join(ROOT, 'assets', 'bot-glance-tray.svg');
 const PNG_512_PATH = join(ROOT, 'assets', 'bot-glance.png');
 const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-function rsvgPng(size) {
-  return execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), SVG_PATH]);
+function rsvgPng(size, svgPath = SVG_PATH) {
+  return execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), svgPath]);
 }
 
 function paeth(a, b, c) {
@@ -136,15 +138,16 @@ function rgbaToSniArgb(rgba, size) {
   return argb;
 }
 
-// Verify SVG exists before rendering.
+// Verify SVGs exist before rendering.
 readFileSync(SVG_PATH, 'utf8');
+readFileSync(TRAY_SVG_PATH, 'utf8');
 
 const png512 = rsvgPng(512);
 writeFileSync(PNG_512_PATH, png512);
 console.log(`wrote ${PNG_512_PATH} (${png512.length} bytes)`);
 
 for (const size of [32, 64]) {
-  const png = rsvgPng(size);
+  const png = rsvgPng(size, TRAY_SVG_PATH);
   const decoded = decodeRgbaPng(png);
   if (decoded.width !== size || decoded.height !== size) {
     throw new Error(`Rendered size mismatch: expected ${size}x${size}, got ${decoded.width}x${decoded.height}`);

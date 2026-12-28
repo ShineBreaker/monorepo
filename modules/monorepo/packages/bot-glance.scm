@@ -119,6 +119,20 @@
                          (copy-file (string-append "plugins/bot-glance-alma-plugin/" file)
                                     (string-append plugin "/" file)))
                        '("manifest.json" "main.ts" "LICENSE")))))
+       ;; DSH 设置插件：随包携带，启用 DSH 后端时由 bot-glance 装进 DSH web profile。
+       (add-after 'install-bot-glance-alma-plugin 'install-bot-glance-dsh-plugin
+         (lambda* (#:key outputs #:allow-other-keys)
+           (let* ((out (assoc-ref outputs "out"))
+                  (plugin (string-append out "/share/bot-glance/dsh-plugin")))
+             (mkdir-p (string-append plugin "/lib"))
+             (for-each (lambda (file)
+                         (copy-file (string-append "plugins/bot-glance-dsh-plugin/" file)
+                                    (string-append plugin "/" file)))
+                       '("package.json" "cordis.patch.yml" "LICENSE"))
+             (for-each (lambda (file)
+                         (copy-file (string-append "plugins/bot-glance-dsh-plugin/lib/" file)
+                                    (string-append plugin "/lib/" file)))
+                       '("index.js" "client.js")))))
        (add-after 'install 'glib-or-gtk-compile-schemas
          (assoc-ref glib-or-gtk:%standard-phases 'glib-or-gtk-compile-schemas))
        (add-after 'install 'glib-or-gtk-wrap

@@ -493,6 +493,24 @@
     },
     {
       "file": "crates/bot-glance-dsh-adapter/src/lib.rs",
+      "item": "DshBackend::install_plugin",
+      "rule": "rust.english",
+      "reason": "DSH 插件安装诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-dsh-adapter/src/lib.rs",
+      "item": "DshBackend::remove_plugin",
+      "rule": "rust.english",
+      "reason": "DSH 插件卸载诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-dsh-adapter/src/lib.rs",
+      "item": "run_dsh_plugin",
+      "rule": "rust.english",
+      "reason": "dsh plugin 子进程失败诊断字符串，仅内部错误通道（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-dsh-adapter/src/lib.rs",
       "item": "DshBackend::list_bots",
       "rule": "rust.english",
       "reason": "DS-Bot 列表诊断字符串，仅内部错误通道（§3.2 延后本地化）"

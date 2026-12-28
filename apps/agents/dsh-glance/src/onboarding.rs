@@ -82,21 +82,19 @@ pub fn save_state_to(path: &Path, state: &UiState) -> Result<(), String> {
     written
 }
 
-/// 引导清单里的项目：随包附带的 DSH 外观插件与 DS-Bot 适配插件，以及推荐安装的 DS Bot。
+/// 引导清单里的项目：随包附带的 DSH 外观插件，以及推荐安装的 DS Bot。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PluginId {
     Glance,
-    GlanceAdapter,
     DsBot,
 }
 
 impl PluginId {
-    pub const ALL: [Self; 3] = [Self::Glance, Self::GlanceAdapter, Self::DsBot];
+    pub const ALL: [Self; 2] = [Self::Glance, Self::DsBot];
 
     pub const fn package(self) -> &'static str {
         match self {
             Self::Glance => "dsh-glance-plugin",
-            Self::GlanceAdapter => "dsh-glance-dsbot-plugin",
             Self::DsBot => "ds-bot",
         }
     }
@@ -104,7 +102,6 @@ impl PluginId {
     pub fn title(self) -> LocalizedMessage {
         match self {
             Self::Glance => LocalizedMessage::new("mw.plugin.glance_title"),
-            Self::GlanceAdapter => LocalizedMessage::new("mw.plugin.dsbot_adapter_title"),
             Self::DsBot => LocalizedMessage::new("mw.plugin.dsbot_title"),
         }
     }
@@ -112,7 +109,6 @@ impl PluginId {
     pub fn description(self) -> LocalizedMessage {
         match self {
             Self::Glance => LocalizedMessage::new("mw.plugin.glance_description"),
-            Self::GlanceAdapter => LocalizedMessage::new("mw.plugin.dsbot_adapter_description"),
             Self::DsBot => LocalizedMessage::new("mw.plugin.dsbot_description"),
         }
     }
@@ -120,8 +116,7 @@ impl PluginId {
     fn index(self) -> usize {
         match self {
             Self::Glance => 0,
-            Self::GlanceAdapter => 1,
-            Self::DsBot => 2,
+            Self::DsBot => 1,
         }
     }
 }
@@ -145,14 +140,10 @@ pub struct Environment {
     pub profile_exists: bool,
     pub dsh_binary: Option<PathBuf>,
     pub glance_bundle: Option<PathBuf>,
-    /// 包内附带的第二个插件（DS Bot 适配）目录；只有安装前缀/开发检出带它时才有值。
-    dsbot_bundle: Option<PathBuf>,
-    /// 第二个插件是否已装进 profile（bundles 列出且 node_modules 存在）。
-    dsbot_installed: bool,
     /// 已列入 bundles 但本地 `link:`/`file:` 目标已损坏的插件名。
     /// DSH 的 `dsh plugin add` 在 reconcile 时会对它们抛异常，必须先修复或移除。
     pub broken_bundles: Vec<String>,
-    statuses: [PluginProbe; 3],
+    statuses: [PluginProbe; 2],
 }
 
 impl Environment {
@@ -191,13 +182,8 @@ impl Environment {
                     .is_file(),
         };
         let glance_status = plugin_probe(PluginId::Glance.package());
-        let adapter_status = plugin_probe(PluginId::GlanceAdapter.package());
         let dsbot_status = plugin_probe(PluginId::DsBot.package());
-        let dsbot_installed = adapter_status.installed;
-        let dsbot_bundle = glance_bundle
-            .as_deref()
-            .and_then(locate_glance_dsbot_bundle);
-        let statuses = [glance_status, adapter_status, dsbot_status];
+        let statuses = [glance_status, dsbot_status];
         let mut broken_bundles: Vec<String> = manifest
             .as_ref()
             .and_then(|value| value.get("dependencies"))
@@ -230,8 +216,6 @@ impl Environment {
             profile_exists,
             dsh_binary,
             glance_bundle,
-            dsbot_bundle,
-            dsbot_installed,
             broken_bundles,
             statuses,
         }
@@ -249,11 +233,6 @@ impl Environment {
                 .as_ref()
                 .map(|bundle| format!("file:{}", bundle.display()))
                 .ok_or_else(|| LocalizedMessage::new("mw.plugin.glance_dir_missing")),
-            PluginId::GlanceAdapter => self
-                .dsbot_bundle
-                .as_ref()
-                .map(|bundle| format!("file:{}", bundle.display()))
-                .ok_or_else(|| LocalizedMessage::new("mw.plugin.glance_dir_missing")),
             PluginId::DsBot => Ok(DS_BOT_INSTALL_SPEC.to_owned()),
         }
     }
@@ -261,9 +240,7 @@ impl Environment {
     /// 能否对该项发起安装/下载。
     pub fn can_install(&self, id: PluginId) -> bool {
         match id {
-            PluginId::Glance | PluginId::GlanceAdapter => {
-                self.dsh_binary.is_some() && self.install_argument(id).is_ok()
-            }
+            PluginId::Glance => self.dsh_binary.is_some() && self.install_argument(id).is_ok(),
             PluginId::DsBot => self.dsh_binary.is_some(),
         }
     }
@@ -335,23 +312,6 @@ pub fn locate_glance_bundle_with(
         }
     }
     None
-}
-
-/// 同包附带的 DS Bot 适配插件目录与主插件同级：安装前缀里是 `plugin` / `dsbot-plugin`，
-/// 开发检出里是 `dsh-glance-plugin` / `dsh-glance-dsbot-plugin`。
-fn locate_glance_dsbot_bundle(glance_bundle: &Path) -> Option<PathBuf> {
-    let parent = glance_bundle.parent()?;
-    let name = glance_bundle.file_name()?.to_str()?;
-    let sibling = if name == "plugin" {
-        "dsbot-plugin"
-    } else {
-        "dsh-glance-dsbot-plugin"
-    };
-    let candidate = parent.join(sibling);
-    candidate
-        .join("package.json")
-        .is_file()
-        .then_some(candidate)
 }
 
 /// 一次插件安装的结果；`detail` 是失败时给用户看的命令输出摘要。
@@ -606,20 +566,11 @@ fn refresh_installed_glance_plugin_with(environment: &Environment) -> PluginRefr
     if !environment.broken_bundles.is_empty() {
         return PluginRefresh::Unavailable;
     }
-    let primary = refresh_installed_bundle(
+    refresh_installed_bundle(
         environment,
         environment.glance_bundle.as_ref(),
         PluginId::Glance.package(),
-    );
-    if !environment.dsbot_installed {
-        return primary;
-    }
-    let companion = refresh_installed_bundle(
-        environment,
-        environment.dsbot_bundle.as_ref(),
-        PluginId::GlanceAdapter.package(),
-    );
-    combine_plugin_refresh(primary, companion)
+    )
 }
 
 /// 用包内副本刷新一个已装插件；未装/读到损坏副本时按旧行为放弃，不动 profile。
@@ -659,36 +610,6 @@ fn refresh_installed_bundle(
     } else {
         PluginRefresh::Failed(outcome.detail)
     }
-}
-
-/// 两个已装插件各自刷新后的汇总：任意一个更新成功都返回 `Updated`（主窗需要重挂一次
-/// 页面取新客户端），失败/不兼容优先暴露，其次才是 `UpToDate` / `Unavailable`。
-fn combine_plugin_refresh(primary: PluginRefresh, companion: PluginRefresh) -> PluginRefresh {
-    if matches!(primary, PluginRefresh::Failed(_)) {
-        return primary;
-    }
-    if matches!(companion, PluginRefresh::Failed(_)) {
-        return companion;
-    }
-    if matches!(primary, PluginRefresh::Updated) || matches!(companion, PluginRefresh::Updated) {
-        return PluginRefresh::Updated;
-    }
-    if matches!(primary, PluginRefresh::Incompatible { .. }) {
-        return primary;
-    }
-    if matches!(companion, PluginRefresh::Incompatible { .. }) {
-        return companion;
-    }
-    if matches!(primary, PluginRefresh::Unavailable) {
-        return primary;
-    }
-    if matches!(companion, PluginRefresh::Unavailable) {
-        return companion;
-    }
-    if matches!(primary, PluginRefresh::UpToDate) || matches!(companion, PluginRefresh::UpToDate) {
-        return PluginRefresh::UpToDate;
-    }
-    PluginRefresh::NotInstalled
 }
 
 /// 设置插件随包发布的文件（`package.json`、`cordis.patch.yml`、`lib/` 递归）；按路径与字节比较。

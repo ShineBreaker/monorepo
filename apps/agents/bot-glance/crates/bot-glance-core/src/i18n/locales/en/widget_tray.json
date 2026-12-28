@@ -284,5 +284,6 @@
   "wt.settings.dsh_frontend_title": "DSH frontend",
   "wt.settings.dsh_frontend_label": "Frontend used to open DSH",
   "wt.settings.dsh_frontend_help": "Program launched by “Open DSH frontend”; currently only dsh-glance is supported.",
-  "wt.settings.plugin_managed_by_frontend": "Managed by dsh-glance"
+  "wt.settings.install_plugin": "Install plugin",
+  "wt.settings.update_plugin": "Update plugin"
 }

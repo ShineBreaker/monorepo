@@ -157,6 +157,7 @@ class VersionFileTests(unittest.TestCase):
                 "bot-glance-fixture-adapter",
             )
             (pkg / "plugins/bot-glance-alma-plugin").mkdir(parents=True)
+            (pkg / "plugins/bot-glance-dsh-plugin").mkdir(parents=True)
             for crate in workspace_crates:
                 member = pkg / "crates" / crate
                 member.mkdir(parents=True)
@@ -181,6 +182,9 @@ class VersionFileTests(unittest.TestCase):
             (pkg / "plugins/bot-glance-alma-plugin/manifest.json").write_text(
                 '{"id": "bot-glance", "version": "1.3.2"}\n', encoding="utf-8"
             )
+            (pkg / "plugins/bot-glance-dsh-plugin/package.json").write_text(
+                '{"name": "bot-glance-dsh-plugin", "version": "1.3.2"}\n', encoding="utf-8"
+            )
             self.assertEqual(release._project_current("bot-glance", pkg), "1.3.2")
             changes = release._update_project("bot-glance", "1.3.3", pkg)
             self.assertEqual(
@@ -189,6 +193,7 @@ class VersionFileTests(unittest.TestCase):
                     pkg / "Cargo.toml",
                     pkg / "Cargo.lock",
                     pkg / "plugins/bot-glance-alma-plugin/manifest.json",
+                    pkg / "plugins/bot-glance-dsh-plugin/package.json",
                 },
             )
             for path, text in changes.items():
@@ -201,8 +206,7 @@ class VersionFileTests(unittest.TestCase):
     def test_dsh_glance_updates_package_plugins_and_lock(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             pkg = Path(directory) / "apps/agents/dsh-glance"
-            for rel in ("plugins/dsh-glance-plugin", "plugins/dsh-glance-dsbot-plugin"):
-                (pkg / rel).mkdir(parents=True)
+            (pkg / "plugins/dsh-glance-plugin").mkdir(parents=True)
             (pkg / "Cargo.toml").write_text(
                 '[package]\nname = "dsh-glance"\nversion = "0.1.0"\nedition = "2021"\n',
                 encoding="utf-8",
@@ -213,9 +217,6 @@ class VersionFileTests(unittest.TestCase):
             (pkg / "plugins/dsh-glance-plugin/package.json").write_text(
                 '{"name": "dsh-glance-plugin", "version": "0.1.0"}\n', encoding="utf-8"
             )
-            (pkg / "plugins/dsh-glance-dsbot-plugin/package.json").write_text(
-                '{"name": "dsh-glance-dsbot-plugin", "version": "0.1.0"}\n', encoding="utf-8"
-            )
             self.assertEqual(release._project_current("dsh-glance", pkg), "0.1.0")
             changes = release._update_project("dsh-glance", "0.1.1", pkg)
             self.assertEqual(
@@ -224,7 +225,6 @@ class VersionFileTests(unittest.TestCase):
                     pkg / "Cargo.toml",
                     pkg / "Cargo.lock",
                     pkg / "plugins/dsh-glance-plugin/package.json",
-                    pkg / "plugins/dsh-glance-dsbot-plugin/package.json",
                 },
             )
             for path, text in changes.items():

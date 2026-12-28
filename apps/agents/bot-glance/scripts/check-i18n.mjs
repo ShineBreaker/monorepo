@@ -2546,10 +2546,11 @@ async function runRepositoryCheck() {
     }
   }
   const rustMaps = validateRustDictionariesFromText(rustTexts, errors);
-  // DSH 外观插件已迁到 dsh-glance；bot-glance 只在插件目录存在时校验插件词典。
+  // 插件目录带 i18n 词典时逐语言校验；随包的 DSH 适配插件没有词典与 schema.js。
   const hasPluginDir = existsSync(join(ROOT, PLUGIN_DIR));
+  const hasPluginI18n = existsSync(join(ROOT, PLUGIN_DIR, 'i18n'));
   const pluginKeys = { 'zh-CN': new Set(), en: new Set() };
-  if (hasPluginDir) {
+  if (hasPluginI18n) {
     const pluginTexts = {};
     for (const locale of PLUGIN_LOCALES) {
       const rel = `${PLUGIN_DIR}/i18n/${locale}.json`;
@@ -2565,9 +2566,10 @@ async function runRepositoryCheck() {
 
   let schemaModule = null;
   let schemaEntriesCount = 0;
-  if (hasPluginDir) {
+  const pluginSchemaPath = join(ROOT, PLUGIN_DIR, 'schema.js');
+  if (existsSync(pluginSchemaPath)) {
     try {
-      schemaModule = await import(pathToFileURL(join(ROOT, PLUGIN_DIR, 'schema.js')).href);
+      schemaModule = await import(pathToFileURL(pluginSchemaPath).href);
     } catch (error) {
       errors.push(`无法导入 ${PLUGIN_DIR}/schema.js：${error.message}`);
     }

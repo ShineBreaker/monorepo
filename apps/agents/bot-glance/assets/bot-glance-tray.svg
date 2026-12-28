@@ -1,0 +1,19 @@
+<svg width="512" height="512" viewBox="96 74 320 320" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- 托盘图标：只保留主要形象（对话气泡伙伴），不画背景。
+       气泡描一圈品牌色细边，浅色任务栏上也能认出轮廓。 -->
+  <path d="M188 346 C170 372 158 394 174 392 C196 390 220 372 244 352 Z" fill="#FFF7E6" stroke="#0E9C8B" stroke-width="10" stroke-linejoin="round" />
+  <rect x="108" y="150" width="296" height="212" rx="92" fill="#FFF7E6" stroke="#0E9C8B" stroke-width="10" />
+  <path d="M188 346 C170 372 158 394 174 392 C196 390 220 372 244 352 Z" fill="#FFF7E6" />
+
+  <rect x="204" y="216" width="44" height="64" rx="22" fill="#123B3A" />
+  <rect x="264" y="216" width="44" height="64" rx="22" fill="#123B3A" />
+  <circle cx="219" cy="234" r="9" fill="#FFF7E6" />
+  <circle cx="279" cy="234" r="9" fill="#FFF7E6" />
+
+  <circle cx="172" cy="300" r="14" fill="#FF9B84" />
+  <circle cx="340" cy="300" r="14" fill="#FF9B84" />
+  <path d="M238 300 Q256 320 274 300" stroke="#123B3A" stroke-width="12" stroke-linecap="round" fill="none" />
+
+  <rect x="248" y="108" width="16" height="42" rx="8" fill="#FFF7E6" />
+  <circle cx="256" cy="96" r="22" fill="#FFC24B" />
+</svg>

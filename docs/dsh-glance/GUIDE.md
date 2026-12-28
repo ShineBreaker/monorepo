@@ -20,7 +20,7 @@ dsh-glance dsh://session/<id>    # 打开窗口并直达指定 DSH 会话
 
 主窗口会在缺少凭据时显示连接页，并提供：
 
-- 安装 `dsh-glance-plugin`、`dsh-glance-dsbot-plugin`（以及可选的 `ds-bot`）到 DSH web profile；
+- 安装 `dsh-glance-plugin`（以及可选的 `ds-bot`）到 DSH web profile；
 - 粘贴 `dsh web` 输出的启动行（也可由插件自动写入 `~/.config/dsh-glance/launch-url`）；
 - 打开 `~/.config/dsh-glance` 配置目录。
 

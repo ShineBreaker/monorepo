@@ -1159,7 +1159,7 @@ test('原生壳层模式注册 dsh-glance:shell 令牌、托管样式表、暂�
   }
   assert.ok(
     !style.textContent.includes('.bt-settings'),
-    'DS Bot 设置适配应迁到 dsh-glance-dsbot-plugin，壳层样式不得再写 .bt-settings',
+    'DS Bot 设置适配在 bot-glance-dsh-plugin，壳层样式不得再写 .bt-settings',
   );
   assert.equal(rootProps.get('--dsh-glance-bg-alpha'), '0.9');
   assert.equal(typeof context.window.__dshGlanceSetPaused, 'function');

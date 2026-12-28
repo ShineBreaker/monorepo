@@ -2,6 +2,12 @@
 
 All notable changes to dsh-glance are documented in this file.
 
+## [Unreleased]
+
+### Removed
+
+- Removed the bundled `dsh-glance-dsbot-plugin` (DS Bot adapter) together with its onboarding/refresh logic, i18n strings, packaging and release version sync; the plugin now lives in `bot-glance` as `bot-glance-dsh-plugin`.
+
 ## [2.0.0] - 2026-12-28
 
 ### Added

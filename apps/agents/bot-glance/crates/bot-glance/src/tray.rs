@@ -561,25 +561,28 @@ mod tests {
             assert_eq!(width, height);
             sizes.push(width);
             assert_eq!(data.len(), (width * height * 4) as usize);
-            // 左上角完全透明，圆心是不透明的白色鲸鱼/深海蓝底。
-            assert_eq!(data[0], 0);
+            // 四角完全透明：托盘图标只画主要形象，不带背景方块。
+            let w = width as usize;
+            let h = height as usize;
+            for corner in [0, (w - 1) * 4, (h - 1) * w * 4, (w * h - 1) * 4] {
+                assert_eq!(data[corner], 0, "size {width} corner {corner} is opaque");
+            }
+            // 圆心落在气泡内部，完全不透明。
             let center = ((height / 2 * width + width / 2) * 4) as usize;
             assert_eq!(data[center], 255);
-            let has_white_whale = data
-                .as_chunks::<4>()
-                .0
+            let pixels = data.as_chunks::<4>().0;
+            let has_bubble = pixels
                 .iter()
-                .any(|px| px[0] > 220 && px[1] > 220 && px[2] > 220 && px[3] > 220);
-            let has_blue_bg = data
-                .as_chunks::<4>()
-                .0
+                .any(|px| px[0] > 220 && px[1] > 240 && px[2] > 235 && px[3] > 215);
+            let has_outline = pixels
                 .iter()
-                .any(|px| px[0] > 220 && px[3] > px[1] && px[3] > 150);
-            assert!(has_white_whale, "size {width} missing white whale pixels");
-            assert!(
-                has_blue_bg,
-                "size {width} missing deep blue backdrop pixels"
-            );
+                .any(|px| px[0] > 220 && px[3] > 100 && px[3] > px[1] && px[2] > px[1]);
+            let has_face = pixels
+                .iter()
+                .any(|px| px[0] > 220 && px[1] < 80 && px[2] < 90 && px[3] < 90);
+            assert!(has_bubble, "size {width} missing the bubble fill pixels");
+            assert!(has_outline, "size {width} missing the teal outline pixels");
+            assert!(has_face, "size {width} missing the dark face pixels");
         }
         assert_eq!(sizes, [32, 64]);
     }

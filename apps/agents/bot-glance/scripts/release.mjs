@@ -16,6 +16,7 @@ const SEMVER =
 const files = {
   cargo: join(ROOT, 'Cargo.toml'),
   almaPlugin: join(ROOT, 'plugins', 'bot-glance-alma-plugin', 'manifest.json'),
+  dshPlugin: join(ROOT, 'plugins', 'bot-glance-dsh-plugin', 'package.json'),
   lock: join(ROOT, 'Cargo.lock'),
   changelog: join(ROOT, 'CHANGELOG.md'),
 };
@@ -47,6 +48,10 @@ function readAlmaPluginVersion() {
   return JSON.parse(readFileSync(files.almaPlugin, 'utf8')).version;
 }
 
+function readDshPluginVersion() {
+  return JSON.parse(readFileSync(files.dshPlugin, 'utf8')).version;
+}
+
 function readLockVersion(name) {
   const source = readFileSync(files.lock, 'utf8');
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -61,6 +66,7 @@ function checkVersions() {
   const versions = {
     'Cargo.toml': readCargoVersion(),
     'plugins/bot-glance-alma-plugin/manifest.json': readAlmaPluginVersion(),
+    'plugins/bot-glance-dsh-plugin/package.json': readDshPluginVersion(),
   };
   for (const { name, version } of workspacePackages()) {
     versions[`Cargo.toml (${name})`] = version;
@@ -131,13 +137,18 @@ function bump(version) {
     json.version = version;
     return `${JSON.stringify(json, null, 2)}\n`;
   });
+  updateFile(files.dshPlugin, (source) => {
+    const json = JSON.parse(source);
+    json.version = version;
+    return `${JSON.stringify(json, null, 2)}\n`;
+  });
   for (const { name } of packages) {
     const pattern = new RegExp(
       `(\\[\\[package\\]\\]\\nname = "${name}"\\nversion = ")[^"]+(")`,
     );
     updateFile(files.lock, (source) => source.replace(pattern, `$1${version}$2`));
   }
-  console.log(`已将 Cargo.toml、Alma 插件 manifest.json 与 Cargo.lock (${packages.length} 个 Workspace crate) 更新为 ${version}`);
+  console.log(`已将 Cargo.toml、Alma 插件 manifest.json、DSH 插件 package.json 与 Cargo.lock (${packages.length} 个 Workspace crate) 更新为 ${version}`);
 }
 
 function parseArgs(argv) {

@@ -1,21 +1,21 @@
 ;(() => {
-  // dsh-glance 的 DS Bot 界面适配。只在原生壳层里生效（壳层启动脚本会挂上
+  // BOT Glance 的 DSH 插件（DS Bot 界面适配）。只在原生壳层里生效（壳层启动脚本会挂上
   // window.__dshGlanceShell 与 html[data-dsh-glance-shell]）；普通浏览器访问 dsh web 时什么都不做。
   //
   // DS Bot 0.4.16 把「设置」改成意图搜索：点设置先出现 .bt-intent 搜索框，点「全部设置」
   // 才展开真正的 .bt-intent-sheet.bt-settings 设置面板。两者都带着 data-shortcut-modal="settings"，
   // 但搜索阶段应当保留窗口原有内容，只有完整设置面板才铺满整个窗口。这层适配放在这里，
   // 宿主（dsh-glance 与 dsh-glance-plugin）只处理官方设置面板，不再写任何 .bt- 选择器。
-  const PANEL_ATTR = 'data-dsh-glance-dsbot-fullpanel';
-  const VEIL_ATTR = 'data-dsh-glance-dsbot-veil';
-  const KEEP_ATTR = 'data-dsh-glance-dsbot-keep';
-  const SKIN_ATTR = 'data-dsh-glance-dsbot-skin';
+  const PANEL_ATTR = 'data-bot-glance-dsh-fullpanel';
+  const VEIL_ATTR = 'data-bot-glance-dsh-veil';
+  const KEEP_ATTR = 'data-bot-glance-dsh-keep';
+  const SKIN_ATTR = 'data-bot-glance-dsh-skin';
   const SHEET_SELECTOR = '.bt-intent-sheet.bt-settings';
   const ALPHA_VARS = [
-    '--dsh-glance-dsbot-light-alpha',
-    '--dsh-glance-dsbot-dark-alpha',
-    '--dsh-glance-dsbot-sidebar-light-alpha',
-    '--dsh-glance-dsbot-sidebar-dark-alpha',
+    '--bot-glance-dsh-light-alpha',
+    '--bot-glance-dsh-dark-alpha',
+    '--bot-glance-dsh-sidebar-light-alpha',
+    '--bot-glance-dsh-sidebar-dark-alpha',
   ];
 
   // 透明度与 dsh-glance 主窗口保持一致：亮色更厚、暗色更透；没有壳层标记时退回默认 0.9。
@@ -40,10 +40,10 @@
 
   const CSS = `
 html[data-dsh-glance-shell='1'][${SKIN_ATTR}='1'] .bt-leftcol {
-  background-color: color-mix(in srgb, var(--bt-leftcol-fill, var(--bt-sidebar)) var(--dsh-glance-dsbot-sidebar-light-alpha, 59%), transparent) !important;
+  background-color: color-mix(in srgb, var(--bt-leftcol-fill, var(--bt-sidebar)) var(--bot-glance-dsh-sidebar-light-alpha, 59%), transparent) !important;
 }
 html[data-dsh-glance-shell='1'][${SKIN_ATTR}='1'] body[data-ds-dark-theme] .bt-leftcol {
-  background-color: color-mix(in srgb, var(--bt-leftcol-fill, var(--bt-sidebar)) var(--dsh-glance-dsbot-sidebar-dark-alpha, 32%), transparent) !important;
+  background-color: color-mix(in srgb, var(--bt-leftcol-fill, var(--bt-sidebar)) var(--bot-glance-dsh-sidebar-dark-alpha, 32%), transparent) !important;
 }
 html[${PANEL_ATTR}="1"] body > :not([${KEEP_ATTR}="1"]):not(script):not(style):not(svg) {
   visibility: hidden !important;
@@ -105,10 +105,10 @@ html[${PANEL_ATTR}="1"] .bt-intent-sheet.bt-settings {
   box-shadow: none !important;
 }
 html[${PANEL_ATTR}="1"][${VEIL_ATTR}="1"] .bt-intent-sheet.bt-settings {
-  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--bt-main, var(--base00, #f9fafb)))) var(--dsh-glance-dsbot-light-alpha, 86%), transparent) !important;
+  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--bt-main, var(--base00, #f9fafb)))) var(--bot-glance-dsh-light-alpha, 86%), transparent) !important;
 }
 html[${PANEL_ATTR}="1"][${VEIL_ATTR}="1"] body[data-ds-dark-theme] .bt-intent-sheet.bt-settings {
-  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--bt-main, var(--base00, #1b1b1c)))) var(--dsh-glance-dsbot-dark-alpha, 56%), transparent) !important;
+  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--bt-main, var(--base00, #1b1b1c)))) var(--bot-glance-dsh-dark-alpha, 56%), transparent) !important;
 }
 `;
 
@@ -121,7 +121,7 @@ html[${PANEL_ATTR}="1"][${VEIL_ATTR}="1"] body[data-ds-dark-theme] .bt-intent-sh
     doc = doc || document;
     const root = doc.documentElement;
     const style = doc.createElement('style');
-    style.setAttribute('data-dsh-glance', 'dsbot-adapter');
+    style.setAttribute('data-bot-glance-dsh', 'dsbot-adapter');
     style.textContent = CSS;
     if (doc.head) doc.head.appendChild(style);
 
@@ -237,18 +237,18 @@ html[${PANEL_ATTR}="1"][${VEIL_ATTR}="1"] body[data-ds-dark-theme] .bt-intent-sh
   }
 
   window.__ModuleLoader__.load({
-    id: 'dsh-glance-dsbot-plugin',
+    id: 'bot-glance-dsh-plugin',
     factory: () => {
       // 附加属性仅供单测与壳层排查；DSH 只消费 name / inject / apply。
       return {
-        name: 'dsh-glance-dsbot-plugin',
+        name: 'bot-glance-dsh-plugin',
         inject: [],
         apply(ctx) {
           if (typeof document === 'undefined' || typeof window === 'undefined') return;
           if (!shellOf()) return;
           const dispose = install(document);
           if (ctx && typeof ctx.effect === 'function') {
-            ctx.effect(() => dispose, 'dsh-glance-dsbot: full-bleed settings');
+            ctx.effect(() => dispose, 'bot-glance-dsh: full-bleed settings');
           }
         },
         install,

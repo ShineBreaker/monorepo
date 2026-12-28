@@ -2,13 +2,13 @@
 //! 卡片内状态胶囊、可用 Bot 流式选择、始终可达的连接与高级设置，以及统一快捷输入默认目标。
 
 use super::model::{
-    detection_summary, error_line, plugin_state_label, save_error_line, status_badge,
-    DefaultTargetMode, DetectTicket, RowCommandTracker, StatusBadgeKind,
+    detection_summary, error_line, plugin_action_label, plugin_state_label, save_error_line,
+    status_badge, DefaultTargetMode, DetectTicket, RowCommandTracker, StatusBadgeKind,
 };
 use super::{
     body_label, connect_entry_save, field_label, flow_box, heading_label, icon_tile, muted_label,
     open_with_default_app, page_shell_with_action, row_divider, secondary_button, section_card,
-    selectable_chip, setting_row, settings_entry, settings_switch,
+    selectable_chip, setting_row, settings_entry, settings_switch, texture_preview,
 };
 use crate::backend_runtime::{
     initial_prompt_target, prompt_target_label, BackendSnapshot, BackendStatusSnapshot,
@@ -723,17 +723,12 @@ fn row_apply_widgets(
     row.summary.set_label(&summary);
 
     row.revealer.set_reveal_child(status.enabled);
-    if row.id == BackendId::Dsh {
-        row.plugin_text
-            .set_label(&i18n::t("wt.settings.plugin_managed_by_frontend"));
-        row.resync_button.set_visible(false);
-        row.uninstall_button.set_visible(false);
-    } else {
-        row.plugin_text
-            .set_label(&plugin_state_label(status.plugin_state));
-        row.uninstall_button
-            .set_visible(status.plugin_state != PluginState::NotInstalled);
-    }
+    row.plugin_text
+        .set_label(&plugin_state_label(status.plugin_state));
+    row.resync_button
+        .set_label(&plugin_action_label(status.plugin_state));
+    row.uninstall_button
+        .set_visible(status.plugin_state != PluginState::NotInstalled);
     if let Some(button) = &row.open_main_button {
         button.set_visible(row.id == BackendId::Dsh && status.enabled);
         button.set_sensitive(status.enabled);
@@ -754,7 +749,7 @@ fn build_row(
     top.add_css_class("dsh-settings-switch-row");
     top.set_valign(gtk4::Align::Center);
 
-    top.append(&icon_tile(backend_icon(id), 22, 40, "dsh-backend-mark"));
+    top.append(&backend_mark(id));
 
     let info = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     info.set_hexpand(true);
@@ -1330,12 +1325,23 @@ fn wire_ds_bot_token_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, error:
     entry.add_controller(focus);
 }
 
-fn backend_icon(id: BackendId) -> Icon {
-    match id {
-        BackendId::Alma => Icon::Alma,
-        BackendId::Dsh => Icon::Dsh,
-        BackendId::Other(_) => Icon::Bot,
+const BACKEND_ALMA_PNG: &[u8] = include_bytes!("../../../../assets/backend-alma.png");
+const BACKEND_DSH_PNG: &[u8] = include_bytes!("../../../../assets/backend-dsh.png");
+
+/// 后端品牌标记直接使用对应项目自己的官方图标；解码失败或未知后端退回通用 Bot 图标。
+fn backend_mark(id: BackendId) -> gtk4::Widget {
+    let png = match id {
+        BackendId::Alma => Some(BACKEND_ALMA_PNG),
+        BackendId::Dsh => Some(BACKEND_DSH_PNG),
+        BackendId::Other(_) => None,
+    };
+    if let Some(mark) = png
+        .and_then(|png| gtk4::gdk::Texture::from_bytes(&glib::Bytes::from_static(png)).ok())
+        .and_then(|texture| texture_preview(&texture, 40))
+    {
+        return mark;
     }
+    icon_tile(Icon::Bot, 22, 40, "dsh-backend-mark").upcast()
 }
 
 fn field_error() -> gtk4::Label {

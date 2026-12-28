@@ -42,8 +42,6 @@ pub enum Icon {
     Sliders,
     Settings,
     Folder,
-    Alma,
-    Dsh,
     Companion,
     Badge,
     EyeOff,
@@ -454,25 +452,6 @@ fn paint(cr: &Context, icon: Icon) {
             cr.curve_to(2.8, 13.2, 2.4, 12.8, 2.4, 12.2);
             cr.close_path();
             let _ = cr.stroke();
-        }
-        Icon::Alma => {
-            // 圆润拱形 A 字母标记。
-            cr.move_to(3.2, 13.2);
-            cr.line_to(8.0, 3.2);
-            cr.line_to(12.8, 13.2);
-            let _ = cr.stroke();
-            cr.move_to(5.4, 9.6);
-            cr.line_to(10.6, 9.6);
-            let _ = cr.stroke();
-        }
-        Icon::Dsh => {
-            // 鲸尾波浪标记。
-            cr.move_to(2.2, 9.8);
-            cr.curve_to(4.2, 5.4, 6.8, 5.4, 8.2, 8.0);
-            cr.curve_to(9.6, 10.6, 12.0, 10.6, 13.8, 7.4);
-            let _ = cr.stroke();
-            cr.arc(12.6, 4.2, 1.1, 0.0, 2.0 * PI);
-            let _ = cr.fill();
         }
         Icon::Companion => {
             // 圆角机器人面孔 + 天线，呼应 BOT Glance 应用图标。

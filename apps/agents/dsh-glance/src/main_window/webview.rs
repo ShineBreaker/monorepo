@@ -66,7 +66,7 @@ async fn answered<T>(
 /// 的 `EvIC1a_frame`），按 `div[class$="_frame"]` 泛选会给会话内容再盖一层不透明底色。
 /// 不再用根级 `:has()`，避免 DSH React 的任意 DOM 变更触发整棵子树样式失效与重排。
 /// 宿主的官方设置全屏适配留在这里；DS Bot 的界面与设置适配属于独立插件
-/// （`dsh-glance-dsbot-plugin`），不在核心样式里写 `.bt-` 选择器。
+/// （`bot-glance-dsh-plugin`），不在核心样式里写 `.bt-` 选择器。
 const TRANSPARENT_CSS_TEMPLATE: &str = r#"html, body { background-color: transparent !important; }
 
 body > div[class$="_frame"],
@@ -1541,7 +1541,7 @@ mod tests {
         assert!(sheet.contains(r#"[data-shortcut-modal="settings"][class$="_panel"] {"#));
         assert!(
             !sheet.contains(".bt-settings"),
-            "DS Bot 设置适配应迁到 dsh-glance-dsbot-plugin，核心样式不得再写 DS Bot 选择器"
+            "DS Bot 设置适配在 bot-glance-dsh-plugin，核心样式不得再写 DS Bot 选择器"
         );
         assert!(
             !sheet.contains(".bt-intent"),

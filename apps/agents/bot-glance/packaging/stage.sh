@@ -19,6 +19,7 @@ mkdir -p \
   "$DEST/usr/share/icons/hicolor/scalable/apps" \
   "$DEST/usr/share/icons/hicolor/512x512/apps" \
   "$DEST/usr/share/bot-glance/alma-plugin" \
+  "$DEST/usr/share/bot-glance/dsh-plugin/lib" \
   "$DEST/usr/share/doc/bot-glance"
 
 install -m 0755 "$BIN" "$DEST/usr/bin/bot-glance"
@@ -30,6 +31,12 @@ install -m 0644 "$ROOT/assets/bot-glance.png" "$DEST/usr/share/icons/hicolor/512
 install -m 0644 "$ROOT/plugins/bot-glance-alma-plugin/manifest.json" "$DEST/usr/share/bot-glance/alma-plugin/manifest.json"
 install -m 0644 "$ROOT/plugins/bot-glance-alma-plugin/main.ts" "$DEST/usr/share/bot-glance/alma-plugin/main.ts"
 install -m 0644 "$ROOT/plugins/bot-glance-alma-plugin/LICENSE" "$DEST/usr/share/bot-glance/alma-plugin/LICENSE"
+
+install -m 0644 "$ROOT/plugins/bot-glance-dsh-plugin/package.json" "$DEST/usr/share/bot-glance/dsh-plugin/package.json"
+install -m 0644 "$ROOT/plugins/bot-glance-dsh-plugin/cordis.patch.yml" "$DEST/usr/share/bot-glance/dsh-plugin/cordis.patch.yml"
+install -m 0644 "$ROOT/plugins/bot-glance-dsh-plugin/LICENSE" "$DEST/usr/share/bot-glance/dsh-plugin/LICENSE"
+install -m 0644 "$ROOT/plugins/bot-glance-dsh-plugin/lib/index.js" "$DEST/usr/share/bot-glance/dsh-plugin/lib/index.js"
+install -m 0644 "$ROOT/plugins/bot-glance-dsh-plugin/lib/client.js" "$DEST/usr/share/bot-glance/dsh-plugin/lib/client.js"
 
 install -m 0644 "$ROOT/README.md" "$DEST/usr/share/doc/bot-glance/README.md"
 install -m 0644 "$ROOT/LICENSE" "$DEST/usr/share/doc/bot-glance/LICENSE"

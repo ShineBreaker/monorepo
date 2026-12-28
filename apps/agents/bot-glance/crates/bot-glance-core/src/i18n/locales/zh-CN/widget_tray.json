@@ -284,5 +284,6 @@
   "wt.settings.dsh_frontend_title": "DSH 前端",
   "wt.settings.dsh_frontend_label": "打开 DSH 使用的前端",
   "wt.settings.dsh_frontend_help": "点击「打开 DSH 前端」时启动的程序；目前仅适配 dsh-glance。",
-  "wt.settings.plugin_managed_by_frontend": "由 dsh-glance 管理"
+  "wt.settings.install_plugin": "安装插件",
+  "wt.settings.update_plugin": "更新插件"
 }

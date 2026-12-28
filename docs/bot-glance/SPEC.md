@@ -272,7 +272,7 @@
 ### 4.7 桌面通知栏图标（托盘，StatusNotifierItem）
 
 - niri 本身没有托盘；桌面 shell（如本机的 quickshell/nosdshell `SystemTray`）通过会话总线上的 `org.kde.StatusNotifierWatcher` 收集 SNI 图标。`gtk4` 已移除状态图标，`src/tray.rs` 直接用已有的 `gio` D-Bus 绑定在会话总线上注册 `org.kde.StatusNotifierItem-<pid>-1` 服务，不引入新依赖。
-- 对象 `/StatusNotifierItem` 实现 `org.kde.StatusNotifierItem`：`Category=ApplicationStatus`、`Id="bot-glance"`、`Title="BOT Glance"`、`Status=Active`、`WindowId=0`、`IconName=""`（刻意留空，避免没有主题图标时宿主不回退）、`IconPixmap` 提供 32×32 与 64×64 的网络字节序 ARGB32 徽章位图（编译期内嵌 `assets/tray-{32,64}.argb`，由 `assets/bot-glance.svg` 经 `scripts/render-icons.mjs` 栅格化）、`ToolTip` 为 `("", [], "BOT Glance", "多后端 AI 桌面伴侣")`、`Menu=/MenuBar`、`ItemIsMenu=false`；`Activate`/`SecondaryActivate` 打开主窗口，`ContextMenu`/`Scroll` 空实现。
+- 对象 `/StatusNotifierItem` 实现 `org.kde.StatusNotifierItem`：`Category=ApplicationStatus`、`Id="bot-glance"`、`Title="BOT Glance"`、`Status=Active`、`WindowId=0`、`IconName=""`（刻意留空，避免没有主题图标时宿主不回退）、`IconPixmap` 提供 32×32 与 64×64 的网络字节序 ARGB32 徽章位图（编译期内嵌 `assets/tray-{32,64}.argb`，由只含主要形象、无背景的 `assets/bot-glance-tray.svg` 经 `scripts/render-icons.mjs` 栅格化）、`ToolTip` 为 `("", [], "BOT Glance", "多后端 AI 桌面伴侣")`、`Menu=/MenuBar`、`ItemIsMenu=false`；`Activate`/`SecondaryActivate` 打开主窗口，`ContextMenu`/`Scroll` 空实现。
 - 对象 `/MenuBar` 实现 `com.canonical.dbusmenu`：Version 3，根节点 id 0 的子项顺序为「打开主窗口」「快捷输入」「立即重连」、separator、「退出 BOT Glance」；`GetLayout`/`GetGroupProperties`/`GetProperty` 返回标准 `(ia{sv}av)` 布局与属性（`label`/`enabled`/`visible`/`type`），`Event("clicked")` 触发对应应用动作，`AboutToShow` 返回不需要更新。
 - 启动时若无会话总线或没有 `StatusNotifierWatcher`，只记 debug 日志并跳过，不影响悬浮窗/桌宠/连接桥；注册成功记 `tray: icon active as …`。用私有 D-Bus + mock watcher 验证：`RegisterStatusNotifierItem` 收到本进程服务名，SNI 属性类型正确，菜单布局可见，`Event(2, clicked)` 展开快捷输入面板，`Event(5, clicked)` 正常退出进程。
 - 已知范围：未订阅 `StatusNotifierWatcher` 的后起/重启；watcher 晚于 bot-glance 启动时需重启 bot-glance 才能看到图标。菜单是静态五项，不随连接状态动态变色。
@@ -576,14 +576,14 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 
 ### 9.1 仓库与模块
 
-- `apps/agents/bot-glance/` 是 Cargo Workspace：`bot-glance-backend-api` 唯一拥有后端领域契约与 adapter 配置 schema；`bot-glance-backend-testkit` 提供共享黑盒契约断言；`bot-glance-core` 持有 `BackendManager` 与共享服务，应用配置由 `crates/bot-glance/src/config.rs` 持有；`bot-glance-dsh-adapter` / `bot-glance-alma-adapter` 各自隔离协议映射、彼此不依赖；`bot-glance` 是 GTK4 + Layer-Shell + GStreamer 桌面二进制；`plugins/` 仅含 `bot-glance-alma-plugin`。DSH adapter 持有凭据、连接桥、会话折叠、深链和 DS-Bot 客户端，core 不得持有这些协议实现。
+- `apps/agents/bot-glance/` 是 Cargo Workspace：`bot-glance-backend-api` 唯一拥有后端领域契约与 adapter 配置 schema；`bot-glance-backend-testkit` 提供共享黑盒契约断言；`bot-glance-core` 持有 `BackendManager` 与共享服务，应用配置由 `crates/bot-glance/src/config.rs` 持有；`bot-glance-dsh-adapter` / `bot-glance-alma-adapter` 各自隔离协议映射、彼此不依赖；`bot-glance` 是 GTK4 + Layer-Shell + GStreamer 桌面二进制；`plugins/` 含 `bot-glance-alma-plugin` 与随包的 `bot-glance-dsh-plugin`。DSH adapter 持有凭据、连接桥、会话折叠、深链和 DS-Bot 客户端，core 不得持有这些协议实现。
 - DSH WebKit 工作区已独立为 `apps/agents/dsh-glance/`；`bot-glance` 不包含 WebKit crate、主窗口实现或 `dsh-webview` feature，通过配置的 DSH 前端启动器派发 `dsh://` 深链。
 - 原 `--tui` 已拆为独立顶层项目 `apps/agents/dsh-tui/`（零 GTK/WebKit/GStreamer、零 `bot-glance` 依赖，自己的配置命名空间 `~/.config/dsh-tui`、`DSH_TUI_*`、OSC 7501 `app=dsh-tui`、`rust` CI profile 与 `dsh-tui-v*` 源码发布）；`bot-glance` 不再接受 `--tui`，无 TUI crate/依赖/i18n 分组。
 
 ### 9.2 原生 GTK4 设置中心
 
 - `bot-glance --open-settings` 打开不依赖 WebKit 的四页设置中心（`crates/bot-glance/src/settings/`）：**后端与插件**、**宠物与形象**、**助手与交互**、**通用**。
-- 后端与插件页：当前生产注册 DSH、Alma，各有一行探测摘要 + 热开关；生命周期操作经统一 Port 分派，但是否安装随包插件由适配器决定（DSH 插件由独立 `dsh-glance` 管理，Alma adapter 可通过 Alma API 管理自己的插件）。`[backends.<id>]` 配置由 adapter-owned `BackendConfigSchema` 描述并经 API validator 校验；未知字段继续保留。扩展项目前可 round-trip，但尚无动态注册发现或通用扩展设置表单。
+- 后端与插件页：当前生产注册 DSH、Alma，各有一行探测摘要 + 热开关；生命周期操作经统一 Port 分派，是否安装随包插件由适配器决定（Alma adapter 经 Alma API 管理自己的插件，DSH adapter 经 `dsh plugin --profile web` 命令行管理随包插件）。插件未安装/过期时操作按钮显示「安装插件 / 更新插件」，其余状态显示「重新同步插件」。`[backends.<id>]` 配置由 adapter-owned `BackendConfigSchema` 描述并经 API validator 校验；未知字段继续保留。扩展项目前可 round-trip，但尚无动态注册发现或通用扩展设置表单。
 - 宠物与形象页：桌面宠物/徽章形态、已装桌宠形象、图层、重置位置、徽章尺寸/不透明度/图标，以及 Rust 原生素材下载（`dsh-pet` v0.4.14，npm/jsDelivr → `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`；不依赖 DSH 插件）。
 - 助手与交互页：Quick Prompt 默认目录（仅 DSH 新会话）、自动新会话间隔、长按拖动阈值、完成 Toast 停留、DS-Bot 绑定（开关 + bot id）；修改即时保存生效。
 - 通用页：语言 3 选项（简体中文 `zh-CN`、English `en`、跟随系统 `auto`，重启生效）、重新探测后端、配置/日志路径与 DSH 前端启动偏好（`dsh.open_on_startup`）。
@@ -598,7 +598,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - 桌面 `crates/bot-glance/src/backend_runtime.rs` 持有 `BackendManager`、后台 tokio 命令/事件泵和 Quick Prompt 目标状态；发送、Bot 汇总与事件流订阅经 Port。设置保存与文件重载共用配置入口，配置读取或组合失败时保留现有实例；按启用的注册项同步事件流。DSH 原生桥不接收其他后端的工作区命令。`window_router.rs` 定义无后端协议细节的 `BackendWindowTarget` / `BackendWindowRouter`；各 launcher 处理所属深链、窗口激活和事件标识回退；`main.rs` 负责静态注册。部分 DSH bridge / 重连和设置控件仍带内置后端语义。无启用后端时不建立连接，桌宠/徽章与托盘照常运行。
 - 如实说明 Alma 限制：Alma 不提供 approvals/questions 协议（`BackendCapabilities.approvals` / `questions` 均为 `false`，`respond_action` 返回 `Unavailable`）；取消生成经 WS `/ws/threads` 发送 `stop_generation`；打开 Alma 对应会话经已注册的 `alma://thread/<id>` 桌面链接唤起并置前 Alma 主窗口（Alma 桌面端 `menusDeliverLink` 先 `menusShowWindow` 再切到会话），没有线程 id 时用 `alma://thread` 只前置窗口，不伪造桌面聚焦。
 - `plugins/bot-glance-alma-plugin`（`manifest.json` + `main.ts`）零第三方依赖（仅 Node/Bun 标准库），向 Alma Bot 暴露 `pet_notify` / `pet_express` 工具并映射到 core `PetAction::{Say, Emote, Remind}`，经 Unix Socket 与 WS 事件桥接；由 `AlmaBackend::enable_backend()` 经 Alma API 安装/启用/刷新。
-- DSH 外观插件、DS-Bot UI 插件与 `[main_window]` / `[theme]` schema 都归独立 `apps/agents/dsh-glance/`；`bot-glance` 不再打包、查找或更新这些插件。bot-glance 版本同步由 `scripts/release.mjs` 管理 Cargo workspace、Alma 插件 manifest 与 `Cargo.lock` 中全部六个 workspace crate 条目。
+- `plugins/bot-glance-dsh-plugin` 随包携带，由 `DshBackend` 经 `dsh plugin --profile web add|remove file:<dir>` 安装/更新/卸载到 DSH web profile，状态按 profile 的 `dsh.profile.bundles` 与 `node_modules` 里的版本判定；Guix 包与 `packaging/stage.sh` 把它装到 `share/bot-glance/dsh-plugin/`。DSH 外观插件与 `[main_window]` / `[theme]` schema 仍归独立 `apps/agents/dsh-glance/`。bot-glance 版本同步由 `scripts/release.mjs` 管理 Cargo workspace、Alma 插件 manifest 与 `Cargo.lock` 中全部六个 workspace crate 条目。
 
 ### 9.4 CLI、主窗口与托盘条件
 
