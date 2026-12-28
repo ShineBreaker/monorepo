@@ -238,6 +238,8 @@ pub struct EntryConfig {
     pub menu: Option<Vec<String>>,
     pub confine_to_screen: bool,
     pub work_status_texts: Vec<Vec<String>>,
+    /// 上游 `memes` 描述表（名称 → 描述）；本地图片在素材根的 `memes/<名称>.png`。
+    pub memes: Vec<(String, String)>,
     pub sleep_start_texts: Vec<String>,
     pub sleep_end_texts: Vec<String>,
     pub sleep_refuse_texts: Vec<String>,
@@ -1312,6 +1314,20 @@ fn work_status_texts_from_value(value: Option<&Value>) -> Vec<Vec<String>> {
         .unwrap_or_default()
 }
 
+/// `memes` 描述表：只保留「非空名称 → 非空描述」的条目（名称与描述两端去空白）。
+fn memes_from_value(value: Option<&Value>) -> Vec<(String, String)> {
+    let Some(map) = value.and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    map.iter()
+        .filter_map(|(name, desc)| {
+            let name = name.trim();
+            let desc = desc.as_str()?.trim();
+            (!name.is_empty() && !desc.is_empty()).then(|| (name.to_owned(), desc.to_owned()))
+        })
+        .collect()
+}
+
 fn entry_config_from_value(value: &Value) -> Result<EntryConfig, String> {
     let Some(map) = value.as_object() else {
         return Err("configuration entry must be an object".to_owned());
@@ -1356,6 +1372,7 @@ fn entry_config_from_value(value: &Value) -> Result<EntryConfig, String> {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         work_status_texts: work_status_texts_from_value(map.get("workStatusTexts")),
+        memes: memes_from_value(map.get("memes")),
         sleep_start_texts: string_array_lenient(map.get("sleepStartTexts")),
         sleep_end_texts: string_array_lenient(map.get("sleepEndTexts")),
         sleep_refuse_texts: string_array_lenient(map.get("sleepRefuseTexts")),
@@ -1626,6 +1643,34 @@ mod tests {
             std::env::temp_dir().join(format!("bot-glance-pet-config-{}-{id}", std::process::id()));
         fs::create_dir_all(&dir).expect("create temporary directory");
         dir
+    }
+
+    #[test]
+    fn memes_table_drops_blank_names_and_descriptions() {
+        assert_eq!(
+            memes_from_value(Some(&json!({
+                "可爱": "标准卖萌",
+                "空描述": "   ",
+                "": "没有名字",
+                "非字符串": 1,
+                " 深度睡眠 ": " 趴着呼呼大睡 "
+            }))),
+            vec![
+                ("深度睡眠".to_owned(), "趴着呼呼大睡".to_owned()),
+                ("可爱".to_owned(), "标准卖萌".to_owned()),
+            ],
+            "名称与描述两端去空白；条目按名称排序（serde_json Map）"
+        );
+        assert!(memes_from_value(None).is_empty());
+        assert!(memes_from_value(Some(&json!(["a"]))).is_empty());
+
+        // 条目解析接到 `memes` 表（本地图片路径另由 memes 模块按素材根解析）。
+        let entry = entry_config_from_value(&default_config()).expect("entry config");
+        assert_eq!(
+            entry.memes,
+            vec![("a".to_owned(), "描述".to_owned())],
+            "default_config 的 memes 表被解析"
+        );
     }
 
     /// 最小可用的内置默认配置（字段齐全，便于合并/校验测试）。

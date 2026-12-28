@@ -11,6 +11,7 @@ pub mod download;
 pub mod flow;
 pub mod font;
 pub mod geometry;
+pub mod memes;
 pub mod menu;
 pub mod motion;
 pub mod physics;
@@ -54,6 +55,9 @@ use std::time::{Duration, Instant};
 
 /// 合成器里认出桌宠窗口的名字；niri 的 layer 规则可按它匹配。
 const NAMESPACE: &str = "bot-glance-pet";
+
+/// 表情包面板里的缩略图边长（px）：固定尺寸，与桌宠大小解耦。
+const MEME_THUMB_PX: i32 = 72;
 
 /// 原生桌宠气泡底边探入 16:9 画布顶部的比例（640×360 画布下约 y = 32px）。
 /// 上游 `0.108`（y ≈ 69px）在无外边距 GTK 气泡下会压住角色头顶呆毛与头饰（`HIT_BOX.1 = 50`），
@@ -203,6 +207,7 @@ struct PlayerSlot {
 struct PetPort<'a> {
     id: &'a str,
     entry: &'a EntryConfig,
+    memes: &'a [memes::MemeEntry],
     metrics: PetMetrics,
     viewport: (f64, f64),
     fixed_enabled: bool,
@@ -361,6 +366,14 @@ impl FlowPort for PetPort<'_> {
         self.bubble.borrow_mut().update_work_text(text);
     }
 
+    fn work_memes(&self) -> Vec<String> {
+        self.memes.iter().map(|entry| entry.name.clone()).collect()
+    }
+
+    fn update_work_image(&mut self, image: Option<String>) {
+        self.bubble.borrow_mut().update_work_image(image);
+    }
+
     fn light_work(&mut self, terminal: bool) {
         self.bubble.borrow_mut().light_work(terminal, self.now);
     }
@@ -417,6 +430,7 @@ pub struct PetInstance {
     picture: gtk4::Picture,
     bubble_strip: gtk4::Box,
     bubble_box: gtk4::Box,
+    bubble_picture: gtk4::Picture,
     bubble_label: gtk4::Label,
     bubble_provider: gtk4::CssProvider,
     available_idles: Vec<String>,
@@ -430,6 +444,11 @@ pub struct PetInstance {
     work_status: RefCell<WorkStatusSnapshot>,
     bubble_state: RefCell<BubbleState>,
     bubble_render_key: RefCell<Option<(BubbleSlot, String, bool)>>,
+    /// 已加载到 `bubble_picture` 的表情包名称（避免同一张图每帧重新读盘解码）。
+    bubble_image_key: RefCell<Option<String>>,
+    /// 可用本地表情包目录（描述表 + 存在的 png；缺图条目不进目录）。
+    memes: Vec<memes::MemeEntry>,
+    meme_popup: RefCell<Option<gtk4::Popover>>,
     bubble_rect: Cell<Option<(i32, i32, i32, i32)>>,
     bubble_clickable: Cell<bool>,
     frozen: Cell<bool>,
@@ -518,12 +537,26 @@ impl PetInstance {
 
         let bubble_label = configure_bubble_label(max_chars, &attrs);
 
+        // 配图尺寸沿用上游 `BUBBLE_METRICS.img_width`（em × 气泡字号），窗口上边距预留的高度
+        // 已按同一份度量算过（`bubble_max_height_px`），换成图片气泡不用改布局。
+        let image_px = (whisper_px * pet_font::BUBBLE_METRICS.img_width)
+            .round()
+            .max(1.0) as i32;
+        let bubble_picture = gtk4::Picture::new();
+        bubble_picture.set_content_fit(gtk4::ContentFit::Contain);
+        bubble_picture.set_can_shrink(true);
+        bubble_picture.set_size_request(image_px, image_px);
+        bubble_picture.set_halign(gtk4::Align::Center);
+        bubble_picture.set_can_target(false);
+        bubble_picture.set_visible(false);
+
         let bubble_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         bubble_box.add_css_class("dsh-pet-bubble");
         bubble_box.set_halign(gtk4::Align::Center);
         bubble_box.set_valign(gtk4::Align::End);
         bubble_box.set_vexpand(true);
         bubble_box.set_can_target(false);
+        bubble_box.append(&bubble_picture);
         bubble_box.append(&bubble_label);
 
         let bubble_class = format!(
@@ -563,6 +596,7 @@ impl PetInstance {
         let input_region_applied = Rc::new(Cell::new(false));
         let crop_mode = Rc::new(Cell::new(false));
         let initial_body = layout.body_box;
+        let meme_catalog = memes::catalog(&roots, &config.asset_root, &config.entry.memes);
         let instance = Self {
             world,
             config,
@@ -574,6 +608,7 @@ impl PetInstance {
             picture,
             bubble_strip,
             bubble_box,
+            bubble_picture,
             bubble_label,
             bubble_provider,
             available_idles,
@@ -597,6 +632,9 @@ impl PetInstance {
             work_status: RefCell::new(WorkStatusSnapshot::default()),
             bubble_state: RefCell::new(BubbleState::new()),
             bubble_render_key: RefCell::new(None),
+            bubble_image_key: RefCell::new(None),
+            memes: meme_catalog,
+            meme_popup: RefCell::new(None),
             bubble_rect: Cell::new(None),
             bubble_clickable: Cell::new(false),
             frozen: Cell::new(false),
@@ -741,6 +779,7 @@ impl PetInstance {
         let mut port = PetPort {
             id: &self.config.id,
             entry: &self.config.entry,
+            memes: &self.memes,
             metrics: self.metrics(),
             viewport: self.viewport(),
             fixed_enabled: self.config.fixed_enabled,
@@ -861,13 +900,19 @@ impl PetInstance {
         }
     }
 
-    fn bubble_view(&self) -> (BubbleSlot, Option<String>, bool) {
+    fn bubble_view(&self) -> (BubbleSlot, Option<String>, Option<String>, bool) {
         let input = self.bubble_slot_input();
         let bubble = self.bubble_state.borrow();
         let slot = bubble.decide(&input);
         let text = match slot {
             BubbleSlot::Work | BubbleSlot::WorkTerminal => bubble.work_text().map(str::to_owned),
             BubbleSlot::Whisper => bubble.whisper_text().map(str::to_owned),
+            _ => None,
+        };
+        // 配图只是点缀：缺图时调用方仍然按文字显示气泡。
+        let image = match slot {
+            BubbleSlot::Work | BubbleSlot::WorkTerminal => bubble.work_image().map(str::to_owned),
+            BubbleSlot::Whisper => bubble.whisper_image().map(str::to_owned),
             _ => None,
         };
         let clickable = match slot {
@@ -880,7 +925,40 @@ impl PetInstance {
             }
             _ => false,
         };
-        (slot, text, clickable)
+        (slot, text, image, clickable)
+    }
+
+    /// 按当前气泡槽位切换配图：只在图片名变化时读盘解码，无图或图缺失时隐藏图片但保留文字。
+    fn sync_bubble_image(&self, image: Option<&str>) {
+        let key = image.map(str::to_owned);
+        if *self.bubble_image_key.borrow() == key {
+            return;
+        }
+        let texture = image
+            .and_then(|name| memes::meme_path(&self.roots, &self.config.asset_root, name))
+            .and_then(|path| match gtk4::gdk::Texture::from_filename(&path) {
+                Ok(texture) => Some(texture),
+                Err(error) => {
+                    log::debug!(
+                        "pet[{}]: cannot load bubble image {:?}: {error}",
+                        self.config.id,
+                        path.display().to_string()
+                    );
+                    None
+                }
+            });
+        match texture {
+            Some(texture) => {
+                self.bubble_picture.set_paintable(Some(&texture));
+                self.bubble_picture.set_visible(true);
+            }
+            None => {
+                self.bubble_picture
+                    .set_paintable(None::<&gtk4::gdk::Texture>);
+                self.bubble_picture.set_visible(false);
+            }
+        }
+        *self.bubble_image_key.borrow_mut() = key;
     }
 
     fn sync_bubble_ui(&self, _now: Instant) {
@@ -891,13 +969,14 @@ impl PetInstance {
                 self.bubble_label.set_text("");
                 *self.bubble_render_key.borrow_mut() = None;
             }
+            self.sync_bubble_image(None);
             self.bubble_box.set_can_target(false);
             self.bubble_clickable.set(false);
             self.bubble_rect.set(None);
             self.update_input_region();
             return;
         }
-        let (slot, text, clickable) = self.bubble_view();
+        let (slot, text, image, clickable) = self.bubble_view();
         let displayable = !matches!(slot, BubbleSlot::None)
             && text.as_deref().is_some_and(|text| !text.is_empty());
         if displayable {
@@ -907,6 +986,7 @@ impl PetInstance {
                 *self.bubble_render_key.borrow_mut() = Some(key);
                 self.bubble_label.set_text(&text);
             }
+            self.sync_bubble_image(image.as_deref());
             self.bubble_box.set_can_target(clickable);
             self.bubble_box.set_visible(true);
             self.bubble_strip.set_visible(true);
@@ -918,6 +998,7 @@ impl PetInstance {
                 self.bubble_box.set_visible(false);
                 self.bubble_strip.set_visible(false);
             }
+            self.sync_bubble_image(None);
             *self.bubble_render_key.borrow_mut() = None;
             self.bubble_box.set_can_target(false);
             self.bubble_clickable.set(false);
@@ -1937,7 +2018,7 @@ impl PetInstance {
             .world
             .upgrade()
             .is_some_and(|world| (world.actions.dsh_main_available)());
-        menu::build_native_menu(
+        menu::build_native_menu_with(
             &self.config.entry.animations,
             self.config.entry.menu.as_deref(),
             menu::NativeMenuFlags {
@@ -1946,6 +2027,7 @@ impl PetInstance {
                 ds_bot_bound,
                 dsh_main_available,
             },
+            menu::meme_menu_leaf(!self.memes.is_empty()),
         )
     }
 
@@ -1997,6 +2079,8 @@ impl PetInstance {
                         self.apply_menu_commands(&extra);
                     }
                 }
+                MenuCommand::OpenMemePicker => self.open_meme_picker(),
+                MenuCommand::ShowMeme(name) => self.show_meme(name),
                 MenuCommand::Sleep => {
                     let _ = self.request_sleep();
                 }
@@ -2099,6 +2183,97 @@ impl PetInstance {
         popover.set_position(gtk4::PositionType::Bottom);
         popover.popup();
         *self.menu_popup.borrow_mut() = Some(popover);
+    }
+
+    /// 打开本地表情包缩略图面板：点一张即播该表情包气泡（同一时间只留一个面板）。
+    fn open_meme_picker(self: &Rc<Self>) {
+        if self.memes.is_empty() {
+            return;
+        }
+        if let Some(old) = self.meme_popup.borrow_mut().take() {
+            old.popdown();
+            old.unparent();
+        }
+        let flow = gtk4::FlowBox::new();
+        flow.add_css_class("dsh-pet-meme-picker");
+        flow.set_selection_mode(gtk4::SelectionMode::None);
+        flow.set_homogeneous(true);
+        flow.set_max_children_per_line(5);
+        flow.set_min_children_per_line(2);
+        flow.set_row_spacing(6);
+        flow.set_column_spacing(6);
+        for entry in &self.memes {
+            let picture = gtk4::Picture::new();
+            picture.set_content_fit(gtk4::ContentFit::Contain);
+            picture.set_can_shrink(true);
+            picture.set_size_request(MEME_THUMB_PX, MEME_THUMB_PX);
+            match gtk4::gdk::Texture::from_filename(&entry.path) {
+                Ok(texture) => picture.set_paintable(Some(&texture)),
+                Err(error) => log::debug!(
+                    "pet[{}]: cannot load meme {:?}: {error}",
+                    self.config.id,
+                    entry.path.display().to_string()
+                ),
+            }
+            let button = gtk4::Button::new();
+            button.add_css_class("flat");
+            button.set_tooltip_text(Some(&entry.desc));
+            button.set_child(Some(&picture));
+            let weak = Rc::downgrade(self);
+            let name = entry.name.clone();
+            button.connect_clicked(move |_| {
+                let Some(instance) = weak.upgrade() else {
+                    return;
+                };
+                if let Some(popover) = instance.meme_popup.borrow_mut().take() {
+                    popover.popdown();
+                    popover.unparent();
+                }
+                instance.show_meme(&name);
+            });
+            flow.append(&button);
+        }
+        let scroller = gtk4::ScrolledWindow::new();
+        scroller.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+        scroller.set_propagate_natural_height(true);
+        scroller.set_max_content_height(MEME_THUMB_PX * 4);
+        scroller.set_child(Some(&flow));
+
+        let popover = gtk4::Popover::new();
+        popover.add_css_class("dsh-popover");
+        popover.set_parent(&self.fixed);
+        popover.set_has_arrow(false);
+        popover.set_child(Some(&scroller));
+        let layout = self.layout.borrow().clone();
+        let rect = gtk4::gdk::Rectangle::new(
+            layout.body_box.0.round() as i32,
+            layout.body_box.1.round() as i32,
+            layout.body_size.0.round().max(1.0) as i32,
+            1,
+        );
+        popover.set_pointing_to(Some(&rect));
+        popover.set_position(gtk4::PositionType::Bottom);
+        popover.popup();
+        *self.meme_popup.borrow_mut() = Some(popover);
+    }
+
+    /// 点播一张表情包：说话气泡显示图片与表情名（不调用模型、不把提示词描述当台词）。
+    fn show_meme(self: &Rc<Self>, name: &str) {
+        let Some(entry) = memes::lookup(&self.memes, name) else {
+            log::debug!(
+                "pet[{}]: meme {name:?} is not available locally",
+                self.config.id
+            );
+            return;
+        };
+        log::info!("pet[{}]: play meme {name:?}", self.config.id);
+        self.say(&LocalSay {
+            text: entry.say_text(),
+            image: Some(entry.name.clone()),
+            url: None,
+            duration: Some(6_000),
+            anim: Some(false),
+        });
     }
 
     fn handle_file_drop(self: &Rc<Self>, paths: Vec<PathBuf>) {
@@ -2230,7 +2405,11 @@ impl PetInstance {
             self.motion.drag.borrow().is_dragging(),
             self.motion.flight.borrow().is_flying()
         );
-        let (bubble_slot, _, _) = self.bubble_view();
+        let (bubble_slot, _, bubble_image, _) = self.bubble_view();
+        let bubble_label = match bubble_image.as_deref() {
+            Some(image) => format!("{}+image:{image}", bubble_slot_name(bubble_slot)),
+            None => bubble_slot_name(bubble_slot).to_owned(),
+        };
         let work_state = self.work_status.borrow().state;
         format!(
             "id={} assetRoot={} extra={} size={} anim={} once={} seq={} facing={} layer={} input={} sleep={} work={} bubble={} {motion} window={}x{}@({},{})",
@@ -2259,7 +2438,7 @@ impl PetInstance {
             },
             sleep_label,
             work_state.map_or("idle", WorkState::as_str),
-            bubble_slot_name(bubble_slot),
+            bubble_label,
             layout.window_size.0.round() as i32,
             layout.window_size.1.round() as i32,
             layout.window_pos.0,
@@ -2310,6 +2489,10 @@ fn append_menu_nodes(
 impl Drop for PetInstance {
     fn drop(&mut self) {
         if let Some(popover) = self.menu_popup.borrow_mut().take() {
+            popover.popdown();
+            popover.unparent();
+        }
+        if let Some(popover) = self.meme_popup.borrow_mut().take() {
             popover.popdown();
             popover.unparent();
         }
@@ -3655,7 +3838,7 @@ impl PetInstance {
             let scale = squash.active_scale_y(now);
             (scale.is_some(), scale)
         };
-        let (bubble_slot, bubble_text, bubble_clickable) = self.bubble_view();
+        let (bubble_slot, bubble_text, _, bubble_clickable) = self.bubble_view();
         let work_status = self.work_status.borrow().clone();
         PetSnapshot {
             id: self.config.id.clone(),

@@ -380,6 +380,15 @@ popover.dsh-popover modelbutton:selected {{
     background-color: {surface_hover};
     color: {ink};
 }}
+.dsh-pet-meme-picker {{ padding: 6px; }}
+.dsh-pet-meme-picker button {{
+    padding: 4px;
+    border: none;
+    box-shadow: none;
+    border-radius: 9px;
+    background: none;
+}}
+.dsh-pet-meme-picker button:hover {{ background-color: {surface_hover}; }}
 popover.dsh-popover separator {{ background-color: {divider}; }}
 .dsh-find-bar {{
     background-color: {surface};
@@ -963,6 +972,13 @@ popover.dsh-popover modelbutton {
     transition: background-color 100ms ease;
 }
 popover.dsh-popover separator { margin: 4px 8px; }
+.dsh-pet-meme-picker { padding: 6px; }
+.dsh-pet-meme-picker button {
+    padding: 4px;
+    border: none;
+    border-radius: 9px;
+    transition: background-color 100ms ease;
+}
 .dsh-find-bar {
     border-radius: 14px;
     padding: 6px 8px;
