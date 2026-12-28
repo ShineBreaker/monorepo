@@ -33,8 +33,8 @@
 | B19 | 待处理 | MiniMax Code（`mcode` v0.8.5）无对外本地 Bot HTTP/WS 服务，仅暴露 ACP stdio 与 Plugin Hooks | 阶段 5（后续阶段）：实现 `mcode acp` stdio JSON-RPC 适配与 `~/.minimax/plugins/bot-glance/` Hooks 插件一键安装，作为 ACP 准 Bot 代理；见 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) |
 | B20 | 已完成 | `bot-glance` 与 `dsh-tui` 尚未在 monorepo 根级矩阵/发布/站点/skills 锁中登记 | 已登记并同步：`project-matrix.toml`（`bot-glance` 为 `rust-desktop` / `dsh-tui` 为 `rust`）、`release.py`（Cargo.toml、Alma manifest、Cargo.lock 六项版本声明、CHANGELOG 共四个更新文件；dsh-tui 两个版本源文件）、`monorepo-ci.yml`、`release.yml`（bot-glance 6 jobs + dsh-tui 4 jobs）、dependabot、`site/`、`skills-lock.json`、根 docs 与 CHANGELOG（D29）；本分支经验证后快进合并回 `main` |
 | B21 | 已完成 | DSH 凭据、bridge、深链、会话跟踪及 DS-Bot 曾由 core 持有 | DSH adapter 独占协议模块；桌面直接组合，core 不再依赖协议客户端。模块边界门禁、权限与协议回归见 D47 |
-| B22 | 已完成 | 共享黑盒 conformance suite 已从 core 移到 `bot-glance-backend-testkit` | 两个 adapter 的集成测试均复用仅依赖 API 的 Port testkit，固定 Bot backend ID 归属、输入错误保持领域类型、不支持动作的领域错误与重复 shutdown 后事件流关闭；重复 id 注册及 manager subscribe/shutdown 由 core manager 单测覆盖 |
-| B23 | 部分完成 | API crate 已定义 adapter-owned schema 字段类型、必填/默认值、未知字段策略与 URL / 非空 / 整数范围约束；Alma 设置 URL 与启动组合均使用共享校验器；扩展设置表单仍未自动生成 | 继续复用现有 schema 校验契约；只有出现真实扩展 adapter 和对应 UI 需求时，再实现不泄漏后端类型的配置展示入口，不新增空壳动态表单框架 |
+| B22 | 已完成 | 共享黑盒 conformance suite 已从 core 移到 `bot-glance-backend-testkit` | 两个 adapter 的集成测试均复用仅依赖 API 的 Port testkit，固定 schema 默认值、Bot 归属、工作区能力、输入和动作的领域错误、重复 shutdown 后关闭与重新订阅；重复 id 注册及 manager subscribe/shutdown 由 core manager 单测覆盖 |
+| B23 | 已完成 | API 定义字段、默认值、未知键策略与约束；适配器声明自己的 schema，组合时校验 | 设置与加载复用同一校验器。通用动态表单不属于 schema 契约；出现真实扩展 UI 需求后单独评估 |
 | B24 | 部分完成 | Quick Prompt、Toast、桌宠会话打开已通过通用 `BackendWindowTarget` / `BackendWindowRouter` 选择 launcher；DSH 前端启动、设置控件和部分运行时重连仍有内置语义，adapter 注册仍静态发生在应用组合入口 | 后续让有桌面目标的 adapter 独立注册 launcher，并保留 DSH frontend / Alma 深链在适配器边界；只有出现动态加载真实需求时才考虑 ABI，不为假想场景建工厂 |
 
 ## 完成记录

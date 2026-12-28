@@ -104,6 +104,7 @@ dependencies = [
  "base64",
  "bot-glance-alma-adapter",
  "bot-glance-backend-api",
+ "bot-glance-backend-testkit",
  "bot-glance-core",
  "bot-glance-dsh-adapter",
  "cc",
@@ -163,8 +164,10 @@ dependencies = [
 name = "bot-glance-backend-testkit"
 version = "0.2.0"
 dependencies = [
+ "async-channel",
  "bot-glance-backend-api",
  "tokio",
+ "toml",
 ]
 
 [[package]]
@@ -173,6 +176,7 @@ version = "0.2.0"
 dependencies = [
  "async-channel",
  "bot-glance-backend-api",
+ "bot-glance-backend-testkit",
  "log",
  "serde",
  "serde_json",

@@ -20,6 +20,7 @@ async-channel = "2"
 tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
+bot-glance-backend-testkit = { path = "../bot-glance-backend-testkit" }
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [lints]

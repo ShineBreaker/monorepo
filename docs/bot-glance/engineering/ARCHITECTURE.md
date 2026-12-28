@@ -6,7 +6,8 @@
 
 ```mermaid
 flowchart TD
-    CLI["CLI 与 GTK Application<br/>crates/bot-glance/src/main.rs"] --> BRIDGE["DSH 连接桥<br/>DSH adapter: dsh_client.rs"]
+    CLI["CLI 与 GTK Application<br/>crates/bot-glance/src/main.rs"]
+    RUNTIME --> BRIDGE["DSH 连接桥<br/>DSH adapter: dsh_client.rs"]
     CLI --> FRONTEND["DSH frontend launcher<br/>crates/bot-glance/src/dsh_frontend.rs"]
     FRONTEND --> DSHGLANCE["standalone dsh-glance<br/>dsh://open / dsh://session/<id>"]
     CLI --> SETTINGS["原生 GTK4 设置中心（四页）<br/>crates/bot-glance/src/settings/"]
@@ -73,8 +74,8 @@ Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类�
 
 ## 核心状态所有权
 
-- `crates/bot-glance/src/main.rs` 持有 GTK Application、配置、悬浮组件、托盘、DSH bridge 与 CLI 命令入口；没有 bot-glance 内部 DSH WebView 主窗口。`dsh_main_available()` 表示 DSH 后端启用且所配外部 frontend 当前受支持；`--open-main` / `--open-session` 在不可用时打开后端设置页。启动开关只拉起外部 DSH frontend。
-- `crates/bot-glance/src/backend_runtime.rs` 持有 `BackendManager`（当前启动时注册 `DshBackend` + `AlmaBackend`）、后台 tokio 线程命令/事件泵和 Quick Prompt 多 Bot 目标状态。发送、Bot 汇总、按 id 订阅和 adapter shutdown 经 Port；DSH bridge 仍由应用持有并投递给 DSH adapter，打开目标和部分重连/设置行为仍区分内置 DSH/Alma。没有启用后端时不建立连接，桌宠/徽章与托盘照常运行。
+- `crates/bot-glance/src/main.rs` 持有 GTK Application、配置、悬浮组件、托盘、桥状态快照与 CLI 命令入口；没有 bot-glance 内部 DSH WebView 主窗口。`dsh_main_available()` 表示 DSH 后端启用且所配外部 frontend 当前受支持；`--open-main` / `--open-session` 在不可用时打开后端设置页。启动开关只拉起外部 DSH frontend。
+- `crates/bot-glance/src/backend_runtime.rs` 持有 `BackendManager`、单工作线程 Tokio 运行时、按注册 id 管理的订阅任务、DSH bridge 和 Quick Prompt 目标。只有启用且已注册的后端可接收消息和向 UI 投递事件；DSH 常驻的内存订阅不发起连接。工作区桥仅消费所属 adapter 声明的工作区目标。原生会话事件直接驱动伴侣，最近活跃记录工作区 Bot 而非会话 id；DS-Bot 状态通过 Port 投递。停用时清除该后端目标、工作态和提醒。
 - `crates/bot-glance/src/settings/` 持有四页原生设置窗口与模型；保存通过 `Config::save_full` 写回并热重载，启用操作经适配器 `enable_backend()`，仅由实际支持安装插件的适配器执行安装。
 - `crates/bot-glance/src/widget/mod.rs` 持有会话状态汇总、位置、拖拽与面板/提醒协调；会话被删除或桥重连时清空旧状态。
 - `crates/bot-glance/src/pet/mod.rs` 持有桌宠实例集合、窗口生命周期和动画驱动；每个实例的几何、物理与动画状态由 `pet/flow.rs` 及领域模块管理。

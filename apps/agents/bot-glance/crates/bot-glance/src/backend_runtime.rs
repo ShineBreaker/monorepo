@@ -4,13 +4,13 @@
 //! - UI 线程只持有 [`BackendRuntime`]（`Rc`），所有探测/安装/发送等阻塞或异步操作在专用
 //!   tokio 后台线程执行，结果经 GTK 主循环回调回 UI 线程；
 //! - DSH 保持单一 bridge（`BridgeEvent` 喂入共享 `DshBackend::publish_bridge_event`），
-//!   Alma 直接订阅 `AlmaBackend::subscribe()`（WS `/ws/threads` + Unix Socket）；
 //!   没有任何后端启用时不建立任何连接，桌宠/徽章与托盘照常运行。
 
 use crate::config::Config;
-use crate::dsh_client::{BridgeCommand, BridgeEvent};
+use crate::dsh_client::{BridgeCommand, BridgeEvent, SessionEvent};
 use crate::i18n;
 use bot_glance_alma_adapter::AlmaBackend;
+use bot_glance_backend_api::BackendAdapter;
 use bot_glance_core::backend::manager::{BackendManager, TargetBot};
 use bot_glance_core::backend::{
     Attachment, BackendCapabilities, BackendDetection, BackendError, BackendId, BackendPort,
@@ -18,13 +18,12 @@ use bot_glance_core::backend::{
 };
 use bot_glance_core::status::WorkState;
 use bot_glance_dsh_adapter::{DshBackend, DshOptions};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// 稳定展示名（设置中心、Quick Prompt 芯片共用）。
 pub fn backend_display_name(id: &BackendId) -> &str {
@@ -38,11 +37,6 @@ pub fn backend_display_name(id: &BackendId) -> &str {
 /// 从配置字符串解析后端标识。
 pub fn parse_backend_str(value: &str) -> Option<BackendId> {
     BackendId::parse(value)
-}
-
-/// 启动时依据配置启用的后端列表（固定 DSH → Alma 顺序）。
-pub fn startup_enabled_backends(config: &Config) -> Vec<BackendId> {
-    config.backends.enabled_ids()
 }
 
 /// 启动时是否自动打开 DSH 前端：要求 DSH 后端已启用且用户勾选了 `dsh.open_on_startup`。
@@ -561,7 +555,6 @@ pub enum RuntimeCommand {
     DetectAll,
     ListAllBots,
     RefreshBackend(BackendId),
-    ReloadConfig,
 }
 
 /// 失败的操作类型（供设置中心拼出可本地化的三要素报错）。
@@ -574,7 +567,6 @@ pub enum BackendOpKind {
     DetectAll,
     ListAllBots,
     RefreshBackend(BackendId),
-    ReloadConfig,
 }
 
 /// 失败原因：操作 + 阶段 + 具体原因（界面补上「重试 / 查看日志」下一步）。
@@ -622,28 +614,16 @@ type BotEventSink = Rc<dyn Fn(BotEvent)>;
 type BridgeSink = Rc<dyn Fn(BridgeEvent)>;
 
 struct DshBridge {
+    prompt_pending: bool,
     commands: async_channel::Sender<BridgeCommand>,
     task: tokio::task::JoinHandle<()>,
     ui_task: glib::JoinHandle<()>,
 }
 
-struct AlmaStream {
-    task: tokio::task::JoinHandle<()>,
-}
-
-/// 可取消、可重建的 DSH 统一事件订阅任务。
-struct DshSubscriber {
-    task: tokio::task::JoinHandle<()>,
-    #[cfg_attr(not(test), allow(dead_code, reason = "仅回归测试读取订阅任务退出标记"))]
-    finished: Arc<AtomicBool>,
-}
-
-/// 任务被取消或自然退出时（drop）置位，供回归测试确认旧订阅任务已退出。
-struct FinishGuard(Arc<AtomicBool>);
-
-impl Drop for FinishGuard {
+impl Drop for DshBridge {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.task.abort();
+        self.ui_task.abort();
     }
 }
 
@@ -671,18 +651,16 @@ impl BackendLocks {
 
 /// 多后端运行时：共享适配器实例、动态事件流与异步操作分发。
 pub struct BackendRuntime {
-    manager: Arc<Mutex<BackendManager>>,
+    manager: RefCell<Arc<BackendManager>>,
     dsh_backend: RefCell<Arc<DshBackend>>,
-    handle: tokio::runtime::Handle,
-    bot_events_tx: async_channel::Sender<BotEvent>,
-    bot_events_rx: RefCell<Option<async_channel::Receiver<BotEvent>>>,
+    worker: tokio::runtime::Runtime,
+    bot_events_tx: async_channel::Sender<(BackendId, BotEvent)>,
+    bot_events_rx: RefCell<Option<async_channel::Receiver<(BackendId, BotEvent)>>>,
     bot_event_sink: Rc<RefCell<Option<BotEventSink>>>,
-    dsh_subscriber_started: Cell<bool>,
-    dsh_subscriber: RefCell<Option<DshSubscriber>>,
+    subscriptions: RefCell<HashMap<BackendId, tokio::task::JoinHandle<()>>>,
     backend_locks: BackendLocks,
     bridge_sink: Rc<RefCell<Option<BridgeSink>>>,
     bridge: RefCell<Option<DshBridge>>,
-    alma_stream: RefCell<Option<AlmaStream>>,
     prompt_target: RefCell<PromptTarget>,
     last_active: RefCell<Option<PromptTarget>>,
     bots: RefCell<Vec<BotProfile>>,
@@ -690,16 +668,11 @@ pub struct BackendRuntime {
 
 impl Drop for BackendRuntime {
     fn drop(&mut self) {
-        if let Some(subscriber) = self.dsh_subscriber.get_mut().take() {
-            subscriber.task.abort();
+        self.bridge.get_mut().take();
+        for (_, task) in self.subscriptions.get_mut().drain() {
+            task.abort();
         }
-        if let Some(stream) = self.alma_stream.get_mut().take() {
-            stream.task.abort();
-        }
-        match self.manager.lock() {
-            Ok(manager) => manager.shutdown_all(),
-            Err(poisoned) => poisoned.into_inner().shutdown_all(),
-        }
+        self.manager.get_mut().shutdown_all();
     }
 }
 
@@ -707,21 +680,24 @@ impl BackendRuntime {
     /// 用应用配置构造共享适配器与专用 tokio 后台线程。
     pub fn new(config: &Config) -> Result<Rc<Self>, BackendError> {
         let (manager, dsh_backend) = create_backend_registry(config)?;
-        let handle = spawn_backend_worker();
+        let worker = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("bot-glance-backend")
+            .enable_all()
+            .build()
+            .map_err(|error| BackendError::Unavailable(error.to_string()))?;
         let (bot_events_tx, bot_events_rx) = async_channel::unbounded();
         Ok(Rc::new(Self {
-            manager: Arc::new(Mutex::new(manager)),
+            manager: RefCell::new(Arc::new(manager)),
             dsh_backend: RefCell::new(dsh_backend),
-            handle,
+            worker,
             bot_events_tx,
             bot_events_rx: RefCell::new(Some(bot_events_rx)),
             bot_event_sink: Rc::new(RefCell::new(None)),
-            dsh_subscriber_started: Cell::new(false),
-            dsh_subscriber: RefCell::new(None),
+            subscriptions: RefCell::new(HashMap::new()),
             backend_locks: BackendLocks::new(),
             bridge_sink: Rc::new(RefCell::new(None)),
             bridge: RefCell::new(None),
-            alma_stream: RefCell::new(None),
             prompt_target: RefCell::new(initial_prompt_target(config)),
             last_active: RefCell::new(None),
             bots: RefCell::new(Vec::new()),
@@ -729,11 +705,8 @@ impl BackendRuntime {
     }
 
     /// 当前共享的 `BackendManager` 克隆（内部全是 `Arc`）。
-    pub fn manager(&self) -> BackendManager {
-        match self.manager.lock() {
-            Ok(guard) => guard.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
+    pub fn manager(&self) -> Arc<BackendManager> {
+        self.manager.borrow().clone()
     }
 
     /// 注册统一 `BotEvent` 回调（在 GTK 主线程调用）。
@@ -753,79 +726,80 @@ impl BackendRuntime {
         };
         let weak = Rc::downgrade(self);
         glib::MainContext::default().spawn_local(async move {
-            while let Ok(event) = receiver.recv().await {
+            while let Ok((id, event)) = receiver.recv().await {
                 let Some(runtime) = weak.upgrade() else {
                     break;
                 };
-                runtime.dispatch_bot_event(event);
+                if runtime.config_enabled_backends().contains(&id) {
+                    runtime.dispatch_bot_event(event);
+                }
             }
         });
     }
 
-    /// 挂载共享 `DshBackend` 的内存订阅者：不新建网络连接，仅把 `publish_bridge_event`
-    /// 转出的统一事件送入 UI 事件泵。
-    pub fn start_dsh_subscriber(self: &Rc<Self>) {
-        self.dsh_subscriber_started.set(true);
-        self.restart_dsh_subscriber();
-    }
-
-    /// 用当前 `manager.dsh()` 重建订阅任务；旧任务先取消，事件继续送入同一通道。
-    fn restart_dsh_subscriber(&self) {
-        self.stop_dsh_subscriber();
+    fn start_subscription(&self, id: BackendId) {
+        let mut subscriptions = self.subscriptions.borrow_mut();
+        if subscriptions
+            .get(&id)
+            .is_some_and(|task| !task.is_finished())
+        {
+            return;
+        }
         let manager = self.manager();
         let sender = self.bot_events_tx.clone();
-        let finished = Arc::new(AtomicBool::new(false));
-        let guard_flag = Arc::clone(&finished);
-        let task = self.handle.spawn(async move {
-            let _guard = FinishGuard(guard_flag);
-            match manager.subscribe(BackendId::Dsh).await {
+        let task = self.worker.spawn(async move {
+            match manager.subscribe(id).await {
                 Ok(stream) => {
                     while let Ok(event) = stream.recv().await {
-                        if sender.send(event).await.is_err() {
+                        if sender.send((id, event)).await.is_err() {
                             break;
                         }
                     }
                 }
-                Err(error) => log::warn!("DSH 统一事件订阅不可用：{error}"),
+                Err(error) => log::warn!("backend {id}: subscription failed: {error}"),
             }
         });
-        *self.dsh_subscriber.borrow_mut() = Some(DshSubscriber { task, finished });
+        subscriptions.insert(id, task);
     }
 
-    fn stop_dsh_subscriber(&self) {
-        if let Some(previous) = self.dsh_subscriber.borrow_mut().take() {
-            previous.task.abort();
+    fn stop_subscription(&self, id: BackendId) {
+        if let Some(task) = self.subscriptions.borrow_mut().remove(&id) {
+            task.abort();
+            if let Err(error) = self.manager().shutdown_backend(id) {
+                log::warn!("backend {id}: shutdown failed: {error}");
+            }
         }
     }
 
-    /// 按当前配置启动或停止各后端的实时事件流。
-    pub fn apply_streams_from_config(self: &Rc<Self>) {
+    pub(crate) fn apply_streams_from_config(self: &Rc<Self>) {
         let config = crate::current_config();
-        let had_dsh = self.dsh_bridge_active();
-        if config.backends.dsh.enabled {
+        let enabled = self.config_enabled_backends();
+        let bridge_owner = self.dsh_backend.borrow().id();
+        for id in self.manager().backends() {
+            if enabled.contains(&id) || id == bridge_owner {
+                self.start_subscription(id);
+            } else if self.subscriptions.borrow().contains_key(&id) {
+                self.stop_subscription(id);
+                crate::clear_companion_backend(id);
+            }
+        }
+        if enabled.contains(&bridge_owner) {
             self.start_dsh_bridge();
             self.update_dsh_routing(&config);
-        } else {
+        } else if self.dsh_bridge_active() {
             self.stop_dsh_bridge();
-            if had_dsh {
-                crate::clear_companion_backend(BackendId::Dsh);
-            }
+            crate::clear_companion_backend(bridge_owner);
         }
-        let had_alma = self.alma_stream.borrow().is_some();
-        if config.backends.alma.enabled {
-            self.start_alma_stream();
-        } else {
-            self.stop_alma_stream();
-            if had_alma {
-                crate::clear_companion_backend(BackendId::Alma);
-            }
-        }
+        let selected = self.prompt_target.take().normalized(&enabled);
+        self.prompt_target.replace(selected);
+        self.last_active.borrow_mut().take_if(|target| matches!(target, PromptTarget::Bot { backend, .. } if !enabled.contains(backend)));
+        self.bots
+            .borrow_mut()
+            .retain(|bot| enabled.contains(&bot.backend));
     }
 
-    /// 启动时按配置决定是否启用 DSH bridge / Alma 实时流，并后台预热 Bot 列表供快捷输入立即可选。
     pub fn apply_startup(self: &Rc<Self>) {
-        let config = crate::current_config();
-        let enabled = startup_enabled_backends(&config);
+        let enabled = self.config_enabled_backends();
         match enabled.as_slice() {
             [] => log::info!(
                 "backend runtime: no backend enabled; running companion without live streams"
@@ -853,7 +827,7 @@ impl BackendRuntime {
     }
 
     /// 配置热重载后更新已运行 DSH bridge 的快捷输入路由。
-    pub fn update_dsh_routing(&self, config: &Config) {
+    fn update_dsh_routing(&self, config: &Config) {
         let bridge = self.bridge.borrow();
         let Some(bridge) = bridge.as_ref() else {
             return;
@@ -875,7 +849,7 @@ impl BackendRuntime {
             crate::prompt_routing_from_config(&config, &mut |key| std::env::var(key).ok());
         let (events, bridge_rx) = async_channel::unbounded::<BridgeEvent>();
         let (commands, command_rx) = async_channel::unbounded::<BridgeCommand>();
-        let task = self.handle.spawn(async move {
+        let task = self.worker.spawn(async move {
             crate::dsh_client::run_bridge_with_routing(base, events, command_rx, routing).await;
         });
         let weak = Rc::downgrade(self);
@@ -888,6 +862,7 @@ impl BackendRuntime {
             }
         });
         *self.bridge.borrow_mut() = Some(DshBridge {
+            prompt_pending: false,
             commands,
             task,
             ui_task,
@@ -896,18 +871,34 @@ impl BackendRuntime {
     }
 
     /// 干净停止 DSH bridge（关闭命令通道并取消后台与 UI 消费任务）。
-    pub fn stop_dsh_bridge(&self) {
+    fn stop_dsh_bridge(&self) {
         let Some(bridge) = self.bridge.borrow_mut().take() else {
             return;
         };
-        drop(bridge.commands);
-        bridge.task.abort();
-        bridge.ui_task.abort();
+        if bridge.prompt_pending {
+            crate::notify_prompt_result(Err(i18n::t("wt.prompt.interrupted")));
+        }
         log::info!("DSH bridge stopped");
     }
 
     fn handle_bridge_event(self: &Rc<Self>, event: BridgeEvent) {
-        self.dsh_backend.borrow().publish_bridge_event(&event);
+        match &event {
+            BridgeEvent::PromptFailed { .. } | BridgeEvent::PromptSubmitted { .. } => {
+                if let Some(bridge) = self.bridge.borrow_mut().as_mut() {
+                    bridge.prompt_pending = false;
+                }
+            }
+            BridgeEvent::Session(SessionEvent::Removed { .. }) => {}
+            BridgeEvent::Session(_) => {
+                let backend = self.dsh_backend.borrow().id();
+                self.last_active.replace(Some(PromptTarget::Bot {
+                    backend,
+                    bot_id: bot_glance_dsh_adapter::WORKSPACE_BOT_ID.to_owned(),
+                }));
+                self.manager.borrow().mark_active(backend);
+            }
+            _ => self.dsh_backend.borrow().publish_bridge_event(&event),
+        }
         if let Some(sink) = self.bridge_sink.borrow().as_ref() {
             let sink = Rc::clone(sink);
             sink(event);
@@ -933,39 +924,6 @@ impl BackendRuntime {
         }
     }
 
-    /// 启动 Alma 实时流：订阅 WS `/ws/threads` 与 Unix Socket 的 `PetDirective` / hooks。
-    fn start_alma_stream(self: &Rc<Self>) {
-        if self.alma_stream.borrow().is_some() {
-            return;
-        }
-        let manager = self.manager();
-        let sender = self.bot_events_tx.clone();
-        let task = self.handle.spawn(async move {
-            match manager.subscribe(BackendId::Alma).await {
-                Ok(stream) => {
-                    while let Ok(event) = stream.recv().await {
-                        if sender.send(event).await.is_err() {
-                            break;
-                        }
-                    }
-                }
-                Err(error) => log::warn!("Alma event stream unavailable: {error}"),
-            }
-        });
-        *self.alma_stream.borrow_mut() = Some(AlmaStream { task });
-        log::info!("Alma event stream started");
-    }
-
-    /// 干净停止 Alma 实时流（取消订阅任务并关闭 WS / Unix Socket 监听）。
-    pub fn stop_alma_stream(&self) {
-        if let Some(stream) = self.alma_stream.borrow_mut().take() {
-            stream.task.abort();
-        }
-        if let Err(error) = self.manager().shutdown_backend(BackendId::Alma) {
-            log::warn!("cannot shut down Alma backend: {error}");
-        }
-    }
-
     fn dispatch_bot_event(self: &Rc<Self>, event: BotEvent) {
         if let BotEvent::StatusChanged {
             backend,
@@ -975,8 +933,6 @@ impl BackendRuntime {
         } = &event
         {
             if *state != BotRunState::Idle {
-                // Alma 插件事件把 threadId 放在 bot 标识里：按 dm_thread_id 反查真实 bot_id，
-                // 让「跟随最近活跃」仍指向可读的 Bot 目标。
                 let canonical_bot_id = self
                     .bots
                     .borrow()
@@ -985,8 +941,7 @@ impl BackendRuntime {
                         bot.backend == *backend
                             && (bot.bot_id == *bot_id
                                 || bot.slug == *bot_id
-                                || (*backend == BackendId::Alma
-                                    && bot.dm_thread_id.as_deref() == Some(bot_id.as_str())))
+                                || bot.dm_thread_id.as_deref() == Some(bot_id.as_str()))
                     })
                     .map(|bot| bot.bot_id.clone())
                     .unwrap_or_else(|| bot_id.clone());
@@ -1008,7 +963,13 @@ impl BackendRuntime {
     // -----------------------------------------------------------------------
 
     fn config_enabled_backends(&self) -> Vec<BackendId> {
-        startup_enabled_backends(&crate::current_config())
+        let registered = self.manager.borrow().backends();
+        crate::current_config()
+            .backends
+            .enabled_ids()
+            .into_iter()
+            .filter(|id| registered.contains(id))
+            .collect()
     }
 
     fn absorb_snapshot(&self, snapshot: &BackendSnapshot) {
@@ -1047,9 +1008,6 @@ impl BackendRuntime {
             .borrow()
             .clone()
             .normalized(&enabled_backends);
-        if *self.prompt_target.borrow() != selected {
-            *self.prompt_target.borrow_mut() = selected.clone();
-        }
         PromptTargetState {
             enabled_backends,
             bots,
@@ -1085,7 +1043,6 @@ impl BackendRuntime {
             RuntimeCommand::DetectAll => self.refresh(RuntimeCommand::DetectAll, callback),
             RuntimeCommand::ListAllBots => self.refresh(RuntimeCommand::ListAllBots, callback),
             RuntimeCommand::RefreshBackend(id) => self.refresh_backend(id, callback),
-            RuntimeCommand::ReloadConfig => self.reload_config(callback),
         }
     }
 
@@ -1096,15 +1053,11 @@ impl BackendRuntime {
         F: Future<Output = T> + Send + 'static,
     {
         let (sender, receiver) = async_channel::bounded::<T>(1);
-        self.handle.spawn(async move {
+        self.worker.spawn(async move {
             let _ = sender.send(future.await).await;
         });
         #[cfg(test)]
-        {
-            // 单测环境没有 GTK 主循环线程，丢弃回调通道，避免抢占 GLib 默认主上下文。
-            drop(receiver);
-            drop(on_done);
-        }
+        on_done(receiver.recv_blocking().expect("background operation"));
         #[cfg(not(test))]
         glib::MainContext::default().spawn_local(async move {
             if let Ok(value) = receiver.recv().await {
@@ -1187,13 +1140,16 @@ impl BackendRuntime {
         self.enable_or_resync(id, BackendOpKind::Enable(id), callback);
     }
 
-    /// 重新建立 Alma 实时订阅（WS `/ws/threads` 与 Unix Socket 宠物桥）。
-    pub fn reconnect_alma(self: &Rc<Self>) {
-        if !self.config_enabled_backends().contains(&BackendId::Alma) {
+    pub fn reconnect_backend(&self, id: BackendId) {
+        if !self.config_enabled_backends().contains(&id) {
             return;
         }
-        self.stop_alma_stream();
-        self.start_alma_stream();
+        if id == self.dsh_backend.borrow().id() {
+            self.reconnect_dsh();
+        } else {
+            self.stop_subscription(id);
+            self.start_subscription(id);
+        }
     }
 
     /// 重新同步插件（要求后端已启用；不改配置开关）。
@@ -1213,15 +1169,14 @@ impl BackendRuntime {
         let mut new_enabled = old_enabled.clone();
         if !new_enabled.contains(&id) {
             new_enabled.push(id);
-            new_enabled.sort_by_key(|backend| backend_sort_key(*backend));
         }
         let change_config = matches!(op, BackendOpKind::Enable(_));
         let probe_enabled = if change_config {
-            new_enabled.clone()
+            new_enabled
         } else {
             old_enabled.clone()
         };
-        let probe_enabled_on_error = old_enabled.clone();
+        let probe_enabled_on_error = old_enabled;
         let op_for_future = op.clone();
         let weak = Rc::downgrade(self);
         let cb = Rc::clone(&callback);
@@ -1242,8 +1197,6 @@ impl BackendRuntime {
                             stage: "detect",
                             detail: detection_detail(detection),
                         }),
-                        Vec::new(),
-                        false,
                     );
                 }
                 if let Err(error) = manager.enable_backend(id).await {
@@ -1257,8 +1210,6 @@ impl BackendRuntime {
                             stage: "plugin",
                             detail: error.to_string(),
                         }),
-                        Vec::new(),
-                        false,
                     );
                 }
                 if auth_setup {
@@ -1274,8 +1225,6 @@ impl BackendRuntime {
                                 stage: "connect",
                                 detail: i18n::t("wt.settings.backend_setup_needs_auth"),
                             }),
-                            Vec::new(),
-                            false,
                         );
                     }
                 }
@@ -1291,22 +1240,15 @@ impl BackendRuntime {
                                 stage: "connect",
                                 detail: error.to_string(),
                             }),
-                            Vec::new(),
-                            false,
                         )
                     }
                     Ok(_) => {
                         let statuses = probe_statuses(&manager, &probe_enabled, true).await;
-                        (
-                            BackendSnapshot { statuses },
-                            None,
-                            probe_enabled,
-                            change_config,
-                        )
+                        (BackendSnapshot { statuses }, None)
                     }
                 }
             },
-            move |(snapshot, error, applied_enabled, change_config)| {
+            move |(snapshot, error)| {
                 let Some(runtime) = weak.upgrade() else {
                     return;
                 };
@@ -1325,13 +1267,11 @@ impl BackendRuntime {
                                 status.bots.clear();
                             }
                         }
-                    } else {
-                        runtime.apply_streams_from_config();
                     }
                 } else if error.is_none() {
                     runtime.apply_streams_from_config();
                 }
-                let _ = applied_enabled;
+
                 runtime.absorb_snapshot(&snapshot);
                 cb(RuntimeOutcome { snapshot, error });
             },
@@ -1372,7 +1312,6 @@ impl BackendRuntime {
                         });
                     }
                 }
-                runtime.apply_streams_from_config();
                 let snapshot = BackendSnapshot { statuses };
                 runtime.absorb_snapshot(&snapshot);
                 cb(RuntimeOutcome { snapshot, error });
@@ -1426,7 +1365,6 @@ impl BackendRuntime {
                             detail,
                         });
                     }
-                    runtime.apply_streams_from_config();
                 }
                 runtime.absorb_snapshot(&snapshot);
                 cb(RuntimeOutcome { snapshot, error });
@@ -1434,105 +1372,45 @@ impl BackendRuntime {
         );
     }
 
-    /// 从磁盘重新加载配置并重建适配器（loopback URL、DSH home 等高级覆盖修改后热生效）。
-    pub fn reload_config(self: &Rc<Self>, callback: RuntimeCallback) {
-        let weak = Rc::downgrade(self);
-        let cb = Rc::clone(&callback);
-        let config = match crate::reload_configuration_checked() {
-            Ok(config) => config,
-            Err(detail) => {
-                let enabled = self.config_enabled_backends();
-                let manager = self.manager();
-                let op = BackendOpError {
-                    operation: BackendOpKind::ReloadConfig,
-                    stage: "config",
-                    detail,
-                };
-                let outcome_cb = Rc::clone(&cb);
-                self.background(
-                    async move {
-                        BackendSnapshot {
-                            statuses: probe_statuses(&manager, &enabled, true).await,
-                        }
-                    },
-                    move |snapshot| {
-                        outcome_cb(RuntimeOutcome {
-                            snapshot,
-                            error: Some(op),
-                        });
-                    },
-                );
-                return;
+    pub(crate) fn prepare_reload(
+        &self,
+        previous: &Config,
+        config: &Config,
+    ) -> Result<(), BackendError> {
+        let mut rebuild = previous.dsh.url != config.dsh.url
+            || previous.dsh.home != config.dsh.home
+            || previous.pet.ds_bot_endpoint != config.pet.ds_bot_endpoint
+            || previous.pet.ds_bot_token != config.pet.ds_bot_token;
+        if !rebuild && previous.backends != config.backends {
+            for id in self.manager.borrow().backends() {
+                if previous.backends.adapter_values(id)? != config.backends.adapter_values(id)? {
+                    rebuild = true;
+                    break;
+                }
             }
-        };
-        // 先构建并校验新 manager，成功后才停旧流并切换；构造失败保留正在运行的旧流。
-        let old = self.manager();
-        let (new_manager, new_dsh) = match create_backend_registry(&config) {
-            Ok(registry) => registry,
-            Err(error) => {
-                let enabled = startup_enabled_backends(&config);
-                let op = BackendOpError {
-                    operation: BackendOpKind::ReloadConfig,
-                    stage: "config",
-                    detail: error.to_string(),
-                };
-                let outcome_cb = Rc::clone(&cb);
-                self.background(
-                    async move {
-                        BackendSnapshot {
-                            statuses: probe_statuses(&old, &enabled, true).await,
-                        }
-                    },
-                    move |snapshot| {
-                        outcome_cb(RuntimeOutcome {
-                            snapshot,
-                            error: Some(op),
-                        });
-                    },
-                );
-                return;
-            }
-        };
-        // 停旧流与旧 DSH 订阅任务，再替换共享 manager。
-        old.shutdown_all();
+        }
+        if !rebuild {
+            return Ok(());
+        }
+        let enabled = config.backends.enabled_ids();
+        let (manager, dsh) = create_backend_registry(config)?;
         self.stop_dsh_bridge();
-        if let Some(stream) = self.alma_stream.borrow_mut().take() {
-            stream.task.abort();
+        for (id, task) in self.subscriptions.borrow_mut().drain() {
+            task.abort();
+            if !enabled.contains(&id) {
+                crate::clear_companion_backend(id);
+            }
         }
-        self.stop_dsh_subscriber();
-        if let Ok(mut guard) = self.manager.lock() {
-            *guard = new_manager.clone();
-        }
-        *self.dsh_backend.borrow_mut() = new_dsh;
-        // 若启动时已挂载 DSH 统一订阅，则对新 manager 重建订阅并继续转发到同一事件通道。
-        if self.dsh_subscriber_started.get() {
-            self.restart_dsh_subscriber();
-        }
-        let enabled = startup_enabled_backends(&config);
-        let weak_apply = Rc::downgrade(self);
-        if let Some(runtime) = weak_apply.upgrade() {
-            runtime.apply_streams_from_config();
-        }
-        self.background(
-            async move {
-                BackendSnapshot {
-                    statuses: probe_statuses(&new_manager, &enabled, true).await,
-                }
-            },
-            move |snapshot| {
-                if let Some(runtime) = weak.upgrade() {
-                    runtime.absorb_snapshot(&snapshot);
-                }
-                cb(RuntimeOutcome {
-                    snapshot,
-                    error: None,
-                });
-            },
-        );
+        self.manager.replace(Arc::new(manager)).shutdown_all();
+        self.last_active.take();
+        self.prompt_target.replace(initial_prompt_target(config));
+        self.dsh_backend.replace(dsh);
+        self.bots.borrow_mut().clear();
+        Ok(())
     }
 
     // -----------------------------------------------------------------------
-    // Quick Prompt 目标路由与 Alma 会话激活
+    // Quick Prompt 目标路由
     // -----------------------------------------------------------------------
 
     /// 提交速记输入：按选中目标经 `BackendManager` 路由到 Alma Bot 或 DSH / DS-Bot。
@@ -1545,13 +1423,12 @@ impl BackendRuntime {
         target: PromptTarget,
     ) -> Result<(), String> {
         let config = crate::current_config();
-        let enabled = startup_enabled_backends(&config);
+        let enabled = self.config_enabled_backends();
         if enabled.is_empty() {
             return Err(i18n::t("wt.prompt.target_empty"));
         }
         let target = target.normalized(&enabled);
         let manager = self.manager();
-        let attachments = paths_to_attachments(&paths);
         let preferred = BackendId::parse(&config.backends.default_backend);
         let default_bot_id = config.backends.default_bot_id.clone();
         // 跟随最近活跃：优先本运行时记录，其次配置里固定默认，最后交由 manager 自动挑选。
@@ -1569,71 +1446,80 @@ impl BackendRuntime {
                 },
             },
         };
-        // DSH 原生 workspace 会话仍走单一 bridge（保留会话管理与工作态观察）。
-        let bridge_commands = self
-            .bridge
-            .borrow()
-            .as_ref()
-            .map(|bridge| bridge.commands.clone());
+        if let Some((backend, bot_id)) = explicit {
+            return self.send_prompt(manager, backend, bot_id, text, paths);
+        }
+        let weak = Rc::downgrade(self);
+        let resolver = manager.clone();
         self.background(
             async move {
-                let resolved: Result<(BackendId, String), BackendError> = match explicit {
-                    Some((backend, bot_id)) => Ok((backend, bot_id)),
-                    None => manager
-                        .resolve_target_bot(&enabled, preferred, &default_bot_id)
-                        .await
-                        .map(|TargetBot { backend, bot }| (backend, bot.bot_id)),
+                resolver
+                    .resolve_target_bot(&enabled, preferred, &default_bot_id)
+                    .await
+            },
+            move |resolved| {
+                let Some(runtime) = weak.upgrade() else {
+                    return;
                 };
-                let (backend, bot_id) = match resolved {
-                    Ok(pair) => pair,
-                    Err(error) => {
-                        return PromptDispatch::AsyncResult(Err(i18n::t_args(
-                            "wt.prompt.send_failed",
-                            &[("reason", &error.to_string())],
-                        )))
-                    }
-                };
-                if manager.is_workspace_target(backend, &bot_id) {
-                    if let Some(commands) = bridge_commands {
-                        let sent = commands
-                            .try_send(BridgeCommand::QuickPrompt {
-                                prompt: text.clone(),
-                                paths,
-                            })
-                            .is_ok();
-                        if sent {
-                            // 结果由 bridge 的 PromptSubmitted / PromptFailed 事件回传。
-                            return PromptDispatch::BridgeQueued;
-                        }
-                    }
-                }
-                let payload = manager
-                    .send_message(backend, &bot_id, &text, &attachments)
-                    .await;
-                match payload {
-                    Ok(()) => PromptDispatch::AsyncResult(Ok(())),
-                    Err(error) => PromptDispatch::AsyncResult(Err(i18n::t_args(
-                        "wt.prompt.send_failed",
-                        &[("reason", &error.to_string())],
-                    ))),
+                let result =
+                    resolved
+                        .map_err(prompt_error)
+                        .and_then(|TargetBot { backend, bot }| {
+                            runtime.send_prompt(manager, backend, bot.bot_id, text, paths)
+                        });
+                if let Err(error) = result {
+                    crate::notify_prompt_result(Err(error));
                 }
             },
-            move |dispatch| match dispatch {
-                PromptDispatch::BridgeQueued => {}
-                PromptDispatch::AsyncResult(result) => crate::notify_prompt_result(result),
+        );
+        Ok(())
+    }
+
+    fn send_prompt(
+        &self,
+        manager: Arc<BackendManager>,
+        backend: BackendId,
+        bot_id: String,
+        text: String,
+        paths: Vec<PathBuf>,
+    ) -> Result<(), String> {
+        if !self.config_enabled_backends().contains(&backend) {
+            return Err(i18n::t("wt.prompt.target_empty"));
+        }
+        if !Arc::ptr_eq(&manager, &self.manager.borrow()) {
+            return Err(i18n::t("wt.prompt.interrupted"));
+        }
+        if backend == self.dsh_backend.borrow().id()
+            && manager.is_workspace_target(backend, &bot_id)
+        {
+            let mut slot = self.bridge.borrow_mut();
+            let bridge = slot
+                .as_mut()
+                .ok_or_else(|| i18n::t("wt.prompt.interrupted"))?;
+            bridge
+                .commands
+                .try_send(BridgeCommand::QuickPrompt {
+                    prompt: text,
+                    paths,
+                })
+                .map_err(|_| i18n::t("wt.prompt.interrupted"))?;
+            bridge.prompt_pending = true;
+            return Ok(());
+        }
+        self.background(
+            async move {
+                manager
+                    .send_message(backend, &bot_id, &text, &paths_to_attachments(&paths))
+                    .await
             },
+            |result| crate::notify_prompt_result(result.map_err(prompt_error)),
         );
         Ok(())
     }
 }
 
-enum PromptDispatch {
-    BridgeQueued,
-    AsyncResult(Result<(), String>),
-}
-
-fn backend_sort_key(id: BackendId) -> String {
-    id.as_str().to_owned()
+fn prompt_error(error: BackendError) -> String {
+    i18n::t_args("wt.prompt.send_failed", &[("reason", &error.to_string())])
 }
 
 fn paths_to_attachments(paths: &[PathBuf]) -> Vec<Attachment> {
@@ -1650,22 +1536,7 @@ fn paths_to_attachments(paths: &[PathBuf]) -> Vec<Attachment> {
         .collect()
 }
 
-fn spawn_backend_worker() -> tokio::runtime::Handle {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("the backend runtime builds");
-    let handle = runtime.handle().clone();
-    std::thread::Builder::new()
-        .name("bot-glance-backend".to_owned())
-        .spawn(move || {
-            runtime.block_on(std::future::pending::<()>());
-        })
-        .expect("the backend runtime thread starts");
-    handle
-}
-
-async fn blocking_detect(manager: BackendManager, id: BackendId) -> BackendDetection {
+async fn blocking_detect(manager: Arc<BackendManager>, id: BackendId) -> BackendDetection {
     tokio::task::spawn_blocking(move || manager.detect(id))
         .await
         .unwrap_or(BackendDetection::Stopped)
@@ -1748,18 +1619,18 @@ mod tests {
     #[test]
     fn startup_enabled_backends_follows_config_flags_and_defaults_to_none() {
         let mut config = Config::default();
-        assert!(startup_enabled_backends(&config).is_empty());
+        assert!(config.backends.enabled_ids().is_empty());
         assert!(!startup_opens_main_window(&config));
 
         config.backends.dsh.enabled = true;
-        assert_eq!(startup_enabled_backends(&config), vec![BackendId::Dsh]);
+        assert_eq!(config.backends.enabled_ids(), vec![BackendId::Dsh]);
         config.backends.alma.enabled = true;
         assert_eq!(
-            startup_enabled_backends(&config),
+            config.backends.enabled_ids(),
             vec![BackendId::Dsh, BackendId::Alma]
         );
         config.backends.dsh.enabled = false;
-        assert_eq!(startup_enabled_backends(&config), vec![BackendId::Alma]);
+        assert_eq!(config.backends.enabled_ids(), vec![BackendId::Alma]);
 
         config.dsh.open_on_startup = true;
         assert!(!startup_opens_main_window(&config));
@@ -1770,13 +1641,13 @@ mod tests {
     #[test]
     fn prompt_target_state_is_empty_only_when_no_backend_is_enabled() {
         let mut config = Config::default();
-        assert!(startup_enabled_backends(&config).is_empty());
+        assert!(config.backends.enabled_ids().is_empty());
         let state = PromptTargetState::default();
         assert!(state.is_empty());
         assert!(state.options().is_empty());
 
         config.backends.alma.enabled = true;
-        let enabled = startup_enabled_backends(&config);
+        let enabled = config.backends.enabled_ids();
         let state = PromptTargetState {
             enabled_backends: enabled,
             bots: vec![profile(BackendId::Alma, "helper", "小帮手")],
@@ -2114,6 +1985,153 @@ mod tests {
     }
 
     #[test]
+    fn workspace_prompts_only_use_the_owning_bridge() {
+        let owner = BackendId::Dsh;
+        let other = BackendId::parse("custom-workspace").unwrap();
+        let adapter = |id| {
+            bot_glance_backend_testkit::MockBackend::new(
+                id,
+                BackendDetection::Ready { bots_count: 1 },
+                &["workspace"],
+            )
+        };
+        let other_backend = adapter(other);
+        let manager = BackendManager::new(vec![
+            Arc::new(BackendRegistration::new(adapter(owner))),
+            Arc::new(BackendRegistration::new(other_backend.clone())),
+        ])
+        .unwrap();
+        let (commands, receiver) = async_channel::unbounded();
+        let mut config = Config::default();
+        config.backends.set_enabled(owner, true);
+        config.backends.set_enabled(other, true);
+        let _scope = crate::use_test_config_file(std::path::PathBuf::new());
+        let runtime = BackendRuntime::new(&config).unwrap();
+        crate::CONFIG.with(|slot| slot.replace(Some(Rc::new(config))));
+        let context = glib::MainContext::new();
+        runtime.bridge.replace(Some(DshBridge {
+            commands,
+            prompt_pending: false,
+            task: runtime.worker.spawn(std::future::pending()),
+            ui_task: context.spawn_local(std::future::pending()),
+        }));
+        assert!(manager.is_workspace_target(other, "workspace"));
+        let stale = runtime.manager.replace(Arc::new(manager));
+        assert!(runtime
+            .send_prompt(stale, owner, "workspace".into(), "stale".into(), vec![])
+            .is_err());
+        let send = |backend, text: &str| {
+            runtime.submit_prompt(
+                text.into(),
+                vec![],
+                PromptTarget::Bot {
+                    backend,
+                    bot_id: "workspace".into(),
+                },
+            )
+        };
+        send(other, "other").unwrap();
+        assert_eq!(
+            *other_backend.sent.lock().unwrap(),
+            [("workspace".to_owned(), "other".to_owned())]
+        );
+        assert!(receiver.is_empty());
+        send(owner, "mine").unwrap();
+        assert!(
+            matches!(receiver.try_recv(), Ok(BridgeCommand::QuickPrompt { prompt, .. }) if prompt == "mine")
+        );
+        assert!(runtime.bridge.borrow().as_ref().unwrap().prompt_pending);
+        runtime.handle_bridge_event(BridgeEvent::PromptSubmitted {
+            session_id: "session-1".into(),
+        });
+        assert!(!runtime.bridge.borrow().as_ref().unwrap().prompt_pending);
+        runtime.handle_bridge_event(BridgeEvent::Session(SessionEvent::Working {
+            session_id: "session-1".into(),
+            title: None,
+        }));
+        assert_eq!(
+            runtime.last_active.borrow().as_ref(),
+            Some(&PromptTarget::Bot {
+                backend: owner,
+                bot_id: "workspace".into()
+            })
+        );
+        send(owner, "pending").unwrap();
+        runtime.stop_dsh_bridge();
+        assert!(receiver.is_closed());
+        assert!(send(owner, "stopped").is_err());
+    }
+
+    #[test]
+    fn file_reload_reconciles_registered_streams_and_preserves_valid_state_on_error() {
+        let dir =
+            std::env::temp_dir().join(format!("bot-glance-stream-reload-{}", std::process::id()));
+        let path = dir.join("config.toml");
+        let _scope = crate::use_test_config_file(path.clone());
+        let initial = Config::default();
+        initial.save_full(&path).unwrap();
+        let runtime = BackendRuntime::new(&initial).unwrap();
+        let id = BackendId::parse("custom-workspace").unwrap();
+        let adapter = bot_glance_backend_testkit::MockBackend::new(
+            id,
+            BackendDetection::Ready { bots_count: 1 },
+            &["workspace"],
+        );
+        runtime.manager.replace(Arc::new(
+            BackendManager::new(vec![
+                Arc::new(BackendRegistration::new(
+                    runtime.dsh_backend.borrow().clone(),
+                )),
+                Arc::new(BackendRegistration::new(adapter.clone())),
+            ])
+            .unwrap(),
+        ));
+        crate::RUNTIME.with(|slot| slot.replace(Some(runtime.clone())));
+        crate::update_config(|config| {
+            config.backends.set_enabled(id, true);
+            config
+                .backends
+                .set_enabled(BackendId::parse("unregistered").unwrap(), true);
+        })
+        .unwrap();
+        assert_eq!(runtime.config_enabled_backends(), [id]);
+        let task = runtime.subscriptions.borrow()[&id].id();
+        let receiver = runtime.bot_events_rx.borrow_mut().take().unwrap();
+        let (source, event) = runtime.worker.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                while !adapter.publish_working() {
+                    tokio::task::yield_now().await;
+                }
+                receiver.recv().await
+            })
+            .await
+            .unwrap()
+            .unwrap()
+        });
+        assert_eq!(source, id);
+        runtime.dispatch_bot_event(event);
+        assert!(runtime.last_active.borrow().is_some());
+        runtime.select_prompt_target(PromptTarget::Bot {
+            backend: id,
+            bot_id: "workspace".into(),
+        });
+        crate::update_config(|config| config.widget.size = 50).unwrap();
+        assert_eq!(runtime.subscriptions.borrow()[&id].id(), task);
+        let previous = crate::current_config();
+        std::fs::write(&path, "[backends.alma]\nurl = 'https://invalid.example'").unwrap();
+        assert!(crate::reload_configuration_checked().is_err());
+        assert!(Rc::ptr_eq(&previous, &crate::current_config()));
+        assert_eq!(runtime.subscriptions.borrow()[&id].id(), task);
+        initial.save_full(&path).unwrap();
+        crate::reload_configuration();
+        assert!(!runtime.subscriptions.borrow().contains_key(&id));
+        assert!(runtime.last_active.borrow().is_none());
+        crate::update_config(|config| config.backends.set_enabled(id, true)).unwrap();
+        assert_eq!(runtime.prompt_target_state().selected, PromptTarget::Auto);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn reload_config_rebuilds_dsh_subscriber_and_stops_old_task() {
         let dir =
             std::env::temp_dir().join(format!("bot-glance-runtime-reload-{}", std::process::id()));
@@ -2122,21 +2140,14 @@ mod tests {
         let initial = crate::config::Config::load_from_path_with_env(&path, |_| None)
             .expect("initial config");
         let runtime = BackendRuntime::new(&initial).expect("backend runtime");
-        runtime.start_dsh_subscriber();
+        runtime.start_subscription(BackendId::Dsh);
         let receiver = runtime
             .bot_events_rx
             .borrow_mut()
             .take()
             .expect("event receiver");
         let old_dsh = runtime.dsh_backend.borrow().clone();
-        let old_finished = Arc::clone(
-            &runtime
-                .dsh_subscriber
-                .borrow()
-                .as_ref()
-                .expect("subscriber")
-                .finished,
-        );
+        let old_task = runtime.subscriptions.borrow()[&BackendId::Dsh].abort_handle();
         let probe = BridgeEvent::Session(crate::dsh_client::SessionEvent::Working {
             session_id: "old".to_owned(),
             title: None,
@@ -2153,12 +2164,16 @@ mod tests {
         assert!(seeded, "initial DSH subscriber should receive events");
         while receiver.try_recv().is_ok() {}
 
-        let _scope = crate::use_test_config_file(path);
-        runtime.dispatch(RuntimeCommand::ReloadConfig, Rc::new(|_| {}));
+        let _scope = crate::use_test_config_file(path.clone());
+        crate::RUNTIME.with(|slot| slot.replace(Some(runtime.clone())));
+        let mut next = initial;
+        next.pet.ds_bot_endpoint = "http://127.0.0.1:32109".into();
+        next.save_full(&path).unwrap();
+        crate::reload_configuration_checked().expect("reload changed connection options");
         let new_dsh = runtime.dsh_backend.borrow().clone();
         let mut old_exited = false;
         for _ in 0..200 {
-            if old_finished.load(Ordering::SeqCst) {
+            if old_task.is_finished() {
                 old_exited = true;
                 break;
             }
@@ -2175,7 +2190,8 @@ mod tests {
         for _ in 0..200 {
             new_dsh.publish_bridge_event(&fresh);
             if let Ok(event) = receiver.try_recv() {
-                received = Some(event);
+                assert_eq!(event.0, BackendId::Dsh);
+                received = Some(event.1);
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));

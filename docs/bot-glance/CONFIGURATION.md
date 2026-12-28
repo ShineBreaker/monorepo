@@ -8,14 +8,14 @@
 
 | Key | Type & Default | Effective | Notes |
 | :--- | :--- | :--- | :--- |
-| `url` | string (`"http://127.0.0.1:3080/"`) | Restart | HTTP/HTTPS base URL (no userinfo or `#fragment`). Overridden by `DSH_URL`. |
-| `home` | string (`"~/.dsh"`) | Restart | DSH data directory (`~` expanded). Overridden by `DSH_HOME`. |
+| `url` | string (`"http://127.0.0.1:3080/"`) | Immediate after reload | HTTP/HTTPS base URL (no userinfo or `#fragment`). Overridden by `DSH_URL`. |
+| `home` | string (`"~/.dsh"`) | Immediate after reload | DSH data directory (`~` expanded). Overridden by `DSH_HOME`. |
 | `retry_max_attempts` | int (`5`) | Read-only | Fixed at 5 network retries. |
 | `retry_step_secs` | int (`5`) | Read-only | Linear backoff step (`5s`, `10s`, `15s`, `20s`, `25s`). |
 
 ### `[main_window]` / `[theme]` — moved to `dsh-glance`
 
-The WebKit workspace window and its appearance configuration moved to the standalone `dsh-glance` project (`~/.config/dsh-glance/config.toml`). `bot-glance` no longer reads these sections; existing files are preserved as unknown sections on save. See `docs/dsh-glance/SPEC.md`.
+The WebKit workspace window and its appearance configuration moved to the standalone `dsh-glance` project (`~/.config/dsh-glance/config.toml`). `bot-glance` no longer reads these sections; existing files are preserved as unknown sections on save. See [DSH frontend configuration and plugin ownership](../dsh-glance/SPEC.md).
 
 ### `[widget]` — Floating Badge & Shared Companion Behavior
 
@@ -48,22 +48,6 @@ The WebKit workspace window and its appearance configuration moved to the standa
 | `ds_bot_token` | string (`""`) | **Immediate** | DS-Bot Bearer token; empty reads the `DS_BOT_API_TOKEN` environment variable. Configurable (masked) in DSH → **Connection & advanced** and never shown in logs or plain text UI. |
 | `[pet.positions.<id>]` | `x`, `y` (`-32768..=32768`) | Restart / Reload | Persisted logical coordinates per pet instance. |
 
-### Historical `[theme]` Reference — owned by dsh-glance
-
-bot-glance does not load or edit this section. The following legacy schema summary is not an authoritative configuration reference; use docs/dsh-glance/CONFIGURATION.md for the live schema.
-
-| Key | Type & Default | Effective | Notes |
-| :--- | :--- | :--- | :--- |
-| `palette` | `"dsh"` \| `"onedark"` \| `"nord"` \| `"solarized-dark"` \| `"solarized-light"` \| `"gruvbox-dark"` \| `"gruvbox-light"` \| `"github"` \| `"default-dark"` \| `"default-light"` \| `"custom"` (`"dsh"`) | **Instant** (DSH WebUI, DS Bot) | `"dsh"` keeps DSH's own colors. Any other value remaps the scheme onto DSH's `--dsw-static-*` palette and publishes the scheme's slots as `--base00..--base17`, through DSH's official `ctx.theme.overrideTokens` layer; previewed and saved as you pick. The DS Bot interface follows the same scheme (see "DS Bot" below). |
-| `variant` | `"base24"` \| `"base16"` (`"base24"`) | **Instant** (DSH WebUI) | `base24` also uses `base10/11` (two backgrounds deeper than `base00`) and `base12..17` (bright accent variants, used in dark mode for dark schemes). `base16` uses only the classic 16 colors. In the settings page it is the `BASE24` / `BASE16` badge on the selected scheme card — click to switch. Schemes that ship only 16 colors (the 16-color presets, or a custom array of 16) produce the same colors either way, so their badge is read-only. |
-| `custom_colors` | string (`""`) | **Instant** (DSH WebUI) | JSON array of 16 or 24 CSS colors ordered from `base00` to `base17`, used only when `palette = "custom"`; a 16-color array is completed with the base24 fallback table; empty is valid. |
-
-> How the remap works: every DSH gray step is matched by luminance onto the scheme's gray ramp, and each DSH accent step keeps its blend ratio against its main color while taking the scheme's accent, precomputed into static hex/rgba values (zero runtime `color-mix()` overhead). Both a light and a dark value are handed to DSH, which swaps them when the color scheme changes. When running inside the `bot-glance` shell (`window.__botGlanceShell`), the plugin also registers a `bot-glance:shell` performance layer that makes full Settings panels full-bleed with the window's theme & blur while keeping compact dialogs/menus crisp. Preset colors come from the [tinted-theming schemes](https://github.com/tinted-theming/schemes) repository.
->
-> Theme coverage: the DSH WebUI follows the palette immediately. The native GTK companion (badge / pet / windows) keeps its system theme and does **not** follow these colors yet — the three surfaces are not guaranteed to match exactly in this release.
->
-> DS Bot: when the `ds-bot` bundle is installed, its theme is taken over so the whole UI stays on one scheme. The scheme is registered over DS Bot's built-in themes through its public `window.dshBot` registry, and its own color settings (theme grid, accent picker and the "Colors" section) are hidden behind a one-line note with a button that jumps to this page. Fonts, font size, density, window background, message layout and animations stay untouched. `"dsh"` restores DS Bot's stock DeepSeek look. The mapping is fixed: the light UI takes background, sidebar, bubble and card from the bright end of the gray ramp and uses the darkest step as text; the dark UI takes them from the dark end and uses the brightest step as text; the user's bubble always takes the same step as the text color, with its label in the opposite step; the accent is base13 (its bright variant for dark schemes in Base24). An accent you picked by hand in DS Bot earlier is overridden too. Known limits: a self-made `my-*` theme that is selected in DS Bot bypasses the takeover — switch to any built-in theme; the hiding relies on DS Bot's `data-setting` / `data-tour` hooks and may need adjusting after a major DS Bot redesign; light/dark is still decided by DSH's appearance setting (DS Bot's web settings have no visible toggle of their own).
-
 ### `[ui]` — Interface Language
 
 | Key | Type & Default | Effective | Notes |
@@ -77,7 +61,7 @@ bot-glance does not load or edit this section. The following legacy schema summa
 | `default_backend` | `""` or a canonical registered backend id (`""`) | Immediate after reload | Preferred backend for Quick Prompt when no Bot is pinned; empty follows the most recently active / connected backend. Built-ins are `dsh` and `alma`; extensions use lowercase kebab-case ids. |
 | `default_bot_id` | string (`""`) | Immediate after reload | Optional default Bot id for the default backend. |
 | `backends.dsh.enabled` | bool (`false`) | Immediate after reload | Enables the DSH backend and bridge. The external DSH frontend entry is available when the configured frontend is supported. DSH UI plugins belong to dsh-glance. Connection details stay in `[dsh]`. |
-| `backends.alma.enabled` | bool (`false`) | Immediate after reload | Enables the Alma backend, its WebSocket/Unix-socket listeners and the bundled Alma plugin. |
+| `backends.alma.enabled` | bool (`false`) | Immediate after reload | Starts Alma event listeners. Use the settings center to install or enable its bundled plugin; editing this flag does not install plugins. |
 | `backends.alma.url` | loopback `http://` URL (`"http://127.0.0.1:23001/"`) | Immediate after reload | Only `127.0.0.1`, `localhost` or `[::1]`; no credentials/query/fragment; trailing slash is normalized. |
 | `backends.<id>` | table (`enabled = false`) | Immediate after reload | Extension backends use a lowercase ASCII kebab-case id of at most 32 bytes. `enabled` is common; other keys are retained for adapter configuration. Built-in ids are reserved. |
 
@@ -85,9 +69,7 @@ Native settings saves use `Config::save_full`, preserving unknown sections and e
 
 ### Hot Reload Behavior
 
-`bot-glance` watches `${XDG_CONFIG_HOME:-~/.config}/bot-glance` for atomic config replacements (`configuration reloaded`). Invalid edits log an error and keep the active configuration intact. Values marked **Immediate** above apply live; pet selection/position edits can also be reloaded via the pet's right-click **Reload config** menu item. Native settings saves use `Config::save_full` and preserve unknown sections/positions.
-
-
+`bot-glance` watches `${XDG_CONFIG_HOME:-~/.config}/bot-glance` for atomic config replacements (`configuration reloaded`). Invalid edits log an error and keep the active configuration intact. Values marked **Immediate** above apply live; pet selection/position edits can also be reloaded via the pet's right-click **Reload config** menu item. Saving settings follows the same reload path. Changing connection inputs rebuilds the registry before replacing active adapters. Switching an enabled flag starts or stops the corresponding stream without rebuilding unrelated adapters; unregistered tables are inert.
 
 ## Interface Language & Locale Resolution
 
@@ -114,48 +96,8 @@ The DS-Bot local API remains available to the native DS-Bot backend and to `dsh-
 | `message` | Sending streamed messages (`POST /v1/bots/{id}/messages`), cancelling a run (`POST /v1/runs/{id}/cancel`), and answering questions (`POST /v1/runs/{id}/respond`); it also satisfies DS-Bot's `card:respond` check. |
 | `approval` | Additional **high-risk** scope required by the server for answering approval actions through `respond`. |
 
-A missing scope returns 403 `api/scope-required`; other API errors are mapped without pretending success (401 invalid/expired token, 403 forbidden/token paused, 404 missing, 409 stale action, 400 invalid, 429 rate limited, 503 read-only, 5xx/network/protocol errors), and server text is token-redacted before display. In the desktop app, DS-Bot is configured through `pet.ds_bot_enabled` / `pet.ds_bot_id` / `pet.ds_bot_endpoint` / `pet.ds_bot_token` and the native **Assistant & Interaction** settings page. The full Bot-mode API behavior, keys, exit codes and limitations live in [`docs/dsh-tui/SPEC.md`](../dsh-tui/SPEC.md) and [`docs/dsh-tui/GUIDE.md`](../dsh-tui/GUIDE.md).
-## Historical DSH Settings Plugin (moved to dsh-glance)
-
-The DSH appearance and DS-Bot UI plugins moved to the standalone dsh-glance project. Bot-glance only bundles the Alma plugin. The procedures and endpoint details in this historical section must not be used for current installations; see docs/dsh-glance/CONFIGURATION.md.
-
-### Installing Manually
-
-Former installation examples (historical only):
-
-```sh
-# From a source checkout:
-dsh plugin --profile web add file:/path/to/bot-glance/plugins/bot-glance-dsh-plugin
-
-# From a Guix package build or installed profile:
-dsh plugin --profile web add file:$(guix build -L "$(git rev-parse --show-toplevel)/modules" -e "(@@ (monorepo packages bot-glance) bot-glance)")/share/bot-glance/plugin
-dsh plugin --profile web add file:$HOME/.guix-profile/share/bot-glance/plugin
-```
-
-Restart `dsh web` after installing, then open **Settings → bot-glance** in the DSH WebUI. To remove:
-
-```sh
-dsh plugin --profile web remove bot-glance-dsh-plugin
-```
-
-### Automatic Plugin Refresh
-
-On startup, if `bot-glance-dsh-plugin` is already installed in your DSH `web` profile, `bot-glance` compares its files against the bundled copy and automatically refreshes it via `dsh plugin --profile web add` when contents differ (provided `dsh --version` satisfies `engines.dsh`). When the companion `bot-glance-dsbot-plugin` is installed too, it is refreshed the same way. It never installs either plugin behind your back if you haven't installed or have uninstalled it. The `bot-glance-alma-plugin` is managed separately by `AlmaBackend::enable_backend()` through the local Alma API.
-
-### Host Endpoints
-
-All routes register through `ctx.connection.fetch.register` (enforcing DSH's Host/Origin fence and owner session cookie):
-- `GET /api/bot-glance/config` — Returns the effective 7 appearance fields and schema metadata (`schemaEntries()`), leaving unknown sections untouched.
-- `POST /api/bot-glance/config` — Validates and atomically writes the appearance fields into `config.toml` (`0600`), preserving unknown keys/tables.
-- `GET /api/bot-glance/i18n` — Returns the localized message dictionary for the resolved locale.
-- `webserver/entry-url` listener (DSH 0.3.0+) — Automatically writes valid launch URLs to `launch-url` (`0600`).
-
-The former `/api/bot-glance/pet-assets` route and the 35-field schema are removed; asset download is now native Rust in the settings center.
+A missing scope returns 403 `api/scope-required`; other API errors are mapped without pretending success (401 invalid/expired token, 403 forbidden/token paused, 404 missing, 409 stale action, 400 invalid, 429 rate limited, 503 read-only, 5xx/network/protocol errors), and server text is token-redacted before display. In the desktop app, DS-Bot is configured through `pet.ds_bot_enabled` / `pet.ds_bot_id` / `pet.ds_bot_endpoint` / `pet.ds_bot_token` and the native **Backends & Plugins** settings page. The full Bot-mode API behavior, keys, exit codes and limitations live in [`docs/dsh-tui/SPEC.md`](../dsh-tui/SPEC.md) and [`docs/dsh-tui/GUIDE.md`](../dsh-tui/GUIDE.md).
 
 ## Alma Bridge Plugin (`plugins/bot-glance-alma-plugin/`)
 
 `plugins/bot-glance-alma-plugin/` is a zero-third-party-dependency Alma plugin (`manifest.json` + `main.ts`, run by Alma's bundled Bun). `AlmaBackend::enable_backend()` installs/enables/refreshes it through the local Alma API. It exposes the `pet_notify` and `pet_express` tools and maps them to core `PetAction::{Say, Emote, Remind}`, subscribes to chat/thread/tool lifecycle events and pushes redacted status/pet directives to bot-glance over the local Unix socket (`$XDG_RUNTIME_DIR/bot-glance-alma.sock`, `0600`). Guix and package builds install it under `share/bot-glance/alma-plugin/`; source checkouts use `plugins/bot-glance-alma-plugin/`. Alma does not provide approvals/questions; cancelling a run uses WS `stop_generation`; opening an Alma thread from bot-glance uses the registered `alma://thread/<id>` deep link to raise the Alma window on that conversation (no faked desktop focus).
-
-## Historical DS Bot UI Plugin (moved to dsh-glance)
-
-The second bundled DSH plugin is pure browser-side ESM with zero build steps or third-party dependencies; its host entry (`lib/index.js`) only registers the package and registers no routes or services. Its client entry (`lib/client.js`) activates only inside the `bot-glance` shell (`window.__botGlanceShell`). It keeps the current page visible behind DS Bot 0.4.16's settings-intent search, lets the full settings sheet fill the window, and tints the DS Bot left column to the same frosted-glass level as `main_window.opacity`. Guix, `.deb`, `.rpm`, and AppImage builds install it under `share/bot-glance/dsbot-plugin/`; install it manually with `dsh plugin --profile web add file:<...>/dsbot-plugin` (source checkout: `plugins/bot-glance-dsbot-plugin`). `just test-plugin` runs its tests.

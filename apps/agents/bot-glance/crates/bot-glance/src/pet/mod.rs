@@ -2731,6 +2731,9 @@ impl PetWorld {
         for output in outputs {
             match output {
                 WatchOutput::Publish(snapshot) => {
+                    if snapshot.state.is_none() && self.bot_work_active.get() {
+                        continue;
+                    }
                     if snapshot.state.is_some() {
                         self.clear_bot_work_tracker();
                     }
@@ -2757,6 +2760,9 @@ impl PetWorld {
                     self.handle_watch_outputs(more, now);
                 }
                 WatchOutput::FallbackReset => {
+                    if self.bot_work_active.get() {
+                        continue;
+                    }
                     *self.work_snapshot.borrow_mut() = WorkStatusSnapshot::default();
                     self.work_tick.set(self.work_tick.get().wrapping_add(1));
                     self.dispatch_work_snapshot(now);
@@ -3046,7 +3052,7 @@ impl PetWorld {
         match event {
             BridgeEvent::Status(BridgeStatus::Connected) => {
                 if let Some(host) = self.toast_host.borrow().as_ref() {
-                    host.on_connected();
+                    host.dismiss_backend(BackendId::Dsh);
                 }
                 // 新连接重置工作状态与时序模式（observe 重新尝试）。
                 self.reset_work_for_connection();
@@ -3136,7 +3142,12 @@ impl PetWorld {
         let key = crate::widget::bot_notice_key(backend, bot_id);
         if state == BotRunState::Idle {
             host.dismiss(&key);
-            if backend != BackendId::Dsh {
+            if self
+                .bot_work_target
+                .borrow()
+                .as_ref()
+                .is_some_and(|target| target.backend == backend)
+            {
                 self.reset_bot_work_status(now);
             }
             return;
@@ -3168,36 +3179,33 @@ impl PetWorld {
         ) {
             host.show_bot_notice(&notice);
         }
-        // DSH 的工作态动画由 bridge 的 WorkStreamMsg 状态机驱动；Alma 等统一事件走人性化台词轮询。
-        if backend != BackendId::Dsh {
-            let current = self.bot_work_state.get();
-            let Some(next_state) =
-                crate::backend_runtime::bot_event_work_state(state, summary, current)
-            else {
-                self.reset_bot_work_status(now);
-                return;
-            };
-            // 同处于进行中档位且距上次换句不足轮询间隔时保持当前台词稳定，避免高频事件把气泡闪成走马灯。
-            let session = conversation_id.as_deref().unwrap_or(bot_id);
-            let target = crate::window_router::BackendWindowTarget::bot(
-                backend,
-                bot_id.to_owned(),
-                conversation_id.clone(),
-            );
-            let target_changed = self.bot_work_target.borrow().as_ref() != Some(&target);
-            if self.bot_work_active.get()
-                && current == Some(next_state)
-                && !next_state.is_terminal()
-                && !target_changed
-                && self
-                    .bot_phrase_rotated_at
-                    .get()
-                    .is_some_and(|prev| now.duration_since(prev) < BOT_WORK_ROTATE_INTERVAL)
-            {
-                return;
-            }
-            self.publish_bot_work_phrase(next_state, Some(session), Some(target), now);
+        let current = self.bot_work_state.get();
+        let Some(next_state) =
+            crate::backend_runtime::bot_event_work_state(state, summary, current)
+        else {
+            self.reset_bot_work_status(now);
+            return;
+        };
+        // 同处于进行中档位且距上次换句不足轮询间隔时保持当前台词稳定，避免高频事件把气泡闪成走马灯。
+        let session = conversation_id.as_deref().unwrap_or(bot_id);
+        let target = crate::window_router::BackendWindowTarget::bot(
+            backend,
+            bot_id.to_owned(),
+            conversation_id.clone(),
+        );
+        let target_changed = self.bot_work_target.borrow().as_ref() != Some(&target);
+        if self.bot_work_active.get()
+            && current == Some(next_state)
+            && !next_state.is_terminal()
+            && !target_changed
+            && self
+                .bot_phrase_rotated_at
+                .get()
+                .is_some_and(|prev| now.duration_since(prev) < BOT_WORK_ROTATE_INTERVAL)
+        {
+            return;
         }
+        self.publish_bot_work_phrase(next_state, Some(session), Some(target), now);
     }
 
     fn publish_bot_work_phrase(
@@ -3336,12 +3344,19 @@ impl PetWorld {
 
     /// 后端被关闭：清掉它留下的工作态与提醒条。
     pub fn on_backend_disabled(self: &Rc<Self>, backend: BackendId) {
-        if backend != BackendId::Alma {
-            return;
+        if self
+            .bot_work_target
+            .borrow()
+            .as_ref()
+            .is_some_and(|target| target.backend == backend)
+        {
+            self.reset_bot_work_status(Instant::now());
         }
-        self.reset_bot_work_status(Instant::now());
+        if backend == BackendId::Dsh {
+            self.reset_work_for_connection();
+        }
         if let Some(host) = self.toast_host.borrow().as_ref() {
-            host.hide();
+            host.dismiss_backend(backend);
         }
     }
 

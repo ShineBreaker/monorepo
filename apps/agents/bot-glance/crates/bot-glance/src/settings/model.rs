@@ -150,7 +150,6 @@ pub fn operation_label(operation: &BackendOpKind) -> String {
             "wt.settings.op_refresh_backend",
             &[("backend", backend_arg(id))],
         ),
-        BackendOpKind::ReloadConfig => i18n::t("wt.settings.op_reload"),
     }
 }
 

@@ -57,9 +57,7 @@ pub(crate) struct Notice {
     pub kind: NoticeKind,
     /// `Done` 自动淡出的时间；`None` 表示一直留到点击、关闭或替换。
     pub auto_hide: Option<Duration>,
-    /// 多后端事件的来源后端；`None` 表示 DSH 桥的会话提醒。
     pub backend: Option<BackendId>,
-    /// Alma 私有线程 id；点击提醒条时传给 `activate_thread`。
     pub conversation_id: Option<String>,
 }
 
@@ -87,7 +85,7 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             status: non_empty(summary).unwrap_or_else(|| i18n::t("wt.toast.status_needs_input")),
             kind: NoticeKind::NeedsInput,
             auto_hide: None,
-            backend: None,
+            backend: Some(BackendId::Dsh),
             conversation_id: Some(session_id.clone()),
         }),
         SessionEvent::Error {
@@ -100,7 +98,7 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             status: non_empty(message).unwrap_or_else(|| i18n::t("wt.toast.status_error")),
             kind: NoticeKind::Error,
             auto_hide: None,
-            backend: None,
+            backend: Some(BackendId::Dsh),
             conversation_id: Some(session_id.clone()),
         }),
         SessionEvent::Done { session_id, title } => (done_toast_secs > 0).then(|| Notice {
@@ -109,7 +107,7 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
             status: i18n::t("wt.toast.status_done"),
             kind: NoticeKind::Done,
             auto_hide: Some(Duration::from_secs(done_toast_secs)),
-            backend: None,
+            backend: Some(BackendId::Dsh),
             conversation_id: Some(session_id.clone()),
         }),
         SessionEvent::Working { .. } | SessionEvent::Removed { .. } => None,
@@ -291,13 +289,8 @@ impl ToastHost {
     pub(crate) fn dismiss(&self, session_id: &str) {
         if let Some(toast) = self.toast.borrow().as_ref() {
             let toast = Rc::clone(toast);
-            toast.dismiss(session_id);
+            toast.dismiss_where(|notice| notice.session_id == session_id);
         }
-    }
-
-    /// 桥重连：清空旧会话提醒。
-    pub(crate) fn on_connected(&self) {
-        self.hide();
     }
 
     /// 悬浮窗旁的首次操作提示：不绑定会话，十秒后自己淡出。
@@ -321,11 +314,9 @@ impl ToastHost {
         self.show_toast(notice);
     }
 
-    /// 收起提醒条并清空队列。
-    pub(crate) fn hide(&self) {
+    pub(crate) fn dismiss_backend(&self, backend: BackendId) {
         if let Some(toast) = self.toast.borrow().as_ref() {
-            let toast = Rc::clone(toast);
-            toast.dismiss_all();
+            toast.dismiss_where(|notice| notice.backend == Some(backend));
         }
     }
 
@@ -631,31 +622,22 @@ impl Toast {
     }
 
     /// 会话被删掉了或状态换档：去掉它的粘滞提醒；若正显示着它，换成下一条或收起。
-    pub(super) fn dismiss(self: &Rc<Self>, session_id: &str) {
-        self.sticky
-            .borrow_mut()
-            .retain(|kept| kept.session_id != session_id);
-        let showing = self
-            .current
-            .borrow()
-            .as_ref()
-            .is_some_and(|notice| notice.session_id == session_id);
-        if showing {
+    fn dismiss_where(self: &Rc<Self>, matches: impl Fn(&Notice) -> bool) {
+        self.sticky.borrow_mut().retain(|notice| !matches(notice));
+        if self.current.borrow().as_ref().is_some_and(matches) {
             self.show_next_or_hide();
         }
     }
 
-    /// 桥重连：旧会话的提醒全部收走。
-    pub(super) fn dismiss_all(&self) {
-        self.sticky.borrow_mut().clear();
-        self.hide();
-    }
-
     fn open_session(self: &Rc<Self>) {
         let notice = self.current.borrow().clone();
-        if let Some(notice) = notice.filter(|notice| !notice.session_id.is_empty()) {
-            let backend = notice.backend.unwrap_or(BackendId::Dsh);
-            let target = notice.conversation_id.map_or_else(
+        if let Some(Notice {
+            backend: Some(backend),
+            conversation_id,
+            ..
+        }) = notice
+        {
+            let target = conversation_id.map_or_else(
                 || BackendWindowTarget::main(backend),
                 |conversation_id| BackendWindowTarget::conversation(backend, conversation_id),
             );

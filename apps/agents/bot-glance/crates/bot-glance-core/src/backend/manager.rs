@@ -70,15 +70,6 @@ impl BackendManager {
             .unwrap_or(BackendDetection::NotInstalled)
     }
 
-    /// 按已注册适配器声明的 schema 校验并归一化配置节。
-    pub fn validate_backend_config(
-        &self,
-        id: BackendId,
-        values: &toml::Table,
-    ) -> Result<toml::Table, BackendError> {
-        self.backend(&id)?.config_schema().validate(values)
-    }
-
     pub fn is_workspace_target(&self, id: BackendId, bot_id: &str) -> bool {
         self.backend(&id)
             .is_ok_and(|backend| backend.is_workspace_target(bot_id))
@@ -235,141 +226,8 @@ impl BackendManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::{
-        ActionResponse, Attachment, BackendAdapter, BackendRegistration, BotClient, BotRunState,
-        HistoryPage, PluginInstaller,
-    };
-    use std::sync::Mutex;
-
-    struct MockBackend {
-        id: BackendId,
-        detection: BackendDetection,
-        bots: Vec<BotProfile>,
-        plugin: Mutex<PluginState>,
-        event_senders: Mutex<Vec<async_channel::Sender<BotEvent>>>,
-    }
-
-    impl MockBackend {
-        fn new(id: BackendId, detection: BackendDetection, names: &[&str]) -> Arc<Self> {
-            Arc::new(Self {
-                id,
-                detection,
-                bots: names
-                    .iter()
-                    .map(|name| BotProfile {
-                        backend: id,
-                        bot_id: (*name).into(),
-                        name: (*name).into(),
-                        slug: (*name).into(),
-                        avatar: None,
-                        color: None,
-                        state: BotRunState::Idle,
-                        dm_thread_id: None,
-                        status: None,
-                    })
-                    .collect(),
-                plugin: Mutex::new(PluginState::InstalledDisabled),
-                event_senders: Mutex::new(Vec::new()),
-            })
-        }
-    }
-
-    impl BackendAdapter for MockBackend {
-        fn id(&self) -> BackendId {
-            self.id
-        }
-        fn display_name(&self) -> &str {
-            self.id.as_str()
-        }
-        fn capabilities(&self) -> BackendCapabilities {
-            BackendCapabilities {
-                multi_bot: true,
-                streaming: true,
-                ..BackendCapabilities::default()
-            }
-        }
-        fn detect(&self) -> BackendDetection {
-            self.detection.clone()
-        }
-        fn can_enable_without_auth(&self) -> bool {
-            self.id == BackendId::Dsh
-        }
-        fn shutdown(&self) {
-            if let Ok(mut senders) = self.event_senders.lock() {
-                senders.clear();
-            }
-        }
-    }
-
-    impl PluginInstaller for MockBackend {
-        fn plugin_state(&self) -> PluginState {
-            *self.plugin.lock().unwrap()
-        }
-        async fn enable_backend(&self) -> Result<(), BackendError> {
-            *self.plugin.lock().unwrap() = PluginState::Active;
-            Ok(())
-        }
-        async fn disable_backend(&self) -> Result<(), BackendError> {
-            *self.plugin.lock().unwrap() = PluginState::InstalledDisabled;
-            Ok(())
-        }
-        async fn uninstall_plugin(&self) -> Result<(), BackendError> {
-            *self.plugin.lock().unwrap() = PluginState::NotInstalled;
-            Ok(())
-        }
-    }
-
-    impl BotClient for MockBackend {
-        async fn list_bots(&self) -> Result<Vec<BotProfile>, BackendError> {
-            Ok(self.bots.clone())
-        }
-        async fn send_message(
-            &self,
-            target: &str,
-            text: &str,
-            attachments: &[Attachment],
-        ) -> Result<(), BackendError> {
-            if target.is_empty() || (text.is_empty() && attachments.is_empty()) {
-                return Err(BackendError::InvalidInput(
-                    "missing message target or payload".into(),
-                ));
-            }
-            Ok(())
-        }
-        async fn fetch_history(
-            &self,
-            _target: &str,
-            _cursor: Option<&str>,
-        ) -> Result<HistoryPage, BackendError> {
-            Ok(HistoryPage {
-                messages: Vec::new(),
-                next_cursor: None,
-            })
-        }
-        async fn respond_action(
-            &self,
-            _id: &str,
-            _answer: ActionResponse,
-        ) -> Result<(), BackendError> {
-            Ok(())
-        }
-        async fn cancel_run(&self, _run: &str) -> Result<(), BackendError> {
-            Ok(())
-        }
-        async fn subscribe(&self) -> Result<BotEventStream, BackendError> {
-            let (sender, receiver) = async_channel::unbounded();
-            let _ = sender
-                .send(BotEvent::StatusChanged {
-                    backend: self.id,
-                    bot_id: self.bots[0].bot_id.clone(),
-                    state: BotRunState::Working,
-                    summary: "working".into(),
-                })
-                .await;
-            self.event_senders.lock().unwrap().push(sender);
-            Ok(receiver)
-        }
-    }
+    use crate::backend::BackendRegistration;
+    use bot_glance_backend_testkit::MockBackend;
 
     fn manager(backends: Vec<Arc<MockBackend>>) -> BackendManager {
         let registered = backends
@@ -381,60 +239,54 @@ mod tests {
 
     #[test]
     fn registry_rejects_duplicate_ids_and_exposes_adapter_metadata() {
-        let adapter = MockBackend::new(BackendId::Dsh, BackendDetection::Stopped, &["workspace"]);
+        let first = BackendId::parse("first").unwrap();
+        let adapter = MockBackend::new(first, BackendDetection::Stopped, &["workspace"]);
         let registered: Arc<dyn BackendPort> = Arc::new(BackendRegistration::new(adapter.clone()));
         assert!(matches!(
             BackendManager::new(vec![registered.clone(), registered]),
             Err(BackendError::InvalidInput(_))
         ));
         let manager = manager(vec![adapter]);
-        assert_eq!(manager.backends(), [BackendId::Dsh]);
-        assert_eq!(manager.display_name(&BackendId::Dsh), Ok("dsh"));
-        assert!(manager.can_enable_without_auth(BackendId::Dsh));
+        assert_eq!(manager.backends(), [first]);
+        assert_eq!(manager.display_name(&first), Ok("first"));
+        assert!(manager.can_enable_without_auth(first));
     }
 
     #[tokio::test]
     async fn manager_routes_lifecycle_and_bot_requests_only_through_ports() {
-        let dsh = MockBackend::new(
-            BackendId::Dsh,
-            BackendDetection::NotInstalled,
-            &["workspace"],
-        );
-        let alma = MockBackend::new(
-            BackendId::Alma,
+        let first = BackendId::parse("first").unwrap();
+        let second = BackendId::parse("second").unwrap();
+        let offline = MockBackend::new(first, BackendDetection::NotInstalled, &["workspace"]);
+        let ready = MockBackend::new(
+            second,
             BackendDetection::Ready { bots_count: 1 },
             &["helper"],
         );
-        let manager = manager(vec![dsh, alma]);
+        let manager = manager(vec![offline, ready]);
         assert_eq!(manager.detect_all().len(), 2);
-        assert_eq!(
-            manager.plugin_state(BackendId::Alma),
-            PluginState::InstalledDisabled
-        );
-        manager.enable_backend(BackendId::Alma).await.unwrap();
-        assert_eq!(manager.plugin_state(BackendId::Alma), PluginState::Active);
+        assert_eq!(manager.plugin_state(second), PluginState::InstalledDisabled);
+        manager.enable_backend(second).await.unwrap();
+        assert_eq!(manager.plugin_state(second), PluginState::Active);
         let bots = manager.list_all_bots().await.unwrap();
         assert_eq!(bots.len(), 1);
-        assert_eq!(bots[0].backend, BackendId::Alma);
+        assert_eq!(bots[0].backend, second);
     }
 
     #[tokio::test]
     async fn target_resolution_honors_explicit_bot_and_auto_selection() {
-        let dsh = MockBackend::new(
-            BackendId::Dsh,
-            BackendDetection::NotInstalled,
-            &["workspace"],
-        );
-        let alma = MockBackend::new(
-            BackendId::Alma,
+        let first = BackendId::parse("first").unwrap();
+        let second = BackendId::parse("second").unwrap();
+        let offline = MockBackend::new(first, BackendDetection::NotInstalled, &["workspace"]);
+        let ready = MockBackend::new(
+            second,
             BackendDetection::Ready { bots_count: 2 },
-            &["alma", "helper"],
+            &["primary", "helper"],
         );
-        let manager = manager(vec![dsh, alma]);
-        let enabled = [BackendId::Dsh, BackendId::Alma];
+        let manager = manager(vec![offline, ready]);
+        let enabled = [first, second];
         assert_eq!(
             manager
-                .resolve_target_bot(&enabled, Some(BackendId::Alma), "helper")
+                .resolve_target_bot(&enabled, Some(second), "helper")
                 .await
                 .unwrap()
                 .bot
@@ -448,12 +300,10 @@ mod tests {
                 .unwrap()
                 .bot
                 .bot_id,
-            "alma"
+            "primary"
         );
         assert!(matches!(
-            manager
-                .resolve_target_bot(&enabled, Some(BackendId::Dsh), "")
-                .await,
+            manager.resolve_target_bot(&enabled, Some(first), "").await,
             Err(BackendError::NotInstalled)
         ));
     }
@@ -481,19 +331,18 @@ mod tests {
 
     #[tokio::test]
     async fn subscribe_all_forwards_events_and_shutdown_closes_stream() {
-        let alma = MockBackend::new(
-            BackendId::Alma,
+        let second = BackendId::parse("second").unwrap();
+        let ready = MockBackend::new(
+            second,
             BackendDetection::Ready { bots_count: 1 },
             &["helper"],
         );
-        let manager = manager(vec![alma]);
+        let manager = manager(vec![ready.clone()]);
         let stream = manager.subscribe_all().await.unwrap();
+        assert!(ready.publish_working());
         assert!(matches!(
             stream.recv().await,
-            Ok(BotEvent::StatusChanged {
-                backend: BackendId::Alma,
-                ..
-            })
+            Ok(BotEvent::StatusChanged { backend, .. }) if backend == second
         ));
         manager.shutdown_all();
         assert!(stream.recv().await.is_err());
@@ -501,21 +350,25 @@ mod tests {
 
     #[tokio::test]
     async fn subscribe_routes_by_registered_backend_id() {
+        let second = BackendId::parse("second").unwrap();
         let backend = MockBackend::new(
-            BackendId::Alma,
+            second,
             BackendDetection::Ready { bots_count: 1 },
             &["helper"],
         );
-        let manager = manager(vec![backend]);
-        let stream = manager.subscribe(BackendId::Alma).await.unwrap();
+        let manager = manager(vec![backend.clone()]);
+        let stream = manager.subscribe(second).await.unwrap();
+        assert!(backend.publish_working());
         assert!(matches!(
             stream.recv().await,
-            Ok(BotEvent::StatusChanged {
-                backend: BackendId::Alma,
-                ..
-            })
+            Ok(BotEvent::StatusChanged { backend, .. }) if backend == second
         ));
-        manager.shutdown_backend(BackendId::Alma).unwrap();
+        manager.shutdown_backend(second).unwrap();
         assert!(stream.recv().await.is_err());
+        bot_glance_backend_testkit::assert_backend_conformance(
+            Arc::new(BackendRegistration::new(backend)),
+            second,
+        )
+        .await;
     }
 }

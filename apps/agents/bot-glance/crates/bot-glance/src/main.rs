@@ -283,7 +283,6 @@ fn main() -> glib::ExitCode {
                 RUNTIME.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&runtime)));
                 runtime.set_bridge_sink(Rc::new(handle_bridge_event));
                 runtime.set_bot_event_sink(Rc::new(handle_bot_event));
-                runtime.start_dsh_subscriber();
                 runtime.start_event_pump();
                 runtime.apply_startup();
             }
@@ -480,29 +479,12 @@ pub(crate) fn runtime() -> Option<Rc<backend_runtime::BackendRuntime>> {
     RUNTIME.with(|slot| slot.borrow().clone())
 }
 
-/// 把配置变更应用到可热生效的窗口、桌面伴侣与 DSH 快捷输入路由。
-fn apply_config_effects(config: &Rc<config::Config>, previous: Option<&config::Config>) {
-    if previous
-        .map(|old| old.ui.language.as_str())
-        .is_some_and(|language| language != config.ui.language.as_str())
-    {
-        // 原生界面语言在启动时已确定，热重载只更新配置并提示重启。
-        log::info!("ui.language changed; restart bot-glance to apply it");
-    }
-    if let Some(runtime) = runtime() {
-        runtime.update_dsh_routing(config);
-    }
-    reconcile_companion(config, previous);
-}
-
 /// 热同步桌面伴侣：切换桌宠/徽章/隐藏或更换已安装形象与图层时即时在桌面生效，无需重启。
-fn reconcile_companion(config: &Rc<config::Config>, previous: Option<&config::Config>) {
-    let mode_changed = previous.is_some_and(|old| {
-        old.pet.resolved_mode() != config.pet.resolved_mode()
-            || old.pet.selected != config.pet.selected
-            || old.pet.layer != config.pet.layer
-            || old.pet.assets_dir != config.pet.assets_dir
-    });
+fn reconcile_companion(config: &Rc<config::Config>, old: &config::Config) {
+    let mode_changed = old.pet.resolved_mode() != config.pet.resolved_mode()
+        || old.pet.selected != config.pet.selected
+        || old.pet.layer != config.pet.layer
+        || old.pet.assets_dir != config.pet.assets_dir;
     if mode_changed {
         if let Some(application) = APPLICATION.with(|slot| slot.borrow().clone()) {
             // 先释放旧伴侣窗口再建新伴侣，确保同位置无重影。
@@ -533,10 +515,25 @@ pub(crate) fn reload_configuration_checked() -> Result<Rc<config::Config>, Strin
             &[("path", &path.display().to_string())],
         ));
     }
-    let config = Rc::new(config::Config::load_from_path(&path).map_err(|error| error.to_string())?);
-    let previous = CONFIG.with(|slot| slot.borrow().clone());
+    let config = Rc::new(
+        config::Config::load_existing_from_path_with_env(&path, |key| std::env::var(key).ok())
+            .map_err(|error| error.to_string())?,
+    );
+    let previous = current_config();
+    let active = runtime();
+    if let Some(active) = &active {
+        active
+            .prepare_reload(&previous, &config)
+            .map_err(|error| error.to_string())?;
+    }
     CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
-    apply_config_effects(&config, previous.as_deref());
+    if let Some(active) = active {
+        active.apply_streams_from_config();
+    }
+    if previous.ui.language != config.ui.language {
+        log::info!("ui.language changed; restart bot-glance to apply it");
+    }
+    reconcile_companion(&config, &previous);
     Ok(config)
 }
 
@@ -553,6 +550,7 @@ fn reload_config_path() -> Result<std::path::PathBuf, config::ConfigError> {
 pub(crate) struct TestConfigScope {
     path: Option<std::path::PathBuf>,
     config: Option<Rc<config::Config>>,
+    runtime: Option<Rc<backend_runtime::BackendRuntime>>,
 }
 
 #[cfg(test)]
@@ -560,6 +558,7 @@ impl Drop for TestConfigScope {
     fn drop(&mut self) {
         TEST_CONFIG_PATH.with(|slot| *slot.borrow_mut() = self.path.take());
         CONFIG.with(|slot| *slot.borrow_mut() = self.config.take());
+        RUNTIME.with(|slot| slot.replace(self.runtime.take()));
     }
 }
 
@@ -571,6 +570,7 @@ pub(crate) fn use_test_config_file(path: std::path::PathBuf) -> TestConfigScope 
     TestConfigScope {
         path: previous,
         config,
+        runtime: RUNTIME.with(|slot| slot.take()),
     }
 }
 
@@ -589,12 +589,9 @@ pub(crate) fn update_config(
     let current = current_config();
     let mut next = (*current).clone();
     update(&mut next);
-    let path = config::config_path().map_err(|error| error.to_string())?;
+    let path = reload_config_path().map_err(|error| error.to_string())?;
     next.save_full(&path).map_err(|error| error.to_string())?;
-    let loaded = Rc::new(config::Config::load().map_err(|error| error.to_string())?);
-    CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&loaded)));
-    apply_config_effects(&loaded, Some(&current));
-    Ok(loaded)
+    reload_configuration_checked()
 }
 
 /// 写入某个后端的启用开关并落盘；失败保留原配置并返回原因。
@@ -629,6 +626,9 @@ pub(crate) fn announce_companion(text: &str) {
 
 /// 后端被关闭时清除它在桌宠/徽章上留下的状态。
 pub(crate) fn clear_companion_backend(backend: bot_glance_core::backend::BackendId) {
+    if backend == bot_glance_core::backend::BackendId::Dsh {
+        LAST_BRIDGE_STATUS.with(|slot| slot.take());
+    }
     COMPANION.with(|slot| {
         if let Some(companion) = slot.borrow().as_ref() {
             companion.on_backend_disabled(backend);
@@ -661,13 +661,8 @@ fn handle_bridge_event(event: BridgeEvent) {
 
 /// 统一 `BotEvent` 入口：跨后端状态/流式增量/桌宠指令驱动 companion。
 fn handle_bot_event(event: bot_glance_core::backend::BotEvent) {
-    use bot_glance_core::backend::{BackendId, BotEvent};
+    use bot_glance_core::backend::BotEvent;
     match &event {
-        // DSH 会话与工作事件已由单一 bridge 的 `on_bridge_event` 处理，避免重复提醒条。
-        BotEvent::StatusChanged {
-            backend: BackendId::Dsh,
-            ..
-        } => {}
         BotEvent::StatusChanged { .. }
         | BotEvent::StreamDelta { .. }
         | BotEvent::PetDirective(_) => {

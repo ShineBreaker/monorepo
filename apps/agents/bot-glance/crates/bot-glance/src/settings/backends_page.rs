@@ -91,7 +91,7 @@ impl BackendsPage {
                 &refresh_button,
             );
 
-            // 页面级错误条（ReloadConfig / DetectAll 等无单一后端归属的失败）。
+            // 页面级错误条（DetectAll 等无单一后端归属的失败）。
             let page_error_box = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
             page_error_box.add_css_class("dsh-settings-error-box");
             page_error_box.set_visible(false);
@@ -232,20 +232,12 @@ impl BackendsPage {
         self.dispatch_command(RuntimeCommand::ListAllBots);
     }
 
-    /// 重连单个后端（重启 Alma 订阅 / DSH bridge）并刷新它的 Bot 列表。
     fn reconnect_backend(self: &Rc<Self>, id: BackendId) {
         let Some(runtime) = crate::runtime() else {
             self.show_page_error(&i18n::t("wt.settings.runtime_unavailable"), None);
             return;
         };
-        match id {
-            BackendId::Alma => runtime.reconnect_alma(),
-            BackendId::Dsh => runtime.reconnect_dsh(),
-            BackendId::Other(_) => {
-                self.dispatch_command(RuntimeCommand::EnableBackend(id));
-                return;
-            }
-        }
+        runtime.reconnect_backend(id);
         self.dispatch_command(RuntimeCommand::RefreshBackend(id));
     }
 
@@ -262,7 +254,6 @@ impl BackendsPage {
             RuntimeCommand::DetectAll => i18n::t("wt.settings.detecting"),
             RuntimeCommand::ListAllBots => i18n::t("wt.settings.loading_bots"),
             RuntimeCommand::RefreshBackend(_) => i18n::t("wt.settings.refreshing_bots"),
-            RuntimeCommand::ReloadConfig => i18n::t("wt.settings.reloading"),
         };
         let busy = match &command {
             RuntimeCommand::EnableBackend(_) => i18n::t("wt.settings.status_connecting"),
@@ -1186,7 +1177,7 @@ fn wire_alma_url_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, error: &gt
                     }) {
                         Ok(_) => {
                             if let Some(page) = page.upgrade() {
-                                page.dispatch_command(RuntimeCommand::ReloadConfig);
+                                page.dispatch_command(RuntimeCommand::DetectAll);
                             }
                         }
                         Err(detail) => {
@@ -1234,7 +1225,7 @@ fn wire_dsh_home_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, error: &gt
                 Ok(_) => {
                     error.set_visible(false);
                     if let Some(page) = page.upgrade() {
-                        page.dispatch_command(RuntimeCommand::ReloadConfig);
+                        page.dispatch_command(RuntimeCommand::DetectAll);
                     }
                 }
                 Err(detail) => {
@@ -1283,7 +1274,7 @@ fn wire_ds_bot_endpoint_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, err
             match crate::update_config(|config| config.pet.ds_bot_endpoint = normalized.clone()) {
                 Ok(_) => {
                     if let Some(page) = page.upgrade() {
-                        page.dispatch_command(RuntimeCommand::ReloadConfig);
+                        page.dispatch_command(RuntimeCommand::DetectAll);
                     }
                 }
                 Err(detail) => {
@@ -1320,7 +1311,7 @@ fn wire_ds_bot_token_entry(page: Weak<BackendsPage>, entry: &gtk4::Entry, error:
                 Ok(_) => {
                     error.set_visible(false);
                     if let Some(page) = page.upgrade() {
-                        page.dispatch_command(RuntimeCommand::ReloadConfig);
+                        page.dispatch_command(RuntimeCommand::DetectAll);
                     }
                 }
                 Err(detail) => {
@@ -1379,9 +1370,7 @@ fn backend_of_command(command: &RuntimeCommand) -> Option<BackendId> {
         | RuntimeCommand::ResyncPlugin(id)
         | RuntimeCommand::UninstallPlugin(id)
         | RuntimeCommand::RefreshBackend(id) => Some(*id),
-        RuntimeCommand::DetectAll | RuntimeCommand::ListAllBots | RuntimeCommand::ReloadConfig => {
-            None
-        }
+        RuntimeCommand::DetectAll | RuntimeCommand::ListAllBots => None,
     }
 }
 

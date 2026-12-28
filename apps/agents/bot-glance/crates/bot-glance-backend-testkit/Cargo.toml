@@ -6,6 +6,8 @@ rust-version.workspace = true
 license-file.workspace = true
 
 [dependencies]
+async-channel = "2"
+toml = "1"
 bot-glance-backend-api = { path = "../bot-glance-backend-api" }
 tokio = { version = "1", features = ["time"] }
 

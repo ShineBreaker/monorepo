@@ -36,6 +36,7 @@ flowchart TD
     APP --> ROUTER
     CORE --> API
     TESTKIT --> API
+    APP & CORE & DSH & ALMA -. dev-only .-> TESTKIT
     DSH --> API
     ALMA --> API
     DSH --> CORE
@@ -48,7 +49,7 @@ flowchart TD
 | 位置 | 包/二进制 | 职责与边界 | 构建/发布 |
 | --- | --- | --- | --- |
 | `apps/agents/bot-glance/crates/bot-glance-backend-api` | `bot-glance-backend-api`（lib） | 唯一多后端领域 Port、领域类型、适配器配置 schema 与规范化校验契约；不依赖 core 或任何 adapter。 | Workspace 内部库，随 `bot-glance` 版本发布 |
-| `apps/agents/bot-glance/crates/bot-glance-backend-testkit` | `bot-glance-backend-testkit`（lib） | 所有适配器复用的黑盒 Port 契约断言；只依赖 backend API。 | Workspace 内部测试工具库 |
+| `apps/agents/bot-glance/crates/bot-glance-backend-testkit` | `bot-glance-backend-testkit`（lib） | 所有适配器复用的黑盒 Port 契约断言和运行时测试替身；工作区内只依赖 backend API。 | Workspace 内部测试工具库 |
 | `apps/agents/bot-glance/crates/bot-glance-core` | `bot-glance-core`（lib） | `BackendManager`、共享文件与领域服务；管理器只接受对象安全 Port，不依赖具体 adapter。禁止持有后端协议、认证与会话实现。禁止依赖 GTK、WebKit、GStreamer、ratatui。 | Workspace 内部库，随 `bot-glance` 版本发布 |
 | `apps/agents/bot-glance/crates/bot-glance-dsh-adapter`、`bot-glance-alma-adapter` | 独立 backend adapters（lib） | 分别翻译 DSH / DS-Bot 与 Alma 协议，提供所属后端 config schema，依赖 API 与现存 core 服务；互不依赖。 | Workspace 内部库，随 `bot-glance` 版本发布 |
 | `apps/agents/bot-glance/crates/bot-glance` | `bot-glance`（bin） | GTK4 + Layer-Shell + GStreamer 桌宠本体；应用配置、原生设置中心、后端管理、DSH 外部前端 launcher。具体 adapter 只在应用组装入口注册，常用操作通过 core Port 分派。 | `tooling/project-matrix.toml`：`ci_profile = "rust-desktop"`，`release_profile = "bot-glance"`，`release_prefixes = ["bot-glance-v"]` |
@@ -86,7 +87,7 @@ flowchart TD
 - `BackendId` 保留 DSH/Alma 内置 id，并以固定容量 `BackendName` 表示扩展 id。配置保留 `[backends.dsh]` / `[backends.alma]` 内置节与 `[backends.<id>]` 扩展表；schema 描述字段类型、必填、默认值及约束，默认保留未知 TOML 字段。当前应用仍只在组合入口注册 DSH、Alma；通用 schema 不是动态表单，扩展后端 UI 暂不自动生成。
 - 注册时必须用 `BackendsConfig::adapter_values(id)` 读取适配器字段；`enabled` 是应用开关，不送入私有 schema。DSH 的历史 `[dsh]` 和 `[pet]` 绑定仅由组合入口提供给 `DshOptions`。禁止让 manager 或适配器依赖完整 `Config`。
 - DSH 的 `can_enable_without_auth` 与工作区目标识别由适配器声明。`BackendManager` 不引用具体 adapter 或内置 id；统一操作与按 id 的事件订阅均通过 Port；通用 `BackendWindowTarget` / `BackendWindowRouter` 把目标选择与窗口协议解耦，DSH / Alma launcher 仅处理各自深链。DSH 前端启动配置和重连入口仍由应用显式组装；当前 adapter 是独立静态 crate，不是动态插件 ABI。
-- DSH adapter 与 Alma adapter 已位于独立 crate，统一依赖 `bot-glance-backend-api`，adapter 间禁止相互依赖；`bot-glance-backend-testkit` 只验证黑盒 Port 契约，重复 id 注册和 manager 的订阅/关停由 `bot-glance-core` 自身测试验证，避免 testkit 反向依赖实现层。通用窗口 router 只含目标选择与 launcher 分派；内置 launcher 在应用组合入口逐一注册。DSH adapter 持有 `DshConfig`、`retry`、`auth`、`dsh_client`、`ds_bot`、`session_tracker`、`work_status` 与 `dsh_link`；core 提供共用的文件、脱敏与 HTTP 探测工具。
+- DSH adapter 与 Alma adapter 已位于独立 crate，统一依赖 `bot-glance-backend-api`，adapter 间禁止相互依赖；`bot-glance-backend-testkit` 提供黑盒 Port 契约断言和 `MockBackend`，重复 id 注册和 manager 的订阅/关停由 `bot-glance-core` 自身测试验证，避免 testkit 反向依赖实现层。通用窗口 router 只含目标选择与 launcher 分派；内置 launcher 在应用组合入口逐一注册。DSH adapter 持有 `DshConfig`、`retry`、`auth`、`dsh_client`、`ds_bot`、`session_tracker`、`work_status` 与 `dsh_link`；core 提供共用的文件、脱敏与基址校验工具。
 
 ## 4. 设置三权分立
 

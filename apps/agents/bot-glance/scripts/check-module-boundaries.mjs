@@ -121,7 +121,7 @@ for (const pkg of packages) {
     continue;
   }
   for (const { name, kind } of pkg.dependencies) {
-    const testkit = kind === 'dev' && name === TESTKIT && adapterNames.includes(pkg.name);
+    const testkit = kind === 'dev' && name === TESTKIT && [APP, CORE, ...adapterNames].includes(pkg.name);
     if ((members.has(name) || name.endsWith('-adapter')) && !dependencies.includes(name) && !testkit) {
       violations.push(`${manifest}: ${kind ?? 'normal'} 禁止依赖 ${name}`);
     }
@@ -170,7 +170,7 @@ const windowRouterPath = join(APP_DIR, 'src/window_router.rs');
 if (!existsSync(windowRouterPath)) {
   violations.push(windowRouterPath + ': generic window router missing');
 } else {
-  const production = readFileSync(windowRouterPath, 'utf8').split('#[cfg(test)]')[0];
+  const production = readFileSync(windowRouterPath, 'utf8');
   for (const token of ['BackendId::Dsh', 'BackendId::Alma']) {
     if (production.includes(token)) {
       violations.push(windowRouterPath + ': generic window router must not branch on ' + token);
@@ -179,6 +179,9 @@ if (!existsSync(windowRouterPath)) {
 }
 
 // 2. core 源码零 GUI/TUI 引用。
+if (existsSync(join(CORE_DIR, 'src/config.rs')) || existsSync(join(CORE_DIR, 'src/config'))) {
+  violations.push(CORE_DIR + ': 应用配置只能由桌面组合层持有');
+}
 const coreSources = walkFiles(join(CORE_DIR, 'src'), '.rs').sort();
 for (const path of coreSources) {
   const source = readFileSync(path, 'utf8');
@@ -187,8 +190,7 @@ for (const path of coreSources) {
       violations.push(`${path}: use ${dependency}`);
     }
   }
-  const production = source.split('#[cfg(test)]')[0];
-  if (/\bBackendId\s*::\s*(Dsh|Alma)\b|(?:super|crate)::(?:alma|dsh)::|"(?:dsh|alma)"|\bbot_glance_\w+_adapter\b/.test(production)) {
+  if (/\bBackendId\s*::\s*(Dsh|Alma)\b|(?:super|crate)::(?:alma|dsh)::|"(?:dsh|alma)"|\bbot_glance_\w+_adapter\b/.test(source)) {
     violations.push(path + ': core 禁止绑定具体后端');
   }
   for (const module of dshProtocolModules) {
@@ -200,11 +202,16 @@ for (const path of coreSources) {
 }
 
 // 后端注册表只通过共享 Port 分派，不引用具体适配器或后端标识。
+const runtimePath = join(APP_DIR, 'src/backend_runtime.rs');
+const runtimeSource = readFileSync(runtimePath, 'utf8');
+if (/\.subscribe\s*\(\s*BackendId\s*::/.test(runtimeSource)) {
+  violations.push(runtimePath + ': 必须按注册表订阅后端，禁止按具体后端订阅');
+}
 const backendManagerPath = join(CORE_DIR, 'src/backend/manager.rs');
 if (!existsSync(backendManagerPath)) {
   violations.push(backendManagerPath + ': 后端注册管理器缺失');
 } else {
-  const production = readFileSync(backendManagerPath, 'utf8').split('#[cfg(test)]')[0];
+  const production = readFileSync(backendManagerPath, 'utf8');
   if (!production.includes('Vec<Arc<dyn BackendPort>>')) {
     violations.push(backendManagerPath + ': 后端必须通过 BackendPort 注册');
   }

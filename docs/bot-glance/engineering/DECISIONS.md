@@ -53,5 +53,7 @@
 
 | D48 | 应用拥有完整 TOML，按后端交付配置，管理器仅接收启用列表和默认目标 | 已执行 | 依据 [SPEC.md](../SPEC.md) §9.2–9.3 与 D38、D42。保留内置及扩展配置格式，不增加配置 crate；移除 Port 实现和 manager 对全量配置的依赖。DSH 固定重试跟随连接选项；Alma URL 默认值和校验由 adapter 提供。验证：启用状态与扩展字段分离、停用目标回退、配置读写和重试测试。 |
 | D49 | 将 DSH 订阅子任务纳入桥的释放范围 | 已执行 | 依据 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) §3 和 D36。沿用读写任务的 `AbortOnDrop`，替代只在正常返回路径手工取消。保持请求处理与观察并行；静默 WebSocket 在停止桥后两秒内未断开的次数从 1/1 降到 0/1，见 `aborting_bridge_disconnects_an_idle_subscription`。 |
+| D50 | 按注册 id 管理可取消订阅，工作区桥仅匹配所属 adapter，配置变更只走一个入口 | 已执行 | 依据 [SPEC.md](../SPEC.md) §9.3 与 [BOT_GLANCE_ARCHITECTURE.md](BOT_GLANCE_ARCHITECTURE.md) §3。用注册表替代每后端任务类型；保留单一原生桥，不将会话 id 当 Bot id。只在连接输入变化时先构造新注册表，再关停旧实例；普通设置复用订阅。停桥中断回执时保留草稿，禁止隐式重发。一次高级连接设置变更的注册表重建从 2 次降到 1 次。 |
+| D51 | 将已有 manager 测试替身移入 API-only testkit | 已执行 | 依据 D36、D38 和 B22。core、应用仅通过开发依赖复用，不增加生产依赖；让测试用第三方 id 覆盖订阅和工作区隔离。边界门禁扫描完整核心源码而非在首个测试属性处截断。 |
 
 每批改动追加一条决策，说明所选方案、被否决方案以及验证凭据。决策一旦改变，保留原条目并补充新条目，不重写历史。

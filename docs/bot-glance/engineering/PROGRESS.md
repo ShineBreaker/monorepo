@@ -17,9 +17,9 @@
 | B21 协议与认证归属、Rust 私有写入去重 | 已完成 | 协议/权限回归、共享脱敏与路径测试、`just check bot-glance` |
 | 应用配置与管理器分离、后端参数隔离 | 已完成 | `adapter_values_keep_private_fields_separate_from_activation`、`auto_selection_skips_disabled_recent_and_default_targets` |
 | DSH 停桥释放订阅与底层连接 | 已完成 | `aborting_bridge_disconnects_an_idle_subscription`：静默 mock 连接超时从 1/1 降到 0/1 |
+| 注册表驱动订阅、热重载与工作区隔离 | 已完成 | `file_reload_reconciles_registered_streams_and_preserves_valid_state_on_error`、`workspace_prompts_only_use_the_owning_bridge`、共享契约与 `just ci bot-glance` |
 | adapter 与 manager conformance 职责文档 | 已完成 | 文档同步 |
 | 全量 CI、根级校验、发布 dry-run | 已完成 | just ci bot-glance、just check、just release bot-glance +0.0.1 --dry-run 均通过 |
-| 原子提交、快进合并 main 和清理临时状态 | 已完成 | 31d9aff9、ad64559a、f1a28ad9 与 07821011 已合并到 main；项目 CI、根级校验与 release dry-run 通过，临时 worktree 已清理 |
 
 ## 最终验证批次
 

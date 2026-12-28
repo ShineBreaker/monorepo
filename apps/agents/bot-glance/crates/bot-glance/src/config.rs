@@ -370,10 +370,6 @@ impl Config {
         Self::load_from_path_with_env(config_path()?, |key| env::var(key).ok())
     }
 
-    pub fn load_from_path(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
-        Self::load_from_path_with_env(path, |key| env::var(key).ok())
-    }
-
     pub fn load_from_path_with_env<F>(
         path: impl AsRef<Path>,
         env_value: F,

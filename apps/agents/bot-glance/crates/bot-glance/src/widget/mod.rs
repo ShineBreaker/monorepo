@@ -325,7 +325,9 @@ impl Widget {
             // 桥重连后会话表从头来过：快照只补运行中的会话，旧会话的状态不能留在徽章上，
             // 旧会话弹出来的提醒条也一并收走。
             self.sessions.borrow_mut().clear();
-            self.hide_toast();
+            if let Some(host) = self.toast.borrow().as_ref() {
+                host.dismiss_backend(BackendId::Dsh);
+            }
         }
         *self.bridge.borrow_mut() = status.clone();
         self.refresh();
@@ -450,24 +452,14 @@ impl Widget {
 
     /// 后端被关闭：收起它留下的状态、粘滞提醒条与运行计数。
     pub fn on_backend_disabled(&self, backend: BackendId) {
-        let removed: Vec<(BackendId, String)> = {
-            let mut states = self.bot_states.borrow_mut();
-            let keys: Vec<_> = states
-                .keys()
-                .filter(|(candidate, _)| *candidate == backend)
-                .cloned()
-                .collect();
-            states.retain(|(candidate, _), _| *candidate != backend);
-            keys
-        };
+        self.bot_states
+            .borrow_mut()
+            .retain(|(candidate, _), _| *candidate != backend);
         if let Some(host) = self.toast.borrow().as_ref() {
-            for (candidate, bot_id) in removed {
-                host.dismiss(&bot_notice_key(candidate, &bot_id));
-            }
+            host.dismiss_backend(backend);
         }
         if backend == BackendId::Dsh {
             self.sessions.borrow_mut().clear();
-            self.hide_toast();
             *self.bridge.borrow_mut() = BridgeSnapshot::Connecting { attempt: 0 };
         }
         self.refresh();
@@ -596,12 +588,6 @@ impl Widget {
         let host = toast::ToastHost::new(&self.application, self.actions.clone(), anchor);
         *self.toast.borrow_mut() = Some(Rc::clone(&host));
         host
-    }
-
-    fn hide_toast(&self) {
-        if let Some(host) = self.toast.borrow().as_ref() {
-            host.hide();
-        }
     }
 
     pub fn describe(&self) -> String {
