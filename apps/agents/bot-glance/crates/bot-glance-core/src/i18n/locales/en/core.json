@@ -33,5 +33,18 @@
   "core.alma.no_handler": "No handler registered for alma://",
   "core.dsh_frontend.unsupported": "Unsupported DSH frontend: {frontend}",
   "core.dsh_frontend.open_failed": "Could not open the DSH frontend ({frontend}): {reason}",
-  "core.cli.eval_unavailable": "The DSH frontend is now an external app; --eval is no longer available"
+  "core.cli.eval_unavailable": "The DSH frontend is now an external app; --eval is no longer available",
+  "core.petdex.json_invalid": "Invalid Petdex pet.json: {error}",
+  "core.petdex.install_failed": "Petdex installation failed: {error}",
+  "core.petdex.asset_failed": "Petdex asset download failed: {status}",
+  "core.petdex.root_missing": "Cannot determine the managed pet directory",
+  "core.petdex.search_http": "Petdex search failed (HTTP {status})",
+  "core.petdex.search_redirect": "Petdex search was redirected to an untrusted host",
+  "core.petdex.search_invalid": "Petdex returned unreadable data: {error}",
+  "core.petdex.slug_invalid": "Invalid pet identifier",
+  "core.petdex.install_http": "Petdex install metadata unavailable (HTTP {status})",
+  "core.petdex.install_invalid": "Petdex install metadata is unreadable: {error}",
+  "core.petdex.slug_mismatch": "Petdex returned a different pet identifier",
+  "core.petdex.untrusted_asset": "Petdex asset URL is outside the trusted host allowlist",
+  "core.petdex.not_found": "Petdex could not find this pet"
 }

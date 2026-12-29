@@ -33,5 +33,18 @@
   "core.alma.no_handler": "未找到 alma:// 链接处理程序",
   "core.dsh_frontend.unsupported": "不支持的 DSH 前端：{frontend}",
   "core.dsh_frontend.open_failed": "打开 DSH 前端失败（{frontend}）：{reason}",
-  "core.cli.eval_unavailable": "DSH 前端已拆分为外部程序，--eval 不再可用"
+  "core.cli.eval_unavailable": "DSH 前端已拆分为外部程序，--eval 不再可用",
+  "core.petdex.json_invalid": "Petdex pet.json 无效：{error}",
+  "core.petdex.install_failed": "安装 Petdex 宠物失败：{error}",
+  "core.petdex.asset_failed": "Petdex 资产下载失败：{status}",
+  "core.petdex.root_missing": "无法确定宠物托管目录",
+  "core.petdex.search_http": "Petdex 搜索失败（HTTP {status}）",
+  "core.petdex.search_redirect": "Petdex 搜索被重定向到不受信任的主机",
+  "core.petdex.search_invalid": "Petdex 返回的数据无法读取：{error}",
+  "core.petdex.slug_invalid": "宠物标识不合法",
+  "core.petdex.install_http": "Petdex 安装信息不可用（HTTP {status}）",
+  "core.petdex.install_invalid": "Petdex 安装信息无法读取：{error}",
+  "core.petdex.slug_mismatch": "Petdex 返回的宠物标识与请求不一致",
+  "core.petdex.untrusted_asset": "Petdex 资产地址不在可信主机白名单内",
+  "core.petdex.not_found": "Petdex 找不到这只宠物"
 }
