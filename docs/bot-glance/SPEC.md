@@ -274,9 +274,9 @@
 
 - niri 本身没有托盘；桌面 shell（如本机的 quickshell/nosdshell `SystemTray`）通过会话总线上的 `org.kde.StatusNotifierWatcher` 收集 SNI 图标。`gtk4` 已移除状态图标，`src/tray.rs` 直接用已有的 `gio` D-Bus 绑定在会话总线上注册 `org.kde.StatusNotifierItem-<pid>-1` 服务，不引入新依赖。
 - 对象 `/StatusNotifierItem` 实现 `org.kde.StatusNotifierItem`：`Category=ApplicationStatus`、`Id="bot-glance"`、`Title="BOT Glance"`、`Status=Active`、`WindowId=0`、`IconName=""`（刻意留空，避免没有主题图标时宿主不回退）、`IconPixmap` 提供 32×32 与 64×64 的网络字节序 ARGB32 徽章位图（编译期内嵌 `assets/tray-{32,64}.argb`，由只含主要形象、无背景的 `assets/bot-glance-tray.svg` 经 `scripts/render-icons.mjs` 栅格化）、`ToolTip` 为 `("", [], "BOT Glance", "多后端 AI 桌面伴侣")`、`Menu=/MenuBar`、`ItemIsMenu=false`；`Activate`/`SecondaryActivate` 打开主窗口，`ContextMenu`/`Scroll` 空实现。
-- 对象 `/MenuBar` 实现 `com.canonical.dbusmenu`：Version 3，根节点 id 0 的子项顺序为「打开主窗口」「快捷输入」「立即重连」、separator、「退出 BOT Glance」；`GetLayout`/`GetGroupProperties`/`GetProperty` 返回标准 `(ia{sv}av)` 布局与属性（`label`/`enabled`/`visible`/`type`），`Event("clicked")` 触发对应应用动作，`AboutToShow` 返回不需要更新。
+- 对象 `/MenuBar` 实现 `com.canonical.dbusmenu` Version 3。根节点依次为打开 DSH 前端（满足条件时）、快捷输入、大爆炸、重置桌宠位置、设置中心、重新加载配置、立即重连、分隔线、退出。保留已有 ID；`Event(7, clicked)` 直接归位所有活动桌宠或当前徽章，无需 DSH、GTK 窗口或桌宠命中。
 - 启动时若无会话总线或没有 `StatusNotifierWatcher`，只记 debug 日志并跳过，不影响悬浮窗/桌宠/连接桥；注册成功记 `tray: icon active as …`。用私有 D-Bus + mock watcher 验证：`RegisterStatusNotifierItem` 收到本进程服务名，SNI 属性类型正确，菜单布局可见，`Event(2, clicked)` 展开快捷输入面板，`Event(5, clicked)` 正常退出进程。
-- 已知范围：未订阅 `StatusNotifierWatcher` 的后起/重启；watcher 晚于 bot-glance 启动时需重启 bot-glance 才能看到图标。菜单是静态五项，不随连接状态动态变色。
+- 监听 `StatusNotifierWatcher` 的出现与退出，桌面栏重启后重新注册。只有成功注册时，才从默认桌宠菜单移走重载、重连和退出；对素材显式指定的菜单不做删减。单宠「回到初始位置」仍可用。
 
 ### 4.8 首次打开引导与连接引导（`src/onboarding.rs`、`src/main_window/onboarding.rs`；历史“首次启动强制打开”，现仅在 DSH 主窗口打开且引导未完成时显示，见 §9）
 

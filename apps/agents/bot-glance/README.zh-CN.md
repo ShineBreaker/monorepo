@@ -76,7 +76,7 @@
     <td width="50%" valign="top">
       <h3>🔔 系统托盘与中英双语</h3>
       <p>
-        提供标准 <code>StatusNotifierItem</code> 托盘图标与菜单（设置中心、快捷输入、立即重连、退出）；「打开 DSH 前端」仅在 DSH 后端打开且所选前端受支持时显示。界面支持<strong>简体中文</strong>与 <strong>English</strong>（可选跟随系统，即时生效）；<code>ui.language</code> 默认值为 <code>zh-CN</code>。
+        提供标准 <code>StatusNotifierItem</code> 托盘图标与菜单（快捷输入、大爆炸、重置桌宠位置、设置中心、重新加载配置、立即重连、退出）；「打开 DSH 前端」仅在 DSH 后端打开且所选前端受支持时显示。界面支持<strong>简体中文</strong>与 <strong>English</strong>（可选跟随系统，即时生效）；<code>ui.language</code> 默认值为 <code>zh-CN</code>。
       </p>
     </td>
   </tr>

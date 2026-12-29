@@ -76,7 +76,7 @@ Keeping a full browser window open all day just to check on your local `dsh web`
     <td width="50%" valign="top">
       <h3>🔔 System Tray &amp; Bilingual UI</h3>
       <p>
-        Registers a native <code>StatusNotifierItem</code> tray icon with Settings, Quick prompt, Reconnect and Quit items; <em>Open DSH frontend</em> is shown when the DSH backend is enabled and the configured frontend is supported. Ships with <strong>English</strong> and <strong>简体中文</strong> interfaces (or follow the system locale, applied live); <code>ui.language</code> defaults to <code>zh-CN</code>.
+        Registers a native <code>StatusNotifierItem</code> tray icon with Quick prompt, Big Bang, Reset companion position, Settings, Reload configuration, Reconnect and Quit; <em>Open DSH frontend</em> is shown when the DSH backend is enabled and the configured frontend is supported. Ships with <strong>English</strong> and <strong>简体中文</strong> interfaces (or follow the system locale, applied live); <code>ui.language</code> defaults to <code>zh-CN</code>.
       </p>
     </td>
   </tr>

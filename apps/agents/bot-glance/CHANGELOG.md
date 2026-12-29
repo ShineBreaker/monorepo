@@ -8,6 +8,10 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+### Added
+
+- Recover active pets or the badge from the system tray without opening the DSH frontend. Automatically return an unreachable pet to a safe position after startup, a move or a display change. Re-register when the tray service restarts.
+
 ### Fixed
 
 - Recover after a UI launch fails, report CLI errors, and avoid reentrant GTK close panics. The UI exits after five idle seconds, not during an active download or a pending prompt.

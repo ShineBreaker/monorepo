@@ -75,7 +75,7 @@ Security boundaries:
 | **Short left-click** | Toggle Quick Prompt panel | Toggle Quick Prompt + click animation / wake from sleep |
 | **Hold & drag** (`widget.long_press_ms`, default 280 ms) | Move freely; persists `widget.pos_x/pos_y` | Drag / throw / sling with physics; persists `[pet.positions.<id>]` |
 | **Drop local files** | Opens Quick Prompt with absolute paths attached as text | Same |
-| **Right-click** | Quick prompt, Settings, Big Bang, Reconnect, Actions/Display, Reload config, About, Quit (plus Sleep/Wake and Reset position on the pet) | Same; *Open main window* appears first only when the DSH main window is available |
+| **Right-click** | Quick prompt, Big Bang, Reset position, Settings, Reconnect, Quit | Quick prompt, Settings, Big Bang, Actions, Sleep/Wake, Reset this pet, About. Backend and pack options vary. |
 
 The context menu varies with state: **Open DSH frontend** is shown only when `backends.dsh.enabled = true` and the configured frontend is supported; **New chat** is hidden while DS-Bot is bound (`pet.ds_bot_enabled` with a non-empty `pet.ds_bot_id`).
 
@@ -99,7 +99,7 @@ The context menu varies with state: **Open DSH frontend** is shown only when `ba
 
 ### Main Window & System Tray
 - **DSH frontend (conditional)**: `--open-main`, `--open-session`, prompt navigation and toast clicks dispatch `dsh://` links to the configured frontend when DSH is enabled and that frontend is supported. The `dsh-glance` application owns the WebKit window and its shortcuts; `bot-glance` has no WebKit runtime dependency. Unavailable frontends fall back to the backend settings page.
-- **System tray**: Exposes a `StatusNotifierItem` + `DBusMenu` icon (`BOT Glance`). Right-click offers *Settings*, *Quick prompt*, *Reconnect*, and *Quit BOT Glance*; *Open DSH frontend* is shown only when the DSH backend and configured frontend are available.
+- **System tray**: Right-click **BOT Glance → Reset companion position** to restore all active pets to their initial positions or the badge to the bottom right. This does not open DSH, change hidden mode or clear inactive pets’ positions. The tray also offers Quick prompt, Big Bang, Settings, Reload configuration, Reconnect and Quit. Open DSH frontend is conditional.
 - **Colors & theme**: DSH workspace appearance is configured in dsh-glance. Native bot-glance surfaces use the system GTK theme.
 
 ## Terminal UI (`dsh-tui`)
@@ -163,4 +163,4 @@ The terminal interface lives in the standalone [`dsh-tui`](../dsh-tui/GUIDE.md) 
 - **DSH frontend availability**: Requires `backends.dsh.enabled = true` and a supported `[dsh].frontend`. Otherwise `--open-main` / `--open-session` and menu entries open the backend settings page. `--eval` remains reserved but returns the localized unavailable result because this process does not host a WebView.
 - **Alma backend limits**: Alma exposes no approvals/questions protocol, so its `BackendCapabilities.approvals` / `questions` are `false` and `respond_action` returns `Unavailable`. Cancelling a run sends a `stop_generation` message over the `/ws/threads` WebSocket. Clicking an Alma toast only calls `POST /api/threads/<id>/activate` and shows a hint to switch to Alma—desktop focus is not faked.
 - **Language defaults**: `UiConfig::default()` sets `ui.language = "zh-CN"` (`DEFAULT_LANGUAGE`); the General page offers 3 options (`zh-CN`, `en`, `auto`), applied live. Resolution order is `BOT_GLANCE_LANG` env override > `[ui].language` > system locale > `zh-CN`.
-- **Tray watcher restarts**: The tray icon registers with `org.kde.StatusNotifierWatcher` at startup; if your shell/bar restarts later, restart `bot-glance` to re-register.
+- **Tray watcher restarts**: BOT Glance registers whenever `org.kde.StatusNotifierWatcher` appears or restarts. Without a tray, the default pet menu retains its management actions.
