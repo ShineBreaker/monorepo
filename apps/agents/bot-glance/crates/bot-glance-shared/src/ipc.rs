@@ -254,6 +254,11 @@ pub enum DaemonPush {
         #[serde(default)]
         text: Option<String>,
     },
+    DismissToast {
+        backend: BackendId,
+        /// 空值用于后端重连或停用，只清除该后端。
+        target: Option<String>,
+    },
     ShowToast {
         anchor: (i32, i32, i32, i32),
         title: String,

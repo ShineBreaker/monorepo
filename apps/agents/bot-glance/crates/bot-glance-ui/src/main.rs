@@ -2,7 +2,7 @@
 //!
 //! 仅在用户打开设置中心、快捷输入、大爆炸、提醒条或桌宠菜单时由常驻守护进程 `bot-glance`
 //! 按需拉起；强制启用 `GDK_DISABLE=gl,vulkan` + `GSK_RENDERER=cairo` + `MALLOC_ARENA_MAX=2`
-//! 彻底屏蔽 Mesa/LLVM/Vulkan 线程与显存映射，所有窗口关闭 5 秒后自动退出，把 100% UI 内存还给系统。
+//! 使用软件渲染；所有窗口关闭且素材下载完成后，空闲 5 秒退出。GTK 的间接动态依赖取决于发行版。
 
 pub mod big_bang;
 pub mod displays;
@@ -214,6 +214,9 @@ impl UiShell {
             }
             DaemonPush::OpenBigBang { anchor, text } => {
                 self.big_bang.open(anchor, text);
+            }
+            DaemonPush::DismissToast { backend, target } => {
+                self.toast.dismiss(backend, target.as_deref())
             }
             DaemonPush::ShowToast {
                 anchor,

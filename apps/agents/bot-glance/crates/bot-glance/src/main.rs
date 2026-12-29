@@ -29,10 +29,10 @@ use crate::window_router::{BackendWindowRouter, BackendWindowTarget};
 use bot_glance_alma_adapter::AlmaBackend;
 use bot_glance_core::backend::manager::BackendManager;
 use bot_glance_core::backend::{
-    BackendError, BackendId, BackendPort, BackendRegistration, BotEvent,
+    BackendError, BackendId, BackendPort, BackendRegistration, BotEvent, BotRunState,
 };
 use bot_glance_core::{i18n, security, ui_state};
-use bot_glance_dsh_adapter::dsh_client::BridgeEvent;
+use bot_glance_dsh_adapter::dsh_client::{BridgeEvent, SessionEvent};
 use bot_glance_dsh_adapter::{auth, dsh_link, DshBackend, DshOptions};
 use bot_glance_shared::config::{self, Config};
 use bot_glance_shared::ipc::{
@@ -390,14 +390,17 @@ impl DaemonState {
     }
 
     fn set_backend_enabled(&mut self, id: BackendId, enabled: bool) -> Result<(), String> {
-        let mut next = self.config.clone();
-        next.backends.set_enabled(id, enabled);
+        // 从磁盘读取原始配置，不能以缓存覆盖外部修改或把进程环境写回配置文件。
         let path = config::config_path().map_err(|e| e.to_string())?;
+        let mut next =
+            Config::load_existing_from_path_with_env(&path, |_| None).map_err(|e| e.to_string())?;
+        next.backends.set_enabled(id, enabled);
         next.save_full(&path).map_err(|e| e.to_string())?;
         self.reload_configuration()
     }
 
     fn clear_backend_state(&mut self, backend: BackendId) {
+        self.ui_bridge.dismiss_toast(backend, None);
         if backend == BackendId::Dsh {
             self.last_bridge_status = None;
         }
@@ -637,8 +640,15 @@ impl DaemonState {
                 backend,
                 bot_id,
                 title,
+                state,
                 ..
             } => {
+                if matches!(
+                    state,
+                    BotRunState::Working | BotRunState::Idle | BotRunState::Done
+                ) {
+                    self.ui_bridge.dismiss_toast(*backend, Some(bot_id));
+                }
                 let (name, conv) = self
                     .runtime
                     .as_ref()
@@ -861,8 +871,10 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
                         }
                     }
                     ControlEvent::UiConnected { tx } => {
-                        state.ui_bridge.on_connected(tx);
-                        state.push_state_if_ui_connected();
+                        // 先给前端当前快照，避免首次打开快捷输入时按默认目标构建。
+                        if tx.send(ServerMessage::Push {event: DaemonPush::StateUpdated { state: state.ui_snapshot() }}).is_ok() {
+                            state.ui_bridge.on_connected(tx);
+                        }
                     }
                     ControlEvent::UiDisconnected { tx } => {
                         state.ui_bridge.on_disconnected(&tx);
@@ -966,13 +978,22 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
                         if let Some(rt) = &mut state.runtime {
                             rt.on_bridge_event(&event);
                         }
-                        if let Some(wl) = &mut state.wayland {
-                            wl.on_bridge_event(&event);
+                        if let BridgeEvent::Session(session @ (SessionEvent::Working { .. } | SessionEvent::Removed { .. } | SessionEvent::Done { .. })) = &event {
+                            state.ui_bridge.dismiss_toast(BackendId::Dsh, Some(session.session_id()));
+                        }
+                        // 提交回执属于快捷输入，即使没有可见桌宠也要且只能投递一次。
+                        match &event {
+                            BridgeEvent::PromptSubmitted { .. } => state.ui_bridge.push_if_connected(DaemonPush::PromptSubmitted),
+                            BridgeEvent::PromptFailed { error } => state.ui_bridge.push_if_connected(DaemonPush::PromptFailed {
+                                reason: error.render(i18n::active()),
+                            }),
+                            _ => if let Some(wl) = &mut state.wayland { wl.on_bridge_event(&event); },
                         }
                         if let BridgeEvent::Status(status) = &event {
                             let snap = BridgeSnapshot::from(status);
                             state.last_bridge_status = Some(snap.clone());
                             if matches!(snap, BridgeSnapshot::Connected) {
+                                state.ui_bridge.dismiss_toast(BackendId::Dsh, None);
                                 let mut ui_st = ui_state::load_state();
                                 if !ui_st.widget_hint_shown {
                                     if let Some(wl) = &mut state.wayland {

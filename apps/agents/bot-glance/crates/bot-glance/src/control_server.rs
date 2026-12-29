@@ -244,6 +244,24 @@ impl UiBridge {
         }
     }
 
+    /// 后端重连和会话恢复都不应该单独唤起 UI；启动中的旧提醒也必须撤销。
+    pub fn dismiss_toast(
+        &mut self,
+        backend: bot_glance_core::backend::BackendId,
+        target: Option<&str>,
+    ) {
+        self.pending_pushes.retain(|event| !matches!(event,
+            DaemonPush::ShowToast {backend: Some(b), session_id, bot_id, ..}
+                if *b == backend && target.is_none_or(|id| session_id.as_deref().or(bot_id.as_deref()) == Some(id))
+        ));
+        if self.is_connected() {
+            self.push_if_connected(DaemonPush::DismissToast {
+                backend,
+                target: target.map(str::to_owned),
+            });
+        }
+    }
+
     fn fail_launch(&mut self, reason: &str) {
         log::error!("ui: {reason}");
         self.starting = None;
@@ -396,4 +414,81 @@ fn resolve_ui_binary() -> PathBuf {
         }
     }
     PathBuf::from("bot-glance-ui")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_requires_an_explicit_reply() {
+        assert!(parse_cli_reply("").is_err());
+        let push = serde_json::to_string(&ServerMessage::Push {
+            event: DaemonPush::Shutdown,
+        })
+        .unwrap();
+        assert!(parse_cli_reply(&push).is_err());
+        let reply = serde_json::to_string(&ServerMessage::CliReply {
+            ok: false,
+            output: "failed".into(),
+        })
+        .unwrap();
+        assert_eq!(parse_cli_reply(&reply).unwrap(), (false, "failed".into()));
+    }
+
+    #[test]
+    fn stale_disconnect_does_not_detach_new_frontend() {
+        let mut bridge = UiBridge::default();
+        let (old, _previous) = mpsc::unbounded_channel();
+        bridge.on_connected(old.clone());
+        let (new, mut current) = mpsc::unbounded_channel();
+        bridge.on_connected(new);
+        bridge.on_disconnected(&old);
+        bridge.push_if_connected(DaemonPush::Shutdown);
+        assert!(matches!(
+            current.try_recv(),
+            Ok(ServerMessage::Push {
+                event: DaemonPush::Shutdown
+            })
+        ));
+    }
+
+    #[test]
+    fn failed_registration_fails_pending_cli_and_permits_retry() {
+        let mut bridge = UiBridge::default();
+        let mut child = Command::new("false").spawn().unwrap();
+        assert!(!child.wait().unwrap().success());
+        bridge.starting = Some((child.id(), Instant::now() + HANDSHAKE_TIMEOUT));
+        bridge.children.push(child);
+        bridge.pending_pushes.push(DaemonPush::ShowSettings {
+            page: "general".into(),
+        });
+        let (tx, mut rx) = oneshot::channel();
+        bridge.reply_after_registration(tx, String::new());
+        bridge.check_children();
+        assert!(!rx.try_recv().unwrap().0);
+        assert!(bridge.starting.is_none() && bridge.children.is_empty());
+        assert_eq!(bridge.pending_count(), 0);
+        let (new, mut current) = mpsc::unbounded_channel();
+        bridge.on_connected(new);
+        assert!(current.try_recv().is_err());
+        assert!(bridge.push_or_launch(DaemonPush::Shutdown, Path::new("unused")));
+        assert!(current.try_recv().is_ok());
+    }
+
+    #[test]
+    fn registration_timeout_reaps_child_and_releases_waiters() {
+        let mut bridge = UiBridge::default();
+        let child = Command::new("sleep").arg("10").spawn().unwrap();
+        bridge.starting = Some((child.id(), Instant::now()));
+        bridge.children.push(child);
+        let (tx, mut rx) = oneshot::channel();
+        bridge.reply_after_registration(tx, String::new());
+        bridge.check_children();
+        assert!(!rx.try_recv().unwrap().0);
+        assert!(bridge.starting.is_none());
+        assert!(!bridge.children[0].wait().unwrap().success());
+        bridge.check_children();
+        assert!(bridge.children.is_empty());
+    }
 }

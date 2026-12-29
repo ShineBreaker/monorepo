@@ -12,6 +12,7 @@ use gtk4::prelude::*;
 use gtk4::{Align, Box as GtkBox, EventControllerMotion, GestureClick, Label, Orientation, Window};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -32,11 +33,72 @@ pub struct ToastRequest {
     pub duration_secs: u64,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Target(BackendId, String);
+
+impl Target {
+    fn from_request(req: &ToastRequest) -> Option<Self> {
+        Some(Self(
+            req.backend?,
+            req.session_id.as_ref().or(req.bot_id.as_ref())?.clone(),
+        ))
+    }
+
+    fn matches(&self, backend: BackendId, id: Option<&str>) -> bool {
+        self.0 == backend && id.is_none_or(|value| self.1 == value)
+    }
+}
+
+/// 保留未处理的错误和询问；同一目标的新提醒就地替换，不改变其他目标的顺序。
+#[derive(Default)]
+struct StickyQueue {
+    current: Option<Target>,
+    waiting: VecDeque<ToastRequest>,
+}
+
+impl StickyQueue {
+    fn present(&mut self, req: ToastRequest) -> Option<ToastRequest> {
+        let key = Target::from_request(&req);
+        let sticky = matches!(req.kind, ToastKindDto::Error | ToastKindDto::NeedsInput);
+        if let Some(target) = &key {
+            if let Some(pos) = self
+                .waiting
+                .iter()
+                .position(|r| Target::from_request(r).as_ref() == Some(target))
+            {
+                if sticky {
+                    self.waiting[pos] = req;
+                } else {
+                    self.waiting.remove(pos);
+                }
+                return None;
+            }
+        }
+        if self.current.is_some() && self.current != key {
+            if sticky {
+                self.waiting.push_back(req);
+            }
+            return None;
+        }
+        self.current = key.filter(|_| sticky);
+        Some(req)
+    }
+
+    fn dismiss(&mut self, backend: BackendId, id: Option<&str>) -> bool {
+        self.waiting
+            .retain(|r| !Target::from_request(r).is_some_and(|t| t.matches(backend, id)));
+        self.current
+            .as_ref()
+            .is_some_and(|t| t.matches(backend, id))
+    }
+}
+
 pub struct ToastHost {
     app: gtk4::Application,
     client: UiClient,
     active_window: RefCell<Option<Window>>,
     timer: RefCell<Option<glib::SourceId>>,
+    queue: RefCell<StickyQueue>,
     hovered: Rc<Cell<bool>>,
     on_activity_changed: Rc<dyn Fn()>,
 }
@@ -52,6 +114,7 @@ impl ToastHost {
             client,
             active_window: RefCell::new(None),
             timer: RefCell::new(None),
+            queue: RefCell::default(),
             hovered: Rc::new(Cell::new(false)),
             on_activity_changed,
         })
@@ -61,7 +124,27 @@ impl ToastHost {
         self.active_window.borrow().is_some()
     }
 
-    pub fn close(&self) {
+    pub fn dismiss(self: &Rc<Self>, backend: BackendId, id: Option<&str>) {
+        let visible = self.queue.borrow_mut().dismiss(backend, id);
+        if visible {
+            self.close();
+        }
+    }
+
+    pub fn close(self: &Rc<Self>) {
+        let next = {
+            let mut queue = self.queue.borrow_mut();
+            queue.current = None;
+            queue.waiting.pop_front()
+        };
+        if let Some(req) = next {
+            self.show(req);
+        } else {
+            self.hide();
+        }
+    }
+
+    fn hide(&self) {
         self.hovered.set(false);
         if let Some(source) = self.timer.take() {
             source.remove();
@@ -75,7 +158,10 @@ impl ToastHost {
     }
 
     pub fn show(self: &Rc<Self>, req: ToastRequest) {
-        self.close();
+        let Some(req) = self.queue.borrow_mut().present(req) else {
+            return;
+        };
+        self.hide();
 
         let window = Window::builder()
             .application(&self.app)
@@ -225,5 +311,42 @@ impl ToastHost {
             glib::ControlFlow::Break
         });
         *self.timer.borrow_mut() = Some(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn toast(id: &str, kind: ToastKindDto) -> ToastRequest {
+        ToastRequest {
+            anchor: (0, 0, 20, 20),
+            title: String::new(),
+            status: String::new(),
+            kind,
+            badge: None,
+            backend: Some(BackendId::Dsh),
+            bot_id: None,
+            conversation_id: None,
+            session_id: Some(id.into()),
+            duration_secs: 0,
+        }
+    }
+
+    #[test]
+    fn sticky_toasts_keep_order_and_ignore_unrelated_completions() {
+        let mut q = StickyQueue::default();
+        assert!(q.present(toast("a", ToastKindDto::NeedsInput)).is_some());
+        for id in ["b", "c", "b"] {
+            assert!(q.present(toast(id, ToastKindDto::Error)).is_none());
+        }
+        assert!(q.present(toast("d", ToastKindDto::Done)).is_none());
+        assert_eq!(q.waiting.len(), 2);
+        assert!(!q.dismiss(BackendId::Alma, None));
+        assert_eq!(q.waiting[0].session_id.as_deref(), Some("b"));
+        assert!(!q.dismiss(BackendId::Dsh, Some("b")));
+        assert_eq!(q.waiting[0].session_id.as_deref(), Some("c"));
+        assert!(q.dismiss(BackendId::Dsh, None));
+        assert!(q.waiting.is_empty());
     }
 }
