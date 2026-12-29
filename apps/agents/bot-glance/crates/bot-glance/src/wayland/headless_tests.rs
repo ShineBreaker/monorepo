@@ -7,7 +7,12 @@ fn private_runtime() -> PathBuf {
     assert_eq!(std::env::var("WLR_BACKENDS").as_deref(), Ok("headless"));
     assert_eq!(std::env::var("BOT_GLANCE_PRIVATE_SWAY").as_deref(), Ok("1"));
     let root = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
-    assert!(root.starts_with("/tmp") && root != std::path::Path::new("/tmp"));
+    let tmp = std::env::temp_dir().canonicalize().unwrap();
+    let root = root.canonicalize().unwrap();
+    assert!(root.starts_with(&tmp) && root != tmp);
+    assert!(root
+        .join(std::env::var_os("WAYLAND_DISPLAY").unwrap())
+        .exists());
     for key in ["HOME", "XDG_CONFIG_HOME", "SWAYSOCK"] {
         assert!(PathBuf::from(std::env::var_os(key).unwrap()).starts_with(&root));
     }
@@ -85,6 +90,49 @@ fn pet(rt: &WaylandRuntime) -> &pet_surface::NativePetInstance {
         panic!("{}", rt.describe());
     };
     &world.instances[0]
+}
+
+#[tokio::test]
+#[ignore = "需要私有双输出 Sway、隔离的 HOME 和运行目录"]
+async fn lost_pet_recovers_without_touching_unrelated_positions() {
+    use bot_glance_shared::config::{config_path, save_pet_position};
+    let mut config = pet_config();
+    let path = config_path().unwrap();
+    save_pet_position(&path, "main", -30000, -30000).unwrap();
+    save_pet_position(&path, "other", 31, 41).unwrap();
+    config.pet.positions = Config::load().unwrap().pet.positions;
+    let mut rt = connect(&config);
+    let home = pet(&rt).body_anchor_rect();
+    let positions = Config::load().unwrap().pet.positions;
+    assert!(!positions.contains_key("main"));
+    assert_eq!(positions["other"], config.pet.positions["other"]);
+
+    let outputs = &rt.state.outputs;
+    let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+        unreachable!()
+    };
+    let area = outputs.outputs[0].rect();
+    let valid = (area.x + 120.0, area.y + 95.0);
+    assert_eq!(
+        world.place_pet_at("main", valid.0, valid.1, outputs),
+        Some(valid)
+    );
+    assert!(Config::load().unwrap().pet.positions.contains_key("main"));
+    rt.reset_companion_position();
+    pump(&mut rt);
+    assert_eq!(pet(&rt).body_anchor_rect(), home);
+
+    let outputs = &rt.state.outputs;
+    let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+        unreachable!()
+    };
+    world
+        .place_pet_at("main", 30000.0, 30000.0, outputs)
+        .unwrap();
+    assert_eq!(pet(&rt).body_anchor_rect(), home);
+    let positions = Config::load().unwrap().pet.positions;
+    assert!(!positions.contains_key("main"));
+    assert_eq!(positions["other"], config.pet.positions["other"]);
 }
 
 #[tokio::test]

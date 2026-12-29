@@ -348,7 +348,10 @@ impl WaylandRuntime {
         }
         let qh = self.queue.handle();
         match &mut self.state.companion {
-            Some(NativeCompanion::Pet(world)) => world.apply_config(config),
+            Some(NativeCompanion::Pet(world)) => {
+                world.apply_config(config);
+                world.check_positions(config, old, &self.state.outputs);
+            }
             Some(NativeCompanion::Badge(badge)) => {
                 if let Some(comp) = &self.state.compositor {
                     badge.apply_config(comp, &qh, &self.state.outputs, &config.widget);
@@ -357,6 +360,20 @@ impl WaylandRuntime {
             None => {}
         }
         let _ = self.conn.flush();
+    }
+
+    /// 托盘不依赖任何特定实例的菜单或点击区域，也不会改变用户主动隐藏的模式。
+    pub fn reset_companion_position(&mut self) {
+        match &mut self.state.companion {
+            Some(NativeCompanion::Pet(world)) => {
+                for inst in &mut world.instances {
+                    inst.return_home(&self.state.outputs);
+                }
+            }
+            Some(NativeCompanion::Badge(_)) => self.reset_badge_position(),
+            None => return,
+        }
+        self.render_dirty();
     }
 
     pub fn reset_badge_position(&mut self) {

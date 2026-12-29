@@ -580,6 +580,23 @@ pub mod displays {
         monitor_index_for_point(areas, center_x, center_y)
     }
 
+    /// 静止后的可操作性按实际输入区域判定，不能把透明画布或气泡算进去。
+    /// 拖动中允许只露出 24px；落定后各轴至少露出半个命中区（上限 44px）。
+    pub fn pet_reachable(area: Rect, body: (f64, f64), size: f64) -> bool {
+        if !body.0.is_finite() || !body.1.is_finite() || !size.is_finite() || size <= 0.0 {
+            return false;
+        }
+        let (x, y, w, h) = super::hit_rect_i32(&super::scaled_hit_rect(size));
+        let enough = |offset: f64, length: i32, extent: f64| {
+            let length = f64::from(length);
+            let visible = (offset + length).min(extent) - offset.max(0.0);
+            let required = (length * 0.5).clamp(super::MIN_REACHABLE_PX + 1.0, 44.0);
+            extent > 0.0 && visible >= required.min(extent)
+        };
+        enough((body.0 - area.x).round() + f64::from(x), w, area.width)
+            && enough((body.1 - area.y).round() + f64::from(y), h, area.height)
+    }
+
     /// 把全局身体盒位置夹到指定显示器内（命中区至少保留可见像素，小屏居中）。
     pub fn clamp_body_to_area(area: Rect, body: (f64, f64), size: f64) -> (f64, f64) {
         let local = super::clamp_reachable_box(
@@ -853,6 +870,32 @@ mod tests {
             keys,
             vec!["DP-1", "HDMI-1", "model:Panel", "monitor", "DP-1@1920,0"]
         );
+    }
+
+    #[test]
+    fn recovery_checks_the_hit_box_on_the_bound_monitor() {
+        let area = Rect {
+            x: -1600.0,
+            y: -120.0,
+            width: 1600.0,
+            height: 900.0,
+        };
+        // 对齐左上角、贴边、负坐标副屏都是有效位置。
+        assert!(pet_reachable(area, (-1600.0, -120.0), 462.0));
+        assert!(pet_reachable(area, (-1744.0, -156.0), 462.0));
+        assert!(pet_reachable(area, (-210.0, 670.0), 462.0));
+        for size in [120.0, 240.0, 462.0, 960.0] {
+            for point in [(-30000.0, -30000.0), (9999.0, 9999.0), (-30000.0, 200.0)] {
+                // 运动钳制保留一小条输入区并不意味着松手后仍能方便地抓住。
+                assert!(!pet_reachable(
+                    area,
+                    clamp_body_to_area(area, point, size),
+                    size
+                ));
+            }
+        }
+        assert!(!pet_reachable(area, (f64::NAN, 120.0), 462.0));
+        assert!(!pet_reachable(area, (0.0, 0.0), 462.0));
     }
 
     #[test]

@@ -277,8 +277,10 @@ impl NativeBadge {
         self.config.pos_x = -1;
         self.config.pos_y = -1;
         self.restore(outputs);
-        if let Ok(path) = config::config_path() {
-            let _ = config::save_widget_position(&path, -1, -1);
+        if let Err(error) =
+            config::config_path().and_then(|path| config::save_widget_position(path, -1, -1))
+        {
+            log::warn!("badge: position reset not persisted: {error}");
         }
         self.dirty = true;
     }

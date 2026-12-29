@@ -411,7 +411,53 @@ impl NativePetInstance {
     fn home(config: &PetInstanceConfig, size: f64, area: Rect) -> (f64, f64) {
         let pos = &config.position;
         let anchor = gd::anchor_body_in_area(size, pos.corner, pos.margin_x, pos.margin_y, area);
-        gd::clamp_body_to_area(area, anchor, size)
+        if gd::pet_reachable(area, anchor, size) {
+            anchor
+        } else {
+            // 素材自带的边距也可能超出当前屏幕，此时将命中框中心放回屏幕中央。
+            let hit = scaled_hit_rect(size);
+            (
+                area.x + (area.width - hit.width) * 0.5 - hit.x,
+                area.y + (area.height - hit.height) * 0.5 - hit.y,
+            )
+        }
+    }
+
+    fn in_motion(&self) -> bool {
+        self.press_started.is_some()
+            || self.dragging
+            || self.flight.is_flying()
+            || self.walk.is_active()
+    }
+
+    /// 拖动、走动及飞行中的短暂越界不是异常；只恢复落定后仍不可抓取的实例。
+    fn recover_if_lost(&mut self, outputs: &OutputSet) -> bool {
+        if outputs.outputs.is_empty()
+            || self.in_motion()
+            || gd::pet_reachable(self.output_rect, self.box_pos, self.metrics.size)
+        {
+            return false;
+        }
+        self.return_home(outputs);
+        true
+    }
+
+    pub(super) fn return_home(&mut self, outputs: &OutputSet) {
+        let Some(out) = outputs.outputs.first() else {
+            return;
+        };
+        self.stop_motion();
+        self.sling = false;
+        self.tilt = TiltState::default();
+        self.box_pos = Self::home(&self.config, self.metrics.size, out.rect());
+        self.bind_output(outputs, 0);
+        self.body_dirty = true;
+        self.bubble_dirty = self.bubble.is_visible();
+        if let Err(error) =
+            config::config_path().and_then(|path| config::clear_pet_position(path, &self.id))
+        {
+            log::warn!("pet[{}]: position reset not persisted: {error}", self.id);
+        }
     }
 
     fn bind_output(&mut self, outputs: &OutputSet, index: usize) {
@@ -468,7 +514,7 @@ impl NativePetInstance {
         if self.body_surface.output_key != old_key
             || gd::pet_local_in_area(self.output_rect, position) != old_local
         {
-            self.save_position();
+            self.save_position(outputs);
         }
     }
 
@@ -856,7 +902,7 @@ impl NativePetInstance {
             }
             if step.at_rest {
                 self.flight.stop();
-                self.save_position();
+                self.save_position(outputs);
                 if let Some(idle) = self.pick_idle_anim() {
                     let _ = self.play_anim_file(roots, &idle, true);
                 }
@@ -895,7 +941,10 @@ impl NativePetInstance {
         }
     }
 
-    fn save_position(&self) {
+    fn save_position(&mut self, outputs: &OutputSet) {
+        if outputs.outputs.is_empty() || self.recover_if_lost(outputs) {
+            return;
+        }
         let (local_x, local_y) = gd::pet_local_in_area(self.output_rect, self.box_pos);
         if let Ok(path) = config::config_path() {
             if let Err(error) = config::save_pet_position_on_monitor(
@@ -1060,7 +1109,7 @@ impl NativePetInstance {
                     self.start_throw(vx, vy, outputs);
                 }
                 ReleaseDecision::Place | ReleaseDecision::Sling { .. } => {
-                    self.save_position();
+                    self.save_position(outputs);
                     if let Some(idle) = self.pick_idle_anim() {
                         let _ = self.play_anim_file(roots, &idle, true);
                     }
@@ -1344,7 +1393,7 @@ impl NativePetWorld {
             let Some(first_anim) = first else {
                 continue;
             };
-            instances.push(NativePetInstance::create(
+            let mut instance = NativePetInstance::create(
                 compositor,
                 layer_shell,
                 qh,
@@ -1353,7 +1402,9 @@ impl NativePetWorld {
                 config,
                 pet_cfg,
                 first_anim,
-            ));
+            );
+            instance.recover_if_lost(outputs);
+            instances.push(instance);
         }
 
         if instances.is_empty() {
@@ -1411,6 +1462,30 @@ impl NativePetWorld {
             inst.body_surface.set_layer(&config.pet.layer);
             inst.bubble_surface.set_layer(&config.pet.layer);
             inst.work.refresh_lines();
+        }
+    }
+
+    pub(super) fn check_positions(&mut self, config: &Config, old: &Config, outputs: &OutputSet) {
+        if outputs.outputs.is_empty() || config.pet.positions == old.pet.positions {
+            return;
+        }
+        let areas = outputs.areas();
+        for inst in &mut self.instances {
+            // 自己的落点写回同样会触发监听；正常落点不再应用一次，也不打断下一次拖动。
+            let saved = config.pet.positions.get(&inst.id);
+            if inst.in_motion() || saved == old.pet.positions.get(&inst.id) {
+                continue;
+            }
+            let Some(pos) = saved else {
+                continue;
+            };
+            let size = inst.metrics.size;
+            let restored = gd::restore_pet_body(pos.monitor.as_deref(), pos.x, pos.y, &areas, size);
+            if restored
+                .is_some_and(|(index, point)| !gd::pet_reachable(areas[index].area, point, size))
+            {
+                inst.return_home(outputs);
+            }
         }
     }
 
@@ -1568,7 +1643,7 @@ impl NativePetWorld {
         let inst = self.instances.iter_mut().find(|i| i.id == pet_id)?;
         inst.stop_motion();
         inst.move_body(outputs, (x, y));
-        inst.save_position();
+        inst.save_position(outputs);
         Some(inst.box_pos)
     }
 
@@ -1928,13 +2003,7 @@ impl NativePetWorld {
                 None
             }
             "home" => {
-                inst.stop_motion();
-                let area = outputs.outputs.first()?.rect();
-                inst.box_pos = NativePetInstance::home(&inst.config, inst.metrics.size, area);
-                inst.bind_output(outputs, 0);
-                if let Ok(path) = config::config_path() {
-                    let _ = config::clear_pet_position(&path, &inst.id);
-                }
+                inst.return_home(outputs);
                 None
             }
             "show_balance" if self.balance_enabled => {
@@ -2094,7 +2163,11 @@ impl NativePetWorld {
             }
         }
         for inst in &mut self.instances {
+            let was_walking = inst.walk.is_active();
             inst.tick(&self.roots, outputs, self.long_press_ms);
+            if was_walking && !inst.walk.is_active() {
+                inst.recover_if_lost(outputs);
+            }
         }
     }
 
