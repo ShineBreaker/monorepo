@@ -24,7 +24,7 @@ use crate::settings::{SettingsHost, SettingsPage};
 use crate::toast::{ToastHost, ToastRequest};
 use bot_glance_core::i18n;
 use bot_glance_shared::config;
-use bot_glance_shared::ipc::{control_socket_path, DaemonPush};
+use bot_glance_shared::ipc::{control_socket_path, DaemonPush, PopupAnchor};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -143,12 +143,12 @@ fn main() -> glib::ExitCode {
                         Rc::new(|_| {}),
                         Rc::new(|| {}),
                     );
-                    host.open((100, 100, 52, 52), None, Vec::new());
+                    host.open(displays::preview_anchor(), None, Vec::new());
                     *standalone_keepalive.borrow_mut() = Some(Box::new(host));
                 }
                 LaunchMode::StandaloneBigBang { text } => {
                     let host = BigBangHost::new(application, Rc::new(|_| {}), Rc::new(|| {}));
-                    host.open_with_text((100, 100, 52, 52), text);
+                    host.open_with_text(displays::preview_anchor(), text);
                     *standalone_keepalive.borrow_mut() = Some(Box::new(host));
                 }
                 LaunchMode::Daemon { socket } => {
@@ -162,6 +162,7 @@ fn main() -> glib::ExitCode {
 }
 
 struct UiShell {
+    anchors: RefCell<Vec<PopupAnchor>>,
     settings: Rc<SettingsHost>,
     prompt: Rc<PromptHost>,
     big_bang: Rc<BigBangHost>,
@@ -214,18 +215,36 @@ impl UiShell {
 
     fn handle_push(self: &Rc<Self>, push: DaemonPush) {
         match push {
+            DaemonPush::PopupAnchors { anchors } => {
+                self.prompt.placement.follow(&anchors);
+                self.big_bang.placement.follow(&anchors);
+                self.toast.placement.select(&anchors, None);
+                self.pet_popups.placement.follow(&anchors);
+                self.anchors.replace(anchors);
+            }
             DaemonPush::ShowSettings { page } => {
                 self.settings.open(SettingsPage::from_name(&page));
             }
             DaemonPush::TogglePrompt {
+                pet_id,
                 anchor,
                 text,
                 paths,
                 force_open,
             } => {
+                self.prompt
+                    .placement
+                    .select(&self.anchors.borrow(), pet_id.as_deref());
                 self.prompt.toggle_or_open(anchor, text, paths, force_open);
             }
-            DaemonPush::OpenBigBang { anchor, text } => {
+            DaemonPush::OpenBigBang {
+                pet_id,
+                anchor,
+                text,
+            } => {
+                self.big_bang
+                    .placement
+                    .select(&self.anchors.borrow(), pet_id.as_deref());
                 self.big_bang.open(anchor, text);
             }
             DaemonPush::DismissToast { backend, target } => {
@@ -261,6 +280,9 @@ impl UiShell {
                 pet_id,
                 items,
             } => {
+                self.pet_popups
+                    .placement
+                    .select(&self.anchors.borrow(), Some(&pet_id));
                 self.pet_popups.show_context_menu(anchor, pet_id, items);
             }
             DaemonPush::ShowMemePicker {
@@ -268,13 +290,20 @@ impl UiShell {
                 pet_id,
                 memes,
             } => {
+                self.pet_popups
+                    .placement
+                    .select(&self.anchors.borrow(), Some(&pet_id));
                 self.pet_popups.show_meme_picker(anchor, pet_id, memes);
             }
             DaemonPush::ShowAbout {
+                pet_id,
                 anchor,
                 title,
                 lines,
             } => {
+                self.pet_popups
+                    .placement
+                    .select(&self.anchors.borrow(), pet_id.as_deref());
                 self.pet_popups.show_about(anchor, title, lines);
             }
             DaemonPush::PromptSubmitted => self.prompt.on_submitted(),
@@ -337,9 +366,8 @@ fn start_daemon_ui(app: &gtk4::Application, socket: PathBuf) -> Option<Rc<UiShel
         app,
         Rc::new(move |text| {
             if let Some(shell) = slot_for_bb.borrow().as_ref() {
-                shell
-                    .prompt
-                    .open((100, 100, 52, 52), Some(text), Vec::new());
+                let anchor = shell.prompt.placement.inherit(&shell.big_bang.placement);
+                shell.prompt.open(anchor, Some(text), Vec::new());
             }
         }),
         Rc::clone(&on_activity),
@@ -352,7 +380,8 @@ fn start_daemon_ui(app: &gtk4::Application, socket: PathBuf) -> Option<Rc<UiShel
         client,
         Rc::new(move |text| {
             if let Some(shell) = slot_for_prompt_bb.borrow().as_ref() {
-                shell.big_bang.open((100, 100, 52, 52), text);
+                let anchor = shell.big_bang.placement.inherit(&shell.prompt.placement);
+                shell.big_bang.open(anchor, text);
             }
         }),
         Rc::new(move |page| {
@@ -364,6 +393,7 @@ fn start_daemon_ui(app: &gtk4::Application, socket: PathBuf) -> Option<Rc<UiShel
     );
 
     let shell = Rc::new(UiShell {
+        anchors: RefCell::default(),
         settings,
         prompt,
         big_bang,

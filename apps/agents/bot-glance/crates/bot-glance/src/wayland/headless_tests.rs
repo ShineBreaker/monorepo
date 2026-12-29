@@ -118,7 +118,16 @@ async fn lost_pet_recovers_without_touching_unrelated_positions() {
         Some(valid)
     );
     assert!(Config::load().unwrap().pet.positions.contains_key("main"));
+    let mut anchors = Vec::new();
+    assert!(rt.sync_popup_anchors(&mut anchors));
+    assert_eq!(anchors.len(), 1);
+    assert_eq!(anchors[0].body, pet(&rt).body_anchor_rect());
+    assert_eq!(anchors[0].output, pet(&rt).body_surface.output_key);
+    assert!(!rt.sync_popup_anchors(&mut anchors));
     rt.reset_companion_position();
+    assert!(rt.sync_popup_anchors(&mut anchors));
+    assert_eq!(anchors[0].body, home);
+    assert!(!rt.sync_popup_anchors(&mut anchors));
     pump(&mut rt);
     assert_eq!(pet(&rt).body_anchor_rect(), home);
 

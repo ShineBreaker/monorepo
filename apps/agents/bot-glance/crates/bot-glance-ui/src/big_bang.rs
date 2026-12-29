@@ -20,14 +20,12 @@ use gtk4::{
     Align, Box as GtkBox, Button, Entry, EventControllerKey, FlowBox, Label, Orientation,
     PolicyType, ScrolledWindow, SelectionMode, Window,
 };
-use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
 const NAMESPACE: &str = "bot-glance-bigbang";
-const SIZE: (i32, i32) = (512, 396);
-const GAP: i32 = 8;
+const SIZE: (i32, i32) = displays::window_size(500, 384);
 
 /// 拼装选中词块：英文/数字相邻补空格，中文直接拼接。
 pub fn join_tokens(tokens: &[String], selected: &BTreeSet<usize>, source: &str) -> String {
@@ -59,6 +57,7 @@ pub fn join_tokens(tokens: &[String], selected: &BTreeSet<usize>, source: &str) 
 }
 
 pub struct BigBangHost {
+    pub(crate) placement: Rc<displays::Placement>,
     app: gtk4::Application,
     active_window: RefCell<Option<Window>>,
     on_send_to_prompt: Rc<dyn Fn(String)>,
@@ -72,6 +71,7 @@ impl BigBangHost {
         on_activity_changed: Rc<dyn Fn()>,
     ) -> Rc<Self> {
         Rc::new(Self {
+            placement: Rc::default(),
             app: app.clone(),
             active_window: RefCell::new(None),
             on_send_to_prompt,
@@ -117,24 +117,11 @@ impl BigBangHost {
             .default_width(SIZE.0)
             .default_height(SIZE.1)
             .build();
-        window.add_css_class("bg-transparent-layer");
-        if crate::displays::layer_shell_supported() {
-            window.init_layer_shell();
-            window.set_namespace(Some(NAMESPACE));
-            window.set_layer(Layer::Overlay);
-            window.set_keyboard_mode(KeyboardMode::OnDemand);
-            window.set_anchor(Edge::Top, true);
-            window.set_anchor(Edge::Left, true);
-            let pos = displays::popup_target_global(anchor, SIZE, gd::PopupStyle::BelowFirst, GAP);
-            displays::place_window_at_global(&window, pos);
-        }
+        self.placement
+            .attach(&window, NAMESPACE, anchor, SIZE, gd::PopupStyle::BelowFirst);
 
         let card = GtkBox::new(Orientation::Vertical, 10);
-        card.add_css_class("bg-popup-card");
-        card.set_margin_top(6);
-        card.set_margin_bottom(6);
-        card.set_margin_start(6);
-        card.set_margin_end(6);
+        displays::style_card(&card);
 
         // 顶栏：标题 + 词/句切换分段控件 + 关闭按钮
         let top = GtkBox::new(Orientation::Horizontal, 8);

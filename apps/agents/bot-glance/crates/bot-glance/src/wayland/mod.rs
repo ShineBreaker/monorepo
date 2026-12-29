@@ -22,7 +22,7 @@ use crate::driver::protocol::{ErrorCode, ProtocolError};
 use bot_glance_core::backend::{BackendId, BotEvent};
 use bot_glance_dsh_adapter::dsh_client::BridgeEvent;
 use bot_glance_shared::config::{CompanionMode, Config};
-use bot_glance_shared::ipc::DaemonPush;
+use bot_glance_shared::ipc::{AnchorRect, DaemonPush, PopupAnchor};
 use bot_glance_shared::pet::quota::Reading as QuotaReading;
 use bot_glance_shared::work_phrases::{
     compact_bubble_text, pet_reaction_behavior, PetReactionBehavior,
@@ -475,6 +475,78 @@ impl WaylandRuntime {
         let _ = self.conn.flush();
     }
 
+    /// 仅在有前端连接时采样。解码动画不等于移动，原地播放无需分配或发送新快照。
+    pub fn sync_popup_anchors(&self, anchors: &mut Vec<PopupAnchor>) -> bool {
+        let mut changed = false;
+        let mut count = 0;
+        let mut visit = |id: &str, output: &str, body: AnchorRect, toast: AnchorRect| {
+            let area = self
+                .state
+                .outputs
+                .outputs
+                .iter()
+                .enumerate()
+                .find(|(i, o)| {
+                    if o.connector.is_empty() {
+                        o.key(*i) == output
+                    } else {
+                        o.connector == output
+                    }
+                })
+                .map(|(_, o)| {
+                    (
+                        o.logical_x,
+                        o.logical_y,
+                        o.effective_width(),
+                        o.effective_height(),
+                    )
+                })
+                .unwrap_or_default();
+            if count == anchors.len() {
+                anchors.push(PopupAnchor::default());
+            }
+            let old = &mut anchors[count];
+            if old.id != id
+                || old.output != output
+                || old.area != area
+                || old.body != body
+                || old.toast != toast
+            {
+                id.clone_into(&mut old.id);
+                output.clone_into(&mut old.output);
+                old.area = area;
+                old.body = body;
+                old.toast = toast;
+                changed = true;
+            }
+            count += 1;
+        };
+        match &self.state.companion {
+            Some(NativeCompanion::Pet(world)) => {
+                for pet in &world.instances {
+                    visit(
+                        &pet.id,
+                        &pet.body_surface.output_key,
+                        pet.body_anchor_rect(),
+                        pet.toast_anchor_rect(),
+                    );
+                }
+            }
+            Some(NativeCompanion::Badge(b)) => visit(
+                "__badge__",
+                &b.surface.output_key,
+                b.anchor_rect(),
+                b.anchor_rect(),
+            ),
+            None => {}
+        }
+        if count != anchors.len() {
+            anchors.truncate(count);
+            changed = true;
+        }
+        changed
+    }
+
     pub fn anchor_rect(&self) -> (i32, i32, i32, i32) {
         match &self.state.companion {
             Some(NativeCompanion::Pet(w)) => w.primary_anchor_rect(),
@@ -565,12 +637,14 @@ impl WaylandRuntime {
             let act = match action {
                 "badge:open_main" => Some(CompanionAction::OpenDshMain),
                 "badge:toggle_prompt" => Some(CompanionAction::push_ui(DaemonPush::TogglePrompt {
+                    pet_id: None,
                     anchor: self.anchor_rect(),
                     text: None,
                     paths: Vec::new(),
                     force_open: false,
                 })),
                 "badge:big_bang" => Some(CompanionAction::push_ui(DaemonPush::OpenBigBang {
+                    pet_id: None,
                     anchor: self.anchor_rect(),
                     text: None,
                 })),

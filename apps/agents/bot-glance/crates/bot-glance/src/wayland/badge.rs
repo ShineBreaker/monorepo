@@ -603,6 +603,7 @@ impl NativeBadge {
                 }
                 BTN_MIDDLE => {
                     return Some(BadgeAction::push_ui(DaemonPush::OpenBigBang {
+                        pet_id: None,
                         anchor: self.anchor_rect(),
                         text: None,
                     }));
@@ -634,6 +635,7 @@ impl NativeBadge {
                 return None;
             }
             return Some(BadgeAction::push_ui(DaemonPush::TogglePrompt {
+                pet_id: None,
                 anchor: self.anchor_rect(),
                 text: None,
                 paths: Vec::new(),
@@ -645,6 +647,7 @@ impl NativeBadge {
 
     pub fn on_drop(&self, text: Option<String>, paths: Vec<PathBuf>) -> BadgeAction {
         BadgeAction::push_ui(DaemonPush::TogglePrompt {
+            pet_id: None,
             anchor: self.anchor_rect(),
             text,
             paths,

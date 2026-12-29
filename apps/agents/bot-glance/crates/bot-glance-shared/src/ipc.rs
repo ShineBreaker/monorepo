@@ -212,6 +212,18 @@ pub enum UiRequestKind {
     Quit,
 }
 
+/// 桌面伴侣的全局逻辑坐标。输出原点和连接器用于两进程间的多屏换算。
+pub type AnchorRect = (i32, i32, i32, i32);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PopupAnchor {
+    pub id: String,
+    pub output: String,
+    pub area: AnchorRect,
+    pub body: AnchorRect,
+    pub toast: AnchorRect,
+}
+
 /// 守护进程发给客户端（CLI 或 `bot-glance-ui`）的 NDJSON 帧。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -236,10 +248,15 @@ pub enum ServerMessage {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum DaemonPush {
+    PopupAnchors {
+        anchors: Vec<PopupAnchor>,
+    },
     ShowSettings {
         page: String,
     },
     TogglePrompt {
+        #[serde(default)]
+        pet_id: Option<String>,
         anchor: (i32, i32, i32, i32),
         #[serde(default)]
         text: Option<String>,
@@ -250,6 +267,8 @@ pub enum DaemonPush {
         force_open: bool,
     },
     OpenBigBang {
+        #[serde(default)]
+        pet_id: Option<String>,
         anchor: (i32, i32, i32, i32),
         #[serde(default)]
         text: Option<String>,
@@ -288,6 +307,8 @@ pub enum DaemonPush {
         memes: Vec<(String, String, PathBuf)>,
     },
     ShowAbout {
+        #[serde(default)]
+        pet_id: Option<String>,
         anchor: (i32, i32),
         title: String,
         lines: Vec<String>,

@@ -430,6 +430,7 @@ impl DaemonState {
                     let anchor = self.anchor_rect();
                     ok &= self.ui_bridge.push_or_launch(
                         DaemonPush::TogglePrompt {
+                            pet_id: None,
                             anchor,
                             text: None,
                             paths: Vec::new(),
@@ -441,7 +442,11 @@ impl DaemonState {
                 CliCommand::BigBang => {
                     let anchor = self.anchor_rect();
                     ok &= self.ui_bridge.push_or_launch(
-                        DaemonPush::OpenBigBang { anchor, text: None },
+                        DaemonPush::OpenBigBang {
+                            pet_id: None,
+                            anchor,
+                            text: None,
+                        },
                         &self.control_socket,
                     );
                 }
@@ -799,6 +804,7 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
         }
     }
 
+    let mut popup_anchors = Vec::new();
     let mut frame_tick = tokio::time::interval(Duration::from_millis(16));
     frame_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -867,6 +873,12 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
                         }
                     }
                     ControlEvent::UiConnected { tx } => {
+                        // 在出队打开指令前先给出当前位置，覆盖前端冷启动期间发生的移动。
+                        popup_anchors.clear();
+                        if let Some(wl) = &state.wayland {
+                            wl.sync_popup_anchors(&mut popup_anchors);
+                            if tx.send(ServerMessage::Push { event: DaemonPush::PopupAnchors { anchors: popup_anchors.clone() } }).is_err() { continue; }
+                        }
                         // 先给前端当前快照，避免首次打开快捷输入时按默认目标构建。
                         if tx.send(ServerMessage::Push {event: DaemonPush::StateUpdated { state: state.ui_snapshot() }}).is_ok() {
                             state.ui_bridge.on_connected(tx);
@@ -1061,6 +1073,17 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
                     state.should_quit = true;
                 }
             }
+        }
+        // 统一覆盖指针、抛掷、漫游、驱动定位、归位和输出热插拔，不为位置变化启动 GTK。
+        if state.ui_bridge.is_connected()
+            && state
+                .wayland
+                .as_ref()
+                .is_some_and(|wl| wl.sync_popup_anchors(&mut popup_anchors))
+        {
+            state.ui_bridge.push_if_connected(DaemonPush::PopupAnchors {
+                anchors: popup_anchors.clone(),
+            });
         }
     }
 

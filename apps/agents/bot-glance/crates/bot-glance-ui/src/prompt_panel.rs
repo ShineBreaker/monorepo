@@ -19,16 +19,15 @@ use gtk4::{
     Align, Box as GtkBox, Button, EventControllerKey, Label, Orientation, Overlay, PolicyType,
     Popover, PropagationPhase, ScrolledWindow, Separator, TextView, Window,
 };
-use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
 const NAMESPACE: &str = "bot-glance-prompt";
-const SIZE: (i32, i32) = (440, 238);
-const GAP: i32 = 8;
+const SIZE: (i32, i32) = displays::window_size(428, 226);
 
 pub struct PromptHost {
+    pub(crate) placement: Rc<displays::Placement>,
     app: gtk4::Application,
     client: UiClient,
     active_window: RefCell<Option<Rc<PromptPanel>>>,
@@ -48,6 +47,7 @@ impl PromptHost {
         on_activity_changed: Rc<dyn Fn()>,
     ) -> Rc<Self> {
         let host = Rc::new(Self {
+            placement: Rc::default(),
             app: app.clone(),
             client,
             active_window: RefCell::new(None),
@@ -160,24 +160,11 @@ impl PromptHost {
             .resizable(false)
             .default_width(SIZE.0)
             .build();
-        window.add_css_class("bg-transparent-layer");
-        if crate::displays::layer_shell_supported() {
-            window.init_layer_shell();
-            window.set_namespace(Some(NAMESPACE));
-            window.set_layer(Layer::Overlay);
-            window.set_keyboard_mode(KeyboardMode::OnDemand);
-            window.set_anchor(Edge::Top, true);
-            window.set_anchor(Edge::Left, true);
-            let pos = displays::popup_target_global(anchor, SIZE, gd::PopupStyle::BelowFirst, GAP);
-            displays::place_window_at_global(&window, pos);
-        }
+        self.placement
+            .attach(&window, NAMESPACE, anchor, SIZE, gd::PopupStyle::BelowFirst);
 
         let card = GtkBox::new(Orientation::Vertical, 10);
-        card.add_css_class("bg-popup-card");
-        card.set_margin_top(6);
-        card.set_margin_bottom(6);
-        card.set_margin_start(6);
-        card.set_margin_end(6);
+        displays::style_card(&card);
 
         // 1. 顶栏：目标选择胶囊 + 新建对话（按需）+ 打开后端窗口 + 关闭
         let top = GtkBox::new(Orientation::Horizontal, 6);

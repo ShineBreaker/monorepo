@@ -10,15 +10,13 @@ use bot_glance_shared::ipc::UiRequestKind;
 use bot_glance_shared::pet::geometry::displays as gd;
 use gtk4::prelude::*;
 use gtk4::{Align, Box as GtkBox, EventControllerMotion, GestureClick, Label, Orientation, Window};
-use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
 
 const NAMESPACE: &str = "bot-glance-toast";
-const SIZE: (i32, i32) = (300, 66);
-const GAP: i32 = 24;
+const SIZE: (i32, i32) = displays::window_size(288, 54);
 
 pub struct ToastRequest {
     pub anchor: (i32, i32, i32, i32),
@@ -94,6 +92,7 @@ impl StickyQueue {
 }
 
 pub struct ToastHost {
+    pub(crate) placement: Rc<displays::Placement>,
     app: gtk4::Application,
     client: UiClient,
     active_window: RefCell<Option<Window>>,
@@ -110,6 +109,7 @@ impl ToastHost {
         on_activity_changed: Rc<dyn Fn()>,
     ) -> Rc<Self> {
         Rc::new(Self {
+            placement: Rc::default(),
             app: app.clone(),
             client,
             active_window: RefCell::new(None),
@@ -169,26 +169,17 @@ impl ToastHost {
             .resizable(false)
             .default_width(SIZE.0)
             .build();
-        window.add_css_class("bg-transparent-layer");
-        if crate::displays::layer_shell_supported() {
-            window.init_layer_shell();
-            window.set_namespace(Some(NAMESPACE));
-            window.set_layer(Layer::Overlay);
-            window.set_keyboard_mode(KeyboardMode::None);
-            window.set_anchor(Edge::Top, true);
-            window.set_anchor(Edge::Left, true);
-            let pos =
-                displays::popup_target_global(req.anchor, SIZE, gd::PopupStyle::AboveFirst, GAP);
-            displays::place_window_at_global(&window, pos);
-        }
+        self.placement.attach(
+            &window,
+            NAMESPACE,
+            req.anchor,
+            SIZE,
+            gd::PopupStyle::AboveFirst,
+        );
 
         let card = GtkBox::new(Orientation::Horizontal, 10);
-        card.add_css_class("bg-popup-card");
+        displays::style_card(&card);
         card.add_css_class("bg-toast-card");
-        card.set_margin_top(6);
-        card.set_margin_bottom(6);
-        card.set_margin_start(6);
-        card.set_margin_end(6);
 
         let bar = GtkBox::new(Orientation::Vertical, 0);
         bar.add_css_class("bg-toast-bar");

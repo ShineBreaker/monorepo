@@ -3,22 +3,24 @@
 //! 常驻守护进程零 GTK4；用户右键或打开表情包时，通过 `control.sock` 推送给本模块渲染，
 //! 菜单关闭即 `destroy()`，不留任何后台 GTK 资源。
 
+use crate::displays;
 use crate::icons::{self, Icon};
 use crate::ipc_client::UiClient;
 use bot_glance_core::i18n;
 use bot_glance_shared::ipc::{MenuItemDto, UiRequestKind};
+use bot_glance_shared::pet::geometry::displays as gd;
 use gtk4::gdk;
 use gtk4::prelude::*;
 use gtk4::{
     Align, Box as GtkBox, Button, EventControllerKey, FlowBox, Image, Label, Orientation,
     PolicyType, ScrolledWindow, SelectionMode, Separator, Window,
 };
-use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 pub struct PetPopupsHost {
+    pub(crate) placement: Rc<displays::Placement>,
     app: gtk4::Application,
     client: UiClient,
     active_window: RefCell<Option<Window>>,
@@ -32,6 +34,7 @@ impl PetPopupsHost {
         on_activity_changed: Rc<dyn Fn()>,
     ) -> Rc<Self> {
         Rc::new(Self {
+            placement: Rc::default(),
             app: app.clone(),
             client,
             active_window: RefCell::new(None),
@@ -60,28 +63,20 @@ impl PetPopupsHost {
         height: i32,
     ) -> Window {
         self.close();
+        let (width, height) = displays::window_size(width, height);
         let window = Window::builder()
             .application(&self.app)
             .decorated(false)
             .resizable(false)
             .default_width(width)
             .build();
-        window.add_css_class("bg-transparent-layer");
-        if crate::displays::layer_shell_supported() {
-            window.init_layer_shell();
-            window.set_namespace(Some(namespace));
-            window.set_layer(Layer::Overlay);
-            window.set_keyboard_mode(KeyboardMode::OnDemand);
-            window.set_anchor(Edge::Top, true);
-            window.set_anchor(Edge::Left, true);
-            let pos = crate::displays::popup_target_global(
-                (anchor.0, anchor.1, 4, 4),
-                (width, height),
-                bot_glance_shared::pet::geometry::displays::PopupStyle::BelowFirst,
-                4,
-            );
-            crate::displays::place_window_at_global(&window, pos);
-        }
+        self.placement.attach(
+            &window,
+            namespace,
+            (anchor.0, anchor.1, 4, 4),
+            (width, height),
+            gd::PopupStyle::BelowFirst,
+        );
 
         let key = EventControllerKey::new();
         let weak = Rc::downgrade(self);
@@ -128,14 +123,10 @@ impl PetPopupsHost {
         items: Vec<MenuItemDto>,
     ) {
         let est_h = (items.len() as i32 * 36 + 24).clamp(120, 420);
-        let window = self.create_popup_window("bot-glance-menu", anchor, 224, est_h);
+        let window = self.create_popup_window("bot-glance-menu", anchor, 212, est_h);
 
         let card = GtkBox::new(Orientation::Vertical, 2);
-        card.add_css_class("bg-popup-card");
-        card.set_margin_top(6);
-        card.set_margin_bottom(6);
-        card.set_margin_start(6);
-        card.set_margin_end(6);
+        displays::style_card(&card);
 
         let scroll = ScrolledWindow::builder()
             .hscrollbar_policy(PolicyType::Never)
@@ -161,14 +152,10 @@ impl PetPopupsHost {
         pet_id: String,
         memes: Vec<(String, String, PathBuf)>,
     ) {
-        let window = self.create_popup_window("bot-glance-meme", anchor, 340, 300);
+        let window = self.create_popup_window("bot-glance-meme", anchor, 328, 288);
 
         let card = GtkBox::new(Orientation::Vertical, 8);
-        card.add_css_class("bg-popup-card");
-        card.set_margin_top(6);
-        card.set_margin_bottom(6);
-        card.set_margin_start(6);
-        card.set_margin_end(6);
+        displays::style_card(&card);
 
         let header = GtkBox::new(Orientation::Horizontal, 8);
         let title = Label::new(Some(&i18n::t("wt.pet.meme_title")));
@@ -240,13 +227,9 @@ impl PetPopupsHost {
 
     /// 渲染简洁的关于浮卡。
     pub fn show_about(self: &Rc<Self>, anchor: (i32, i32), title_text: String, lines: Vec<String>) {
-        let window = self.create_popup_window("bot-glance-about", anchor, 320, 140);
+        let window = self.create_popup_window("bot-glance-about", anchor, 308, 128);
         let card = GtkBox::new(Orientation::Vertical, 8);
-        card.add_css_class("bg-popup-card");
-        card.set_margin_top(6);
-        card.set_margin_bottom(6);
-        card.set_margin_start(6);
-        card.set_margin_end(6);
+        displays::style_card(&card);
 
         let header = GtkBox::new(Orientation::Horizontal, 8);
         let title = Label::new(Some(&title_text));

@@ -1048,6 +1048,7 @@ impl NativePetInstance {
                 }
                 BTN_MIDDLE => {
                     return Some(PetWorldAction::push_ui(DaemonPush::OpenBigBang {
+                        pet_id: Some(self.id.clone()),
                         anchor: self.body_anchor_rect(),
                         text: None,
                     }));
@@ -1131,6 +1132,7 @@ impl NativePetInstance {
             let _ = self.play_anim_file(roots, &click_anim, true);
         }
         Some(PetWorldAction::push_ui(DaemonPush::TogglePrompt {
+            pet_id: Some(self.id.clone()),
             anchor: self.body_anchor_rect(),
             text: None,
             paths: Vec::new(),
@@ -1993,12 +1995,14 @@ impl NativePetWorld {
         match action {
             "open_main" => Some(PetWorldAction::OpenDshMain),
             "prompt" => Some(PetWorldAction::push_ui(DaemonPush::TogglePrompt {
+                pet_id: Some(inst.id.clone()),
                 anchor: inst.body_anchor_rect(),
                 text: None,
                 paths: Vec::new(),
                 force_open: false,
             })),
             "big_bang" => Some(PetWorldAction::push_ui(DaemonPush::OpenBigBang {
+                pet_id: Some(inst.id.clone()),
                 anchor: inst.body_anchor_rect(),
                 text: None,
             })),
@@ -2046,6 +2050,7 @@ impl NativePetWorld {
                     inst.box_pos.1.round() as i32 + inst.body_h / 2,
                 );
                 Some(PetWorldAction::push_ui(DaemonPush::ShowAbout {
+                    pet_id: Some(inst.id.clone()),
                     anchor,
                     title: format!("BOT Glance {}", env!("CARGO_PKG_VERSION")),
                     lines: vec![menu::about_text()],
@@ -2247,6 +2252,7 @@ impl NativePetWorld {
 
     pub fn on_drop(&self, text: Option<String>, paths: Vec<PathBuf>) -> PetWorldAction {
         PetWorldAction::push_ui(DaemonPush::TogglePrompt {
+            pet_id: None,
             anchor: self.primary_anchor_rect(),
             text,
             paths,
