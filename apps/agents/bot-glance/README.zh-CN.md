@@ -6,7 +6,7 @@
 
 **为本机 [DeepSeek Harness](https://github.com/deepseek-ai)（`dsh web`）与 Alma 打造的双进程极轻量原生 Wayland 桌面伴侣与多后端工作区。**
 
-常驻零 GTK 守护进程（`bot-glance`）桌面常驻、随叫随到；按需 GTK4 窗口进程（`bot-glance-ui`）提供四页设置中心、快捷输入与大爆炸，关闭后 5 秒自动退出归还全部 UI 内存；DSH 工作区由独立 `dsh-glance` 前端承接并通过 `dsh://` 深链唤起。
+桌面常驻进程（`bot-glance`）不加载 GTK；按需 GTK4 窗口进程（`bot-glance-ui`）提供四页设置中心、快捷输入与大爆炸，空闲 5 秒后退出；DSH 工作区由独立 `dsh-glance` 前端承接并通过 `dsh://` 深链唤起。
 
 <p>
   <a href="README.md">English</a> ·
@@ -29,7 +29,7 @@
 
 **BOT Glance 用完全原生的方式解决这件事：**
 
-- **双进程零 GTK 极致常驻** —— 常驻 `bot-glance` 守护进程采用纯 `wayland-client` + `wl_shm` + Cairo/Pango + 单线程 `libvpx` VP9-alpha，彻底剥离 GTK4、GStreamer、WebKit、Jieba 与 Zstd；复杂弹窗由按需拉起的 `bot-glance-ui` 承载，关闭窗口 5 秒后自动退出，常驻 UI 内存归零。
+- **双进程，常驻端不依赖 GTK** —— 常驻 `bot-glance` 守护进程采用纯 `wayland-client` + `wl_shm` + Cairo/Pango + 单线程 `libvpx` VP9-alpha，彻底剥离 GTK4、GStreamer、WebKit、Jieba 与 Zstd；复杂弹窗由按需拉起的 `bot-glance-ui` 承载，最后一个窗口关闭且发送、下载结束后，前端空闲 5 秒退出。守护进程继续运行，完整安装包仍包含 GTK 及其间接依赖。
 - **多后端与快捷派发** —— Quick Prompt 的 Bot 切换芯片可选择「跟随最近活跃」或指定某个 Alma / DSH Bot；短按伴侣或按下全局快捷键即可呼出快捷输入框，把文件直接拖上去就能带上路径派发。
 - **可插拔 DSH 前端** —— DSH 工作区与外观设置由独立的 `dsh-glance` 提供；`bot-glance` 只生成 `dsh://open` / `dsh://session/<id>` 深链，本体不依赖 WebKit。
 
@@ -70,7 +70,7 @@
     <td width="50%" valign="top">
       <h3>🎛️ 按需四页设置中心与随包插件</h3>
       <p>
-        <code>bot-glance --open-settings</code> 按需拉起 <code>bot-glance-ui</code>（关闭 5 秒后自动退出），提供无冗余分组头的四页原生设置中心：<strong>连接</strong>（Alma / DSH 探测、热开关、端点与插件维护）、<strong>桌宠与交互</strong>（桌宠/徽章/隐藏形态、形象与素材下载、自定义台词与模板导出、拖拽与会话默认值）、<strong>额度提醒</strong>（预加载 Magpie / AI UsageBar 实时读数、显示目标、提醒阈值与开关）、<strong>通用</strong>（即时生效的语言切换、DSH 启动开关、配置/日志路径与一键复制诊断）。随包 Alma/DSH 插件共用统一 <code>bot-glance.sock</code> 驱动协议。
+        <code>bot-glance --open-settings</code> 按需拉起 <code>bot-glance-ui</code>（空闲 5 秒后自动退出），提供无冗余分组头的四页原生设置中心：<strong>连接</strong>（Alma / DSH 探测、热开关、端点与插件维护）、<strong>桌宠与交互</strong>（桌宠/徽章/隐藏形态、形象与素材下载、自定义台词与模板导出、拖拽与会话默认值）、<strong>额度提醒</strong>（预加载 Magpie / AI UsageBar 实时读数、显示目标、提醒阈值与开关）、<strong>通用</strong>（即时生效的语言切换、DSH 启动开关、配置/日志路径与一键复制诊断）。随包 Alma/DSH 插件共用统一 <code>bot-glance.sock</code> 驱动协议。
       </p>
     </td>
     <td width="50%" valign="top">

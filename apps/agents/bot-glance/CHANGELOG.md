@@ -8,6 +8,18 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+### Fixed
+
+- Recover after a UI launch fails, report CLI errors, and avoid reentrant GTK close panics. The UI exits after five idle seconds, not during an active download or a pending prompt.
+- Preserve invalid configuration, reject malformed quota thresholds, honor locale overrides on reload and keep backend switches consistent with effective settings.
+- Restore Quick Prompt draft/attachment recovery, duplicate submission protection, clipboard paste, ordered sticky notifications, and Big Bang clipboard fallback and full-text selection.
+- Restore SVG badge icons through a short-lived decoder, output-aware placement and hot-unplug recovery, sling gestures, badge menu actions, and DSH error priority. Keep checklists session-specific, page through all reported steps, and respect silent work lines and quota preferences.
+- Use the correct IPv6 loopback address and a shared request deadline for Magpie. Derive Debian runtime dependencies from both ELF files and verify packaged plugins, image loaders and helpers.
+
+### Changed
+
+- Exchange two reusable ARGB buffers instead of copying each frame. Limit concurrent sound helpers. Add an isolated Wayland measurement recipe and distinguish the resident executable from the full GTK installation.
+
 ## [0.8.0] - 2026-12-29
 
 ### Changed

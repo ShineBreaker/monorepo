@@ -6,7 +6,7 @@
 
 **A featherweight dual-process native Wayland companion & multi-backend workspace for [DeepSeek Harness](https://github.com/deepseek-ai) and Alma.**
 
-Always one click away on your desktop with a zero-GTK native Wayland daemon (`bot-glance`) and an on-demand GTK4 UI (`bot-glance-ui`) that returns 100% of UI memory when closed; the DSH WebKit workspace lives in the standalone `dsh-glance` package and is opened through `dsh://` deep links.
+Always one click away on your desktop with a zero-GTK native Wayland daemon (`bot-glance`) and an on-demand GTK4 UI (`bot-glance-ui`) that exits after five idle seconds; the DSH WebKit workspace lives in the standalone `dsh-glance` package and is opened through `dsh://` deep links.
 
 <p>
   <a href="README.md"><strong>English</strong></a> ·
@@ -29,7 +29,7 @@ Keeping a full browser window open all day just to check on your local `dsh web`
 
 **BOT Glance flips the model:**
 
-- **Dual-process, zero-GTK resident footprint** — The resident `bot-glance` daemon uses pure `wayland-client` + `wl_shm` + Cairo/Pango + single-threaded `libvpx` VP9-alpha (no GTK4, no GStreamer, no WebKit, no Jieba, no Zstd). Complex windows live in `bot-glance-ui`, which auto-exits 5 seconds after closing so idle UI RAM returns to zero.
+- **Dual-process, zero-GTK resident footprint** — The resident `bot-glance` daemon uses pure `wayland-client` + `wl_shm` + Cairo/Pango + single-threaded `libvpx` VP9-alpha (no GTK4, no GStreamer, no WebKit, no Jieba, no Zstd). Complex windows live in `bot-glance-ui`, which exits five seconds after the last window closes and pending submissions or downloads finish. The daemon stays alive. GTK may still bring in graphics and media libraries through the UI package.
 - **Multi-backend Quick Prompt from anywhere** — The Quick Prompt target chip follows the most recently active Bot or pins a specific Alma / DSH Bot. Click your companion or hit a global shortcut to send a prompt—or drop files straight onto it—without opening the main window.
 - **Pluggable DSH frontend via `dsh://`** — The DSH WebKit6 workspace moved to `dsh-glance` (`apps/agents/dsh-glance/`). Bot-glance generates upstream-compatible `dsh://open` / plugin-extended `dsh://session/<id>` links and launches `[dsh].frontend` (currently only `dsh-glance`). Bot-glance itself has no WebKit dependency.
 
@@ -70,7 +70,7 @@ Keeping a full browser window open all day just to check on your local `dsh web`
     <td width="50%" valign="top">
       <h3>🎛️ On-Demand 4-Page Settings Center &amp; Bundled Plugins</h3>
       <p>
-        <code>bot-glance --open-settings</code> spawns <code>bot-glance-ui</code> (which exits 5 s after closing) with a crisp 4-page flat sidebar: <strong>Connections</strong> (DSH / Alma detection, hot switches, endpoints, plugin repair), <strong>Companion</strong> (pet/badge/hidden form, character grid, native asset download, badge &amp; lines file with template export, interaction thresholds), <strong>Quotas</strong> (live Magpie / AI UsageBar readings, display target, alert rules &amp; thresholds), and <strong>General</strong> (instant live language switch, DSH startup toggle, config/log paths &amp; diagnostics). Bundled plugins share the unified <code>bot-glance.sock</code> driver protocol.
+        <code>bot-glance --open-settings</code> spawns <code>bot-glance-ui</code> (which exits after 5 s of inactivity) with a crisp 4-page flat sidebar: <strong>Connections</strong> (DSH / Alma detection, hot switches, endpoints, plugin repair), <strong>Companion</strong> (pet/badge/hidden form, character grid, native asset download, badge &amp; lines file with template export, interaction thresholds), <strong>Quotas</strong> (live Magpie / AI UsageBar readings, display target, alert rules &amp; thresholds), and <strong>General</strong> (instant live language switch, DSH startup toggle, config/log paths &amp; diagnostics). Bundled plugins share the unified <code>bot-glance.sock</code> driver protocol.
       </p>
     </td>
     <td width="50%" valign="top">

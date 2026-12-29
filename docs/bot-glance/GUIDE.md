@@ -68,7 +68,7 @@ Security boundaries:
 
 ## Desktop Companion & Controls
 
-`bot-glance` runs as a single zero-GTK Wayland background daemon (`bot-glance`, listening on `control.sock` and `bot-glance.sock`) rendering either a minimal translucent floating badge or an animated `libvpx` native desktop pet when pet assets are present. Complex windows (Settings, Quick Prompt, Big Bang, Toasts, context menus) are hosted by `bot-glance-ui`, spawned on demand and exiting 5 seconds after closing. The companion, badge and tray remain available without any enabled backend.
+`bot-glance` runs as a single zero-GTK Wayland background daemon (`bot-glance`, listening on a configuration-specific `control-<hash>.sock` and the driver socket `bot-glance.sock`) rendering either a minimal translucent floating badge or an animated `libvpx` native desktop pet when pet assets are present. Complex windows (Settings, Quick Prompt, Big Bang, Toasts, context menus) are hosted by `bot-glance-ui`, spawned on demand and exiting after five idle seconds. An in-flight prompt or asset download keeps the UI alive until it finishes. The companion, badge and tray remain available without any enabled backend.
 
 | Action | Floating Badge | Native Desktop Pet |
 | :--- | :--- | :--- |

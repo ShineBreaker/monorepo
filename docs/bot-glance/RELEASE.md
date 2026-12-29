@@ -130,9 +130,9 @@ Each `bot-glance-v*` tag release publishes:
 | Asset | Contents / target |
 | --- | --- |
 | `bot-glance-<version>.tar.gz` | Source archive of the tagged commit (`git archive`) |
-| `bot-glance_<version>_amd64.deb` | Ubuntu 26.04 amd64 package (`bot-glance` zero-GTK daemon + `bot-glance-ui` on-demand GTK 4.20+ UI; `libvpx`, Cairo/Pango, GTK4, `gtk4-layer-shell`, no WebKit or GStreamer) |
-| `bot-glance-<version>-1.x86_64.rpm` | Fedora 44 x86_64 package (`bot-glance` + `bot-glance-ui`; native Fedora runtime dependencies, no WebKit or GStreamer) |
-| `bot-glance-<version>-x86_64.AppImage` | Lightweight self-contained x86_64 bundle (bundles `bot-glance`, `bot-glance-ui`, `libvpx`, GTK4 & `gtk4-layer-shell`; no WebKit, no GStreamer, no `bwrap`) |
+| `bot-glance_<version>_amd64.deb` | Ubuntu 26.04 amd64 package (`bot-glance` zero-GTK daemon + `bot-glance-ui` on-demand GTK 4.20+ UI; `libvpx`, Cairo/Pango, GTK4, `gtk4-layer-shell`, no WebKit; GTK may link GStreamer) |
+| `bot-glance-<version>-1.x86_64.rpm` | Fedora 44 x86_64 package (`bot-glance` + `bot-glance-ui`; native Fedora runtime dependencies, no WebKit; GTK may link GStreamer) |
+| `bot-glance-<version>-x86_64.AppImage` | Lightweight self-contained x86_64 bundle (bundles `bot-glance`, `bot-glance-ui`, `libvpx`, GTK4 & `gtk4-layer-shell`; no WebKit; GTK media dependencies are retained) |
 | `SHA256SUMS` | SHA-256 digest of every asset above |
 
 GitHub also provides its auto-generated source archives, but the explicit
@@ -147,10 +147,7 @@ Notes:
   `1.0.0-rc.1` becomes `1.0.0~rc.1`); RPM and AppImage filenames use the
   SemVer spelling. The current release workflow builds only `x86_64`.
 - The AppImage bundles both `bot-glance` and `bot-glance-ui` plus non-base
-  libraries (`libvpx`, GTK4, `gtk4-layer-shell`, Cairo/Pango). Because WebKit
-  and GStreamer are gone, its `AppRun` executes `bot-glance` directly with
-  `LD_LIBRARY_PATH` and `BOT_GLANCE_UI_BIN`—no `bwrap` or user namespaces are
-  required. It targets glibc 2.43+ (Ubuntu 26.04 baseline) and host-provided
+  libraries (`libvpx`, GTK4, `gtk4-layer-shell`, Cairo/Pango). The launcher forwards signals and removes its private loader cache on exit. The bundle includes the GIO TLS module, image loaders, `wl-paste` and `paplay`. It targets glibc 2.43+ (Ubuntu 26.04 baseline) and host-provided
   Wayland/X11/fontconfig libraries.
 - The `.deb` is built on Ubuntu 26.04 and requires Ubuntu 26.04 package
   versions. The `.rpm` is built on Fedora 44 and is intended for Fedora 44+.
@@ -191,7 +188,7 @@ Build requirements (verified in parentheses):
 - `libvpx`, `cairo`, `pango`, `pangocairo`, and `glib-2.0` development files
   for the zero-GTK resident daemon (`bot-glance`).
 - GTK 4.20+ and `gtk4-layer-shell` 1.0+ development files for the on-demand
-  UI binary (`bot-glance-ui`). Neither WebKitGTK nor GStreamer is required.
+  UI binary (`bot-glance-ui`). The daemon does not use WebKitGTK or GStreamer. The distribution’s GTK package may still require GStreamer.
 - `wayland-protocols`, `wayland-scanner`, `libwayland-dev`.
 - `pkg-config`, a C compiler and `just`.
 
@@ -230,6 +227,8 @@ distrobox enter dsh-u2604 -- bash -lc '
   cargo build --release --locked --workspace
 '
 ```
+
+For packaging, install the runtime helpers and verification tools listed in the bot-glance jobs in the central Release workflow. Debian dependencies come from both binaries via `dpkg-shlibdeps`; Fedora uses RPM automatic ELF dependency discovery. Each build extracts and checks the final artifact with `packaging/verify-package.sh`. To measure a Guix build, pass the actual store output to `bash packaging/measure-guix.sh`. The package closure and the closure of the daemon’s linked libraries are different quantities.
 
 Packaging commands (run on the matching distribution):
 

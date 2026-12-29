@@ -6,7 +6,7 @@
 //! - 托管多后端适配器（Alma / DSH）、`bot-glance.sock` 统一驱动协议、`control.sock` 控制协议、
 //!   Linux `inotify` 配置热重载与 SNI 系统托盘；
 //! - 设置中心、快捷输入、大爆炸、右键菜单、提醒条等复杂 UI 均交由按需拉起的 `bot-glance-ui`
-//!   进程承载，关闭窗口 5 秒后退出并把全部 GTK4/字体内存还给操作系统。
+//!   进程承载，最后的窗口、待发送请求及素材下载结束后空闲 5 秒退出。
 
 pub mod alma_focus;
 pub mod backend_runtime;
