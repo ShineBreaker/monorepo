@@ -1,0 +1,279 @@
+//! Opt-in only: private HOME/runtime, dbus-run-session and a disposable two-output headless Sway.
+use super::*;
+use bot_glance_dsh_adapter::dsh_client::{BridgeStatus, ConnectError, SessionEvent};
+use bot_glance_shared::config::PetPosition;
+
+fn private_runtime() -> PathBuf {
+    assert_eq!(std::env::var("WLR_BACKENDS").as_deref(), Ok("headless"));
+    assert_eq!(std::env::var("BOT_GLANCE_PRIVATE_SWAY").as_deref(), Ok("1"));
+    let root = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
+    assert!(root.starts_with("/tmp") && root != std::path::Path::new("/tmp"));
+    for key in ["HOME", "XDG_CONFIG_HOME", "SWAYSOCK"] {
+        assert!(PathBuf::from(std::env::var_os(key).unwrap()).starts_with(&root));
+    }
+    assert!(std::env::var("WAYLAND_DISPLAY")
+        .unwrap()
+        .starts_with("wayland-"));
+    assert!(std::env::var_os("WAYLAND_SOCKET").is_none());
+    root
+}
+
+fn connect(config: &Config) -> WaylandRuntime {
+    private_runtime();
+    let (tx, _) = mpsc::unbounded_channel();
+    WaylandRuntime::try_connect(config, tx).unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires private headless Sway"]
+async fn badge_connection_failure() {
+    let mut config = Config::default();
+    config.pet.mode = "badge".into();
+    let mut rt = connect(&config);
+    rt.on_bridge_event(&BridgeEvent::Status(BridgeStatus::Failed(
+        ConnectError::Disconnected,
+    )));
+    assert!(rt.describe().contains("look=Error"), "{}", rt.describe());
+    rt.on_bridge_event(&BridgeEvent::Status(BridgeStatus::Connected));
+    rt.on_bridge_event(&BridgeEvent::Session(SessionEvent::Error {
+        session_id: "a".into(),
+        title: None,
+        message: String::new(),
+    }));
+    rt.on_bridge_event(&BridgeEvent::Session(SessionEvent::NeedsInput {
+        session_id: "b".into(),
+        title: None,
+        summary: String::new(),
+    }));
+    assert!(rt.describe().contains("look=Error"));
+    rt.on_bridge_event(&BridgeEvent::Session(SessionEvent::Removed {
+        session_id: "a".into(),
+    }));
+    assert!(rt.describe().contains("look=NeedsInput"));
+    rt.on_bridge_event(&BridgeEvent::Status(BridgeStatus::Connected));
+    assert!(rt.describe().contains("running=1"));
+    rt.on_bridge_event(&BridgeEvent::Status(BridgeStatus::Connecting {
+        attempt: 1,
+    }));
+    rt.on_bridge_event(&BridgeEvent::Status(BridgeStatus::Connected));
+    assert!(rt.describe().contains("look=Idle running=0"));
+}
+
+fn pet_config() -> Config {
+    let root = private_runtime().join("test-pet");
+    std::fs::create_dir_all(root.join("webm")).unwrap();
+    // 测试窗口和输入，不依赖解码成功，也不读取本机素材。
+    std::fs::write(root.join("webm/idle.webm"), []).unwrap();
+    std::fs::write(
+        root.join("config.jsonc"),
+        serde_json::json!({
+            "clickSoundEnabled": false,
+            "pets": [{"id":"main","name":"test","display":"desktop","size":240,"fixedEnabled":false}],
+            "animations": {"idle":["idle"],"moves":{"default":{},"actions":[]},"events":{},"categories":[]}
+        }).to_string(),
+    )
+    .unwrap();
+    let mut config = Config::default();
+    config.pet.mode = "pet".into();
+    config.pet.balance_enabled = false;
+    config.pet.assets_dir = root.to_str().unwrap().into();
+    config
+}
+
+fn pet(rt: &WaylandRuntime) -> &pet_surface::NativePetInstance {
+    let Some(NativeCompanion::Pet(world)) = &rt.state.companion else {
+        panic!("{}", rt.describe());
+    };
+    &world.instances[0]
+}
+
+#[tokio::test]
+#[ignore = "requires private headless Sway"]
+async fn pet_restores_second_output() {
+    let mut config = pet_config();
+    let mut rt = connect(&config);
+    let key = rt.state.outputs.outputs[1].key(1);
+    config.pet.positions.insert(
+        "main".into(),
+        PetPosition {
+            monitor: Some(key.clone()),
+            x: 120,
+            y: 80,
+        },
+    );
+    rt.rebuild_companion(&config);
+    let inst = pet(&rt);
+    assert_eq!(inst.body_surface.output_key, key);
+    assert_eq!(inst.bubble_surface.output_key, key);
+    assert_eq!(
+        (inst.body_surface.margin_left, inst.body_surface.margin_top),
+        (120, 80)
+    );
+    let areas = rt.state.outputs.areas();
+    let surface = inst.body_surface.surface.clone();
+    let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+        unreachable!()
+    };
+    let outputs = &rt.state.outputs;
+    world.on_pointer_motion(&surface, 120.0, 60.0, outputs);
+    world.on_pointer_button(&surface, surface::BTN_LEFT, true, outputs, false, false);
+    let dx = areas[0].area.x - areas[1].area.x;
+    let dy = areas[0].area.y - areas[1].area.y;
+    for _ in 0..2 {
+        world.on_pointer_motion(&surface, 120.0 + dx, 60.0 + dy, outputs);
+    }
+    assert_eq!(world.instances[0].body_surface.output_key, areas[0].key);
+    assert!(world.instances[0].body_surface.matches_surface(&surface));
+    world.on_pointer_button(&surface, surface::BTN_LEFT, false, outputs, false, false);
+    assert!(!world.instances[0].body_surface.matches_surface(&surface));
+    assert_eq!(
+        Config::load().unwrap().pet.positions["main"],
+        PetPosition {
+            monitor: Some(areas[0].key.clone()),
+            x: 120,
+            y: 80,
+        }
+    );
+    rt.handle_menu_action("main", "home");
+    assert!(!Config::load().unwrap().pet.positions.contains_key("main"));
+}
+
+fn set_output(key: &str, action: &str) {
+    private_runtime();
+    assert!(matches!(key, "HEADLESS-1" | "HEADLESS-2"));
+    let status = std::process::Command::new("swaymsg")
+        .args(["-q", "output", key, action])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[tokio::test]
+#[ignore = "requires private headless Sway; run with --test-threads=1"]
+async fn pet_sling_crosses_seam_then_hot_unplug() {
+    let mut rt = connect(&pet_config());
+    let mut areas = rt.state.outputs.areas();
+    areas.sort_by(|a, b| a.area.x.total_cmp(&b.area.x));
+    let [left, right] = areas.as_slice() else {
+        panic!("expected two outputs")
+    };
+    assert_eq!(left.area.x + left.area.width, right.area.x);
+    let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+        unreachable!()
+    };
+    let outputs = &rt.state.outputs;
+    world
+        .place_pet_at("main", right.area.x - 180.0, left.area.y + 120.0, outputs)
+        .unwrap();
+    let surface = world.instances[0].body_surface.surface.clone();
+    world.on_pointer_motion(&surface, 120.0, 60.0, outputs);
+    for pressed in [true, false, true] {
+        world.on_pointer_button(&surface, surface::BTN_LEFT, pressed, outputs, false, false);
+    }
+    // 单样本不足以触发普通甩抛；只有反向弹射才能向右越过接缝。
+    world.on_pointer_motion(&surface, 20.0, 60.0, outputs);
+    world.on_pointer_button(&surface, surface::BTN_LEFT, false, outputs, false, false);
+    assert_eq!(pet(&rt).body_surface.output_key, left.key);
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.tick_and_render();
+        if pet(&rt).body_surface.output_key == right.key {
+            break;
+        }
+    }
+    assert_eq!(pet(&rt).body_surface.output_key, right.key);
+    assert_eq!(pet(&rt).bubble_surface.output_key, right.key);
+    pump(&mut rt);
+    set_output(&right.key, "disable");
+    pump(&mut rt);
+    let count = rt.state.outputs.outputs.len();
+    let migrated = pet(&rt).body_surface.output_key.clone();
+    let bubble = pet(&rt).bubble_surface.output_key.clone();
+    set_output(&right.key, "enable");
+    pump(&mut rt);
+    assert_eq!(count, 1);
+    assert_eq!(migrated, left.key);
+    assert_eq!(bubble, left.key);
+    assert_eq!(rt.state.outputs.outputs.len(), 2);
+    assert_eq!(
+        Config::load().unwrap().pet.positions["main"]
+            .monitor
+            .as_ref(),
+        Some(&left.key)
+    );
+}
+
+fn pump(rt: &mut WaylandRuntime) {
+    for _ in 0..3 {
+        rt.queue.roundtrip(&mut rt.state).unwrap();
+        rt.render_dirty();
+    }
+    assert!(rt.conn.protocol_error().is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires private headless Sway"]
+async fn badge_drag_menu_and_layer_close() {
+    let mut config = Config::default();
+    config.pet.mode = "badge".into();
+    config.widget.pos_x = 20;
+    config.widget.pos_y = 30;
+    let mut rt = connect(&config);
+    let (tx, mut actions) = mpsc::unbounded_channel();
+    rt.state.actions_tx = tx;
+    let outputs = &rt.state.outputs;
+    let areas = outputs.areas();
+    let Some(NativeCompanion::Badge(b)) = &mut rt.state.companion else {
+        unreachable!()
+    };
+    let (x, y, _, _) = b.anchor_rect();
+    b.on_pointer_motion(10.0, 10.0, outputs);
+    b.on_pointer_button(surface::BTN_LEFT, true, false);
+    let sx = areas[1].area.x + 80.0 - f64::from(x);
+    let sy = areas[1].area.y + 90.0 - f64::from(y);
+    b.on_pointer_motion(sx, sy, outputs);
+    b.on_pointer_motion(sx, sy, outputs);
+    pump(&mut rt);
+    let Some(NativeCompanion::Badge(b)) = &mut rt.state.companion else {
+        unreachable!()
+    };
+    assert!(b.surface.visible);
+    b.on_pointer_button(surface::BTN_LEFT, false, false);
+    assert_eq!(b.surface.output_key, areas[1].key);
+    let saved = Config::load().unwrap().widget;
+    assert_eq!(saved.monitor.as_deref(), Some(areas[1].key.as_str()));
+    assert_eq!((saved.pos_x, saved.pos_y), (70, 80));
+    let Some(BadgeAction::PushUi(menu)) = b.on_pointer_button(surface::BTN_RIGHT, true, false)
+    else {
+        unreachable!()
+    };
+    let DaemonPush::ShowContextMenu { items, pet_id, .. } = *menu else {
+        unreachable!()
+    };
+    let old = b.surface.layer_surface.clone();
+    <WaylandState as Dispatch<ZwlrLayerSurfaceV1, ()>>::event(
+        &mut rt.state,
+        &old,
+        zwlr_layer_surface_v1::Event::Closed,
+        &(),
+        &rt.conn,
+        &rt.queue.handle(),
+    );
+    pump(&mut rt);
+    let Some(NativeCompanion::Badge(b)) = &rt.state.companion else {
+        unreachable!()
+    };
+    assert!(b.surface.visible && !b.surface.matches_layer(&old));
+    for action in ["badge:big_bang", "badge:reset"] {
+        assert!(items
+            .iter()
+            .any(|item| item.action.as_deref() == Some(action)));
+        rt.handle_menu_action(&pet_id, action);
+    }
+    let CompanionAction::PushUi(push) = actions.try_recv().unwrap() else {
+        unreachable!()
+    };
+    assert!(matches!(*push, DaemonPush::OpenBigBang { .. }));
+    let saved = Config::load().unwrap().widget;
+    assert_eq!((saved.monitor, saved.pos_x, saved.pos_y), (None, -1, -1));
+}

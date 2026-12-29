@@ -82,6 +82,19 @@ pub struct OutputSet {
 }
 
 impl OutputSet {
+    pub fn areas(&self) -> Vec<bot_glance_shared::pet::geometry::displays::MonitorArea> {
+        self.outputs
+            .iter()
+            .enumerate()
+            .map(
+                |(index, output)| bot_glance_shared::pet::geometry::displays::MonitorArea {
+                    key: output.key(index),
+                    area: output.rect(),
+                },
+            )
+            .collect()
+    }
+
     pub fn rects(&self) -> Vec<Rect> {
         self.outputs.iter().map(OutputInfo::rect).collect()
     }

@@ -5,6 +5,8 @@
 //! [`Instant`]。各变更方法的通知事件先排队，由 [`BubbleState::tick`] 统一取出，驱动 GTK 气泡控件
 //! 刷新/收起。
 
+pub mod progress;
+
 use super::pickers::pick;
 use std::time::{Duration, Instant};
 

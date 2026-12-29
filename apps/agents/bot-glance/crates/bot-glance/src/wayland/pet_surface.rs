@@ -1,11 +1,14 @@
 //! 原生 Wayland 紧贴尺寸桌面宠物与按需 Cairo+PangoCairo 气泡层（零 GTK4、零 GStreamer）。
 
+mod work;
+
+use self::work::{watch_snapshot, WorkDisplay, WorkTarget};
 use super::monitors::OutputSet;
 use super::surface::{LayerSurface, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use super::text;
 use crate::driver::host::PetFacts;
 use crate::vpx_player::{self, EndMode, PetPlayer};
-use bot_glance_backend_api::progress::{ProgressList, ProgressStepStatus};
+use bot_glance_backend_api::progress::{ProgressList, ProgressStep, ProgressStepStatus};
 use bot_glance_core::backend::{BackendId, BotEvent, BotRunState, PetAction};
 use bot_glance_core::i18n;
 use bot_glance_core::pet_assets as assets;
@@ -14,7 +17,7 @@ use bot_glance_dsh_adapter::dsh_client::{BridgeEvent, BridgeStatus, SessionEvent
 use bot_glance_shared::config::{self, Config, QuotaSettings};
 use bot_glance_shared::ipc::{DaemonPush, MenuItemDto, ToastKindDto};
 use bot_glance_shared::pet::balance::{self, BalanceReading};
-use bot_glance_shared::pet::bubble::BUBBLE_DURATION_MS;
+use bot_glance_shared::pet::bubble::{progress, BUBBLE_DURATION_MS};
 use bot_glance_shared::pet::config::{
     flatten_pets, read_all_config, Corner, Facing, PetInstanceConfig, PetRoots,
 };
@@ -22,7 +25,7 @@ use bot_glance_shared::pet::flow::{
     decide_ended_cue_with_rng, decide_next_animation_with_rng, default_random, EndedCue,
 };
 use bot_glance_shared::pet::geometry::{
-    anchor_pixel, derive_pet_metrics, hit_rect_i32, scaled_hit_rect, PetMetrics, Rect,
+    derive_pet_metrics, displays as gd, hit_rect_i32, scaled_hit_rect, PetMetrics, Rect,
 };
 use bot_glance_shared::pet::lines::{self, WorkLine};
 use bot_glance_shared::pet::memes::{self, MemeEntry};
@@ -30,7 +33,9 @@ use bot_glance_shared::pet::menu::{
     self, build_native_menu_with_more, has_usable_sleep, is_no_mirror_animation, MenuAction,
     MenuLeaf, MenuMoreItem, MenuNode, NativeMenuFlags,
 };
-use bot_glance_shared::pet::motion::{FlightDriver, SquashState, TiltState};
+use bot_glance_shared::pet::motion::{
+    FlightDriver, SquashState, TiltState, SLINGSHOT_DOUBLE_MS, SLINGSHOT_MIN_DIST,
+};
 use bot_glance_shared::pet::physics::{
     decide_release, ease_tilt_deg, flight_tilt_deg, landing_squash, pet_transform,
     pet_transform_affine, throw_bounds_in, throw_space, trim_trail, DragSample, ReleaseDecision,
@@ -43,8 +48,7 @@ use bot_glance_shared::pet::walk::{WalkCtx, WalkDriver};
 use bot_glance_shared::pet::watch::{NoActivityProbe, WatchInput, WatchOutput, WorkStatusMachine};
 use bot_glance_shared::work_phrases::{
     bot_event_work_state, compact_bubble_text, next_rotating_work_phrase,
-    sanitize_bot_toast_summary, should_ignore_bot_work_update, should_keep_bot_work_phrase,
-    should_republish_bot_work_from_stream,
+    sanitize_bot_toast_summary, should_ignore_bot_work_update,
 };
 use std::f64::consts::PI;
 use std::path::PathBuf;
@@ -54,16 +58,14 @@ use wayland_client::protocol::{
     wl_buffer, wl_compositor, wl_region, wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{Dispatch, QueueHandle};
-use wayland_protocols_wlr::layer_shell::v1::client::{
-    zwlr_layer_shell_v1::ZwlrLayerShellV1, zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
-};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 
 const PET_NAMESPACE: &str = "bot-glance-pet";
 const BUBBLE_NAMESPACE: &str = "bot-glance-bubble";
 const BUBBLE_OVERLAP_TOP_RATIO: f64 = 0.085;
 const BUBBLE_OVERLAP_BOTTOM_RATIO: f64 = 0.040;
 const BUBBLE_SHADOW_PAD: f64 = 12.0;
-const WORK_PHRASE_INTERVAL: Duration = Duration::from_secs(7);
+const WORK_PHRASE_INTERVAL: Duration = Duration::from_secs(6);
 const DRAG_MOVE_THRESHOLD: f64 = 8.0;
 
 /// 对齐上游 `dsh-pet`（`src/shared/whisper.ts` 与 `runtime/electron-helper/index.html`）的气泡尺寸体系：
@@ -155,14 +157,40 @@ struct BubbleContent {
     image_path: Option<PathBuf>,
     image_name: Option<String>,
     progress: Option<ProgressList>,
-    progress_expanded: bool,
-    is_work: bool,
-    target_backend: Option<BackendId>,
-    target_bot_id: Option<String>,
-    target_conversation: Option<String>,
+    progress_page: Option<usize>,
+    work_target: Option<WorkTarget>,
+    is_quota: bool,
 }
 
+// 每项最多 80 字，长步骤也完整换行，避免面板一次撑出屏幕。
+const STEPS_PER_PAGE: usize = 3;
+const PROGRESS_BAR_H: f64 = 26.0;
+const PAGE_ARROW_W: f64 = 32.0;
+
 impl BubbleContent {
+    fn page_count(&self) -> usize {
+        self.progress
+            .as_ref()
+            .map_or(0, |list| list.total().div_ceil(STEPS_PER_PAGE))
+    }
+
+    fn page_steps(&self) -> &[ProgressStep] {
+        match (&self.progress, self.progress_page) {
+            (Some(list), Some(page)) => list.steps.chunks(STEPS_PER_PAGE).nth(page).unwrap_or(&[]),
+            _ => &[],
+        }
+    }
+
+    fn click_progress(&mut self, x: f64, width: f64) {
+        let pages = self.page_count();
+        self.progress_page = match self.progress_page {
+            None => Some(0),
+            Some(page) if pages > 1 && x < PAGE_ARROW_W => Some((page + pages - 1) % pages),
+            Some(page) if pages > 1 && x >= width - PAGE_ARROW_W => Some((page + 1) % pages),
+            Some(_) => None,
+        };
+    }
+
     fn is_visible(&self) -> bool {
         !self.text.trim().is_empty()
             || self.image_path.is_some()
@@ -180,7 +208,9 @@ pub struct NativePetInstance {
     body_w: i32,
     body_h: i32,
     box_pos: (f64, f64),
-    home_pos: (f64, f64),
+    press_box: (f64, f64),
+    last_press: Option<Instant>,
+    sling: bool,
     output_origin: (i32, i32),
     output_rect: Rect,
     facing: Facing,
@@ -219,11 +249,7 @@ pub struct NativePetInstance {
     cached_meme_img: Option<cairo::ImageSurface>,
     cached_meme_edges: ((f64, f64, f64), (f64, f64, f64)),
 
-    work_state: Option<WorkState>,
-    work_session: Option<String>,
-    work_phrase_cursor: usize,
-    last_work_phrase_at: Option<Instant>,
-    last_work_phrase: Option<String>,
+    work: WorkDisplay,
     work_machine: WorkStatusMachine,
     memes: Vec<MemeEntry>,
 }
@@ -233,25 +259,24 @@ impl NativePetInstance {
         clippy::too_many_arguments,
         reason = "Pet instance startup needs compositor globals, roots, output geometry, and app config"
     )]
-    fn create<D>(
+    fn create(
         compositor: &wl_compositor::WlCompositor,
         layer_shell: &ZwlrLayerShellV1,
-        qh: &QueueHandle<D>,
+        qh: &QueueHandle<super::WaylandState>,
         outputs: &OutputSet,
         roots: &PetRoots,
         app_config: &Config,
         pet_cfg: PetInstanceConfig,
         first_anim: (String, PathBuf),
-    ) -> Self
-    where
-        D: Dispatch<wl_surface::WlSurface, ()>
-            + Dispatch<ZwlrLayerSurfaceV1, ()>
-            + Dispatch<wl_region::WlRegion, ()>
-            + 'static,
-    {
-        let out = outputs.outputs.first();
+    ) -> Self {
+        let size = pet_cfg.size.clamp(120.0, 960.0);
+        let saved = app_config.pet.positions.get(&pet_cfg.id).and_then(|pos| {
+            gd::restore_pet_body(pos.monitor.as_deref(), pos.x, pos.y, &outputs.areas(), size)
+        });
+        let index = saved.map_or(0, |(index, _)| index);
+        let out = outputs.outputs.get(index);
         let output_key = out
-            .map(|o| o.key(0))
+            .map(|o| o.key(index))
             .unwrap_or_else(|| "default".to_owned());
         let scale = out.map(|o| o.scale.max(1)).unwrap_or(1);
         let output_rect = out.map(super::monitors::OutputInfo::rect).unwrap_or(Rect {
@@ -262,32 +287,13 @@ impl NativePetInstance {
         });
         let output_origin = (output_rect.x.round() as i32, output_rect.y.round() as i32);
 
-        let size = pet_cfg.size.clamp(120.0, 960.0);
         let metrics = derive_pet_metrics(size);
         let body_w = size.round().max(64.0) as i32;
         let body_h = (size * 9.0 / 16.0).round().max(36.0) as i32;
-
-        let home_pos = anchor_pixel(
-            pet_cfg.position.corner,
-            pet_cfg.position.margin_x,
-            pet_cfg.position.margin_y,
-            size,
-            (output_rect.width, output_rect.height),
-            Some(output_rect),
+        let box_pos = saved.map_or_else(
+            || Self::home(&pet_cfg, size, output_rect),
+            |(_, position)| position,
         );
-        let saved = app_config.pet.positions.get(&pet_cfg.id);
-        let box_pos = if let Some(pos) = saved {
-            if pos.monitor.as_deref() == Some(output_key.as_str()) {
-                (
-                    output_rect.x + f64::from(pos.x),
-                    output_rect.y + f64::from(pos.y),
-                )
-            } else {
-                (f64::from(pos.x), f64::from(pos.y))
-            }
-        } else {
-            home_pos
-        };
 
         let mut body_surface = LayerSurface::create(
             compositor,
@@ -340,7 +346,9 @@ impl NativePetInstance {
             body_w,
             body_h,
             box_pos,
-            home_pos,
+            press_box: box_pos,
+            last_press: None,
+            sling: false,
             output_origin,
             output_rect,
             facing,
@@ -375,11 +383,7 @@ impl NativePetInstance {
             cached_meme_path: None,
             cached_meme_img: None,
             cached_meme_edges: ((1.0, 1.0, 1.0), (1.0, 1.0, 1.0)),
-            work_state: None,
-            work_session: None,
-            work_phrase_cursor: 0,
-            last_work_phrase_at: None,
-            last_work_phrase: None,
+            work: WorkDisplay::default(),
             work_machine: WorkStatusMachine::new(automation_silent),
             memes,
         }
@@ -401,6 +405,70 @@ impl NativePetInstance {
             (body.0, top, body.2, (bottom - top).max(1))
         } else {
             body
+        }
+    }
+
+    fn home(config: &PetInstanceConfig, size: f64, area: Rect) -> (f64, f64) {
+        let pos = &config.position;
+        let anchor = gd::anchor_body_in_area(size, pos.corner, pos.margin_x, pos.margin_y, area);
+        gd::clamp_body_to_area(area, anchor, size)
+    }
+
+    fn bind_output(&mut self, outputs: &OutputSet, index: usize) {
+        let Some(out) = outputs.outputs.get(index) else {
+            return;
+        };
+        self.output_rect = out.rect();
+        self.output_origin = (out.logical_x, out.logical_y);
+        let hit = hit_rect_i32(&scaled_hit_rect(self.metrics.size));
+        self.body_dirty |= self
+            .body_surface
+            .retarget(out, index, Some(hit), self.dragging);
+        self.bubble_dirty |= self.bubble_surface.retarget(out, index, None, false);
+        self.apply_position();
+    }
+
+    fn move_body(&mut self, outputs: &OutputSet, position: (f64, f64)) {
+        let Some((index, out)) = outputs.nearest_or_first(
+            position.0 + self.metrics.half_w,
+            position.1 + self.metrics.half_h,
+        ) else {
+            return;
+        };
+        self.box_pos = gd::clamp_body_to_area(out.rect(), position, self.metrics.size);
+        self.bind_output(outputs, index);
+    }
+
+    fn stop_motion(&mut self) {
+        self.walk.stop();
+        self.flight.stop();
+        self.press_started = None;
+        self.last_press = None;
+        self.dragging = false;
+        self.drag_moved = false;
+        self.drag_trail.clear();
+        self.body_surface.end_grab();
+    }
+
+    pub(super) fn relocate(&mut self, outputs: &OutputSet) {
+        self.stop_motion();
+        let old_local = gd::pet_local_in_area(self.output_rect, self.box_pos);
+        let old_key = self.body_surface.output_key.clone();
+        let Some((index, position)) = gd::relocate_body_on_hotplug(
+            &outputs.areas(),
+            Some(&old_key),
+            (self.output_rect.x, self.output_rect.y),
+            self.box_pos,
+            self.metrics.size,
+        ) else {
+            return;
+        };
+        self.box_pos = position;
+        self.bind_output(outputs, index);
+        if self.body_surface.output_key != old_key
+            || gd::pet_local_in_area(self.output_rect, position) != old_local
+        {
+            self.save_position();
         }
     }
 
@@ -498,6 +566,21 @@ impl NativePetInstance {
             self.bubble_dirty = true;
         }
         self.bubble_expires_at = duration_ms.map(|ms| Instant::now() + Duration::from_millis(ms));
+    }
+
+    fn present_work(&mut self, now: Instant) {
+        if let Some(content) = self.work.present(
+            now,
+            &self.bubble,
+            &self.config.entry.work_status_texts,
+            &self.memes,
+        ) {
+            if content.is_visible() {
+                self.set_bubble(content, None);
+            } else if self.bubble.work_target.is_some() {
+                self.clear_bubble();
+            }
+        }
     }
 
     fn clear_bubble(&mut self) {
@@ -601,7 +684,7 @@ impl NativePetInstance {
         let cue = decide_ended_cue_with_rng(
             &self.config.entry.animations,
             &self.current_anim,
-            self.work_state,
+            self.work.state,
             &mut rng,
         );
         match cue {
@@ -757,26 +840,17 @@ impl NativePetInstance {
             if let Some((rx, ry)) = self.walk.current_ratio() {
                 let cx = rx * vp.0;
                 let cy = ry * vp.1;
-                self.box_pos = (
-                    (cx - self.metrics.half_w).clamp(
-                        self.output_rect.x - self.metrics.side_allow,
-                        self.output_rect.x + self.output_rect.width - self.metrics.size
-                            + self.metrics.side_allow,
-                    ),
-                    (cy - self.metrics.half_h).clamp(
-                        self.output_rect.y,
-                        self.output_rect.y + self.output_rect.height - f64::from(self.body_h),
-                    ),
+                self.move_body(
+                    outputs,
+                    (cx - self.metrics.half_w, cy - self.metrics.half_h),
                 );
-                self.apply_position();
             }
         }
 
         // 4. 物理飞行积分
         if self.flight.is_flying() {
             let step = self.flight.step(dt);
-            self.box_pos = step.box_pos;
-            self.apply_position();
+            self.move_body(outputs, step.box_pos);
             if let Some(vy) = step.landing_vy {
                 self.squash.start(now, landing_squash(vy.abs()));
             }
@@ -822,16 +896,17 @@ impl NativePetInstance {
     }
 
     fn save_position(&self) {
-        let local_x = self.box_pos.0.round() as i32 - self.output_origin.0;
-        let local_y = self.box_pos.1.round() as i32 - self.output_origin.1;
+        let (local_x, local_y) = gd::pet_local_in_area(self.output_rect, self.box_pos);
         if let Ok(path) = config::config_path() {
-            let _ = config::save_pet_position_on_monitor(
+            if let Err(error) = config::save_pet_position_on_monitor(
                 &path,
                 &self.id,
                 Some(&self.body_surface.output_key),
                 local_x,
                 local_y,
-            );
+            ) {
+                log::warn!("pet[{}]: position save failed: {error}", self.id);
+            }
         }
     }
 
@@ -861,24 +936,32 @@ impl NativePetInstance {
         }
     }
 
-    fn on_body_motion(&mut self, sx: f64, sy: f64, roots: &PetRoots, long_press_ms: u64) {
+    fn on_body_motion(
+        &mut self,
+        sx: f64,
+        sy: f64,
+        roots: &PetRoots,
+        long_press_ms: u64,
+        outputs: &OutputSet,
+    ) {
+        if self.pointer_xy == (sx, sy) {
+            return;
+        }
         self.pointer_xy = (sx, sy);
         let Some(started) = self.press_started else {
             return;
         };
         let dx = sx - self.press_surface_xy.0;
         let dy = sy - self.press_surface_xy.1;
-        let dist = dx.hypot(dy);
         if !self.dragging
             && !self.config.fixed_enabled
             && (started.elapsed() >= Duration::from_millis(long_press_ms)
-                || dist >= DRAG_MOVE_THRESHOLD * 2.0)
+                || dx.hypot(dy) >= DRAG_MOVE_THRESHOLD * 2.0)
         {
             self.begin_drag(roots);
         }
         if self.dragging {
-            self.box_pos.0 += dx;
-            self.box_pos.1 += dy;
+            self.move_body(outputs, (self.press_box.0 + dx, self.press_box.1 + dy));
             self.drag_moved = true;
             let now_ms = self.drag_origin.elapsed().as_secs_f64() * 1000.0;
             self.drag_trail.push(DragSample {
@@ -887,7 +970,6 @@ impl NativePetInstance {
                 t: now_ms,
             });
             trim_trail(&mut self.drag_trail, now_ms);
-            self.apply_position();
         }
     }
 
@@ -902,12 +984,18 @@ impl NativePetInstance {
         if pressed {
             match button {
                 BTN_LEFT => {
-                    self.press_started = Some(Instant::now());
+                    let now = Instant::now();
+                    self.sling = self.last_press.is_some_and(|last| {
+                        now.duration_since(last) < Duration::from_millis(SLINGSHOT_DOUBLE_MS)
+                    });
+                    self.last_press = (!self.sling).then_some(now);
+                    self.press_started = Some(now);
                     self.press_surface_xy = self.pointer_xy;
+                    self.press_box = self.box_pos;
                     self.dragging = false;
                     self.drag_moved = false;
                     self.drag_trail.clear();
-                    self.drag_origin = Instant::now();
+                    self.drag_origin = now;
                 }
                 BTN_MIDDLE => {
                     return Some(PetWorldAction::push_ui(DaemonPush::OpenBigBang {
@@ -937,9 +1025,10 @@ impl NativePetInstance {
             return None;
         }
 
-        if button != BTN_LEFT {
+        if button != BTN_LEFT || self.press_started.is_none() {
             return None;
         }
+        self.body_surface.end_grab();
         let was_dragging = self.dragging;
         let moved = self.drag_moved;
         self.press_started = None;
@@ -950,22 +1039,27 @@ impl NativePetInstance {
             let now_ms = self.drag_origin.elapsed().as_secs_f64() * 1000.0;
             let decision = decide_release(ReleaseInput {
                 box_pt: self.box_pos,
-                anchor: self.box_pos,
+                anchor: (
+                    self.press_box.0 + self.metrics.half_w,
+                    self.press_box.1 + self.metrics.half_h,
+                ),
                 half: (self.metrics.half_w, self.metrics.half_h),
                 size: self.metrics.size,
-                sling: false,
+                sling: self.sling,
                 trail: std::mem::take(&mut self.drag_trail),
                 now_ms,
                 physics: self.config.entry.physics,
             });
             match decision {
-                ReleaseDecision::Throw { velocity: (vx, vy) }
-                | ReleaseDecision::Sling {
-                    velocity: (vx, vy), ..
-                } => {
+                ReleaseDecision::Throw { velocity: (vx, vy) } => self.start_throw(vx, vy, outputs),
+                ReleaseDecision::Sling {
+                    dist,
+                    velocity: (vx, vy),
+                    ..
+                } if dist >= SLINGSHOT_MIN_DIST => {
                     self.start_throw(vx, vy, outputs);
                 }
-                ReleaseDecision::Place => {
+                ReleaseDecision::Place | ReleaseDecision::Sling { .. } => {
                     self.save_position();
                     if let Some(idle) = self.pick_idle_anim() {
                         let _ = self.play_anim_file(roots, &idle, true);
@@ -999,23 +1093,28 @@ impl NativePetInstance {
         if !pressed || button != BTN_LEFT || !self.bubble.is_visible() {
             return None;
         }
-        if self.bubble.progress.is_some()
-            && self
-                .bubble_progress_top
-                .is_some_and(|top| self.bubble_pointer_xy.1 >= top)
+        if let Some(top) = self
+            .bubble_progress_top
+            .filter(|_| self.bubble.progress.is_some())
         {
-            self.bubble.progress_expanded = !self.bubble.progress_expanded;
-            self.bubble_dirty = true;
-            return None;
+            let (x, y) = self.bubble_pointer_xy;
+            if y >= top {
+                if y < top + PROGRESS_BAR_H {
+                    let m = BubbleMetrics::for_pet(self.metrics.size);
+                    self.bubble.click_progress(x - m.shadow_pad, m.max_w);
+                    self.bubble_dirty = true;
+                }
+                return None;
+            }
         }
-        if let Some(backend) = self.bubble.target_backend {
-            return Some(PetWorldAction::OpenBackendWindow {
-                backend,
-                bot_id: self.bubble.target_bot_id.clone(),
-                conversation_id: self.bubble.target_conversation.clone(),
-            });
-        }
-        None
+        self.bubble
+            .work_target
+            .as_ref()
+            .map(|target| PetWorldAction::OpenBackendWindow {
+                backend: target.backend,
+                bot_id: target.bot_id.clone(),
+                conversation_id: target.conversation.clone(),
+            })
     }
 
     fn build_context_menu_dto(
@@ -1193,7 +1292,11 @@ impl NativePetInstance {
             animation: Some(self.current_anim.clone()),
             bubble_text: (!self.bubble.text.is_empty()).then(|| self.bubble.text.clone()),
             bubble_image: self.bubble.image_name.clone(),
-            work_bubble: self.bubble.is_work.then(|| self.bubble.text.clone()),
+            work_bubble: self
+                .bubble
+                .work_target
+                .as_ref()
+                .map(|_| self.bubble.text.clone()),
         }
     }
 }
@@ -1214,19 +1317,13 @@ pub struct NativePetWorld {
 }
 
 impl NativePetWorld {
-    pub fn try_start<D>(
+    pub fn try_start(
         compositor: &wl_compositor::WlCompositor,
         layer_shell: &ZwlrLayerShellV1,
-        qh: &QueueHandle<D>,
+        qh: &QueueHandle<super::WaylandState>,
         outputs: &OutputSet,
         config: &Config,
-    ) -> Option<Self>
-    where
-        D: Dispatch<wl_surface::WlSurface, ()>
-            + Dispatch<ZwlrLayerSurfaceV1, ()>
-            + Dispatch<wl_region::WlRegion, ()>
-            + 'static,
-    {
+    ) -> Option<Self> {
         let roots = bot_glance_shared::pet::asset_roots(config)?;
         let merged = read_all_config(&roots, true).ok()?;
         let mut pets = flatten_pets(&merged);
@@ -1267,8 +1364,6 @@ impl NativePetWorld {
         } else {
             lines::clear();
         }
-        let balance_enabled =
-            config.pet.balance_enabled || instances.iter().any(|i| i.config.balance_enabled);
         Some(Self {
             instances,
             roots,
@@ -1276,7 +1371,7 @@ impl NativePetWorld {
             long_press_ms: config.widget.long_press_ms,
             quota_cfg: config.pet.quota.clone(),
             magpie_url: config.pet.magpie_url.clone(),
-            balance_enabled,
+            balance_enabled: config.pet.balance_enabled,
             quota_tracker: quota::Tracker::default(),
             quota_readings: Vec::new(),
             last_quota_poll: None,
@@ -1288,10 +1383,25 @@ impl NativePetWorld {
     pub fn apply_config(&mut self, config: &Config) {
         self.done_toast_secs = config.widget.done_toast_secs;
         self.long_press_ms = config.widget.long_press_ms;
-        self.quota_cfg = config.pet.quota.clone();
-        self.magpie_url = config.pet.magpie_url.clone();
-        self.balance_enabled =
-            config.pet.balance_enabled || self.instances.iter().any(|i| i.config.balance_enabled);
+        if self.quota_cfg != config.pet.quota
+            || self.magpie_url != config.pet.magpie_url
+            || self.balance_enabled != config.pet.balance_enabled
+        {
+            // 每次请求独占一个通道；丢弃接收端后，旧线程不可能写回新规则的基线。
+            self.quota_rx = None;
+            self.quota_manual_pending = false;
+            self.last_quota_poll = None;
+            self.quota_tracker = quota::Tracker::default();
+            self.quota_readings.clear();
+            self.quota_cfg = config.pet.quota.clone();
+            self.magpie_url = config.pet.magpie_url.clone();
+            self.balance_enabled = config.pet.balance_enabled;
+            for inst in &mut self.instances {
+                if inst.bubble.is_quota {
+                    inst.clear_bubble();
+                }
+            }
+        }
         if !config.pet.lines_file.trim().is_empty() {
             let _ = lines::load(&config.pet.lines_file);
         } else {
@@ -1300,6 +1410,7 @@ impl NativePetWorld {
         for inst in &mut self.instances {
             inst.body_surface.set_layer(&config.pet.layer);
             inst.bubble_surface.set_layer(&config.pet.layer);
+            inst.work.refresh_lines();
         }
     }
 
@@ -1346,7 +1457,7 @@ impl NativePetWorld {
     pub fn current_work_state(&self) -> Option<&'static str> {
         self.instances
             .first()
-            .and_then(|i| i.work_state)
+            .and_then(|i| i.work.state)
             .map(WorkState::as_str)
     }
 
@@ -1447,12 +1558,16 @@ impl NativePetWorld {
         }
     }
 
-    pub fn place_pet_at(&mut self, pet_id: &str, x: f64, y: f64) -> Option<(f64, f64)> {
+    pub fn place_pet_at(
+        &mut self,
+        pet_id: &str,
+        x: f64,
+        y: f64,
+        outputs: &OutputSet,
+    ) -> Option<(f64, f64)> {
         let inst = self.instances.iter_mut().find(|i| i.id == pet_id)?;
-        inst.walk.stop();
-        inst.flight.stop();
-        inst.box_pos = (x, y);
-        inst.apply_position();
+        inst.stop_motion();
+        inst.move_body(outputs, (x, y));
         inst.save_position();
         Some(inst.box_pos)
     }
@@ -1489,26 +1604,8 @@ impl NativePetWorld {
                         now,
                     }),
                 };
-                if let (Some(inst), Some(input)) = (self.instances.first_mut(), watch_input) {
-                    let outputs = inst.work_machine.on_input(input);
-                    let mut published = None;
-                    for out in outputs {
-                        if let WatchOutput::Publish(snap) = out {
-                            published = Some(snap);
-                        }
-                    }
-                    if let Some(snap) = published {
-                        let sid = snap.session_id.unwrap_or_else(|| "dsh".to_owned());
-                        self.apply_work_state(
-                            BackendId::Dsh,
-                            &sid,
-                            snap.state,
-                            snap.task.as_deref(),
-                            snap.progress,
-                            None,
-                            Some(sid.clone()),
-                        );
-                    }
+                if let Some(input) = watch_input {
+                    self.handle_watch(input, now);
                 }
             }
             BridgeEvent::Session(session) => match session {
@@ -1597,16 +1694,13 @@ impl NativePetWorld {
                 progress,
                 ..
             } => {
-                let current = self.instances.first().and_then(|i| i.work_state);
-                let next = bot_event_work_state(*state, summary, current);
+                let target = WorkTarget::bot(*backend, bot_id, conversation_id.clone());
+                let current = self.instances.first().and_then(|i| i.work.state);
                 self.apply_work_state(
-                    *backend,
-                    bot_id,
-                    next,
+                    target,
+                    bot_event_work_state(*state, summary, current),
                     task.as_deref(),
                     progress.clone(),
-                    Some(bot_id.clone()),
-                    conversation_id.clone(),
                 );
                 let detail = sanitize_bot_toast_summary(summary);
                 let anchor = self
@@ -1665,21 +1759,27 @@ impl NativePetWorld {
                 conversation_id: delta_conv,
                 ..
             } => {
-                let session_key = delta_conv.as_deref().unwrap_or(run_id.as_str());
+                let session = delta_conv
+                    .as_ref()
+                    .or(conversation_id.as_ref())
+                    .unwrap_or(run_id);
                 let inst = self.instances.first()?;
-                if should_republish_bot_work_from_stream(
-                    inst.work_state.is_some(),
-                    inst.work_session.as_deref(),
-                    session_key,
-                ) {
+                if !inst
+                    .work
+                    .target
+                    .as_ref()
+                    .is_some_and(|t| t.matches_stream(*backend, session))
+                {
                     self.apply_work_state(
-                        *backend,
-                        session_key,
+                        WorkTarget {
+                            backend: *backend,
+                            bot_id: None,
+                            conversation: Some(session.clone()),
+                            watch: false,
+                        },
                         Some(WorkState::Working),
                         None,
                         None,
-                        None,
-                        conversation_id.or_else(|| delta_conv.clone()),
                     );
                 }
                 None
@@ -1708,124 +1808,69 @@ impl NativePetWorld {
     }
 
     pub fn on_backend_disabled(&mut self, backend: BackendId) {
-        self.clear_work_state(Some(backend));
+        if let Some(inst) = self.instances.first_mut() {
+            if inst
+                .work
+                .target
+                .as_ref()
+                .is_some_and(|t| t.backend == backend)
+            {
+                inst.work = WorkDisplay::default();
+            }
+            if inst
+                .bubble
+                .work_target
+                .as_ref()
+                .is_some_and(|t| t.backend == backend)
+            {
+                inst.clear_bubble();
+            }
+        }
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "Work state transition bundles backend metadata, state, optional task, and progress"
-    )]
+    fn handle_watch(&mut self, input: WatchInput, now: Instant) {
+        let Some(inst) = self.instances.first_mut() else {
+            return;
+        };
+        if let Some(snap) = watch_snapshot(&mut inst.work_machine, input, now) {
+            self.apply_work_state(
+                WorkTarget {
+                    backend: BackendId::Dsh,
+                    bot_id: None,
+                    conversation: snap.session_id,
+                    watch: true,
+                },
+                snap.state,
+                snap.task.as_deref(),
+                snap.progress,
+            );
+        }
+    }
+
     fn apply_work_state(
         &mut self,
-        backend: BackendId,
-        session_id: &str,
+        target: WorkTarget,
         next: Option<WorkState>,
         task: Option<&str>,
         progress: Option<ProgressList>,
-        bot_id: Option<String>,
-        conversation_id: Option<String>,
     ) {
         let Some(inst) = self.instances.first_mut() else {
             return;
         };
-        if !inst.config.work_status_enabled || inst.is_sleeping() {
+        if !inst.config.work_status_enabled || !inst.work.update(target, next, task, progress) {
             return;
         }
         let Some(next_state) = next else {
-            if inst.work_session.as_deref() == Some(session_id) {
-                inst.work_state = None;
-                inst.work_session = None;
-                if inst.bubble.is_work {
-                    inst.clear_bubble();
-                }
+            if inst.bubble.work_target.is_some() {
+                inst.clear_bubble();
             }
             return;
         };
-        let other_session = inst
-            .work_session
-            .as_deref()
-            .is_some_and(|s| s != session_id);
-        if should_ignore_bot_work_update(
-            inst.work_state.is_some(),
-            inst.work_state,
-            other_session,
-            next_state,
-        ) {
+        if inst.is_sleeping() {
             return;
         }
-        let now = Instant::now();
-        let within = inst
-            .last_work_phrase_at
-            .is_some_and(|t| now.saturating_duration_since(t) < WORK_PHRASE_INTERVAL);
-        let keep_phrase = task.is_none()
-            && should_keep_bot_work_phrase(
-                inst.work_state.is_some(),
-                inst.work_state,
-                next_state,
-                other_session,
-                within,
-            );
-        let mut silenced = false;
-        let text = if let Some(explicit) = task.filter(|t| !t.trim().is_empty()) {
-            compact_bubble_text(explicit, 72)
-        } else if keep_phrase {
-            inst.last_work_phrase.clone().unwrap_or_default()
-        } else {
-            match lines::work_line(next_state) {
-                WorkLine::Custom(s) => s,
-                WorkLine::Silent => {
-                    silenced = true;
-                    String::new()
-                }
-                WorkLine::Default => {
-                    let phrase = next_rotating_work_phrase(
-                        next_state,
-                        &inst.config.entry.work_status_texts,
-                        inst.last_work_phrase.as_deref(),
-                        inst.work_phrase_cursor,
-                    );
-                    inst.work_phrase_cursor = inst.work_phrase_cursor.wrapping_add(1);
-                    phrase
-                }
-            }
-        };
-        inst.work_state = Some(next_state);
-        inst.work_session = Some(session_id.to_owned());
-        if !keep_phrase {
-            inst.last_work_phrase_at = Some(now);
-            inst.last_work_phrase = Some(text.clone());
-        }
-        let duration = next_state.is_terminal().then_some(BUBBLE_DURATION_MS);
+        inst.present_work(Instant::now());
         let mut rng = default_random;
-        let meme_name = if silenced {
-            None
-        } else {
-            memes::random_for_state(&inst.memes, next_state, &mut rng)
-        };
-        let meme_path = meme_name
-            .as_deref()
-            .and_then(|n| memes::lookup(&inst.memes, n))
-            .map(|m| m.path.clone());
-        inst.set_bubble(
-            BubbleContent {
-                text,
-                image_path: meme_path,
-                image_name: meme_name,
-                progress: progress.or_else(|| {
-                    if !other_session {
-                        inst.bubble.progress.clone()
-                    } else {
-                        None
-                    }
-                }),
-                progress_expanded: inst.bubble.progress_expanded,
-                is_work: true,
-                target_backend: Some(backend),
-                target_bot_id: bot_id,
-                target_conversation: conversation_id,
-            },
-            duration,
-        );
         if let Some(slot) = inst
             .config
             .entry
@@ -1840,19 +1885,12 @@ impl NativePetWorld {
         }
     }
 
-    fn clear_work_state(&mut self, backend: Option<BackendId>) {
-        if let Some(inst) = self.instances.first_mut() {
-            if backend.is_none() || inst.bubble.target_backend == backend {
-                inst.work_state = None;
-                inst.work_session = None;
-                if inst.bubble.is_work {
-                    inst.clear_bubble();
-                }
-            }
-        }
-    }
-
-    pub fn handle_menu_action(&mut self, pet_id: &str, action: &str) -> Option<PetWorldAction> {
+    pub fn handle_menu_action(
+        &mut self,
+        pet_id: &str,
+        action: &str,
+        outputs: &OutputSet,
+    ) -> Option<PetWorldAction> {
         let inst = self.instances.iter_mut().find(|i| i.id == pet_id)?;
         if let Some(anim) = action.strip_prefix("anim:") {
             let _ = inst.play_anim_file(&self.roots, anim, true);
@@ -1890,16 +1928,16 @@ impl NativePetWorld {
                 None
             }
             "home" => {
-                inst.walk.stop();
-                inst.flight.stop();
-                inst.box_pos = inst.home_pos;
-                inst.apply_position();
+                inst.stop_motion();
+                let area = outputs.outputs.first()?.rect();
+                inst.box_pos = NativePetInstance::home(&inst.config, inst.metrics.size, area);
+                inst.bind_output(outputs, 0);
                 if let Ok(path) = config::config_path() {
                     let _ = config::clear_pet_position(&path, &inst.id);
                 }
                 None
             }
-            "show_balance" => {
+            "show_balance" if self.balance_enabled => {
                 self.quota_manual_pending = true;
                 self.spawn_quota_poll();
                 None
@@ -1954,7 +1992,7 @@ impl NativePetWorld {
     }
 
     fn spawn_quota_poll(&mut self) {
-        if self.quota_rx.is_some() {
+        if !self.balance_enabled || self.quota_rx.is_some() {
             return;
         }
         let source = self.quota_cfg.source.clone();
@@ -1971,42 +2009,50 @@ impl NativePetWorld {
             });
     }
 
+    fn quota_reply(&mut self, readings: Vec<QuotaReading>, manual: bool) -> Option<String> {
+        if !self.balance_enabled {
+            return None;
+        }
+        self.quota_readings = readings;
+        let rules = &self.quota_cfg;
+        // 手查也推进告警基线，但只回答选中的目标；静默台词不回退到拼接数字。
+        let alert = self.quota_tracker.observe(&self.quota_readings, rules);
+        if manual {
+            let Some(row) =
+                quota::select(&self.quota_readings, &rules.display).filter(|r| !r.stale)
+            else {
+                return Some(i18n::t("wt.pet.balance_unavailable"));
+            };
+            return BalanceReading::from(row).line("balance.query", &rules.source, None);
+        }
+        let alert = alert?;
+        BalanceReading::from(&alert.reading).line(alert.scene, &rules.source, alert.threshold)
+    }
+
     fn poll_quota_tick(&mut self) {
+        if !self.balance_enabled {
+            return;
+        }
         if let Some(rx) = &self.quota_rx {
             match rx.try_recv() {
                 Ok(result) => {
                     self.quota_rx = None;
                     let manual = std::mem::take(&mut self.quota_manual_pending);
-                    if let Some(readings) = result {
-                        self.quota_readings = readings.clone();
-                        if let Some(alert) = self.quota_tracker.observe(&readings, &self.quota_cfg)
+                    if let Some(line) = self.quota_reply(result.unwrap_or_default(), manual) {
+                        if let Some(inst) = self
+                            .instances
+                            .iter_mut()
+                            .find(|i| manual || i.config.balance_enabled)
                         {
-                            let reading = BalanceReading::from(&alert.reading);
-                            if let Some(line) =
-                                reading.line(alert.scene, &self.quota_cfg.source, alert.threshold)
-                            {
-                                self.announce(&line);
-                            }
-                        } else if manual {
-                            if let Some(picked) = quota::select(&readings, &self.quota_cfg.display)
-                            {
-                                let reading = BalanceReading::from(picked);
-                                let line = reading
-                                    .line("balance.query", &self.quota_cfg.source, None)
-                                    .unwrap_or_else(|| {
-                                        format!(
-                                            "{} {:.0}%",
-                                            reading.source_label(),
-                                            reading.remaining
-                                        )
-                                    });
-                                self.announce(&line);
-                            } else {
-                                self.announce(&i18n::t("wt.pet.balance_unavailable"));
-                            }
+                            inst.set_bubble(
+                                BubbleContent {
+                                    text: compact_bubble_text(&line, 72),
+                                    is_quota: true,
+                                    ..Default::default()
+                                },
+                                Some(BUBBLE_DURATION_MS),
+                            );
                         }
-                    } else if manual {
-                        self.announce(&i18n::t("wt.pet.balance_unavailable"));
                     }
                 }
                 Err(std_mpsc::TryRecvError::Disconnected) => {
@@ -2016,7 +2062,7 @@ impl NativePetWorld {
                 Err(std_mpsc::TryRecvError::Empty) => {}
             }
         }
-        if !self.balance_enabled {
+        if !self.instances.iter().any(|i| i.config.balance_enabled) {
             return;
         }
         let interval_secs = self
@@ -2039,25 +2085,13 @@ impl NativePetWorld {
     pub fn tick(&mut self, outputs: &OutputSet) {
         self.poll_quota_tick();
         let now = Instant::now();
-        let mut published = None;
+        self.handle_watch(WatchInput::Tick(now), now);
         if let Some(inst) = self.instances.first_mut() {
-            for out in inst.work_machine.poll(now, &NoActivityProbe) {
-                if let WatchOutput::Publish(snap) = out {
-                    published = Some(snap);
-                }
+            if !inst.is_sleeping()
+                && (!inst.bubble.is_visible() || inst.bubble.work_target.is_some())
+            {
+                inst.present_work(now);
             }
-        }
-        if let Some(snap) = published {
-            let sid = snap.session_id.unwrap_or_else(|| "dsh".to_owned());
-            self.apply_work_state(
-                BackendId::Dsh,
-                &sid,
-                snap.state,
-                snap.task.as_deref(),
-                snap.progress,
-                None,
-                Some(sid.clone()),
-            );
         }
         for inst in &mut self.instances {
             inst.tick(&self.roots, outputs, self.long_press_ms);
@@ -2081,10 +2115,16 @@ impl NativePetWorld {
         }
     }
 
-    pub fn on_pointer_motion(&mut self, surface: &wl_surface::WlSurface, sx: f64, sy: f64) {
+    pub fn on_pointer_motion(
+        &mut self,
+        surface: &wl_surface::WlSurface,
+        sx: f64,
+        sy: f64,
+        outputs: &OutputSet,
+    ) {
         for inst in &mut self.instances {
             if inst.body_surface.matches_surface(surface) {
-                inst.on_body_motion(sx, sy, &self.roots, self.long_press_ms);
+                inst.on_body_motion(sx, sy, &self.roots, self.long_press_ms, outputs);
                 return;
             }
             if inst.bubble_surface.matches_surface(surface) {
@@ -2237,95 +2277,43 @@ fn measure_bubble(
         };
     }
 
-    let max_text_w = if has_meme {
-        if bubble.progress_expanded {
-            meme_draw_w.max(196.0).min(m.max_w - m.pad_x * 2.0)
-        } else {
-            (meme_draw_w - m.pad_x * 2.0).max(96.0)
-        }
+    let max_text_w = m.max_w - m.pad_x * 2.0;
+    let (tw, th) = make_text_layout(&cr, &bubble.text, m.font_px, false, max_text_w).pixel_size();
+    let mut content_h = if has_meme {
+        meme_draw_h
     } else {
-        m.max_w - m.pad_x * 2.0
+        m.pad_y + f64::from(th)
     };
-
-    let mut content_w: f64 = 0.0;
-    let mut content_h: f64 = 0.0;
-
-    if has_meme {
-        content_w = content_w.max(meme_draw_w);
-        content_h += meme_draw_h;
-    } else if !bubble.text.trim().is_empty() {
-        let layout = make_text_layout(&cr, &bubble.text, m.font_px, false, max_text_w);
-        let (tw, th) = layout.pixel_size();
-        content_w = content_w.max(f64::from(tw));
-        content_h += f64::from(th);
-    }
-
-    let mut progress_offset_y = None;
-    if let Some(progress) = &bubble.progress {
-        if !progress.steps.is_empty() {
-            let done = progress
-                .steps
-                .iter()
-                .filter(|s| matches!(s.status, ProgressStepStatus::Completed))
-                .count();
-            let chevron = if bubble.progress_expanded {
-                "▾"
-            } else {
-                "▸"
-            };
-            let header = format!("{chevron} {done}/{}", progress.steps.len());
-            let hl = make_text_layout(&cr, &header, 12.0, true, max_text_w);
-            let (hw, hh) = hl.pixel_size();
-            if content_h > 0.0 {
-                content_h += 8.0;
-            }
-            progress_offset_y = Some(if has_meme {
-                content_h
-            } else {
-                m.pad_y + content_h
-            });
-            content_w = content_w.max(f64::from(hw) + if has_meme { m.pad_x * 2.0 } else { 0.0 });
-            content_h += f64::from(hh);
-
-            if bubble.progress_expanded {
-                for step in progress.steps.iter().take(6) {
-                    let glyph = match step.status {
-                        ProgressStepStatus::Completed => "✓",
-                        ProgressStepStatus::InProgress => "●",
-                        ProgressStepStatus::Pending => "○",
-                    };
-                    let line = format!("{glyph} {}", step.content);
-                    let sl = make_text_layout(&cr, &line, 12.0, false, max_text_w);
-                    let (sw, sh) = sl.pixel_size();
-                    content_w =
-                        content_w.max(f64::from(sw) + if has_meme { m.pad_x * 2.0 } else { 0.0 });
-                    content_h += f64::from(sh) + 3.0;
-                }
-            }
-        }
-    }
-
-    if has_meme {
-        let card_w = content_w.clamp(meme_draw_w, m.max_w);
-        let card_h = (content_h + m.pad_y).max(meme_draw_h);
-        BubbleLayout {
-            card_w,
-            card_h,
-            progress_offset_y,
-            meme_draw_w,
-            meme_draw_h,
-        }
+    let card_w = if has_progress {
+        m.max_w
     } else {
-        let card_w = (content_w + m.pad_x * 2.0).clamp(m.min_w, m.max_w);
-        let card_h = (content_h + m.pad_y * 2.0).max(38.0);
-        BubbleLayout {
-            card_w,
-            card_h,
-            progress_offset_y,
-            meme_draw_w,
-            meme_draw_h,
+        (f64::from(tw) + m.pad_x * 2.0).clamp(m.min_w, m.max_w)
+    };
+    let progress_offset_y = has_progress.then(|| {
+        let top = content_h + 4.0;
+        content_h = top + PROGRESS_BAR_H;
+        for step in bubble.page_steps() {
+            let (_, height) = step_layout(&cr, step, max_text_w).pixel_size();
+            content_h += f64::from(height) + 3.0;
         }
+        top
+    });
+    BubbleLayout {
+        card_w,
+        card_h: (content_h + m.pad_y).max(38.0),
+        progress_offset_y,
+        meme_draw_w,
+        meme_draw_h,
     }
+}
+
+fn step_layout(cr: &cairo::Context, step: &ProgressStep, width: f64) -> pango::Layout {
+    let glyph = match step.status {
+        ProgressStepStatus::Completed => "✓",
+        ProgressStepStatus::InProgress => "●",
+        ProgressStepStatus::Pending => "○",
+    };
+    make_text_layout(cr, &format!("{glyph} {}", step.content), 12.0, false, width)
 }
 
 fn make_text_layout(
@@ -2477,7 +2465,7 @@ fn draw_bubble_card(
 
     let max_text_w = layout.card_w - m.pad_x * 2.0;
 
-    let mut cur_y = if let Some(img) = meme {
+    if let Some(img) = meme {
         // 直接按气泡圆角满幅裁剪绘制表情包，不显示冗余文案
         let iw = f64::from(img.width().max(1));
         let ih = f64::from(img.height().max(1));
@@ -2493,59 +2481,43 @@ fn draw_bubble_card(
         cr.source().set_filter(cairo::Filter::Bilinear);
         let _ = cr.paint();
         let _ = cr.restore();
-        y + draw_h
-    } else {
-        let mut text_y = y + m.pad_y;
-        if !bubble.text.trim().is_empty() {
-            let text_layout = make_text_layout(cr, &bubble.text, m.font_px, false, max_text_w);
-            let (_, th) = text_layout.pixel_size();
-            cr.set_source_rgba(0.17, 0.17, 0.17, 0.96);
-            cr.move_to(x + m.pad_x, text_y);
-            text::show_layout(cr, &text_layout);
-            text_y += f64::from(th);
+    } else if !bubble.text.trim().is_empty() {
+        let text_layout = make_text_layout(cr, &bubble.text, m.font_px, false, max_text_w);
+        cr.set_source_rgba(0.17, 0.17, 0.17, 0.96);
+        cr.move_to(x + m.pad_x, y + m.pad_y);
+        text::show_layout(cr, &text_layout);
+    }
+
+    if let Some(top) = layout.progress_offset_y {
+        let mut cur_y = y + top;
+        let label = |s: &str, center: f64| {
+            let line = make_text_layout(cr, s, 12.0, true, max_text_w);
+            let (w, h) = line.pixel_size();
+            cr.move_to(
+                x + center - f64::from(w) * 0.5,
+                cur_y + (PROGRESS_BAR_H - f64::from(h)) * 0.5,
+            );
+            text::show_layout(cr, &line);
+        };
+        cr.set_source_rgba(0.06, 0.45, 0.41, 0.96);
+        if bubble.progress_page.is_some() && bubble.page_count() > 1 {
+            label("◀", PAGE_ARROW_W * 0.5);
+            label("▶", layout.card_w - PAGE_ARROW_W * 0.5);
         }
-        text_y
-    };
-
-    if let Some(progress) = &bubble.progress {
-        if !progress.steps.is_empty() {
-            if cur_y > y + m.pad_y {
-                cur_y += 8.0;
-            }
-            let done = progress
-                .steps
-                .iter()
-                .filter(|s| matches!(s.status, ProgressStepStatus::Completed))
-                .count();
-            let chevron = if bubble.progress_expanded {
-                "▾"
-            } else {
-                "▸"
+        let header = progress::toggle(bubble.progress_page, bubble.page_count());
+        label(&header, layout.card_w * 0.5);
+        cur_y += PROGRESS_BAR_H;
+        for step in bubble.page_steps() {
+            let rgba = match step.status {
+                ProgressStepStatus::Completed => (0.12, 0.52, 0.36, 0.90),
+                ProgressStepStatus::InProgress => (0.06, 0.48, 0.44, 0.98),
+                ProgressStepStatus::Pending => (0.38, 0.44, 0.48, 0.88),
             };
-            let header = format!("{chevron} {done}/{}", progress.steps.len());
-            let hl = make_text_layout(cr, &header, 12.0, true, max_text_w);
-            let (_, hh) = hl.pixel_size();
-            cr.set_source_rgba(0.06, 0.45, 0.41, 0.96);
+            let line = step_layout(cr, step, max_text_w);
+            cr.set_source_rgba(rgba.0, rgba.1, rgba.2, rgba.3);
             cr.move_to(x + m.pad_x, cur_y);
-            text::show_layout(cr, &hl);
-            cur_y += f64::from(hh) + 3.0;
-
-            if bubble.progress_expanded {
-                for step in progress.steps.iter().take(6) {
-                    let (glyph, rgba) = match step.status {
-                        ProgressStepStatus::Completed => ("✓", (0.12, 0.52, 0.36, 0.90)),
-                        ProgressStepStatus::InProgress => ("●", (0.06, 0.48, 0.44, 0.98)),
-                        ProgressStepStatus::Pending => ("○", (0.38, 0.44, 0.48, 0.88)),
-                    };
-                    let line = format!("{glyph} {}", step.content);
-                    let sl = make_text_layout(cr, &line, 12.0, false, max_text_w);
-                    let (_, sh) = sl.pixel_size();
-                    cr.set_source_rgba(rgba.0, rgba.1, rgba.2, rgba.3);
-                    cr.move_to(x + m.pad_x, cur_y);
-                    text::show_layout(cr, &sl);
-                    cur_y += f64::from(sh) + 3.0;
-                }
-            }
+            text::show_layout(cr, &line);
+            cur_y += f64::from(line.pixel_size().1) + 3.0;
         }
     }
 }
@@ -2625,6 +2597,9 @@ fn rounded_rect_path(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64
     cr.arc(x + r, y + r, r, PI, PI * 1.5);
     cr.close_path();
 }
+
+#[cfg(test)]
+mod work_quota_tests;
 
 #[cfg(test)]
 mod tests {

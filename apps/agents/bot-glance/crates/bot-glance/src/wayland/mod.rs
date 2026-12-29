@@ -10,6 +10,9 @@ pub mod shm;
 pub mod surface;
 pub mod text;
 
+#[cfg(test)]
+mod headless_tests;
+
 use self::badge::{BadgeAction, NativeBadge};
 use self::monitors::{OutputInfo, OutputSet};
 use self::pet_surface::{NativePetWorld, PetAnimOutcome, PetWorldAction};
@@ -123,6 +126,7 @@ pub struct WaylandState {
     data_mgr: Option<wl_data_device_manager::WlDataDeviceManager>,
     data_device: Option<wl_data_device::WlDataDevice>,
     outputs: OutputSet,
+    outputs_dirty: bool,
     companion: Option<NativeCompanion>,
     focused_surface: Option<wl_surface::WlSurface>,
     dsh_main_available: bool,
@@ -135,6 +139,29 @@ pub struct WaylandState {
 }
 
 impl WaylandState {
+    // 合并同一批输出移除、重排和 layer Closed，避免在过期输出上重复建层。
+    fn sync_outputs(&mut self) {
+        if !std::mem::take(&mut self.outputs_dirty) {
+            return;
+        }
+        match &mut self.companion {
+            Some(NativeCompanion::Badge(b)) => b.relocate(&self.outputs),
+            Some(NativeCompanion::Pet(world)) => {
+                for inst in &mut world.instances {
+                    inst.relocate(&self.outputs);
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn cancel_dnd(&mut self) {
+        self.active_dnd_mime = None;
+        if let Some(offer) = self.active_dnd_offer.take() {
+            offer.destroy();
+        }
+    }
+
     fn new(
         actions_tx: mpsc::UnboundedSender<CompanionAction>,
         drop_tx: mpsc::UnboundedSender<(Option<String>, Vec<PathBuf>)>,
@@ -149,6 +176,7 @@ impl WaylandState {
             data_mgr: None,
             data_device: None,
             outputs: OutputSet::default(),
+            outputs_dirty: false,
             companion: None,
             focused_surface: None,
             dsh_main_available: false,
@@ -245,6 +273,7 @@ impl WaylandRuntime {
             async_fd,
             drop_rx,
         };
+        rt.state.outputs_dirty = false;
         rt.rebuild_companion(config);
         let _ = rt.queue.roundtrip(&mut rt.state);
         rt.render_dirty();
@@ -372,6 +401,7 @@ impl WaylandRuntime {
             return false;
         }
 
+        self.state.sync_outputs();
         while let Ok((text, paths)) = self.drop_rx.try_recv() {
             if text.is_some() || !paths.is_empty() {
                 let action = match &self.state.companion {
@@ -412,6 +442,10 @@ impl WaylandRuntime {
     }
 
     pub fn render_dirty(&mut self) {
+        self.state.sync_outputs();
+        if self.state.outputs.outputs.is_empty() {
+            return;
+        }
         let (Some(comp), Some(shm)) = (&self.state.compositor, &self.state.shm) else {
             return;
         };
@@ -519,6 +553,14 @@ impl WaylandRuntime {
                     paths: Vec::new(),
                     force_open: false,
                 })),
+                "badge:big_bang" => Some(CompanionAction::push_ui(DaemonPush::OpenBigBang {
+                    anchor: self.anchor_rect(),
+                    text: None,
+                })),
+                "badge:reset" => {
+                    self.reset_badge_position();
+                    None
+                }
                 "badge:open_settings" => Some(CompanionAction::OpenSettings),
                 "badge:reconnect" => Some(CompanionAction::Reconnect),
                 "badge:quit" => Some(CompanionAction::Quit),
@@ -530,7 +572,7 @@ impl WaylandRuntime {
             return;
         }
         if let Some(NativeCompanion::Pet(w)) = &mut self.state.companion {
-            if let Some(act) = w.handle_menu_action(pet_id, action) {
+            if let Some(act) = w.handle_menu_action(pet_id, action, &self.state.outputs) {
                 let _ = self.state.actions_tx.send(CompanionAction::from(act));
             }
         }
@@ -677,7 +719,9 @@ impl WaylandRuntime {
                         })
                     }
                     DriverEffect::SetPosition { x, y } => {
-                        let pos = world.place_pet_at(&pet, *x, *y).ok_or_else(no_pet)?;
+                        let pos = world
+                            .place_pet_at(&pet, *x, *y, &self.state.outputs)
+                            .ok_or_else(no_pet)?;
                         Ok(EffectOutcome {
                             position: Some(pos),
                             ..outcome(&pet)
@@ -741,7 +785,21 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandState {
                 state.outputs.outputs.push(info);
             }
             wl_registry::Event::GlobalRemove { name } => {
-                state.outputs.outputs.retain(|o| o.global_name != name);
+                if let Some(index) = state
+                    .outputs
+                    .outputs
+                    .iter()
+                    .position(|o| o.global_name == name)
+                {
+                    let removed = state.outputs.outputs.remove(index);
+                    if let Some(xdg) = removed.xdg_output {
+                        xdg.destroy();
+                    }
+                    if removed.wl_output.version() >= 3 {
+                        removed.wl_output.release();
+                    }
+                    state.outputs_dirty = true;
+                }
             }
             _ => {}
         }
@@ -859,6 +917,18 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for WaylandState {
             height,
         } = LayerSurfaceEvent::from_wl(event)
         else {
+            match &mut state.companion {
+                Some(NativeCompanion::Badge(b)) => {
+                    state.outputs_dirty |= b.surface.mark_closed(proxy)
+                }
+                Some(NativeCompanion::Pet(world)) => {
+                    for inst in &mut world.instances {
+                        state.outputs_dirty |= inst.body_surface.mark_closed(proxy)
+                            || inst.bubble_surface.mark_closed(proxy);
+                    }
+                }
+                None => {}
+            }
             return;
         };
         match &mut state.companion {
@@ -917,15 +987,20 @@ impl Dispatch<wl_output::WlOutput, u32> for WaylandState {
                 height,
                 ..
             } if f.contains(wl_output::Mode::Current) => {
+                state.outputs_dirty |=
+                    !info.has_logical_size && (info.mode_w, info.mode_h) != (width, height);
                 info.mode_w = width;
                 info.mode_h = height;
             }
             wl_output::Event::Scale { factor } => {
+                state.outputs_dirty |= info.scale != factor.max(1);
                 info.scale = factor.max(1);
             }
             wl_output::Event::Name { name } if !name.trim().is_empty() => {
+                state.outputs_dirty |= info.connector != name;
                 info.connector = name;
             }
+            wl_output::Event::Done if info.xdg_output.is_none() => state.outputs_dirty = true,
             _ => {}
         }
     }
@@ -950,16 +1025,21 @@ impl Dispatch<ZxdgOutputV1, u32> for WaylandState {
         };
         match event {
             zxdg_output_v1::Event::LogicalPosition { x, y } => {
+                state.outputs_dirty |=
+                    !info.has_logical_pos || (info.logical_x, info.logical_y) != (x, y);
                 info.logical_x = x;
                 info.logical_y = y;
                 info.has_logical_pos = true;
             }
             zxdg_output_v1::Event::LogicalSize { width, height } => {
+                state.outputs_dirty |=
+                    !info.has_logical_size || (info.logical_w, info.logical_h) != (width, height);
                 info.logical_w = width;
                 info.logical_h = height;
                 info.has_logical_size = true;
             }
             zxdg_output_v1::Event::Name { name } if !name.trim().is_empty() => {
+                state.outputs_dirty |= info.connector != name;
                 info.connector = name;
             }
             _ => {}
@@ -1011,7 +1091,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandState {
                         }
                     }
                     Some(NativeCompanion::Pet(w)) => {
-                        w.on_pointer_motion(&surface, surface_x, surface_y);
+                        w.on_pointer_motion(&surface, surface_x, surface_y, &state.outputs);
                     }
                     None => {}
                 }
@@ -1034,7 +1114,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandState {
                         }
                     }
                     Some(NativeCompanion::Pet(w)) => {
-                        w.on_pointer_motion(&surface, surface_x, surface_y);
+                        w.on_pointer_motion(&surface, surface_x, surface_y, &state.outputs);
                     }
                     None => {}
                 }
@@ -1127,15 +1207,19 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandState {
                     mimes: Vec::new(),
                 });
             }
-            wl_data_device::Event::Enter {
-                serial,
-                id: Some(offer),
-                ..
-            } => {
+            wl_data_device::Event::Selection { id: Some(offer) } => {
+                // 此客户端只接收拖放，不持有剪贴板 offer。
+                state.pending_offers.retain(|p| p.offer != offer);
+                offer.destroy();
+            }
+            wl_data_device::Event::Enter { serial, id, .. } => {
+                state.cancel_dnd();
+                let Some(offer) = id else { return };
                 let chosen = state
                     .pending_offers
                     .iter()
-                    .find(|p| p.offer.id() == offer.id())
+                    .position(|p| p.offer == offer)
+                    .map(|index| state.pending_offers.swap_remove(index))
                     .and_then(|p| {
                         ["text/uri-list", "text/plain;charset=utf-8", "text/plain"]
                             .into_iter()
@@ -1152,14 +1236,13 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandState {
                 state.active_dnd_offer = Some(offer);
                 state.active_dnd_mime = chosen;
             }
-            wl_data_device::Event::Leave => {
-                state.active_dnd_offer = None;
-                state.active_dnd_mime = None;
-            }
+            wl_data_device::Event::Leave => state.cancel_dnd(),
             wl_data_device::Event::Drop => {
-                let (Some(offer), Some(mime)) =
-                    (state.active_dnd_offer.take(), state.active_dnd_mime.take())
-                else {
+                let Some(mime) = state.active_dnd_mime.take() else {
+                    state.cancel_dnd();
+                    return;
+                };
+                let Some(offer) = state.active_dnd_offer.take() else {
                     return;
                 };
                 if let Some((read_fd, write_fd)) = make_pipe() {
@@ -1192,12 +1275,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandState {
                                 }
                             }
                         });
-                }
-                if offer.version() >= 3 {
-                    offer.finish();
+                    if offer.version() >= 3 {
+                        offer.finish();
+                    }
                 }
                 offer.destroy();
-                state.pending_offers.retain(|p| p.offer.id() != offer.id());
             }
             _ => {}
         }

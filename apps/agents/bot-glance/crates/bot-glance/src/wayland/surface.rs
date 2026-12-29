@@ -38,6 +38,14 @@ pub struct LayerSurface {
     pub visible: bool,
     pub output_key: String,
     tag: String,
+    compositor: wl_compositor::WlCompositor,
+    shell: ZwlrLayerShellV1,
+    queue: QueueHandle<super::WaylandState>,
+    namespace: String,
+    layer: String,
+    output: Option<wl_output::WlOutput>,
+    closed: bool,
+    grab: Option<Box<LayerSurface>>,
 }
 
 impl LayerSurface {
@@ -45,10 +53,10 @@ impl LayerSurface {
         clippy::too_many_arguments,
         reason = "Wayland surface construction needs compositor globals, geometry, and target output"
     )]
-    pub fn create<D>(
+    pub fn create(
         compositor: &wl_compositor::WlCompositor,
         layer_shell: &ZwlrLayerShellV1,
-        qh: &QueueHandle<D>,
+        qh: &QueueHandle<super::WaylandState>,
         output: Option<&wl_output::WlOutput>,
         output_key: String,
         layer: &str,
@@ -57,13 +65,7 @@ impl LayerSurface {
         height: i32,
         scale: i32,
         tag: &str,
-    ) -> Self
-    where
-        D: Dispatch<wl_surface::WlSurface, ()>
-            + Dispatch<ZwlrLayerSurfaceV1, ()>
-            + Dispatch<wl_region::WlRegion, ()>
-            + 'static,
-    {
+    ) -> Self {
         Self::create_inner(
             compositor,
             layer_shell,
@@ -85,23 +87,17 @@ impl LayerSurface {
         clippy::too_many_arguments,
         reason = "Wayland surface construction needs compositor globals, geometry, and target output"
     )]
-    pub fn create_hidden<D>(
+    pub fn create_hidden(
         compositor: &wl_compositor::WlCompositor,
         layer_shell: &ZwlrLayerShellV1,
-        qh: &QueueHandle<D>,
+        qh: &QueueHandle<super::WaylandState>,
         output: Option<&wl_output::WlOutput>,
         output_key: String,
         layer: &str,
         namespace: &str,
         scale: i32,
         tag: &str,
-    ) -> Self
-    where
-        D: Dispatch<wl_surface::WlSurface, ()>
-            + Dispatch<ZwlrLayerSurfaceV1, ()>
-            + Dispatch<wl_region::WlRegion, ()>
-            + 'static,
-    {
+    ) -> Self {
         Self::create_inner(
             compositor,
             layer_shell,
@@ -122,10 +118,10 @@ impl LayerSurface {
         clippy::too_many_arguments,
         reason = "Internal Wayland surface constructor shares globals, geometry, target output, and initial commit state"
     )]
-    fn create_inner<D>(
+    fn create_inner(
         compositor: &wl_compositor::WlCompositor,
         layer_shell: &ZwlrLayerShellV1,
-        qh: &QueueHandle<D>,
+        qh: &QueueHandle<super::WaylandState>,
         output: Option<&wl_output::WlOutput>,
         output_key: String,
         layer: &str,
@@ -135,13 +131,7 @@ impl LayerSurface {
         scale: i32,
         tag: &str,
         initial_commit: bool,
-    ) -> Self
-    where
-        D: Dispatch<wl_surface::WlSurface, ()>
-            + Dispatch<ZwlrLayerSurfaceV1, ()>
-            + Dispatch<wl_region::WlRegion, ()>
-            + 'static,
-    {
+    ) -> Self {
         let surface = compositor.create_surface(qh, ());
         let wl_layer = parse_wl_layer(layer);
         let layer_surface =
@@ -174,11 +164,74 @@ impl LayerSurface {
             visible: false,
             output_key,
             tag: tag.to_owned(),
+            compositor: compositor.clone(),
+            shell: layer_shell.clone(),
+            queue: qh.clone(),
+            namespace: namespace.to_owned(),
+            layer: layer.to_owned(),
+            output: output.cloned(),
+            closed: false,
+            grab: None,
         }
     }
 
+    /// Layer-shell 的输出在创建时固定。拖动时保留按下表面的隐式抓取，
+    /// 用另一张紧贴内容的表面跟随指针，避免跨屏销毁抓取或累加局部位移。
+    pub fn retarget(
+        &mut self,
+        output: &super::monitors::OutputInfo,
+        index: usize,
+        input: Option<(i32, i32, i32, i32)>,
+        dragging: bool,
+    ) -> bool {
+        if !self.closed
+            && self.output.as_ref() == Some(&output.wl_output)
+            && self.scale == output.scale
+            && (!dragging || self.grab.is_some())
+        {
+            // 同一代理也可能延迟收到 connector，或因其它屏拔出改变回退序号。
+            if output.connector.is_empty() || self.output_key != output.connector.trim() {
+                self.output_key = output.key(index);
+            }
+            return false;
+        }
+        let next = Self::create_inner(
+            &self.compositor,
+            &self.shell,
+            &self.queue,
+            Some(&output.wl_output),
+            output.key(index),
+            &self.layer,
+            &self.namespace,
+            self.logical_w,
+            self.logical_h,
+            output.scale,
+            &self.tag,
+            input.is_some(),
+        );
+        next.set_input_rect(&self.compositor, &self.queue, input);
+        let mut old = std::mem::replace(self, next);
+        if dragging {
+            self.grab = old.grab.take().or_else(|| Some(Box::new(old)));
+        }
+        true
+    }
+
+    pub fn end_grab(&mut self) {
+        self.grab = None;
+    }
+
+    pub fn mark_closed(&mut self, layer: &ZwlrLayerSurfaceV1) -> bool {
+        if self.matches_layer(layer) {
+            self.closed = true;
+            self.configured = false;
+            return true;
+        }
+        self.grab.as_ref().is_some_and(|g| g.matches_layer(layer))
+    }
+
     pub fn matches_surface(&self, s: &wl_surface::WlSurface) -> bool {
-        self.surface.id() == s.id()
+        self.surface.id() == s.id() || self.grab.as_ref().is_some_and(|g| g.surface.id() == s.id())
     }
 
     pub fn matches_layer(&self, l: &ZwlrLayerSurfaceV1) -> bool {
@@ -199,6 +252,9 @@ impl LayerSurface {
 
     pub fn on_buffer_release(&mut self, buffer: &wl_buffer::WlBuffer) {
         self.buffers.mark_released(buffer);
+        if let Some(grab) = &mut self.grab {
+            grab.buffers.mark_released(buffer);
+        }
     }
 
     /// 移动表面在当前显示器内的逻辑位置（原子提交，零像素重绘）。
@@ -308,6 +364,25 @@ impl LayerSurface {
         if !self.configured {
             return Ok(());
         }
+        self.present_frame(shm, qh, draw)?;
+        if let Some(grab) = self.grab.as_mut().filter(|g| g.visible) {
+            // SHM 每次绘制前已清零；不能 attach(NULL)，否则会丢失 release。
+            grab.present_frame(shm, qh, |_, _, _| {})?;
+            grab.visible = false;
+        }
+        Ok(())
+    }
+
+    fn present_frame<D, F>(
+        &mut self,
+        shm: &wl_shm::WlShm,
+        qh: &QueueHandle<D>,
+        draw: F,
+    ) -> Result<(), String>
+    where
+        D: Dispatch<wl_shm_pool::WlShmPool, ()> + Dispatch<wl_buffer::WlBuffer, ()> + 'static,
+        F: FnOnce(&cairo::Context, f64, f64),
+    {
         let scale = self.scale.max(1);
         let phys_w = (self.logical_w * scale).max(1);
         let phys_h = (self.logical_h * scale).max(1);
@@ -333,7 +408,8 @@ impl LayerSurface {
         Ok(())
     }
 
-    pub fn set_layer(&self, layer: &str) {
+    pub fn set_layer(&mut self, layer: &str) {
+        self.layer = layer.to_owned();
         if self.layer_surface.version() >= 2 {
             self.layer_surface.set_layer(parse_wl_layer(layer));
             self.surface.commit();

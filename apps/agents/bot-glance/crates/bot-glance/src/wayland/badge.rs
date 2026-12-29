@@ -12,18 +12,15 @@ use bot_glance_core::i18n;
 use bot_glance_dsh_adapter::dsh_client::{BridgeEvent, BridgeStatus, SessionEvent};
 use bot_glance_shared::config::{self, WidgetConfig};
 use bot_glance_shared::ipc::{DaemonPush, MenuItemDto, ToastKindDto};
+use bot_glance_shared::pet::geometry::displays as gd;
 use bot_glance_shared::work_phrases::sanitize_bot_toast_summary;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_region, wl_shm, wl_shm_pool, wl_surface,
-};
+use wayland_client::protocol::{wl_buffer, wl_compositor, wl_region, wl_shm, wl_shm_pool};
 use wayland_client::{Dispatch, QueueHandle};
-use wayland_protocols_wlr::layer_shell::v1::client::{
-    zwlr_layer_shell_v1::ZwlrLayerShellV1, zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
-};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 
 const BADGE_NAMESPACE: &str = "bot-glance-widget";
 const DRAG_MOVE_THRESHOLD: f64 = 5.0;
@@ -63,6 +60,24 @@ impl BadgeLook {
     }
 }
 
+fn aggregate_look(
+    bridge: Option<BadgeLook>,
+    states: impl Iterator<Item = BotRunState> + Clone,
+) -> BadgeLook {
+    let has = |state| states.clone().any(|s| s == state);
+    if bridge == Some(BadgeLook::Error) || has(BotRunState::Error) {
+        BadgeLook::Error
+    } else if has(BotRunState::NeedsInput) {
+        BadgeLook::NeedsInput
+    } else if has(BotRunState::Working) {
+        BadgeLook::Working
+    } else if has(BotRunState::Done) {
+        BadgeLook::Done
+    } else {
+        bridge.unwrap_or_default()
+    }
+}
+
 /// 徽章动作输出：供守护进程主循环转发给按需 UI 或路由器。
 #[derive(Debug)]
 pub enum BadgeAction {
@@ -85,10 +100,11 @@ pub struct NativeBadge {
     config: WidgetConfig,
     icon: Option<cairo::ImageSurface>,
     look: BadgeLook,
-    running_sessions: HashSet<String>,
+    sessions: HashMap<String, BotRunState>,
     bot_states: HashMap<(BackendId, String), BotRunState>,
-    dsh_connected: bool,
-    dsh_error: bool,
+    bridge: Option<BadgeLook>,
+    origin: (i32, i32),
+    press_origin: (i32, i32),
     dragging: bool,
     press_started: Option<Instant>,
     press_surface_xy: (f64, f64),
@@ -101,38 +117,19 @@ pub struct NativeBadge {
 }
 
 impl NativeBadge {
-    pub fn create<D>(
+    pub fn create(
         compositor: &wl_compositor::WlCompositor,
         layer_shell: &ZwlrLayerShellV1,
-        qh: &QueueHandle<D>,
+        qh: &QueueHandle<super::WaylandState>,
         outputs: &OutputSet,
         config: &WidgetConfig,
-    ) -> Self
-    where
-        D: Dispatch<wl_surface::WlSurface, ()>
-            + Dispatch<ZwlrLayerSurfaceV1, ()>
-            + Dispatch<wl_region::WlRegion, ()>
-            + 'static,
-    {
+    ) -> Self {
         let size = config.size.clamp(36, 96);
-        let (screen_w, screen_h) = outputs.primary_size();
-        let x = if config.pos_x >= 0 {
-            config.pos_x
-        } else {
-            (screen_w - size - 24).max(16)
-        };
-        let y = if config.pos_y >= 0 {
-            config.pos_y
-        } else {
-            (screen_h - size - 64).max(16)
-        };
-        let out = config
-            .monitor
-            .as_deref()
-            .and_then(|k| outputs.by_key(k))
-            .or_else(|| outputs.outputs.first());
+        let (index, (x, y)) = Self::placement(outputs, config);
+        let out = outputs.outputs.get(index);
+        let origin = out.map_or((0, 0), |o| (o.logical_x, o.logical_y));
         let output_key = out
-            .map(|o| o.key(0))
+            .map(|o| o.key(index))
             .unwrap_or_else(|| "default".to_owned());
         let scale = out.map(|o| o.scale.max(1)).unwrap_or(1);
 
@@ -142,17 +139,14 @@ impl NativeBadge {
             qh,
             out.map(|o| &o.wl_output),
             output_key,
-            "overlay",
+            &config.layer,
             BADGE_NAMESPACE,
             size,
             size,
             scale,
             "badge",
         );
-        surface.set_position(
-            x.clamp(0, (screen_w - size).max(0)),
-            y.clamp(0, (screen_h - size).max(0)),
-        );
+        surface.set_position(x, y);
         surface.set_input_rect(compositor, qh, Some((0, 0, size, size)));
 
         let icon = load_icon_png(&config.icon_path);
@@ -161,10 +155,11 @@ impl NativeBadge {
             config: config.clone(),
             icon,
             look: BadgeLook::Idle,
-            running_sessions: HashSet::new(),
+            sessions: HashMap::new(),
             bot_states: HashMap::new(),
-            dsh_connected: false,
-            dsh_error: false,
+            bridge: None,
+            origin,
+            press_origin: (0, 0),
             dragging: false,
             press_started: None,
             press_surface_xy: (0.0, 0.0),
@@ -190,50 +185,124 @@ impl NativeBadge {
         if self.config.icon_path != config.icon_path {
             self.icon = load_icon_png(&config.icon_path);
         }
-        let (screen_w, screen_h) = outputs.primary_size();
         if self.config.size != size {
             self.surface.set_size(size, size);
             self.surface
                 .set_input_rect(compositor, qh, Some((0, 0, size, size)));
         }
-        if config.pos_x != self.config.pos_x || config.pos_y != self.config.pos_y {
-            let x = if config.pos_x >= 0 {
-                config.pos_x
-            } else {
-                (screen_w - size - 24).max(16)
-            };
-            let y = if config.pos_y >= 0 {
-                config.pos_y
-            } else {
-                (screen_h - size - 64).max(16)
-            };
-            self.surface.set_position(
-                x.clamp(0, (screen_w - size).max(0)),
-                y.clamp(0, (screen_h - size).max(0)),
-            );
+        if self.config.layer != config.layer {
+            self.surface.set_layer(&config.layer);
         }
+        let moved = self.config.monitor != config.monitor
+            || self.config.pos_x != config.pos_x
+            || self.config.pos_y != config.pos_y
+            || self.config.size != size;
         self.config = config.clone();
+        if moved {
+            self.restore(outputs);
+        }
         self.dirty = true;
     }
 
-    pub fn reset_position(&mut self, outputs: &OutputSet) {
+    fn placement(outputs: &OutputSet, config: &WidgetConfig) -> (usize, (i32, i32)) {
+        let areas = outputs.areas();
+        let size = config.size.clamp(36, 96);
+        let Some((index, global)) = gd::badge_position(
+            &areas,
+            config.monitor.as_deref(),
+            config.pos_x,
+            config.pos_y,
+            size,
+            24,
+        ) else {
+            return (0, (0, 0));
+        };
+        let area = areas[index].area;
+        let mut local = gd::badge_local_in_area(area, global);
+        if config.pos_x < 0 || config.pos_y < 0 {
+            let max_x = (area.width as i32 - size).max(0);
+            let max_y = (area.height as i32 - size).max(0);
+            local.0 = if config.pos_x < 0 {
+                (max_x - 24).max(16)
+            } else {
+                config.pos_x
+            }
+            .min(max_x);
+            local.1 = if config.pos_y < 0 {
+                (max_y - 64).max(16)
+            } else {
+                config.pos_y
+            }
+            .min(max_y);
+        }
+        (index, local)
+    }
+
+    fn place(&mut self, outputs: &OutputSet, index: usize, local: (i32, i32)) {
+        let Some(out) = outputs.outputs.get(index) else {
+            return;
+        };
         let size = self.config.size.clamp(36, 96);
-        let (screen_w, screen_h) = outputs.primary_size();
-        let x = (screen_w - size - 24).max(16);
-        let y = (screen_h - size - 64).max(16);
-        self.surface.set_position(x, y);
+        self.origin = (out.logical_x, out.logical_y);
+        self.dirty |= self
+            .surface
+            .retarget(out, index, Some((0, 0, size, size)), self.dragging);
+        self.surface.set_position(local.0, local.1);
+    }
+
+    fn restore(&mut self, outputs: &OutputSet) {
+        let (index, local) = Self::placement(outputs, &self.config);
+        self.press_started = None;
+        self.dragging = false;
+        self.surface.end_grab();
+        self.place(outputs, index, local);
+    }
+
+    pub(super) fn relocate(&mut self, outputs: &OutputSet) {
+        let key = self.surface.output_key.clone();
+        let old = (self.surface.margin_left, self.surface.margin_top);
+        self.config.monitor = Some(key.clone());
+        self.config.pos_x = old.0;
+        self.config.pos_y = old.1;
+        self.restore(outputs);
+        if self.surface.output_key != key
+            || old != (self.surface.margin_left, self.surface.margin_top)
+        {
+            self.save_position();
+        }
+    }
+
+    pub fn reset_position(&mut self, outputs: &OutputSet) {
+        self.config.monitor = None;
         self.config.pos_x = -1;
         self.config.pos_y = -1;
+        self.restore(outputs);
         if let Ok(path) = config::config_path() {
             let _ = config::save_widget_position(&path, -1, -1);
         }
         self.dirty = true;
     }
 
+    fn save_position(&mut self) {
+        self.config.monitor = Some(self.surface.output_key.clone());
+        self.config.pos_x = self.surface.margin_left;
+        self.config.pos_y = self.surface.margin_top;
+        if let Ok(path) = config::config_path() {
+            if let Err(error) = config::save_widget_position_on_monitor(
+                &path,
+                self.config.monitor.as_deref(),
+                self.config.pos_x,
+                self.config.pos_y,
+            ) {
+                log::warn!("badge: position save failed: {error}");
+            }
+        }
+    }
+
     pub fn anchor_rect(&self) -> (i32, i32, i32, i32) {
         (
-            self.surface.margin_left,
-            self.surface.margin_top,
+            self.origin.0 + self.surface.margin_left,
+            self.origin.1 + self.surface.margin_top,
             self.surface.logical_w,
             self.surface.logical_h,
         )
@@ -252,52 +321,23 @@ impl NativeBadge {
     }
 
     pub fn running_count(&self) -> usize {
-        let bots_working = self
-            .bot_states
+        self.sessions
             .values()
+            .chain(self.bot_states.values())
             .filter(|s| matches!(s, BotRunState::Working | BotRunState::NeedsInput))
-            .count();
-        self.running_sessions.len() + bots_working
+            .count()
     }
 
     fn recompute_look(&mut self) {
-        let mut next = if self.dsh_error {
-            BadgeLook::Error
-        } else {
-            BadgeLook::Idle
-        };
-        let has_needs_input = self
-            .bot_states
+        let states = self
+            .sessions
             .values()
-            .any(|s| matches!(s, BotRunState::NeedsInput));
-        let has_error = self
-            .bot_states
-            .values()
-            .any(|s| matches!(s, BotRunState::Error));
-        let has_working = !self.running_sessions.is_empty()
-            || self
-                .bot_states
-                .values()
-                .any(|s| matches!(s, BotRunState::Working));
-        let has_done = self
-            .bot_states
-            .values()
-            .any(|s| matches!(s, BotRunState::Done));
-
-        if has_needs_input {
-            next = BadgeLook::NeedsInput;
-        } else if has_error {
-            next = BadgeLook::Error;
-        } else if has_working {
-            next = BadgeLook::Working;
-        } else if has_done || self.done_clear_at.is_some() {
-            next = BadgeLook::Done;
-        } else if !self.dsh_connected
-            && self.running_sessions.is_empty()
-            && self.bot_states.is_empty()
-        {
-            next = BadgeLook::Idle;
+            .chain(self.bot_states.values())
+            .copied();
+        if !states.clone().any(|s| s == BotRunState::Done) {
+            self.done_clear_at = None;
         }
+        let next = aggregate_look(self.bridge, states);
         if next != self.look {
             self.look = next;
             self.dirty = true;
@@ -307,27 +347,25 @@ impl NativeBadge {
     pub fn on_bridge_event(&mut self, event: &BridgeEvent) -> Option<BadgeAction> {
         let mut toast = None;
         match event {
-            BridgeEvent::Status(status) => match status {
-                BridgeStatus::Connecting { .. } => {
-                    self.dsh_connected = false;
-                    self.dsh_error = false;
-                    self.look = BadgeLook::Connecting;
-                    self.dirty = true;
-                }
-                BridgeStatus::Connected => {
-                    self.dsh_connected = true;
-                    self.dsh_error = false;
-                    self.recompute_look();
-                }
-                BridgeStatus::Failed(_) | BridgeStatus::NeedsSetup(_) => {
-                    self.dsh_connected = false;
-                    self.dsh_error = true;
-                    self.recompute_look();
-                }
-            },
+            BridgeEvent::Status(status) => {
+                self.bridge = Some(match status {
+                    BridgeStatus::Connecting { .. } => BadgeLook::Connecting,
+                    BridgeStatus::Connected => {
+                        // 重连快照只补仍在运行的会话；不要误清其它后端或重复 Connected。
+                        if self.bridge != Some(BadgeLook::Idle) {
+                            self.sessions.clear();
+                            self.bot_states.retain(|(b, _), _| *b != BackendId::Dsh);
+                        }
+                        BadgeLook::Idle
+                    }
+                    BridgeStatus::Failed(_) | BridgeStatus::NeedsSetup(_) => BadgeLook::Error,
+                });
+                self.recompute_look();
+            }
             BridgeEvent::Session(session) => match session {
                 SessionEvent::Working { session_id, .. } => {
-                    self.running_sessions.insert(session_id.clone());
+                    self.sessions
+                        .insert(session_id.clone(), BotRunState::Working);
                     self.recompute_look();
                     self.dirty = true;
                 }
@@ -336,8 +374,9 @@ impl NativeBadge {
                     title,
                     summary,
                 } => {
-                    self.running_sessions.insert(session_id.clone());
-                    self.look = BadgeLook::NeedsInput;
+                    self.sessions
+                        .insert(session_id.clone(), BotRunState::NeedsInput);
+                    self.recompute_look();
                     self.dirty = true;
                     toast = Some(BadgeAction::push_ui(DaemonPush::ShowToast {
                         anchor: self.anchor_rect(),
@@ -358,8 +397,8 @@ impl NativeBadge {
                     title,
                     message,
                 } => {
-                    self.running_sessions.remove(session_id);
-                    self.look = BadgeLook::Error;
+                    self.sessions.insert(session_id.clone(), BotRunState::Error);
+                    self.recompute_look();
                     self.dirty = true;
                     toast = Some(BadgeAction::push_ui(DaemonPush::ShowToast {
                         anchor: self.anchor_rect(),
@@ -376,7 +415,7 @@ impl NativeBadge {
                     }));
                 }
                 SessionEvent::Done { session_id, title } => {
-                    self.running_sessions.remove(session_id);
+                    self.sessions.insert(session_id.clone(), BotRunState::Done);
                     self.done_clear_at = Some(
                         Instant::now() + Duration::from_secs(self.config.done_toast_secs.max(3)),
                     );
@@ -398,7 +437,7 @@ impl NativeBadge {
                     }
                 }
                 SessionEvent::Removed { session_id } => {
-                    self.running_sessions.remove(session_id);
+                    self.sessions.remove(session_id);
                     self.recompute_look();
                     self.dirty = true;
                 }
@@ -495,9 +534,8 @@ impl NativeBadge {
 
     pub fn on_backend_disabled(&mut self, backend: BackendId) {
         if backend == BackendId::Dsh {
-            self.running_sessions.clear();
-            self.dsh_connected = false;
-            self.dsh_error = false;
+            self.sessions.clear();
+            self.bridge = None;
         }
         self.bot_states.retain(|(b, _), _| *b != backend);
         self.recompute_look();
@@ -532,13 +570,15 @@ impl NativeBadge {
             self.dirty = true;
         }
         if self.dragging {
-            let (screen_w, screen_h) = outputs.primary_size();
-            let max_x = (screen_w - self.surface.logical_w).max(0);
-            let max_y = (screen_h - self.surface.logical_h).max(0);
-            let nx = (f64::from(self.surface.margin_left) + dx).round() as i32;
-            let ny = (f64::from(self.surface.margin_top) + dy).round() as i32;
-            self.surface
-                .set_position(nx.clamp(0, max_x), ny.clamp(0, max_y));
+            let size = self.config.size.clamp(36, 96);
+            let x = f64::from(self.press_origin.0) + dx;
+            let y = f64::from(self.press_origin.1) + dy;
+            let half = f64::from(size) / 2.0;
+            if let Some((index, out)) = outputs.nearest_or_first(x + half, y + half) {
+                let global =
+                    gd::clamp_badge_to_area(out.rect(), (x.round() as i32, y.round() as i32), size);
+                self.place(outputs, index, gd::badge_local_in_area(out.rect(), global));
+            }
             self.drag_moved = true;
         }
     }
@@ -554,6 +594,8 @@ impl NativeBadge {
                 BTN_LEFT => {
                     self.press_started = Some(Instant::now());
                     self.press_surface_xy = self.pointer_xy;
+                    let (x, y, _, _) = self.anchor_rect();
+                    self.press_origin = (x, y);
                     self.dragging = false;
                     self.drag_moved = false;
                 }
@@ -566,8 +608,8 @@ impl NativeBadge {
                 BTN_RIGHT => {
                     let items = build_badge_context_menu(dsh_main_available);
                     let anchor = (
-                        self.surface.margin_left + self.pointer_xy.0.round() as i32,
-                        self.surface.margin_top + self.pointer_xy.1.round() as i32,
+                        self.anchor_rect().0 + self.pointer_xy.0.round() as i32,
+                        self.anchor_rect().1 + self.pointer_xy.1.round() as i32,
                     );
                     return Some(BadgeAction::push_ui(DaemonPush::ShowContextMenu {
                         anchor,
@@ -580,26 +622,13 @@ impl NativeBadge {
             return None;
         }
 
-        if button == BTN_LEFT {
-            let was_dragging = self.dragging;
-            let moved = self.drag_moved;
-            self.press_started = None;
-            self.dragging = false;
-            self.drag_moved = false;
-            if was_dragging || moved {
+        if button == BTN_LEFT && self.press_started.take().is_some() {
+            self.surface.end_grab();
+            if self.dragging || self.drag_moved {
+                self.dragging = false;
+                self.drag_moved = false;
                 self.dirty = true;
-                let x = self.surface.margin_left;
-                let y = self.surface.margin_top;
-                self.config.pos_x = x;
-                self.config.pos_y = y;
-                if let Ok(path) = config::config_path() {
-                    let _ = config::save_widget_position_on_monitor(
-                        &path,
-                        Some(&self.surface.output_key),
-                        x,
-                        y,
-                    );
-                }
+                self.save_position();
                 return None;
             }
             return Some(BadgeAction::push_ui(DaemonPush::TogglePrompt {
@@ -629,6 +658,7 @@ impl NativeBadge {
         if let Some(deadline) = self.done_clear_at {
             if now >= deadline {
                 self.done_clear_at = None;
+                self.sessions.retain(|_, s| *s != BotRunState::Done);
                 self.bot_states
                     .retain(|_, s| !matches!(s, BotRunState::Done));
                 self.recompute_look();
@@ -720,6 +750,18 @@ fn build_badge_context_menu(dsh_main_available: bool) -> Vec<MenuItemDto> {
         separator: false,
         children: Vec::new(),
     });
+    for (label, action) in [
+        (i18n::t("wt.prompt.big_bang"), "badge:big_bang"),
+        (i18n::t("wt.widget.menu_reset"), "badge:reset"),
+    ] {
+        items.push(MenuItemDto {
+            label,
+            action: Some(action.to_owned()),
+            checked: false,
+            separator: false,
+            children: Vec::new(),
+        });
+    }
     items.push(MenuItemDto {
         label: i18n::t("wt.tray.menu_settings"),
         action: Some("badge:open_settings".to_owned()),
@@ -848,4 +890,36 @@ fn load_icon_png(path: &str) -> Option<cairo::ImageSurface> {
     }
     let mut file = std::fs::File::open(trimmed).ok()?;
     cairo::ImageSurface::create_from_png(&mut file).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_precedes_input_work_done_and_connection_state() {
+        use BotRunState::{Done, Error, NeedsInput, Working};
+        let states = [Error, NeedsInput, Working, Done];
+        for (start, expected) in [
+            BadgeLook::Error,
+            BadgeLook::NeedsInput,
+            BadgeLook::Working,
+            BadgeLook::Done,
+            BadgeLook::Connecting,
+        ].into_iter().enumerate() {
+            let active = states[start..].iter().copied();
+            assert_eq!(aggregate_look(Some(BadgeLook::Connecting), active.clone().rev()), expected);
+            assert_eq!(aggregate_look(Some(BadgeLook::Error), active), BadgeLook::Error);
+        }
+        assert_eq!(aggregate_look(None, std::iter::empty()), BadgeLook::Idle);
+    }
+
+    #[test]
+    fn badge_menu_keeps_actions_without_dsh() {
+        let items = build_badge_context_menu(false);
+        let actions: Vec<_> = items.iter().filter_map(|item| item.action.as_deref()).collect();
+        assert!(!actions.contains(&"badge:open_main"));
+        assert!(actions.contains(&"badge:big_bang"));
+        assert!(actions.contains(&"badge:reset"));
+    }
 }
