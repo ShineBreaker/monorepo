@@ -274,9 +274,21 @@ template rendering.")
                 ;; %nosdshell-version; keep the quickshell part in sync with
                 ;; quickshell-nosd-git above.  The MALLOC block mirrors the wrapper
                 ;; the flake's package.nix generates — the fork binary
-                ;; mallopts the same defaults in-process, so the env vars are
-                ;; the user-facing override path (glibc reads them at startup,
-                ;; hence before exec).
+                ;; mallopts the same defaults in-process.
+                ;;
+                ;; Known blind spot, measured: quickshell-nosd-git links
+                ;; libjemalloc.so.2 (DT_NEEDED), which interposes malloc, so
+                ;; these three glibc knobs never reach the allocator the shell
+                ;; actually uses. jemalloc reads MALLOC_CONF at startup instead.
+                ;; An isolated A/B of MALLOC_CONF=background_thread:true,
+                ;; dirty_decay_ms:1000,muzzy_decay_ms:0,narenas:2,
+                ;; oversize_threshold:4194304 against unset measured idle RSS
+                ;; 627.6/616.8 vs 628.8/659.6 MB and PSS 520.6/509.8 vs
+                ;; 522.0/552.8 MB — inside the run-to-run spread, i.e. no
+                ;; measurable effect — so no MALLOC_CONF is baked in and a user
+                ;; who wants to tune sets it in the environment. The glibc lines
+                ;; stay: they cost nothing and the fork mallopts the same values.
+                ;; (glibc reads MALLOC_* at startup, hence before exec.)
                 (with-output-to-file script
                   (lambda ()
                     (format #t "~

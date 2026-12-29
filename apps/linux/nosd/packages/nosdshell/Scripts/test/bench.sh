@@ -277,6 +277,12 @@ sleep 6
 # --- metrics 3..9: the idle window --------------------------------------------
 # Nothing in here talks to the shell: it reads /proc and the shell's own log,
 # both passively. Definitions are in the header comment.
+#
+# The shell links libjemalloc.so.2, so jemalloc's MALLOC_CONF — not glibc's
+# MALLOC_ARENA_MAX/… — is the knob that can move the memory metrics. Nothing is
+# baked in here: the A/B run for Phase 0 measured no effect inside the run-to-run
+# spread. Echo whatever the caller set so a comparison run documents itself.
+echo "allocator env: MALLOC_CONF=${MALLOC_CONF:-<unset>} MALLOC_ARENA_MAX=${MALLOC_ARENA_MAX:-<unset>} MALLOC_MMAP_THRESHOLD_=${MALLOC_MMAP_THRESHOLD_:-<unset>}" >&2
 IDLE_WINDOW="${NOSD_BENCH_IDLE_WINDOW:-5}"
 python3 - "$QS_PID" "$IDLE_WINDOW" "$LOG" > "$WORK/idle-metrics.txt" <<'PYIDLE' || { echo "FATAL: idle sampling failed" >&2; exit 1; }
 import os, re, sys, time
