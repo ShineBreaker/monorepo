@@ -76,7 +76,7 @@ Keeping a full browser window open all day just to check on your local `dsh web`
     <td width="50%" valign="top">
       <h3>🔔 System Tray &amp; Bilingual UI</h3>
       <p>
-        Registers a native <code>StatusNotifierItem</code> tray icon with Settings, Quick prompt, Reconnect and Quit items; <em>Open DSH frontend</em> is shown when the DSH backend is enabled and the configured frontend is supported. Ships with <strong>English</strong> and <strong>简体中文</strong> interfaces (or follow the system locale, applied on restart); <code>ui.language</code> defaults to <code>zh-CN</code>.
+        Registers a native <code>StatusNotifierItem</code> tray icon with Settings, Quick prompt, Reconnect and Quit items; <em>Open DSH frontend</em> is shown when the DSH backend is enabled and the configured frontend is supported. Ships with <strong>English</strong> and <strong>简体中文</strong> interfaces (or follow the system locale, applied live); <code>ui.language</code> defaults to <code>zh-CN</code>.
       </p>
     </td>
   </tr>
@@ -145,7 +145,7 @@ Technical details, configuration keys, and developer workflows live in focused g
 | :--- | :--- |
 | [User Guide](../../../docs/bot-glance/GUIDE.md) | Installation, setup flow, DSH login flow, multi-backend settings, controls, CLI flags, Wayland/niri rules, and known limitations |
 | [Configuration & Plugin](../../../docs/bot-glance/CONFIGURATION.md) | Current `config.toml` reference (including `[backends]`), hot-reload vs restart rules, language resolution, and plugin ownership boundaries |
-| [Native Desktop Pet](../../../docs/bot-glance/DESKTOP_PET.md) | Asset discovery, pet packs, GStreamer playback, Wayland input shaping, physics, and resource footprint |
+| [Native Desktop Pet](../../../docs/bot-glance/DESKTOP_PET.md) | Asset discovery, pet packs, single-threaded `libvpx` VP9-alpha playback, Wayland input shaping, physics, and resource footprint |
 | [Pet lines file](../../../docs/bot-glance/PET_LINES.md) | Writing your own lines JSON: scenes, variables, random pools, silence/override rules, limits, and troubleshooting |
 | [Development & Verification](../../../docs/bot-glance/DEVELOPMENT.md) | Guix dev shell, `justfile` recipes, static gates, i18n checks, and live Wayland testing |
 | [Architecture Map](../../../docs/bot-glance/engineering/ARCHITECTURE.md) | Runtime topology, multi-backend state ownership, and module boundaries |

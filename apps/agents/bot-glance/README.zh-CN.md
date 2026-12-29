@@ -76,7 +76,7 @@
     <td width="50%" valign="top">
       <h3>🔔 系统托盘与中英双语</h3>
       <p>
-        提供标准 <code>StatusNotifierItem</code> 托盘图标与菜单（设置中心、快捷输入、立即重连、退出）；「打开 DSH 前端」仅在 DSH 后端打开且所选前端受支持时显示。界面支持<strong>简体中文</strong>与 <strong>English</strong>（可选跟随系统，重启生效）；<code>ui.language</code> 默认值为 <code>zh-CN</code>。
+        提供标准 <code>StatusNotifierItem</code> 托盘图标与菜单（设置中心、快捷输入、立即重连、退出）；「打开 DSH 前端」仅在 DSH 后端打开且所选前端受支持时显示。界面支持<strong>简体中文</strong>与 <strong>English</strong>（可选跟随系统，即时生效）；<code>ui.language</code> 默认值为 <code>zh-CN</code>。
       </p>
     </td>
   </tr>
@@ -105,7 +105,7 @@ just app-build          # 编译产物位于 target/release/bot-glance
 bot-glance
 ```
 
-启动后先以悬浮徽章或原生桌宠常驻，不会自动打开主窗口（`main_window.open_on_startup` 默认 `false`）。按需配置：
+启动后先以悬浮徽章或原生桌宠常驻，不会自动打开主窗口（`dsh.open_on_startup` 默认 `false`）。按需配置：
 
 1. 执行 `bot-glance --open-settings` 打开**四页原生设置中心**：在**连接**页管理 Alma / DSH 后端与插件，在**桌宠与交互**页选择形态、下载素材（`dsh-pet` v0.4.14）、配置台词与交互参数，在**额度提醒**页配置 Magpie / AI UsageBar 提醒，在**通用**页即时切换界面语言与 DSH 启动偏好。
 2. 需要 DSH 工作区时执行 `bot-glance --open-main`，或用 `--open-session <ID>` 直达会话；首次配置与登录流程由独立 `dsh-glance` 前端负责。
@@ -145,7 +145,7 @@ bot-glance --quit               # 优雅退出常驻进程
 | :--- | :--- |
 | [使用指南（User Guide）](../../../docs/bot-glance/GUIDE.md) | 安装打包、设置与凭据、多后端与设置中心、桌面伴侣操作、CLI 与 Wayland/niri 集成、已知限制 |
 | [配置与插件参考（Configuration & Plugin）](../../../docs/bot-glance/CONFIGURATION.md) | `config.toml` 全字段表（含 `[backends]`）、热重载规则、语言探测优先级、DSH 外观插件路由 |
-| [原生桌宠说明（Native Desktop Pet）](../../../docs/bot-glance/DESKTOP_PET.md) | 素材查找顺序、pet pack、GStreamer 解码与输入区裁剪、物理交互、资源占用 |
+| [原生桌宠说明（Native Desktop Pet）](../../../docs/bot-glance/DESKTOP_PET.md) | 素材查找顺序、pet pack、单线程 `libvpx` VP9-alpha 解码与输入区裁剪、物理交互、资源占用 |
 | [开发与验证（Development & Verification）](../../../docs/bot-glance/DEVELOPMENT.md) | Guix 开发环境、`justfile` 指令、代码门禁、i18n 检查与真机测试 |
 | [当前架构地图（Architecture Map）](../../../docs/bot-glance/engineering/ARCHITECTURE.md) | 运行时模块拓扑、多后端状态所有权与边界约定 |
 

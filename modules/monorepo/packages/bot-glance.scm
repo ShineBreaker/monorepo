@@ -4,7 +4,8 @@
 
 ;;; bot-glance 的开发期包定义（monorepo channel 的模块，源码取当前检出）：
 ;;; 双进程 Cargo Workspace（零 GTK 常驻守护进程 `bot-glance` + 按需 GTK4 前端 `bot-glance-ui`）。
-;;; 彻底移除 WebKitGTK 6.0、GStreamer 四件套、oniguruma 与 zstd，闭包体积减少约 90%。
+;;; 彻底移除直接依赖的 WebKitGTK 6.0、GStreamer 四件套、oniguruma 与 zstd：
+;;; 守护进程运行闭包仅 ~212 MiB，包本体 9.5 MiB（整包闭包受上游 gtk-4 默认媒体依赖支配）。
 
 (define-module (monorepo packages bot-glance)
   #:use-module (ice-9 rdelim)
@@ -28,6 +29,13 @@
   #:use-module (gnu packages video))
 
 (define %source-dir (project-directory "apps/agents/bot-glance"))
+(define %dsh-i18n-dir (project-directory "packages/rust/dsh-i18n"))
+
+(define %dsh-i18n-source
+  (local-file %dsh-i18n-dir
+              "dsh-i18n-src"
+              #:recursive? #t
+              #:select? (tracked-file-predicate %dsh-i18n-dir)))
 
 (define %cargo-inputs
   (cargo-inputs-from-lockfile (in-vicinity %source-dir "Cargo.lock")))
@@ -71,6 +79,14 @@
                   (guix build utils))
       #:phases
       #~(modify-phases %standard-phases
+          ;; 补齐 monorepo 共享 Rust crate（与 tooling/scripts/archive-release-source.py 同口径）。
+          (add-before 'configure 'vendor-shared-crates
+            (lambda _
+              (mkdir-p "vendor/dsh-i18n")
+              (copy-recursively #$%dsh-i18n-source "vendor/dsh-i18n")
+              (substitute* "crates/bot-glance-core/Cargo.toml"
+                (("../../../../../packages/rust/dsh-i18n")
+                 "../../vendor/dsh-i18n"))))
           (add-after 'install 'install-desktop-file
             (lambda* (#:key outputs #:allow-other-keys)
               (let* ((out (assoc-ref outputs "out"))
