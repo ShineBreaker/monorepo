@@ -19,7 +19,6 @@
 #   settings, session-menu, notification,
 #   osd-volume, audio-panel, network-panel, bluetooth-panel, battery-panel,
 #   calendar-panel, media-panel, system-monitor, notification-history,
-#   notification-cache,
 #   wallpaper, wallpaper-panel, dock, lockscreen
 #   taskbar additionally emits a strip crop beside the full shot (below).
 #   idle-inhibit is off the default set (needs its own seed): Keep Awake must
@@ -30,6 +29,10 @@
 #   while inhibited, or never fires after the inhibitor is released.
 #   dark-mode-system is off the default set too: it needs NOSD_FAKE_PORTAL=1
 #   to fake the xdg desktop portal's colour-scheme response.
+#   notification-cache is off the default set (own history seed): it seeds
+#   history rows that share one cached notification PNG, and cc-notif-groups
+#   clicks clear-all, which would wipe them before the scene ran. Run it on its
+#   own:  ./verify.sh <run> --scenes notification-cache
 #   plus settings-tab scenes (open the settings panel on a specific tab,
 #   names follow the openTab alias map in ControlCenterModules.qml):
 #   settings-general, settings-userinterface, settings-audio,
@@ -203,7 +206,7 @@ cc-quick-bluetooth cc-quick-vpn cc-quick-basic cc-quick-cards
 cc-collapse cc-geom settings-cc-pages
 settings edge-fade session-menu notification
 osd-volume osd-brightness audio-panel network-panel bluetooth-panel
-battery-panel battery-panel-toggles calendar-panel media-panel system-monitor notification-history notification-cache
+battery-panel battery-panel-toggles calendar-panel media-panel system-monitor notification-history
 settings-general settings-userinterface settings-audio settings-colorscheme
 settings-dock settings-launcher settings-wallpaper settings-notifications
 settings-osd settings-about settings-advanced settings-connections
@@ -224,7 +227,7 @@ if [ -n "$SCENES_ARG" ]; then
   # pass any requested ones through in the order given.
   for s in $WANTED; do
     case "$s" in
-      settings-*/*|settings-scroll-*|settings-themeswitch|settings-search|settings-combo|settings-combo-scheme|settings-subpage|settings-templates|settings-reset|dock-fullscreen|dock-battery-wheel|dock-context-menu|dock-widget-settings|taskbar-settings-write|taskbar-add-widgets|efficient-taskbar|fashion-dock|dark-mode-system|idle-inhibit|usb-panel|motion-*) [[ " $SELECTED " == *" $s "* ]] || SELECTED="$SELECTED $s" ;;
+      settings-*/*|settings-scroll-*|settings-themeswitch|settings-search|settings-combo|settings-combo-scheme|settings-subpage|settings-templates|settings-reset|dock-fullscreen|dock-battery-wheel|dock-context-menu|dock-widget-settings|taskbar-settings-write|taskbar-add-widgets|efficient-taskbar|fashion-dock|dark-mode-system|idle-inhibit|usb-panel|notification-cache|motion-*) [[ " $SELECTED " == *" $s "* ]] || SELECTED="$SELECTED $s" ;;
     esac
   done
 else
@@ -386,6 +389,7 @@ export XDG_CURRENT_DESKTOP=sway
 
 SWAY_PID=""; QS_PID=""; PW_PID=""; WP_PID=""
 FOOT_PIDS=""; FPORTAL_PID=""; VHOLD_PID=""
+NOTIF_SRC_DIR=""
 cleanup() {
   [ -n "$QS_PID" ]   && { qs -p "$REPO" kill 2>/dev/null; kill "$QS_PID" 2>/dev/null; }
   [ -n "$VHOLD_PID" ] && kill "$VHOLD_PID" 2>/dev/null
@@ -394,6 +398,8 @@ cleanup() {
   [ -n "$SWAY_PID" ] && { swaymsg exit 2>/dev/null; kill "$SWAY_PID" 2>/dev/null; }
   [ -n "$FPORTAL_PID" ] && kill "$FPORTAL_PID" 2>/dev/null
   for P in $FOOT_PIDS; do kill "$P" 2>/dev/null; done
+  # Notification source images seeded under /tmp for the cache scene.
+  [ -n "$NOTIF_SRC_DIR" ] && rm -rf "$NOTIF_SRC_DIR"
 }
 trap cleanup EXIT
 
@@ -455,12 +461,37 @@ if [ -n "${NOSD_FAKE_PORTAL:-}" ]; then
   echo "NOSD_FAKE_PORTAL set: initial color-scheme=$NOSD_FAKE_PORTAL"
 fi
 
+# --- notification history seed (NOSD_NOTIF_HISTORY_FILE) ------------------
+# NotificationService reads its persistence file once at startup (Services/
+# System/NotificationService.qml), so a run can only seed ONE history. Two scene
+# groups need rows notify-send cannot produce:
+#   cc-notif-groups / cc-notif-focus: multi-day, multi-app rows for the day
+#     buckets and per-app grouping. cc-notif-groups clicks clear-all, which
+#     wipes the model and rewrites the file.
+#   notification-cache: two rows sharing one cached PNG (aged past the 15-day
+#     prune), one row whose cachedImage file is gone, plus an unreferenced stale
+#     file and an over-cap trigger for the cache prunes.
+# The cache seed therefore only touches NOSD_NOTIF_HISTORY_FILE in a run that
+# does NOT include the grouping scenes, and asking for both fails fast instead
+# of silently handing cc-notif-groups the wrong history (its clear-all would
+# also wipe the cache rows before the cache scene ran).
+NOTIF_GROUP_SCENES=0
+NOTIF_CACHE_SCENES=0
+[[ " $SELECTED " == *" cc-notif-groups "* || " $SELECTED " == *" cc-notif-focus "* ]] && NOTIF_GROUP_SCENES=1
+[[ " $SELECTED " == *" notification-cache "* ]] && NOTIF_CACHE_SCENES=1
+if [ "$NOTIF_GROUP_SCENES" = 1 ] && [ "$NOTIF_CACHE_SCENES" = 1 ]; then
+  echo "FATAL: notification-cache needs its own history seed and cannot share a run with cc-notif-groups/cc-notif-focus (their clear-all wipes the seeded cache rows). Run them separately:" >&2
+  echo "  verify.sh <run> --scenes notification-cache" >&2
+  echo "  verify.sh <run>   # default suite" >&2
+  exit 2
+fi
+
 # cc-notif-groups: the page's day buckets and per-app grouping need history
 # entries that notify-send can't produce (yesterday/earlier timestamps,
 # several app names). Seed the persistence file the service reads via
 # NOSD_NOTIF_HISTORY_FILE (Services/System/NotificationService.qml) before
 # qs starts, with times relative to launch.
-if [[ " $SELECTED " == *" cc-notif-groups "* || " $SELECTED " == *" cc-notif-focus "* ]]; then
+if [ "$NOTIF_GROUP_SCENES" = 1 ]; then
   export NOSD_NOTIF_HISTORY_FILE="$WORK/notification-history.json"
   python3 - "$NOSD_NOTIF_HISTORY_FILE" <<'PYEOF'
 import json,sys,time
@@ -494,47 +525,69 @@ fi
 # do share ONE <hash>.png in the notifications cache directory. Seed two
 # history rows that point at the same cached PNG and age it past the 15-day
 # cache prune, so the eviction path runs deterministically at boot; a second,
-# unreferenced stale file proves the prune itself still happens. The scene also
-# drives the production pipeline (notify-send -> queueImage) for the clear path.
-if [[ " $SELECTED " == *" notification-cache "* ]]; then
+# unreferenced stale file proves the prune itself still happens; a third row
+# carries a cachedImage whose file is gone (a persisted path that outlived its
+# PNG) with a real original image behind it. The scene also drives the
+# production pipeline (notify-send -> queueImage) for the clear path.
+if [ "$NOTIF_CACHE_SCENES" = 1 ]; then
   export NOSD_NOTIF_HISTORY_FILE="$WORK/notification-history-cache.json"
   # Canonical single-slash path: Settings.cacheDir already ends with "/", so
   # ImageCacheService.notificationsDir is "$WORK/cache/nosdshell/images/notifications/".
   NOTIF_CACHE_DIR="$WORK/cache/nosdshell/images/notifications"
   mkdir -p "$NOTIF_CACHE_DIR"
-  SHARED_SRC="$WORK/notif-cache-shared.png"
-  LIVE_SRC="$WORK/notif-cache-live.png"
-  convert -size 64x64 xc:'#3b6ea5' "$SHARED_SRC"
-  convert -size 64x64 xc:'#a53b3b' "$LIVE_SRC"
+  # The notification source images must live under /tmp: ImageCacheService only
+  # caches temporary paths (isTemporaryPath), so a source inside a custom
+  # NOSD_VERIFY_DIR outside /tmp would be served as-is and never cached. Removed
+  # by the cleanup trap.
+  NOTIF_SRC_DIR=$(mktemp -d /tmp/nosd-notif-src-XXXXXX)
+  SHARED_SRC="$NOTIF_SRC_DIR/shared.png"
+  LIVE_SRC="$NOTIF_SRC_DIR/live.png"
+  FALLBACK_SRC="$NOTIF_SRC_DIR/fallback.png"
+  # Pillow, not `convert`: the harness ships python-pillow and must not assume
+  # an ImageMagick 6 binary name (IM 7 has only `magick`).
+  python3 - "$SHARED_SRC" "$LIVE_SRC" "$FALLBACK_SRC" <<'PYEOF'
+import sys
+from PIL import Image
+for path, rgb in zip(sys.argv[1:], [(0x3b, 0x6e, 0xa5), (0xa5, 0x3b, 0x3b), (0x2f, 0x8f, 0x46)]):
+    Image.new("RGB", (64, 64), rgb).save(path)
+PYEOF
+  # Keys are sha256 of the notification image URI: a file:// source keeps
+  # Quickshell's notification image a file URI (a bare path is rewritten to
+  # image://icon/<path>), so the production cache key is sha256("file://" + path).
   SHARED_HASH=$(printf '%s' "$SHARED_SRC" | sha256sum | cut -d' ' -f1)
-  # A file:// source keeps Quickshell's notification image a file URI (a bare
-  # path is rewritten to image://icon/<path>), so the production cache key stays
-  # sha256("file://" + path) and the pipeline copies the temp file into cache.
   LIVE_URI="file://$LIVE_SRC"
   LIVE_HASH=$(printf '%s' "$LIVE_URI" | sha256sum | cut -d' ' -f1)
+  DEAD_HASH=$(printf '%s' "file://$NOTIF_SRC_DIR/dead.png" | sha256sum | cut -d' ' -f1)
   ORPHAN_HASH=$(printf '%s' "$WORK/notif-cache-orphan.png" | sha256sum | cut -d' ' -f1)
   cp "$SHARED_SRC" "$NOTIF_CACHE_DIR/$SHARED_HASH.png"
   cp "$SHARED_SRC" "$NOTIF_CACHE_DIR/$ORPHAN_HASH.png"
   touch -d '20 days ago' "$NOTIF_CACHE_DIR/$SHARED_HASH.png" "$NOTIF_CACHE_DIR/$ORPHAN_HASH.png"
   # A sparse blob over the 2 GiB cap makes pruneCacheBySize run on the same
-  # boot: today that sweep also unlinks the aged notification PNG a history row
+  # boot: that sweep must not unlink the aged notification PNG a history row
   # still renders. Sparse, so it costs no disk.
   mkdir -p "$NOSD_CACHE_DIR/images/wallpapers/large"
   truncate -s 2300M "$NOSD_CACHE_DIR/images/wallpapers/large/prune-trigger.png"
-  python3 - "$NOSD_NOTIF_HISTORY_FILE" "$NOTIF_CACHE_DIR/$SHARED_HASH.png" <<'PYEOF'
+  python3 - "$NOSD_NOTIF_HISTORY_FILE" "$NOTIF_CACHE_DIR/$SHARED_HASH.png" \
+    "$NOTIF_CACHE_DIR/$DEAD_HASH.png" "file://$FALLBACK_SRC" <<'PYEOF'
 import json,sys,time
 now=int(time.time()*1000)
 cached="file://"+sys.argv[2]
-def row(i,app,s,b,ts):
-    return {"id":"cache-shared-%d" % i,"summary":s,"body":b,"appName":app,
-            "urgency":1,"timestamp":ts,"originalImage":"",
-            "cachedImage":cached,"actionsJson":"[]","originalId":i}
-# Distinct app names keep the two rows ungrouped, so both icons render.
-items=[row(1,"verify-alpha","Shared cache A","Two rows share one cached PNG.",now-60000),
-       row(2,"verify-beta","Shared cache B","The second row still renders that file.",now-120000)]
+dead="file://"+sys.argv[3]
+fallback=sys.argv[4]
+def row(i,app,s,b,ts,cached_image,original):
+    return {"id":"cache-shared-%d" % i if i < 3 else "cache-dead-1",
+            "summary":s,"body":b,"appName":app,
+            "urgency":1,"timestamp":ts,"originalImage":original,
+            "cachedImage":cached_image,"actionsJson":"[]","originalId":i}
+# Distinct app names keep the rows ungrouped, so every icon renders. Row 3
+# keeps a cachedImage whose PNG does not exist: the row must fall back to its
+# original image instead of persisting a dead file path.
+items=[row(1,"verify-alpha","Shared cache A","Two rows share one cached PNG.",now-60000,cached,""),
+       row(2,"verify-beta","Shared cache B","The second row still renders that file.",now-120000,cached,""),
+       row(3,"verify-gamma","Dead cache path","Its cached PNG was cleared by a build.",now-180000,dead,fallback)]
 json.dump({"notifications":items},open(sys.argv[1],"w"))
 PYEOF
-  echo "notification-cache: seeded shared=$SHARED_HASH live=$LIVE_HASH orphan=$ORPHAN_HASH"
+  echo "notification-cache: seeded shared=$SHARED_HASH live=$LIVE_HASH dead=$DEAD_HASH orphan=$ORPHAN_HASH"
 fi
 
 QT_LOGGING_RULES="${NOSD_QT_LOGGING:-}" qs -p "$REPO" > "$LOG" 2>&1 &
@@ -1987,14 +2040,32 @@ PYEOF
     media-panel)          toggle media toggle 1.5 media-panel ;;
     system-monitor)       toggle systemMonitor toggle 1.5 system-monitor ;;
     notification-history) toggle notifications toggleHistory 1.5 notification-history ;;
-    # Shared notification image cache lifecycle. The seeding block above wrote
-    # two history rows that share one cached PNG (aged past the 15-day prune)
-    # plus one unreferenced stale file. Every deletion path — cache eviction,
-    # single-row removal, history clear — must keep the PNG while a history
-    # row, a live popup or an in-flight cache request still needs it, and the
-    # last consumer leaving must unlink it. Icons are cropped from the scene
-    # tree (debug findAll notifIcon), never from guessed pixel coordinates.
-    notification-cache)  # 1. cache eviction: the orphan goes, the shared file stays.
+    # Shared notification image cache lifecycle (own seed, see the bootstrap
+    # block above). The seeded history holds two rows sharing ONE cached PNG
+    # (aged past the 15-day prune) and one row whose cachedImage file is gone;
+    # an unreferenced stale file and an over-cap trigger drive both cache
+    # prunes. Every deletion path — cache eviction, single-row removal, history
+    # clear — must keep a PNG while a history row, a live popup or an in-flight
+    # cache request still needs it, and the last consumer leaving must unlink
+    # it. Icon boxes come from the scene tree (debug findAll notifIcon), never
+    # from guessed pixel coordinates.
+    notification-cache)
+                          # 0. A cachedImage whose file is gone must not stay on
+                          # the persisted row: NotificationService falls back to
+                          # the original image and persists that fallback.
+                          DEAD_ROWS=$(qs -p "$REPO" ipc call notifications getHistory 2>/dev/null \
+                            | python3 -c "import json,sys; print(sum(1 for r in json.load(sys.stdin) if r.get('cachedImage','').endswith('$DEAD_HASH.png')))" \
+                            2>/dev/null || echo "?")
+                          echo "notification-cache: rows still pointing at the missing $DEAD_HASH.png=$DEAD_ROWS"
+                          [ "$DEAD_ROWS" = 0 ] \
+                            || { echo "FAIL notification-cache: persisted history still carries a cachedImage path whose file does not exist (rows=$DEAD_ROWS)"; SCENE_FAIL=1; }
+                          DEAD_WARNS=$(grep -c "$DEAD_HASH.png" "$LOG" 2>/dev/null || true)
+                          echo "notification-cache: log lines naming the missing $DEAD_HASH.png=$DEAD_WARNS"
+                          [ "${DEAD_WARNS:-0}" -eq 0 ] \
+                            || { echo "FAIL notification-cache: a row tried to load the missing cached image ($DEAD_WARNS log lines)"; SCENE_FAIL=1; }
+                          # 1. cache eviction: the stale orphan goes and the
+                          # 2.3 GiB trigger is pruned; the shared PNG two history
+                          # rows still render has to survive both.
                           for _ in $(seq 1 30); do
                             [ ! -e "$NOTIF_CACHE_DIR/$ORPHAN_HASH.png" ] \
                               && [ ! -e "$NOSD_CACHE_DIR/images/wallpapers/large/prune-trigger.png" ] && break
@@ -2009,10 +2080,9 @@ PYEOF
                           call notifications toggleHistory 1.5
                           sleep 1
                           shot notification-cache-history
-                          : > "$WORK/logs/notification-cache-icons.txt"
                           qs -p "$REPO" ipc call debug findAll cc-HEADLESS-1 notifIcon \
-                            >> "$WORK/logs/notification-cache-icons.txt" 2>&1
-                          ICON_BOXES=$(python3 - "$WORK/logs/notification-cache-icons.txt" <<'PYEOF'
+                            > "$WORK/logs/notification-cache-tree.txt" 2>&1
+                          ICON_BOXES=$(python3 - "$WORK/logs/notification-cache-tree.txt" <<'PYEOF'
 import re, sys
 boxes = []
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
@@ -2026,27 +2096,53 @@ PYEOF
 )
                           [ -n "$ICON_BOXES" ] \
                             || { echo "FAIL notification-cache: no notifIcon item in the open history list"; SCENE_FAIL=1; }
-                          SEEDED_ICONS=0
-                          for box in $ICON_BOXES; do
-                            magenta=$(convert "$OUT/notification-cache-history.png" -crop "$box" +repage \
-                              -fx 'r > 0.7 && b > 0.7 && g < 0.35 ? 1 : 0' -format '%[fx:mean]' info:)
-                            # #3b6ea5 is the seeded cached PNG: a row that still
-                            # has its file shows it, a dangling row leaves the
-                            # empty card surface behind (the scene may share the
-                            # list with rows from earlier scenes, so match by
-                            # colour and require both seeded rows to show up).
-                            src=$(convert "$OUT/notification-cache-history.png" -crop "$box" +repage \
-                              -fx 'abs(r-0.231) < 0.15 && abs(g-0.431) < 0.15 && abs(b-0.647) < 0.15 ? 1 : 0' \
-                              -format '%[fx:mean]' info:)
-                            echo "notification-cache: icon $box magenta_fraction=$magenta source_fraction=$src"
-                            awk -v f="$magenta" 'BEGIN { exit !(f + 0 > 0.05) }' \
-                              && { echo "FAIL notification-cache: history icon $box rendered a magenta checkerboard (fraction=$magenta)"; SCENE_FAIL=1; }
-                            awk -v f="$src" 'BEGIN { exit !(f + 0 >= 0.4) }' \
-                              && SEEDED_ICONS=$((SEEDED_ICONS + 1))
-                          done
-                          echo "notification-cache: icons rendering the shared PNG=$SEEDED_ICONS (want 2)"
-                          [ "$SEEDED_ICONS" -ge 2 ] \
-                            || { echo "FAIL notification-cache: the two history rows sharing $SHARED_HASH.png are not both rendering it (matching icons=$SEEDED_ICONS)"; SCENE_FAIL=1; }
+                          # Pixels with Pillow, not ImageMagick: the harness ships
+                          # python-pillow and must not assume an ImageMagick 6
+                          # `convert` binary name (IM 7 only has `magick`).
+                          # #3b6ea5 = shared cached PNG both rows render,
+                          # #2f8f46 = original image the row with the missing
+                          # cached file falls back to, magenta = Quickshell's
+                          # missing-pixmap checkerboard.
+                          python3 - "$OUT/notification-cache-history.png" $ICON_BOXES \
+                            > "$WORK/logs/notification-cache-icons.txt" <<'PYEOF'
+import re, sys
+from PIL import Image
+shot = Image.open(sys.argv[1]).convert("RGB")
+def near(px, rgb, tol=40):
+    return all(abs(px[i] - rgb[i]) <= tol for i in range(3))
+shared = fallback = magenta = 0
+for box in sys.argv[2:]:
+    m = re.match(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)$", box)
+    if not m:
+        continue
+    w, h, x, y = (int(v) for v in m.groups())
+    pixels = list(shot.crop((x, y, x + w, y + h)).getdata())
+    if not pixels:
+        continue
+    total = float(len(pixels))
+    f_shared = sum(1 for p in pixels if near(p, (0x3b, 0x6e, 0xa5))) / total
+    f_fallback = sum(1 for p in pixels if near(p, (0x2f, 0x8f, 0x46))) / total
+    f_magenta = sum(1 for p in pixels if p[0] > 180 and p[2] > 180 and p[1] < 90) / total
+    print("notification-cache: icon %s shared=%.3f fallback=%.3f magenta=%.3f"
+          % (box, f_shared, f_fallback, f_magenta))
+    if f_shared >= 0.4:
+        shared += 1
+    if f_fallback >= 0.4:
+        fallback += 1
+    if f_magenta > 0.05:
+        magenta += 1
+print("notification-cache: summary shared_icons=%d fallback_icons=%d magenta_icons=%d" % (shared, fallback, magenta))
+PYEOF
+                          cat "$WORK/logs/notification-cache-icons.txt"
+                          SHARED_ICONS=$(sed -n 's/.*shared_icons=\([0-9][0-9]*\).*/\1/p' "$WORK/logs/notification-cache-icons.txt" | tail -1)
+                          FALLBACK_ICONS=$(sed -n 's/.*fallback_icons=\([0-9][0-9]*\).*/\1/p' "$WORK/logs/notification-cache-icons.txt" | tail -1)
+                          MAGENTA_ICONS=$(sed -n 's/.*magenta_icons=\([0-9][0-9]*\).*/\1/p' "$WORK/logs/notification-cache-icons.txt" | tail -1)
+                          [ "${MAGENTA_ICONS:-0}" -eq 0 ] \
+                            || { echo "FAIL notification-cache: $MAGENTA_ICONS history icon(s) rendered a magenta checkerboard"; SCENE_FAIL=1; }
+                          [ "${SHARED_ICONS:-0}" -ge 2 ] \
+                            || { echo "FAIL notification-cache: the two history rows sharing $SHARED_HASH.png are not both rendering it (matching icons=${SHARED_ICONS:-0})"; SCENE_FAIL=1; }
+                          [ "${FALLBACK_ICONS:-0}" -ge 1 ] \
+                            || { echo "FAIL notification-cache: the row whose cached PNG is gone is not rendering its original image (matching icons=${FALLBACK_ICONS:-0})"; SCENE_FAIL=1; }
                           # 2. single-row removal while a second row shares the
                           # file. Restore the PNG first if the eviction step
                           # above already unlinked it, so this check judges the
@@ -2064,24 +2160,28 @@ PYEOF
                           done
                           [ ! -e "$NOTIF_CACHE_DIR/$SHARED_HASH.png" ] \
                             || { echo "FAIL notification-cache: last referencing row removed but $SHARED_HASH.png is still cached"; SCENE_FAIL=1; }
-                          # 4. clear: the production image pipeline caches LIVE_SRC
-                          # for a notification whose popup is still on screen; the
-                          # history clear must not unlink the file that popup owns.
+                          # 4. production pipeline: two notifications carrying
+                          # the same image share ONE cached PNG under the
+                          # sha256 key; the history clear that follows must not
+                          # unlink the file the live popup still renders.
                           notify-send -a nosdshell-verify -h "string:image-path:$LIVE_URI" -t 60000 \
-                            "Live cache" "Popup and history share one cached PNG." 2>/dev/null
+                            "Live cache A" "Popup and history share one cached PNG." 2>/dev/null
+                          sleep 0.8
+                          notify-send -a nosdshell-verify -h "string:image-path:$LIVE_URI" -t 60000 \
+                            "Live cache B" "Both rows resolve to the same cache key." 2>/dev/null
                           for _ in $(seq 1 20); do
                             [ -e "$NOTIF_CACHE_DIR/$LIVE_HASH.png" ] && break
                             sleep 0.3
                           done
                           [ -e "$NOTIF_CACHE_DIR/$LIVE_HASH.png" ] \
                             || { echo "FAIL notification-cache: production image pipeline did not cache $LIVE_HASH.png"; SCENE_FAIL=1; }
-                          # The model row — not just the file — is the consumer.
+                          sleep 1
                           LIVE_ROWS=$(qs -p "$REPO" ipc call notifications getHistory 2>/dev/null \
                             | python3 -c "import json,sys; print(sum(1 for r in json.load(sys.stdin) if r.get('cachedImage','').endswith('$LIVE_HASH.png')))" \
                             2>/dev/null || echo 0)
                           echo "notification-cache: live cachedImage rows=$LIVE_ROWS"
-                          [ "${LIVE_ROWS:-0}" -ge 1 ] \
-                            || { echo "FAIL notification-cache: history row does not point at the cached $LIVE_HASH.png"; SCENE_FAIL=1; }
+                          [ "${LIVE_ROWS:-0}" -ge 2 ] \
+                            || { echo "FAIL notification-cache: both production notifications should share the cached $LIVE_HASH.png (rows=${LIVE_ROWS:-0})"; SCENE_FAIL=1; }
                           shot notification-cache-live
                           call notifications clear 1.0
                           [ -e "$NOTIF_CACHE_DIR/$LIVE_HASH.png" ] \

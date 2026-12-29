@@ -55,9 +55,15 @@ Singleton {
   // Notification cache PNGs are owned by NotificationService rows: a history
   // row or a live popup keeps rendering its file, and an in-flight request in
   // this service hands the same path to a row when it completes. The owner
-  // publishes a predicate here at startup so the explicit notification cache
-  // wipe keeps whatever is still referenced.
+  // publishes a predicate here at startup; without it every file is treated as
+  // still in use (an orphan PNG is cheaper than a dangling row).
   property var notificationCacheInUse: null
+  // Notification cache paths whose unlink is in flight, each with the requests
+  // waiting for it. `rm` is a child process, so the file can still exist for a
+  // few milliseconds after the decision: a request that arrives in that window
+  // waits for the unlink to settle instead of being handed a path that is
+  // about to disappear.
+  property var notificationUnlinking: ({})
   property var fallbackQueue: []
   property bool fallbackProcessing: false
 
@@ -533,37 +539,63 @@ Singleton {
   // Request Processing (with coalescing)
   // -------------------------------------------------
   function processRequest(cacheKey, cachedPath, sourcePath, callback, processFn) {
-    // Check if already processing this request
-    if (pendingRequests[cacheKey]) {
-      pendingRequests[cacheKey].callbacks.push(callback);
+    // Coalesce onto the request already in flight for this key.
+    const inFlight = pendingRequests[cacheKey];
+    if (inFlight) {
+      inFlight.callbacks.push(callback);
       Logger.d("ImageCache", "Coalescing request for:", cacheKey);
       return;
     }
 
-    // Check cache first
-    checkFileExists(cachedPath, function (exists) {
+    // Register BEFORE the asynchronous cache check: the check is a child
+    // process, so a deletion decision taken while it runs would see no
+    // reference for this key and unlink the very file this request is about to
+    // hand out.
+    const entry = {
+      cacheKey: cacheKey,
+      cachedPath: cachedPath,
+      sourcePath: sourcePath,
+      callbacks: [callback],
+      processFn: processFn
+    };
+    pendingRequests[cacheKey] = entry;
+    resumeRequest(entry);
+  }
+
+  // Run (or re-run) the cache check of a registered request. Re-entered when an
+  // unlink of the same path has settled (see finishNotificationUnlink).
+  function resumeRequest(entry) {
+    if (pendingRequests[entry.cacheKey] !== entry)
+      return;
+
+    const unlinking = notificationUnlinking[notificationPath(entry.cachedPath)];
+    if (unlinking) {
+      if (unlinking.waiters.indexOf(entry) < 0)
+        unlinking.waiters.push(entry);
+      return;
+    }
+
+    checkFileExists(entry.cachedPath, function (exists) {
+      // The request may have been settled while the check ran.
+      if (pendingRequests[entry.cacheKey] !== entry)
+        return;
+
       if (exists) {
-        Logger.d("ImageCache", "Cache hit:", cachedPath);
-        callback(cachedPath, true);
-        cacheHit(cacheKey, cachedPath);
+        Logger.d("ImageCache", "Cache hit:", entry.cachedPath);
+        // Drop the slot before invoking the callbacks: a callback may
+        // synchronously request the same key again and must create a new entry.
+        const callbacks = entry.callbacks;
+        delete pendingRequests[entry.cacheKey];
+        callbacks.forEach(function (cb) {
+          cb(entry.cachedPath, true);
+        });
+        cacheHit(entry.cacheKey, entry.cachedPath);
         return;
       }
 
-      // Re-check pendingRequests (race condition fix)
-      if (pendingRequests[cacheKey]) {
-        pendingRequests[cacheKey].callbacks.push(callback);
-        return;
-      }
-
-      // Start new processing
-      Logger.d("ImageCache", "Cache miss, processing:", sourcePath);
-      cacheMiss(cacheKey);
-      pendingRequests[cacheKey] = {
-        callbacks: [callback],
-        sourcePath: sourcePath
-      };
-
-      processFn();
+      Logger.d("ImageCache", "Cache miss, processing:", entry.sourcePath);
+      cacheMiss(entry.cacheKey);
+      entry.processFn();
     });
   }
 
@@ -1069,8 +1101,103 @@ Singleton {
   }
 
   function invalidateNotification(imageId) {
-    const path = notificationsDir + imageId + ".png";
-    Quickshell.execDetached(["rm", "-f", path]);
+    // Same gate as every other notification cache removal: an image id is
+    // sha256 of the notification source, so several rows can render one file.
+    releaseNotificationImage(notificationsDir + imageId + ".png");
+  }
+
+  // -------------------------------------------------
+  // Notification cache lifecycle
+  // -------------------------------------------------
+  // History rows persist `file://` URIs, callers pass plain paths, and both
+  // forms address the same file with or without repeated slashes.
+  function notificationPath(path) {
+    if (!path)
+      return "";
+    return String(path).replace(/^file:\/\//, "").replace(/\/{2,}/g, "/");
+  }
+
+  // notificationsDir/<key>.png (or its temp artifact <key>.tmp-<key>.png) ->
+  // <key>, the index pendingRequests uses.
+  function notificationKeyForPath(path) {
+    const dir = notificationPath(notificationsDir);
+    const normalized = notificationPath(path);
+    if (!normalized.startsWith(dir))
+      return "";
+    const name = normalized.substring(dir.length);
+    const dot = name.indexOf(".");
+    return dot > 0 ? name.substring(0, dot) : name;
+  }
+
+  // True while a notification cache artifact has to stay on disk: a request for
+  // its key is in flight (writing its temp artifact, or about to hand the final
+  // path to the row that asked) or the row owner says a consumer still renders
+  // it. An owner that is absent or throws keeps the file: an orphan PNG is
+  // cheaper than a history row or a live bubble pointing at a deleted image.
+  function notificationCacheRetained(path) {
+    const key = notificationKeyForPath(path);
+    if (key && pendingRequests[key])
+      return true;
+    if (!notificationCacheInUse)
+      return true;
+    try {
+      return notificationCacheInUse(path) !== false;
+    } catch (e) {
+      return true;
+    }
+  }
+
+  // The ONLY place that unlinks a file in notificationsDir. invalidateNotification,
+  // clearNotifications, NotificationService's stale sweep and its history/popup
+  // releases all go through here, so one decision keeps a still-referenced PNG.
+  // An unlink is serialized per path: the marker is registered before the `rm`
+  // child is spawned and a request for the same path waits for it afterwards, so
+  // a removal cannot race a new consumer into a dangling path. Returns true when
+  // an unlink was started.
+  function releaseNotificationImage(filePath) {
+    const path = notificationPath(filePath);
+    if (!path || !path.startsWith(notificationPath(notificationsDir)))
+      return false;
+    if (notificationCacheRetained(path) || notificationUnlinking[path])
+      return false;
+
+    const pending = {
+      waiters: []
+    };
+    notificationUnlinking[path] = pending;
+
+    const processString = `
+      import QtQuick
+      import Quickshell.Io
+      Process {
+        command: ["rm", "-f", "--", ${JSON.stringify(path)}]
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
+      }
+    `;
+
+    queueUtilityProcess({
+                          name: "UnlinkNotificationCache",
+                          processString: processString,
+                          onComplete: function () {
+                            finishNotificationUnlink(path, pending);
+                          },
+                          onError: function () {
+                            finishNotificationUnlink(path, pending);
+                          }
+                        });
+    return true;
+  }
+
+  // The unlink process is done: release the marker and let the requests that
+  // arrived meanwhile re-check (a rebuilt PNG is a hit, a removed one misses).
+  function finishNotificationUnlink(path, pending) {
+    if (notificationUnlinking[path] === pending)
+      delete notificationUnlinking[path];
+    const waiters = pending.waiters;
+    pending.waiters = [];
+    for (const entry of waiters)
+      resumeRequest(entry);
   }
 
   function invalidateAvatar(username) {
@@ -1112,10 +1239,9 @@ Singleton {
 
   function clearNotifications() {
     Logger.i("ImageCache", "Clearing notifications cache");
-    // Only unreferenced artifacts are unlinked: history rows, live popups and
-    // in-flight requests still own their PNG (NotificationService releases it
-    // when the last consumer goes). Blanking the directory left every surviving
-    // history row pointing at a deleted image.
+    // Every file this wipes goes through releaseNotificationImage, the single
+    // gate that unlinks a notification PNG: history rows, live popups and
+    // in-flight requests keep their file, everything else is removed.
     const processString = `
       import QtQuick
       import Quickshell.Io
@@ -1129,28 +1255,12 @@ Singleton {
     const processObject = Qt.createQmlObject(processString, root, "ClearNotificationsScan");
     processObject.exited.connect(function (exitCode) {
       if (exitCode === 0) {
-        const found = processObject.stdout.text.split("\n");
-        for (const path of found) {
-          if (!path || root.notificationCacheFileInUse(path))
-            continue;
-          Quickshell.execDetached(["rm", "-f", "--", path]);
-        }
+        for (const path of processObject.stdout.text.split("\n"))
+          root.releaseNotificationImage(path);
       }
       processObject.destroy();
     });
     processObject.running = true;
-  }
-
-  // True when a notification cache artifact has a live owner. An owner that
-  // cannot answer keeps the file: a stale PNG is cheaper than a dangling row.
-  function notificationCacheFileInUse(path) {
-    if (!notificationCacheInUse)
-      return false;
-    try {
-      return notificationCacheInUse(path) === true;
-    } catch (e) {
-      return true;
-    }
   }
 
   function clearContributors() {
