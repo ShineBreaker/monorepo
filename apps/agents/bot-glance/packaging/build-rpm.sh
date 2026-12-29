@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 在 Fedora 44 容器里把已构建的 target/release/bot-glance 打成 .rpm。
-# 依赖：rpm-build 与已构建的 release 二进制。
+# 在 Fedora 44 容器里把两个 release 二进制打成 .rpm。
+# 依赖：rpm-build、cpio 与已构建的 release 二进制。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,5 +30,6 @@ fi
 
 mkdir -p "$DIST"
 OUT="$DIST/bot-glance-${VERSION}-1.x86_64.rpm"
+bash packaging/verify-package.sh "$BUILT"
 cp "$BUILT" "$OUT"
 echo "已生成 $OUT"

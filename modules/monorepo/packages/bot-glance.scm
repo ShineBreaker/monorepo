@@ -4,8 +4,8 @@
 
 ;;; bot-glance 的开发期包定义（monorepo channel 的模块，源码取当前检出）：
 ;;; 双进程 Cargo Workspace（零 GTK 常驻守护进程 `bot-glance` + 按需 GTK4 前端 `bot-glance-ui`）。
-;;; 彻底移除直接依赖的 WebKitGTK 6.0、GStreamer 四件套、oniguruma 与 zstd：
-;;; 守护进程运行闭包仅 ~212 MiB，包本体 9.5 MiB（整包闭包受上游 gtk-4 默认媒体依赖支配）。
+;;; 守护进程的 ELF 依赖不等于整个输出的 Guix 闭包；后者还包括 GTK4 的
+;;; 传递媒体依赖、动态加载模块、外部命令和两套插件。
 
 (define-module (monorepo packages bot-glance)
   #:use-module (ice-9 rdelim)
@@ -25,8 +25,10 @@
   #:use-module (gnu packages gtk)
   #:use-module (gnu packages image)
   #:use-module (gnu packages pkg-config)
+  #:use-module (gnu packages pulseaudio)
   #:use-module (gnu packages rust)
-  #:use-module (gnu packages video))
+  #:use-module (gnu packages video)
+  #:use-module (gnu packages xdisorg))
 
 (define %source-dir (project-directory "apps/agents/bot-glance"))
 (define %dsh-i18n-dir (project-directory "packages/rust/dsh-i18n"))
@@ -140,9 +142,11 @@
                      (daemon (string-append out "/bin/bot-glance"))
                      (ui (string-append out "/bin/bot-glance-ui")))
                 (wrap-program daemon
+                  `("PATH" ":" prefix (,(string-append #$pulseaudio "/bin")))
                   `("GUIX_LOCPATH" ":" = (,(string-append #$glibc-utf8-locales "/lib/locale")))
                   `("BOT_GLANCE_UI_BIN" = (,ui)))
                 (wrap-program ui
+                  `("PATH" ":" prefix (,(string-append #$wl-clipboard "/bin")))
                   `("GUIX_LOCPATH" ":" = (,(string-append #$glibc-utf8-locales "/lib/locale")))
                   `("GDK_DISABLE" = ("gl,vulkan"))
                   `("GSK_RENDERER" = ("cairo"))
@@ -156,6 +160,9 @@
                    cairo
                    pango
                    glib
+                   glib-networking
+                   pulseaudio
+                   wl-clipboard
                    gtk
                    gtk4-layer-shell
                    wayland

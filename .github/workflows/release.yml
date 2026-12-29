@@ -406,7 +406,8 @@ jobs:
             libvpx-dev libcairo2-dev libpango1.0-dev libglib2.0-dev \
             libgtk-4-dev libgtk4-layer-shell-dev libgdk-pixbuf-2.0-dev \
             wayland-protocols libwayland-dev libwayland-bin \
-            librsvg2-common glib-networking \
+            librsvg2-common glib-networking libglib2.0-bin glycin-loaders \
+            gsettings-desktop-schemas wl-clipboard pulseaudio-utils \
             file squashfs-tools curl ca-certificates
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/cache@v6
@@ -414,24 +415,36 @@ jobs:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/src
-            apps/agents/bot-glance/target
-          key: cargo-${{  runner.os }}-bot-glance-${{  hashFiles('apps/agents/bot-glance/Cargo.lock') }}
-          restore-keys: cargo-${{  runner.os }}-bot-glance-
-      - name: Build release binaries
-        working-directory: apps/agents/bot-glance
-        run: cargo build --release --locked --workspace
-      - name: Build Debian package
-        working-directory: apps/agents/bot-glance
-        run: bash packaging/build-deb.sh
-      - name: Build AppImage
-        working-directory: apps/agents/bot-glance
-        run: bash packaging/build-appimage.sh
+          key: cargo-${{  runner.os }}-bot-glance-source-${{  hashFiles('apps/agents/bot-glance/Cargo.lock') }}
+          restore-keys: cargo-${{  runner.os }}-bot-glance-source-
+      - name: Build Linux packages from the standalone release archive
+        env:
+          TAG: ${{  needs.route.outputs.tag }}
+        run: |
+          set -euo pipefail
+          prefix="bot-glance-${TAG#bot-glance-v}"
+          out="$GITHUB_WORKSPACE/apps/agents/bot-glance/dist"
+          python3 tooling/scripts/archive-release-source.py \
+            --ref HEAD --project apps/agents/bot-glance \
+            --prefix "$prefix" --out "$out/$prefix.tar.gz"
+          mkdir "$RUNNER_TEMP/bot-glance-src"
+          tar -xzf "$out/$prefix.tar.gz" -C "$RUNNER_TEMP/bot-glance-src" --strip-components=1
+      - name: Compile and verify packages outside the checkout
+        working-directory: ${{ runner.temp }}/bot-glance-src
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --workspace
+          bash packaging/build-deb.sh
+          apt-get -s install ./dist/*.deb
+          bash packaging/build-appimage.sh
+          mv dist/*.deb dist/*.AppImage "$GITHUB_WORKSPACE/apps/agents/bot-glance/dist/"
       - uses: actions/upload-artifact@v7
         with:
           name: bot-glance-package-linux
           path: |
             apps/agents/bot-glance/dist/*.deb
             apps/agents/bot-glance/dist/*.AppImage
+            apps/agents/bot-glance/dist/*.tar.gz
           if-no-files-found: error
 
   bot-glance-package-rpm:
@@ -448,15 +461,17 @@ jobs:
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo/apps/agents/bot-glance registry.fedoraproject.org/fedora:44 bash -c '
             set -eux
-            dnf -y install gcc gcc-c++ pkgconf-pkg-config rpm-build curl \
+            dnf -y install gcc gcc-c++ pkgconf-pkg-config rpm-build cpio curl \
               libvpx-devel cairo-devel pango-devel glib2-devel \
               gtk4-devel gtk4-layer-shell-devel \
+              glib-networking glycin-loaders wl-clipboard pulseaudio-utils \
               wayland-devel wayland-protocols-devel
             curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
               | sh -s -- -y --profile minimal --default-toolchain stable
             export PATH="/root/.cargo/bin:$PATH"
             cargo build --release --locked --workspace
             bash packaging/build-rpm.sh
+            rpm -U --test dist/*.rpm
           '
       - uses: actions/upload-artifact@v7
         with:
@@ -487,11 +502,9 @@ jobs:
           VERSION="${TAG#bot-glance-v}"
           mkdir -p release-assets
           mv dist/* release-assets/
-          python3 tooling/scripts/archive-release-source.py \
-            --ref HEAD --project apps/agents/bot-glance \
-            --prefix "bot-glance-${VERSION}" \
-            --out "release-assets/bot-glance-${VERSION}.tar.gz"
-          (cd release-assets && sha256sum * > SHA256SUMS)
+          (cd release-assets && sha256sum \
+            "bot-glance-${VERSION}.tar.gz" "bot-glance_${VERSION//-/\~}_amd64.deb" \
+            "bot-glance-${VERSION}-1.x86_64.rpm" "bot-glance-${VERSION}-x86_64.AppImage" > SHA256SUMS)
           (cd apps/agents/bot-glance && node "$GITHUB_WORKSPACE/tooling/scripts/release.mjs" notes "${TAG#bot-glance-}") > release-notes.md
           mkdir -p release-output/assets
           mv release-assets/* release-output/assets/
