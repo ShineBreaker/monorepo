@@ -4,9 +4,9 @@
 
 # BOT Glance
 
-**A featherweight native Wayland companion & multi-backend workspace for [DeepSeek Harness](https://github.com/deepseek-ai) and Alma.**
+**A featherweight dual-process native Wayland companion & multi-backend workspace for [DeepSeek Harness](https://github.com/deepseek-ai) and Alma.**
 
-Always one click away on your desktop. A native settings center manages backends, pets and interaction; the DSH WebKit workspace now lives in the standalone `dsh-glance` package and is opened through `dsh://` deep links.
+Always one click away on your desktop with a zero-GTK native Wayland daemon (`bot-glance`) and an on-demand GTK4 UI (`bot-glance-ui`) that returns 100% of UI memory when closed; the DSH WebKit workspace lives in the standalone `dsh-glance` package and is opened through `dsh://` deep links.
 
 <p>
   <a href="README.md"><strong>English</strong></a> ·
@@ -29,7 +29,7 @@ Keeping a full browser window open all day just to check on your local `dsh web`
 
 **BOT Glance flips the model:**
 
-- **20–40 MB always-on presence** — Lives on your desktop as a minimal translucent badge (or an animated native desktop pet) with zero WebKit overhead.
+- **Dual-process, zero-GTK resident footprint** — The resident `bot-glance` daemon uses pure `wayland-client` + `wl_shm` + Cairo/Pango + single-threaded `libvpx` VP9-alpha (no GTK4, no GStreamer, no WebKit, no Jieba, no Zstd). Complex windows live in `bot-glance-ui`, which auto-exits 5 seconds after closing so idle UI RAM returns to zero.
 - **Multi-backend Quick Prompt from anywhere** — The Quick Prompt target chip follows the most recently active Bot or pins a specific Alma / DSH Bot. Click your companion or hit a global shortcut to send a prompt—or drop files straight onto it—without opening the main window.
 - **Pluggable DSH frontend via `dsh://`** — The DSH WebKit6 workspace moved to `dsh-glance` (`apps/agents/dsh-glance/`). Bot-glance generates upstream-compatible `dsh://open` / plugin-extended `dsh://session/<id>` links and launches `[dsh].frontend` (currently only `dsh-glance`). Bot-glance itself has no WebKit dependency.
 
@@ -40,15 +40,15 @@ Keeping a full browser window open all day just to check on your local `dsh web`
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🪶 Featherweight Companion</h3>
+      <h3>🪶 Zero-GTK Native Wayland Companion</h3>
       <p>
-        Built natively with <strong>GTK4 + gtk4-layer-shell</strong>. Shows live connection and session state at a glance (idle, working, needs input, error, done) and pops up compact native toasts when an agent needs you—click any toast to jump straight to that session.
+        The resident <code>bot-glance</code> daemon renders compact <code>wl_shm</code> + Cairo/Pango Layer-Shell surfaces directly over <code>wayland-client</code> (zero GTK4/GL/Vulkan threads). Shows live connection and session state at a glance (idle, working, needs input, error, done) and spawns on-demand toasts when an agent needs you—click any toast to jump straight to that session.
       </p>
     </td>
     <td width="50%" valign="top">
-      <h3>🐾 Native Desktop Pet</h3>
+      <h3>🐾 Native Desktop Pet (<code>libvpx</code>)</h3>
       <p>
-        Have <a href="https://github.com/PC2005-cloud/dsh-pet">dsh-pet</a> artwork? Your floating badge automatically transforms into a <strong>GStreamer VP9-alpha</strong> native desktop pet with physics-based drag &amp; throw, sleep mode, click reactions, multi-pet support, and live work-status speech bubbles.
+        Have <a href="https://github.com/PC2005-cloud/dsh-pet">dsh-pet</a> artwork? Your floating badge automatically upgrades to a compact <strong>pure-Rust WebM + single-threaded <code>libvpx</code> VP9-alpha</strong> native desktop pet with physics-based drag &amp; throw, sleep mode, click reactions, multi-pet support, and on-demand speech bubbles.
       </p>
     </td>
   </tr>
@@ -68,9 +68,9 @@ Keeping a full browser window open all day just to check on your local `dsh web`
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🎛️ Native GTK4 Settings Center &amp; Bundled Plugins</h3>
+      <h3>🎛️ On-Demand 4-Page Settings Center &amp; Bundled Plugins</h3>
       <p>
-        <code>bot-glance --open-settings</code> opens a six-page native settings center in a grouped sidebar with icon cards: <strong>Backends &amp; Plugins</strong> (DSH / Alma detection, hot switches, endpoints, plugin repair), <strong>Appearance</strong> (large pet preview, form cards, thumbnails, badge appearance and native Rust asset download), <strong>Quota &amp; alerts</strong> (Magpie / AI UsageBar target, alert scope, thresholds and a visual quota overview), <strong>Lines</strong> (JSON line pack and template guide), <strong>Assistant &amp; Interaction</strong>, and <strong>General &amp; about</strong> (language, DSH frontend selection/startup, config and log paths). Bundled plugin: the zero-dependency Alma bridge plugin (<code>pet_notify</code> / <code>pet_express</code>); DSH appearance plugins moved to <code>dsh-glance</code>.
+        <code>bot-glance --open-settings</code> spawns <code>bot-glance-ui</code> (which exits 5 s after closing) with a crisp 4-page flat sidebar: <strong>Connections</strong> (DSH / Alma detection, hot switches, endpoints, plugin repair), <strong>Companion</strong> (pet/badge/hidden form, character grid, native asset download, badge &amp; lines file with template export, interaction thresholds), <strong>Quotas</strong> (live Magpie / AI UsageBar readings, display target, alert rules &amp; thresholds), and <strong>General</strong> (instant live language switch, DSH startup toggle, config/log paths &amp; diagnostics). Bundled plugins share the unified <code>bot-glance.sock</code> driver protocol.
       </p>
     </td>
     <td width="50%" valign="top">
@@ -107,7 +107,7 @@ bot-glance
 
 The companion starts as a floating badge or native desktop pet without opening the DSH frontend (<code>dsh.open_on_startup</code> defaults to <code>false</code>). Configure what you need:
 
-1. Run `bot-glance --open-settings` to open the **native settings center**: enable DSH or Alma on **Backends &amp; Plugins** (probe and hot switch; plugin lifecycle operations are adapter-owned), manage the pet and download assets (`dsh-pet` v0.4.14, native Rust download) on **Pet &amp; Appearance**, configure Quick Prompt on **Assistant &amp; Interaction**, and pick language (English / 简体中文 / follow system) plus DSH frontend selection and startup toggle on **General**.
+1. Run `bot-glance --open-settings` to open the **on-demand 4-page Settings Center**: enable DSH or Alma on **Connections**, pick desktop pet / minimal badge / hidden, download `dsh-pet` v0.4.14 assets, configure lines and interaction thresholds on **Companion**, configure Magpie / AI UsageBar alerts on **Quotas**, and switch language live or toggle DSH startup on **General**.
 2. Run `bot-glance --open-main` to launch the configured DSH frontend via `dsh://open`. First-time DSH plugin onboarding (appearance plugin, DS Bot adapter, launch-url sync) lives in `dsh-glance`.
 3. With the DSH backend disabled or an unsupported frontend, `--open-main` / `--open-session` open the backend page of the settings center instead.
 
@@ -126,7 +126,7 @@ binds {
 
 ```sh
 bot-glance                      # Start background daemon & desktop companion
-bot-glance --open-settings      # Open the native settings center (Backends / Appearance / Quota / Lines / Assistant / General)
+bot-glance --open-settings      # Open the 4-page Settings Center (Connections / Companion / Quotas / General)
 bot-glance --open-main          # Open dsh://open via the configured DSH frontend (falls back to backend settings when unavailable)
 bot-glance --open-session <ID>  # Open dsh://session/<ID> in the configured DSH frontend
 bot-glance --toggle-prompt      # Toggle the Quick Prompt panel

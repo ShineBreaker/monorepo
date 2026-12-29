@@ -33,11 +33,11 @@ just pkg-build          # Build Guix package via modules/monorepo/packages/bot-g
 just pkg-install        # Install into your active Guix profile (~/.guix-profile)
 ```
 
-The Guix package installs the resident GTK/GStreamer companion and `$out/share/bot-glance/alma-plugin/` (zero-dependency Alma bridge plugin). The external DSH WebKit frontend and its plugins are packaged by `dsh-glance`; bot-glance does not ship WebKit or DSH UI plugins.
+The Guix package installs the dual-process `bot-glance` (zero-GTK native Wayland + `libvpx` daemon) and `bot-glance-ui` (on-demand GTK4 UI), plus `$out/share/bot-glance/alma-plugin/` and `$out/share/bot-glance/dsh-plugin/`. The external DSH WebKit frontend lives in `dsh-glance`; bot-glance ships neither WebKit nor GStreamer.
 
 ### Build from source
 
-On other modern Linux distributions (Ubuntu 26.04, Fedora 43/44, and similar stacks with GTK 4.20+ and GStreamer 1.26+), install the dependencies listed in [docs/RELEASE.md](RELEASE.md) and run `just app-build` (or `cargo build --release --locked`). No Guix is required. `just pkg-deb`, `just pkg-rpm`, and `just pkg-appimage` build packages from the release binary on their target systems.
+On other modern Linux distributions (Ubuntu 26.04, Fedora 43/44, and similar stacks with `libvpx` and GTK 4.20+), install the dependencies listed in [docs/RELEASE.md](RELEASE.md) and run `just app-build` (or `cargo build --release --locked --workspace`). No Guix is required. `just pkg-deb`, `just pkg-rpm`, and `just pkg-appimage` build packages from the release binaries on their target systems.
 
 Packaged binaries run directly in a normal shell without `guix shell`. The package installs the **BOT Glance** desktop entry (`Icon=bot-glance`) and the bundled application icon under `share/icons/hicolor/{scalable,512x512}/apps/`, so launchers show the icon automatically.
 
@@ -68,7 +68,7 @@ Security boundaries:
 
 ## Desktop Companion & Controls
 
-`bot-glance` runs as a single background instance (`org.botglance.App`) with a native `gtk4-layer-shell` companion—either a minimal translucent floating badge or an animated native desktop pet when pet assets are present. The companion, badge and tray remain available without any enabled backend.
+`bot-glance` runs as a single zero-GTK Wayland background daemon (`bot-glance`, listening on `control.sock` and `bot-glance.sock`) rendering either a minimal translucent floating badge or an animated `libvpx` native desktop pet when pet assets are present. Complex windows (Settings, Quick Prompt, Big Bang, Toasts, context menus) are hosted by `bot-glance-ui`, spawned on demand and exiting 5 seconds after closing. The companion, badge and tray remain available without any enabled backend.
 
 | Action | Floating Badge | Native Desktop Pet |
 | :--- | :--- | :--- |
@@ -90,14 +90,12 @@ The context menu varies with state: **Open DSH frontend** is shown only when `ba
 - Clicking a DSH toast opens the main window and jumps straight to that session. Clicking an Alma toast opens the Alma desktop window on that thread through the registered `alma://thread/<id>` URL scheme (with no thread id it only brings Alma to the front). The URI is launched through the GDK app launch context, which obtains a standard Wayland `xdg-activation` token from the last input serial (or an X11 startup ID); `xdg-open` is kept as a fallback. Because Alma's asynchronous single-instance dispatch drops the token before focusing, bot-glance also activates the Alma window through the standard `zwlr_foreign_toplevel_manager_v1` Wayland protocol (supported by niri, sway, Hyprland/wlroots and other compositors), with no compositor-specific CLI. The Quick Prompt open button follows the selected target: an Alma Bot opens Alma's window/thread, while a DSH target opens the DSH main window when available.
 
 ### Settings Center
-`bot-glance --open-settings` (or *Settings* in the tray/context menu) opens a native GTK4 window with **six focused pages** grouped in a sidebar with icons and card sections (960×720 default, 820×600 minimum). It does not depend on WebKit and works without any enabled backend:
+`bot-glance --open-settings` (or *Settings* in the tray/context menu) spawns `bot-glance-ui` with **four focused flat pages** (880×640 default, 680×500 minimum, `destroy()` on close and process exit 5 s later). It does not depend on WebKit and works without any enabled backend:
 
-- **Backends & Plugins** (Connection): one large status card per registered backend with its mark, name, status pill, purpose line, live summary and switch. Refresh re-probes registered backends; reconnect restarts supported live subscriptions. Enable/disable operations go through the backend manager; plugin installation and resync are adapter-owned. The default Quick Prompt target lives in the card below. DSH launch URL and service settings live here; DSH UI plugins are installed and updated by dsh-glance. Alma accepts only loopback `http://` endpoints (`127.0.0.1`, `localhost`, `[::1]`, no credentials/query/fragment), normalizes the trailing slash, and installs `plugins/bot-glance-alma-plugin` through the local Alma API.
-- **Appearance** (Pet): desktop form as three illustrated choice cards (desktop pet / minimal badge / hidden), a large static preview of the selected pet next to the installed-form thumbnail grid, pet layer, reset stored pet positions, badge size with live circular preview, opacity with transparency swatch + slider + percentage readout, custom icon, reset badge position, and native Rust download/update of `dsh-pet` v0.4.14 assets into `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`.
-- **Quota & alerts** (Pet): balance switch and Magpie URL, source selection (Magpie / AI UsageBar), background plan/window discovery, display target, alert scope, low-balance thresholds and the any-empty / all-empty / back-to-full switches. A visual overview shows the selected reading as a bar with threshold marks, using warning and error colors when the reading is low or empty.
-- **Lines** (Pet): current JSON line-pack state, native file picker with validation feedback, restore built-in lines, sample bubble and the available scene/template-variable reference (guide at `docs/bot-glance/PET_LINES.md`).
-- **Assistant & Interaction**: long-press drag threshold, done-toast duration; DSH default working directory and auto-new-session interval are shown while DSH is enabled. Edits save and apply immediately.
-- **General & about**: language selection with 3 options—**简体中文** (`zh-CN`), **English** (`en`), and **跟随系统** (`auto`, follow system locale)—DSH frontend selection and startup preference when DSH is enabled, config/log directory buttons, re-detect backends, and an about card with the app icon and version. Language changes take effect after restart. `UiConfig::default()` sets `ui.language = "zh-CN"` (`DEFAULT_LANGUAGE`), and `ui.language` accepts only `zh-CN`, `en`, or `auto`; `BOT_GLANCE_LANG` overrides the configured value at runtime.
+- **Connections**: status cards for Alma and DSH with official brand marks, status pills, live toggle switches, endpoint/launch-URL configuration, plugin install/update/resync/uninstall actions, and the default Quick Prompt target.
+- **Companion**: desktop form cards (desktop pet / minimal badge / hidden), installed character thumbnails, native Rust `dsh-pet` v0.4.14 download/update, pet layer (`Above regular windows` / `Above fullscreen windows`), custom lines JSON picker with valid template export, badge size/opacity/custom icon, plus interaction thresholds (long-press drag, completion toast duration) and DSH session defaults.
+- **Quotas**: balance switch, source selection (Magpie / AI UsageBar; Magpie URL hidden when AI UsageBar is chosen), preloaded live reading bar with warning/error coloring, display target, threshold list, and any-empty / all-empty / refill switches.
+- **General**: instant live language switching (**简体中文** / **English** / **跟随系统**), DSH startup toggle, config/log paths, attribution, and one-click copy diagnostics. `UiConfig::default()` sets `ui.language = "zh-CN"`, and `BOT_GLANCE_LANG` overrides the configured value at runtime.
 
 ### Main Window & System Tray
 - **DSH frontend (conditional)**: `--open-main`, `--open-session`, prompt navigation and toast clicks dispatch `dsh://` links to the configured frontend when DSH is enabled and that frontend is supported. The `dsh-glance` application owns the WebKit window and its shortcuts; `bot-glance` has no WebKit runtime dependency. Unavailable frontends fall back to the backend settings page.
@@ -110,11 +108,11 @@ The terminal interface was extracted into a standalone top-level project at [`ap
 
 ## CLI Reference
 
-Repeated invocations route over `GApplication` IPC to the running instance:
+Repeated invocations route over the fast Unix socket (`control.sock`, `<2 ms`, zero GTK startup) to the running daemon:
 
 ```sh
 bot-glance                      # Start background daemon and show desktop companion
-bot-glance --open-settings      # Open the native settings center (Backends & Plugins / Appearance / Quota & alerts / Lines / Assistant & Interaction / General & about)
+bot-glance --open-settings      # Open the 4-page Settings Center (Connections / Companion / Quotas / General)
 bot-glance --open-main          # Launch the configured DSH frontend (falls back to backend settings when unavailable)
 bot-glance --open-session <ID>  # Launch the DSH frontend at a session (same fallback as --open-main)
 bot-glance --toggle-prompt      # Toggle the Quick Prompt panel (great for keybindings)

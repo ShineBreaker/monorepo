@@ -4,9 +4,9 @@
 
 # BOT Glance
 
-**为本机 [DeepSeek Harness](https://github.com/deepseek-ai)（`dsh web`）与 Alma 打造的极轻量原生 Wayland 桌面伴侣与多后端工作区。**
+**为本机 [DeepSeek Harness](https://github.com/deepseek-ai)（`dsh web`）与 Alma 打造的双进程极轻量原生 Wayland 桌面伴侣与多后端工作区。**
 
-桌面常驻、随叫随到；原生设置中心统一管理后端、宠物与交互，DSH 工作区由独立前端处理，bot-glance 通过 `dsh://` 深链唤起。
+常驻零 GTK 守护进程（`bot-glance`）桌面常驻、随叫随到；按需 GTK4 窗口进程（`bot-glance-ui`）提供四页设置中心、快捷输入与大爆炸，关闭后 5 秒自动退出归还全部 UI 内存；DSH 工作区由独立 `dsh-glance` 前端承接并通过 `dsh://` 深链唤起。
 
 <p>
   <a href="README.md">English</a> ·
@@ -29,7 +29,7 @@
 
 **BOT Glance 用完全原生的方式解决这件事：**
 
-- **20–40 MB 极轻常驻** —— 以原生 GTK4 悬浮徽章（或原生动画桌宠）贴在桌面上，日常运行零 WebKit 开销。
+- **双进程零 GTK 极致常驻** —— 常驻 `bot-glance` 守护进程采用纯 `wayland-client` + `wl_shm` + Cairo/Pango + 单线程 `libvpx` VP9-alpha，彻底剥离 GTK4、GStreamer、WebKit、Jieba 与 Zstd；复杂弹窗由按需拉起的 `bot-glance-ui` 承载，关闭窗口 5 秒后自动退出，常驻 UI 内存归零。
 - **多后端与快捷派发** —— Quick Prompt 的 Bot 切换芯片可选择「跟随最近活跃」或指定某个 Alma / DSH Bot；短按伴侣或按下全局快捷键即可呼出快捷输入框，把文件直接拖上去就能带上路径派发。
 - **可插拔 DSH 前端** —— DSH 工作区与外观设置由独立的 `dsh-glance` 提供；`bot-glance` 只生成 `dsh://open` / `dsh://session/<id>` 深链，本体不依赖 WebKit。
 
@@ -40,15 +40,15 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🪶 极轻量原生悬浮伴侣</h3>
+      <h3>🪶 零 GTK 原生 Wayland 常驻伴侣</h3>
       <p>
-        基于 <strong>GTK4 + gtk4-layer-shell</strong> 原生构建。实时以柔和光效反映连接与会话状态（空闲、运行中、等待回复、出错、完成），并在需要人工确认或任务结束时弹出原生提醒条——点击直达对应会话。
+        常驻 <code>bot-glance</code> 进程直接基于 <code>wayland-client</code> + <code>wl_shm</code> + Cairo/Pango 绘制紧贴尺寸的 Layer-Shell 表面（零 GTK4 / GL / Vulkan 线程）。实时以柔和光效反映连接与会话状态（空闲、运行中、等待回复、出错、完成），并在需要人工确认或任务结束时按需拉起原生提醒条——点击直达对应会话。
       </p>
     </td>
     <td width="50%" valign="top">
-      <h3>🐾 原生动画桌宠</h3>
+      <h3>🐾 原生动画桌宠（<code>libvpx</code> 直解）</h3>
       <p>
-        获取 <a href="https://github.com/PC2005-cloud/dsh-pet">dsh-pet</a> 素材后自动升级为 <strong>GStreamer VP9-alpha</strong> 原生桌宠：不依赖 Electron，支持拖拽与抛掷物理、睡觉模式、点击回应、多宠同屏与实时工作状态气泡。
+        获取 <a href="https://github.com/PC2005-cloud/dsh-pet">dsh-pet</a> 素材后自动升级为<strong>纯 Rust WebM 解复用 + 单线程 <code>libvpx</code> VP9-alpha</strong> 原生桌宠：无需 GStreamer 或 Electron，支持拖拽与抛掷物理、睡觉模式、点击回应、多宠同屏与按需分配的工作状态气泡。
       </p>
     </td>
   </tr>
@@ -68,9 +68,9 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🎛️ 原生 GTK4 设置中心与随包插件</h3>
+      <h3>🎛️ 按需四页设置中心与随包插件</h3>
       <p>
-        <code>bot-glance --open-settings</code> 打开分组侧栏 + 图标卡片的六页原生设置中心：<strong>后端与插件</strong>（已注册后端探测、热开关与适配器提供的插件操作）、<strong>外观</strong>（大尺寸角色预览、形态卡片、形象缩略图、徽章外观与 Rust 原生素材下载）、<strong>额度与提醒</strong>（Magpie / AI UsageBar 目标、提醒范围、阈值与可视化额度概览）、<strong>台词包</strong>（JSON 台词文件与模板指南）、<strong>助手与交互</strong>、<strong>通用与关于</strong>（语言、前端偏好、配置与日志路径）。本体随包附带零依赖的 Alma 桥接插件（<code>pet_notify</code> / <code>pet_express</code>）；DSH 外观与 DS-Bot UI 插件归独立 <code>dsh-glance</code> 项目。
+        <code>bot-glance --open-settings</code> 按需拉起 <code>bot-glance-ui</code>（关闭 5 秒后自动退出），提供无冗余分组头的四页原生设置中心：<strong>连接</strong>（Alma / DSH 探测、热开关、端点与插件维护）、<strong>桌宠与交互</strong>（桌宠/徽章/隐藏形态、形象与素材下载、自定义台词与模板导出、拖拽与会话默认值）、<strong>额度提醒</strong>（预加载 Magpie / AI UsageBar 实时读数、显示目标、提醒阈值与开关）、<strong>通用</strong>（即时生效的语言切换、DSH 启动开关、配置/日志路径与一键复制诊断）。随包 Alma/DSH 插件共用统一 <code>bot-glance.sock</code> 驱动协议。
       </p>
     </td>
     <td width="50%" valign="top">
@@ -107,7 +107,7 @@ bot-glance
 
 启动后先以悬浮徽章或原生桌宠常驻，不会自动打开主窗口（`main_window.open_on_startup` 默认 `false`）。按需配置：
 
-1. 执行 `bot-glance --open-settings` 打开**原生设置中心**：在**后端与插件**页管理已注册后端（插件安装和刷新由适配器决定），在**外观**页管理并预览桌宠、徽章与下载素材（`dsh-pet` v0.4.14，Rust 原生下载），在**额度与提醒**页配置套餐来源、显示目标、提醒范围与阈值，在**台词包**页接入自定义 JSON 台词，在**助手与交互**页配置快捷输入，在**通用与关于**页切换语言（简体中文 / English / 跟随系统）与 DSH 前端启动偏好。
+1. 执行 `bot-glance --open-settings` 打开**四页原生设置中心**：在**连接**页管理 Alma / DSH 后端与插件，在**桌宠与交互**页选择形态、下载素材（`dsh-pet` v0.4.14）、配置台词与交互参数，在**额度提醒**页配置 Magpie / AI UsageBar 提醒，在**通用**页即时切换界面语言与 DSH 启动偏好。
 2. 需要 DSH 工作区时执行 `bot-glance --open-main`，或用 `--open-session <ID>` 直达会话；首次配置与登录流程由独立 `dsh-glance` 前端负责。
 3. DSH 后端未开启或所选前端不受支持时，`--open-main` / `--open-session` 会打开设置中心的后端页。
 
@@ -126,7 +126,7 @@ binds {
 
 ```sh
 bot-glance                      # 启动常驻进程并显示桌面伴侣
-bot-glance --open-settings      # 打开原生设置中心（后端与插件 / 外观 / 额度与提醒 / 台词包 / 助手与交互 / 通用与关于）
+bot-glance --open-settings      # 打开四页原生设置中心（连接 / 桌宠与交互 / 额度提醒 / 通用）
 bot-glance --open-main          # 通过 dsh:// 唤起 DSH 前端（不可用时打开后端设置页）
 bot-glance --open-session <ID>  # 通过 dsh:// 打开前端并直达指定会话
 bot-glance --toggle-prompt      # 展开或收起快捷输入面板

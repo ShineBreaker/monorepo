@@ -1,6 +1,6 @@
 # Native Desktop Pet
 
-When `pet.enabled = true` and valid pet assets are available, `bot-glance` automatically upgrades its floating badge into a native GTK4 + GStreamer desktop pet—no Electron, no browser overlay, and full interaction parity with the companion badge.
+When `pet.enabled = true` and valid pet assets are available, the zero-GTK `bot-glance` daemon automatically upgrades its compact floating badge into a native Wayland + `libvpx` VP9-alpha desktop pet—no GTK4 in the resident process, no GStreamer, no Electron, and full interaction parity with the companion badge.
 
 ## Asset Sources & Discovery
 
@@ -31,8 +31,8 @@ Linux notes (upstream `e80878a`, checked 2026-12-28): `guix shell ffmpeg python 
 
 ## Playback & Wayland Window Model
 
-- **Decoding**: GStreamer pipeline decoding VP9-alpha WebM videos (`vp9alphadecodebin`) into native GTK paintables.
-- **Displays and input:** a transparent `gtk4-layer-shell` window covers the pet’s current monitor. Drag across a seam to move to another display. The pet keeps its monitor and local logical coordinates across restarts and moves back onto a remaining display if its monitor disconnects. Only the pet, interactive bubble and checklist controls accept pointer events.
+- **Decoding**: Pure-Rust EBML/WebM demuxer (`bot-glance-shared::pet::webm`) feeding a single-threaded direct `libvpx` VP9 color + alpha decoder (`crates/bot-glance/src/vpx_player.rs`) into double-buffered `wl_shm` Cairo surfaces (no GStreamer pipeline or thread pool).
+- **Displays and input:** compact `zwlr_layer_shell_v1` surfaces sized tightly to the pet (`~462×260` default, never fullscreen) with an on-demand bubble/progress surface allocated only while visible (0 bytes SHM when hidden). Drag across a monitor seam to move to another display; per-monitor positions persist across restarts and relocate when a monitor disconnects. Only the pet and interactive bubble accept pointer events.
 - **Agent progress:** when an agent reports structured steps, the work bubble shows the completed count and current item. Open the checklist to see all steps, then collapse it to return to the summary. This is a read-only view of the current session, not a personal task manager. Providers without steps keep the usual work bubble.
 - **Speech tail:** every main speech, status and quota bubble has a soft centered 30×9 downward tail in the same surface color as the bubble. It shows and hides with the bubble, follows the pet as it moves, and uses theme tokens so it stays attached in light and dark themes. The expanded agent checklist does not get an extra tail.
 - **Interactions**:

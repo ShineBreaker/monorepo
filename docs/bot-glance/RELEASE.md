@@ -130,9 +130,9 @@ Each `bot-glance-v*` tag release publishes:
 | Asset | Contents / target |
 | --- | --- |
 | `bot-glance-<version>.tar.gz` | Source archive of the tagged commit (`git archive`) |
-| `bot-glance_<version>_amd64.deb` | Ubuntu 26.04 amd64 package (system GTK 4.20+/WebKitGTK 6.0/GStreamer 1.28 runtime libraries) |
-| `bot-glance-<version>-1.x86_64.rpm` | Fedora 44 x86_64 package (native Fedora runtime dependencies) |
-| `bot-glance-<version>-x86_64.AppImage` | Self-contained x86_64 bundle (bundled GTK/WebKit/GStreamer/WebKit helpers) |
+| `bot-glance_<version>_amd64.deb` | Ubuntu 26.04 amd64 package (`bot-glance` zero-GTK daemon + `bot-glance-ui` on-demand GTK 4.20+ UI; `libvpx`, Cairo/Pango, GTK4, `gtk4-layer-shell`, no WebKit or GStreamer) |
+| `bot-glance-<version>-1.x86_64.rpm` | Fedora 44 x86_64 package (`bot-glance` + `bot-glance-ui`; native Fedora runtime dependencies, no WebKit or GStreamer) |
+| `bot-glance-<version>-x86_64.AppImage` | Lightweight self-contained x86_64 bundle (bundles `bot-glance`, `bot-glance-ui`, `libvpx`, GTK4 & `gtk4-layer-shell`; no WebKit, no GStreamer, no `bwrap`) |
 | `SHA256SUMS` | SHA-256 digest of every asset above |
 
 GitHub also provides its auto-generated source archives, but the explicit
@@ -146,13 +146,12 @@ Notes:
 - Debian versions map a pre-release hyphen to `~` (for example
   `1.0.0-rc.1` becomes `1.0.0~rc.1`); RPM and AppImage filenames use the
   SemVer spelling. The current release workflow builds only `x86_64`.
-- The AppImage bundles non-base libraries and WebKit helper processes. Its
-  `AppRun` uses the bundled `bwrap` to overlay its `/usr` read-only inside a
-  private namespace (the host filesystem is not modified). It requires
-  unprivileged user namespaces (also required by WebKit's own sandbox),
-  glibc 2.43 or newer (the Ubuntu 26.04 build baseline), and host-provided
-  graphics/DRM/X11/Wayland/fontconfig libraries; it targets modern Wayland
-  desktops (Ubuntu 26.04+, Fedora 44+ or newer equivalent stacks).
+- The AppImage bundles both `bot-glance` and `bot-glance-ui` plus non-base
+  libraries (`libvpx`, GTK4, `gtk4-layer-shell`, Cairo/Pango). Because WebKit
+  and GStreamer are gone, its `AppRun` executes `bot-glance` directly with
+  `LD_LIBRARY_PATH` and `BOT_GLANCE_UI_BIN`—no `bwrap` or user namespaces are
+  required. It targets glibc 2.43+ (Ubuntu 26.04 baseline) and host-provided
+  Wayland/X11/fontconfig libraries.
 - The `.deb` is built on Ubuntu 26.04 and requires Ubuntu 26.04 package
   versions. The `.rpm` is built on Fedora 44 and is intended for Fedora 44+.
 
@@ -189,33 +188,19 @@ Build requirements (verified in parentheses):
 
 - Rust 1.96+ with `rustfmt` and `clippy` (tested with stable 1.100.x; distro
   Rust packages older than 1.96 cannot satisfy the lockfile).
-- GTK 4.20+ (tested 4.20.4, 4.22.4, 4.22.5) with the `v4_20` API used by the
-  companion transform.
-- WebKitGTK 6.0 2.40+ (tested 2.50+, 2.52.6, 2.54.x).
-- gtk4-layer-shell 1.0+ (tested 1.3.0).
-- GStreamer with `gstreamer-1.0`, `gstreamer-app-1.0`, `gstreamer-video-1.0`
-  development files and `gstreamer1.0-plugins-base/good/bad` runtime plugins
-  (`codecalpha` provides `vp9alphadecodebin`; tested 1.26.11 and 1.28.x).
-- `wayland-protocols` containing `staging/ext-background-effect/ext-background-effect-v1.xml`
-  for the GTK &lt; 4.24 blur fallback, `wayland-scanner`, `libwayland-dev`.
+- `libvpx`, `cairo`, `pango`, `pangocairo`, and `glib-2.0` development files
+  for the zero-GTK resident daemon (`bot-glance`).
+- GTK 4.20+ and `gtk4-layer-shell` 1.0+ development files for the on-demand
+  UI binary (`bot-glance-ui`). Neither WebKitGTK nor GStreamer is required.
+- `wayland-protocols`, `wayland-scanner`, `libwayland-dev`.
 - `pkg-config`, a C compiler and `just`.
-
-Verified build environments (x86_64, built in distrobox containers; Ubuntu
-26.04 and Fedora 44 packages were also installed into clean containers for
-smoke checks):
-
-| Environment | GTK | WebKitGTK | GStreamer | glibc |
-| --- | --- | --- | --- | --- |
-| Ubuntu 26.04 | 4.22.4 | 2.52.6 | 1.28.2 | 2.43 |
-| Fedora 44 | 4.22.5 | 2.54.3 | 1.28.10 | 2.43 |
-| Fedora 43 | 4.20.4 | 2.54.2 | 1.26.11 | 2.42 |
 
 Ubuntu 26.04 package names:
 
 ```sh
 sudo apt-get install -y build-essential pkg-config just \
-  libgtk-4-dev libwebkitgtk-6.0-dev libgtk4-layer-shell-dev \
-  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  libvpx-dev libcairo2-dev libpango1.0-dev libglib2.0-dev \
+  libgtk-4-dev libgtk4-layer-shell-dev \
   wayland-protocols libwayland-dev libwayland-bin
 curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal --default-toolchain stable
 source "$HOME/.cargo/env"
@@ -225,8 +210,8 @@ Fedora 44 package names:
 
 ```sh
 sudo dnf install -y gcc gcc-c++ pkgconf-pkg-config just \
-  gtk4-devel webkitgtk6.0-devel gtk4-layer-shell-devel \
-  gstreamer1-devel gstreamer1-plugins-base-devel \
+  libvpx-devel cairo-devel pango-devel glib2-devel \
+  gtk4-devel gtk4-layer-shell-devel \
   wayland-devel wayland-protocols-devel
 curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal --default-toolchain stable
 source "$HOME/.cargo/env"
@@ -239,10 +224,10 @@ distrobox create --name dsh-u2604 --image docker.io/library/ubuntu:26.04
 distrobox enter dsh-u2604 -- bash -lc '
   sudo apt-get update &&
   sudo apt-get install -y build-essential pkg-config just \
-    libgtk-4-dev libwebkitgtk-6.0-dev libgtk4-layer-shell-dev \
-    libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+    libvpx-dev libcairo2-dev libpango1.0-dev libglib2.0-dev \
+    libgtk-4-dev libgtk4-layer-shell-dev \
     wayland-protocols libwayland-dev libwayland-bin &&
-  cargo build --release --locked
+  cargo build --release --locked --workspace
 '
 ```
 

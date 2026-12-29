@@ -6,47 +6,31 @@
 
 ```mermaid
 flowchart TD
-    CLI["CLI 与 GTK Application<br/>crates/bot-glance/src/main.rs"]
-    RUNTIME --> BRIDGE["DSH 连接桥<br/>DSH adapter: dsh_client.rs"]
-    CLI --> FRONTEND["DSH frontend launcher<br/>crates/bot-glance/src/dsh_frontend.rs"]
-    FRONTEND --> DSHGLANCE["standalone dsh-glance<br/>dsh://open / dsh://session/<id>"]
-    CLI --> SETTINGS["原生 GTK4 设置中心（六页）<br/>crates/bot-glance/src/settings/"]
-    CLI --> CFG["配置与热重载<br/>desktop: config.rs"]
-    CLI --> WIDGET["原生悬浮组件<br/>crates/bot-glance/src/widget/"]
-    CLI --> TRAY["系统托盘<br/>crates/bot-glance/src/tray.rs"]
-    CLI --> UI_STATE["界面提示状态<br/>core: ui_state.rs"]
-    CLI --> RUNTIME["多后端运行时<br/>backend_runtime.rs → BackendManager"]
+    DAEMON["常驻零 GTK 守护进程<br/>crates/bot-glance/src/main.rs"]
+    SHARED["无 GUI 共享领域层<br/>crates/bot-glance-shared/"]
+    UI["按需 GTK4 UI 进程（关闭 5s 退出）<br/>crates/bot-glance-ui/src/main.rs"]
+    DAEMON <-->|"control.sock (NDJSON)"| UI
+    DAEMON --> SHARED
+    UI --> SHARED
+    DAEMON --> WL["原生 Wayland Layer-Shell<br/>wayland/{surface,shm,pet_surface,badge}.rs"]
+    WL --> VPX["单线程 libvpx VP9-alpha 解码<br/>vpx_player.rs + shared: pet/webm.rs"]
+    DAEMON --> TRAY["SNI 系统托盘（独立 GLib 线程）<br/>tray.rs"]
+    DAEMON --> WATCH["Linux inotify 配置热重载<br/>file_watch.rs"]
+    DAEMON --> DRIVER["统一驱动协议 bot-glance.sock<br/>driver/"]
+    DAEMON --> ROUTER["窗口路由 dsh:// & alma://<br/>window_router/"]
+    DAEMON --> RUNTIME["单线程 Tokio 多后端运行时<br/>backend_runtime.rs → BackendManager"]
     RUNTIME --> MANAGER["BackendManager<br/>core: backend/manager.rs · BackendPort only"]
-    CLI -. create_backend_registry .-> DSHB["DshBackend<br/>crates/bot-glance-dsh-adapter"]
-    CLI -. create_backend_registry .-> ALMA["AlmaBackend<br/>crates/bot-glance-alma-adapter"]
-    BRIDGE --> EVENTS["工具事件与群聊中继归约<br/>DSH adapter: work_status.rs"]
-    EVENTS --> STATE["工作状态与会话聚合<br/>core: status.rs"]
-    BRIDGE --> TRACKER["会话状态折叠<br/>DSH adapter: session_tracker.rs"]
-    BRIDGE --> AUTH["凭据与 launch URL<br/>DSH adapter: auth.rs"]
-    BRIDGE --> RETRY["线性重试<br/>DSH adapter: retry.rs"]
-    BRIDGE --> DSBOT["DS-Bot 本地 API 客户端<br/>DSH adapter: ds_bot.rs"]
-    DSHB --> BRIDGE
-    WIDGET --> PET["原生桌宠子系统<br/>crates/bot-glance/src/pet/"]
-    PET --> PLAYER["VP9 alpha 播放与素材定位<br/>pet/player.rs + core: pet_assets.rs"]
-    SETTINGS --> PETDL["桌宠素材原生下载<br/>pet/download.rs"]
-    PET --> PETDL
-    STYLE["样式安装<br/>style.rs"] --> WIDGET
-    BLUR["毛玻璃后端<br/>blur.rs, blur/wayland.rs"] --> WIDGET
-    CLI --> DSBOT
-    DSBOT --> LOCAL["DS-Bot 本地 API<br/>127.0.0.1:17830"]
-    SETTINGS --> CFG
-    ALMA --> LOCALALMA["Alma 本地 HTTP + WS<br/>127.0.0.1:23001"]
-    MANAGER --> PORT["BackendPort / BackendRegistration<br/>bot-glance-backend-api"]
-    DSHB --> PORT
-    ALMA --> PORT
-    DSHB --> CORE["bot-glance-core<br/>共享基础设施"]
+    DAEMON -. create_backend_registry .-> DSHB["DshBackend<br/>crates/bot-glance-dsh-adapter"]
+    DAEMON -. create_backend_registry .-> ALMA["AlmaBackend<br/>crates/bot-glance-alma-adapter"]
+    UI --> SETTINGS["四页原生设置中心<br/>ui: settings/"]
+    UI --> POPUPS["Quick Prompt / Big Bang / Toast / 菜单<br/>ui: prompt_panel, big_bang, toast, pet_popups"]
+    UI --> PETDL["桌宠素材原生下载<br/>ui: download.rs"]
+    DSHB --> CORE["bot-glance-core"]
     ALMA --> CORE
-    CORE --> PORT
-    AUTH --> FILES["私有文件与脱敏<br/>core: security.rs"]
-    CFG --> FILES
+    CORE --> PORT["bot-glance-backend-api"]
 ```
 
-Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类型；`bot-glance-core` 持有 `BackendManager` 和通用领域服务；DSH 与 Alma 协议翻译分别位于独立 `bot-glance-dsh-adapter` / `bot-glance-alma-adapter` crate，彼此不依赖，应用组合入口显式注册。适配器声明并验证自己的 `[backends.<id>]` schema，未知配置字段仍保留。`scripts/check-module-boundaries.mjs` 机器检查 API/core 不依赖具体 adapter、adapter 只依赖 API/core 且彼此不依赖、Manager 的操作与按 id 订阅只按 Port 分派。Quick Prompt 与 Toast 使用通用 `BackendWindowTarget` / `BackendWindowRouter`，DSH / Alma 的深链语义由分离的 launcher 处理。生产仍静态注册两个内置 adapter，不加载动态 ABI。`crates/bot-glance` 是 GTK4 + Layer-Shell + GStreamer 桌面二进制，不依赖 WebKit；DSH 工作区由独立 `apps/agents/dsh-glance/` 接管。
+Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类型；`bot-glance-core` 持有 `BackendManager`、i18n 与通用领域服务；`bot-glance-shared` 持有配置、IPC 协议与纯 Rust 桌宠物理/状态/台词/额度/WebM 解复用；DSH 与 Alma 协议翻译分别位于独立 `bot-glance-dsh-adapter` / `bot-glance-alma-adapter` crate。`crates/bot-glance` 是**零 GTK4 / 零 GStreamer / 零 WebKit / 零 Jieba / 零 Zstd** 的原生 Wayland 常驻守护进程；`crates/bot-glance-ui` 是按需拉起并在最后窗口关闭 5 秒后自动退出的 GTK4 UI 二进制（使用 `GDK_DISABLE=gl,vulkan` + `GSK_RENDERER=cairo` + `MALLOC_ARENA_MAX=2`）。`scripts/check-module-boundaries.mjs` 对全部上述边界执行静态门禁检查。
 
 ## 权威来源
 

@@ -1,6 +1,6 @@
 # bot-glance
 
-**BOT Glance** (`bot-glance`) is a lightweight native GTK4 multi-backend AI desktop companion (Alma and DeepSeek Harness) with a resident pet/badge/tray. It opens the standalone DSH frontend through `dsh://` links.
+**BOT Glance** (`bot-glance`) is a dual-process native Wayland multi-backend AI desktop companion (Alma and DeepSeek Harness): a zero-GTK resident daemon (`bot-glance`) renders the compact Wayland Layer-Shell pet/badge via `libvpx` + Cairo/Pango and hosts backends, sockets and SNI tray, while an on-demand GTK4 UI binary (`bot-glance-ui`) handles Settings, Quick Prompt, Big Bang, Toasts and popups and exits 5 seconds after its last window closes. It opens the standalone DSH frontend through `dsh://` links.
 
 UI/UX design follows the repository [global design guidelines](../../../docs/DESIGN.md); they take precedence over project-specific design rules.
 
@@ -10,8 +10,10 @@ UI/UX design follows the repository [global design guidelines](../../../docs/DES
 - `crates/bot-glance-backend-testkit` — shared black-box conformance assertions and `MockBackend` for manager/runtime tests. Use only as a dev-dependency.
 - `crates/bot-glance-core` — GUI-free core library: private file writes, redaction, i18n, UI hint state, pet status/assets, and generic `BackendManager`. It must never depend on concrete adapter crates, GTK, WebKit, GStreamer, `gtk4-layer-shell`, or any TUI crate.
 - `crates/bot-glance-dsh-adapter` and `crates/bot-glance-alma-adapter` — independent protocol and schema owners. Keep DSH connection options, retry, credentials, bridge, session tracking, deep links and DS-Bot in the DSH adapter; each depends on the shared backend API and core services, never on the other adapter.
-- `crates/bot-glance` — GTK4 + Layer-Shell + GStreamer desktop binary (`bot-glance`): application configuration and composition, companion badge/pet, Quick Prompt, Big Bang, Toast, tray, and a `dsh://` launcher for the standalone DSH frontend. This package has no WebKit dependency.
-- `plugins/bot-glance-alma-plugin` — bundled Alma bridge and pet tools; DSH appearance and DS-Bot UI plugins belong to the separate `apps/agents/dsh-glance/` project.
+- `crates/bot-glance-shared` — GUI-free shared domain crate (`config`, `ipc`, `debug`, `logging`, `dsh_frontend`, `window_types`, `work_phrases`, and pure-Rust `pet/*` physics/state/quota/lines/EBML-WebM demuxer) shared by the daemon and the on-demand UI binary. Must never depend on GTK, WebKit, GStreamer, `jieba-rs`, or `zstd`.
+- `crates/bot-glance` — zero-GTK resident Wayland daemon (`bot-glance`): single-threaded Tokio runtime, native `wayland-client` + `zwlr_layer_shell_v1` + `wl_shm` + Cairo/Pango compact pet/badge renderer, single-threaded direct `libvpx` VP9-alpha player, `gio` D-Bus SNI tray on a dedicated thread, Linux `inotify` watcher, `bot-glance.sock` driver server, `control.sock` IPC server, and `dsh://` / `alma://` window launchers. Must never depend on GTK4, `gtk4-layer-shell`, GStreamer, WebKit, `jieba-rs`, or `zstd`.
+- `crates/bot-glance-ui` — on-demand GTK4 UI binary (`bot-glance-ui`), spawned by `bot-glance` over `control.sock` with `GDK_DISABLE=gl,vulkan`, `GSK_RENDERER=cairo`, and `MALLOC_ARENA_MAX=2`, and auto-exiting 5 s after the last window closes: redesigned 4-page Settings Center (`docs/DESIGN.md` compliant), Quick Prompt, Big Bang (zero-heap static BiMM tokenizer), Toasts, context menus, meme picker, about dialog, and HTTPS pet-asset downloader.
+- `plugins/bot-glance-alma-plugin` & `plugins/bot-glance-dsh-plugin` — bundled Alma and DSH driver plugins sharing `plugins/shared/bot-glance-driver-client.mjs`; DSH appearance plugins live in `apps/agents/dsh-glance/`.
 - `assets/`, `packaging/`, `scripts/`, `manifest.scm` — desktop entry/icons, deb/rpm/AppImage packaging, boundary/release/i18n checks, and the Guix development environment.
 
 ## Collaboration conventions

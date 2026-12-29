@@ -8,6 +8,17 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+### Changed
+
+- **Dual-process architecture (`bot-glance` daemon + on-demand `bot-glance-ui`):**
+  - Split the desktop application into a zero-GTK resident Wayland daemon (`crates/bot-glance`), a shared GUI-free domain crate (`crates/bot-glance-shared`), and an on-demand GTK4 UI binary (`crates/bot-glance-ui`).
+  - Replaced `gtk4` + `gtk4-layer-shell` + `gstreamer` in the resident daemon with native `wayland-client` (`zwlr_layer_shell_v1` + `wl_shm` + Cairo/Pango) compact surfaces (pet surface sized to the pet instead of fullscreen; bubble surface allocated only while visible) and a pure-Rust EBML/WebM demuxer + single-threaded direct `libvpx` VP9-alpha decoder (`vpx_player.rs`).
+  - Moved the Settings Center, Quick Prompt, Big Bang, Toasts, context menus, meme picker, about card, and asset downloader into `bot-glance-ui`, launched on demand with `GDK_DISABLE=gl,vulkan`, `GSK_RENDERER=cairo`, and `MALLOC_ARENA_MAX=2`, and automatically exiting 5 seconds after its last window closes so idle UI memory returns to the OS.
+  - Replaced `jieba-rs` + `include-flate` + `zstd` (previously permanently leaking ~30 MiB Private_Dirty after a single Big Bang call) with a zero-heap static BiMM Chinese/English/URL tokenizer in `bot-glance-ui`.
+  - Replaced `reqwest` in `pet/balance.rs` with pure `std::net::TcpStream` loopback HTTP; added `opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, and `strip = true` to `[profile.release]`.
+  - Redesigned the Settings Center per `docs/DESIGN.md` into 4 flat pages (**Connections**, **Companion**, **Quotas**, **General**): removed single-item sidebar groups and decorative icon-tile soup, enforced 2 font weights (`400`/`700`), `>=12px` typography, WCAG 2.2 AA Light/Dark contrast tokens, fixed GTK 4.22 dark-mode detection across `gtk-interface-color-scheme` / `gtk-application-prefer-dark-theme` / `GTK_THEME`, added native `FileDialog` pickers, valid JSON lines-template export, preloaded live quota readings, instant live language switching, and true `destroy()` on close.
+  - Stripped obsolete WebKitGTK 6.0, GStreamer, `bubblewrap`, `xdg-dbus-proxy`, `oniguruma`, and `zstd` dependencies from `manifest.scm`, Guix package definition, `.deb`/`.rpm`/AppImage scripts, and release workflows, replacing GStreamer with `libvpx`.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added
