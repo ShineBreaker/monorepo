@@ -24,8 +24,7 @@ use bot_glance_shared::pet::flow::{
     decide_ended_cue_with_rng, decide_next_animation_with_rng, default_random, EndedCue,
 };
 use bot_glance_shared::pet::geometry::{
-    displays as gd, hit_rect_i32, PetFrameGeometry,
-    PetMetrics, Rect,
+    displays as gd, hit_rect_i32, PetFrameGeometry, PetMetrics, Rect,
 };
 use bot_glance_shared::pet::lines::{self, WorkLine};
 use bot_glance_shared::pet::memes::{self, MemeEntry};
@@ -216,7 +215,7 @@ enum VisualBackend {
         prior: Option<bot_glance_shared::pet::image::DecodedImage>,
         changed_at: Instant,
         fade_ms: u64,
-                },
+    },
 }
 
 impl VisualBackend {
@@ -640,7 +639,6 @@ impl NativePetInstance {
         }
     }
 
-
     fn set_visual_state(&mut self, name: &str, once: bool) -> bool {
         let mut raster = None;
         let result = match &mut self.visual {
@@ -725,7 +723,7 @@ impl NativePetInstance {
         result
     }
 
-#[allow(dead_code, reason="multi-format backend scaffolding")]
+    #[allow(dead_code, reason = "multi-format backend scaffolding")]
     fn tick_visual(&mut self, now: Instant) {
         let mut raster = None;
         let mut restore = None;
@@ -789,7 +787,7 @@ impl NativePetInstance {
         }
     }
 
-#[allow(dead_code, reason="multi-format backend scaffolding")]
+    #[allow(dead_code, reason = "multi-format backend scaffolding")]
     fn next_visual_deadline(&self) -> Option<Instant> {
         match &self.visual {
             VisualBackend::Video => None,
@@ -1620,8 +1618,8 @@ fn compose_raster(
     })
 }
 
-# [derive(Clone,Copy)]
-#[allow(dead_code, reason="reserved for future pet signals")]
+#[derive(Clone, Copy)]
+#[allow(dead_code, reason = "reserved for future pet signals")]
 enum PetSignal {
     Thinking,
     Working,
@@ -1634,7 +1632,7 @@ enum PetSignal {
     Idle,
 }
 impl PetSignal {
-#[allow(dead_code, reason="multi-format backend scaffolding")]
+    #[allow(dead_code, reason = "multi-format backend scaffolding")]
     fn name(self) -> &'static str {
         match self {
             Self::Thinking => "thinking",
@@ -1650,7 +1648,7 @@ impl PetSignal {
     }
 }
 
-#[allow(dead_code, reason="multi-format backend scaffolding")]
+#[allow(dead_code, reason = "multi-format backend scaffolding")]
 fn bubble_metrics(pet_size: f64) -> BubbleMetrics {
     let f = (pet_size * 0.0455).clamp(14.0, 21.0);
     let tail_h = (f * 0.3736).clamp(6.0, 9.0);
