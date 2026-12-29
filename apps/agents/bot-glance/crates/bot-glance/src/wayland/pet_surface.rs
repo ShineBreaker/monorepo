@@ -18,14 +18,14 @@ use bot_glance_shared::config::{self, Config, QuotaSettings};
 use bot_glance_shared::ipc::{DaemonPush, MenuItemDto, ToastKindDto};
 use bot_glance_shared::pet::balance::{self, BalanceReading};
 use bot_glance_shared::pet::bubble::{progress, BUBBLE_DURATION_MS};
-use bot_glance_shared::pet::config::{
-    flatten_pets, read_all_config, Corner, Facing, PetInstanceConfig, PetRoots,
-};
+use bot_glance_shared::pet::config::{Corner, Facing, PetInstanceConfig, PetRoots};
+
 use bot_glance_shared::pet::flow::{
     decide_ended_cue_with_rng, decide_next_animation_with_rng, default_random, EndedCue,
 };
 use bot_glance_shared::pet::geometry::{
-    derive_pet_metrics, displays as gd, hit_rect_i32, scaled_hit_rect, PetMetrics, Rect,
+    derive_pet_metrics, displays as gd, hit_rect_i32, scaled_hit_rect, PetFrameGeometry,
+    PetMetrics, Rect,
 };
 use bot_glance_shared::pet::lines::{self, WorkLine};
 use bot_glance_shared::pet::memes::{self, MemeEntry};
@@ -38,8 +38,8 @@ use bot_glance_shared::pet::motion::{
 };
 use bot_glance_shared::pet::physics::{
     decide_release, ease_tilt_deg, flight_tilt_deg, landing_squash, pet_transform,
-    pet_transform_affine, throw_bounds_in, throw_space, trim_trail, DragSample, ReleaseDecision,
-    ReleaseInput, SQ_SQUASH,
+    pet_transform_affine, throw_bounds_in, throw_space_for_frame, trim_trail, DragSample,
+    ReleaseDecision, ReleaseInput, SQ_SQUASH,
 };
 use bot_glance_shared::pet::pickers::{pick, pick_slot, roll_kind, RollKind};
 use bot_glance_shared::pet::quota::{self, Reading as QuotaReading};
@@ -198,6 +198,57 @@ impl BubbleContent {
     }
 }
 
+enum VisualBackend {
+    Video,
+    Codex {
+        sheet: bot_glance_shared::pet::codex::Sheet,
+        state: String,
+        frame: u32,
+        deadline: Instant,
+        once: bool,
+        return_state: String,
+        pixel_crisp: bool,
+        current: bot_glance_shared::pet::image::DecodedImage,
+    },
+    Portrait {
+        manifest: bot_glance_shared::pet::portrait::Portrait,
+        images: std::collections::BTreeMap<String, bot_glance_shared::pet::image::DecodedImage>,
+        state: String,
+        current: bot_glance_shared::pet::image::DecodedImage,
+        prior: Option<bot_glance_shared::pet::image::DecodedImage>,
+        changed_at: Instant,
+        fade_ms: u64,
+        fixed: bool,
+        allow_throw: bool,
+        breathing: bool,
+    },
+}
+
+impl VisualBackend {
+    fn is_raster(&self) -> bool {
+        !matches!(self, Self::Video)
+    }
+    fn fixed(&self) -> bool {
+        matches!(self, Self::Portrait { fixed: true, .. })
+    }
+    fn allow_throw(&self) -> bool {
+        matches!(self, Self::Video | Self::Codex { .. })
+            || matches!(
+                self,
+                Self::Portrait {
+                    allow_throw: true,
+                    ..
+                }
+            )
+    }
+    fn state(&self) -> &str {
+        match self {
+            Self::Video => "idle",
+            Self::Codex { state, .. } | Self::Portrait { state, .. } => state,
+        }
+    }
+}
+
 pub struct NativePetInstance {
     pub id: String,
     pub name: String,
@@ -205,6 +256,8 @@ pub struct NativePetInstance {
     pub body_surface: LayerSurface,
     pub bubble_surface: LayerSurface,
     metrics: PetMetrics,
+    geometry: PetFrameGeometry,
+    visual: VisualBackend,
     body_w: i32,
     body_h: i32,
     box_pos: (f64, f64),
@@ -267,12 +320,16 @@ impl NativePetInstance {
         roots: &PetRoots,
         app_config: &Config,
         pet_cfg: PetInstanceConfig,
-        first_anim: (String, PathBuf),
+        first_anim: Option<(String, PathBuf)>,
+        visual: VisualBackend,
+        geometry: PetFrameGeometry,
     ) -> Self {
-        let size = pet_cfg.size.clamp(120.0, 960.0);
-        let saved = app_config.pet.positions.get(&pet_cfg.id).and_then(|pos| {
-            gd::restore_pet_body(pos.monitor.as_deref(), pos.x, pos.y, &outputs.areas(), size)
-        });
+        let areas = outputs.areas();
+        let saved = app_config
+            .pet
+            .positions
+            .get(&pet_cfg.id)
+            .and_then(|pos| geometry.restore(pos.monitor.as_deref(), (pos.x, pos.y), &areas));
         let index = saved.map_or(0, |(index, _)| index);
         let out = outputs.outputs.get(index);
         let output_key = out
@@ -287,11 +344,11 @@ impl NativePetInstance {
         });
         let output_origin = (output_rect.x.round() as i32, output_rect.y.round() as i32);
 
-        let metrics = derive_pet_metrics(size);
-        let body_w = size.round().max(64.0) as i32;
-        let body_h = (size * 9.0 / 16.0).round().max(36.0) as i32;
+        let metrics = geometry.metrics();
+        let body_w = geometry.w.round().max(1.0) as i32;
+        let body_h = geometry.h.round().max(1.0) as i32;
         let box_pos = saved.map_or_else(
-            || Self::home(&pet_cfg, size, output_rect),
+            || Self::home(&pet_cfg, geometry, output_rect),
             |(_, position)| position,
         );
 
@@ -308,7 +365,7 @@ impl NativePetInstance {
             scale,
             &format!("pet-{}", pet_cfg.id),
         );
-        let hit = hit_rect_i32(&scaled_hit_rect(size));
+        let hit = hit_rect_i32(&geometry.hit);
         body_surface.set_input_rect(compositor, qh, Some(hit));
         body_surface.set_position(
             box_pos.0.round() as i32 - output_origin.0,
@@ -327,9 +384,21 @@ impl NativePetInstance {
             &format!("bubble-{}", pet_cfg.id),
         );
 
-        let (anim_name, anim_path) = first_anim;
-        let player = PetPlayer::play(&anim_path, EndMode::Once, None).ok();
+        let player = None;
         let memes = memes::catalog(roots, &pet_cfg.asset_root, &pet_cfg.entry.memes);
+        let initial = match &visual {
+            VisualBackend::Codex { current, .. } | VisualBackend::Portrait { current, .. } => {
+                let crisp = matches!(
+                    &visual,
+                    VisualBackend::Codex {
+                        pixel_crisp: true,
+                        ..
+                    }
+                );
+                compose_raster(current.clone(), body_w as u32, body_h as u32, crisp)
+            }
+            VisualBackend::Video => None,
+        };
         let facing = match pet_cfg.position.corner {
             Corner::TopLeft | Corner::BottomLeft => Facing::Right,
             Corner::TopRight | Corner::BottomRight => Facing::Left,
@@ -343,6 +412,8 @@ impl NativePetInstance {
             body_surface,
             bubble_surface,
             metrics,
+            geometry,
+            visual,
             body_w,
             body_h,
             box_pos,
@@ -352,12 +423,12 @@ impl NativePetInstance {
             output_origin,
             output_rect,
             facing,
-            current_anim: anim_name,
+            current_anim: "idle".to_owned(),
             player,
             last_frame_gen: 0,
-            cached_frame_w: 0,
-            cached_frame_h: 0,
-            cached_frame_argb: Vec::new(),
+            cached_frame_w: initial.as_ref().map_or(0, |i| i.width),
+            cached_frame_h: initial.as_ref().map_or(0, |i| i.height),
+            cached_frame_argb: initial.map_or_else(Vec::new, |i| i.premul_bgra),
             body_dirty: true,
             sleep_phase: None,
             sleep_loop_anim: None,
@@ -390,7 +461,7 @@ impl NativePetInstance {
     }
 
     pub fn body_anchor_rect(&self) -> (i32, i32, i32, i32) {
-        let hit = hit_rect_i32(&scaled_hit_rect(self.metrics.size));
+        let hit = hit_rect_i32(&self.geometry.hit);
         let bx = self.box_pos.0.round() as i32 + hit.0;
         let by = self.box_pos.1.round() as i32 + hit.1;
         (bx, by, hit.2, hit.3)
@@ -408,17 +479,27 @@ impl NativePetInstance {
         }
     }
 
-    fn home(config: &PetInstanceConfig, size: f64, area: Rect) -> (f64, f64) {
+    fn home(config: &PetInstanceConfig, geometry: PetFrameGeometry, area: Rect) -> (f64, f64) {
         let pos = &config.position;
-        let anchor = gd::anchor_body_in_area(size, pos.corner, pos.margin_x, pos.margin_y, area);
-        if gd::pet_reachable(area, anchor, size) {
+        let x = match pos.corner {
+            Corner::TopLeft | Corner::BottomLeft => area.x + pos.margin_x,
+            Corner::TopRight | Corner::BottomRight => {
+                area.x + area.width - geometry.w - pos.margin_x
+            }
+        };
+        let y = match pos.corner {
+            Corner::TopLeft | Corner::TopRight => area.y + pos.margin_y,
+            Corner::BottomLeft | Corner::BottomRight => {
+                area.y + area.height - geometry.h - pos.margin_y
+            }
+        };
+        let anchor = geometry.clamp(area, (x, y));
+        if geometry.reachable(area, anchor) {
             anchor
         } else {
-            // 素材自带的边距也可能超出当前屏幕，此时将命中框中心放回屏幕中央。
-            let hit = scaled_hit_rect(size);
             (
-                area.x + (area.width - hit.width) * 0.5 - hit.x,
-                area.y + (area.height - hit.height) * 0.5 - hit.y,
+                area.x + (area.width - geometry.w) * 0.5,
+                area.y + (area.height - geometry.h) * 0.5,
             )
         }
     }
@@ -434,7 +515,7 @@ impl NativePetInstance {
     fn recover_if_lost(&mut self, outputs: &OutputSet) -> bool {
         if outputs.outputs.is_empty()
             || self.in_motion()
-            || gd::pet_reachable(self.output_rect, self.box_pos, self.metrics.size)
+            || self.geometry.reachable(self.output_rect, self.box_pos)
         {
             return false;
         }
@@ -449,7 +530,7 @@ impl NativePetInstance {
         self.stop_motion();
         self.sling = false;
         self.tilt = TiltState::default();
-        self.box_pos = Self::home(&self.config, self.metrics.size, out.rect());
+        self.box_pos = Self::home(&self.config, self.geometry, out.rect());
         self.bind_output(outputs, 0);
         self.body_dirty = true;
         self.bubble_dirty = self.bubble.is_visible();
@@ -466,7 +547,7 @@ impl NativePetInstance {
         };
         self.output_rect = out.rect();
         self.output_origin = (out.logical_x, out.logical_y);
-        let hit = hit_rect_i32(&scaled_hit_rect(self.metrics.size));
+        let hit = hit_rect_i32(&self.geometry.hit);
         self.body_dirty |= self
             .body_surface
             .retarget(out, index, Some(hit), self.dragging);
@@ -481,7 +562,7 @@ impl NativePetInstance {
         ) else {
             return;
         };
-        self.box_pos = gd::clamp_body_to_area(out.rect(), position, self.metrics.size);
+        self.box_pos = self.geometry.clamp(out.rect(), position);
         self.bind_output(outputs, index);
     }
 
@@ -529,11 +610,12 @@ impl NativePetInstance {
 
     fn compute_bubble_placement(&self, bw: i32, bh: i32) -> (i32, i32, bool) {
         let center_x = self.box_pos.0 + f64::from(self.body_w) * 0.5;
-        let overlap_top = f64::from(self.body_w) * BUBBLE_OVERLAP_TOP_RATIO;
-        let overlap_bottom = f64::from(self.body_w) * BUBBLE_OVERLAP_BOTTOM_RATIO;
+        let overlap_top = self.geometry.top.max(6.0);
+        let overlap_bottom = (f64::from(self.body_h) - self.geometry.feet).max(6.0);
         let raw_x = (center_x - f64::from(bw) * 0.5).round() as i32;
         let raw_y_above = (self.box_pos.1 + overlap_top - f64::from(bh)).round() as i32;
-        let raw_y_below = (self.box_pos.1 + f64::from(self.body_h) - overlap_bottom).round() as i32;
+        let body_h = self.geometry.h;
+        let raw_y_below = (self.box_pos.1 + body_h - overlap_bottom).round() as i32;
 
         let min_x = self.output_origin.0 + 8;
         let max_x = (self.output_origin.0 + self.output_rect.width as i32 - bw - 8).max(min_x);
@@ -547,8 +629,8 @@ impl NativePetInstance {
         } else {
             let above_clearance = (self.box_pos.1 + overlap_top) - f64::from(min_y);
             let output_bottom = self.output_origin.1 + self.output_rect.height as i32 - 8;
-            let below_clearance = f64::from(output_bottom)
-                - (self.box_pos.1 + f64::from(self.body_h) - overlap_bottom);
+            let below_clearance =
+                f64::from(output_bottom) - (self.box_pos.1 + body_h - overlap_bottom);
             if below_clearance > above_clearance {
                 (raw_y_below.clamp(min_y, max_y), true)
             } else {
@@ -583,7 +665,179 @@ impl NativePetInstance {
         }
     }
 
+    fn set_raster(&mut self, image: bot_glance_shared::pet::image::DecodedImage) {
+        self.cached_frame_w = image.width;
+        self.cached_frame_h = image.height;
+        self.cached_frame_argb = image.premul_bgra;
+        self.body_dirty = true;
+    }
+
+    fn set_visual_state(&mut self, name: &str, once: bool) -> bool {
+        let mut raster = None;
+        let result = match &mut self.visual {
+            VisualBackend::Video => return false,
+            VisualBackend::Codex {
+                sheet,
+                state,
+                frame,
+                deadline,
+                once: active,
+                return_state,
+                current,
+                pixel_crisp,
+                ..
+            } => {
+                let resolved = sheet.atlas.resolve(name).to_owned();
+                if *state != resolved {
+                    if once {
+                        *return_state = state.clone();
+                    }
+                    *state = resolved.clone();
+                    *frame = 0;
+                    *active = once;
+                }
+                let Some(clip) = sheet.atlas.clips.get(resolved.as_str()) else {
+                    return false;
+                };
+                match sheet.frame(resolved.as_str(), *frame) {
+                    Ok(image) => {
+                        *deadline = Instant::now()
+                            + Duration::from_millis(clip.duration(&resolved, *frame) as u64);
+                        *current = image.clone();
+                        raster = compose_raster(
+                            image,
+                            self.body_w as u32,
+                            self.body_h as u32,
+                            *pixel_crisp,
+                        );
+                        self.current_anim = resolved;
+                        true
+                    }
+                    Err(e) => {
+                        log::warn!("sprite: {e}");
+                        false
+                    }
+                }
+            }
+            VisualBackend::Portrait {
+                manifest,
+                images,
+                state,
+                current,
+                prior,
+                changed_at,
+                fade_ms,
+                ..
+            } => {
+                let Some(resolved) = manifest.resolve(name).map(str::to_owned) else {
+                    return true;
+                };
+                if *state == resolved {
+                    return true;
+                }
+                let Some(image) = images.get(&resolved).cloned() else {
+                    return false;
+                };
+                *prior = (*fade_ms > 0).then(|| current.clone());
+                *current = image.clone();
+                *state = resolved.clone();
+                *changed_at = Instant::now();
+                self.current_anim = resolved;
+                raster = compose_raster(image, self.body_w as u32, self.body_h as u32, false);
+                true
+            }
+        };
+        if let Some(image) = raster {
+            self.cached_frame_w = image.width;
+            self.cached_frame_h = image.height;
+            self.cached_frame_argb = image.premul_bgra;
+            self.body_dirty = true;
+        }
+        result
+    }
+
+    fn tick_visual(&mut self, now: Instant) {
+        let mut raster = None;
+        let mut restore = None;
+        if let VisualBackend::Codex {
+            sheet,
+            state,
+            frame,
+            deadline,
+            once,
+            return_state,
+            current,
+            pixel_crisp,
+        } = &mut self.visual
+        {
+            if now >= *deadline {
+                let next = *frame + 1;
+                let count = sheet.atlas.clips.get(state.as_str()).map_or(1, |c| c.count);
+                if next >= count && *once {
+                    *once = false;
+                    restore = Some(return_state.clone());
+                } else {
+                    *frame = next % count;
+                    if let Some(clip) = sheet.atlas.clips.get(state.as_str()) {
+                        if let Ok(image) = sheet.frame(state.as_str(), *frame) {
+                            *deadline =
+                                now + Duration::from_millis(clip.duration(state, *frame) as u64);
+                            *current = image.clone();
+                            raster = compose_raster(
+                                image,
+                                self.body_w as u32,
+                                self.body_h as u32,
+                                *pixel_crisp,
+                            );
+                        }
+                    }
+                }
+            }
+        } else if let VisualBackend::Portrait {
+            prior,
+            changed_at,
+            fade_ms,
+            ..
+        } = &mut self.visual
+        {
+            if prior.is_some() {
+                if now.saturating_duration_since(*changed_at) >= Duration::from_millis(*fade_ms) {
+                    *prior = None;
+                } else {
+                    self.body_dirty = true;
+                }
+            }
+        }
+        if let Some(name) = restore {
+            let _ = self.set_visual_state(&name, false);
+        }
+        if let Some(image) = raster {
+            self.cached_frame_w = image.width;
+            self.cached_frame_h = image.height;
+            self.cached_frame_argb = image.premul_bgra;
+            self.body_dirty = true;
+        }
+    }
+
+    fn next_visual_deadline(&self) -> Option<Instant> {
+        match &self.visual {
+            VisualBackend::Video => None,
+            VisualBackend::Codex { deadline, .. } => Some(*deadline),
+            VisualBackend::Portrait {
+                prior: Some(_),
+                changed_at,
+                fade_ms,
+                ..
+            } => Some(*changed_at + Duration::from_millis(*fade_ms)),
+            _ => None,
+        }
+    }
+
     fn play_anim_file(&mut self, roots: &PetRoots, name: &str, once: bool) -> bool {
+        if self.visual.is_raster() {
+            return self.set_visual_state(name, once);
+        }
+
         let Some(path) = assets::resolve_animation_path(roots, &self.config.asset_root, name)
         else {
             return false;
@@ -961,25 +1215,32 @@ impl NativePetInstance {
 
     fn start_throw(&mut self, vx: f64, vy: f64, outputs: &OutputSet) {
         let areas = outputs.rects();
-        if !areas.is_empty() {
-            let space = throw_space(&areas, None, self.metrics.size, self.metrics.side_allow);
-            self.flight.start_in_space(
-                self.box_pos.0,
-                self.box_pos.1,
-                vx,
-                vy,
-                &space,
-                &self.config.entry.physics,
-            );
-        } else {
-            let bounds =
-                throw_bounds_in(self.output_rect, self.metrics.size, self.metrics.side_allow);
+        if areas.is_empty() {
+            let mut bounds =
+                throw_bounds_in(self.output_rect, self.geometry.w, self.metrics.side_allow);
+            bounds.max_y = self.output_rect.y + self.output_rect.height - self.geometry.h;
             self.flight.start(
                 self.box_pos.0,
                 self.box_pos.1,
                 vx,
                 vy,
                 &bounds,
+                &self.config.entry.physics,
+            );
+        } else {
+            let space = throw_space_for_frame(
+                &areas,
+                None,
+                self.geometry.w,
+                self.geometry.h,
+                self.metrics.side_allow,
+            );
+            self.flight.start_in_space(
+                self.box_pos.0,
+                self.box_pos.1,
+                vx,
+                vy,
+                &space,
                 &self.config.entry.physics,
             );
         }
@@ -1365,6 +1626,76 @@ impl NativePetInstance {
     }
 }
 
+fn compose_raster(
+    raw: bot_glance_shared::pet::image::DecodedImage,
+    width: u32,
+    height: u32,
+    crisp: bool,
+) -> Option<bot_glance_shared::pet::image::DecodedImage> {
+    let fit = raw.fit(width, height, crisp).ok()?;
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    let x = (width - fit.width) / 2;
+    let y = height - fit.height;
+    for row in 0..fit.height {
+        let len = fit.width as usize * 4;
+        let src = row as usize * len;
+        let dst = ((y + row) * width + x) as usize * 4;
+        pixels[dst..dst + len].copy_from_slice(&fit.premul_bgra[src..src + len]);
+    }
+    Some(bot_glance_shared::pet::image::DecodedImage {
+        width,
+        height,
+        premul_bgra: pixels,
+    })
+}
+
+#[derive(Clone, Copy)]
+enum PetSignal {
+    Thinking,
+    Working,
+    Result,
+    Waiting,
+    Success,
+    Error,
+    Click,
+    Whisper,
+    Idle,
+}
+impl PetSignal {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Thinking => "thinking",
+            Self::Working => "working",
+            Self::Result => "result",
+            Self::Waiting => "waiting",
+            Self::Success => "success",
+            Self::Error => "error",
+            Self::Click => "click",
+            Self::Whisper => "whisper",
+            Self::Idle => "idle",
+        }
+    }
+}
+
+fn bubble_metrics(pet_size: f64) -> BubbleMetrics {
+    let f = (pet_size * 0.0455).clamp(14.0, 21.0);
+    let tail_h = (f * 0.3736).clamp(6.0, 9.0);
+    BubbleMetrics {
+        font_px: (f * 0.7473).clamp(12.5, 15.5),
+        pad_x: (f * 0.6593).clamp(10.0, 15.0),
+        pad_y: (f * 0.4835).clamp(8.0, 12.0),
+        radius: (f * 0.7692).clamp(12.0, 17.0),
+        tail_h,
+        tail_w: tail_h * 2.2,
+        min_w: (f * 2.1978).clamp(56.0, 84.0),
+        max_w: (f * 10.989).clamp(180.0, 240.0).min(pet_size.max(180.0)),
+        meme_w: (f * 7.4725)
+            .clamp(112.0, 168.0)
+            .min((pet_size * 0.42).max(112.0)),
+        shadow_pad: BUBBLE_SHADOW_PAD,
+    }
+}
+
 pub struct NativePetWorld {
     pub instances: Vec<NativePetInstance>,
     roots: PetRoots,
@@ -1388,27 +1719,173 @@ impl NativePetWorld {
         outputs: &OutputSet,
         config: &Config,
     ) -> Option<Self> {
-        let roots = bot_glance_shared::pet::asset_roots(config)?;
-        let merged = read_all_config(&roots, true).ok()?;
-        let mut pets = flatten_pets(&merged);
-        let selected = config.pet.selected.trim();
-        if !selected.is_empty() && pets.iter().any(|p| p.id == selected) {
-            pets.retain(|p| p.id == selected);
-        }
-
-        let mut instances = Vec::new();
-        for pet_cfg in pets {
-            if !pet_cfg.display.is_desktop_visible() {
-                continue;
-            }
-            let first = pet_cfg.entry.animations.idle.iter().find_map(|name| {
-                assets::resolve_animation_path(&roots, &pet_cfg.asset_root, name)
-                    .map(|path| (name.clone(), path))
-            });
-            let Some(first_anim) = first else {
-                continue;
+        let entries = bot_glance_shared::pet::catalog::discover(config);
+        for entry in
+            bot_glance_shared::pet::catalog::candidates(&entries, config.pet.selected.trim())
+        {
+            let fallback_root = || PetRoots {
+                package_root: entry.root().to_path_buf(),
+                user_root: entry.root().to_path_buf(),
             };
-            let mut instance = NativePetInstance::create(
+            let (pet_cfg, first_anim, visual, geometry, roots) = match &entry.source {
+                bot_glance_shared::pet::catalog::Source::Video(roots, pet, name, path) => (
+                    (**pet).clone(),
+                    Some((name.clone(), path.clone())),
+                    VisualBackend::Video,
+                    PetFrameGeometry::video(pet.size.clamp(120., 960.)),
+                    roots.clone(),
+                ),
+                bot_glance_shared::pet::catalog::Source::Sprite(dir) => {
+                    let Ok(sheet) = bot_glance_shared::pet::codex::Sheet::open(dir) else {
+                        continue;
+                    };
+                    let size = config.pet.codex.size as f64;
+                    let Ok(raw) = sheet.frame("idle", 0) else {
+                        continue;
+                    };
+                    let Ok(image) = raw.fit(size as u32, size as u32, config.pet.codex.pixel_crisp)
+                    else {
+                        continue;
+                    };
+                    let hit = sheet
+                        .atlas
+                        .hit
+                        .map(|h| {
+                            let k = size / sheet.atlas.w as f64;
+                            bot_glance_shared::pet::geometry::HitRect {
+                                x: h.x * k,
+                                y: h.y * k,
+                                width: h.width * k,
+                                height: h.height * k,
+                            }
+                        })
+                        .or_else(|| {
+                            image.bounds().map(|b| {
+                                let k = size / image.height as f64;
+                                bot_glance_shared::pet::geometry::HitRect {
+                                    x: b.x as f64 * k,
+                                    y: b.y as f64 * k,
+                                    width: b.width as f64 * k,
+                                    height: b.height as f64 * k,
+                                }
+                            })
+                        })
+                        .unwrap_or(bot_glance_shared::pet::geometry::HitRect {
+                            x: 0.,
+                            y: 0.,
+                            width: size,
+                            height: size,
+                        });
+                    let geometry = PetFrameGeometry::image(size, size, hit);
+                    let duration = sheet.atlas.clips.get("idle")?.duration("idle", 0) as u64;
+                    let visual = VisualBackend::Codex {
+                        sheet,
+                        state: "idle".to_owned(),
+                        frame: 0,
+                        deadline: Instant::now() + Duration::from_millis(duration),
+                        once: false,
+                        return_state: "idle".into(),
+                        pixel_crisp: config.pet.codex.pixel_crisp,
+                        current: image,
+                    };
+                    (
+                        PetInstanceConfig {
+                            id: entry.id.clone(),
+                            name: entry.name.clone(),
+                            size,
+                            size_percent: None,
+                            balance_enabled: config.pet.balance_enabled,
+                            whisper_enabled: true,
+                            work_status_enabled: true,
+                            fixed_enabled: !config.pet.codex.patrol,
+                            display: bot_glance_shared::pet::config::Display::Desktop,
+                            position: bot_glance_shared::pet::config::PositionSpec::default(),
+                            whisper_prompt: None,
+                            asset_root: entry.id.clone(),
+                            extra: false,
+                            entry: std::sync::Arc::new(Default::default()),
+                        },
+                        None,
+                        visual,
+                        geometry,
+                        fallback_root(),
+                    )
+                }
+                bot_glance_shared::pet::catalog::Source::Portrait(dir) => {
+                    let Ok(manifest) = bot_glance_shared::pet::portrait::Portrait::open(dir) else {
+                        continue;
+                    };
+                    let mut images = std::collections::BTreeMap::new();
+                    for key in manifest.states.keys() {
+                        let Ok(image) = manifest
+                            .image(key)
+                            .and_then(|i| i.fit(2048, 2048, false).map_err(std::io::Error::other))
+                        else {
+                            images.clear();
+                            break;
+                        };
+                        images.insert(key.clone(), image);
+                    }
+                    let Some(image) = images.get("idle").cloned() else {
+                        continue;
+                    };
+                    let scale = manifest.size as f64 / image.height as f64;
+                    let alpha =
+                        image
+                            .bounds()
+                            .unwrap_or(bot_glance_shared::pet::image::PixelRect {
+                                x: 0,
+                                y: 0,
+                                width: image.width,
+                                height: image.height,
+                            });
+                    let geometry = PetFrameGeometry::image(
+                        image.width as f64 * scale,
+                        image.height as f64 * scale,
+                        bot_glance_shared::pet::geometry::HitRect {
+                            x: alpha.x as f64 * scale,
+                            y: alpha.y as f64 * scale,
+                            width: alpha.width as f64 * scale,
+                            height: alpha.height as f64 * scale,
+                        },
+                    );
+                    let visual = VisualBackend::Portrait {
+                        manifest,
+                        images,
+                        state: "idle".to_owned(),
+                        current: image,
+                        prior: None,
+                        changed_at: Instant::now(),
+                        fade_ms: 0,
+                        fixed: false,
+                        allow_throw: false,
+                        breathing: false,
+                    };
+                    (
+                        PetInstanceConfig {
+                            id: entry.id.clone(),
+                            name: entry.name.clone(),
+                            size: geometry.w,
+                            size_percent: None,
+                            balance_enabled: config.pet.balance_enabled,
+                            whisper_enabled: true,
+                            work_status_enabled: true,
+                            fixed_enabled: false,
+                            display: bot_glance_shared::pet::config::Display::Desktop,
+                            position: bot_glance_shared::pet::config::PositionSpec::default(),
+                            whisper_prompt: None,
+                            asset_root: entry.id.clone(),
+                            extra: false,
+                            entry: std::sync::Arc::new(Default::default()),
+                        },
+                        None,
+                        visual,
+                        geometry,
+                        fallback_root(),
+                    )
+                }
+            };
+            let instance = NativePetInstance::create(
                 compositor,
                 layer_shell,
                 qh,
@@ -1417,33 +1894,25 @@ impl NativePetWorld {
                 config,
                 pet_cfg,
                 first_anim,
+                visual,
+                geometry,
             );
-            instance.recover_if_lost(outputs);
-            instances.push(instance);
+            return Some(Self {
+                instances: vec![instance],
+                roots,
+                done_toast_secs: config.widget.done_toast_secs,
+                long_press_ms: config.widget.long_press_ms,
+                quota_cfg: config.pet.quota.clone(),
+                magpie_url: config.pet.magpie_url.clone(),
+                balance_enabled: config.pet.balance_enabled,
+                quota_tracker: quota::Tracker::default(),
+                quota_readings: Vec::new(),
+                last_quota_poll: None,
+                quota_rx: None,
+                quota_manual_pending: false,
+            });
         }
-
-        if instances.is_empty() {
-            return None;
-        }
-        if !config.pet.lines_file.trim().is_empty() {
-            let _ = lines::load(&config.pet.lines_file);
-        } else {
-            lines::clear();
-        }
-        Some(Self {
-            instances,
-            roots,
-            done_toast_secs: config.widget.done_toast_secs,
-            long_press_ms: config.widget.long_press_ms,
-            quota_cfg: config.pet.quota.clone(),
-            magpie_url: config.pet.magpie_url.clone(),
-            balance_enabled: config.pet.balance_enabled,
-            quota_tracker: quota::Tracker::default(),
-            quota_readings: Vec::new(),
-            last_quota_poll: None,
-            quota_rx: None,
-            quota_manual_pending: false,
-        })
+        None
     }
 
     pub fn apply_config(&mut self, config: &Config) {
