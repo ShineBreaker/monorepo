@@ -15,6 +15,9 @@ Singleton {
   // Public Properties
   // -------------------------------------------------
   property bool imageMagickAvailable: false
+  // Entry point of the detected ImageMagick: "magick" (IM 7) or "convert"
+  // (IM 6, what Guix ships). Set by checkMagickProcess.
+  property string imageMagickBin: ""
   property bool blurToolAvailable: false
   property string blurToolPath: ""
   property bool initialized: false
@@ -574,7 +577,7 @@ Singleton {
     const dstEsc = tempPath.replace(/'/g, "'\\''");
 
     // Use Lanczos filter for high-quality downscaling, subtle unsharp mask, and PNG for lossless output
-    const command = `magick '${srcEsc}' -auto-orient -filter Lanczos -resize '384x384^' -gravity center -extent 384x384 -unsharp 0x0.5 '${dstEsc}'`;
+    const command = `${root.imageMagickBin} '${srcEsc}' -auto-orient -filter Lanczos -resize '384x384^' -gravity center -extent 384x384 -unsharp 0x0.5 '${dstEsc}'`;
 
     runProcess(command, cacheKey, outputPath, sourcePath, tempPath);
   }
@@ -588,7 +591,7 @@ Singleton {
     const dstEsc = tempPath.replace(/'/g, "'\\''");
 
     // Use Lanczos filter for high-quality downscaling and PNG for lossless output
-    const command = `magick '${srcEsc}' -auto-orient -filter Lanczos -resize '${width}x${height}^' '${dstEsc}'`;
+    const command = `${root.imageMagickBin} '${srcEsc}' -auto-orient -filter Lanczos -resize '${width}x${height}^' '${dstEsc}'`;
 
     runProcess(command, cacheKey, outputPath, sourcePath, tempPath);
   }
@@ -640,7 +643,7 @@ Singleton {
     const dstEsc = tempOutputPath.replace(/'/g, "'\\''");
 
     // ImageMagick command for circular crop with alpha
-    const command = `magick '${srcEsc}' -resize 256x256^ -gravity center -extent 256x256 -alpha set \\( +clone -channel A -evaluate set 0 +channel -fill white -draw 'circle 128,128 128,0' \\) -compose DstIn -composite '${dstEsc}'`;
+    const command = `${root.imageMagickBin} '${srcEsc}' -resize 256x256^ -gravity center -extent 256x256 -alpha set \\( +clone -channel A -evaluate set 0 +channel -fill white -draw 'circle 128,128 128,0' \\) -compose DstIn -composite '${dstEsc}'`;
 
     queueImageMagickProcess({
                               command: command,
@@ -1128,14 +1131,23 @@ Singleton {
   // -------------------------------------------------
   Process {
     id: checkMagickProcess
-    command: ["sh", "-c", "command -v magick"]
+    // IM 7 renamed the CLI entry point to `magick`; IM 6 (which is what Guix
+    // packages) only has `convert`/`identify`. Probing `magick` alone declared
+    // ImageMagick missing on this host, which pushed every thumbnail onto the
+    // Qt fallback path (a hidden PanelWindow doing grabToImage on the GUI
+    // thread). Take whichever entry point exists and remember its name.
+    command: ["sh", "-c", "if command -v magick >/dev/null 2>&1; then printf magick; elif command -v convert >/dev/null 2>&1; then printf convert; fi"]
     running: false
 
-    stdout: StdioCollector {}
+    stdout: StdioCollector {
+      id: magickProbe
+    }
     stderr: StdioCollector {}
 
     onExited: function (exitCode) {
-      root.imageMagickAvailable = (exitCode === 0);
+      const bin = exitCode === 0 ? magickProbe.text.trim() : "";
+      root.imageMagickBin = bin;
+      root.imageMagickAvailable = bin !== "";
       root._imageMagickChecked = true;
       root.updateInitialized();
       if (root.imageMagickAvailable) {

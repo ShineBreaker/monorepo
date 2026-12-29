@@ -646,6 +646,32 @@ Singleton {
   }
   }
 
+    // Drop a cached notification image once nothing points at it any more.
+    //
+    // The cache key is derived from the source URI (or app+summary for
+    // image:// notifications), so two notifications showing the same picture
+    // resolve to ONE file in notificationsDir. Deleting it as soon as the row
+    // that happened to introduce it leaves the history blanked the image of
+    // every other row still referencing it: the delegate then loaded a missing
+    // file and Qt logged "QML QQuickImage: Cannot open" again on each of its
+    // rebuilds. A file is only unlinked when the last reference is gone.
+    function releaseCachedImage(cachedImage) {
+    const cachedPath = cachedImage ? cachedImage.replace(/^file:\/\//, "") : "";
+    if (!cachedPath || !cachedPath.startsWith(ImageCacheService.notificationsDir))
+    return;
+    for (var i = 0; i < historyModel.count; i++) {
+    const row = historyModel.get(i);
+    if (row.cachedImage && row.cachedImage.replace(/^file:\/\//, "") === cachedPath)
+    return;
+  }
+    for (var j = 0; j < popupModel.count; j++) {
+    const row = popupModel.get(j);
+    if (row.cachedImage && row.cachedImage.replace(/^file:\/\//, "") === cachedPath)
+    return;
+  }
+    Quickshell.execDetached(["rm", "-f", cachedPath]);
+  }
+
     // History management
     function trySaveToHistory(data, notification) {
     if (notification.transient)
@@ -674,12 +700,9 @@ Singleton {
 
     while (historyModel.count > maxHistory) {
     const old = historyModel.get(historyModel.count - 1);
-    // Only delete cached images that are in our cache directory
-    const cachedPath = old.cachedImage ? old.cachedImage.replace(/^file:\/\//, "") : "";
-    if (cachedPath && cachedPath.startsWith(ImageCacheService.notificationsDir)) {
-    Quickshell.execDetached(["rm", "-f", cachedPath]);
-  }
+    const oldCachedImage = old.cachedImage || "";
     historyModel.remove(historyModel.count - 1);
+    releaseCachedImage(oldCachedImage);
   }
     saveHistory();
   });
@@ -1131,12 +1154,9 @@ Singleton {
     for (var i = 0; i < historyModel.count; i++) {
     const notif = historyModel.get(i);
     if (notif.id === notificationId) {
-    // Only delete cached images that are in our cache directory
-    const cachedPath = notif.cachedImage ? notif.cachedImage.replace(/^file:\/\//, "") : "";
-    if (cachedPath && cachedPath.startsWith(ImageCacheService.notificationsDir)) {
-    Quickshell.execDetached(["rm", "-f", cachedPath]);
-  }
+    const notifCachedImage = notif.cachedImage || "";
     historyModel.remove(i);
+    releaseCachedImage(notifCachedImage);
     saveHistory();
     return true;
   }
@@ -1147,12 +1167,9 @@ Singleton {
     function removeOldestHistory() {
     if (historyModel.count > 0) {
     const oldest = historyModel.get(historyModel.count - 1);
-    // Only delete cached images that are in our cache directory
-    const cachedPath = oldest.cachedImage ? oldest.cachedImage.replace(/^file:\/\//, "") : "";
-    if (cachedPath && cachedPath.startsWith(ImageCacheService.notificationsDir)) {
-    Quickshell.execDetached(["rm", "-f", cachedPath]);
-  }
+    const oldestCachedImage = oldest.cachedImage || "";
     historyModel.remove(historyModel.count - 1);
+    releaseCachedImage(oldestCachedImage);
     saveHistory();
     return true;
   }

@@ -301,7 +301,12 @@ Item {
       const wsData = {
         "id": ws.id,
         "idx": ws.idx,
-        "name": ws.name,
+        // niri reports `name: null` for a workspace without a custom name; a
+        // null in a ListModel string role makes Qt warn "Unable to assign
+        // [undefined] to QString" on every rebuild (281 lines per session in
+        // the field log). The empty string is the model's representation of
+        // "unnamed".
+        "name": ws.name || "",
         "output": ws.output,
         "isFocused": ws.is_focused,
         "isActive": ws.is_active,
