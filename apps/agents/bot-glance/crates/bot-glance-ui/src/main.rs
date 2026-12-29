@@ -85,12 +85,15 @@ fn ensure_lightweight_gtk_env() {
     }
 }
 
-fn main() -> glib::ExitCode {
-    ensure_lightweight_gtk_env();
+fn refresh_locale() {
     let cfg_path = config::config_path().unwrap_or_default();
     let env_lookup = |k: &str| std::env::var(k).ok();
     i18n::set_active(i18n::resolve_process_locale(&env_lookup, &cfg_path));
+}
 
+fn main() -> glib::ExitCode {
+    ensure_lightweight_gtk_env();
+    refresh_locale();
     let mode = Rc::new(RefCell::new(Some(parse_args())));
     let standalone_keepalive: Rc<RefCell<Option<Box<dyn std::any::Any>>>> =
         Rc::new(RefCell::new(None));
@@ -108,6 +111,9 @@ fn main() -> glib::ExitCode {
             style::install_shared();
             gtk4::Window::set_default_icon_name("bot-glance");
 
+            if !matches!(launch_mode, LaunchMode::Daemon { .. }) {
+                application.set_inactivity_timeout((IDLE_EXIT_SECS * 1000) as u32);
+            }
             match launch_mode {
                 LaunchMode::StandaloneSettings { page } => {
                     let client = UiClient::standalone();
@@ -148,6 +154,7 @@ struct UiShell {
     big_bang: Rc<BigBangHost>,
     toast: Rc<ToastHost>,
     pet_popups: Rc<PetPopupsHost>,
+    stopping: std::cell::Cell<bool>,
     idle_timer: RefCell<Option<glib::SourceId>>,
     app: gtk4::Application,
     _hold: gio::ApplicationHoldGuard,
@@ -162,18 +169,29 @@ impl UiShell {
             || self.pet_popups.is_open()
     }
 
+    fn shutdown(&self) {
+        self.stopping.set(true);
+        if !self.settings.downloading() {
+            self.app.quit();
+        }
+    }
+
     fn sync_idle_exit(self: &Rc<Self>) {
-        if let Some(src) = self.idle_timer.borrow_mut().take() {
+        if let Some(src) = self.idle_timer.take() {
             src.remove();
         }
-        if self.has_open_window() {
+        if self.stopping.get() {
+            self.shutdown();
+            return;
+        }
+        if self.settings.downloading() || self.has_open_window() {
             return;
         }
         let weak = Rc::downgrade(self);
         let id = glib::timeout_add_local_once(Duration::from_secs(IDLE_EXIT_SECS), move || {
             if let Some(shell) = weak.upgrade() {
                 shell.idle_timer.borrow_mut().take();
-                if !shell.has_open_window() {
+                if !shell.settings.downloading() && !shell.has_open_window() {
                     shell.app.quit();
                 }
             }
@@ -246,17 +264,16 @@ impl UiShell {
             DaemonPush::PromptSubmitted => self.prompt.on_submitted(),
             DaemonPush::PromptFailed { reason } => self.prompt.on_failed(&reason),
             DaemonPush::StateUpdated { state } => {
-                self.settings.on_state_updated(&state);
                 self.prompt.on_state_updated(&state);
             }
             DaemonPush::Shutdown => {
-                self.app.quit();
+                self.shutdown();
             }
         }
     }
 }
 
-fn start_daemon_ui(app: &gtk4::Application, socket: PathBuf) {
+fn start_daemon_ui(app: &gtk4::Application, socket: PathBuf) -> Option<Rc<UiShell>> {
     let hold = app.hold();
     let shell_slot: Rc<RefCell<Option<Rc<UiShell>>>> = Rc::new(RefCell::new(None));
 
@@ -269,9 +286,11 @@ fn start_daemon_ui(app: &gtk4::Application, socket: PathBuf) {
         }
     };
     let on_disconnect = {
-        let app = app.clone();
+        let slot = Rc::clone(&shell_slot);
         move || {
-            app.quit();
+            if let Some(shell) = slot.borrow().as_ref() {
+                shell.shutdown();
+            }
         }
     };
 
@@ -280,7 +299,7 @@ fn start_daemon_ui(app: &gtk4::Application, socket: PathBuf) {
         Err(error) => {
             eprintln!("bot-glance-ui: {error}");
             app.quit();
-            return;
+            return None;
         }
     };
 
@@ -334,10 +353,12 @@ fn start_daemon_ui(app: &gtk4::Application, socket: PathBuf) {
         big_bang,
         toast,
         pet_popups,
+        stopping: std::cell::Cell::new(false),
         idle_timer: RefCell::new(None),
         app: app.clone(),
         _hold: hold,
     });
     shell.sync_idle_exit();
-    *shell_slot.borrow_mut() = Some(shell);
+    *shell_slot.borrow_mut() = Some(shell.clone());
+    Some(shell)
 }

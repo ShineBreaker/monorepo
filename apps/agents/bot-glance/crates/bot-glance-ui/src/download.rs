@@ -130,6 +130,19 @@ async fn download_file(
     Ok(())
 }
 
+// 只清理由本次请求独占创建的目录，异步任务被丢弃时也不残留半包。
+struct Staging<'a>(&'a Path);
+
+impl Drop for Staging<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_dir_all(self.0) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("pet-assets: {error}");
+            }
+        }
+    }
+}
+
 async fn download_async(
     index_url: &str,
     cdn_base: &str,
@@ -195,12 +208,13 @@ async fn download_async(
         LocalizedMessage::new("pb.download.invalid_cdn_url").text("error", error.to_string())
     })?;
 
-    let staged = async {
-        fs::create_dir_all(&staging).map_err(|error| {
-            LocalizedMessage::new("pb.download.create_staging")
-                .text("path", staging.display().to_string())
-                .text("error", error.to_string())
-        })?;
+    fs::create_dir(&staging).map_err(|error| {
+        LocalizedMessage::new("pb.download.create_staging")
+            .text("path", staging.display().to_string())
+            .text("error", error.to_string())
+    })?;
+    let _cleanup = Staging(&staging);
+    {
         let mut downloads = stream::iter(entries.into_iter().map(|(relative, size)| {
             let client = client.clone();
             let base = base.clone();
@@ -220,18 +234,11 @@ async fn download_async(
         assets::load_assets(&staging).map_err(|reason| {
             LocalizedMessage::new("pb.download.verify_failed").message("reason", reason)
         })?;
-        Ok::<(), LocalizedMessage>(())
-    }
-    .await;
-    if let Err(error) = staged {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(error);
     }
 
     let had_old = target.exists();
     if had_old {
         fs::rename(target, &backup).map_err(|error| {
-            let _ = fs::remove_dir_all(&staging);
             LocalizedMessage::new("pb.download.replace_old")
                 .text("path", target.display().to_string())
                 .text("error", error.to_string())
@@ -241,7 +248,6 @@ async fn download_async(
         if had_old {
             let _ = fs::rename(&backup, target);
         }
-        let _ = fs::remove_dir_all(&staging);
         return Err(LocalizedMessage::new("pb.download.enable_new")
             .text("path", target.display().to_string())
             .text("error", error.to_string()));

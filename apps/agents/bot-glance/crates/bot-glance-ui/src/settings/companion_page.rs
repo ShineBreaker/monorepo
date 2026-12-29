@@ -4,13 +4,11 @@
 //! - 顶部紧凑三段切换器（桌面宠物 | 极简徽章 | 隐藏），告别 3 张 128px 图标瓷砖；
 //! - 选桌宠只显桌宠项，选徽章只显徽章项（带原生文件选择器）；
 //! - 路径输入框全宽展开，台词包支持一键「导出模板 JSON」产出合法 JSON；
-//! - 自动新会话改用直觉预设（10 分钟 / 30 分钟 / 1 小时 / 4 小时）+ 自定义分钟数。
+//! - 自动新会话改用直觉预设（10 分钟 / 30 分钟 / 1 小时 / 4 小时）+ 自定义秒数。
 
-use super::{
-    load_current_config, page_header, save_config_update, section_card, setting_row, wrap_scroll,
-};
+use super::SettingsEditor;
+use super::{page_header, save_config_update, section_card, setting_row, wrap_scroll};
 use crate::download;
-use crate::ipc_client::UiClient;
 use bot_glance_core::i18n;
 use bot_glance_core::pet_assets as assets;
 use bot_glance_shared::config::CompanionMode;
@@ -38,7 +36,7 @@ const LINES_TEMPLATE_JSON: &str = r#"{
 }
 "#;
 
-pub fn build(client: &UiClient, window: &Window) -> ScrolledWindow {
+pub(super) fn build(client: &SettingsEditor, window: &Window) -> ScrolledWindow {
     let page = GtkBox::new(Orientation::Vertical, 16);
     page.append(&page_header(&i18n::t("wt.settings.nav_companion")));
 
@@ -50,7 +48,7 @@ pub fn build(client: &UiClient, window: &Window) -> ScrolledWindow {
     feedback.set_visible(false);
     page.append(&feedback);
 
-    let cfg = load_current_config();
+    let cfg = client.config();
     let initial_mode = cfg.pet.resolved_mode();
 
     // 1. 形态分段切换器（桌面宠物 | 极简徽章 | 隐藏）
@@ -133,7 +131,7 @@ pub fn build(client: &UiClient, window: &Window) -> ScrolledWindow {
 
 fn build_pet_section(
     cfg: &bot_glance_shared::config::Config,
-    client: &UiClient,
+    client: &SettingsEditor,
     window: &Window,
     feedback: &Label,
 ) -> GtkBox {
@@ -299,83 +297,20 @@ fn build_pet_section(
     appearance.append(&assets_row);
     appearance.append(&progress_bar);
 
+    if let Some(host) = client.host.upgrade() {
+        host.download
+            .bind(&dl_btn, &progress_bar, &assets_status, feedback);
+    }
     dl_btn.connect_clicked({
-        let client = client.clone();
-        let status_lbl = assets_status.clone();
-        let pbar = progress_bar.clone();
-        let fb = feedback.clone();
-        move |btn| {
-            let Some(target_dir) = assets::managed_root() else {
-                fb.set_label(&i18n::t("wt.settings.assets_root_unavailable"));
-                fb.set_visible(true);
+        let weak = client.host.clone();
+        move |_| {
+            let Some(host) = weak.upgrade() else { return };
+            let Some(target) = assets::managed_root() else {
+                host.show_error(Some(i18n::t("wt.settings.assets_root_unavailable")));
                 return;
             };
-            btn.set_sensitive(false);
-            btn.set_label(&i18n::t("wt.settings.pet_assets_downloading"));
-            pbar.set_fraction(0.0);
-            pbar.set_visible(true);
-            fb.set_visible(false);
-
-            let (tx, rx) = async_channel::unbounded::<DownloadMsg>();
-            let _ = std::thread::Builder::new()
-                .name("pet-assets-dl".to_owned())
-                .spawn(move || {
-                    let tx_prog = tx.clone();
-                    let res = download::download_blocking(&target_dir, move |done, total| {
-                        let _ = tx_prog.send_blocking(DownloadMsg::Progress(done, total));
-                    });
-                    match res {
-                        Ok(count) => {
-                            let _ = tx.send_blocking(DownloadMsg::Done(count));
-                        }
-                        Err(msg) => {
-                            let _ = tx.send_blocking(DownloadMsg::Err(msg.render(i18n::active())));
-                        }
-                    }
-                });
-
-            let btn_done = btn.clone();
-            let client_done = client.clone();
-            let status_done = status_lbl.clone();
-            let pbar_done = pbar.clone();
-            let fb_done = fb.clone();
-            glib::MainContext::default().spawn_local(async move {
-                while let Ok(msg) = rx.recv().await {
-                    match msg {
-                        DownloadMsg::Progress(done, total) => {
-                            if total > 0 {
-                                pbar_done
-                                    .set_fraction((done as f64 / total as f64).clamp(0.0, 1.0));
-                            }
-                            status_done.set_label(&i18n::t_args(
-                                "wt.settings.pet_assets_progress",
-                                &[("done", &done.to_string()), ("total", &total.to_string())],
-                            ));
-                        }
-                        DownloadMsg::Done(count) => {
-                            pbar_done.set_visible(false);
-                            btn_done.set_sensitive(true);
-                            btn_done.set_label(&i18n::t("wt.settings.pet_assets_update"));
-                            status_done.set_label(&i18n::t_args(
-                                "wt.settings.pet_assets_downloaded",
-                                &[("count", &count.to_string())],
-                            ));
-                            client_done.fire(UiRequestKind::PromotePet);
-                            break;
-                        }
-                        DownloadMsg::Err(reason) => {
-                            pbar_done.set_visible(false);
-                            btn_done.set_sensitive(true);
-                            btn_done.set_label(&i18n::t("wt.settings.pet_assets_download"));
-                            fb_done.set_label(&i18n::t_args(
-                                "wt.settings.pet_assets_failed",
-                                &[("reason", &reason)],
-                            ));
-                            fb_done.set_visible(true);
-                            break;
-                        }
-                    }
-                }
+            start_download(host, move |progress| {
+                download::download_blocking(&target, progress)
             });
         }
     });
@@ -524,7 +459,7 @@ fn build_pet_section(
 
 fn build_badge_section(
     cfg: &bot_glance_shared::config::Config,
-    client: &UiClient,
+    client: &SettingsEditor,
     window: &Window,
     feedback: &Label,
 ) -> GtkBox {
@@ -648,7 +583,7 @@ fn build_badge_section(
     reset_btn.set_halign(Align::Start);
     reset_btn.connect_clicked({
         let client = client.clone();
-        move |_| client.fire(UiRequestKind::ResetBadgePosition)
+        move |_| client.ipc.fire(UiRequestKind::ResetBadgePosition)
     });
     card.append(&reset_btn);
 
@@ -657,13 +592,13 @@ fn build_badge_section(
 
 fn build_interaction_section(
     cfg: &bot_glance_shared::config::Config,
-    client: &UiClient,
+    client: &SettingsEditor,
     window: &Window,
     feedback: &Label,
 ) -> GtkBox {
     let card = section_card(&i18n::t("wt.settings.assistant_interaction_title"));
 
-    let long_press = SpinButton::with_range(0.0, 2000.0, 50.0);
+    let long_press = SpinButton::with_range(50.0, 2000.0, 50.0);
     long_press.set_value(cfg.widget.long_press_ms as f64);
     long_press.connect_value_changed({
         let client = client.clone();
@@ -784,6 +719,8 @@ fn build_interaction_section(
     preset_seg.add_css_class("bg-segmented");
     let preset_btns: Rc<RefCell<Vec<(u64, Button)>>> = Rc::new(RefCell::new(Vec::new()));
     let syncing = Rc::new(Cell::new(false));
+    let custom = SpinButton::with_range(1.0, 86400.0, 1.0);
+    custom.set_value(cfg.pet.auto_new_session_secs as f64);
     for (secs, label) in presets {
         let b = Button::with_label(&label);
         if cfg.pet.auto_new_session_secs == secs {
@@ -793,6 +730,7 @@ fn build_interaction_section(
         let all = Rc::clone(&preset_btns);
         let fb = feedback.clone();
         let sync = Rc::clone(&syncing);
+        let custom = custom.clone();
         b.connect_clicked(move |_| {
             if sync.get() {
                 return;
@@ -803,6 +741,9 @@ fn build_interaction_section(
                 return;
             }
             fb.set_visible(false);
+            sync.set(true);
+            custom.set_value(secs as f64);
+            sync.set(false);
             for (s, btn) in all.borrow().iter() {
                 if *s == secs {
                     btn.add_css_class("is-active");
@@ -817,6 +758,29 @@ fn build_interaction_section(
     card.append(&setting_row(
         &i18n::t("wt.settings.assistant_auto_session_label"),
         &preset_seg,
+    ));
+
+    custom.connect_value_changed({
+        let client = client.clone();
+        move |spin| {
+            if syncing.get() {
+                return;
+            }
+            let secs = spin.value_as_int() as u64;
+            if save_config_update(&client, |c| c.pet.auto_new_session_secs = secs).is_ok() {
+                for (s, btn) in preset_btns.borrow().iter() {
+                    if *s == secs {
+                        btn.add_css_class("is-active");
+                    } else {
+                        btn.remove_css_class("is-active");
+                    }
+                }
+            }
+        }
+    });
+    card.append(&setting_row(
+        &i18n::t("wt.settings.custom_session_seconds"),
+        &custom,
     ));
 
     // DS-Bot 绑定开关（开启后才展开 Bot ID 输入框）
@@ -873,8 +837,116 @@ fn build_interaction_section(
     card
 }
 
-enum DownloadMsg {
-    Progress(usize, usize),
-    Done(usize),
-    Err(String),
+// 下载属于设置宿主而非某次创建的窗口；重开或换语言时只更换显示控件。
+#[derive(Default)]
+pub(super) struct DownloadState {
+    pub(super) running: Cell<bool>,
+    progress: Cell<(usize, usize)>,
+    view: RefCell<Option<DownloadView>>,
+}
+
+struct DownloadView {
+    button: Button,
+    progress: ProgressBar,
+    status: Label,
+    feedback: Label,
+}
+
+impl DownloadState {
+    fn bind(&self, button: &Button, progress: &ProgressBar, status: &Label, feedback: &Label) {
+        self.view.replace(Some(DownloadView {
+            button: button.clone(),
+            progress: progress.clone(),
+            status: status.clone(),
+            feedback: feedback.clone(),
+        }));
+        if self.running.get() {
+            self.update(self.progress.get());
+        }
+    }
+
+    fn update(&self, (done, total): (usize, usize)) {
+        self.progress.set((done, total));
+        if let Some(view) = self.view.borrow().as_ref() {
+            view.button.set_sensitive(false);
+            view.button
+                .set_label(&i18n::t("wt.settings.pet_assets_downloading"));
+            view.progress.set_visible(true);
+            view.progress
+                .set_fraction(done as f64 / total.max(1) as f64);
+            if total > 0 {
+                view.status.set_label(&i18n::t_args(
+                    "wt.settings.pet_assets_progress",
+                    &[("done", &done.to_string()), ("total", &total.to_string())],
+                ));
+            }
+        }
+    }
+}
+
+// 线程创建失败、通道提前断开与下载失败都必须经过同一个收尾路径。
+pub(super) fn start_download(
+    host: Rc<super::SettingsHost>,
+    worker: impl FnOnce(Box<dyn Fn(usize, usize) + Send + Sync>) -> Result<usize, i18n::LocalizedMessage>
+        + Send
+        + 'static,
+) {
+    if host.download.running.replace(true) {
+        return;
+    }
+    let hold = host.app.hold();
+    host.download.update((0, 0));
+    (host.on_activity_changed)();
+    let (tx, rx) = async_channel::unbounded();
+    let task = std::thread::Builder::new()
+        .name("pet-assets-dl".into())
+        .spawn(move || {
+            let progress = tx.clone();
+            let result = worker(Box::new(move |done, total| {
+                let _ = progress.send_blocking(Ok((done, total)));
+            }));
+            let _ = tx.send_blocking(Err(result));
+        });
+    glib::MainContext::default().spawn_local(async move {
+        let _hold = hold;
+        let result = loop {
+            match rx.recv().await {
+                Ok(Ok(progress)) => host.download.update(progress),
+                Ok(Err(result)) => break result.map_err(|e| e.render(i18n::active())),
+                Err(_) => break Err(i18n::t("wt.settings.download_interrupted")),
+            }
+        };
+        if let Err(error) = task {
+            eprintln!("pet-assets-dl: {error}");
+        }
+        host.download.running.set(false);
+        if result.is_ok() {
+            host.client.fire(UiRequestKind::PromotePet);
+        }
+        if let Some(view) = host.download.view.borrow().as_ref() {
+            view.progress.set_visible(false);
+            view.button.set_sensitive(true);
+            view.feedback.set_visible(result.is_err());
+            match result {
+                Ok(count) => {
+                    view.button
+                        .set_label(&i18n::t("wt.settings.pet_assets_update"));
+                    view.status.set_label(&i18n::t_args(
+                        "wt.settings.pet_assets_downloaded",
+                        &[("count", &count.to_string())],
+                    ));
+                }
+                Err(reason) => {
+                    view.button
+                        .set_label(&i18n::t("wt.settings.pet_assets_download"));
+                    view.status.set_label("");
+                    view.feedback.set_label(&i18n::t_args(
+                        "wt.settings.pet_assets_failed",
+                        &[("reason", &reason)],
+                    ));
+                }
+            }
+        }
+        (host.on_activity_changed)();
+    });
 }

@@ -40,6 +40,7 @@
         "src/file_watch.rs",
         "src/backend_runtime.rs",
         "src/work_phrases.rs",
+        "src/ipc_client.rs",
         "src/prompt_panel.rs",
         "src/big_bang.rs",
         "src/toast.rs",

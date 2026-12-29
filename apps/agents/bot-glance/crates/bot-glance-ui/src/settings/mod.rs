@@ -85,33 +85,72 @@ pub(crate) fn png_image(bytes: &'static [u8], px: i32) -> Image {
     img
 }
 
-/// 原子读盘、修改、写盘并通知守护进程热重载配置。
-pub(crate) fn save_config_update(
-    client: &UiClient,
+// 编辑的是磁盘文档，不把 DSH_URL、DSH_HOME 或展开后的用户目录写回配置。
+fn read_config(path: &std::path::Path) -> Result<Config, String> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+        Ok(meta) if meta.is_file() => Config::load_existing_from_path_with_env(path, |_| None)
+            .map_err(|_| i18n::t("wt.settings.config_read_failed")),
+        _ => Err(i18n::t("wt.settings.config_read_failed")),
+    }
+}
+
+fn change_config(
+    path: &std::path::Path,
     mutate: impl FnOnce(&mut Config),
 ) -> Result<Config, String> {
-    let path = config::config_path().map_err(|e| e.to_string())?;
-    let mut cfg = if path.is_file() {
-        Config::load_existing_from_path_with_env(&path, |k| std::env::var(k).ok())
-            .unwrap_or_else(|_| Config::default())
-    } else {
-        Config::load().unwrap_or_else(|_| Config::default())
-    };
+    let mut cfg = read_config(path)?;
     mutate(&mut cfg);
-    cfg.save_full(&path).map_err(|e| e.to_string())?;
-    client.fire(UiRequestKind::ReloadConfig);
+    cfg.save_full(path)
+        .map_err(|_| i18n::t("wt.settings.config_write_failed"))?;
     Ok(cfg)
 }
 
-pub(crate) fn load_current_config() -> Config {
-    let Ok(path) = config::config_path() else {
-        return Config::default();
-    };
-    if path.is_file() {
-        Config::load_existing_from_path_with_env(&path, |k| std::env::var(k).ok())
-            .unwrap_or_else(|_| Config::default())
-    } else {
-        Config::load().unwrap_or_else(|_| Config::default())
+#[derive(Clone)]
+pub(super) struct SettingsEditor {
+    ipc: UiClient,
+    host: std::rc::Weak<SettingsHost>,
+    saved: Rc<RefCell<Config>>,
+}
+
+impl SettingsEditor {
+    fn config(&self) -> Config {
+        self.saved.borrow().clone()
+    }
+}
+
+fn save_config_update(
+    editor: &SettingsEditor,
+    mutate: impl FnOnce(&mut Config),
+) -> Result<Config, String> {
+    let result = config::config_path()
+        .map_err(|_| i18n::t("wt.settings.config_read_failed"))
+        .and_then(|path| change_config(&path, mutate));
+    let host = editor.host.clone();
+    match result {
+        Ok(cfg) => {
+            editor.saved.replace(cfg.clone());
+            // 已经落盘，重载失败不能再把文件写回旧值。
+            editor
+                .ipc
+                .request(UiRequestKind::ReloadConfig, move |reply| {
+                    if let Some(h) = host.upgrade() {
+                        h.show_error((!reply.ok).then(|| i18n::t("wt.settings.reload_failed")));
+                    }
+                });
+            Ok(cfg)
+        }
+        Err(message) => {
+            // 等当前 GTK 信号结束，再统一还原开关、下拉框及数值输入，避免回填触发二次写入。
+            let error = message.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(h) = host.upgrade().filter(|h| h.is_open()) {
+                    h.rebuild_window(h.current_page.get());
+                    h.show_error(Some(error));
+                }
+            });
+            Err(message)
+        }
     }
 }
 
@@ -170,6 +209,9 @@ pub struct SettingsHost {
     client: UiClient,
     window: RefCell<Option<Window>>,
     current_page: Cell<SettingsPage>,
+    saved: Rc<RefCell<Config>>,
+    banner: Label,
+    download: companion_page::DownloadState,
     backends_refresh: RefCell<Option<StateRefreshFn>>,
     quota_refresh: RefCell<Option<StateRefreshFn>>,
     on_activity_changed: Rc<dyn Fn()>,
@@ -181,7 +223,14 @@ impl SettingsHost {
         client: UiClient,
         on_activity_changed: Rc<dyn Fn()>,
     ) -> Rc<Self> {
-        Rc::new(Self {
+        let banner = Label::new(None);
+        banner.add_css_class("bg-banner-err");
+        banner.set_wrap(true);
+        banner.set_visible(false);
+        let host = Rc::new(Self {
+            saved: Rc::new(RefCell::new(Config::default())),
+            banner,
+            download: companion_page::DownloadState::default(),
             app: app.clone(),
             client,
             window: RefCell::new(None),
@@ -189,7 +238,23 @@ impl SettingsHost {
             backends_refresh: RefCell::new(None),
             quota_refresh: RefCell::new(None),
             on_activity_changed,
-        })
+        });
+        let weak = Rc::downgrade(&host);
+        host.client.on_state_updated(move |state| {
+            if let Some(host) = weak.upgrade() {
+                host.on_state_updated(state);
+            }
+        });
+        host
+    }
+
+    fn show_error(&self, error: Option<String>) {
+        self.banner.set_label(error.as_deref().unwrap_or_default());
+        self.banner.set_visible(error.is_some());
+    }
+
+    pub fn downloading(&self) -> bool {
+        self.download.running.get()
     }
 
     pub fn is_open(&self) -> bool {
@@ -199,48 +264,54 @@ impl SettingsHost {
     pub fn close(&self) {
         self.backends_refresh.borrow_mut().take();
         self.quota_refresh.borrow_mut().take();
-        if let Some(win) = self.window.borrow_mut().take() {
+        // destroy 和活跃状态回调都会同步重入，先释放借用。
+        let window = self.window.take();
+        if let Some(win) = window {
             win.destroy();
             (self.on_activity_changed)();
         }
     }
 
     pub fn on_state_updated(&self, state: &UiStateSnapshot) {
-        if let Some(f) = self.backends_refresh.borrow().as_ref() {
+        if let Some(f) = self.backends_refresh.borrow().clone() {
             f(state);
         }
-        if let Some(f) = self.quota_refresh.borrow().as_ref() {
+        if let Some(f) = self.quota_refresh.borrow().clone() {
             f(state);
         }
     }
 
     pub fn open(self: &Rc<Self>, page: SettingsPage) {
         self.current_page.set(page);
+        // 进程在空闲宽限期内可能被重用，不能沿用旧语言或直接解析 auto。
+        crate::refresh_locale();
         // 打开前主动拉取一次守护进程实时状态（后端与额度读数）
         self.client.fire(UiRequestKind::GetState);
-        if self.window.borrow().is_some() {
-            // 已打开时重建内容或切换到目标页并前置
-            self.rebuild_window(page);
-            return;
-        }
+        self.show_error(None);
         self.rebuild_window(page);
     }
 
-    /// 切换界面语言后无重启即时重建当前设置窗口。
-    pub fn rebuild_for_language(self: &Rc<Self>) {
-        if self.window.borrow().is_some() {
-            let page = self.current_page.get();
-            self.rebuild_window(page);
-        }
-    }
-
     fn rebuild_window(self: &Rc<Self>, initial_page: SettingsPage) {
-        if let Some(old) = self.window.borrow_mut().take() {
+        if let Some(old) = self.window.take() {
             old.destroy();
         }
         self.backends_refresh.borrow_mut().take();
         self.quota_refresh.borrow_mut().take();
 
+        match config::config_path()
+            .ok()
+            .and_then(|path| read_config(&path).ok())
+        {
+            Some(config) => {
+                self.saved.replace(config);
+            }
+            None => self.show_error(Some(i18n::t("wt.settings.config_read_failed"))),
+        }
+        let editor = SettingsEditor {
+            ipc: self.client.clone(),
+            host: Rc::downgrade(self),
+            saved: self.saved.clone(),
+        };
         let window = Window::builder()
             .application(&self.app)
             .title(i18n::t("wt.settings.window_title"))
@@ -283,17 +354,19 @@ impl SettingsHost {
         stack.set_hexpand(true);
         stack.set_vexpand(true);
 
-        let (backends_widget, backends_cb) = backends_page::build(&self.client, &window);
+        let (backends_widget, backends_cb) = backends_page::build(&editor);
         *self.backends_refresh.borrow_mut() = Some(backends_cb);
-        let companion_widget = companion_page::build(&self.client, &window);
-        let (quota_widget, quota_cb) = quota_page::build(&self.client);
+        let companion_widget = companion_page::build(&editor, &window);
+        let (quota_widget, quota_cb) = quota_page::build(&editor);
         *self.quota_refresh.borrow_mut() = Some(quota_cb);
         let weak_lang = Rc::downgrade(self);
         let general_widget = general_page::build(
-            &self.client,
+            &editor,
             Rc::new(move || {
                 if let Some(h) = weak_lang.upgrade() {
-                    h.rebuild_for_language();
+                    if h.is_open() {
+                        h.rebuild_window(h.current_page.get());
+                    }
                 }
             }),
         );
@@ -340,7 +413,13 @@ impl SettingsHost {
 
         stack.set_visible_child_name(initial_page.name());
         root.append(&sidebar);
-        root.append(&stack);
+        let content = GtkBox::new(Orientation::Vertical, 0);
+        if self.banner.parent().is_some() {
+            self.banner.unparent();
+        }
+        content.append(&self.banner);
+        content.append(&stack);
+        root.append(&content);
         window.set_child(Some(&root));
 
         let key = EventControllerKey::new();
@@ -369,8 +448,42 @@ impl SettingsHost {
             glib::Propagation::Proceed
         });
 
+        self.window.replace(Some(window.clone()));
         window.present();
-        *self.window.borrow_mut() = Some(window);
         (self.on_activity_changed)();
+    }
+}
+
+#[cfg(test)]
+mod gtk_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edits_preserve_invalid_documents_and_unrelated_settings() {
+        let dir = std::env::temp_dir().join(format!("bot-glance-edit-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("config.toml");
+        for original in [
+            "[ui",
+            "[widget]\nlong_press_ms = 0\n",
+            "[ui]\nlanguage = 'bad'\n",
+        ] {
+            std::fs::write(&path, original).unwrap();
+            assert!(change_config(&path, |c| c.pet.enabled = false).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        }
+        std::fs::remove_file(&path).unwrap();
+        change_config(&path, |c| c.widget.size = 82).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        assert!(change_config(&path, |c| c.widget.size = 0).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        change_config(&path, |c| c.ui.language = "auto".into()).unwrap();
+        let saved = Config::load_existing_from_path_with_env(&path, |_| None).unwrap();
+        assert_eq!(saved.widget.size, 82);
+        assert_eq!(saved.ui.language, "auto");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -18,8 +18,19 @@ pub struct ResponsePayload {
     pub state: Option<UiStateSnapshot>,
 }
 
+impl ResponsePayload {
+    fn failed(error: String) -> Self {
+        Self {
+            ok: false,
+            error: Some(error),
+            op_error: None,
+            state: None,
+        }
+    }
+}
+
 type ResponseCallback = Box<dyn FnOnce(ResponsePayload)>;
-type StateListener = Box<dyn Fn(&UiStateSnapshot)>;
+type StateListener = Rc<dyn Fn(&UiStateSnapshot)>;
 
 struct Inner {
     writer: Option<Arc<Mutex<UnixStream>>>,
@@ -90,13 +101,18 @@ impl UiClient {
                 };
                 match item {
                     None => {
+                        for (_, cb) in inner.pending.take() {
+                            cb(ResponsePayload::failed(bot_glance_core::i18n::t(
+                                "wt.prompt.interrupted",
+                            )));
+                        }
                         on_disconnect();
                         break;
                     }
                     Some(ServerMessage::Push { event }) => {
                         if let DaemonPush::StateUpdated { state } = &event {
                             *inner.state.borrow_mut() = state.clone();
-                            let listeners = inner.state_listeners.borrow();
+                            let listeners = inner.state_listeners.borrow().clone();
                             for f in listeners.iter() {
                                 f(state);
                             }
@@ -112,12 +128,13 @@ impl UiClient {
                     }) => {
                         if let Some(snap) = &state {
                             *inner.state.borrow_mut() = snap.clone();
-                            let listeners = inner.state_listeners.borrow();
+                            let listeners = inner.state_listeners.borrow().clone();
                             for f in listeners.iter() {
                                 f(snap);
                             }
                         }
-                        if let Some(cb) = inner.pending.borrow_mut().remove(&id) {
+                        let callback = inner.pending.borrow_mut().remove(&id);
+                        if let Some(cb) = callback {
                             cb(ResponsePayload {
                                 ok,
                                 error,
@@ -131,7 +148,7 @@ impl UiClient {
             }
         });
 
-        let _ = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("ui-ipc-reader".to_owned())
             .stack_size(256 * 1024)
             .spawn(move || {
@@ -157,7 +174,8 @@ impl UiClient {
                         }
                     }
                 }
-            });
+            })
+            .map_err(|e| e.to_string())?;
 
         Ok(client)
     }
@@ -174,7 +192,7 @@ impl UiClient {
         self.inner
             .state_listeners
             .borrow_mut()
-            .push(Box::new(listener));
+            .push(Rc::new(listener));
     }
 
     pub fn fire(&self, request: UiRequestKind) {
@@ -193,11 +211,11 @@ impl UiClient {
         };
         let id = self.inner.next_id.get();
         self.inner.next_id.set(id.wrapping_add(1).max(1));
-        self.inner.pending.borrow_mut().insert(id, Box::new(cb));
 
         let frame = ClientMessage::UiRequest { id, request };
-        let Ok(mut line) = serde_json::to_string(&frame) else {
-            return;
+        let mut line = match serde_json::to_string(&frame) {
+            Ok(value) => value,
+            Err(error) => return cb(ResponsePayload::failed(error.to_string())),
         };
         line.push('\n');
         let write_res = writer
@@ -205,14 +223,9 @@ impl UiClient {
             .map_err(|_| "IPC lock poisoned".to_owned())
             .and_then(|mut s| s.write_all(line.as_bytes()).map_err(|e| e.to_string()));
         if let Err(err) = write_res {
-            if let Some(pending) = self.inner.pending.borrow_mut().remove(&id) {
-                pending(ResponsePayload {
-                    ok: false,
-                    error: Some(err),
-                    op_error: None,
-                    state: None,
-                });
-            }
+            cb(ResponsePayload::failed(err));
+        } else {
+            self.inner.pending.borrow_mut().insert(id, Box::new(cb));
         }
     }
 }

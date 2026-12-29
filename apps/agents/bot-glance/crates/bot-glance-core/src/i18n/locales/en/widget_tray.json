@@ -1,4 +1,10 @@
 {
+  "wt.settings.config_read_failed": "Cannot read the configuration. Fix the file and try again.",
+  "wt.settings.config_write_failed": "Could not save. Previous settings restored. Check the values and file permissions.",
+  "wt.settings.reload_failed": "Settings saved, but the daemon could not reload them. Check your configuration and try again.",
+  "wt.settings.threshold_invalid": "Enter whole numbers from 1 to 99 separated by commas, or clear to disable alerts.",
+  "wt.settings.download_interrupted": "The download stopped unexpectedly. Please try again.",
+  "wt.settings.custom_session_seconds": "Custom interval (seconds)",
   "wt.prompt.close_tooltip": "Close",
   "wt.prompt.open_in_main": "Open in main window",
   "wt.prompt.open_in_alma": "Open in Alma",

@@ -1,10 +1,8 @@
 //! 设置页 3：「额度提醒」—— 精简为 2 张卡片，自动预加载守护进程实时读数，并按来源动态隐藏 Magpie 地址。
 
-use super::{
-    load_current_config, page_header, save_config_update, section_card, setting_row, wrap_scroll,
-};
+use super::SettingsEditor;
+use super::{page_header, save_config_update, section_card, setting_row, wrap_scroll};
 use crate::icons::{self, Icon};
-use crate::ipc_client::UiClient;
 use bot_glance_core::i18n;
 use bot_glance_shared::ipc::UiStateSnapshot;
 use bot_glance_shared::pet::balance;
@@ -17,7 +15,27 @@ use gtk4::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
+// 只有显式清空才关闭提醒；任一无效字段均拒绝整次编辑。
+fn parse_thresholds(input: &str) -> Option<Vec<u8>> {
+    if input.trim().is_empty() {
+        return Some(Vec::new());
+    }
+    let mut values = Vec::new();
+    for group in input.split([',', '，']) {
+        if group.trim().is_empty() {
+            return None;
+        }
+        for field in group.split_whitespace() {
+            let value = field.parse::<u8>().ok().filter(|v| (1..=99).contains(v))?;
+            values.push(value);
+        }
+    }
+    values.sort_unstable_by(|a, b| b.cmp(a));
+    values.dedup();
+    Some(values)
+}
+
+pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRefreshFn) {
     let page = GtkBox::new(Orientation::Vertical, 16);
 
     let header_row = GtkBox::new(Orientation::Horizontal, 12);
@@ -43,7 +61,7 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
     feedback.set_visible(false);
     page.append(&feedback);
 
-    let cfg = load_current_config();
+    let cfg = client.config();
 
     // 卡片 1：来源、实时概览与显示目标
     let source_card = section_card(&i18n::t("wt.settings.quota_source_card_title"));
@@ -194,10 +212,25 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
     let is_follow = cfg.pet.quota.watch.len() == 1 && cfg.pet.quota.watch[0] == WATCH_DISPLAY;
     if is_follow {
         watch_follow_btn.add_css_class("is-active");
-    } else {
+    } else if cfg.pet.quota.watch.is_empty() {
         watch_all_btn.add_css_class("is-active");
     }
+    let watch_options = GtkBox::new(Orientation::Vertical, 4);
+    watch_options.set_tooltip_text(Some(&i18n::t("wt.settings.quota_watch_note")));
+    let clear_checks = Rc::new({
+        let options = watch_options.clone();
+        move || {
+            let mut child = options.first_child();
+            while let Some(widget) = child {
+                child = widget.next_sibling();
+                if let Some(check) = widget.downcast_ref::<gtk4::CheckButton>() {
+                    check.set_active(false);
+                }
+            }
+        }
+    });
     watch_all_btn.connect_clicked({
+        let clear = clear_checks.clone();
         let client = client.clone();
         let a = watch_all_btn.clone();
         let f = watch_follow_btn.clone();
@@ -207,12 +240,14 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
                 fb.set_label(&msg);
                 fb.set_visible(true);
             } else {
+                clear();
                 a.add_css_class("is-active");
                 f.remove_css_class("is-active");
             }
         }
     });
     watch_follow_btn.connect_clicked({
+        let clear = clear_checks;
         let client = client.clone();
         let a = watch_all_btn.clone();
         let f = watch_follow_btn.clone();
@@ -224,6 +259,7 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
                 fb.set_label(&msg);
                 fb.set_visible(true);
             } else {
+                clear();
                 f.add_css_class("is-active");
                 a.remove_css_class("is-active");
             }
@@ -235,6 +271,8 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
         &i18n::t("wt.settings.quota_watch"),
         &watch_seg,
     ));
+
+    rules_card.append(&watch_options);
 
     // 低额百分比阈值输入（逗号分隔，如 20, 5；清空即关闭）
     let thresh_entry = Entry::new();
@@ -254,14 +292,12 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
         let client = client.clone();
         let fb = feedback.clone();
         move |e| {
-            let mut parsed: Vec<u8> = e
-                .text()
-                .split([',', '，', ' '])
-                .filter_map(|part| part.trim().parse::<u8>().ok())
-                .filter(|v| (1..=99).contains(v))
-                .collect();
-            parsed.sort_unstable_by(|a, b| b.cmp(a));
-            parsed.dedup();
+            let Some(parsed) = parse_thresholds(&e.text()) else {
+                fb.set_label(&i18n::t("wt.settings.threshold_invalid"));
+                fb.set_visible(true);
+                e.select_region(0, -1);
+                return;
+            };
             if let Err(msg) = save_config_update(&client, |c| c.pet.quota.thresholds = parsed) {
                 fb.set_label(&msg);
                 fb.set_visible(true);
@@ -315,6 +351,7 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
 
     // 读数渲染闭包（同时响应守护进程预加载与手动「发现套餐」）
     let apply_readings = Rc::new({
+        let client = client.clone();
         let reading_name = reading_name.clone();
         let reading_pct = reading_pct.clone();
         let reading_bar = reading_bar.clone();
@@ -323,7 +360,7 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
         let display_ids = Rc::clone(&display_ids);
         let display_syncing = Rc::clone(&display_syncing);
         move |rows: &[Reading]| {
-            let current_cfg = load_current_config();
+            let current_cfg = client.config();
             if let Some(picked) = quota::select(rows, &current_cfg.pet.quota.display) {
                 let label = if picked.window.is_empty() {
                     picked.plan.clone()
@@ -346,7 +383,54 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
             display_syncing.set(true);
             let mut ids = vec![String::new()];
             let mut labels = vec![i18n::t("wt.settings.quota_display_lowest")];
-            for (id, label) in quota::options(rows) {
+            while let Some(child) = watch_options.first_child() {
+                watch_options.remove(&child);
+            }
+            let mut options = quota::options(rows);
+            let saved = &current_cfg.pet.quota;
+            // 暂时离线的目标仍可取消，不把原有多选误标为“全部”。
+            for id in saved.watch.iter().chain(std::iter::once(&saved.display)) {
+                if !id.is_empty()
+                    && id != WATCH_DISPLAY
+                    && !options.iter().any(|(key, _)| key == id)
+                {
+                    options.push((id.clone(), id.clone()));
+                }
+            }
+            for (id, label) in options {
+                let check = gtk4::CheckButton::with_label(&label);
+                check.set_active(saved.watch.contains(&id));
+                check.connect_toggled({
+                    let client = client.clone();
+                    let key = id.clone();
+                    let all = watch_all_btn.downgrade();
+                    let follow = watch_follow_btn.downgrade();
+                    move |button| {
+                        let active = button.is_active();
+                        if client.config().pet.quota.watch.contains(&key) == active {
+                            return;
+                        }
+                        if let Ok(updated) = save_config_update(&client, |c| {
+                            let keys = &mut c.pet.quota.watch;
+                            keys.retain(|k| k != WATCH_DISPLAY && k != &key);
+                            if active {
+                                keys.push(key.clone());
+                            }
+                        }) {
+                            if let Some(btn) = all.upgrade() {
+                                if updated.pet.quota.watch.is_empty() {
+                                    btn.add_css_class("is-active");
+                                } else {
+                                    btn.remove_css_class("is-active");
+                                }
+                            }
+                            if let Some(btn) = follow.upgrade() {
+                                btn.remove_css_class("is-active");
+                            }
+                        }
+                    }
+                });
+                watch_options.append(&check);
                 ids.push(id);
                 labels.push(label);
             }
@@ -365,11 +449,12 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
 
     // 后台异步拉取一次读数（供手动刷新与来源切换后立即更新）
     let fetch_now = Rc::new({
+        let client = client.clone();
         let discover_btn = discover_btn.clone();
         let apply = Rc::clone(&apply_readings);
         let fb = feedback.clone();
         move |silent_on_fail: bool| {
-            let current = load_current_config();
+            let current = client.config();
             let src = current.pet.quota.source.clone();
             let url = balance::resolved_magpie_url(&current.pet.magpie_url);
             discover_btn.set_sensitive(false);
@@ -429,13 +514,8 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
         move |_| fetch(false)
     });
 
-    // 优先使用守护进程已有读数，无读数时静默后台读取一次
-    let cached = client.state().quota_readings;
-    if !cached.is_empty() {
-        apply_readings(&cached);
-    } else {
-        fetch_now(true);
-    }
+    // 初始值来自缓存，随后由 GetState 回包或推送刷新；离线预览不访问真实服务。
+    apply_readings(&client.ipc.state().quota_readings);
 
     let on_state: Rc<dyn Fn(&UiStateSnapshot)> = Rc::new({
         let apply = Rc::clone(&apply_readings);
@@ -447,4 +527,20 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
     });
 
     (wrap_scroll(&page), on_state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_thresholds;
+
+    #[test]
+    fn thresholds_reject_whole_invalid_edit() {
+        for value in [
+            "oops", "0", "100", "256", "20,err,5", "5，0", "1,,3", ",", "20,",
+        ] {
+            assert_eq!(parse_thresholds(value), None, "{value}");
+        }
+        assert_eq!(parse_thresholds("  "), Some(vec![]));
+        assert_eq!(parse_thresholds("1， 20 99,20"), Some(vec![99, 20, 1]));
+    }
 }

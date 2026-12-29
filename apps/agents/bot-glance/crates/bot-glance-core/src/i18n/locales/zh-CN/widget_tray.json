@@ -1,4 +1,10 @@
 {
+  "wt.settings.config_read_failed": "无法读取配置，请修复配置文件后重试。",
+  "wt.settings.config_write_failed": "无法保存配置，已恢复原设置。请检查输入和文件权限。",
+  "wt.settings.reload_failed": "配置已保存，但守护进程未能重载。请检查配置后重试。",
+  "wt.settings.threshold_invalid": "请输入 1–99 的整数，用逗号分隔；清空可关闭提醒。",
+  "wt.settings.download_interrupted": "下载任务意外中断，请重试。",
+  "wt.settings.custom_session_seconds": "自定义间隔（秒）",
   "wt.prompt.close_tooltip": "关闭",
   "wt.prompt.open_in_main": "在主窗口打开",
   "wt.prompt.open_in_alma": "在 Alma 中打开",

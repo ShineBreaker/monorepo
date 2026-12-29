@@ -3,25 +3,26 @@
 //! 消除旧版两处重复的「默认 Bot」选择与杂乱芯片墙：每个后端只留清晰状态胶囊、开关与必要操作，
 //! 页面底部收敛为唯一的「默认发送目标」选择框。
 
+use super::SettingsEditor;
 use super::{
-    load_current_config, page_header, png_image, save_config_update, section_card, wrap_scroll,
-    ALMA_ICON_PNG, DSH_ICON_PNG,
+    page_header, png_image, save_config_update, section_card, wrap_scroll, ALMA_ICON_PNG,
+    DSH_ICON_PNG,
 };
 use crate::icons::{self, Icon};
-use crate::ipc_client::UiClient;
 use bot_glance_core::backend::{BackendDetection, BackendId, PluginState};
 use bot_glance_core::i18n;
 use bot_glance_shared::ipc::{BackendCommandDto, BackendStatusDto, UiRequestKind, UiStateSnapshot};
 use gtk4::prelude::*;
 use gtk4::{
     Align, Box as GtkBox, Button, DropDown, Entry, Expander, Label, Orientation, ScrolledWindow,
-    Separator, StringList, Switch, Window,
+    Separator, StringList, Switch,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 struct BackendCardHandles {
     id: BackendId,
+    title: String,
     status_pill: Label,
     plugin_label: Label,
     switch: Switch,
@@ -31,7 +32,7 @@ struct BackendCardHandles {
     syncing: Cell<bool>,
 }
 
-pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::StateRefreshFn) {
+pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRefreshFn) {
     let page = GtkBox::new(Orientation::Vertical, 16);
 
     // 顶部标题 + 右侧轻量刷新按钮（非主色，避免分散焦点）
@@ -60,34 +61,9 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
     error_banner.set_visible(false);
     page.append(&error_banner);
 
-    let initial_cfg = load_current_config();
-    let cards = Rc::new(RefCell::new(Vec::<Rc<BackendCardHandles>>::new()));
-
-    // Alma 后端卡片
-    let (alma_widget, alma_handles) = build_backend_card(
-        BackendId::Alma,
-        "Alma",
-        ALMA_ICON_PNG,
-        initial_cfg.backends.alma.enabled,
-        client,
-        &error_banner,
-        window,
-    );
-    cards.borrow_mut().push(alma_handles);
-    page.append(&alma_widget);
-
-    // DSH 后端卡片
-    let (dsh_widget, dsh_handles) = build_backend_card(
-        BackendId::Dsh,
-        "DSH",
-        DSH_ICON_PNG,
-        initial_cfg.backends.dsh.enabled,
-        client,
-        &error_banner,
-        window,
-    );
-    cards.borrow_mut().push(dsh_handles);
-    page.append(&dsh_widget);
+    let list = GtkBox::new(Orientation::Vertical, 16);
+    page.append(&list);
+    let cards = RefCell::new(Vec::<Rc<BackendCardHandles>>::new());
 
     // 唯一的「默认发送目标」卡片（合并旧版分散在各后端与底部的重复选择）
     let target_card = section_card(&i18n::t("wt.settings.default_target_title"));
@@ -138,7 +114,7 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
             err.set_visible(false);
             let btn_done = btn.clone();
             let err_done = err.clone();
-            client.request(
+            client.ipc.request(
                 UiRequestKind::BackendCommand {
                     command: BackendCommandDto::DetectAll,
                 },
@@ -155,12 +131,33 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
 
     // 状态同步闭包（响应守护进程推送）
     let apply_state: Rc<dyn Fn(&UiStateSnapshot)> = Rc::new({
-        let cards = Rc::clone(&cards);
+        let client = client.clone();
+        let error_banner = error_banner.clone();
         let target_model = target_model.clone();
         let target_dropdown = target_dropdown.clone();
         let target_options = Rc::clone(&target_options);
         let target_syncing = Rc::clone(&target_syncing);
         move |snap: &UiStateSnapshot| {
+            // 仅注册表成员或名称改变时重建，普通推送不得清空正在编辑的连接信息。
+            let rows = backend_rows(snap, &client);
+            let changed = !cards
+                .borrow()
+                .iter()
+                .map(|card| (card.id, card.title.as_str()))
+                .eq(rows.iter().map(|(id, title, _)| (*id, title.as_str())));
+            if changed {
+                while let Some(child) = list.first_child() {
+                    list.remove(&child);
+                }
+                let mut next = Vec::new();
+                for (id, title, enabled) in rows {
+                    let (widget, handles) =
+                        build_backend_card(id, &title, enabled, &client, &error_banner);
+                    list.append(&widget);
+                    next.push(handles);
+                }
+                cards.replace(next);
+            }
             for card in cards.borrow().iter() {
                 if let Some(status) = snap.backend_snapshot.status(card.id) {
                     apply_card_status(card, status);
@@ -168,7 +165,7 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
             }
             // 更新唯一的默认目标下拉框
             target_syncing.set(true);
-            let cfg = load_current_config();
+            let cfg = client.config();
             let mut entries: Vec<(String, String, String)> = vec![(
                 String::new(),
                 String::new(),
@@ -202,29 +199,54 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
     });
 
     // 初次挂载时先用缓存快照填充，并主动触发一次探测
-    apply_state(&client.state());
-    client.fire(UiRequestKind::BackendCommand {
+    apply_state(&client.ipc.state());
+    client.ipc.fire(UiRequestKind::BackendCommand {
         command: BackendCommandDto::DetectAll,
     });
 
     (wrap_scroll(&page), apply_state)
 }
 
+fn backend_rows(snap: &UiStateSnapshot, client: &SettingsEditor) -> Vec<(BackendId, String, bool)> {
+    if !client.ipc.is_connected() && snap.backend_snapshot.statuses.is_empty() {
+        let cfg = client.config();
+        return vec![
+            (
+                BackendId::Alma,
+                bot_glance_alma_adapter::AlmaBackend::DISPLAY_NAME.into(),
+                cfg.backends.alma.enabled,
+            ),
+            (
+                BackendId::Dsh,
+                bot_glance_dsh_adapter::DshBackend::DISPLAY_NAME.into(),
+                cfg.backends.dsh.enabled,
+            ),
+        ];
+    }
+    snap.backend_snapshot
+        .statuses
+        .iter()
+        .map(|s| (s.id, s.display_name.clone(), s.enabled))
+        .collect()
+}
+
 fn build_backend_card(
     id: BackendId,
     title: &str,
-    icon_png: &'static [u8],
     initial_enabled: bool,
-    client: &UiClient,
+    client: &SettingsEditor,
     error_banner: &Label,
-    _window: &Window,
 ) -> (GtkBox, Rc<BackendCardHandles>) {
     let card = GtkBox::new(Orientation::Vertical, 10);
     card.add_css_class("bg-card");
 
     let top = GtkBox::new(Orientation::Horizontal, 12);
     top.set_valign(Align::Center);
-    top.append(&png_image(icon_png, 26));
+    match id {
+        BackendId::Alma => top.append(&png_image(ALMA_ICON_PNG, 26)),
+        BackendId::Dsh => top.append(&png_image(DSH_ICON_PNG, 26)),
+        BackendId::Other(_) => top.append(&icons::widget(Icon::Plug, 26)),
+    }
 
     let title_row = GtkBox::new(Orientation::Horizontal, 8);
     title_row.set_hexpand(true);
@@ -253,17 +275,17 @@ fn build_backend_card(
     plugin_label.set_halign(Align::Start);
     actions_row.append(&plugin_label);
 
-    let open_label = if id == BackendId::Dsh {
-        i18n::t("wt.settings.open_dsh_main")
-    } else {
-        i18n::t("wt.prompt.open_in_alma")
+    let open_label = match id {
+        BackendId::Dsh => i18n::t("wt.settings.open_dsh_main"),
+        BackendId::Alma => i18n::t("wt.prompt.open_in_alma"),
+        BackendId::Other(_) => i18n::t("wt.prompt.open_in_main"),
     };
     let open_btn = Button::with_label(&open_label);
     open_btn.add_css_class("bg-btn-ghost");
     open_btn.connect_clicked({
         let client = client.clone();
         move |_| {
-            client.fire(UiRequestKind::OpenBackendWindow {
+            client.ipc.fire(UiRequestKind::OpenBackendWindow {
                 backend: id,
                 bot_id: None,
                 conversation_id: None,
@@ -271,6 +293,27 @@ fn build_backend_card(
         }
     });
     actions_row.append(&open_btn);
+    let reconnect = Button::with_label(&i18n::t("wt.settings.reconnect_backend"));
+    reconnect.add_css_class("bg-btn-ghost");
+    reconnect.connect_clicked({
+        let ipc = client.ipc.clone();
+        let banner = error_banner.clone();
+        move |_| {
+            let banner = banner.clone();
+            ipc.request(
+                UiRequestKind::BackendCommand {
+                    command: BackendCommandDto::ReconnectBackend { id },
+                },
+                move |response| {
+                    if let Some(error) = response.error {
+                        banner.set_label(&error);
+                    }
+                    banner.set_visible(!response.ok);
+                },
+            );
+        }
+    });
+    actions_row.append(&reconnect);
 
     let resync_btn = Button::with_label(&i18n::t("wt.settings.resync_plugin"));
     resync_btn.add_css_class("bg-btn-secondary");
@@ -283,7 +326,7 @@ fn build_backend_card(
     card.append(&actions_row);
 
     // 按需折叠的连接配置（仅在需要手动改端口/目录/粘贴启动行时展开）
-    let cfg = load_current_config();
+    let cfg = client.config();
     let advanced = Expander::new(Some(&i18n::t("wt.settings.advanced_connection")));
     let adv_box = GtkBox::new(Orientation::Vertical, 10);
     adv_box.set_margin_top(8);
@@ -312,7 +355,7 @@ fn build_backend_card(
                     match save_config_update(&client, |c| c.backends.alma.url = val) {
                         Ok(_) => {
                             err.set_visible(false);
-                            client.fire(UiRequestKind::BackendCommand {
+                            client.ipc.fire(UiRequestKind::BackendCommand {
                                 command: BackendCommandDto::ReconnectBackend {
                                     id: BackendId::Alma,
                                 },
@@ -359,7 +402,7 @@ fn build_backend_card(
                     }) {
                         Ok(_) => {
                             err.set_visible(false);
-                            client.fire(UiRequestKind::BackendCommand {
+                            client.ipc.fire(UiRequestKind::BackendCommand {
                                 command: BackendCommandDto::ReconnectBackend { id: BackendId::Dsh },
                             });
                         }
@@ -401,18 +444,20 @@ fn build_backend_card(
                     }
                     let err_done = err.clone();
                     let entry_done = entry.clone();
-                    client.request(UiRequestKind::SaveLaunchUrl { text }, move |res| {
-                        if res.ok {
-                            entry_done.set_text("");
-                            err_done.set_visible(false);
-                        } else if let Some(msg) = res.error {
-                            err_done.set_label(&i18n::t_args(
-                                "wt.settings.launch_url_failed",
-                                &[("reason", &msg)],
-                            ));
-                            err_done.set_visible(true);
-                        }
-                    });
+                    client
+                        .ipc
+                        .request(UiRequestKind::SaveLaunchUrl { text }, move |res| {
+                            if res.ok {
+                                entry_done.set_text("");
+                                err_done.set_visible(false);
+                            } else if let Some(msg) = res.error {
+                                err_done.set_label(&i18n::t_args(
+                                    "wt.settings.launch_url_failed",
+                                    &[("reason", &msg)],
+                                ));
+                                err_done.set_visible(true);
+                            }
+                        });
                 }
             });
             launch_row.append(&launch_entry);
@@ -422,10 +467,13 @@ fn build_backend_card(
         BackendId::Other(_) => {}
     }
     advanced.set_child(Some(&adv_box));
-    card.append(&advanced);
+    if adv_box.first_child().is_some() {
+        card.append(&advanced);
+    }
 
     let handles = Rc::new(BackendCardHandles {
         id,
+        title: title.into(),
         status_pill,
         plugin_label,
         switch: switch.clone(),
@@ -437,10 +485,13 @@ fn build_backend_card(
 
     // 开关点击：启用或停用后端
     switch.connect_state_set({
-        let h = Rc::clone(&handles);
+        let h = Rc::downgrade(&handles);
         let client = client.clone();
         let err = error_banner.clone();
         move |sw, desired| {
+            let Some(h) = h.upgrade() else {
+                return glib::Propagation::Stop;
+            };
             if h.syncing.get() {
                 return glib::Propagation::Proceed;
             }
@@ -453,24 +504,31 @@ fn build_backend_card(
             };
             let h_done = Rc::clone(&h);
             let err_done = err.clone();
-            client.request(UiRequestKind::BackendCommand { command: cmd }, move |res| {
-                h_done.switch.set_sensitive(true);
-                if let Some(msg) = res.error {
-                    err_done.set_label(&msg);
-                    err_done.set_visible(true);
-                }
-                if let Some(snap) = res.state {
-                    if let Some(st) = snap.backend_snapshot.status(id) {
-                        apply_card_status(&h_done, st);
+            client
+                .ipc
+                .request(UiRequestKind::BackendCommand { command: cmd }, move |res| {
+                    h_done.switch.set_sensitive(true);
+                    if !res.ok && res.state.is_none() {
+                        h_done.syncing.set(true);
+                        h_done.switch.set_active(h_done.switch.state());
+                        h_done.syncing.set(false);
                     }
-                }
-            });
+                    if let Some(msg) = res.error {
+                        err_done.set_label(&msg);
+                        err_done.set_visible(true);
+                    }
+                    if let Some(snap) = res.state {
+                        if let Some(st) = snap.backend_snapshot.status(id) {
+                            apply_card_status(&h_done, st);
+                        }
+                    }
+                });
             glib::Propagation::Stop
         }
     });
 
     resync_btn.connect_clicked({
-        let h = Rc::clone(&handles);
+        let h = Rc::downgrade(&handles);
         let client = client.clone();
         let err = error_banner.clone();
         move |btn| {
@@ -478,8 +536,8 @@ fn build_backend_card(
             err.set_visible(false);
             let btn_done = btn.clone();
             let err_done = err.clone();
-            let h_done = Rc::clone(&h);
-            client.request(
+            let Some(h_done) = h.upgrade() else { return };
+            client.ipc.request(
                 UiRequestKind::BackendCommand {
                     command: BackendCommandDto::ResyncPlugin { id },
                 },
@@ -500,7 +558,7 @@ fn build_backend_card(
     });
 
     uninstall_btn.connect_clicked({
-        let h = Rc::clone(&handles);
+        let h = Rc::downgrade(&handles);
         let client = client.clone();
         let err = error_banner.clone();
         move |btn| {
@@ -508,8 +566,8 @@ fn build_backend_card(
             err.set_visible(false);
             let btn_done = btn.clone();
             let err_done = err.clone();
-            let h_done = Rc::clone(&h);
-            client.request(
+            let Some(h_done) = h.upgrade() else { return };
+            client.ipc.request(
                 UiRequestKind::BackendCommand {
                     command: BackendCommandDto::UninstallPlugin { id },
                 },

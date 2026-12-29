@@ -80,7 +80,9 @@ impl BigBangHost {
     }
 
     pub fn close(&self) {
-        if let Some(win) = self.active_window.borrow_mut().take() {
+        // destroy 和活跃状态回调都会同步重入，先释放借用。
+        let window = self.active_window.take();
+        if let Some(win) = window {
             win.destroy();
             (self.on_activity_changed)();
         }
@@ -432,8 +434,17 @@ impl BigBangHost {
 
         rebuild_chips();
         window.set_child(Some(&card));
+        let weak_close = Rc::downgrade(self);
+        window.connect_close_request(move |win| {
+            if let Some(host) = weak_close.upgrade() {
+                if host.active_window.borrow().as_ref() == Some(win) {
+                    host.close();
+                }
+            }
+            glib::Propagation::Stop
+        });
+        self.active_window.replace(Some(window.clone()));
         window.present();
-        *self.active_window.borrow_mut() = Some(window);
         (self.on_activity_changed)();
     }
 }

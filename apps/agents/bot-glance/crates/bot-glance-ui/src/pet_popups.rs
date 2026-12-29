@@ -44,7 +44,9 @@ impl PetPopupsHost {
     }
 
     pub fn close(&self) {
-        if let Some(win) = self.active_window.borrow_mut().take() {
+        // destroy 和活跃状态回调都会同步重入，先释放借用。
+        let window = self.active_window.take();
+        if let Some(win) = window {
             win.destroy();
             (self.on_activity_changed)();
         }
@@ -94,10 +96,22 @@ impl PetPopupsHost {
         });
         window.add_controller(key);
 
+        let weak_close = Rc::downgrade(self);
+        window.connect_close_request(move |win| {
+            if let Some(host) = weak_close.upgrade() {
+                if host.active_window.borrow().as_ref() == Some(win) {
+                    host.close();
+                }
+            }
+            glib::Propagation::Stop
+        });
         let weak_active = Rc::downgrade(self);
         window.connect_is_active_notify(move |win| {
             if !win.is_active() {
-                if let Some(host) = weak_active.upgrade() {
+                if let Some(host) = weak_active
+                    .upgrade()
+                    .filter(|h| h.active_window.borrow().as_ref() == Some(win))
+                {
                     host.close();
                 }
             }
@@ -135,8 +149,8 @@ impl PetPopupsHost {
         card.append(&scroll);
 
         window.set_child(Some(&card));
+        self.active_window.replace(Some(window.clone()));
         window.present();
-        *self.active_window.borrow_mut() = Some(window);
         (self.on_activity_changed)();
     }
 
@@ -219,8 +233,8 @@ impl PetPopupsHost {
         card.append(&scroll);
 
         window.set_child(Some(&card));
+        self.active_window.replace(Some(window.clone()));
         window.present();
-        *self.active_window.borrow_mut() = Some(window);
         (self.on_activity_changed)();
     }
 
@@ -266,8 +280,8 @@ impl PetPopupsHost {
         }
 
         window.set_child(Some(&card));
+        self.active_window.replace(Some(window.clone()));
         window.present();
-        *self.active_window.borrow_mut() = Some(window);
         (self.on_activity_changed)();
     }
 }

@@ -2,11 +2,9 @@
 //!
 //! 去掉了只有唯一选项 `dsh-glance` 的无意义下拉框；切换语言立即刷新界面无需重启。
 
-use super::{
-    load_current_config, page_header, save_config_update, section_card, setting_row, wrap_scroll,
-};
+use super::SettingsEditor;
+use super::{page_header, save_config_update, section_card, setting_row, wrap_scroll};
 use crate::icons::{self, Icon};
-use crate::ipc_client::UiClient;
 use bot_glance_core::i18n;
 use bot_glance_shared::config;
 use bot_glance_shared::logging;
@@ -16,7 +14,7 @@ use gtk4::prelude::*;
 use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, ScrolledWindow, Separator, Switch};
 use std::rc::Rc;
 
-pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWindow {
+pub(super) fn build(client: &SettingsEditor, on_language_changed: Rc<dyn Fn()>) -> ScrolledWindow {
     let page = GtkBox::new(Orientation::Vertical, 16);
     page.append(&page_header(&i18n::t("wt.settings.nav_general_short")));
 
@@ -27,7 +25,7 @@ pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWi
     feedback.set_visible(false);
     page.append(&feedback);
 
-    let cfg = load_current_config();
+    let cfg = client.config();
 
     // 卡片 1：语言与启动偏好（去掉与首行重名的卡片标题）
     let prefs_card = section_card("");
@@ -47,9 +45,7 @@ pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWi
         let on_lang = Rc::clone(&on_language_changed);
         btn.connect_clicked(move |_| {
             if save_config_update(&client, |c| c.ui.language = tag.to_owned()).is_ok() {
-                let config_path = config::config_path().unwrap_or_default();
-                let env_lookup = |k: &str| std::env::var(k).ok();
-                i18n::set_active(i18n::resolve_process_locale(&env_lookup, &config_path));
+                crate::refresh_locale();
                 on_lang();
             }
         });
@@ -71,7 +67,9 @@ pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWi
     startup_sw.connect_state_set({
         let client = client.clone();
         move |_, active| {
-            let _ = save_config_update(&client, |c| c.dsh.open_on_startup = active);
+            if save_config_update(&client, |c| c.dsh.open_on_startup = active).is_err() {
+                return glib::Propagation::Stop;
+            }
             glib::Propagation::Proceed
         }
     });
@@ -147,7 +145,7 @@ pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWi
         let cfg_path_str = cfg_path_str.clone();
         let log_dir_str = log_dir_str.clone();
         move |_| {
-            let st = client.state();
+            let st = client.ipc.state();
             let report = format!(
                 "BOT Glance v{}\nconfig: {}\nlogs: {}\n{}",
                 env!("CARGO_PKG_VERSION"),
