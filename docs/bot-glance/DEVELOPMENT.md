@@ -10,7 +10,7 @@ The repository is a Cargo Workspace:
 - `crates/bot-glance-dsh-adapter` and `crates/bot-glance-alma-adapter` — independent protocol translation and adapter-owned config schema crates; neither depends on the other. The DSH adapter owns `DshConfig`, retry, auth, the DSH bridge, DS-Bot, deep links and session tracking.
 - `crates/bot-glance-shared` — GUI-free shared domain crate (`config`, `ipc`, `debug`, `logging`, `dsh_frontend`, `window_types`, `work_phrases`, and pure-Rust `pet/*` physics/state/quota/lines/WebM demuxer).
 - `crates/bot-glance` — zero-GTK resident Wayland daemon (`bot-glance`): native `wayland-client` Layer-Shell pet/badge renderer, single-threaded `libvpx` VP9-alpha player, `gio` SNI tray, `inotify` watcher, `bot-glance.sock` driver server, `control.sock` IPC server, single-threaded Tokio multi-backend runtime, and `dsh://` / `alma://` window launchers.
-- `crates/bot-glance-ui` — on-demand GTK4 UI binary (`bot-glance-ui`), spawned over `control.sock` and auto-exiting 5 s after its last window closes: 4-page Settings Center, Quick Prompt, Big Bang (zero-heap static BiMM tokenizer), Toasts, context menus, meme picker, about card, and HTTPS asset downloader.
+- `crates/bot-glance-ui` — on-demand GTK4 UI binary (`bot-glance-ui`), spawned over `control.sock` and exiting after five idle seconds (no windows, pending submissions or downloads): 4-page Settings Center, Quick Prompt, Big Bang (BiMM tokenizer with a static dictionary and per-request buffers), Toasts, context menus, meme picker, about card, and HTTPS asset downloader.
 - `apps/agents/dsh-glance/plugins/` — DSH appearance and DS-Bot UI plugins; this separate project owns their WebKit host integration.
 - `plugins/bot-glance-alma-plugin` — zero-third-party-dependency Alma bridge (`manifest.json` + `main.ts`), exposing `pet_notify` / `pet_express` / `pet_toast` to Alma bots and sending them over the unified driver protocol ([DRIVER.md](DRIVER.md)); it runs on Alma's bundled Bun. `plugins/bot-glance-dsh-plugin` carries the DSH host half of the same client (`lib/index.js`), and both plugins hold byte-identical copies of `plugins/shared/bot-glance-driver-client.mjs` (checked by `scripts/check-driver-client.mjs`).
 
@@ -22,7 +22,7 @@ See [Architecture Map](engineering/ARCHITECTURE.md) for module boundaries, state
 
 1. Add a `crates/bot-glance-<id>-adapter` workspace member and a dependency in the desktop manifest. Implement `BackendAdapter`, `BotClient` and `PluginInstaller`. Declare capabilities and a schema in the adapter. Keep protocol, authentication, retries, pagination and resource ownership there. Unsupported operations must report a domain error rather than pretend success.
 2. In `crates/bot-glance/src/main.rs`, use `create_backend_registry` to pass only `BackendsConfig::adapter_values(id)` to the adapter and wrap the validated instance in `BackendRegistration`. Do not fork the manager, event pump, settings dispatch or configuration parser. Repeated shutdown and a subsequent subscription must work.
-3. Only for a desktop target, implement `BackendWindowLauncher` in `src/window_router/` of the desktop crate, declare the module and register it in `configured_window_router`. Override `event_conversation` only if the backend defines additional event-id semantics. Never treat a manually selected, uncached Bot id as a conversation id.
+3. Only for a desktop target, implement `BackendWindowLauncher` in `src/window_router/` of the desktop crate, declare the module and register it in `build_window_router`. Override `event_conversation` only if the backend defines additional event-id semantics. Never treat a manually selected, uncached Bot id as a conversation id.
 4. Exercise a local fixture with `bot_glance_backend_testkit::assert_backend_conformance`. From the repository root run `just ci bot-glance` and `just check`. Use the [architecture map](engineering/ARCHITECTURE.md) for ownership and capabilities.
 
 ## Local `dsh web` service
@@ -49,8 +49,8 @@ just code-arch                 # Module boundaries + private-write contract + i1
 just code-lint                 # Clippy with -D warnings
 just code-test                 # Run all Rust workspace tests
 just code-fmt                  # Format Rust sources
-just app-build                 # Build release binary (target/release/bot-glance)
-just app-run [ARGS...]         # Build debug and run outside guix shell; --debug sets BOT_GLANCE_DEBUG=1 --open-main
+just app-build                 # Build both release binaries under target/release/
+just app-run [ARGS...]         # Build debug and run outside guix shell; --debug enables diagnostic logging
 just app-run-release [ARGS]    # Build release in Guix and run outside guix shell
 just app-debug [ARGS...]       # Run release with BOT_GLANCE_DEBUG=1 (outside guix shell)
 just pkg-build                 # Build Guix package via modules/monorepo/packages/bot-glance.scm
@@ -70,11 +70,7 @@ just test-plugin              # node --test plugins/bot-glance-alma-plugin/test/
 node ../../../tooling/scripts/release.mjs check --tag vX.Y.Z
 ```
 
-The `dsh-webview` feature was removed together with the WebKit frontend split into `dsh-glance`.
-
-```sh
-cargo check -p bot-glance --no-default-features --features blur-fallback
-```
+The standalone WebKit workspace is owned by `dsh-glance`. Neither `dsh-webview` nor `blur-fallback` is a daemon feature. Use `just code-arch` for dependency boundaries.
 
 ## Code Quality Gates
 
@@ -85,22 +81,21 @@ cargo check -p bot-glance --no-default-features --features blur-fallback
 
 ### Rust test coverage
 
-The offline workspace tests cover config/defaults and `Config::save_full`, shared private writes, DSH auth/permissions, retry backoff, DSH client and mux subscribe/observe/fallback, session tracking, DS-Bot mock HTTP/SSE, UI hint state, work-state reduction, pet assets/JSONC, shared backend schema rules and DSH/Alma Port conformance, separate `BackendManager` registration/subscription tests, DSH bridge and Alma HTTP/WS/Unix-socket adapters with mock servers, plus desktop companion/widget behavior and generic `BackendWindowRouter` target dispatch. Live Wayland checks remain `#[ignore]` tests (`just test-live`, `just test-blur`).
+The offline workspace tests cover config/defaults and `Config::save_full`, shared private writes, DSH auth/permissions, retry backoff, DSH client and mux subscribe/observe/fallback, session tracking, DS-Bot mock HTTP/SSE, UI hint state, work-state reduction, pet assets/JSONC, shared backend schema rules and DSH/Alma Port conformance, separate `BackendManager` registration/subscription tests, DSH bridge and Alma HTTP/WS/Unix-socket adapters with mock servers, plus desktop companion/widget behavior and generic `BackendWindowRouter` target dispatch. The ordinary gate does not run ignored graphical tests or the live DSH test.
 
-## Live Desktop Testing
+## Isolated desktop checks
 
-WebKit's bubblewrap (`bwrap`) sandbox fails inside `guix shell` or profiles where `GUIX_LOCPATH` points to a symlink (`…-profile/lib/locale`), because `bwrap 0.13.0` rejects bind-mounting over symlink targets. Packaged binaries resolve this in `wrap-program`, and the app resolves `GUIX_LOCPATH` symlinks at startup.
+From the application directory, use a local 640×360 VP9-alpha idle clip. Choose a **new** output directory with a short absolute path. Run baselines sequentially and avoid concurrent compilation. Python 3 with Pillow, user/network/PID namespaces, dbus-run-session, sway, grim, wlrctl, wtype, wl-clipboard, ffprobe and ldd are required. No personal account or desktop is needed.
 
-When running live Wayland tests (`just test-live`), run from a **non-Guix terminal**:
+~~~sh
+just measure-wayland /path/to/idle.webm /short/path/new-run
+# Test a previously built pair without rebuilding it:
+python3 -B scripts/measure-wayland.py /path/to/release /path/to/idle.webm /short/path/other-run
+~~~
 
-1. Save a valid launch line to a `0600` file and export `BOT_GLANCE_TEST_LAUNCH_URL_FILE=/path/to/file`.
-2. Ensure `GUIX_LOCPATH` does not contain symlinked profile paths (e.g. `export GUIX_LOCPATH=$HOME/.guix-home/profile/lib/locale`).
-3. Optionally export `BOT_GLANCE_TEST_PET_ASSETS=/path/to/pet-assets` (directory containing `config.jsonc` and `webm/`) to include desktop pet live tests; otherwise those tests report `skipped`.
-4. Ensure the active workspace isn't covered by a fullscreen/direct-scanout window when running floating-widget screenshot tests.
+Compare the clip and binary hashes in results.json, frame differences before and after sampling, and both settings and Big Bang screenshots. Check the actual clipboard words: a visible empty panel is not a successful paste. Window cycles must keep a single UI PID through the grace period, then release it without a panic. PSS and RSS are in KiB. CPU is based on process ticks with a single logical CPU as 100%. The default latency series records 20 successful status outputs; client and cold mean with and without a running daemon, not warm vs. cold OS caches.
 
-```sh
-just test-live
-```
+For developer tests, `just test-live` requires a **private** headless Sway with two adjacent outputs, private D-Bus, HOME and XDG directories under the isolated runtime, WLR_BACKENDS=headless and BOT_GLANCE_PRIVATE_SWAY=1. The ignored GTK tests need separate fresh Xvfb processes with BOT_GLANCE_UI_TEST_HOME set to the temporary HOME. Never run these against a personal desktop or DSH instance.
 
 ## CI & Release
 

@@ -74,11 +74,18 @@ test-plugin:
     node --test plugins/bot-glance-dsh-plugin/test/*.test.mjs
     node {{ repo_root }}/tooling/scripts/check-i18n.mjs --self-test
 
-# 真机测试（niri + grim + 已登录 dsh web；普通终端执行）
+# 一次性虚拟桌面：只向隔离环境中的真实 Wayland 合成器提交帧。
 [group('test')]
-test-live *FILTER="live_": outside-guix
-    {{ guix }} {{ cargo_cmd }} test --no-run
-    @bin="$(find target/debug/deps -maxdepth 1 -type f -name 'bot_glance-*' -perm -u+x -printf '%T@ %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)" && exec "$bin" {{ FILTER }} --ignored --nocapture --test-threads=1
+measure-wayland video output: app-build
+    python3 -B scripts/measure-wayland.py target/release "{{video}}" "{{output}}"
+
+# 仅用于已准备好私有双输出 Sway、私有 HOME 和 D-Bus 的环境，空匹配必须失败。
+[group('test')]
+test-live FILTER="wayland::headless_tests::": outside-guix
+    #!/usr/bin/env bash
+    set -euo pipefail
+    test "${BOT_GLANCE_PRIVATE_SWAY:-}" = 1 || { printf '%s\n' '请先准备隔离的双输出 Sway 测试环境。' >&2; exit 1; }
+    {{ guix }} {{ cargo_cmd }} test --locked -p bot-glance --bin bot-glance -- "{{FILTER}}" --ignored --nocapture --test-threads=1 | awk '{print} /^test result: ok\. [1-9][0-9]* passed;/ {ok=1} END{exit !ok}'
 
 # 调试模式运行 release（先 app-build；普通终端执行）
 [group('app')]
