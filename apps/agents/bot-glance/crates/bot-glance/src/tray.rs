@@ -14,7 +14,9 @@ use tokio::sync::mpsc;
 
 const SNI_PATH: &str = "/StatusNotifierItem";
 const MENU_PATH: &str = "/MenuBar";
-const MENU_REVISION: u32 = 1;
+const MENU_REVISION: u32 = 2;
+// 已发布的动作 ID 不随显示顺序变化；4 是退出前的分隔线。
+const MENU_ORDER: [i32; 9] = [1, 2, 9, 7, 6, 8, 3, 4, 5];
 const WATCHER_NAME: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 
@@ -122,18 +124,17 @@ pub enum TrayAction {
     OpenMain,
     QuickPrompt,
     Settings,
+    ResetPosition,
+    ReloadConfig,
+    BigBang,
     Reconnect,
     Quit,
 }
 
 /// 菜单动作与主循环之间的回调。
 pub struct Hooks {
-    pub open_main: Rc<dyn Fn()>,
-    pub open_main_visible: Rc<dyn Fn() -> bool>,
-    pub toggle_prompt: Rc<dyn Fn()>,
-    pub open_settings: Rc<dyn Fn()>,
-    pub reconnect: Rc<dyn Fn()>,
-    pub quit: Rc<dyn Fn()>,
+    open_main_visible: Rc<dyn Fn() -> bool>,
+    dispatch: Rc<dyn Fn(TrayAction)>,
 }
 
 /// 后台独立线程托管的托盘句柄；`Drop` 时有序退出 `glib::MainLoop`。
@@ -141,6 +142,13 @@ pub struct TrayHandle {
     context: Option<glib::MainContext>,
     quit_flag: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
+}
+
+// 进程只有一个 SNI，只有托盘真正接收了注册才把管理动作从默认桌宠菜单移走。
+static REGISTERED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn is_registered() -> bool {
+    REGISTERED.load(Ordering::Acquire)
 }
 
 impl TrayHandle {
@@ -162,49 +170,38 @@ impl TrayHandle {
                 };
                 let _ = ctx.with_thread_default(|| {
                     let hooks = Hooks {
-                        open_main: Rc::new({
-                            let tx = tx.clone();
-                            move || {
-                                let _ = tx.send(TrayAction::OpenMain);
-                            }
+                        open_main_visible: Rc::new(move || {
+                            open_main_visible.load(Ordering::Acquire)
                         }),
-                        open_main_visible: Rc::new({
-                            let flag = Arc::clone(&open_main_visible);
-                            move || flag.load(Ordering::Acquire)
-                        }),
-                        toggle_prompt: Rc::new({
-                            let tx = tx.clone();
-                            move || {
-                                let _ = tx.send(TrayAction::QuickPrompt);
-                            }
-                        }),
-                        open_settings: Rc::new({
-                            let tx = tx.clone();
-                            move || {
-                                let _ = tx.send(TrayAction::Settings);
-                            }
-                        }),
-                        reconnect: Rc::new({
-                            let tx = tx.clone();
-                            move || {
-                                let _ = tx.send(TrayAction::Reconnect);
-                            }
-                        }),
-                        quit: Rc::new({
-                            let tx = tx.clone();
-                            move || {
-                                let _ = tx.send(TrayAction::Quit);
+                        dispatch: Rc::new(move |action| {
+                            if tx.send(action).is_err() {
+                                log::debug!("tray: daemon stopped");
                             }
                         }),
                     };
-                    let Some(_tray) = Tray::install(hooks) else {
+                    let Some(tray) = Tray::install(hooks) else {
                         let _ = ctx_tx.send(None);
                         return;
                     };
+                    let name = tray.bus_name().to_owned();
+                    let watch = gio::bus_watch_name_on_connection(
+                        &tray.connection,
+                        WATCHER_NAME,
+                        gio::BusNameWatcherFlags::NONE,
+                        move |connection, _, _| {
+                            REGISTERED.store(
+                                register_with_watcher(&connection, &name),
+                                Ordering::Release,
+                            );
+                        },
+                        |_, _| REGISTERED.store(false, Ordering::Release),
+                    );
                     let _ = ctx_tx.send(Some(ctx.clone()));
                     while !thread_quit.load(Ordering::Acquire) {
                         ctx.iteration(true);
                     }
+                    gio::bus_unwatch_name(watch);
+                    REGISTERED.store(false, Ordering::Release);
                 });
             })
             .ok();
@@ -231,7 +228,7 @@ impl Drop for TrayHandle {
 
 /// 已注册到会话总线上的托盘图标；存活期间持有连接与对象注册。
 pub struct Tray {
-    _connection: gio::DBusConnection,
+    connection: gio::DBusConnection,
     bus_name: String,
     _sni: gio::RegistrationId,
     _menu: gio::RegistrationId,
@@ -273,7 +270,7 @@ impl Tray {
                 move |_conn, _sender, _path, _iface, method, _params, invocation| match method {
                     "Activate" | "SecondaryActivate" => {
                         log::debug!("tray: activate");
-                        (hooks.open_main)();
+                        (hooks.dispatch)(TrayAction::OpenMain);
                         invocation.return_value(None);
                     }
                     "ContextMenu" | "Scroll" => invocation.return_value(None),
@@ -301,10 +298,8 @@ impl Tray {
             .map_err(|error| log::warn!("tray: cannot export dbusmenu: {error}"))
             .ok()?;
 
-        register_with_watcher(&connection, &bus_name);
-        log::info!("tray: icon active as {bus_name}");
         Some(Self {
-            _connection: connection,
+            connection,
             bus_name,
             _sni: sni,
             _menu: menu,
@@ -333,7 +328,7 @@ fn own_name(connection: &gio::DBusConnection, name: &str) -> Result<bool, glib::
     Ok(code == 1 || code == 4)
 }
 
-fn register_with_watcher(connection: &gio::DBusConnection, bus_name: &str) {
+fn register_with_watcher(connection: &gio::DBusConnection, bus_name: &str) -> bool {
     let params = Variant::tuple_from_iter([bus_name.to_variant()]);
     match connection.call_sync(
         Some(WATCHER_NAME),
@@ -346,9 +341,13 @@ fn register_with_watcher(connection: &gio::DBusConnection, bus_name: &str) {
         1000,
         None::<&gio::Cancellable>,
     ) {
-        Ok(_) => {}
+        Ok(_) => {
+            log::info!("tray: icon active as {bus_name}");
+            true
+        }
         Err(error) => {
             log::debug!("tray: not registered with StatusNotifierWatcher: {error}");
+            false
         }
     }
 }
@@ -389,22 +388,16 @@ fn menu_property(name: &str) -> Variant {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Action {
-    OpenMain,
-    QuickPrompt,
-    Reconnect,
-    Settings,
-    Quit,
-}
-
-fn action_for(id: i32) -> Option<Action> {
+fn action_for(id: i32) -> Option<TrayAction> {
     match id {
-        1 => Some(Action::OpenMain),
-        2 => Some(Action::QuickPrompt),
-        3 => Some(Action::Reconnect),
-        5 => Some(Action::Quit),
-        6 => Some(Action::Settings),
+        1 => Some(TrayAction::OpenMain),
+        2 => Some(TrayAction::QuickPrompt),
+        3 => Some(TrayAction::Reconnect),
+        5 => Some(TrayAction::Quit),
+        6 => Some(TrayAction::Settings),
+        7 => Some(TrayAction::ResetPosition),
+        8 => Some(TrayAction::ReloadConfig),
+        9 => Some(TrayAction::BigBang),
         _ => None,
     }
 }
@@ -433,6 +426,9 @@ fn item_pairs(id: i32, hooks: &Hooks) -> Vec<(&'static str, Variant)> {
         ],
         5 => label_pairs(&i18n::t("wt.tray.menu_quit")),
         6 => label_pairs(&i18n::t("wt.tray.menu_settings")),
+        7 => label_pairs(&i18n::t("wt.tray.menu_reset_position")),
+        8 => label_pairs(&i18n::t("wt.tray.menu_reload")),
+        9 => label_pairs(&i18n::t("wt.prompt.big_bang")),
         _ => Vec::new(),
     }
 }
@@ -462,12 +458,12 @@ fn layout_variant(id: i32, depth: i32, filter: &[String], hooks: &Hooks) -> Opti
     }
     let props = filtered_props(id, filter, hooks);
     let children: Vec<Variant> = if id == 0 && depth != 0 {
-        [1, 2, 6, 3, 4, 5]
+        MENU_ORDER
             .into_iter()
             .filter(|child_id| *child_id != 1 || (hooks.open_main_visible)())
             .filter_map(|child_id| {
                 let child_depth = if depth > 0 { depth - 1 } else { depth };
-                layout_variant(child_depth_id(child_id), child_depth, filter, hooks)
+                layout_variant(child_id, child_depth, filter, hooks)
                     .map(|child| Variant::from_variant(&child))
             })
             .collect()
@@ -480,10 +476,6 @@ fn layout_variant(id: i32, depth: i32, filter: &[String], hooks: &Hooks) -> Opti
         props,
         child_array,
     ]))
-}
-
-fn child_depth_id(id: i32) -> i32 {
-    id
 }
 
 fn menu_method(
@@ -580,14 +572,9 @@ fn menu_method(
     }
 }
 
-fn dispatch_action(hooks: &Hooks, action: Option<Action>) {
-    match action {
-        Some(Action::OpenMain) => (hooks.open_main)(),
-        Some(Action::QuickPrompt) => (hooks.toggle_prompt)(),
-        Some(Action::Reconnect) => (hooks.reconnect)(),
-        Some(Action::Settings) => (hooks.open_settings)(),
-        Some(Action::Quit) => (hooks.quit)(),
-        None => {}
+fn dispatch_action(hooks: &Hooks, action: Option<TrayAction>) {
+    if let Some(action) = action {
+        (hooks.dispatch)(action);
     }
 }
 
@@ -623,23 +610,15 @@ fn empty_pixmap_array() -> Variant {
 mod tests {
     use super::*;
 
-    fn action_hooks() -> (Hooks, Rc<std::cell::Cell<u32>>) {
-        let hits = Rc::new(std::cell::Cell::new(0));
-        let hooks = Hooks {
-            open_main: Rc::new(|| {}),
-            open_main_visible: Rc::new(|| true),
-            toggle_prompt: Rc::new({
-                let hits = Rc::clone(&hits);
-                move || hits.set(hits.get() + 1)
-            }),
-            open_settings: Rc::new(|| {}),
-            reconnect: Rc::new(|| {}),
-            quit: Rc::new({
-                let hits = Rc::clone(&hits);
-                move || hits.set(hits.get() + 10)
-            }),
-        };
-        (hooks, hits)
+    fn action_hooks() -> (Hooks, mpsc::UnboundedReceiver<TrayAction>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (
+            Hooks {
+                open_main_visible: Rc::new(|| true),
+                dispatch: Rc::new(move |action| tx.send(action).unwrap()),
+            },
+            rx,
+        )
     }
 
     fn prop_string(props: &Variant, key: &str) -> Option<String> {
@@ -707,7 +686,7 @@ mod tests {
         assert_eq!(child_id(&layout), 0);
         let children = layout.child_value(2);
         assert_eq!(children.type_().as_str(), "av");
-        assert_eq!(children.n_children(), 6);
+        assert_eq!(children.n_children(), MENU_ORDER.len());
         let labels: Vec<String> = (0..children.n_children())
             .map(|index| {
                 let entry = children
@@ -725,7 +704,10 @@ mod tests {
             [
                 i18n::t("wt.tray.menu_open_main"),
                 i18n::t("wt.tray.menu_quick_prompt"),
+                i18n::t("wt.prompt.big_bang"),
+                i18n::t("wt.tray.menu_reset_position"),
                 i18n::t("wt.tray.menu_settings"),
+                i18n::t("wt.tray.menu_reload"),
                 i18n::t("wt.tray.menu_reconnect"),
                 "separator".to_owned(),
                 i18n::t("wt.tray.menu_quit"),
@@ -755,11 +737,24 @@ mod tests {
 
     #[test]
     fn documented_menu_ids_trigger_the_matching_actions() {
-        let (hooks, hits) = action_hooks();
-        dispatch_action(&hooks, action_for(2));
-        assert_eq!(hits.get(), 1);
-
-        dispatch_action(&hooks, action_for(5));
-        assert_eq!(hits.get(), 11);
+        let (mut hooks, mut rx) = action_hooks();
+        hooks.open_main_visible = Rc::new(|| false);
+        let children = layout_variant(0, -1, &[], &hooks).unwrap().child_value(2);
+        let ids: Vec<_> = (0..children.n_children())
+            .map(|i| child_id(&children.child_value(i).as_variant().unwrap()))
+            .collect();
+        assert_eq!(ids, [2, 9, 7, 6, 8, 3, 4, 5]);
+        for (id, action) in [
+            (2, TrayAction::QuickPrompt),
+            (7, TrayAction::ResetPosition),
+            (8, TrayAction::ReloadConfig),
+            (9, TrayAction::BigBang),
+            (5, TrayAction::Quit),
+        ] {
+            dispatch_action(&hooks, action_for(id));
+            assert_eq!(rx.try_recv().unwrap(), action);
+        }
+        dispatch_action(&hooks, action_for(4));
+        assert!(rx.try_recv().is_err());
     }
 }

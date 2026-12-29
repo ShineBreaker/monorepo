@@ -910,23 +910,19 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
             Some(tray_act) = tray_rx.recv() => {
                 match tray_act {
                     TrayAction::OpenMain => state.open_dsh_main_or_settings(),
-                    TrayAction::QuickPrompt => {
-                        let anchor = state.anchor_rect();
-                        state.ui_bridge.push_or_launch(
-                            DaemonPush::TogglePrompt {
-                                anchor,
-                                text: None,
-                                paths: Vec::new(),
-                                force_open: false,
-                            },
-                            &state.control_socket,
-                        );
+                    TrayAction::QuickPrompt => { state.handle_cli_commands(vec![CliCommand::TogglePrompt]); }
+                    TrayAction::BigBang => { state.handle_cli_commands(vec![CliCommand::BigBang]); }
+                    TrayAction::Settings => { state.handle_cli_commands(vec![CliCommand::OpenSettings { page: None }]); }
+                    TrayAction::ResetPosition => {
+                        if let Some(wl) = &mut state.wayland {
+                            wl.reset_companion_position();
+                            state.refresh_cached_driver_facts();
+                        }
                     }
-                    TrayAction::Settings => {
-                        state.ui_bridge.push_or_launch(
-                            DaemonPush::ShowSettings { page: "backends".to_owned() },
-                            &state.control_socket,
-                        );
+                    TrayAction::ReloadConfig => {
+                        if let Err(error) = state.reload_configuration() {
+                            log::warn!("tray: configuration reload failed: {error}");
+                        }
                     }
                     TrayAction::Reconnect => {
                         if let Some(rt) = &state.runtime {

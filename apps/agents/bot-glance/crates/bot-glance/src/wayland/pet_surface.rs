@@ -1189,13 +1189,26 @@ impl NativePetInstance {
             .into_iter()
             .map(|(owner, label)| MenuMoreItem { owner, label })
             .collect();
-        let tree = build_native_menu_with_more(
+        let mut tree = build_native_menu_with_more(
             &self.config.entry.animations,
             self.config.entry.menu.as_deref(),
             flags,
             meme_entry,
             &more,
         );
+        // 仅迁移全局管理动作；素材显式指定的菜单及无托盘环境保留原入口。
+        if crate::tray::is_registered() && self.config.entry.menu.as_ref().is_none_or(Vec::is_empty)
+        {
+            tree.retain(|node| {
+                !matches!(
+                    node,
+                    MenuNode::Leaf(MenuLeaf {
+                        action: Some(MenuAction::Reload | MenuAction::Reconnect | MenuAction::Quit),
+                        ..
+                    })
+                )
+            });
+        }
         menu_nodes_to_dto(&tree)
     }
 
