@@ -20,6 +20,7 @@ use bot_glance_shared::ipc::{
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex as AsyncMutex};
 
@@ -39,10 +40,20 @@ pub enum RuntimeEvent {
 }
 
 struct DshBridgeHandle {
-    prompt_pending: bool,
+    prompt_pending: AtomicBool,
     commands: async_channel::Sender<BridgeCommand>,
     task: tokio::task::JoinHandle<()>,
     pump_task: tokio::task::JoinHandle<()>,
+}
+
+impl DshBridgeHandle {
+    fn submit(&self, prompt: String, paths: Vec<PathBuf>) -> Result<(), String> {
+        self.commands
+            .try_send(BridgeCommand::QuickPrompt { prompt, paths })
+            .map_err(|_| i18n::t("wt.prompt.interrupted"))?;
+        self.prompt_pending.store(true, Ordering::Relaxed);
+        Ok(())
+    }
 }
 
 impl Drop for DshBridgeHandle {
@@ -63,7 +74,9 @@ pub struct BackendRuntime {
     events_tx: mpsc::UnboundedSender<RuntimeEvent>,
     subscriptions: HashMap<BackendId, tokio::task::JoinHandle<()>>,
     backend_locks: HashMap<BackendId, Arc<AsyncMutex<()>>>,
-    bridge: Option<DshBridgeHandle>,
+    bridge: Option<Arc<DshBridgeHandle>>,
+    prompt_task: Option<tokio::task::JoinHandle<()>>,
+    configured: Vec<BackendId>,
     prompt_target: PromptTargetDto,
     last_active: Option<PromptTargetDto>,
     bots: Vec<BotProfile>,
@@ -72,6 +85,9 @@ pub struct BackendRuntime {
 
 impl Drop for BackendRuntime {
     fn drop(&mut self) {
+        if let Some(task) = self.prompt_task.take() {
+            task.abort();
+        }
         self.bridge = None;
         for (_, task) in self.subscriptions.drain() {
             task.abort();
@@ -93,6 +109,8 @@ impl BackendRuntime {
             subscriptions: HashMap::new(),
             backend_locks: HashMap::new(),
             bridge: None,
+            prompt_task: None,
+            configured: config.backends.enabled_ids(),
             prompt_target: initial_prompt_target(config),
             last_active: None,
             bots: Vec::new(),
@@ -163,6 +181,14 @@ impl BackendRuntime {
             self.last_active = None;
         }
         self.bots.retain(|b| enabled.contains(&b.backend));
+        self.configured = enabled;
+        for status in &mut self.last_snapshot.statuses {
+            status.enabled = self.configured.contains(&status.id);
+            if !status.enabled {
+                status.bots.clear();
+                status.bots_error = None;
+            }
+        }
         disabled_backends
     }
 
@@ -219,18 +245,18 @@ impl BackendRuntime {
                 }
             }
         });
-        self.bridge = Some(DshBridgeHandle {
-            prompt_pending: false,
+        self.bridge = Some(Arc::new(DshBridgeHandle {
+            prompt_pending: AtomicBool::new(false),
             commands,
             task,
             pump_task,
-        });
+        }));
         log::info!("DSH bridge started");
     }
 
     fn stop_dsh_bridge(&mut self) {
         if let Some(bridge) = self.bridge.take() {
-            if bridge.prompt_pending {
+            if bridge.prompt_pending.load(Ordering::Relaxed) {
                 let _ = self.events_tx.send(RuntimeEvent::PromptDone(Err(i18n::t(
                     "wt.prompt.interrupted",
                 ))));
@@ -253,7 +279,7 @@ impl BackendRuntime {
         match event {
             BridgeEvent::PromptFailed { .. } | BridgeEvent::PromptSubmitted { .. } => {
                 if let Some(bridge) = self.bridge.as_mut() {
-                    bridge.prompt_pending = false;
+                    bridge.prompt_pending.store(false, Ordering::Relaxed);
                 }
             }
             BridgeEvent::Session(SessionEvent::Removed { .. }) => {}
@@ -355,25 +381,32 @@ impl BackendRuntime {
 
     pub fn absorb_snapshot(&mut self, snapshot: &BackendSnapshotDto) {
         for status in &snapshot.statuses {
-            self.bots.retain(|b| b.backend != status.id);
-            if status.enabled && status.bots_error.is_none() {
-                self.bots.extend(status.bots.iter().cloned());
-            }
-        }
-        if snapshot.statuses.len() == 1 {
-            let updated = &snapshot.statuses[0];
-            if let Some(slot) = self
+            // 探测与落盘异步执行。配置保存失败或旧探测晚到时，不能覆盖已生效的开关。
+            let mut updated = status.clone();
+            updated.enabled = self.configured.contains(&status.id);
+            let previous = self
                 .last_snapshot
                 .statuses
                 .iter_mut()
-                .find(|s| s.id == updated.id)
-            {
-                *slot = updated.clone();
-            } else {
-                self.last_snapshot.statuses.push(updated.clone());
+                .find(|s| s.id == status.id);
+            if !updated.enabled {
+                updated.bots.clear();
+                updated.bots_error = None;
+            } else if !status.enabled {
+                if let Some(old) = &previous {
+                    updated.bots.clone_from(&old.bots);
+                    updated.bots_error.clone_from(&old.bots_error);
+                }
             }
-        } else if !snapshot.statuses.is_empty() {
-            self.last_snapshot = snapshot.clone();
+            self.bots.retain(|b| b.backend != status.id);
+            if updated.enabled && updated.bots_error.is_none() {
+                self.bots.extend(updated.bots.iter().cloned());
+            }
+            if let Some(slot) = previous {
+                *slot = updated;
+            } else {
+                self.last_snapshot.statuses.push(updated);
+            }
         }
     }
 
@@ -613,16 +646,20 @@ impl BackendRuntime {
                     }
                 });
             }
-            BackendCommandDto::Disable { id } => {
+            BackendCommandDto::Disable { id } | BackendCommandDto::UninstallPlugin { id } => {
+                let uninstall = matches!(command, BackendCommandDto::UninstallPlugin { .. });
                 let lock = self.backend_lock(id);
-                let mut new_enabled = enabled;
-                new_enabled.retain(|b| *b != id);
                 tokio::spawn(async move {
                     let _guard = lock.lock().await;
-                    let remote = manager.disable_backend(id).await;
-                    let statuses = probe_statuses(&manager, &new_enabled, true).await;
-                    let error = remote.err().map(|err| BackendOpErrorDto {
-                        action: format!("disable:{id}"),
+                    let (action, result) = if uninstall {
+                        ("uninstall", manager.uninstall_plugin(id).await)
+                    } else {
+                        ("disable", manager.disable_backend(id).await)
+                    };
+                    let (statuses, enable_config) =
+                        probe_after_disable(&manager, enabled, id, &result).await;
+                    let error = result.err().map(|err| BackendOpErrorDto {
+                        action: format!("{action}:{id}"),
                         stage: "plugin".to_owned(),
                         detail: err.to_string(),
                     });
@@ -631,46 +668,9 @@ impl BackendRuntime {
                         reply,
                         snapshot: BackendSnapshotDto { statuses },
                         error,
-                        enable_config: Some((id, false)),
+                        enable_config,
                         resync_streams: false,
                     });
-                });
-            }
-            BackendCommandDto::UninstallPlugin { id } => {
-                let lock = self.backend_lock(id);
-                let old_enabled = enabled.clone();
-                let mut new_enabled = enabled;
-                new_enabled.retain(|b| *b != id);
-                tokio::spawn(async move {
-                    let _guard = lock.lock().await;
-                    match manager.uninstall_plugin(id).await {
-                        Ok(()) => {
-                            let statuses = probe_statuses(&manager, &new_enabled, true).await;
-                            let _ = tx.send(RuntimeEvent::CommandFinished {
-                                request_id,
-                                reply,
-                                snapshot: BackendSnapshotDto { statuses },
-                                error: None,
-                                enable_config: Some((id, false)),
-                                resync_streams: false,
-                            });
-                        }
-                        Err(err) => {
-                            let statuses = probe_statuses(&manager, &old_enabled, true).await;
-                            let _ = tx.send(RuntimeEvent::CommandFinished {
-                                request_id,
-                                reply,
-                                snapshot: BackendSnapshotDto { statuses },
-                                error: Some(BackendOpErrorDto {
-                                    action: format!("uninstall:{id}"),
-                                    stage: "plugin".to_owned(),
-                                    detail: err.to_string(),
-                                }),
-                                enable_config: None,
-                                resync_streams: false,
-                            });
-                        }
-                    }
                 });
             }
         }
@@ -683,6 +683,18 @@ impl BackendRuntime {
         paths: Vec<PathBuf>,
         explicit_target: Option<PromptTargetDto>,
     ) -> Result<(), String> {
+        // 自动选路也算在途；交给桥之后，必须等桥回执而不是等发送任务退出。
+        if self
+            .prompt_task
+            .as_ref()
+            .is_some_and(|task| !task.is_finished())
+            || self
+                .bridge
+                .as_ref()
+                .is_some_and(|bridge| bridge.prompt_pending.load(Ordering::Relaxed))
+        {
+            return Err(i18n::t("wt.prompt.sending"));
+        }
         let enabled = self.enabled_backends(config);
         if enabled.is_empty() {
             return Err(i18n::t("wt.prompt.target_empty"));
@@ -708,83 +720,52 @@ impl BackendRuntime {
                 },
             },
         };
-        if let Some((backend, bot_id)) = chosen {
-            return self.send_prompt_to(config, backend, bot_id, text, paths);
-        }
-
-        let manager = Arc::clone(&self.manager);
-        let tx = self.events_tx.clone();
         let dsh_id = self.dsh_backend.id();
-        let bridge_cmd = self.bridge.as_ref().map(|b| b.commands.clone());
-        tokio::spawn(async move {
-            match manager
-                .resolve_target_bot(&enabled, preferred, &default_bot_id)
-                .await
-            {
-                Ok(TargetBot { backend, bot }) => {
-                    if backend == dsh_id && manager.is_workspace_target(backend, &bot.bot_id) {
-                        if let Some(cmd) = bridge_cmd {
-                            let res = cmd
-                                .try_send(BridgeCommand::QuickPrompt {
-                                    prompt: text,
-                                    paths,
-                                })
-                                .map_err(|_| i18n::t("wt.prompt.interrupted"));
-                            if let Err(err) = res {
-                                let _ = tx.send(RuntimeEvent::PromptDone(Err(err)));
-                            }
-                            return;
-                        }
-                    }
-                    let res = manager
-                        .send_message(backend, &bot.bot_id, &text, &paths_to_attachments(&paths))
-                        .await
-                        .map_err(prompt_error);
-                    let _ = tx.send(RuntimeEvent::PromptDone(res));
-                }
-                Err(err) => {
-                    let _ = tx.send(RuntimeEvent::PromptDone(Err(prompt_error(err))));
-                }
+        let workspace = |id, bot: &str| id == dsh_id && self.manager.is_workspace_target(id, bot);
+        if let Some((backend, bot_id)) = &chosen {
+            if workspace(*backend, bot_id) {
+                return self
+                    .bridge
+                    .as_ref()
+                    .ok_or_else(|| i18n::t("wt.prompt.interrupted"))?
+                    .submit(text, paths);
             }
-        });
-        Ok(())
-    }
+        }
 
-    fn send_prompt_to(
-        &mut self,
-        config: &Config,
-        backend: BackendId,
-        bot_id: String,
-        text: String,
-        paths: Vec<PathBuf>,
-    ) -> Result<(), String> {
-        if !self.enabled_backends(config).contains(&backend) {
-            return Err(i18n::t("wt.prompt.target_empty"));
-        }
-        if backend == self.dsh_backend.id() && self.manager.is_workspace_target(backend, &bot_id) {
-            let bridge = self
-                .bridge
-                .as_mut()
-                .ok_or_else(|| i18n::t("wt.prompt.interrupted"))?;
-            bridge
-                .commands
-                .try_send(BridgeCommand::QuickPrompt {
-                    prompt: text,
-                    paths,
-                })
-                .map_err(|_| i18n::t("wt.prompt.interrupted"))?;
-            bridge.prompt_pending = true;
-            return Ok(());
-        }
         let manager = Arc::clone(&self.manager);
         let tx = self.events_tx.clone();
-        tokio::spawn(async move {
+        // 选路过程中可能发生禁用或重载，不能用强引用延长旧桥的生命。
+        let bridge = self.bridge.as_ref().map(Arc::downgrade);
+        self.prompt_task = Some(tokio::spawn(async move {
+            let (backend, bot_id) = match chosen {
+                Some(target) => target,
+                None => match manager
+                    .resolve_target_bot(&enabled, preferred, &default_bot_id)
+                    .await
+                {
+                    Ok(TargetBot { backend, bot }) => (backend, bot.bot_id),
+                    Err(err) => {
+                        let _ = tx.send(RuntimeEvent::PromptDone(Err(prompt_error(err))));
+                        return;
+                    }
+                },
+            };
+            if backend == dsh_id && manager.is_workspace_target(backend, &bot_id) {
+                let result = bridge
+                    .and_then(|weak| weak.upgrade())
+                    .ok_or_else(|| i18n::t("wt.prompt.interrupted"))
+                    .and_then(|bridge| bridge.submit(text, paths));
+                if let Err(err) = result {
+                    let _ = tx.send(RuntimeEvent::PromptDone(Err(err)));
+                }
+                return;
+            }
             let res = manager
                 .send_message(backend, &bot_id, &text, &paths_to_attachments(&paths))
                 .await
                 .map_err(prompt_error);
             let _ = tx.send(RuntimeEvent::PromptDone(res));
-        });
+        }));
         Ok(())
     }
 }
@@ -888,6 +869,19 @@ async fn blocking_detect(manager: Arc<BackendManager>, id: BackendId) -> Backend
         .unwrap_or(BackendDetection::Stopped)
 }
 
+async fn probe_after_disable(
+    manager: &BackendManager,
+    mut enabled: Vec<BackendId>,
+    id: BackendId,
+    result: &Result<(), BackendError>,
+) -> (Vec<BackendStatusDto>, Option<(BackendId, bool)>) {
+    let change = result.is_ok().then(|| {
+        enabled.retain(|b| *b != id);
+        (id, false)
+    });
+    (probe_statuses(manager, &enabled, true).await, change)
+}
+
 async fn probe_statuses(
     manager: &BackendManager,
     enabled: &[BackendId],
@@ -952,6 +946,164 @@ fn detection_detail(detection: BackendDetection) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bot_glance_backend_api::BackendRegistration;
+    use bot_glance_backend_testkit::MockBackend;
+
+    fn mock_manager(id: BackendId, bot: &str) -> (Arc<BackendManager>, Arc<MockBackend>) {
+        let mock = MockBackend::new(id, BackendDetection::Ready { bots_count: 1 }, &[bot]);
+        let manager =
+            BackendManager::new(vec![Arc::new(BackendRegistration::new(mock.clone()))]).unwrap();
+        (Arc::new(manager), mock)
+    }
+
+    #[tokio::test]
+    async fn failed_enable_reports_the_original_switch() {
+        let id = BackendId::Alma;
+        let mut config = Config::default();
+        config.backends.set_enabled(id, false);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut rt = BackendRuntime::new(&config, tx).unwrap();
+        let mock = MockBackend::new(id, BackendDetection::Stopped, &[]);
+        rt.manager =
+            Arc::new(BackendManager::new(vec![Arc::new(BackendRegistration::new(mock))]).unwrap());
+        rt.dispatch_command(BackendCommandDto::Enable { id }, &config, None, None);
+        let Some(RuntimeEvent::CommandFinished {
+            snapshot,
+            error,
+            enable_config,
+            ..
+        }) = rx.recv().await
+        else {
+            panic!("missing enable result");
+        };
+        assert_eq!(error.unwrap().stage, "detect");
+        assert_eq!(enable_config, None);
+        assert!(!snapshot.statuses[0].enabled);
+        rt.absorb_snapshot(&snapshot);
+        assert_eq!(rt.snapshot(), snapshot);
+    }
+
+    #[tokio::test]
+    async fn failed_disable_preserves_enabled_bots_and_does_not_change_config() {
+        let id = BackendId::Alma;
+        let (manager, _) = mock_manager(id, "helper");
+        manager.enable_backend(id).await.unwrap();
+        let (statuses, change) =
+            probe_after_disable(&manager, vec![id], id, &Err(BackendError::NotReady)).await;
+        assert_eq!(change, None);
+        assert!(statuses[0].enabled);
+        assert_eq!(statuses[0].plugin_state, PluginState::Active);
+        assert_eq!(statuses[0].bots[0].bot_id, "helper");
+
+        let mut config = Config::default();
+        config.backends.set_enabled(id, true);
+        let mut rt = BackendRuntime::new(&config, mpsc::unbounded_channel().0).unwrap();
+        rt.manager = manager;
+        let active = BackendSnapshotDto { statuses };
+        rt.absorb_snapshot(&active);
+        let result = rt.manager.disable_backend(id).await;
+        let (statuses, change) = probe_after_disable(&rt.manager, vec![id], id, &result).await;
+        assert_eq!(change, Some((id, false)));
+        assert!(!statuses[0].enabled);
+        // 模拟配置写入失败，插件状态已变，运行时开关仍为开。
+        rt.absorb_snapshot(&BackendSnapshotDto { statuses });
+        let current = rt.snapshot();
+        assert!(current.statuses[0].enabled);
+        assert_eq!(
+            current.statuses[0].plugin_state,
+            PluginState::InstalledDisabled
+        );
+        assert_eq!(current.statuses[0].bots[0].bot_id, "helper");
+        // 真正禁用后，旧的启用探测晚到也不能复活后端。
+        config.backends.set_enabled(id, false);
+        rt.apply_streams_from_config(&config);
+        rt.absorb_snapshot(&active);
+        assert!(!rt.snapshot().statuses[0].enabled);
+        assert!(rt.snapshot().statuses[0].bots.is_empty());
+        assert!(rt.bots.is_empty());
+    }
+
+    #[tokio::test]
+    async fn workspace_auto_and_explicit_share_the_pending_receipt() {
+        let id = BackendId::Dsh;
+        let mut config = Config::default();
+        config.backends.set_enabled(id, true);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut rt = BackendRuntime::new(&config, tx).unwrap();
+        let (manager, mock) = mock_manager(id, "workspace");
+        rt.manager = manager;
+        let (commands, requests) = async_channel::unbounded();
+        rt.bridge = Some(Arc::new(DshBridgeHandle {
+            prompt_pending: AtomicBool::new(false),
+            commands,
+            task: tokio::spawn(std::future::pending()),
+            pump_task: tokio::spawn(std::future::pending()),
+        }));
+        let target = Some(PromptTargetDto::Bot {
+            backend: id,
+            bot_id: "workspace".into(),
+        });
+        rt.submit_prompt(&config, "auto".into(), vec![], None)
+            .unwrap();
+        rt.prompt_task.as_mut().unwrap().await.unwrap();
+        assert!(
+            matches!(requests.try_recv(), Ok(BridgeCommand::QuickPrompt { prompt, .. }) if prompt == "auto")
+        );
+        assert!(rt
+            .submit_prompt(&config, "duplicate".into(), vec![], target.clone())
+            .is_err());
+        assert!(requests.is_empty());
+        rt.on_bridge_event(&BridgeEvent::PromptFailed {
+            error: i18n::LocalizedMessage::new("wt.prompt.interrupted"),
+        });
+        rt.submit_prompt(&config, "retry".into(), vec![], target)
+            .unwrap();
+        assert!(rt
+            .submit_prompt(&config, "duplicate".into(), vec![], None)
+            .is_err());
+        rt.stop_dsh_bridge();
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(RuntimeEvent::PromptDone(Err(_)))
+        ));
+        assert!(mock.sent.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn pending_prompt_rejects_duplicates_and_can_retry_after_failure() {
+        let mut config = Config::default();
+        config.backends.set_enabled(BackendId::Alma, true);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut rt = BackendRuntime::new(&config, tx).unwrap();
+        let (manager, mock) = mock_manager(BackendId::Alma, "helper");
+        rt.manager = manager;
+        let invalid = PromptTargetDto::Bot {
+            backend: BackendId::Alma,
+            bot_id: String::new(),
+        };
+        rt.submit_prompt(&config, "draft".into(), vec![], Some(invalid))
+            .unwrap();
+        assert!(rt
+            .submit_prompt(&config, "duplicate".into(), vec![], None)
+            .is_err());
+        assert!(matches!(
+            rx.recv().await,
+            Some(RuntimeEvent::PromptDone(Err(_)))
+        ));
+        rt.submit_prompt(&config, "retry".into(), vec![], None)
+            .unwrap();
+        assert!(rt
+            .submit_prompt(&config, "duplicate".into(), vec![], None)
+            .is_err());
+        assert!(matches!(
+            rx.recv().await,
+            Some(RuntimeEvent::PromptDone(Ok(())))
+        ));
+        assert_eq!(
+            *mock.sent.lock().unwrap(),
+            [("helper".into(), "retry".into())]
+        );
+    }
 
     #[test]
     fn initial_prompt_target_falls_back_to_auto_when_incomplete() {

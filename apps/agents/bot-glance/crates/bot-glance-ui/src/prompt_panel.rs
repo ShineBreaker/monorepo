@@ -31,11 +31,8 @@ const GAP: i32 = 8;
 pub struct PromptHost {
     app: gtk4::Application,
     client: UiClient,
-    active_window: RefCell<Option<Window>>,
-    status_label: RefCell<Option<Label>>,
-    send_button: RefCell<Option<Button>>,
-    input_view: RefCell<Option<TextView>>,
-    target_btn_label: RefCell<Option<Label>>,
+    active_window: RefCell<Option<Rc<PromptPanel>>>,
+    temp_images: RefCell<Vec<TempImage>>,
     history: RefCell<Vec<String>>,
     on_open_big_bang: Rc<dyn Fn(Option<String>)>,
     on_open_settings: Rc<dyn Fn(&str)>,
@@ -50,49 +47,70 @@ impl PromptHost {
         on_open_settings: Rc<dyn Fn(&str)>,
         on_activity_changed: Rc<dyn Fn()>,
     ) -> Rc<Self> {
-        Rc::new(Self {
+        let host = Rc::new(Self {
             app: app.clone(),
             client,
             active_window: RefCell::new(None),
-            status_label: RefCell::new(None),
-            send_button: RefCell::new(None),
-            input_view: RefCell::new(None),
-            target_btn_label: RefCell::new(None),
+            temp_images: RefCell::new(Vec::new()),
             history: RefCell::new(Vec::new()),
             on_open_big_bang,
             on_open_settings,
             on_activity_changed,
-        })
+        });
+        // IPC 主循环可能持有宿主直到进程退出，不能只依赖宿主析构清理临时图。
+        let weak = Rc::downgrade(&host);
+        app.connect_shutdown(move |_| {
+            if let Some(host) = weak.upgrade() {
+                host.temp_images.borrow_mut().clear();
+            }
+        });
+        host
     }
 
+    // 收起但仍等回执的面板也占用 UI 生命周期，不能让空闲计时器提前退出。
     pub fn is_open(&self) -> bool {
         self.active_window.borrow().is_some()
     }
 
+    fn panel(&self) -> Option<Rc<PromptPanel>> {
+        self.active_window.borrow().clone()
+    }
+
     pub fn close(&self) {
-        self.status_label.borrow_mut().take();
-        self.send_button.borrow_mut().take();
-        self.input_view.borrow_mut().take();
-        self.target_btn_label.borrow_mut().take();
-        if let Some(win) = self.active_window.borrow_mut().take() {
-            win.destroy();
-            (self.on_activity_changed)();
+        let Some(panel) = self.panel() else { return };
+        if panel.pending() {
+            panel.window.set_visible(false);
+            return;
         }
+        // destroy 和活动通知都会同步重入 is_open，先结束可变借用。
+        self.active_window.borrow_mut().take();
+        panel.target_popover.set_child(None::<&gtk4::Widget>);
+        panel.target_popover.unparent();
+        panel.window.destroy();
+        (self.on_activity_changed)();
     }
 
     pub fn on_submitted(&self) {
-        self.close();
+        if let Some(panel) = self.panel() {
+            if panel.sending.take().is_some() {
+                self.close();
+            }
+        }
     }
 
     pub fn on_failed(&self, reason: &str) {
-        if let Some(lbl) = self.status_label.borrow().as_ref() {
-            lbl.set_label(reason);
-            lbl.add_css_class("bg-status-err");
-            lbl.set_visible(true);
+        let Some(panel) = self.panel() else { return };
+        let Some(draft) = panel.sending.take() else {
+            return;
+        };
+        if panel.text() != draft {
+            panel.input.buffer().set_text(&draft);
         }
-        if let Some(btn) = self.send_button.borrow().as_ref() {
-            btn.set_sensitive(true);
-        }
+        panel.refresh();
+        panel.status.set_label(reason);
+        panel.status.add_css_class("bg-status-err");
+        panel.status.set_visible(true);
+        panel.present();
     }
 
     pub fn toggle_or_open(
@@ -102,7 +120,11 @@ impl PromptHost {
         initial_paths: Vec<PathBuf>,
         force_open: bool,
     ) {
-        if self.is_open() && !force_open && initial_text.is_none() && initial_paths.is_empty() {
+        if self.panel().is_some_and(|p| p.window.is_visible())
+            && !force_open
+            && initial_text.is_none()
+            && initial_paths.is_empty()
+        {
             self.close();
             return;
         }
@@ -115,7 +137,16 @@ impl PromptHost {
         initial_text: Option<String>,
         initial_paths: Vec<PathBuf>,
     ) {
-        self.close();
+        if let Some(panel) = self.panel() {
+            if !panel.pending() {
+                if let Some(text) = initial_text {
+                    panel.input.buffer().set_text(&text);
+                }
+                panel.add_paths(initial_paths);
+            }
+            panel.present();
+            return;
+        }
 
         // 后台刷新一次最新 Bot 列表，保证目标菜单反映实时状态
         self.client.fire(UiRequestKind::BackendCommand {
@@ -161,7 +192,6 @@ impl PromptHost {
         target_inner.append(&icons::widget(Icon::ChevronDown, 12));
         target_btn.set_child(Some(&target_inner));
         target_btn.set_tooltip_text(Some(&i18n::t("wt.prompt.target_pick_tooltip")));
-        *self.target_btn_label.borrow_mut() = Some(target_lbl.clone());
 
         let target_popover = Popover::new();
         target_popover.add_css_class("bg-popover");
@@ -210,7 +240,6 @@ impl PromptHost {
         status_lbl.set_halign(Align::Start);
         status_lbl.set_wrap(true);
         status_lbl.set_visible(false);
-        *self.status_label.borrow_mut() = Some(status_lbl.clone());
 
         new_chat_btn.connect_clicked({
             let client = self.client.clone();
@@ -274,7 +303,6 @@ impl PromptHost {
         if let Some(text) = initial_text {
             text_view.buffer().set_text(&text);
         }
-        *self.input_view.borrow_mut() = Some(text_view.clone());
 
         let placeholder = Label::new(Some(&i18n::t("wt.prompt.placeholder")));
         placeholder.add_css_class("bg-muted");
@@ -299,7 +327,6 @@ impl PromptHost {
         card.append(&scroll);
 
         // 3. 附件文件胶囊行（仅在有文件时可见）
-        let paths: Rc<RefCell<Vec<PathBuf>>> = Rc::new(RefCell::new(initial_paths));
         let chips_row = GtkBox::new(Orientation::Horizontal, 6);
         chips_row.set_visible(false);
         card.append(&chips_row);
@@ -331,7 +358,6 @@ impl PromptHost {
         bot_spacer.set_hexpand(true);
 
         let send_btn = icons::pill_button(Icon::Send, &i18n::t("wt.prompt.send"), "bg-btn-primary");
-        *self.send_button.borrow_mut() = Some(send_btn.clone());
 
         bottom.append(&bigbang_btn);
         bottom.append(&clip_btn);
@@ -339,186 +365,88 @@ impl PromptHost {
         bottom.append(&send_btn);
         card.append(&bottom);
 
-        // 同步占位符、发送按钮与按需 One Step 快捷动作
-        let do_submit = Rc::new({
-            let text_view = text_view.clone();
-            let paths = Rc::clone(&paths);
-            let client = self.client.clone();
-            let send_btn = send_btn.clone();
-            let status_lbl = status_lbl.clone();
-            let weak_self = Rc::downgrade(self);
-            move |override_text: Option<String>| {
-                let buf = text_view.buffer();
-                let raw = override_text.unwrap_or_else(|| {
-                    buf.text(&buf.start_iter(), &buf.end_iter(), false)
-                        .to_string()
-                });
-                let text = raw.trim().to_owned();
-                let attached = paths.borrow().clone();
-                if text.is_empty() && attached.is_empty() {
-                    return;
+        let panel = Rc::new(PromptPanel {
+            host: Rc::downgrade(self),
+            window: window.clone(),
+            input: text_view.clone(),
+            send: send_btn.clone(),
+            status: status_lbl,
+            target_lbl,
+            target_popover,
+            placeholder,
+            chips: chips_row,
+            actions: one_step_row,
+            controls: vec![
+                target_btn,
+                new_chat_btn,
+                bigbang_btn.clone(),
+                clip_btn.clone(),
+            ],
+            paths: RefCell::default(),
+            sending: RefCell::default(),
+            history_index: Cell::new(None),
+        });
+        window.connect_close_request({
+            let host = Rc::downgrade(self);
+            move |_| {
+                if let Some(host) = host.upgrade() {
+                    host.close();
                 }
-                if let Some(h) = weak_self.upgrade() {
-                    if !text.is_empty() {
-                        let mut hist = h.history.borrow_mut();
-                        if hist.last() != Some(&text) {
-                            hist.push(text.clone());
-                            if hist.len() > 20 {
-                                hist.remove(0);
-                            }
-                        }
-                    }
-                }
-                send_btn.set_sensitive(false);
-                status_lbl.remove_css_class("bg-status-err");
-                status_lbl.set_label(&i18n::t("wt.prompt.sending"));
-                status_lbl.set_visible(true);
-                client.fire(UiRequestKind::SubmitPrompt {
-                    text,
-                    paths: attached,
-                    target: None,
-                });
+                glib::Propagation::Stop
             }
         });
-
-        let refresh_contextual = Rc::new({
-            let text_view = text_view.clone();
-            let placeholder = placeholder.clone();
-            let paths = Rc::clone(&paths);
-            let chips_row = chips_row.clone();
-            let one_step_row = one_step_row.clone();
-            let send_btn = send_btn.clone();
-            let do_submit = Rc::clone(&do_submit);
-            move || {
-                let buf = text_view.buffer();
-                let content = buf
-                    .text(&buf.start_iter(), &buf.end_iter(), false)
-                    .to_string();
-                let has_text = !content.trim().is_empty();
-                let current_paths = paths.borrow().clone();
-                let has_paths = !current_paths.is_empty();
-                placeholder.set_visible(content.is_empty());
-                send_btn.set_sensitive(has_text || has_paths);
-
-                while let Some(c) = chips_row.first_child() {
-                    chips_row.remove(&c);
-                }
-                chips_row.set_visible(has_paths);
-                for (idx, p) in current_paths.iter().enumerate() {
-                    let name = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| p.display().to_string());
-                    let chip = Button::with_label(&i18n::t_args(
-                        "wt.prompt.path_chip",
-                        &[("path", &name)],
-                    ));
-                    chip.add_css_class("bg-chip");
-                    let paths_rm = Rc::clone(&paths);
-                    let chips_parent = chips_row.clone();
-                    chip.connect_clicked(move |b| {
-                        let mut list = paths_rm.borrow_mut();
-                        if idx < list.len() {
-                            list.remove(idx);
-                        }
-                        chips_parent.remove(b);
-                        chips_parent.set_visible(!list.is_empty());
-                    });
-                    chips_row.append(&chip);
-                }
-
-                // 渐进披露 One Step 快捷动作：有内容时才展示，不污染空输入面板
-                while let Some(c) = one_step_row.first_child() {
-                    one_step_row.remove(&c);
-                }
-                if has_paths || has_text {
-                    let actions: Vec<(String, Icon)> = if has_paths {
-                        vec![
-                            (i18n::t("wt.prompt.step_summarize_points"), Icon::Summarize),
-                            (i18n::t("wt.prompt.step_code_review"), Icon::Code),
-                            (i18n::t("wt.prompt.step_explain_detail"), Icon::Explain),
-                        ]
-                    } else {
-                        vec![
-                            (i18n::t("wt.prompt.step_summarize"), Icon::Summarize),
-                            (i18n::t("wt.prompt.step_translate"), Icon::Translate),
-                            (i18n::t("wt.prompt.step_explain"), Icon::Explain),
-                            (i18n::t("wt.prompt.step_polish"), Icon::Polish),
-                        ]
-                    };
-                    for (action_label, icon) in actions {
-                        let btn = icons::pill_button(icon, &action_label, "bg-chip");
-                        let submit = Rc::clone(&do_submit);
-                        let tv = text_view.clone();
-                        btn.connect_clicked(move |_| {
-                            let b = tv.buffer();
-                            let t = b
-                                .text(&b.start_iter(), &b.end_iter(), false)
-                                .trim()
-                                .to_owned();
-                            let prompt = if t.is_empty() {
-                                action_label.clone()
-                            } else {
-                                i18n::t_args(
-                                    "wt.prompt.action_with_text",
-                                    &[("action", &action_label), ("text", &t)],
-                                )
-                            };
-                            submit(Some(prompt));
-                        });
-                        one_step_row.append(&btn);
-                    }
-                    one_step_row.set_visible(true);
-                } else {
-                    one_step_row.set_visible(false);
-                }
-            }
-        });
-
         text_view.buffer().connect_changed({
-            let r = Rc::clone(&refresh_contextual);
-            move |_| r()
-        });
-
-        send_btn.connect_clicked({
-            let submit = Rc::clone(&do_submit);
-            move |_| submit(None)
-        });
-
-        bigbang_btn.connect_clicked({
-            let text_view = text_view.clone();
-            let on_bb = Rc::clone(&self.on_open_big_bang);
-            let weak_self = Rc::downgrade(self);
+            let weak = Rc::downgrade(&panel);
             move |_| {
-                let buf = text_view.buffer();
-                let text = buf
-                    .text(&buf.start_iter(), &buf.end_iter(), false)
-                    .trim()
-                    .to_owned();
-                if let Some(h) = weak_self.upgrade() {
-                    h.close();
+                if let Some(panel) = weak.upgrade() {
+                    panel.history_index.set(None);
+                    panel.refresh();
                 }
-                on_bb((!text.is_empty()).then_some(text));
             }
         });
-
-        clip_btn.connect_clicked({
-            let text_view = text_view.clone();
-            let status_lbl = status_lbl.clone();
+        send_btn.connect_clicked({
+            let weak = Rc::downgrade(&panel);
             move |_| {
-                let tv = text_view.clone();
-                let sl = status_lbl.clone();
-                crate::big_bang::read_selection_or_clipboard(move |text| {
-                    if text.is_empty() {
-                        sl.set_label(&i18n::t("wt.prompt.clipboard_empty"));
-                        sl.set_visible(true);
-                    } else {
-                        tv.buffer().set_text(&text);
-                    }
-                });
+                if let Some(panel) = weak.upgrade() {
+                    panel.submit(None);
+                }
             }
         });
+        bigbang_btn.connect_clicked({
+            let weak = Rc::downgrade(&panel);
+            move |_| {
+                let Some(panel) = weak.upgrade() else { return };
+                let Some(host) = panel.host.upgrade() else {
+                    return;
+                };
+                let text = panel.text().trim().to_owned();
+                host.close();
+                (host.on_open_big_bang)((!text.is_empty()).then_some(text));
+            }
+        });
+        clip_btn.connect_clicked({
+            let weak = Rc::downgrade(&panel);
+            move |_| PromptPanel::paste(&weak)
+        });
+        text_view.connect_paste_clipboard({
+            let weak = Rc::downgrade(&panel);
+            move |view| {
+                view.stop_signal_emission_by_name("paste-clipboard");
+                PromptPanel::paste(&weak);
+            }
+        });
+        let drop_files = gtk4::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        drop_files.connect_drop({
+            let weak = Rc::downgrade(&panel);
+            move |_, value, _, _| {
+                let (Some(panel), Ok(files)) = (weak.upgrade(), value.get::<gdk::FileList>())
+                else {
+                    return false;
+                };
+                panel.add_paths(local_paths(&files))
+            }
+        });
+        card.add_controller(drop_files);
 
         // IME 组合输入保护：在 preedit 阶段按回车/Esc 绝不误提交
         let composing = Rc::new(Cell::new(false));
@@ -530,7 +458,7 @@ impl PromptHost {
         let key = EventControllerKey::new();
         key.set_propagation_phase(PropagationPhase::Capture);
         let weak_key = Rc::downgrade(self);
-        let submit_key = Rc::clone(&do_submit);
+        let weak_panel = Rc::downgrade(&panel);
         key.connect_key_pressed(move |_, keyval, _, mods| {
             if composing.get() {
                 return glib::Propagation::Proceed;
@@ -545,7 +473,17 @@ impl PromptHost {
                 gdk::Key::Return | gdk::Key::KP_Enter
                     if !mods.contains(gdk::ModifierType::SHIFT_MASK) =>
                 {
-                    submit_key(None);
+                    if let Some(panel) = weak_panel.upgrade() {
+                        panel.submit(None);
+                    }
+                    glib::Propagation::Stop
+                }
+                gdk::Key::Up | gdk::Key::Down
+                    if mods.is_empty()
+                        && weak_panel
+                            .upgrade()
+                            .is_some_and(|panel| panel.history_step(keyval == gdk::Key::Up)) =>
+                {
                     glib::Propagation::Stop
                 }
                 _ => glib::Propagation::Proceed,
@@ -553,19 +491,366 @@ impl PromptHost {
         });
         text_view.add_controller(key);
 
-        refresh_contextual();
+        panel.add_paths(initial_paths);
         window.set_child(Some(&card));
-        window.present();
-        text_view.grab_focus();
-        *self.active_window.borrow_mut() = Some(window);
+        *self.active_window.borrow_mut() = Some(panel.clone());
+        panel.present();
         (self.on_activity_changed)();
     }
 
     pub fn on_state_updated(&self, state: &bot_glance_shared::ipc::UiStateSnapshot) {
-        if let Some(lbl) = self.target_btn_label.borrow().as_ref() {
-            lbl.set_label(&target_label(&state.prompt_target));
+        if let Some(panel) = self.panel() {
+            panel
+                .target_lbl
+                .set_label(&target_label(&state.prompt_target));
         }
     }
+}
+
+struct PromptPanel {
+    host: std::rc::Weak<PromptHost>,
+    window: Window,
+    input: TextView,
+    send: Button,
+    status: Label,
+    target_lbl: Label,
+    target_popover: Popover,
+    placeholder: Label,
+    chips: GtkBox,
+    actions: GtkBox,
+    controls: Vec<Button>,
+    paths: RefCell<Vec<PathBuf>>,
+    // 保留原稿，而非 One Step 拼接后的指令。发送期间附件只读。
+    sending: RefCell<Option<String>>,
+    history_index: Cell<Option<usize>>,
+}
+
+impl PromptPanel {
+    fn present(&self) {
+        self.window.present();
+        self.input.grab_focus();
+    }
+
+    fn text(&self) -> String {
+        let buf = self.input.buffer();
+        buf.text(&buf.start_iter(), &buf.end_iter(), false)
+            .to_string()
+    }
+
+    fn pending(&self) -> bool {
+        self.sending.borrow().is_some()
+    }
+
+    fn refresh(&self) {
+        let text = self.text();
+        let ready = !self.pending();
+        let has_content = !text.trim().is_empty() || !self.paths.borrow().is_empty();
+        self.placeholder.set_visible(text.is_empty());
+        self.send.set_sensitive(ready && has_content);
+        self.input.set_editable(ready);
+        self.chips.set_sensitive(ready);
+        self.actions.set_sensitive(ready);
+        self.actions.set_visible(has_content);
+        for control in &self.controls {
+            control.set_sensitive(ready);
+        }
+    }
+
+    fn submit(&self, action: Option<&str>) {
+        let Some(host) = self.host.upgrade() else {
+            return;
+        };
+        if self.pending() {
+            return;
+        }
+        let draft = self.text();
+        let paths = self.paths.borrow().clone();
+        let text = draft.trim();
+        if text.is_empty() && paths.is_empty() {
+            return;
+        }
+        let text = match action {
+            Some(label) if text.is_empty() => label.to_owned(),
+            Some(label) => i18n::t_args(
+                "wt.prompt.action_with_text",
+                &[("action", label), ("text", text)],
+            ),
+            None => text.to_owned(),
+        };
+        self.sending.replace(Some(draft));
+        if !text.is_empty() {
+            let mut history = host.history.borrow_mut();
+            if history.last() != Some(&text) {
+                history.push(text.clone());
+                if history.len() > 20 {
+                    history.remove(0);
+                }
+            }
+        }
+        self.refresh();
+        self.status.remove_css_class("bg-status-err");
+        self.status.set_label(&i18n::t("wt.prompt.sending"));
+        self.status.set_visible(true);
+        let weak = self.host.clone();
+        host.client.request(
+            UiRequestKind::SubmitPrompt {
+                text,
+                paths,
+                target: None,
+            },
+            move |response| {
+                // 请求被接受不等于发送成功，最终结果由守护进程推送。
+                if !response.ok {
+                    if let Some(host) = weak.upgrade() {
+                        host.on_failed(
+                            &response
+                                .error
+                                .unwrap_or_else(|| i18n::t("wt.prompt.interrupted")),
+                        );
+                    }
+                }
+            },
+        );
+    }
+
+    fn history_step(&self, older: bool) -> bool {
+        let Some(host) = self.host.upgrade() else {
+            return false;
+        };
+        let history = host.history.borrow();
+        let current = self.history_index.get();
+        if self.pending() || history.is_empty() || (current.is_none() && !self.text().is_empty()) {
+            return false;
+        }
+        let next = match (current, older) {
+            (None, false) => return false,
+            (None, true) => Some(history.len() - 1),
+            (Some(i), true) => Some(i.saturating_sub(1)),
+            (Some(i), false) => (i + 1 < history.len()).then_some(i + 1),
+        };
+        self.input
+            .buffer()
+            .set_text(next.map_or("", |i| history[i].as_str()));
+        self.history_index.set(next);
+        true
+    }
+
+    fn add_paths(self: &Rc<Self>, paths: Vec<PathBuf>) -> bool {
+        if self.pending() {
+            return false;
+        }
+        let mut current = self.paths.borrow_mut();
+        for path in paths {
+            if !current.contains(&path) {
+                current.push(path);
+            }
+        }
+        drop(current);
+        self.rebuild_paths();
+        true
+    }
+
+    fn rebuild_paths(self: &Rc<Self>) {
+        while let Some(child) = self.chips.first_child() {
+            self.chips.remove(&child);
+        }
+        let paths = self.paths.borrow();
+        self.chips.set_visible(!paths.is_empty());
+        for path in paths.iter().cloned() {
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy();
+            let chip = Button::with_label(&i18n::t_args("wt.prompt.path_chip", &[("path", &name)]));
+            chip.add_css_class("bg-chip");
+            let weak = Rc::downgrade(self);
+            chip.connect_clicked(move |_| {
+                let Some(panel) = weak.upgrade() else { return };
+                if panel.pending() {
+                    return;
+                }
+                panel.paths.borrow_mut().retain(|p| p != &path);
+                if let Some(host) = panel.host.upgrade() {
+                    host.temp_images
+                        .borrow_mut()
+                        .retain(|image| image.0 != path);
+                }
+                panel.rebuild_paths();
+            });
+            self.chips.append(&chip);
+        }
+        while let Some(child) = self.actions.first_child() {
+            self.actions.remove(&child);
+        }
+        let actions = if paths.iter().any(|path| is_image(path)) {
+            vec![
+                (i18n::t("wt.prompt.step_analyze_image"), Icon::Image),
+                (i18n::t("wt.prompt.step_extract_text"), Icon::ExtractText),
+                (i18n::t("wt.prompt.step_summarize"), Icon::Summarize),
+            ]
+        } else if paths.is_empty() {
+            vec![
+                (i18n::t("wt.prompt.step_summarize"), Icon::Summarize),
+                (i18n::t("wt.prompt.step_translate"), Icon::Translate),
+                (i18n::t("wt.prompt.step_explain"), Icon::Explain),
+                (i18n::t("wt.prompt.step_polish"), Icon::Polish),
+            ]
+        } else {
+            vec![
+                (i18n::t("wt.prompt.step_summarize_points"), Icon::Summarize),
+                (i18n::t("wt.prompt.step_code_review"), Icon::Code),
+                (i18n::t("wt.prompt.step_explain_detail"), Icon::Explain),
+            ]
+        };
+        for (label, icon) in actions {
+            let btn = icons::pill_button(icon, &label, "bg-chip");
+            let weak = Rc::downgrade(self);
+            btn.connect_clicked(move |_| {
+                if let Some(panel) = weak.upgrade() {
+                    panel.submit(Some(&label));
+                }
+            });
+            self.actions.append(&btn);
+        }
+        self.refresh();
+    }
+
+    fn paste(weak: &std::rc::Weak<Self>) {
+        let Some(panel) = weak.upgrade().filter(|p| !p.pending()) else {
+            return;
+        };
+        let clipboard = panel.input.clipboard();
+        let weak = weak.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let content = read_clipboard(&clipboard).await;
+            let Some(panel) = weak
+                .upgrade()
+                .filter(|p| !p.pending() && p.window.is_visible())
+            else {
+                return;
+            };
+            match content {
+                Some(ClipboardContent::Image(image)) => {
+                    if let Some(host) = panel.host.upgrade() {
+                        panel.add_paths(vec![image.0.clone()]);
+                        host.temp_images.borrow_mut().push(image);
+                    }
+                }
+                Some(ClipboardContent::Files(paths)) => {
+                    panel.add_paths(paths);
+                }
+                Some(ClipboardContent::Text(text)) => {
+                    let buf = panel.input.buffer();
+                    buf.begin_user_action();
+                    buf.delete_selection(true, true);
+                    buf.insert_at_cursor(&text);
+                    buf.end_user_action();
+                }
+                None => {
+                    panel
+                        .status
+                        .set_label(&i18n::t("wt.prompt.clipboard_empty"));
+                    panel.status.set_visible(true);
+                }
+            }
+            panel.input.grab_focus();
+        });
+    }
+}
+
+fn is_image(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "gif"
+            )
+        })
+}
+
+struct TempImage(PathBuf);
+
+impl Drop for TempImage {
+    fn drop(&mut self) {
+        if let Err(err) = std::fs::remove_file(&self.0) {
+            log::debug!("cleanup clipboard image: {err}");
+        }
+    }
+}
+
+enum ClipboardContent {
+    Image(TempImage),
+    Files(Vec<PathBuf>),
+    Text(String),
+}
+
+fn local_paths(files: &gdk::FileList) -> Vec<PathBuf> {
+    files.files().iter().filter_map(gio::File::path).collect()
+}
+
+fn pasted_path(line: &str) -> Option<PathBuf> {
+    if let Ok(url) = url::Url::parse(line) {
+        return url.to_file_path().ok();
+    }
+    let raw = PathBuf::from(line);
+    if !raw.is_absolute() {
+        return None;
+    }
+    if raw.exists() {
+        return Some(raw);
+    }
+    let decoded = url::Url::parse(&format!("file://{line}"))
+        .ok()?
+        .to_file_path()
+        .ok()?;
+    decoded.exists().then_some(decoded)
+}
+
+fn clipboard_text(text: String) -> Option<ClipboardContent> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    // 混合了正文的剪贴板不能只取路径，避免丢掉其他行。
+    let paths: Option<Vec<_>> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(pasted_path)
+        .collect();
+    match paths {
+        Some(paths) if !paths.is_empty() => Some(ClipboardContent::Files(paths)),
+        _ => Some(ClipboardContent::Text(text)),
+    }
+}
+
+fn save_image(texture: &gdk::Texture) -> Result<TempImage, Box<dyn std::error::Error>> {
+    use std::io::Write;
+    let (fd, path) = glib::file_open_tmp(Some("bot-glance-clipboard-XXXXXX.png"))?;
+    let image = TempImage(path);
+    std::fs::File::from(fd).write_all(&texture.save_to_png_bytes())?;
+    Ok(image)
+}
+
+async fn read_clipboard(clipboard: &gdk::Clipboard) -> Option<ClipboardContent> {
+    if let Ok(Some(texture)) = clipboard.read_texture_future().await {
+        match save_image(&texture) {
+            Ok(image) => return Some(ClipboardContent::Image(image)),
+            Err(err) => log::warn!("save clipboard image: {err}"),
+        }
+    }
+    if let Ok(value) = clipboard
+        .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
+        .await
+    {
+        if let Ok(files) = value.get::<gdk::FileList>() {
+            let paths = local_paths(&files);
+            if !paths.is_empty() {
+                return Some(ClipboardContent::Files(paths));
+            }
+        }
+    }
+    clipboard_text(clipboard.read_text_future().await.ok()??.to_string())
 }
 
 fn target_label(state: &PromptTargetStateDto) -> String {
@@ -701,4 +986,148 @@ fn populate_target_popover(
     box_.append(&manage);
 
     pop.set_child(Some(&box_));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_converts_local_paths_without_eating_mixed_text() {
+        let paths = clipboard_text("# uri-list\r\nfile:///tmp/a%20b\r\n/tmp".into());
+        assert!(
+            matches!(paths, Some(ClipboardContent::Files(p)) if p == [PathBuf::from("/tmp/a b"), PathBuf::from("/tmp")])
+        );
+        for text in ["see this\n/tmp", "https://example.org", "relative.txt"] {
+            assert!(
+                matches!(clipboard_text(text.into()), Some(ClipboardContent::Text(t)) if t == text)
+            );
+        }
+        assert!(clipboard_text(" \n".into()).is_none());
+    }
+
+    #[test]
+    #[ignore = "需要隔离的 Xvfb、HOME 和 D-Bus"]
+    fn isolated_prompt_lifecycle() {
+        assert_eq!(
+            std::env::var_os("BOT_GLANCE_UI_TEST_HOME").unwrap(),
+            std::env::var_os("HOME").unwrap()
+        );
+        gtk4::init().unwrap();
+        let app = gtk4::Application::builder()
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(None::<&gio::Cancellable>).unwrap();
+        let weak = Rc::new(RefCell::new(std::rc::Weak::<PromptHost>::new()));
+        let host = PromptHost::new(
+            &app,
+            UiClient::standalone(),
+            Rc::new(|_| {}),
+            Rc::new(|_| {}),
+            Rc::new({
+                let weak = weak.clone();
+                move || {
+                    weak.borrow().upgrade().unwrap().is_open();
+                }
+            }),
+        );
+        *weak.borrow_mut() = Rc::downgrade(&host);
+        host.open(
+            (0, 0, 32, 32),
+            Some("draft".into()),
+            vec!["/tmp/file".into()],
+        );
+        let panel = host.panel().unwrap();
+        let send = panel.send.clone();
+        let view = panel.input.clone();
+        let key = view
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .flatten()
+            .filter_map(|controller| controller.downcast::<EventControllerKey>().ok())
+            .find(|key| key.propagation_phase() == PropagationPhase::Capture)
+            .unwrap();
+        let enter = |mods: gdk::ModifierType| {
+            key.emit_by_name::<bool>("key-pressed", &[&gdk::Key::Return, &0u32, &mods])
+        };
+        assert!(!enter(gdk::ModifierType::SHIFT_MASK));
+        assert!(!panel.pending());
+        assert!(enter(gdk::ModifierType::empty()));
+        assert!(!view.is_editable());
+        view.buffer().set_text("changed");
+        assert!(!send.is_sensitive());
+        assert!(enter(gdk::ModifierType::empty()));
+        panel.submit(Some("action"));
+        assert_eq!(*host.history.borrow(), ["draft"]);
+        host.close();
+        assert!(!panel.window.is_visible());
+        assert!(host.is_open());
+        host.on_failed("retry");
+        assert!(panel.window.is_visible());
+        assert!(view.is_editable());
+        assert_eq!(panel.text(), "draft");
+        assert_eq!(*panel.paths.borrow(), [PathBuf::from("/tmp/file")]);
+        assert_eq!(panel.status.text(), "retry");
+        assert!(send.is_sensitive());
+        send.emit_clicked();
+        host.on_submitted();
+        assert!(!host.is_open());
+        host.open((0, 0, 32, 32), None, vec![]);
+        let next = host.panel().unwrap();
+        assert!(next.text().is_empty());
+        assert!(next.paths.borrow().is_empty());
+        assert!(next.history_step(true));
+        assert_eq!(next.text(), "draft");
+        assert!(next.history_step(false));
+        assert!(next.text().is_empty());
+
+        let clipboard = next.input.clipboard();
+        let paste = |ready: &dyn Fn() -> bool| {
+            next.input.emit_paste_clipboard();
+            glib::MainContext::default().block_on(async {
+                for _ in 0..100 {
+                    if ready() {
+                        return;
+                    }
+                    glib::timeout_future(std::time::Duration::from_millis(10)).await;
+                }
+                panic!("clipboard did not reach the prompt");
+            });
+        };
+        next.input.buffer().set_text("abc");
+        clipboard.set_text("def");
+        paste(&|| next.text() == "abcdef");
+        let file = gio::File::for_path("/tmp/file");
+        clipboard.set(&gdk::FileList::from_array(&[file.clone(), file]));
+        paste(&|| next.paths.borrow().len() == 1);
+        assert_eq!(*next.paths.borrow(), [PathBuf::from("/tmp/file")]);
+        clipboard.set_texture(&gdk::MemoryTexture::new(
+            1,
+            1,
+            gdk::MemoryFormat::R8g8b8a8,
+            &glib::Bytes::from_static(&[255; 4]),
+            4,
+        ));
+        paste(&|| next.paths.borrow().len() == 2);
+        let image = next.paths.borrow()[1].clone();
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            image.metadata().unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(std::fs::read(&image).unwrap().starts_with(b"\x89PNG"));
+        for _ in 0..2 {
+            next.chips
+                .first_child()
+                .unwrap()
+                .downcast::<Button>()
+                .unwrap()
+                .emit_clicked();
+        }
+        assert!(!image.exists());
+        assert!(next.paths.borrow().is_empty());
+        next.input.buffer().set_text("");
+        assert!(!next.send.is_sensitive());
+        host.close();
+    }
 }

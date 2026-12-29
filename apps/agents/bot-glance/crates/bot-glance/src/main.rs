@@ -493,12 +493,8 @@ impl DaemonState {
                 };
                 match res {
                     Ok(()) => respond(true, None, None),
-                    Err(err) => {
-                        self.ui_bridge.push_if_connected(DaemonPush::PromptFailed {
-                            reason: err.clone(),
-                        });
-                        respond(false, Some(err), None);
-                    }
+                    // 同步拒绝只回应这个请求，不能解锁其他尚未收到回执的提交。
+                    Err(err) => respond(false, Some(err), None),
                 }
             }
             UiRequestKind::SelectPromptTarget { target } => {
@@ -1019,7 +1015,7 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
                     RuntimeEvent::CommandFinished {
                         request_id,
                         reply,
-                        mut snapshot,
+                        snapshot,
                         mut error,
                         enable_config,
                         resync_streams,
@@ -1032,12 +1028,7 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
                                         stage: "config".to_owned(),
                                         detail,
                                     });
-                                    for s in &mut snapshot.statuses {
-                                        if s.id == backend_id {
-                                            s.enabled = !enable;
-                                            s.bots.clear();
-                                        }
-                                    }
+                                    // absorb_snapshot 依据实际生效的配置和上次的 Bot 列表恢复。
                                 }
                             } else if resync_streams {
                                 if let Some(rt) = &mut state.runtime {
