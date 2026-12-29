@@ -403,13 +403,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config dpkg-dev \
-            libgtk-4-dev libwebkitgtk-6.0-dev libgtk4-layer-shell-dev \
-            libgdk-pixbuf-2.0-dev libglib2.0-bin gsettings-desktop-schemas \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+            libvpx-dev libcairo2-dev libpango1.0-dev libglib2.0-dev \
+            libgtk-4-dev libgtk4-layer-shell-dev libgdk-pixbuf-2.0-dev \
             wayland-protocols libwayland-dev libwayland-bin \
-            bubblewrap xdg-dbus-proxy librsvg2-common glib-networking \
-            libibus-1.0-5 libproxy1v5 libcap2 libseccomp2 \
+            librsvg2-common glib-networking \
             file squashfs-tools curl ca-certificates
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/cache@v6
@@ -420,9 +417,9 @@ jobs:
             apps/agents/bot-glance/target
           key: cargo-${{  runner.os }}-bot-glance-${{  hashFiles('apps/agents/bot-glance/Cargo.lock') }}
           restore-keys: cargo-${{  runner.os }}-bot-glance-
-      - name: Build release binary
+      - name: Build release binaries
         working-directory: apps/agents/bot-glance
-        run: cargo build --release --locked
+        run: cargo build --release --locked --workspace
       - name: Build Debian package
         working-directory: apps/agents/bot-glance
         run: bash packaging/build-deb.sh
@@ -452,15 +449,13 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo/apps/agents/bot-glance registry.fedoraproject.org/fedora:44 bash -c '
             set -eux
             dnf -y install gcc gcc-c++ pkgconf-pkg-config rpm-build curl \
-              gtk4-devel webkitgtk6.0-devel gtk4-layer-shell-devel \
-              gstreamer1-devel gstreamer1-plugins-base-devel \
-              wayland-devel wayland-protocols-devel \
-              gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free \
-              bubblewrap xdg-dbus-proxy
+              libvpx-devel cairo-devel pango-devel glib2-devel \
+              gtk4-devel gtk4-layer-shell-devel \
+              wayland-devel wayland-protocols-devel
             curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
               | sh -s -- -y --profile minimal --default-toolchain stable
             export PATH="/root/.cargo/bin:$PATH"
-            cargo build --release --locked
+            cargo build --release --locked --workspace
             bash packaging/build-rpm.sh
           '
       - uses: actions/upload-artifact@v7

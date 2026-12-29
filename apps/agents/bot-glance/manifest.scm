@@ -9,13 +9,12 @@
    "pkg-config"
    "gcc-toolchain"
    "gtk"
-   "webkitgtk"
    "gtk4-layer-shell"
+   "cairo"
+   "pango"
+   "glib"
    "wayland"
    "wayland-protocols"
-   "xz"
+   "libvpx"
    "libtiff"
-   "gstreamer"
-   "gst-plugins-base"
-   "gst-plugins-good"
-   "gst-plugins-bad"))
+   "xz"))

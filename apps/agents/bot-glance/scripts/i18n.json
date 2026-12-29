@@ -1,7 +1,7 @@
 {
   "rustLocalesDir": "crates/bot-glance-core/src/i18n/locales",
   "rustSourceRoots": ["crates"],
-  "rustConfig": "crates/bot-glance/src/config.rs",
+  "rustConfig": "crates/bot-glance-shared/src/config.rs",
   "pluginDir": "plugins/bot-glance-dsh-plugin/lib",
   "brands": ["BOT Glance", "bot-glance", "bot-glance-dsh-plugin"],
   "ownership": {
@@ -11,10 +11,11 @@
         "crates/bot-glance-core/src/status.rs",
         "crates/bot-glance-core/src/pet_assets.rs",
         "crates/bot-glance-core/src/pet.rs",
-        "crates/bot-glance-core/src/tool_summary.rs"
+        "crates/bot-glance-core/src/tool_summary.rs",
+        "crates/bot-glance-ui/src/download.rs"
       ]
     },
-    "normalize": ["^crates\\/bot-glance(?:-core|-dsh-adapter)?\\/src\\/"],
+    "normalize": ["^crates\\/bot-glance(?:-core|-dsh-adapter|-shared|-ui)?\\/src\\/"],
     "files": {
       "core": [
         "src/i18n/mod.rs",
@@ -25,8 +26,6 @@
         "src/main.rs",
         "src/debug.rs",
         "src/logging.rs",
-        "src/blur.rs",
-        "src/blur/wayland.rs",
         "src/style.rs"
       ],
       "mw": [
@@ -34,15 +33,23 @@
         "src/auth.rs",
         "src/dsh_client.rs",
         "src/session_tracker.rs",
-        "src/window_types.rs",
-        "src/main_window_stub.rs"
+        "src/window_types.rs"
       ],
-      "wt": ["src/tray.rs", "src/file_watch.rs", "src/backend_runtime.rs"],
-      "pa": ["src/pet/mod.rs", "src/pet/menu.rs", "src/pet/bubble.rs"]
+      "wt": [
+        "src/tray.rs",
+        "src/file_watch.rs",
+        "src/backend_runtime.rs",
+        "src/work_phrases.rs",
+        "src/prompt_panel.rs",
+        "src/big_bang.rs",
+        "src/toast.rs",
+        "src/pet_popups.rs",
+        "src/wayland/badge.rs",
+        "src/wayland/pet_surface.rs"
+      ],
+      "pa": ["src/pet/menu.rs", "src/pet/bubble.rs"]
     },
     "prefixes": {
-      "src/main_window/": "mw",
-      "src/widget/": "wt",
       "src/settings/": "wt",
       "src/pet/": "pb"
     },

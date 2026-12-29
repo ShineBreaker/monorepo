@@ -13,49 +13,7 @@
       "reason": "HTTP Set-Cookie 协议头模板，仅交给浏览器，不是界面文案"
     },
     {
-      "file": "crates/bot-glance/src/blur.rs",
-      "item": "describe",
-      "rule": "rust.english",
-      "reason": "启动日志描述（仅 main.rs 的 log 使用），§3.2 延后本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/blur/wayland.rs",
-      "item": "availability",
-      "rule": "rust.english",
-      "reason": "Wayland 探测原因，仅经 blur::describe 写入启动日志，§3.2 延后本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/blur/wayland.rs",
-      "item": "gdk_wayland_display",
-      "rule": "rust.english",
-      "reason": "Wayland display 探测原因，仅写入启动日志，§3.2 延后本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/blur/wayland.rs",
-      "item": "register",
-      "rule": "rust.english",
-      "reason": "模糊区域登记原因，仅写入启动日志，§3.2 延后本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/blur/wayland.rs",
-      "item": "Probe::open",
-      "rule": "rust.english",
-      "reason": "模糊能力探测原因，仅写入启动日志，§3.2 延后本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/blur/wayland.rs",
-      "item": "Probe::register",
-      "rule": "rust.english",
-      "reason": "模糊区域创建原因，仅写入启动日志，§3.2 延后本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/blur/wayland.rs",
-      "item": "Effect::set_blur_region",
-      "rule": "rust.english",
-      "reason": "模糊区域设置原因，仅写入启动日志，§3.2 延后本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "impl Display for ConfigError",
       "reason": "ConfigError Display 仅日志诊断，§3.2 明确延后本地化"
     },
@@ -70,76 +28,88 @@
       "reason": "通用 URL 解析错误仅供配置诊断日志使用"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "DEFAULT_CONFIG",
       "rule": "rust.english",
       "reason": "默认 config.toml 模板：键名与注释属于配置文件，不是界面文案"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "Config::load_from_path_with_env",
       "rule": "rust.english",
       "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "Config::load_from_path_with_env_impl",
       "rule": "rust.english",
       "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）；只读与写入加载共用实现"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "Config::validate",
       "rule": "rust.english",
       "reason": "ConfigError::OutOfRange 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "check_range",
       "rule": "rust.english",
       "reason": "ConfigError::OutOfRange 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "save_widget_position",
       "rule": "rust.english",
       "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "validate_pet_position",
       "rule": "rust.english",
       "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "save_pet_position",
       "rule": "rust.english",
       "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "clear_pet_position",
       "rule": "rust.english",
       "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "validate_monitor_key",
       "rule": "rust.english",
       "reason": "ConfigError::OutOfRange 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "save_widget_position_on_monitor",
       "rule": "rust.english",
       "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
+      "file": "crates/bot-glance-shared/src/config.rs",
       "item": "save_pet_position_on_monitor",
       "rule": "rust.english",
       "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-shared/src/config.rs",
+      "item": "Config::save_full",
+      "rule": "rust.english",
+      "reason": "ConfigError 文档结构诊断构造，仅日志（§3.2 延后本地化）"
+    },
+    {
+      "file": "crates/bot-glance-shared/src/config.rs",
+      "item": "normalize_alma_url",
+      "rule": "rust.english",
+      "reason": "ConfigError::OutOfRange 诊断构造，仅日志（§3.2 延后本地化）"
     },
     {
       "file": "crates/bot-glance-dsh-adapter/src/dsh_client.rs",
@@ -154,33 +124,10 @@
       "reason": "ConnectError::Diagnostic 仅日志诊断，§3.2 放行"
     },
     {
-      "file": "crates/bot-glance/src/window_types.rs",
+      "file": "crates/bot-glance-shared/src/window_types.rs",
       "item": "impl Debug for BridgeSnapshot",
       "rule": "rust.english",
       "reason": "§4 机器诊断协议：--status 的 Debug 形状固定，不入字典"
-    },
-    {
-      "file": "crates/bot-glance/src/main.rs",
-      "item": "Companion::describe",
-      "rule": "rust.english",
-      "reason": "§4 机器诊断协议：--status 输出片段，不入字典"
-    },
-    {
-      "file": "crates/bot-glance/src/main.rs",
-      "item": "summarize",
-      "reason": "bridge 事件的 info 日志摘要（仅 log），§3.2 不本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/main.rs",
-      "item": "summarize_work",
-      "rule": "rust.english",
-      "reason": "工作状态协议消息的日志摘要（仅 log），§3.2 不本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/main.rs",
-      "item": "status_report",
-      "rule": "rust.english",
-      "reason": "§4 机器诊断协议：--status 字段与 token 固定，不入字典"
     },
     {
       "file": "crates/bot-glance-core/src/ui_state.rs",
@@ -188,94 +135,104 @@
       "reason": "界面提示状态保存失败文案仅用于诊断日志，不面向用户"
     },
     {
-      "file": "crates/bot-glance/src/pet/config.rs",
+      "file": "crates/bot-glance-shared/src/pet/balance.rs",
+      "item": "fetch_body_blocking",
+      "rule": "rust.english",
+      "reason": "纯标准库 TcpStream 的 HTTP/1.1 请求头模板，非界面文案"
+    },
+    {
+      "file": "crates/bot-glance-shared/src/pet/config.rs",
       "item": "parse_jsonc_text",
       "rule": "rust.english",
       "reason": "JSONC 解析底层诊断，仅经日志消费，§3.2 不本地化"
     },
     {
-      "file": "crates/bot-glance/src/pet/config.rs",
+      "file": "crates/bot-glance-shared/src/pet/config.rs",
       "item": "merge_entry_with_fallback",
       "rule": "rust.english",
       "reason": "dsh-pet 配置合并诊断，仅日志消费，§3.2 不本地化"
     },
     {
-      "file": "crates/bot-glance/src/pet/config.rs",
+      "file": "crates/bot-glance-shared/src/pet/config.rs",
       "item": "entry_config_from_value",
       "rule": "rust.english",
       "reason": "dsh-pet 条目解析诊断，仅日志消费，§3.2 不本地化"
     },
     {
-      "file": "crates/bot-glance/src/pet/config.rs",
+      "file": "crates/bot-glance-shared/src/pet/config.rs",
       "item": "read_default_value",
       "rule": "rust.english",
       "reason": "内置默认配置读取诊断，仅日志消费，§3.2 不本地化"
     },
     {
-      "file": "crates/bot-glance/src/pet/config.rs",
+      "file": "crates/bot-glance-shared/src/pet/config.rs",
       "item": "warn_once",
       "reason": "warn_once 告警参数（进程内去重日志），§3.2 不本地化"
     },
     {
-      "file": "crates/bot-glance/src/pet/config.rs",
+      "file": "crates/bot-glance-shared/src/pet/config.rs",
       "literal": "(空)",
       "rule": "rust.han",
       "reason": "warn_once 日志里对空宠物 id 的占位显示，不是界面文案"
     },
     {
-      "file": "crates/bot-glance/src/pet/flow.rs",
+      "file": "crates/bot-glance-shared/src/pet/flow.rs",
       "item": "log",
       "reason": "FlowPort 日志接口参数（port.log），仅日志，§3.2 放行"
     },
     {
-      "file": "crates/bot-glance/src/pet/flow.rs",
+      "file": "crates/bot-glance-shared/src/pet/flow.rs",
       "item": "report",
       "reason": "FlowPort 报告接口参数（port.report），仅日志，§3.2 放行"
     },
     {
-      "file": "crates/bot-glance/src/pet/flow.rs",
+      "file": "crates/bot-glance-shared/src/pet/flow.rs",
       "literal": "移动进行中(不重播)",
       "rule": "rust.han",
       "reason": "pick_next 在日志里对无动画决策的 fallback 标签，不是界面文案"
     },
     {
-      "file": "crates/bot-glance/src/pet/font.rs",
+      "file": "crates/bot-glance-shared/src/pet/font.rs",
       "item": "FONT_PRESETS",
       "reason": "上游 dsh-pet 的 CSS 字体族栈（含中文族名），原样保留，非界面文案"
     },
     {
-      "file": "crates/bot-glance/src/pet/mod.rs",
-      "item": "PetInstance::describe",
-      "rule": "rust.english",
-      "reason": "§4 机器诊断协议：桌宠实例 describe 输出，不入字典"
-    },
-    {
-      "file": "crates/bot-glance/src/pet/mod.rs",
-      "item": "PetWorld::describe",
-      "rule": "rust.english",
-      "reason": "§4 机器诊断协议：桌宠世界 describe 输出，不入字典"
-    },
-    {
-      "file": "crates/bot-glance/src/pet/mod.rs",
-      "literal": "pet style",
-      "rule": "rust.english",
-      "reason": "GTK CssProvider 的调试名称，不是界面文案"
-    },
-    {
-      "file": "crates/bot-glance/src/pet/player.rs",
-      "item": "PetPlayer::play",
-      "reason": "GStreamer 播放错误仅日志诊断，§3.2 明确延后本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/pet/player.rs",
-      "item": "element",
-      "reason": "GStreamer 元素创建错误仅日志诊断，§3.2 明确延后本地化"
-    },
-    {
-      "file": "crates/bot-glance/src/pet/sleep.rs",
+      "file": "crates/bot-glance-shared/src/pet/sleep.rs",
       "item": "SleepState::deserialize",
       "rule": "rust.english",
       "reason": "dsh-pet JSONC 反序列化诊断，仅日志（§3.2 配置解析诊断不本地化）"
+    },
+    {
+      "file": "crates/bot-glance-shared/src/pet/webm.rs",
+      "item": "WebmTrack::from_file",
+      "reason": "EBML/WebM 解复用诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance-shared/src/pet/webm.rs",
+      "item": "WebmTrack::parse",
+      "reason": "EBML/WebM 解复用诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance-shared/src/pet/webm.rs",
+      "item": "parse_top",
+      "reason": "EBML/WebM 解复用诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance-shared/src/pet/webm.rs",
+      "item": "parse_tracks",
+      "reason": "EBML/WebM 解复用诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance-shared/src/logging.rs",
+      "item": "environment_summary",
+      "rule": "rust.english",
+      "reason": "崩溃报告附带的运行环境摘要只写入日志文件，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance-shared/src/logging.rs",
+      "item": "write_crash_report",
+      "rule": "rust.english",
+      "reason": "崩溃报告文件头的固定标题只写入日志文件，不是界面文案"
     },
     {
       "file": "crates/bot-glance-dsh-adapter/src/retry.rs",
@@ -295,70 +252,195 @@
       "reason": "D-Bus dbusmenu 协议错误，仅协议通道使用"
     },
     {
-      "file": "crates/bot-glance/src/widget/mod.rs",
-      "item": "Widget::describe",
+      "file": "crates/bot-glance/src/control_server.rs",
+      "item": "try_send_cli",
+      "reason": "本地控制套接字 CLI 传输错误，仅面向终端 stderr 诊断"
+    },
+    {
+      "file": "crates/bot-glance/src/control_server.rs",
+      "item": "bind_control_listener",
+      "reason": "本地控制套接字绑定诊断错误，仅写入日志与 stderr"
+    },
+    {
+      "file": "crates/bot-glance/src/vpx_player.rs",
+      "item": "VpxDecoder::new_single_thread",
+      "reason": "libvpx 解码器初始化诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance/src/vpx_player.rs",
+      "item": "VpxDecoder::decode_argb",
+      "reason": "libvpx 帧解码诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance/src/vpx_player.rs",
+      "item": "PetPlayer::play",
+      "reason": "libvpx 动画播放诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance/src/main.rs",
+      "item": "DaemonState::status_report",
       "rule": "rust.english",
-      "reason": "§4 机器诊断协议：widget describe 输出，不入字典"
+      "reason": "§4 机器诊断协议：--status 字段与 token 固定，不入字典"
     },
     {
-      "file": "crates/bot-glance/src/widget/mod.rs",
-      "literal": "widget style",
+      "file": "crates/bot-glance/src/main.rs",
+      "item": "DaemonState::handle_ui_request",
       "rule": "rust.english",
-      "reason": "GTK CssProvider 的调试名称，不是界面文案"
+      "reason": "内部控制通道错误说明，仅进程间诊断"
     },
     {
-      "file": "crates/bot-glance/src/widget/prompt_panel.rs",
-      "literal": "prompt panel style",
+      "file": "crates/bot-glance/src/main.rs",
+      "item": "run_daemon",
       "rule": "rust.english",
-      "reason": "GTK CssProvider 的调试名称，不是界面文案"
+      "reason": "驱动协议响应错误说明，经 socket 回给外部客户端"
     },
     {
-      "file": "crates/bot-glance/src/widget/toast.rs",
-      "literal": "toast style",
+      "file": "crates/bot-glance/src/wayland/shm.rs",
+      "item": "ShmSlot::create",
+      "reason": "Wayland wl_shm 分配诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance/src/wayland/shm.rs",
+      "item": "ShmSlot::draw_cairo",
+      "reason": "Cairo SHM 绘图表面诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance/src/wayland/shm.rs",
+      "item": "create_shm_fd",
+      "reason": "memfd/ftruncate 系统调用诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance/src/wayland/badge.rs",
+      "item": "NativeBadge::describe",
       "rule": "rust.english",
-      "reason": "GTK CssProvider 的调试名称，不是界面文案"
+      "reason": "§4 机器诊断协议：--status 徽章摘要，不入字典"
     },
     {
-      "file": "crates/bot-glance/src/widget/pill.rs",
-      "item": "style",
-      "rule": "rust.han",
-      "reason": "悬浮窗 CSS 注入样式含中文注释，非界面文案"
+      "file": "crates/bot-glance/src/wayland/badge.rs",
+      "item": "draw_badge",
+      "rule": "rust.english",
+      "reason": "Pango 字体族描述符 Sans Bold 9，非界面文案"
     },
     {
-      "file": "crates/bot-glance/src/style.rs",
+      "file": "crates/bot-glance/src/wayland/mod.rs",
+      "item": "WaylandRuntime::describe",
+      "rule": "rust.english",
+      "reason": "§4 机器诊断协议：--status 伴侣状态摘要，不入字典"
+    },
+    {
+      "file": "crates/bot-glance/src/wayland/mod.rs",
+      "item": "WaylandRuntime::announce",
+      "rule": "rust.english",
+      "reason": "品牌名回退标签 BOT Glance，固定专名"
+    },
+    {
+      "file": "crates/bot-glance/src/wayland/mod.rs",
+      "item": "WaylandRuntime::apply_driver_effect",
+      "rule": "rust.english",
+      "reason": "驱动协议 v1 动作执行错误说明，经 socket 回给外部客户端，非界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/wayland/pet_surface.rs",
+      "item": "NativePetWorld::handle_menu_action",
+      "rule": "rust.english",
+      "reason": "品牌版本标题 BOT Glance {version}，固定专名"
+    },
+    {
+      "file": "crates/bot-glance/src/wayland/pet_surface.rs",
+      "item": "menu_nodes_to_dto",
+      "rule": "rust.english",
+      "reason": "内部菜单动作路由键 third_party:{owner}\\t{label}，非界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/wayland/pet_surface.rs",
+      "item": "measure_bubble",
+      "rule": "rust.english",
+      "reason": "步骤计数数字格式 {chevron} {done}/{total}，不含自然语言文案"
+    },
+    {
+      "file": "crates/bot-glance/src/wayland/pet_surface.rs",
+      "item": "make_text_layout",
+      "rule": "rust.english",
+      "reason": "Pango 字体族描述符 Sans Bold，非界面文案"
+    },
+    {
+      "file": "crates/bot-glance/src/wayland/pet_surface.rs",
+      "item": "draw_bubble_card",
+      "rule": "rust.english",
+      "reason": "步骤计数数字格式 {chevron} {done}/{total}，不含自然语言文案"
+    },
+    {
+      "file": "crates/bot-glance/src/driver/daemon_host.rs",
+      "item": "DaemonDriverHost::apply",
+      "rule": "rust.english",
+      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
+    },
+    {
+      "file": "crates/bot-glance-ui/src/style.rs",
       "item": "LIGHT",
       "rule": "rust.english",
-      "reason": "GTK CSS 浅色表面令牌（alpha()/色值），不是界面文案"
+      "reason": "GTK CSS 浅色表面令牌（alpha()/色值/阴影），不是界面文案"
     },
     {
-      "file": "crates/bot-glance/src/style.rs",
+      "file": "crates/bot-glance-ui/src/style.rs",
       "item": "DARK",
       "rule": "rust.english",
-      "reason": "GTK CSS 暗色表面令牌（alpha()/色值），不是界面文案"
+      "reason": "GTK CSS 暗色表面令牌（alpha()/色值/阴影），不是界面文案"
     },
     {
-      "file": "crates/bot-glance/src/style.rs",
+      "file": "crates/bot-glance-ui/src/style.rs",
       "item": "shared_css",
       "rule": "rust.english",
       "reason": "GTK CSS 媒体查询包裹模板，不是界面文案"
     },
     {
-      "file": "crates/bot-glance/src/style.rs",
-      "literal": "shared popup design system",
-      "rule": "rust.english",
-      "reason": "GTK CssProvider 的调试名称，不是界面文案"
+      "file": "crates/bot-glance-ui/src/tokenizer.rs",
+      "item": "LEXICON",
+      "reason": "大爆炸离线中文双向最大匹配静态词典表，非界面文案"
     },
     {
-      "file": "crates/bot-glance/src/logging.rs",
-      "item": "environment_summary",
-      "rule": "rust.english",
-      "reason": "崩溃报告附带的运行环境摘要只写入日志文件，不是界面文案"
+      "file": "crates/bot-glance-ui/src/tokenizer.rs",
+      "item": "is_function_char",
+      "reason": "大爆炸中文虚词/介词切分字符集，非界面文案"
     },
     {
-      "file": "crates/bot-glance/src/logging.rs",
-      "item": "write_crash_report",
+      "file": "crates/bot-glance-ui/src/ipc_client.rs",
+      "item": "UiClient::connect",
+      "reason": "UI 与守护进程控制套接字连接诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance-ui/src/ipc_client.rs",
+      "item": "UiClient::request",
       "rule": "rust.english",
-      "reason": "崩溃报告文件头的固定标题只写入日志文件，不是界面文案"
+      "reason": "内部 IPC 互斥锁诊断错误，仅写入日志"
+    },
+    {
+      "file": "crates/bot-glance-ui/src/prompt_panel.rs",
+      "item": "populate_target_popover",
+      "reason": "后端专有品牌名 Alma / DSH，不翻译"
+    },
+    {
+      "file": "crates/bot-glance-ui/src/settings/companion_page.rs",
+      "item": "LINES_TEMPLATE_JSON",
+      "reason": "导出到本地的 JSON 台词模板示例文件内容，非界面控件文案"
+    },
+    {
+      "file": "crates/bot-glance-ui/src/settings/companion_page.rs",
+      "item": "build_badge_section",
+      "rule": "rust.sink",
+      "reason": "配置文件路径示例占位符 ~/.config/bot-glance/icon.png，不翻译"
+    },
+    {
+      "file": "crates/bot-glance-ui/src/settings/general_page.rs",
+      "item": "build",
+      "rule": "rust.english",
+      "reason": "复制到剪贴板的固定诊断文本模板（config/logs 机器字段）"
+    },
+    {
+      "file": "crates/bot-glance-ui/src/settings/quota_page.rs",
+      "item": "build",
+      "rule": "rust.sink",
+      "reason": "纯数字阈值示例占位符 20, 5，不翻译"
     },
     {
       "file": "crates/bot-glance-backend-api/src/lib.rs",
@@ -564,18 +646,6 @@
       "reason": "BackendError adapter 配置解码诊断字符串（§3.2 延后本地化）"
     },
     {
-      "file": "crates/bot-glance/src/config.rs",
-      "item": "Config::save_full",
-      "rule": "rust.english",
-      "reason": "ConfigError 文档结构诊断构造，仅日志（§3.2 延后本地化）"
-    },
-    {
-      "file": "crates/bot-glance/src/config.rs",
-      "item": "normalize_alma_url",
-      "rule": "rust.english",
-      "reason": "ConfigError::OutOfRange 诊断构造，仅日志（§3.2 延后本地化）"
-    },
-    {
       "file": "crates/bot-glance-backend-api/src/lib.rs",
       "item": "BackendId::deserialize",
       "rule": "rust.english",
@@ -600,12 +670,6 @@
       "reason": "后端连接配置校验错误，供配置诊断的非界面文本"
     },
     {
-      "file": "crates/bot-glance-core/src/backend/http.rs",
-      "item": "parse_loopback_ip",
-      "rule": "rust.english",
-      "reason": "loopback 主机校验诊断字符串，仅内部探测网络层"
-    },
-    {
       "file": "crates/bot-glance/src/window_router.rs",
       "item": "BackendWindowRouter::register",
       "rule": "rust.english",
@@ -616,36 +680,6 @@
       "item": "BackendWindowRouter::open",
       "rule": "rust.english",
       "reason": "launcher 打开错误，仅路由诊断通道"
-    },
-    {
-      "file": "crates/bot-glance/src/driver/gtk.rs",
-      "item": "GtkHost::on_gtk",
-      "rule": "rust.english",
-      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
-    },
-    {
-      "file": "crates/bot-glance/src/driver/gtk.rs",
-      "item": "apply_badge",
-      "rule": "rust.english",
-      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
-    },
-    {
-      "file": "crates/bot-glance/src/driver/gtk.rs",
-      "item": "apply_pet",
-      "rule": "rust.english",
-      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
-    },
-    {
-      "file": "crates/bot-glance/src/driver/gtk.rs",
-      "item": "no_companion",
-      "rule": "rust.english",
-      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
-    },
-    {
-      "file": "crates/bot-glance/src/driver/gtk.rs",
-      "item": "unknown_animation",
-      "rule": "rust.english",
-      "reason": "驱动协议错误码对应的人类可读说明，经 socket 回给外部客户端，不是界面文案"
     },
     {
       "file": "crates/bot-glance/src/driver/host.rs",
