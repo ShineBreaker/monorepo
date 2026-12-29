@@ -8,6 +8,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
 ### Changed
 
 - **Dual-process architecture (`bot-glance` daemon + on-demand `bot-glance-ui`):**
@@ -18,6 +20,15 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
   - Replaced `reqwest` in `pet/balance.rs` with pure `std::net::TcpStream` loopback HTTP; added `opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, and `strip = true` to `[profile.release]`.
   - Redesigned the Settings Center per `docs/DESIGN.md` into 4 flat pages (**Connections**, **Companion**, **Quotas**, **General**): removed single-item sidebar groups and decorative icon-tile soup, enforced 2 font weights (`400`/`700`), `>=12px` typography, WCAG 2.2 AA Light/Dark contrast tokens, fixed GTK 4.22 dark-mode detection across `gtk-interface-color-scheme` / `gtk-application-prefer-dark-theme` / `GTK_THEME`, added native `FileDialog` pickers, valid JSON lines-template export, preloaded live quota readings, instant live language switching, and true `destroy()` on close.
   - Stripped obsolete WebKitGTK 6.0, GStreamer, `bubblewrap`, `xdg-dbus-proxy`, `oniguruma`, and `zstd` dependencies from `manifest.scm`, Guix package definition, `.deb`/`.rpm`/AppImage scripts, and release workflows, replacing GStreamer with `libvpx`.
+- **Borderless solid-surface UI:** removed every wireframe `1px/2px solid` border across cards, buttons, entries, spin buttons, dropdowns, segmented controls, chips, sliders, switches, progress bars and popups; hierarchy now relies on tonal surface levels and light elevation shadows, with unified 36px control height and shared light/dark tokens. Added tests that forbid wireframe borders and verify WCAG 2.2 AA contrast for all text/accent surfaces in both themes.
+- **Settings copy cleanup:** removed explanatory page subtitles, card descriptions and per-row notes across all four settings pages, tightened the Chinese/English labels, simplified the shared `page_header`/`section_card`/`setting_row` helpers, and corrected the auto-new-session label to match its minute/hour presets.
+- **Wayland pet bubbles:** replaced the 1px-stroked bubble with a seamless single-path frosted card and layered soft shadow whose tail flips to the top when placed below the pet. Meme bubbles follow `dsh-pet`'s `7.4725 × --f` dimensions (≈157px at a 462px pet), crop the image full-bleed into the rounded bubble without any caption text, sample the image edge color for the tail (including dark full-bleed memes), and flip below the pet when there is not enough room above.
+
+### Fixed
+
+- Fixed layer-shell surfaces getting stuck after hide/remap by resetting configure state and properly completing the configure/ack sequence; stopped static badges from redrawing at 60Hz and switched bubble/PNG painting to `Operator::Source` with `Filter::Bilinear` for crisp, seam-free edges.
+- Guarded `gtk4_layer_shell::is_supported()` behind a Wayland backend check so the Settings Center also opens cleanly on X11, and made Enter submit the lines-pack path entry.
+- Work-status bubbles no longer show both a meme and a duplicate caption (cropped meme bubbles stay image-only), and silent work lines no longer pick a meme. 
 
 ## [0.5.0] - 2026-12-29
 
