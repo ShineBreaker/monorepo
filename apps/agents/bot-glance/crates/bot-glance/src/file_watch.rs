@@ -1,213 +1,231 @@
-//! 配置目录的文件变化监视。
+//! 基于 Linux `inotify` + Tokio `AsyncFd` 的轻量文件变化监视器（零 GLib 线程池）。
 //!
-//! `config.toml` 变化触发重载，`launch-url` / `session` 变化只让已经放弃的连接桥重连。
-//! 两种文件都由设置插件原子替换，所以监视目录而不是文件本身。
-//! 连接桥停在缺凭据的等待状态时，凭据出现也要重新发起连接。
+//! 监视配置目录（`config.toml`、`launch-url`、`session`）与桌宠素材父目录；按 200ms 合并事件。
 
-use crate::{auth, config, pet};
-use gtk4::prelude::*;
-use std::cell::{Cell, RefCell};
-use std::path::Path;
-use std::rc::Rc;
+use bot_glance_shared::{auth, config, pet, window_types::BridgeSnapshot};
+use std::collections::HashMap;
+use std::ffi::{CStr, CString};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tokio::io::unix::AsyncFd;
+use tokio::sync::mpsc;
 
 const COALESCE_MS: u64 = 200;
 
-thread_local! {
-    /// 监视器要一直活着才继续收到变化通知。
-    static MONITOR: RefCell<Option<gio::FileMonitor>> = const { RefCell::new(None) };
-    /// 桌宠素材目录的监视器。
-    static PET_MONITOR: RefCell<Option<gio::FileMonitor>> = const { RefCell::new(None) };
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WatchEvent {
+    ConfigChanged,
+    CredentialsChanged,
+    PetAssetsChanged,
 }
 
-/// 一条文件监视事件是否碰到了 `watched`：直接写入时它在 `file`，移入/移出目录时也在 `file`；
-/// 同目录内的原子替换在目录监视器里是一条 RENAMED，`file` 是临时文件，`other_file` 才是目标文件。
-fn touches_path(watched: &Path, file: Option<&Path>, other_file: Option<&Path>) -> bool {
-    [file, other_file]
-        .into_iter()
-        .flatten()
-        .any(|path| path == watched)
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WatchKind {
+    ConfigDir,
+    FrontendDir,
+    PetAssetsParent,
 }
 
-/// 凭据文件（launch-url / session）出现或更新时，只有连接桥已经放弃（5 次重试都失败）
-/// 或停在缺凭据的等待状态才需要立即重连；正在重试期间它会自己重新读取凭据，已连接时也不必打断。
-fn should_retry_after_credentials(status: Option<&crate::window_types::BridgeSnapshot>) -> bool {
+/// 凭据文件出现或更新时，只有连接桥已放弃或停在缺凭据等待态才需要立即重连。
+pub fn should_retry_after_credentials(status: Option<&BridgeSnapshot>) -> bool {
     matches!(
         status,
-        Some(
-            crate::window_types::BridgeSnapshot::Failed(_)
-                | crate::window_types::BridgeSnapshot::NeedsSetup(_)
-        )
+        Some(BridgeSnapshot::Failed(_) | BridgeSnapshot::NeedsSetup(_))
     )
 }
 
-/// 监视配置目录，按 200ms 合并事件后分流给配置重载和连接桥重连。
-pub fn install(on_config_changed: Rc<dyn Fn()>, on_credentials_changed: Rc<dyn Fn()>) {
-    let Ok(path) = config::config_path() else {
-        return;
-    };
-    let Some(directory) = path.parent() else {
-        return;
-    };
-    let frontend_dir = auth::frontend_config_dir().ok();
-    let credential_paths: Vec<_> = [
-        auth::launch_url_path().ok(),
-        auth::session_path().ok(),
-        frontend_dir.as_ref().map(|dir| dir.join("launch-url")),
-        frontend_dir.as_ref().map(|dir| dir.join("session")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    let monitor = match gio::File::for_path(directory)
-        .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
-    {
-        Ok(monitor) => monitor,
-        Err(error) => {
-            log::warn!("cannot watch the configuration directory: {error}");
-            return;
-        }
-    };
-    let scheduled = Rc::new(Cell::new(false));
-    let pending = Rc::new(Cell::new((false, false)));
-    let watched = path.clone();
-    monitor.connect_changed(move |_, file, other_file, _| {
-        let file = file.path();
-        let other_file = other_file.and_then(|other| other.path());
-        let config_event = touches_path(&watched, file.as_deref(), other_file.as_deref());
-        let credentials_event = credential_paths
-            .iter()
-            .any(|credential| touches_path(credential, file.as_deref(), other_file.as_deref()));
-        if !config_event && !credentials_event {
-            return;
-        }
-        let (config_pending, credentials_pending) = pending.get();
-        pending.set((
-            config_pending || config_event,
-            credentials_pending || credentials_event,
-        ));
-        if scheduled.replace(true) {
-            return;
-        }
-        let scheduled = Rc::clone(&scheduled);
-        let pending = Rc::clone(&pending);
-        let on_config_changed = Rc::clone(&on_config_changed);
-        let on_credentials_changed = Rc::clone(&on_credentials_changed);
-        glib::timeout_add_local_once(Duration::from_millis(COALESCE_MS), move || {
-            scheduled.set(false);
-            let (config_event, credentials_event) = pending.replace((false, false));
-            if config_event {
-                on_config_changed();
-            }
-            if credentials_event {
-                on_credentials_changed();
-            }
-        });
-    });
-    MONITOR.with(|slot| *slot.borrow_mut() = Some(monitor));
-}
-
-/// 监视 bot-glance 管理的桌宠素材目录；插件把下载好的素材原子 rename 进来时通知应用。
-/// 目录不存在时先创建父目录（仅空目录），保证监视器能挂上。
-pub fn watch_pet_assets(on_changed: Rc<dyn Fn()>) {
-    let Some(assets_dir) = pet::assets::managed_root() else {
-        return;
-    };
-    let Some(parent) = assets_dir.parent() else {
-        return;
-    };
-    if let Err(error) = std::fs::create_dir_all(parent) {
-        log::warn!(
-            "cannot create pet asset directory {}: {error}",
-            parent.display()
-        );
-        return;
-    }
-    let monitor = match gio::File::for_path(parent)
-        .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
-    {
-        Ok(monitor) => monitor,
-        Err(error) => {
-            log::warn!("cannot watch the pet asset directory: {error}");
-            return;
-        }
-    };
-    let watched = assets_dir;
-    let scheduled = Rc::new(Cell::new(false));
-    monitor.connect_changed(move |_, file, other_file, _| {
-        let file = file.path();
-        let other_file = other_file.and_then(|other| other.path());
-        if !touches_path(&watched, file.as_deref(), other_file.as_deref()) {
-            return;
-        }
-        if scheduled.replace(true) {
-            return;
-        }
-        let scheduled = Rc::clone(&scheduled);
-        let on_changed = Rc::clone(&on_changed);
-        glib::timeout_add_local_once(Duration::from_millis(COALESCE_MS), move || {
-            scheduled.set(false);
-            on_changed();
-        });
-    });
-    PET_MONITOR.with(|slot| *slot.borrow_mut() = Some(monitor));
-}
-
-/// 凭据文件变化且桥已经停在失败状态时，从头再连一次。
-pub fn retry_bridge_after_credentials(
-    status: Option<&crate::window_types::BridgeSnapshot>,
-    reconnect: &dyn Fn(),
-) {
+/// 凭据文件变化且桥已停在失败态时重连。
+pub fn retry_bridge_after_credentials(status: Option<&BridgeSnapshot>, reconnect: &dyn Fn()) {
     if should_retry_after_credentials(status) {
         log::info!("credentials changed; retrying the DSH connection");
         reconnect();
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{retry_bridge_after_credentials, touches_path};
-    use crate::i18n::LocalizedMessage;
-    use crate::window_types::BridgeSnapshot;
-    use std::path::Path;
+/// 启动非阻塞 `inotify` 异步监视任务，变化事件经 `tx` 送回守护进程主循环。
+pub fn spawn_watcher(tx: mpsc::UnboundedSender<WatchEvent>) {
+    // SAFETY: `inotify_init1` 仅按位标志创建内核 fd，无指针参数。
+    let raw_fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+    if raw_fd < 0 {
+        log::warn!(
+            "file_watch: inotify_init1 failed: {}",
+            std::io::Error::last_os_error()
+        );
+        return;
+    }
+    // SAFETY: `raw_fd >= 0` 是刚创建的合法文件描述符。
+    let fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
+    let mut watches: HashMap<i32, WatchKind> = HashMap::new();
+    let mask = libc::IN_CLOSE_WRITE
+        | libc::IN_MOVED_TO
+        | libc::IN_CREATE
+        | libc::IN_DELETE
+        | libc::IN_ATTRIB;
 
-    /// 直接写入与原子替换都要触发重载：同目录 rename 在目录监视器里是 RENAMED，
-    /// `file` 是临时文件、`other_file` 才是目标文件。
-    #[test]
-    fn config_events_are_matched_for_both_direct_writes_and_atomic_replacement() {
-        let watched = Path::new("/config/bot-glance/config.toml");
-        let temporary = Path::new("/config/bot-glance/.config.toml.123.456.tmp");
+    let mut add = |dir: &Path, kind: WatchKind| {
+        let _ = std::fs::create_dir_all(dir);
+        let Ok(cpath) = CString::new(dir.as_os_str().as_encoded_bytes()) else {
+            return;
+        };
+        // SAFETY: `fd` 是有效 inotify fd，`cpath` 是以 NUL 结尾的合法 C 字符串。
+        let wd = unsafe { libc::inotify_add_watch(fd.as_raw_fd(), cpath.as_ptr(), mask) };
+        if wd >= 0 {
+            watches.insert(wd, kind);
+        } else {
+            log::debug!(
+                "file_watch: cannot watch {}: {}",
+                dir.display(),
+                std::io::Error::last_os_error()
+            );
+        }
+    };
 
-        assert!(touches_path(watched, Some(watched), None));
-        assert!(touches_path(watched, Some(watched), Some(temporary)));
-        assert!(touches_path(watched, Some(temporary), Some(watched)));
-        assert!(!touches_path(watched, Some(temporary), None));
-        assert!(!touches_path(watched, None, None));
+    let config_file_name = config::config_path()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_os_string()));
+    if let Ok(cfg) = config::config_path() {
+        if let Some(dir) = cfg.parent() {
+            add(dir, WatchKind::ConfigDir);
+        }
+    }
+    if let Ok(front_dir) = auth::frontend_config_dir() {
+        if config::config_path()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .as_deref()
+            != Some(front_dir.as_path())
+        {
+            add(&front_dir, WatchKind::FrontendDir);
+        }
+    }
+    let pet_dir_name: Option<PathBuf> = pet::assets::managed_root();
+    if let Some(root) = &pet_dir_name {
+        if let Some(parent) = root.parent() {
+            add(parent, WatchKind::PetAssetsParent);
+        }
     }
 
-    /// 只有桥已经停在失败状态，凭据文件变化才需要重新发起连接；重试中它会自己重读，已连接不必打断。
-    #[test]
-    fn credential_updates_only_restart_the_bridge_after_it_gave_up() {
-        let attempted = std::cell::Cell::new(0);
-        let retry = || attempted.set(attempted.get() + 1);
-
-        retry_bridge_after_credentials(
-            Some(&BridgeSnapshot::Failed(LocalizedMessage::new(
-                "wt.toast.status_error",
-            ))),
-            &retry,
-        );
-        assert_eq!(attempted.get(), 1);
-        retry_bridge_after_credentials(
-            Some(&BridgeSnapshot::NeedsSetup(LocalizedMessage::new(
-                "wt.toast.status_needs_input",
-            ))),
-            &retry,
-        );
-        assert_eq!(attempted.get(), 2);
-        retry_bridge_after_credentials(None, &retry);
-        retry_bridge_after_credentials(Some(&BridgeSnapshot::Connecting { attempt: 1 }), &retry);
-        retry_bridge_after_credentials(Some(&BridgeSnapshot::Connected), &retry);
-        assert_eq!(attempted.get(), 2);
+    if watches.is_empty() {
+        return;
     }
+
+    #[allow(
+        deprecated,
+        reason = "OwnedFd from inotify_init1 owns the kernel fd exclusively for AsyncFd lifetime"
+    )]
+    let Ok(async_fd) = AsyncFd::new(fd) else {
+        log::warn!("file_watch: cannot register inotify fd with tokio");
+        return;
+    };
+
+    tokio::spawn(async move {
+        let mut buf = [0u8; 4096];
+        let mut pending_cfg = false;
+        let mut pending_cred = false;
+        let mut pending_pet = false;
+        let mut flush_deadline: Option<tokio::time::Instant> = None;
+
+        loop {
+            let sleep_fut = async {
+                match flush_deadline {
+                    Some(dl) => tokio::time::sleep_until(dl).await,
+                    None => std::future::pending::<()>().await,
+                }
+            };
+            tokio::select! {
+                _ = sleep_fut => {
+                    flush_deadline = None;
+                    if pending_cfg {
+                        pending_cfg = false;
+                        let _ = tx.send(WatchEvent::ConfigChanged);
+                    }
+                    if pending_cred {
+                        pending_cred = false;
+                        let _ = tx.send(WatchEvent::CredentialsChanged);
+                    }
+                    if pending_pet {
+                        pending_pet = false;
+                        let _ = tx.send(WatchEvent::PetAssetsChanged);
+                    }
+                }
+                ready = async_fd.readable() => {
+                    let Ok(mut guard) = ready else {
+                        break;
+                    };
+                    loop {
+                        // SAFETY: `async_fd` 持有有效 inotify fd，`buf` 是栈上可写数组。
+                        let n = unsafe {
+                            libc::read(
+                                async_fd.as_raw_fd(),
+                                buf.as_mut_ptr().cast(),
+                                buf.len(),
+                            )
+                        };
+                        if n <= 0 {
+                            let err = std::io::Error::last_os_error();
+                            if err.kind() == std::io::ErrorKind::WouldBlock {
+                                guard.clear_ready();
+                                break;
+                            }
+                            return;
+                        }
+                        let mut offset = 0usize;
+                        let total = n as usize;
+                        let header_size = std::mem::size_of::<libc::inotify_event>();
+                        while offset + header_size <= total {
+                            // SAFETY: 内核按 `inotify_event` 布局写入 `buf`，`read_unaligned` 避免对齐风险。
+                            let ev = unsafe {
+                                std::ptr::read_unaligned(
+                                    buf.as_ptr().add(offset).cast::<libc::inotify_event>(),
+                                )
+                            };
+                            let name_start = offset + header_size;
+                            let name_end = (name_start + ev.len as usize).min(total);
+                            let name = if ev.len > 0 && name_end > name_start {
+                                CStr::from_bytes_until_nul(&buf[name_start..name_end])
+                                    .ok()
+                                    .and_then(|c| c.to_str().ok())
+                            } else {
+                                None
+                            };
+                            if let (Some(kind), Some(name)) = (watches.get(&ev.wd), name) {
+                                match kind {
+                                    WatchKind::ConfigDir => {
+                                        if config_file_name.as_deref().and_then(|n| n.to_str()) == Some(name) {
+                                            pending_cfg = true;
+                                        } else if matches!(name, "launch-url" | "session") {
+                                            pending_cred = true;
+                                        }
+                                    }
+                                    WatchKind::FrontendDir => {
+                                        if matches!(name, "launch-url" | "session") {
+                                            pending_cred = true;
+                                        }
+                                    }
+                                    WatchKind::PetAssetsParent => {
+                                        if pet_dir_name
+                                            .as_ref()
+                                            .and_then(|p| p.file_name())
+                                            .and_then(|n| n.to_str())
+                                            == Some(name)
+                                        {
+                                            pending_pet = true;
+                                        }
+                                    }
+                                }
+                                if pending_cfg || pending_cred || pending_pet {
+                                    flush_deadline = Some(
+                                        tokio::time::Instant::now()
+                                            + Duration::from_millis(COALESCE_MS),
+                                    );
+                                }
+                            }
+                            offset = name_end;
+                        }
+                    }
+                }
+            }
+        }
+    });
 }

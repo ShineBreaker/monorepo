@@ -4,7 +4,8 @@ pub(super) mod alma;
 pub(super) mod dsh;
 
 use bot_glance_core::backend::{BackendId, BotProfile};
-use std::rc::Rc;
+use bot_glance_core::i18n;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BackendWindowTarget {
@@ -43,7 +44,7 @@ impl BackendWindowTarget {
     }
 }
 
-pub trait BackendWindowLauncher {
+pub trait BackendWindowLauncher: Send + Sync {
     fn backend(&self) -> BackendId;
     fn is_available(&self) -> bool;
     fn event_conversation(&self, _event_id: &str, profile: Option<&BotProfile>) -> Option<String> {
@@ -54,11 +55,11 @@ pub trait BackendWindowLauncher {
 
 #[derive(Clone, Default)]
 pub struct BackendWindowRouter {
-    launchers: Vec<Rc<dyn BackendWindowLauncher>>,
+    launchers: Vec<Arc<dyn BackendWindowLauncher>>,
 }
 
 impl BackendWindowRouter {
-    pub fn register(&mut self, launcher: Rc<dyn BackendWindowLauncher>) -> Result<(), String> {
+    pub fn register(&mut self, launcher: Arc<dyn BackendWindowLauncher>) -> Result<(), String> {
         if self.launcher(launcher.backend()).is_some() {
             return Err(format!(
                 "a window launcher is already registered for {}",
@@ -73,7 +74,7 @@ impl BackendWindowRouter {
         self.launchers
             .iter()
             .find(|launcher| launcher.backend() == backend)
-            .map(Rc::as_ref)
+            .map(Arc::as_ref)
     }
 
     pub fn event_conversation(
@@ -101,7 +102,7 @@ impl BackendWindowRouter {
             .launcher(target.backend)
             .filter(|launcher| launcher.is_available())
             .ok_or_else(|| {
-                crate::i18n::t_args(
+                i18n::t_args(
                     "core.backend_window.unavailable",
                     &[("backend", target.backend.as_str())],
                 )
@@ -113,12 +114,12 @@ impl BackendWindowRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::sync::Mutex;
 
     struct MockLauncher {
         id: BackendId,
         available: bool,
-        opened: Rc<RefCell<Vec<BackendWindowTarget>>>,
+        opened: Arc<Mutex<Vec<BackendWindowTarget>>>,
     }
 
     impl BackendWindowLauncher for MockLauncher {
@@ -129,18 +130,18 @@ mod tests {
             self.available
         }
         fn open(&self, target: &BackendWindowTarget) -> Result<(), String> {
-            self.opened.borrow_mut().push(target.clone());
+            self.opened.lock().unwrap().push(target.clone());
             Ok(())
         }
     }
 
     #[test]
     fn missing_and_disabled_launchers_never_open_a_different_backend() {
-        let opened = Rc::new(RefCell::new(Vec::new()));
+        let opened = Arc::new(Mutex::new(Vec::new()));
         let mut router = BackendWindowRouter::default();
         for (name, available) in [("active", true), ("disabled", false)] {
             router
-                .register(Rc::new(MockLauncher {
+                .register(Arc::new(MockLauncher {
                     id: BackendId::parse(name).unwrap(),
                     available,
                     opened: opened.clone(),
@@ -152,13 +153,13 @@ mod tests {
             assert!(!router.is_available(id));
             assert!(router.open(&BackendWindowTarget::main(id)).is_err());
         }
-        assert!(opened.borrow().is_empty());
+        assert!(opened.lock().unwrap().is_empty());
     }
 
     #[test]
     fn router_dispatches_generic_targets_and_rejects_ambiguous_registration() {
-        let opened = Rc::new(RefCell::new(Vec::new()));
-        let launcher: Rc<dyn BackendWindowLauncher> = Rc::new(MockLauncher {
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let launcher: Arc<dyn BackendWindowLauncher> = Arc::new(MockLauncher {
             id: BackendId::parse("test").unwrap(),
             available: true,
             opened: opened.clone(),
@@ -169,7 +170,7 @@ mod tests {
         let target =
             BackendWindowTarget::bot(launcher.backend(), "bot-1", Some("conversation-1".into()));
         router.open(&target).unwrap();
-        assert_eq!(opened.borrow().as_slice(), &[target]);
+        assert_eq!(opened.lock().unwrap().as_slice(), &[target]);
         assert!(router.register(launcher).is_err());
     }
 }

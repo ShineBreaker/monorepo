@@ -1,14 +1,16 @@
 //! 桌面通知栏图标（StatusNotifierItem）与右键菜单（com.canonical.dbusmenu）。
 //!
-//! niri 自己没有托盘，桌面 shell（如 quickshell/nosdshell）通过会话总线上的
-//! `org.kde.StatusNotifierWatcher` 收集 SNI 图标。`gtk4` 已经移除了状态图标，
-//! 这里直接用已有的 `gio` 在会话总线上注册 SNI 与 dbusmenu 对象，不引入新依赖。
+//! 守护进程主循环为纯 Tokio（零 GTK4），托盘 D-Bus 服务运行在极轻量的独立 `glib::MainContext`
+//! 线程中，菜单点击与激活事件经 `mpsc` 通道送回守护进程主循环。
 
-use crate::i18n;
+use bot_glance_core::i18n;
 use gio::prelude::*;
 use glib::variant::ObjectPath;
 use glib::{Variant, VariantDict, VariantTy};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tokio::sync::mpsc;
 
 const SNI_PATH: &str = "/StatusNotifierItem";
 const MENU_PATH: &str = "/MenuBar";
@@ -114,15 +116,117 @@ const MENU_XML: &str = r#"<node>
   </interface>
 </node>"#;
 
-/// 菜单动作与主窗口/悬浮窗/连接桥之间的回调。
+/// 托盘发回守护进程主循环的动作。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TrayAction {
+    OpenMain,
+    QuickPrompt,
+    Settings,
+    Reconnect,
+    Quit,
+}
+
+/// 菜单动作与主循环之间的回调。
 pub struct Hooks {
     pub open_main: Rc<dyn Fn()>,
-    /// DSH 外部前端是否受支持且 DSH 后端已启用。
     pub open_main_visible: Rc<dyn Fn() -> bool>,
     pub toggle_prompt: Rc<dyn Fn()>,
     pub open_settings: Rc<dyn Fn()>,
     pub reconnect: Rc<dyn Fn()>,
     pub quit: Rc<dyn Fn()>,
+}
+
+/// 后台独立线程托管的托盘句柄；`Drop` 时有序退出 `glib::MainLoop`。
+pub struct TrayHandle {
+    context: Option<glib::MainContext>,
+    quit_flag: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl TrayHandle {
+    pub fn spawn(
+        tx: mpsc::UnboundedSender<TrayAction>,
+        open_main_visible: Arc<AtomicBool>,
+    ) -> Self {
+        let quit_flag = Arc::new(AtomicBool::new(false));
+        let (ctx_tx, ctx_rx) = std::sync::mpsc::sync_channel::<Option<glib::MainContext>>(1);
+        let thread_quit = Arc::clone(&quit_flag);
+        let thread = std::thread::Builder::new()
+            .name("bot-glance-tray".to_owned())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let ctx = glib::MainContext::new();
+                let Ok(_guard) = ctx.acquire() else {
+                    let _ = ctx_tx.send(None);
+                    return;
+                };
+                let _ = ctx.with_thread_default(|| {
+                    let hooks = Hooks {
+                        open_main: Rc::new({
+                            let tx = tx.clone();
+                            move || {
+                                let _ = tx.send(TrayAction::OpenMain);
+                            }
+                        }),
+                        open_main_visible: Rc::new({
+                            let flag = Arc::clone(&open_main_visible);
+                            move || flag.load(Ordering::Acquire)
+                        }),
+                        toggle_prompt: Rc::new({
+                            let tx = tx.clone();
+                            move || {
+                                let _ = tx.send(TrayAction::QuickPrompt);
+                            }
+                        }),
+                        open_settings: Rc::new({
+                            let tx = tx.clone();
+                            move || {
+                                let _ = tx.send(TrayAction::Settings);
+                            }
+                        }),
+                        reconnect: Rc::new({
+                            let tx = tx.clone();
+                            move || {
+                                let _ = tx.send(TrayAction::Reconnect);
+                            }
+                        }),
+                        quit: Rc::new({
+                            let tx = tx.clone();
+                            move || {
+                                let _ = tx.send(TrayAction::Quit);
+                            }
+                        }),
+                    };
+                    let Some(_tray) = Tray::install(hooks) else {
+                        let _ = ctx_tx.send(None);
+                        return;
+                    };
+                    let _ = ctx_tx.send(Some(ctx.clone()));
+                    while !thread_quit.load(Ordering::Acquire) {
+                        ctx.iteration(true);
+                    }
+                });
+            })
+            .ok();
+        let context = ctx_rx.recv().ok().flatten();
+        Self {
+            context,
+            quit_flag,
+            thread,
+        }
+    }
+}
+
+impl Drop for TrayHandle {
+    fn drop(&mut self) {
+        self.quit_flag.store(true, Ordering::Release);
+        if let Some(ctx) = &self.context {
+            ctx.wakeup();
+        }
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 /// 已注册到会话总线上的托盘图标；存活期间持有连接与对象注册。
@@ -172,8 +276,7 @@ impl Tray {
                         (hooks.open_main)();
                         invocation.return_value(None);
                     }
-                    "ContextMenu" => invocation.return_value(None),
-                    "Scroll" => invocation.return_value(None),
+                    "ContextMenu" | "Scroll" => invocation.return_value(None),
                     other => invocation.return_dbus_error(
                         "org.freedesktop.DBus.Error.UnknownMethod",
                         &format!("unknown StatusNotifierItem method {other}"),
@@ -208,7 +311,6 @@ impl Tray {
         })
     }
 
-    /// 当前会话总线上的服务名；调试与测试用。
     pub fn bus_name(&self) -> &str {
         &self.bus_name
     }
@@ -228,7 +330,6 @@ fn own_name(connection: &gio::DBusConnection, name: &str) -> Result<bool, glib::
         None::<&gio::Cancellable>,
     )?;
     let code = reply.child_value(0).get::<u32>().unwrap_or(0);
-    // 1 = 拿到主所有者，4 = 已经是所有者。
     Ok(code == 1 || code == 4)
 }
 
@@ -260,7 +361,6 @@ fn sni_property(name: &str) -> Variant {
         "Status" => "Active".to_variant(),
         "WindowId" => 0u32.to_variant(),
         "IconThemePath" => "".to_variant(),
-        // 主题里没有名为 bot-glance 的图标：留空让宿主使用 IconPixmap。
         "IconName" => "".to_variant(),
         "IconPixmap" => pixmap_array(),
         "OverlayIconName" | "AttentionIconName" | "AttentionMovieName" => "".to_variant(),
@@ -367,7 +467,7 @@ fn layout_variant(id: i32, depth: i32, filter: &[String], hooks: &Hooks) -> Opti
             .filter(|child_id| *child_id != 1 || (hooks.open_main_visible)())
             .filter_map(|child_id| {
                 let child_depth = if depth > 0 { depth - 1 } else { depth };
-                layout_variant(child_id, child_depth, filter, hooks)
+                layout_variant(child_depth_id(child_id), child_depth, filter, hooks)
                     .map(|child| Variant::from_variant(&child))
             })
             .collect()
@@ -380,6 +480,10 @@ fn layout_variant(id: i32, depth: i32, filter: &[String], hooks: &Hooks) -> Opti
         props,
         child_array,
     ]))
+}
+
+fn child_depth_id(id: i32) -> i32 {
+    id
 }
 
 fn menu_method(
@@ -561,13 +665,11 @@ mod tests {
             assert_eq!(width, height);
             sizes.push(width);
             assert_eq!(data.len(), (width * height * 4) as usize);
-            // 四角完全透明：托盘图标只画主要形象，不带背景方块。
             let w = width as usize;
             let h = height as usize;
             for corner in [0, (w - 1) * 4, (h - 1) * w * 4, (w * h - 1) * 4] {
                 assert_eq!(data[corner], 0, "size {width} corner {corner} is opaque");
             }
-            // 圆心落在气泡内部，完全不透明。
             let center = ((height / 2 * width + width / 2) * 4) as usize;
             assert_eq!(data[center], 255);
             let pixels = data.as_chunks::<4>().0;
@@ -651,7 +753,6 @@ mod tests {
         );
     }
 
-    /// 规格 §4.7 钉住了菜单项的 id：快捷输入是 2，退出是 5。
     #[test]
     fn documented_menu_ids_trigger_the_matching_actions() {
         let (hooks, hits) = action_hooks();

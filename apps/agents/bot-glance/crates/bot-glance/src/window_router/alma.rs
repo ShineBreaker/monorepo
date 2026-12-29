@@ -1,7 +1,7 @@
 use super::{BackendWindowLauncher, BackendWindowTarget};
-use crate::i18n;
 use bot_glance_core::backend::{BackendId, BotProfile};
-use gtk4::prelude::*;
+use bot_glance_core::i18n;
+use gio::prelude::*;
 use std::time::Duration;
 
 pub struct AlmaWindowLauncher;
@@ -49,26 +49,15 @@ fn percent_encode_uri_segment(input: &str) -> String {
     out
 }
 
-/// 用通用 XDG 激活流程启动 Alma 深链：通过当前 GDK 显示器的 `GAppLaunchContext`
-/// 申请 xdg-activation token（Wayland 下自动带上最近一次用户输入的 serial），并注入
-/// `XDG_ACTIVATION_TOKEN` / `DESKTOP_STARTUP_ID` 后再交给 GIO 拉起注册的 scheme handler。
-/// Alma 的 URL handler desktop entry 没有声明 `StartupNotify=true`，所以不能依赖
-/// `launch_default_for_uri` 自动申请 token，改为显式调用 `startup_notify_id`。
+/// 经 GIO scheme handler 启动 `alma://` 深链（零 GTK4/GDK 依赖）。
 fn launch_alma_uri(uri: &str) -> Result<(), String> {
-    let display = gtk4::gdk::Display::default().ok_or_else(|| i18n::t("core.alma.no_display"))?;
-    let context = display.app_launch_context();
-    let app = gtk4::gio::AppInfo::default_for_uri_scheme("alma")
+    let app = gio::AppInfo::default_for_uri_scheme("alma")
         .ok_or_else(|| i18n::t("core.alma.no_handler"))?;
-    if let Some(token) = context.startup_notify_id(Some(&app), &[]) {
-        context.setenv("XDG_ACTIVATION_TOKEN", token.as_str());
-        context.setenv("DESKTOP_STARTUP_ID", token.as_str());
-    }
-    app.launch_uris(&[uri], Some(&context))
+    app.launch_uris(&[uri], None::<&gio::AppLaunchContext>)
         .map_err(|error| error.to_string())
 }
 
-/// 经 XDG scheme handler 唤起并前置 Alma 桌面窗口（`alma.desktop` 注册了 `x-scheme-handler/alma`）。
-/// `alma://thread/<id>` 在 Alma 内部走 `menusDeliverLink`：先前置主窗口再切到对应会话。
+/// 经 XDG scheme handler 唤起并前置 Alma 桌面窗口，再通过标准 Wayland `zwlr_foreign_toplevel_manager_v1` 激活。
 fn open_alma_window(thread_id: Option<&str>) -> Result<(), String> {
     let uri = alma_deep_link(thread_id);
     let result: Result<(), String> =
@@ -87,9 +76,6 @@ fn open_alma_window(thread_id: Option<&str>) -> Result<(), String> {
             Ok(())
         });
     result.map_err(|error| i18n::t_args("core.alma.open_failed", &[("reason", &error)]))?;
-    // 启动请求发出后，用标准 foreign-toplevel 管理协议再显式激活 Alma 主窗口：
-    // xdg-activation token 在 Alma 的异步单实例回调里会被 GDK 清掉，而该协议由合成器直接
-    // 执行窗口激活（niri / sway / Hyprland 等 wlroots 系合成器均实现），不依赖特定 CLI。
     std::thread::spawn(|| {
         for _ in 0..20 {
             match crate::alma_focus::activate_alma_window() {

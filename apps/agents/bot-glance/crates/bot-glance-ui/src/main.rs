@@ -1,0 +1,343 @@
+//! `bot-glance-ui` 按需 GTK4 交互前端入口。
+//!
+//! 仅在用户打开设置中心、快捷输入、大爆炸、提醒条或桌宠菜单时由常驻守护进程 `bot-glance`
+//! 按需拉起；强制启用 `GDK_DISABLE=gl,vulkan` + `GSK_RENDERER=cairo` + `MALLOC_ARENA_MAX=2`
+//! 彻底屏蔽 Mesa/LLVM/Vulkan 线程与显存映射，所有窗口关闭 5 秒后自动退出，把 100% UI 内存还给系统。
+
+pub mod big_bang;
+pub mod displays;
+pub mod download;
+pub mod icons;
+pub mod ipc_client;
+pub mod pet_popups;
+pub mod prompt_panel;
+pub mod settings;
+pub mod style;
+pub mod toast;
+pub mod tokenizer;
+
+use crate::big_bang::BigBangHost;
+use crate::ipc_client::UiClient;
+use crate::pet_popups::PetPopupsHost;
+use crate::prompt_panel::PromptHost;
+use crate::settings::{SettingsHost, SettingsPage};
+use crate::toast::{ToastHost, ToastRequest};
+use bot_glance_core::i18n;
+use bot_glance_shared::config;
+use bot_glance_shared::ipc::{control_socket_path, DaemonPush};
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+const IDLE_EXIT_SECS: u64 = 5;
+
+#[derive(Debug)]
+enum LaunchMode {
+    Daemon { socket: PathBuf },
+    StandaloneSettings { page: SettingsPage },
+    StandalonePrompt,
+    StandaloneBigBang { text: String },
+}
+
+fn parse_args() -> LaunchMode {
+    let mut args = std::env::args().skip(1);
+    let mut socket: Option<PathBuf> = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--control-socket" => {
+                if let Some(val) = args.next() {
+                    socket = Some(PathBuf::from(val));
+                }
+            }
+            "--standalone-settings" => {
+                let page = args
+                    .next()
+                    .map(|p| SettingsPage::from_name(&p))
+                    .unwrap_or(SettingsPage::Backends);
+                return LaunchMode::StandaloneSettings { page };
+            }
+            "--standalone-prompt" => return LaunchMode::StandalonePrompt,
+            "--standalone-bigbang" => {
+                let text = args.next().unwrap_or_else(|| {
+                    "BOT Glance 双进程重构：常驻守护进程零 GTK，按需 UI 关窗即退".to_owned()
+                });
+                return LaunchMode::StandaloneBigBang { text };
+            }
+            _ => {}
+        }
+    }
+    LaunchMode::Daemon {
+        socket: socket.unwrap_or_else(control_socket_path),
+    }
+}
+
+fn ensure_lightweight_gtk_env() {
+    if std::env::var_os("GDK_DISABLE").is_none() {
+        std::env::set_var("GDK_DISABLE", "gl,vulkan");
+    }
+    if std::env::var_os("GSK_RENDERER").is_none() {
+        std::env::set_var("GSK_RENDERER", "cairo");
+    }
+    if std::env::var_os("MALLOC_ARENA_MAX").is_none() {
+        std::env::set_var("MALLOC_ARENA_MAX", "2");
+    }
+}
+
+fn main() -> glib::ExitCode {
+    ensure_lightweight_gtk_env();
+    let cfg_path = config::config_path().unwrap_or_default();
+    let env_lookup = |k: &str| std::env::var(k).ok();
+    i18n::set_active(i18n::resolve_process_locale(&env_lookup, &cfg_path));
+
+    let mode = Rc::new(RefCell::new(Some(parse_args())));
+    let standalone_keepalive: Rc<RefCell<Option<Box<dyn std::any::Any>>>> =
+        Rc::new(RefCell::new(None));
+    // 非单实例标志：由守护进程严格管理唯一 UI 子进程，支持离线独立预览窗口并行测试。
+    let app = gtk4::Application::builder()
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+
+    app.connect_activate({
+        let standalone_keepalive = Rc::clone(&standalone_keepalive);
+        move |application| {
+            let Some(launch_mode) = mode.borrow_mut().take() else {
+                return;
+            };
+            style::install_shared();
+            gtk4::Window::set_default_icon_name("bot-glance");
+
+            match launch_mode {
+                LaunchMode::StandaloneSettings { page } => {
+                    let client = UiClient::standalone();
+                    let host = SettingsHost::new(application, client, Rc::new(|| {}));
+                    host.open(page);
+                    *standalone_keepalive.borrow_mut() = Some(Box::new(host));
+                }
+                LaunchMode::StandalonePrompt => {
+                    let client = UiClient::standalone();
+                    let host = PromptHost::new(
+                        application,
+                        client,
+                        Rc::new(|_| {}),
+                        Rc::new(|_| {}),
+                        Rc::new(|| {}),
+                    );
+                    host.open((100, 100, 52, 52), None, Vec::new());
+                    *standalone_keepalive.borrow_mut() = Some(Box::new(host));
+                }
+                LaunchMode::StandaloneBigBang { text } => {
+                    let host = BigBangHost::new(application, Rc::new(|_| {}), Rc::new(|| {}));
+                    host.open_with_text((100, 100, 52, 52), text);
+                    *standalone_keepalive.borrow_mut() = Some(Box::new(host));
+                }
+                LaunchMode::Daemon { socket } => {
+                    start_daemon_ui(application, socket);
+                }
+            }
+        }
+    });
+
+    app.run_with_args::<&str>(&[])
+}
+
+struct UiShell {
+    settings: Rc<SettingsHost>,
+    prompt: Rc<PromptHost>,
+    big_bang: Rc<BigBangHost>,
+    toast: Rc<ToastHost>,
+    pet_popups: Rc<PetPopupsHost>,
+    idle_timer: RefCell<Option<glib::SourceId>>,
+    app: gtk4::Application,
+    _hold: gio::ApplicationHoldGuard,
+}
+
+impl UiShell {
+    fn has_open_window(&self) -> bool {
+        self.settings.is_open()
+            || self.prompt.is_open()
+            || self.big_bang.is_open()
+            || self.toast.is_open()
+            || self.pet_popups.is_open()
+    }
+
+    fn sync_idle_exit(self: &Rc<Self>) {
+        if let Some(src) = self.idle_timer.borrow_mut().take() {
+            src.remove();
+        }
+        if self.has_open_window() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(Duration::from_secs(IDLE_EXIT_SECS), move || {
+            if let Some(shell) = weak.upgrade() {
+                shell.idle_timer.borrow_mut().take();
+                if !shell.has_open_window() {
+                    shell.app.quit();
+                }
+            }
+        });
+        *self.idle_timer.borrow_mut() = Some(id);
+    }
+
+    fn handle_push(self: &Rc<Self>, push: DaemonPush) {
+        match push {
+            DaemonPush::ShowSettings { page } => {
+                self.settings.open(SettingsPage::from_name(&page));
+            }
+            DaemonPush::TogglePrompt {
+                anchor,
+                text,
+                paths,
+                force_open,
+            } => {
+                self.prompt.toggle_or_open(anchor, text, paths, force_open);
+            }
+            DaemonPush::OpenBigBang { anchor, text } => {
+                self.big_bang.open(anchor, text);
+            }
+            DaemonPush::ShowToast {
+                anchor,
+                title,
+                status,
+                kind,
+                badge,
+                backend,
+                bot_id,
+                conversation_id,
+                session_id,
+                duration_secs,
+            } => {
+                self.toast.show(ToastRequest {
+                    anchor,
+                    title,
+                    status,
+                    kind,
+                    badge,
+                    backend,
+                    bot_id,
+                    conversation_id,
+                    session_id,
+                    duration_secs,
+                });
+            }
+            DaemonPush::ShowContextMenu {
+                anchor,
+                pet_id,
+                items,
+            } => {
+                self.pet_popups.show_context_menu(anchor, pet_id, items);
+            }
+            DaemonPush::ShowMemePicker {
+                anchor,
+                pet_id,
+                memes,
+            } => {
+                self.pet_popups.show_meme_picker(anchor, pet_id, memes);
+            }
+            DaemonPush::ShowAbout {
+                anchor,
+                title,
+                lines,
+            } => {
+                self.pet_popups.show_about(anchor, title, lines);
+            }
+            DaemonPush::PromptSubmitted => self.prompt.on_submitted(),
+            DaemonPush::PromptFailed { reason } => self.prompt.on_failed(&reason),
+            DaemonPush::StateUpdated { state } => {
+                self.settings.on_state_updated(&state);
+                self.prompt.on_state_updated(&state);
+            }
+            DaemonPush::Shutdown => {
+                self.app.quit();
+            }
+        }
+    }
+}
+
+fn start_daemon_ui(app: &gtk4::Application, socket: PathBuf) {
+    let hold = app.hold();
+    let shell_slot: Rc<RefCell<Option<Rc<UiShell>>>> = Rc::new(RefCell::new(None));
+
+    let on_push = {
+        let slot = Rc::clone(&shell_slot);
+        move |event: DaemonPush| {
+            if let Some(shell) = slot.borrow().as_ref() {
+                shell.handle_push(event);
+            }
+        }
+    };
+    let on_disconnect = {
+        let app = app.clone();
+        move || {
+            app.quit();
+        }
+    };
+
+    let client = match UiClient::connect(&socket, on_push, on_disconnect) {
+        Ok(c) => c,
+        Err(error) => {
+            eprintln!("bot-glance-ui: {error}");
+            app.quit();
+            return;
+        }
+    };
+
+    let on_activity: Rc<dyn Fn()> = Rc::new({
+        let slot = Rc::clone(&shell_slot);
+        move || {
+            if let Some(shell) = slot.borrow().as_ref() {
+                shell.sync_idle_exit();
+            }
+        }
+    });
+
+    let settings = SettingsHost::new(app, client.clone(), Rc::clone(&on_activity));
+    let toast = ToastHost::new(app, client.clone(), Rc::clone(&on_activity));
+    let pet_popups = PetPopupsHost::new(app, client.clone(), Rc::clone(&on_activity));
+
+    let slot_for_bb = Rc::clone(&shell_slot);
+    let big_bang = BigBangHost::new(
+        app,
+        Rc::new(move |text| {
+            if let Some(shell) = slot_for_bb.borrow().as_ref() {
+                shell
+                    .prompt
+                    .open((100, 100, 52, 52), Some(text), Vec::new());
+            }
+        }),
+        Rc::clone(&on_activity),
+    );
+
+    let slot_for_prompt_bb = Rc::clone(&shell_slot);
+    let slot_for_prompt_set = Rc::clone(&shell_slot);
+    let prompt = PromptHost::new(
+        app,
+        client,
+        Rc::new(move |text| {
+            if let Some(shell) = slot_for_prompt_bb.borrow().as_ref() {
+                shell.big_bang.open((100, 100, 52, 52), text);
+            }
+        }),
+        Rc::new(move |page| {
+            if let Some(shell) = slot_for_prompt_set.borrow().as_ref() {
+                shell.settings.open(SettingsPage::from_name(page));
+            }
+        }),
+        Rc::clone(&on_activity),
+    );
+
+    let shell = Rc::new(UiShell {
+        settings,
+        prompt,
+        big_bang,
+        toast,
+        pet_popups,
+        idle_timer: RefCell::new(None),
+        app: app.clone(),
+        _hold: hold,
+    });
+    shell.sync_idle_exit();
+    *shell_slot.borrow_mut() = Some(shell);
+}

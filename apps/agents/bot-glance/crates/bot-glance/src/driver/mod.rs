@@ -10,9 +10,9 @@
 //! - [`state`]：连接表、占用锁与第三方菜单注册的纯状态规则；
 //! - [`host`]：服务端与桌面本体之间的窄接口；
 //! - [`server`]：socket 绑定、连接循环与请求分发；
-//! - [`gtk`]：把动作与快照接到真实 GTK 桌宠的实现。
+//! - [`daemon_host`]：把动作与快照接到原生 Wayland 守护进程主循环的实现。
 
-pub mod gtk;
+pub mod daemon_host;
 pub mod host;
 pub mod protocol;
 pub mod server;

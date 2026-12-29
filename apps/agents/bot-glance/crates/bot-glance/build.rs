@@ -1,145 +1,196 @@
-//! GTK 版本自适应：GTK >= 4.24 用原生 CSS backdrop-filter；更低版本由 wayland-scanner 生成
-//! ext-background-effect-v1 的客户端绑定，交给 `src/blur.rs` 经 libwayland-client 使用。
-//! 桌宠窗口的输入区裁剪（wl_surface.set_input_region）与 GTK 版本无关，始终编译对应的 C shim。
+//! 编译两段极小 C shim：
+//! 1. `vpx_shim.c`：调用系统 `libvpx` 单线程直解 VP9 彩色帧与 Alpha 帧，一步输出预乘 ARGB8888；
+//! 2. `pangocairo_shim.c`：把 `cairo_t*` 桥接到 `PangoLayout*`，供原生 Wayland 气泡排版。
+//!
+//! 两者都直接包含上游 C 头文件，ABI 与常量完全由编译器校验，Rust 侧不手写结构体布局。
+
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
-/// 让 Rust 侧只调用带具体类型的入口：接口名、能力位与请求 opcode 全部取自 wayland-scanner
-/// 生成的头文件，Rust 代码里不出现任何手写的协议数字。
-const BLUR_SHIM: &str = r#"
+const VPX_SHIM: &str = r#"
 #include <stdint.h>
 #include <stdlib.h>
-#include <wayland-client.h>
-#include "ext-background-effect-client-protocol.h"
+#include <string.h>
+#include <vpx/vpx_decoder.h>
+#include <vpx/vp8dx.h>
 
-struct wl_registry *dsh_wl_display_get_registry(struct wl_proxy *display_wrapper) {
-    return wl_display_get_registry((struct wl_display *)display_wrapper);
-}
-const char *dsh_wl_manager_interface_name(void) {
-    return ext_background_effect_manager_v1_interface.name;
-}
-struct ext_background_effect_manager_v1 *dsh_wl_registry_bind_manager(struct wl_registry *registry, uint32_t name, uint32_t advertised) {
-    const uint32_t supported = ext_background_effect_manager_v1_interface.version;
-    return wl_registry_bind(registry, name, &ext_background_effect_manager_v1_interface, advertised < supported ? advertised : supported);
-}
-
-/* listener 结构体与回调布局完全由生成头文件决定，Rust 侧不手写 ABI 布局。 */
-struct dsh_wl_registry_listener {
-    struct wl_registry_listener inner;
-    void *state;
-    void (*on_global)(void *, struct wl_registry *, uint32_t, const char *, uint32_t);
-    void (*on_global_remove)(void *, struct wl_registry *, uint32_t);
+struct bg_vpx_decoder {
+    vpx_codec_ctx_t color;
+    vpx_codec_ctx_t alpha;
+    int color_ok;
+    int alpha_ok;
 };
-static void dsh_wl_registry_global(void *data, struct wl_registry *registry, uint32_t name, const char *interface, uint32_t version) {
-    struct dsh_wl_registry_listener *listener = data;
-    listener->on_global(listener->state, registry, name, interface, version);
+
+static inline uint8_t clamp_u8(int v) {
+    if (v < 0) return 0;
+    if (v > 255) return 255;
+    return (uint8_t)v;
 }
-static void dsh_wl_registry_global_remove(void *data, struct wl_registry *registry, uint32_t name) {
-    struct dsh_wl_registry_listener *listener = data;
-    listener->on_global_remove(listener->state, registry, name);
-}
-void *dsh_wl_registry_listen(struct wl_registry *registry, void *state,
-        void (*on_global)(void *, struct wl_registry *, uint32_t, const char *, uint32_t),
-        void (*on_global_remove)(void *, struct wl_registry *, uint32_t)) {
-    struct dsh_wl_registry_listener *listener = calloc(1, sizeof *listener);
-    if (!listener) return NULL;
-    listener->inner.global = dsh_wl_registry_global;
-    listener->inner.global_remove = dsh_wl_registry_global_remove;
-    listener->state = state;
-    listener->on_global = on_global;
-    listener->on_global_remove = on_global_remove;
-    if (wl_registry_add_listener(registry, &listener->inner, listener) < 0) {
-        free(listener);
+
+struct bg_vpx_decoder *bg_vpx_new(unsigned int threads) {
+    struct bg_vpx_decoder *dec = calloc(1, sizeof *dec);
+    if (!dec) return NULL;
+    vpx_codec_dec_cfg_t cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.threads = threads > 0 ? threads : 1;
+    if (vpx_codec_dec_init(&dec->color, vpx_codec_vp9_dx(), &cfg, 0) != VPX_CODEC_OK) {
+        free(dec);
         return NULL;
     }
-    return listener;
-}
-void dsh_wl_registry_listener_destroy(void *raw) {
-    free(raw);
-}
-
-struct dsh_wl_manager_listener {
-    struct ext_background_effect_manager_v1_listener inner;
-    void *state;
-    void (*on_capabilities)(void *, struct ext_background_effect_manager_v1 *, uint32_t);
-};
-static void dsh_wl_manager_capabilities(void *data, struct ext_background_effect_manager_v1 *manager, uint32_t flags) {
-    struct dsh_wl_manager_listener *listener = data;
-    listener->on_capabilities(listener->state, manager, flags);
-}
-void *dsh_wl_manager_listen(struct ext_background_effect_manager_v1 *manager, void *state,
-        void (*on_capabilities)(void *, struct ext_background_effect_manager_v1 *, uint32_t)) {
-    struct dsh_wl_manager_listener *listener = calloc(1, sizeof *listener);
-    if (!listener) return NULL;
-    listener->inner.capabilities = dsh_wl_manager_capabilities;
-    listener->state = state;
-    listener->on_capabilities = on_capabilities;
-    if (ext_background_effect_manager_v1_add_listener(manager, &listener->inner, listener) < 0) {
-        free(listener);
+    dec->color_ok = 1;
+    if (vpx_codec_dec_init(&dec->alpha, vpx_codec_vp9_dx(), &cfg, 0) != VPX_CODEC_OK) {
+        vpx_codec_destroy(&dec->color);
+        free(dec);
         return NULL;
     }
-    return listener;
-}
-void dsh_wl_manager_listener_destroy(void *raw) {
-    free(raw);
+    dec->alpha_ok = 1;
+    return dec;
 }
 
-int dsh_wl_capabilities_have_blur(uint32_t flags) {
-    return (flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) != 0;
+void bg_vpx_free(struct bg_vpx_decoder *dec) {
+    if (!dec) return;
+    if (dec->alpha_ok) vpx_codec_destroy(&dec->alpha);
+    if (dec->color_ok) vpx_codec_destroy(&dec->color);
+    free(dec);
 }
-void dsh_wl_manager_destroy(struct ext_background_effect_manager_v1 *manager) {
-    ext_background_effect_manager_v1_destroy(manager);
-}
-struct ext_background_effect_surface_v1 *dsh_wl_manager_get_effect(struct ext_background_effect_manager_v1 *manager, struct wl_surface *surface) {
-    return ext_background_effect_manager_v1_get_background_effect(manager, surface);
-}
-void dsh_wl_effect_destroy(struct ext_background_effect_surface_v1 *effect) {
-    ext_background_effect_surface_v1_destroy(effect);
-}
-void dsh_wl_effect_set_blur_region(struct ext_background_effect_surface_v1 *effect, struct wl_region *region) {
-    ext_background_effect_surface_v1_set_blur_region(effect, region);
-}
-struct wl_region *dsh_wl_compositor_create_region(struct wl_compositor *compositor) {
-    return wl_compositor_create_region(compositor);
-}
-void dsh_wl_region_add(struct wl_region *region, int32_t x, int32_t y, int32_t width, int32_t height) {
-    wl_region_add(region, x, y, width, height);
-}
-void dsh_wl_region_destroy(struct wl_region *region) {
-    wl_region_destroy(region);
-}
-"#;
 
-/// 桌宠窗口的输入区：只把命中框与可点击气泡矩形交给合成器，透明区域不吃点击。
-/// 与模糊 shim 一样经 C 侧调用 libwayland-client，Rust 侧不手写 opcode。
-const INPUT_REGION_SHIM: &str = r#"
-#include <stdint.h>
-#include <wayland-client.h>
+/* 解码一帧 VP9 彩色 + 可选 VP9 Alpha 到预乘 ARGB8888（小端字节序 BGRA，直接匹配 Cairo ARgb32 与 Wayland WL_SHM_FORMAT_ARGB8888）。
+ * alpha < 8 的残影直接清零（与 dsh-pet 契约一致）。
+ * 返回 1 表示产出帧，0 表示缓冲帧（未输出），-1 表示解码错误。
+ */
+int bg_vpx_decode_argb(
+    struct bg_vpx_decoder *dec,
+    const uint8_t *color_data,
+    size_t color_len,
+    const uint8_t *alpha_data,
+    size_t alpha_len,
+    uint8_t *out_argb,
+    size_t out_cap,
+    uint32_t *out_w,
+    uint32_t *out_h
+) {
+    if (!dec || !color_data || color_len == 0 || !out_argb || !out_w || !out_h) {
+        return -1;
+    }
+    if (vpx_codec_decode(&dec->color, color_data, (unsigned int)color_len, NULL, 0) != VPX_CODEC_OK) {
+        return -1;
+    }
+    vpx_codec_iter_t iter = NULL;
+    vpx_image_t *img = vpx_codec_get_frame(&dec->color, &iter);
+    if (!img) {
+        return 0;
+    }
+    if (img->fmt != VPX_IMG_FMT_I420 && img->fmt != VPX_IMG_FMT_I42016) {
+        return -1;
+    }
+    uint32_t w = img->d_w;
+    uint32_t h = img->d_h;
+    size_t need = (size_t)w * (size_t)h * 4;
+    if (need > out_cap) {
+        return -1;
+    }
 
-struct dsh_wl_input_box {
-    int32_t x;
-    int32_t y;
-    int32_t width;
-    int32_t height;
-};
-
-int dsh_wl_surface_set_input_region_boxes(struct wl_surface *surface, struct wl_compositor *compositor, const struct dsh_wl_input_box *boxes, uint32_t count) {
-    struct wl_region *region = wl_compositor_create_region(compositor);
-    if (!region) return 0;
-    for (uint32_t i = 0; i < count; i++) {
-        if (boxes[i].width > 0 && boxes[i].height > 0) {
-            wl_region_add(region, boxes[i].x, boxes[i].y, boxes[i].width, boxes[i].height);
+    vpx_image_t *aimg = NULL;
+    if (alpha_data && alpha_len > 0) {
+        if (vpx_codec_decode(&dec->alpha, alpha_data, (unsigned int)alpha_len, NULL, 0) == VPX_CODEC_OK) {
+            vpx_codec_iter_t aiter = NULL;
+            aimg = vpx_codec_get_frame(&dec->alpha, &aiter);
+            if (aimg && (aimg->d_w != w || aimg->d_h != h)) {
+                aimg = NULL;
+            }
         }
     }
-    wl_surface_set_input_region(surface, region);
-    wl_region_destroy(region);
+
+    const uint8_t *y_plane = img->planes[VPX_PLANE_Y];
+    const uint8_t *u_plane = img->planes[VPX_PLANE_U];
+    const uint8_t *v_plane = img->planes[VPX_PLANE_V];
+    int y_stride = img->stride[VPX_PLANE_Y];
+    int u_stride = img->stride[VPX_PLANE_U];
+    int v_stride = img->stride[VPX_PLANE_V];
+    const uint8_t *a_plane = aimg ? aimg->planes[VPX_PLANE_Y] : NULL;
+    int a_stride = aimg ? aimg->stride[VPX_PLANE_Y] : 0;
+
+    int bt709 = (img->cs == VPX_CS_BT_709);
+    int full_range = (img->range == VPX_CR_FULL_RANGE);
+
+    uint32_t *dst = (uint32_t *)out_argb;
+    for (uint32_t y = 0; y < h; y++) {
+        const uint8_t *yr = y_plane + (size_t)y * (size_t)y_stride;
+        const uint8_t *ur = u_plane + (size_t)(y >> 1) * (size_t)u_stride;
+        const uint8_t *vr = v_plane + (size_t)(y >> 1) * (size_t)v_stride;
+        const uint8_t *ar = a_plane ? (a_plane + (size_t)y * (size_t)a_stride) : NULL;
+        uint32_t *dr = dst + (size_t)y * (size_t)w;
+
+        for (uint32_t x = 0; x < w; x++) {
+            uint8_t a = ar ? ar[x] : 255;
+            if (a < 8) {
+                dr[x] = 0;
+                continue;
+            }
+            int yy = (int)yr[x];
+            int uu = (int)ur[x >> 1] - 128;
+            int vv = (int)vr[x >> 1] - 128;
+
+            int r, g, b;
+            if (full_range) {
+                int c = yy << 8;
+                if (bt709) {
+                    r = (c + 403 * vv + 128) >> 8;
+                    g = (c - 48 * uu - 120 * vv + 128) >> 8;
+                    b = (c + 475 * uu + 128) >> 8;
+                } else {
+                    r = (c + 359 * vv + 128) >> 8;
+                    g = (c - 88 * uu - 183 * vv + 128) >> 8;
+                    b = (c + 454 * uu + 128) >> 8;
+                }
+            } else {
+                int c = (yy - 16) * 298;
+                if (bt709) {
+                    r = (c + 459 * vv + 128) >> 8;
+                    g = (c - 55 * uu - 136 * vv + 128) >> 8;
+                    b = (c + 541 * uu + 128) >> 8;
+                } else {
+                    r = (c + 409 * vv + 128) >> 8;
+                    g = (c - 100 * uu - 208 * vv + 128) >> 8;
+                    b = (c + 516 * uu + 128) >> 8;
+                }
+            }
+            uint32_t cr = clamp_u8(r);
+            uint32_t cg = clamp_u8(g);
+            uint32_t cb = clamp_u8(b);
+            if (a < 255) {
+                cr = (cr * a + 127) / 255;
+                cg = (cg * a + 127) / 255;
+                cb = (cb * a + 127) / 255;
+            }
+            dr[x] = ((uint32_t)a << 24) | (cr << 16) | (cg << 8) | cb;
+        }
+    }
+    *out_w = w;
+    *out_h = h;
     return 1;
 }
 "#;
 
+const PANGOCAIRO_SHIM: &str = r#"
+#include <cairo.h>
+#include <pango/pangocairo.h>
+
+PangoLayout *bg_pango_cairo_create_layout(cairo_t *cr) {
+    return pango_cairo_create_layout(cr);
+}
+
+void bg_pango_cairo_update_layout(cairo_t *cr, PangoLayout *layout) {
+    pango_cairo_update_layout(cr, layout);
+}
+
+void bg_pango_cairo_show_layout(cairo_t *cr, PangoLayout *layout) {
+    pango_cairo_show_layout(cr, layout);
+}
+"#;
+
 fn main() {
-    println!("cargo:rustc-check-cfg=cfg(gtk_blur_css)");
     for variable in [
         "PKG_CONFIG_PATH",
         "PKG_CONFIG_LIBDIR",
@@ -148,77 +199,49 @@ fn main() {
         println!("cargo:rerun-if-env-changed={variable}");
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
-    let wayland_include = path_from_pkg_config("--variable=includedir", "wayland-client");
 
-    // 输入区 shim 始终编译：GTK >= 4.24 不编模糊方案，但桌宠窗口的输入区仍要用。
-    let input_shim = out.join("input-region-shim.c");
-    std::fs::write(&input_shim, INPUT_REGION_SHIM).expect("write the input region C shim");
-    let mut input_build = cc::Build::new();
-    input_build.file(&input_shim).include(&wayland_include);
-    input_build.compile("dsh_wayland_input_region");
-
-    if gtk_minor_version() >= 24 {
-        println!("cargo:rustc-cfg=gtk_blur_css");
-        emit_wayland_link_flags();
-        return;
+    // 1. libvpx 单线程 VP9-alpha 解码 shim
+    let vpx_shim = out.join("vpx-shim.c");
+    std::fs::write(&vpx_shim, VPX_SHIM).expect("write vpx-shim.c");
+    let mut vpx_build = cc::Build::new();
+    vpx_build.file(&vpx_shim).opt_level(3);
+    for inc in pkg_config_includes("vpx") {
+        vpx_build.include(inc);
     }
-    if env::var_os("CARGO_FEATURE_BLUR_FALLBACK").is_some() {
-        let xml = path_from_pkg_config("--variable=pkgdatadir", "wayland-protocols")
-            .join("staging/ext-background-effect/ext-background-effect-v1.xml");
-        println!("cargo:rerun-if-changed={}", xml.display());
-        let header = out.join("ext-background-effect-client-protocol.h");
-        let source = out.join("ext-background-effect-protocol.c");
-        let shim = out.join("blur-shim.c");
-        scan("client-header", &xml, &header);
-        scan("private-code", &xml, &source);
-        std::fs::write(&shim, BLUR_SHIM).expect("write the typed Wayland C shim");
+    vpx_build.compile("bg_vpx_shim");
+    emit_pkg_config_libs("vpx");
 
-        let mut build = cc::Build::new();
-        build
-            .file(source)
-            .file(shim)
-            .include(&out)
-            .include(&wayland_include);
-        build.compile("ext_background_effect");
+    // 2. pangocairo 气泡排版 shim
+    let pc_shim = out.join("pangocairo-shim.c");
+    std::fs::write(&pc_shim, PANGOCAIRO_SHIM).expect("write pangocairo-shim.c");
+    let mut pc_build = cc::Build::new();
+    pc_build.file(&pc_shim);
+    for inc in pkg_config_includes("pangocairo") {
+        pc_build.include(inc);
     }
-    emit_wayland_link_flags();
+    pc_build.compile("bg_pangocairo_shim");
+    emit_pkg_config_libs("pangocairo");
 }
 
-/// libgtk4-layer-shell 靠替换 libwayland-client 的入口符号工作，链接时必须排在它前面。
-fn emit_wayland_link_flags() {
-    for directory in link_directories("gtk4-layer-shell-0") {
-        println!("cargo:rustc-link-search=native={directory}");
-    }
-    println!("cargo:rustc-link-lib=dylib=gtk4-layer-shell");
-    for directory in link_directories("wayland-client") {
-        println!("cargo:rustc-link-search=native={directory}");
-    }
-    println!("cargo:rustc-link-lib=dylib=wayland-client");
-}
-
-/// 已安装 GTK 的次版本号。
-fn gtk_minor_version() -> u32 {
-    let version = pkg_config("--modversion", "gtk4");
-    version
-        .trim()
-        .split('.')
-        .nth(1)
-        .and_then(|minor| minor.parse().ok())
-        .unwrap_or_else(|| panic!("gtk4 报告了无法解析的版本：{version}"))
-}
-
-/// 包在链接器搜索路径中的目录。
-fn link_directories(package: &str) -> Vec<String> {
-    pkg_config("--libs-only-L", package)
+fn pkg_config_includes(package: &str) -> Vec<PathBuf> {
+    pkg_config("--cflags-only-I", package)
         .split_whitespace()
-        .filter_map(|flag| flag.strip_prefix("-L").map(str::to_owned))
+        .filter_map(|flag| flag.strip_prefix("-I"))
+        .map(|p| PathBuf::from(p).components().collect())
         .collect()
 }
 
-/// pkg-config 返回的路径；环境偶尔给出 `//gnu/store` 这类双斜杠前缀，这里折叠掉。
-fn path_from_pkg_config(argument: &str, package: &str) -> PathBuf {
-    let raw = pkg_config(argument, package);
-    PathBuf::from(raw.trim()).components().collect()
+fn emit_pkg_config_libs(package: &str) {
+    for flag in pkg_config("--libs-only-L", package).split_whitespace() {
+        if let Some(dir) = flag.strip_prefix("-L") {
+            println!("cargo:rustc-link-search=native={dir}");
+        }
+    }
+    for flag in pkg_config("--libs-only-l", package).split_whitespace() {
+        if let Some(lib) = flag.strip_prefix("-l") {
+            println!("cargo:rustc-link-lib=dylib={lib}");
+        }
+    }
 }
 
 fn pkg_config(argument: &str, package: &str) -> String {
@@ -232,14 +255,4 @@ fn pkg_config(argument: &str, package: &str) -> String {
         String::from_utf8_lossy(&output.stderr).trim()
     );
     String::from_utf8(output.stdout).expect("pkg-config 输出是 UTF-8")
-}
-
-fn scan(mode: &str, xml: &Path, output: &Path) {
-    let status = Command::new("wayland-scanner")
-        .arg(mode)
-        .arg(xml)
-        .arg(output)
-        .status()
-        .unwrap_or_else(|error| panic!("无法运行 wayland-scanner：{error}"));
-    assert!(status.success(), "wayland-scanner {mode} 失败");
 }

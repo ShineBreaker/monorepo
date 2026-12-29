@@ -4,18 +4,12 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
-description = "轻量原生桌面宠物与助手：GTK4 悬浮窗、桌宠与 DSH 连接桥"
+description = "极轻原生 Wayland 桌面宠物与多后端守护进程（零 GTK4、零 GStreamer、直解 VP9-alpha）"
 default-run = "bot-glance"
 
 [[bin]]
 name = "bot-glance"
 path = "src/main.rs"
-
-[features]
-default = ["blur-fallback"]
-# GTK < 4.24 时经 Wayland FFI 自行请求背景模糊；GTK >= 4.24 用原生 CSS，可关掉此项。
-# gdk4-wayland-sys 始终启用：桌宠输入区裁剪在两种 GTK 路径下都要用 Wayland FFI。
-blur-fallback = []
 
 [build-dependencies]
 cc = "1"
@@ -25,27 +19,24 @@ bot-glance-backend-api = { path = "../bot-glance-backend-api" }
 bot-glance-alma-adapter = { path = "../bot-glance-alma-adapter" }
 bot-glance-core = { path = "../bot-glance-core" }
 bot-glance-dsh-adapter = { path = "../bot-glance-dsh-adapter" }
-gtk4 = { version = "0.11", features = ["v4_12", "v4_20"] }
-gdk4-wayland-sys = { version = "0.11", features = ["v4_18"] }
-gio = { version = "0.22", features = ["v2_80"] }
-glib = "0.22"
-gtk4-layer-shell = "0.9"
-gstreamer = "0.25"
-gstreamer-app = "0.25"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-toml = "1"
-wayland-client = "0.31"
-wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-url = { version = "2", features = ["serde"] }
-libc = "0.2"
-log = { version = "0.4", features = ["std"] }
+bot-glance-shared = { path = "../bot-glance-shared" }
 async-channel = "2"
 base64 = "0.23"
+cairo-rs = { version = "0.22", features = ["png", "use_glib"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "stream"] }
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
-jieba-rs = { version = "0.12", default-features = false, features = ["default-dict"] }
+gio = { version = "0.22", features = ["v2_80"] }
+glib = "0.22"
+libc = "0.2"
+log = { version = "0.4", features = ["std"] }
+pango = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+toml = "1"
+url = { version = "2", features = ["serde"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [dev-dependencies]
 bot-glance-backend-testkit = { path = "../bot-glance-backend-testkit" }

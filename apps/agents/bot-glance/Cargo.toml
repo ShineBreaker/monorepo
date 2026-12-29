@@ -6,7 +6,9 @@ members = [
   "crates/bot-glance-core",
   "crates/bot-glance-dsh-adapter",
   "crates/bot-glance-alma-adapter",
+  "crates/bot-glance-shared",
   "crates/bot-glance",
+  "crates/bot-glance-ui",
 ]
 
 [workspace.package]
@@ -14,6 +16,13 @@ version = "0.5.0"
 edition = "2021"
 rust-version = "1.96"
 license-file = "LICENSE"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
 
 # ohmyrust 工程底线：unsafe 必须带 SAFETY 说明、lint 抑制必须写理由、
 # 禁止 dbg!/todo! 与跨 await 持锁，函数不堆布尔参数。

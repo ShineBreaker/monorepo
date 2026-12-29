@@ -1,0 +1,260 @@
+//! 紧贴内容尺寸的原生 Wayland Layer-Shell 表面封装（`wl_surface` + `zwlr_layer_surface_v1`）。
+//!
+//! 关键内存优势：
+//! - 桌宠窗口仅分配 `body_w × body_h`（约 462×260 ≈ 480 KB/槽），而非全屏 2560×1440（14.7 MB/槽）；
+//! - 气泡窗口仅在显示期间分配（约 150 KB），隐藏时立即 `hide()` 归还 100% 共享内存；
+//! - 移动桌宠/徽章位置只需 `set_margin` + `commit`，零重绘、零帧拷、零抖动。
+
+use super::shm::DoubleShmBuffer;
+use wayland_client::protocol::{
+    wl_buffer, wl_compositor, wl_output, wl_region, wl_shm, wl_shm_pool, wl_surface,
+};
+use wayland_client::{Dispatch, Proxy, QueueHandle};
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::{self, ZwlrLayerShellV1},
+    zwlr_layer_surface_v1::{self, Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1},
+};
+
+fn parse_wl_layer(layer: &str) -> zwlr_layer_shell_v1::Layer {
+    match layer.trim().to_ascii_lowercase().as_str() {
+        "top" => zwlr_layer_shell_v1::Layer::Top,
+        "bottom" => zwlr_layer_shell_v1::Layer::Bottom,
+        _ => zwlr_layer_shell_v1::Layer::Overlay,
+    }
+}
+
+/// 单个原生层窗口表面。
+pub struct LayerSurface {
+    pub surface: wl_surface::WlSurface,
+    pub layer_surface: ZwlrLayerSurfaceV1,
+    pub buffers: DoubleShmBuffer,
+    pub logical_w: i32,
+    pub logical_h: i32,
+    pub margin_left: i32,
+    pub margin_top: i32,
+    pub scale: i32,
+    pub configured: bool,
+    pub visible: bool,
+    pub output_key: String,
+    tag: String,
+}
+
+impl LayerSurface {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Wayland surface construction needs compositor globals, geometry, and target output"
+    )]
+    pub fn create<D>(
+        compositor: &wl_compositor::WlCompositor,
+        layer_shell: &ZwlrLayerShellV1,
+        qh: &QueueHandle<D>,
+        output: Option<&wl_output::WlOutput>,
+        output_key: String,
+        layer: &str,
+        namespace: &str,
+        width: i32,
+        height: i32,
+        scale: i32,
+        tag: &str,
+    ) -> Self
+    where
+        D: Dispatch<wl_surface::WlSurface, ()>
+            + Dispatch<ZwlrLayerSurfaceV1, ()>
+            + Dispatch<wl_region::WlRegion, ()>
+            + 'static,
+    {
+        let surface = compositor.create_surface(qh, ());
+        let wl_layer = parse_wl_layer(layer);
+        let layer_surface =
+            layer_shell.get_layer_surface(&surface, output, wl_layer, namespace.to_owned(), qh, ());
+        let w = width.max(1);
+        let h = height.max(1);
+        layer_surface.set_anchor(Anchor::Top | Anchor::Left);
+        layer_surface.set_exclusive_zone(-1);
+        layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer_surface.set_size(w as u32, h as u32);
+        layer_surface.set_margin(0, 0, 0, 0);
+        if surface.version() >= 3 {
+            surface.set_buffer_scale(scale.max(1));
+        }
+        // 首次空提交触发合成器回发 `configure`。
+        surface.commit();
+        Self {
+            surface,
+            layer_surface,
+            buffers: DoubleShmBuffer::new(),
+            logical_w: w,
+            logical_h: h,
+            margin_left: 0,
+            margin_top: 0,
+            scale: scale.max(1),
+            configured: false,
+            visible: true,
+            output_key,
+            tag: tag.to_owned(),
+        }
+    }
+
+    pub fn matches_surface(&self, s: &wl_surface::WlSurface) -> bool {
+        self.surface.id() == s.id()
+    }
+
+    pub fn matches_layer(&self, l: &ZwlrLayerSurfaceV1) -> bool {
+        self.layer_surface.id() == l.id()
+    }
+
+    pub fn on_configure(&mut self, serial: u32, width: u32, height: u32) {
+        self.layer_surface.ack_configure(serial);
+        if width > 0 {
+            self.logical_w = width as i32;
+        }
+        if height > 0 {
+            self.logical_h = height as i32;
+        }
+        self.configured = true;
+    }
+
+    pub fn on_buffer_release(&mut self, buffer: &wl_buffer::WlBuffer) {
+        self.buffers.mark_released(buffer);
+    }
+
+    /// 移动表面在当前显示器内的逻辑位置（原子提交，零像素重绘）。
+    pub fn set_position(&mut self, left: i32, top: i32) {
+        if self.margin_left == left && self.margin_top == top {
+            return;
+        }
+        self.margin_left = left;
+        self.margin_top = top;
+        self.layer_surface.set_margin(top, 0, 0, left);
+        self.surface.commit();
+    }
+
+    /// 调整表面逻辑尺寸。
+    pub fn set_size(&mut self, width: i32, height: i32) {
+        let w = width.max(1);
+        let h = height.max(1);
+        if self.logical_w == w && self.logical_h == h {
+            return;
+        }
+        self.logical_w = w;
+        self.logical_h = h;
+        self.layer_surface.set_size(w as u32, h as u32);
+    }
+
+    /// 设置输入命中矩形；`None` 表示整块表面可穿透（不拦截鼠标点击）。
+    pub fn set_input_rect<D>(
+        &self,
+        compositor: &wl_compositor::WlCompositor,
+        qh: &QueueHandle<D>,
+        rect: Option<(i32, i32, i32, i32)>,
+    ) where
+        D: Dispatch<wl_region::WlRegion, ()> + 'static,
+    {
+        let region = compositor.create_region(qh, ());
+        if let Some((x, y, w, h)) = rect {
+            if w > 0 && h > 0 {
+                region.add(x, y, w, h);
+            }
+        }
+        self.surface.set_input_region(Some(&region));
+        region.destroy();
+    }
+
+    /// 隐藏表面并彻底释放 SHM 像素页（0 字节常驻）。
+    pub fn hide(&mut self) {
+        if !self.visible {
+            return;
+        }
+        self.visible = false;
+        self.surface.attach(None, 0, 0);
+        self.surface.commit();
+        self.buffers.clear();
+    }
+
+    /// 用 Cairo 直接绘制当前物理分辨率缓冲并提交到合成器。
+    pub fn present_cairo<D, F>(
+        &mut self,
+        shm: &wl_shm::WlShm,
+        qh: &QueueHandle<D>,
+        draw: F,
+    ) -> Result<(), String>
+    where
+        D: Dispatch<wl_shm_pool::WlShmPool, ()> + Dispatch<wl_buffer::WlBuffer, ()> + 'static,
+        F: FnOnce(&cairo::Context, f64, f64),
+    {
+        if !self.configured {
+            return Ok(());
+        }
+        let scale = self.scale.max(1);
+        let phys_w = (self.logical_w * scale).max(1);
+        let phys_h = (self.logical_h * scale).max(1);
+        let logical_w = f64::from(self.logical_w);
+        let logical_h = f64::from(self.logical_h);
+        if self.surface.version() >= 3 {
+            self.surface.set_buffer_scale(scale);
+        }
+        let slot = self.buffers.acquire(shm, qh, phys_w, phys_h, &self.tag)?;
+        slot.draw_cairo(|cr, _, _| {
+            cr.scale(f64::from(scale), f64::from(scale));
+            draw(cr, logical_w, logical_h);
+        })?;
+        slot.busy = true;
+        self.visible = true;
+        self.surface.attach(Some(&slot.buffer), 0, 0);
+        if self.surface.version() >= 4 {
+            self.surface.damage_buffer(0, 0, phys_w, phys_h);
+        } else {
+            self.surface.damage(0, 0, self.logical_w, self.logical_h);
+        }
+        self.surface.commit();
+        Ok(())
+    }
+
+    pub fn set_layer(&self, layer: &str) {
+        if self.layer_surface.version() >= 2 {
+            self.layer_surface.set_layer(parse_wl_layer(layer));
+            self.surface.commit();
+        }
+    }
+}
+
+impl Drop for LayerSurface {
+    fn drop(&mut self) {
+        self.buffers.clear();
+        self.layer_surface.destroy();
+        self.surface.destroy();
+    }
+}
+
+/// 把 Wayland 常量指针的按钮码映射成高层按键语义。
+pub const BTN_LEFT: u32 = 0x110;
+pub const BTN_RIGHT: u32 = 0x111;
+pub const BTN_MIDDLE: u32 = 0x112;
+
+/// 辅助函数：把 `zwlr_layer_surface_v1::Event` 过滤提取为 configure 或 closed。
+pub enum LayerSurfaceEvent {
+    Configure {
+        serial: u32,
+        width: u32,
+        height: u32,
+    },
+    Closed,
+}
+
+impl LayerSurfaceEvent {
+    pub fn from_wl(event: zwlr_layer_surface_v1::Event) -> Self {
+        match event {
+            zwlr_layer_surface_v1::Event::Configure {
+                serial,
+                width,
+                height,
+            } => Self::Configure {
+                serial,
+                width,
+                height,
+            },
+            zwlr_layer_surface_v1::Event::Closed => Self::Closed,
+            _ => Self::Closed,
+        }
+    }
+}
