@@ -2,6 +2,70 @@
 
 When `pet.enabled = true` and valid pet assets are available, the zero-GTK `bot-glance` daemon automatically upgrades its compact floating badge into a native Wayland + `libvpx` VP9-alpha desktop pet—no GTK4 in the resident process, no GStreamer, no Electron, and full interaction parity with the companion badge.
 
+## Multi-Format Pet System
+
+BOT Glance supports three pet backends behind one catalog and one rendering surface. Exactly one pet is ever shown on the desktop; the app never renders multiple pets simultaneously. The selected id is stored in `pet.selected`; an empty value means "auto-pick the first available entry" rather than "show all".
+
+### Pet formats and id namespaces
+
+| Format | Id form | Contents | Renderer |
+| --- | --- | --- | --- |
+| Legacy dsh-pet video | `<pet-id>` (bare) | `config.jsonc` + VP9-alpha `webm/` clips | `libvpx` video player |
+| Codex / Petdex sprite | `codex:<slug>` | `pet.json` or `metadata.json` + `spritesheet.webp`/`.png` | Sprite-sheet frame player |
+| Galgame-style portrait | `portrait:<id>` | `portrait.json` + per-state still images | Static image with optional cross-fade |
+
+Bare ids keep full backward compatibility with existing dsh-pet packs, saved positions under `[pet.positions.<id>]`, and the old `pet.assets_dir` discovery. New formats are namespaced so a Codex slug and a local portrait id can never collide with a legacy pack id.
+
+If the configured id is missing or invalid at startup, the catalog falls back, in deterministic order, to the first available entry. A pet that fails to decode is skipped during discovery rather than taking down the daemon.
+
+### Discovery roots and environment variables
+
+All path resolution goes through `bot_glance_shared::pet::paths`, which treats an environment variable as valid only when it is a non-empty absolute path. Relative or empty overrides are ignored and the next root is tried.
+
+- Managed data root: `BOT_GLANCE_DATA_DIR`, else `$XDG_DATA_HOME/bot-glance`, else `~/.local/share/bot-glance`.
+  - Legacy downloaded assets: `<data>/pet-assets`.
+  - Managed Codex packs: `<data>/pets/codex/<slug>/`.
+  - Managed portrait packs: `<data>/pets/portraits/<id>/`.
+- External Codex roots are **read-only discovery sources**: `PETDEX_PETS_DIR`, else `$PETDEX_HOME/pets`, else `$CODEX_HOME/pets`, else `~/.codex/pets`, else `~/.petdex/pets`.
+- DSH roots: `DSH_HOME` (else `~/.dsh`), with `DSH_PET_DATA_DIR` overriding the legacy user pack root.
+- Petdex API: `PETDEX_URL` (default `https://petdex.dev`); asset/thumbnail host: `PETDEX_ASSETS_URL` (default `https://assets.petdex.dev`). Non-loopback `http://` URLs are rejected; only `https` and local loopback `http` are accepted.
+- Thumbnail cache: `$XDG_CACHE_HOME/bot-glance/petdex-thumbs`.
+
+The daemon only writes into its own managed roots. External Codex/Petdex directories are scanned but never modified, synced, or deleted.
+
+### Codex / Petdex sprites
+
+- Slugs must match `^[a-z0-9][a-z0-9-]{0,62}$` and cannot start with `-`.
+- The atlas parser supports the documented v1/v2/v3 layouts and the standard 8×9 / 8×10 / 8×11 frame grids with a `192:208` frame aspect. Explicit frame/grid metadata takes priority; an invalid explicit layout is an error, never a silent mis-slice.
+- The sprite sheet defines nine animation rows: idle, running-right, running-left, waving, jumping, failed, waiting, running, review. The shared layer resolves work-state names onto these rows (thinking/result fall back to `review`, then `running`/`idle`; working to running; waiting to waiting; error to failed; success to a one-shot jump). This mapping is a BOT Glance policy, not an upstream Petdex requirement. See "Renderer integration status" below for what the resident process currently drives.
+- `[pet.codex]` configures `size` (64–480 logical px), `pixel_crisp` (nearest-neighbour scaling), `patrol` (autonomous walking), and `physics_throw`.
+
+### Petdex community search and install
+
+The settings gallery searches `GET /api/pets/search` with `q`, `sort` (`popular|installed|recent|alpha`), `cursor`, `limit=24`, and `includeMeta=0`. Thumbnails load from `/pets/<slug>/thumb.webp` and are cached on disk. Install calls `GET /api/install-pet/<slug>`, validates that every returned asset URL is on the trusted `assets.petdex.dev` origin (no cross-origin redirects, no credentials, no query/fragment), downloads with a byte cap, verifies the sheet decodes and has a valid grid, then atomically renames a staging directory into the managed root. Installing an existing slug replaces it after staging succeeds; failures leave any previous pack intact. Network I/O runs on a dedicated Tokio worker thread, with results returned to the GTK main loop, so requests never block the UI process.
+
+### Portrait editor
+
+Portrait packs are simple state-to-image maps, designed for galgame-style static立绘 rather than frame animation. The editor is a separate focused GTK4 window (not a fifth settings page) and provides:
+
+- Eleven state slots: `idle`, `thinking`, `working`, `waiting`, `success`, `error`, `result`, `click`, `drag`, `sleep`, `whisper`. Only `idle` is required; missing states fall back to `idle`, and `working` may fall back to `thinking`.
+- A live preview stage, per-slot thumbnails, file pickers, and drag-and-drop of PNG/WebP/JPEG images.
+- Folder auto-matching by localized and English filename keywords (待机/idle, 思考/thinking, 工作/working, etc.). Matching only fills the draft; nothing is written until the user saves.
+- Per-pack `size`, `fade_ms` cross-fade, `fixed` position, `physics_throw`, and optional idle `breathing`.
+- Atomic save into `<data>/pets/portraits/<id>/`: images are copied into `images/`, the manifest is written and re-validated, and only then is the staging directory renamed into place. Saving a new pack generates a stable unique id (including for non-ASCII names); saving an existing `portrait:<id>` updates that pack. The editor tracks unsaved changes and confirms before discarding. After save it selects the new pet and hot-reloads the daemon.
+
+### Renderer integration status
+
+The shared catalog, parsers, path/root resolution, atomic install/save, the GTK pet library, the Petdex gallery, and the portrait editor are implemented and covered by unit tests. The resident Wayland process currently instantiates the selected Codex/Portrait backend and composites its first frame through the shared geometry and Cairo path. The remaining runtime wiring — advancing sprite/portrait frames from the event loop, routing work/click/drag/throw events into `set_visual_state`, and the deadline-based idle wakeup that replaces the fixed 16 ms tick — is designed and partially staged but not yet fully connected on `main`; the daemon still uses the existing fast-tick loop. Until that lands, newly installed Codex/Portrait pets are selectable and render their idle/first frame, but do not yet animate or react to work status in the resident process. Legacy dsh-pet video playback is unchanged and fully supported.
+
+### Safety and data-handling rules
+
+- Image decoding is pure-Rust (`png`, `webp`, `jpeg`) with no extra system C libraries, bounded by file size, dimensions, and total pixel count. Alpha below a small threshold is cleared, matching the legacy VP9-alpha pipeline.
+- Managed pack ids and on-disk directory names are validated; paths must stay inside their root, symlink escapes and `..` segments are rejected, and external roots are never deletion targets.
+- Deleting a pet is allowed only for managed, id-namespaced directories and requires an explicit confirmation dialog. External packs are discovered but never deleted.
+- All writes go through staging + atomic rename (and `renameat2` exchange where available), so a failed import, download, or save never leaves a half-written active pack.
+- The resident daemon stays GTK-free; all settings, gallery, and editor UI lives in the on-demand `bot-glance-ui` process.
+
 ## Asset Sources & Discovery
 
 `bot-glance` does **not** bundle or redistribute any pet artwork. At runtime, it locates assets in the following order:
