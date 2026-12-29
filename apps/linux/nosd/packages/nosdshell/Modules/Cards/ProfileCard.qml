@@ -97,14 +97,16 @@ NBox {
   Timer {
     interval: 60000
     repeat: true
-    running: true
+    // Only while the card is effectively visible: the 60 s `cat /proc/uptime`
+    // fork is pointless for a hidden card.
+    running: root.visible
     onTriggered: uptimeProcess.running = true
   }
 
   Process {
     id: uptimeProcess
     command: ["cat", "/proc/uptime"]
-    running: true
+    running: root.visible
 
     stdout: StdioCollector {
       onStreamFinished: {

@@ -10,8 +10,25 @@ import qs.Widgets
 NBox {
   id: root
 
-  Component.onCompleted: SystemStatService.registerComponent("card-sysmonitor")
-  Component.onDestruction: SystemStatService.unregisterComponent("card-sysmonitor")
+  // The card sits in the control centre, which MainScreen instantiates at
+  // startup and keeps alive while hidden; registering on Component.onCompleted
+  // therefore started SystemStatService's polling for a card nobody could see,
+  // and the fixed key made two screens' cards unregister each other. Register
+  // while this instance is effectively visible, keyed by screen.
+  property var screen: null
+  readonly property string statComponentId: "card-sysmonitor:" + (screen?.name || "unknown")
+
+  onVisibleChanged: _syncStatRegistration()
+  onScreenChanged: _syncStatRegistration()
+  Component.onCompleted: _syncStatRegistration()
+  Component.onDestruction: SystemStatService.unregisterComponent(root.statComponentId)
+
+  function _syncStatRegistration() {
+    if (root.visible)
+      SystemStatService.registerComponent(root.statComponentId);
+    else
+      SystemStatService.unregisterComponent(root.statComponentId);
+  }
 
   readonly property string diskPath: Settings.data.controlCenter.diskPath || "/"
   readonly property real contentScale: 0.95 * Style.uiScaleRatio

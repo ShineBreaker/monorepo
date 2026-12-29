@@ -15,11 +15,21 @@ NBox {
   // Track whether we have an active media player
   readonly property bool hasActivePlayer: MediaService.currentPlayer && MediaService.canPlay
 
-  // SpectrumService registration for visualizer
+  // SpectrumService registration for visualizer.
+  //
+  // Registration is what starts cava (SpectrumService runs the process while
+  // any component is registered), so it must follow what can actually be seen:
+  // the card lives in the control centre, which is instantiated at startup and
+  // kept alive while hidden, so registering on Component.onCompleted pinned a
+  // cava subprocess to a card nobody had opened. `visible` is the effective
+  // visibility (own and ancestors'), which is the state the card is painted in.
+  // The gate is visibility only, never "a player is playing": a browser or any
+  // other non-MPRIS audio source must still get a live visualizer.
   readonly property bool needsSpectrum: Settings.data.audio.visualizerType !== "" && Settings.data.audio.visualizerType !== "none"
+  readonly property bool spectrumActive: root.visible && root.needsSpectrum
 
-  onNeedsSpectrumChanged: {
-    if (root.needsSpectrum) {
+  onSpectrumActiveChanged: {
+    if (root.spectrumActive) {
       SpectrumService.registerComponent("mediacard");
     } else {
       SpectrumService.unregisterComponent("mediacard");
@@ -27,7 +37,7 @@ NBox {
   }
 
   Component.onCompleted: {
-    if (root.needsSpectrum) {
+    if (root.spectrumActive) {
       SpectrumService.registerComponent("mediacard");
     }
     updateCachedWallpaper();
@@ -140,7 +150,7 @@ NBox {
     // Background visualizer on top of the artwork
     Loader {
       anchors.fill: parent
-      active: Settings.data.audio.visualizerType !== "" && Settings.data.audio.visualizerType !== "none"
+      active: root.visible && Settings.data.audio.visualizerType !== "" && Settings.data.audio.visualizerType !== "none"
 
       sourceComponent: {
         switch (Settings.data.audio.visualizerType) {

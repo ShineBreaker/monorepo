@@ -74,7 +74,9 @@ NBox {
   // Only sync if the device hasn't changed (check by comparing IDs)
   Timer {
     interval: 100
-    running: true
+    // Only while the card is effectively visible: a 10 Hz poll of AudioService
+    // that never stops has no business running for a hidden card.
+    running: root.visible
     repeat: true
     onTriggered: {
       // Only sync if sink hasn't changed

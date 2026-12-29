@@ -35,7 +35,14 @@ NBox {
   Loader {
     id: weatherEffectLoader
     anchors.fill: parent
-    active: root.showEffects && (root.isRaining || root.isSnowing || root.isCloudy || root.isFoggy || root.isClearDay || root.isClearNight)
+    // Effective visibility (Item.visible is true only while the item and all
+    // its ancestors are shown): the control centre is instantiated at startup
+    // with keepContentAlive, so a hidden card used to keep the shader's
+    // infinite shaderTime animation and its ShaderEffectSource alive for the
+    // whole session — 60 Hz of animation ticks and scene-graph updates for a
+    // surface nobody was looking at. Dropping the Loader while hidden also
+    // skips building the ShaderEffect at all.
+    active: root.visible && root.showEffects && (root.isRaining || root.isSnowing || root.isCloudy || root.isFoggy || root.isClearDay || root.isClearNight)
 
     sourceComponent: Item {
       anchors.fill: parent

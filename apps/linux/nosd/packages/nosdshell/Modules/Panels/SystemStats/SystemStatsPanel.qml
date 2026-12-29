@@ -13,8 +13,29 @@ SmartPanel {
 
   dimsBackground: false
 
-  Component.onCompleted: SystemStatService.registerComponent("panel-systemstats")
-  Component.onDestruction: SystemStatService.unregisterComponent("panel-systemstats")
+  // SystemStatService polls /proc (1 Hz) and forks df (30 s) only while at
+  // least one consumer is registered, so a registration is a promise that
+  // somebody is looking at the numbers. MainScreen instantiates every panel at
+  // startup, so registering in Component.onCompleted started that polling — and
+  // its `sh`/`df` child — for a panel that was never opened. The key was also a
+  // single fixed string, so on a multi-screen session the second screen's panel
+  // shared it with the first and closing either one unregistered both.
+  //
+  // Register per instance, keyed by screen (same convention as the bar
+  // widgets), and only while the panel is on screen.
+  readonly property string statComponentId: "panel-systemstats:" + (screen?.name || "unknown")
+
+  function _syncStatRegistration() {
+    if (root.isPanelVisible)
+      SystemStatService.registerComponent(root.statComponentId);
+    else
+      SystemStatService.unregisterComponent(root.statComponentId);
+  }
+
+  onIsPanelVisibleChanged: _syncStatRegistration()
+  onScreenChanged: _syncStatRegistration()
+  Component.onCompleted: _syncStatRegistration()
+  Component.onDestruction: SystemStatService.unregisterComponent(root.statComponentId)
 
   preferredWidth: Math.round(300 * Style.uiScaleRatio)
 

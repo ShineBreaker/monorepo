@@ -501,6 +501,7 @@ Item {
             }
 
             SystemMonitorCard {
+              screen: root.screen
               Layout.preferredWidth: Math.round(Style.baseWidgetSize * 2.625)
               Layout.fillHeight: true
             }
