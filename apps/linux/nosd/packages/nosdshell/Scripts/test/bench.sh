@@ -63,45 +63,50 @@
 #     rounds never overlap.
 #
 #   idle_* / child_proc_count / qml_warn_count
-#     Measured over one untouched window (NOSD_BENCH_IDLE_WINDOW seconds,
-#     default 5) that starts after the 6 s settle and ends before the first
-#     panel open: no IPC call of ours is in flight, the launcher is closed, and
-#     reading /proc is passive — the shell is never poked while it is sampled.
-#     The window is what makes these numbers comparable between runs: a
-#     warning or a timer that repeats forever (a hidden panel spinning, an
-#     image that keeps failing to load) shows up as a rate, not as a count that
-#     grows with how long the round happened to take.
+#     在一个不被打扰的窗口（NOSD_BENCH_IDLE_WINDOW 秒，默认 5）内测量：窗口
+#     在 6 s 稳定期之后开始，在第一次打开面板之前结束。此时没有我们的 IPC
+#     调用在途，启动器处于关闭状态，读 /proc 完全被动——采样期间不触碰 shell。
+#     窗口是这些数字能在轮次之间比较的前提：一直重复的告警或定时器（隐藏的
+#     面板还在转、图片一直加载失败）会落在有界区间里，而不是变成一个随本轮
+#     耗时增长的计数。只比较 NOSD_BENCH_IDLE_WINDOW 相同的轮次：下面每个空闲
+#     指标都是每窗口值。这里不设阈值，由调用方比较轮次。
 #
-#     idle_cpu_pct       main process CPU time over the window, as a percentage
-#                        of ONE core. /proc/<pid>/stat's utime+stime tick at
-#                        10 ms, far too coarse for a shell idling at a few
-#                        percent, so the sample is /proc/<pid>/schedstat field
-#                        1 (nanoseconds actually spent on a CPU).
-#     idle_tree_cpu_pct  the same sum over the shell process tree: the shell
-#                        plus every descendant, including helpers that only
-#                        exist for part of the window (a 1 Hz sample loop
-#                        accumulates per-pid deltas, so a short-lived child that
-#                        exits mid-window still contributes what it burned).
-#     idle_rss_mb        main process VmRSS at the end of the window.
-#     idle_pss_mb        main process Pss from smaps_rollup — shared pages split
-#                        over their users, i.e. the shell's real footprint
-#                        rather than the number that counts every shared Qt
-#                        page once per map.
-#     idle_swap_mb       main process VmSwap at the end of the window.
-#     child_proc_count   descendants of the shell (the shell itself excluded)
-#                        seen alive during the window; the maximum over the
-#                        samples, so a child that is restarted in a loop cannot
-#                        hide between two samples.
-#     qml_warn_count     WARN lines emitted by the QML layer inside the window:
-#                        `WARN scene:`, `WARN qml:` (our Logger.w),
-#                        `WARN: qs:@/qs/…` and `WARN: Process failed to start`
-#                        (a QML Process element launching a helper that is not
-#                        there, e.g. a missing cava). Qt colourises the tag, so
-#                        the line is matched after stripping SGR sequences.
-#                        Quickshell's own C++/portal noise (qt.qpa.*,
-#                        quickshell.*, polkit, the portal registration) is
-#                        environment-dependent and identical in every run, so
-#                        it is deliberately not counted.
+#     采样器在 Scripts/test/lib/bench-idle.py，夹具测试是
+#     Scripts/test/test-bench-idle.py（假 /proc 树，每轮 bench.sh 开始前都会
+#     自动跑一次）。采样口径与观察边界（轮询粒度、短命子进程、不可读文件、
+#     窗口计时起点）只在那个文件的模块文档里定义，这里不复制，避免两处漂移。
+#
+#     idle_cpu_pct       主进程在整个窗口内的 CPU 时间，按单核百分比计，对
+#                        /proc/<pid>/task/*/schedstat 第一字段（真正落在 CPU
+#                        上的纳秒数）的每个线程求和。/proc/<pid>/schedstat
+#                        只有主线程，会漏掉 QSGRenderThread 这类渲染/工作线程；
+#                        /proc/<pid>/stat 的 utime+stime 以 10 ms 为刻度，分辨
+#                        不出几个百分点的空闲负载。多线程负载可以超过 100 %。
+#     idle_tree_cpu_pct  同一套全线程求和，范围是 shell 进程树：shell 加全部
+#                        后代，每个进程/线程恰好算一次（进程领导者是 status
+#                        中 Tgid 等于自身 pid 的条目，线程不会被当成子进程再
+#                        算一遍）。每线程差值以 (pid, 进程启动时间, tid) 为键，
+#                        复用的 pid 不会继承旧基线。短命子进程见采样器文档。
+#     idle_rss_mb        窗口结束时主进程的 VmRSS。
+#     idle_pss_mb        主进程 smaps_rollup 的 Pss——共享页按使用方均摊，是
+#                        shell 的真实占用，而不是把每个共享 Qt 页按映射各算
+#                        一次的数字。
+#     idle_swap_mb       窗口结束时主进程的 VmSwap。
+#     child_proc_count   各采样时刻观测到的 shell 存活后代数（不含 shell 自身
+#                        与僵尸，线程不算进程），取采样最大值：循环重启的子进程
+#                        躲不过相邻两次采样，但完全活在两次轮询之间的子进程观测
+#                        不到。它是采样下界，不是 fork 计数。
+#     qml_warn_count     窗口起止字节偏移之间 shell 日志里 QML 层发出的完整
+#                        WARN 行：`WARN scene:`、`WARN qml:`（我们的 Logger.w）、
+#                        `WARN: qs:@/qs/…` 和 `WARN: Process failed to start`
+#                        （QML Process 元素起不来的 helper，例如缺 cava）。qs
+#                        的 stdout 和 stderr 都重定向到 $LOG，两路一起归一化；
+#                        Qt 会给标签上色，所以匹配前先去掉 ANSI SGR 序列（否则
+#                        `WARN scene:` 永远匹配不到，告警风暴会读成 0）。起始
+#                        位置在窗口偏移之前的行不计入，窗口末尾没写完的行不做
+#                        猜测。Quickshell 自己的 C++/portal 噪声（qt.qpa.*、
+#                        quickshell.*、polkit、portal 注册）随环境而定且每轮
+#                        相同，故意不计。
 #
 # Environment notes:
 #   - Same isolation as Scripts/test/verify.sh: dbus-run-session, headless
@@ -189,6 +194,12 @@ cat > "$INNER" <<'INNEREOF'
 #!/usr/bin/env bash
 set -uo pipefail
 cd "$WORK"
+
+# 每轮基准开始前在私有 guix 包环境（nosd_pkg_run）里跑一次采样器夹具测试：
+# 采样逻辑或边界退化时直接失败退出，本轮不产出任何指标行，不依赖人工记忆，
+# 也不改 lint / just 门禁。
+python3 "$REPO/Scripts/test/test-bench-idle.py" >&2 \
+  || { echo "FATAL: bench-idle 采样器夹具测试失败，本轮不产出指标" >&2; exit 1; }
 
 dbus-run-session -- bash <<'DBUSEOF'
 set -uo pipefail
@@ -284,151 +295,9 @@ sleep 6
 # spread. Echo whatever the caller set so a comparison run documents itself.
 echo "allocator env: MALLOC_CONF=${MALLOC_CONF:-<unset>} MALLOC_ARENA_MAX=${MALLOC_ARENA_MAX:-<unset>} MALLOC_MMAP_THRESHOLD_=${MALLOC_MMAP_THRESHOLD_:-<unset>}" >&2
 IDLE_WINDOW="${NOSD_BENCH_IDLE_WINDOW:-5}"
-python3 - "$QS_PID" "$IDLE_WINDOW" "$LOG" > "$WORK/idle-metrics.txt" <<'PYIDLE' || { echo "FATAL: idle sampling failed" >&2; exit 1; }
-import os, re, sys, time
-
-root_pid = int(sys.argv[1])
-window = float(sys.argv[2])
-log_path = sys.argv[3]
-
-# QML-layer warnings: the engine's own scene warnings, our Logger.w lines, the
-# `qs:@/qs/...` form Qt uses for warnings raised inside an image item, and the
-# Process element failing to launch a helper. Quickshell's C++/portal warnings
-# (qt.qpa.*, quickshell.*, polkit, the portal registration) are environment
-# noise and stay out.
-#
-# Qt colourises the tag, so "WARN scene:" never appears literally in the log:
-# the bytes are ESC[33m  WARN ESC[97m scene ESC[0m: ... Strip SGR sequences
-# before matching — matching the raw line counts zero and reports a silent
-# shell as a clean one.
-ANSI_RE = re.compile(rb"\x1b\[[0-9;]*m")
-WARN_RE = re.compile(rb"^\s*WARN (?:scene|qml):|^\s*WARN: (?:qs:@/qs/|Process failed to start)")
-
-
-def comm(pid):
-    try:
-        with open("/proc/%d/comm" % pid, "rb") as fh:
-            return fh.read().strip().decode("utf-8", "replace")
-    except OSError:
-        return "?"
-
-
-def descendants(pid):
-    """Every live descendant of pid (pid itself excluded), via ppid links."""
-    kids = {}
-    for name in os.listdir("/proc"):
-        if not name.isdigit():
-            continue
-        try:
-            with open("/proc/%s/stat" % name, "rb") as fh:
-                data = fh.read()
-            # comm carries spaces and parentheses: ppid sits after the last ')'
-            ppid = int(data[data.rfind(b")") + 2:].split()[1])
-        except (OSError, ValueError, IndexError):
-            continue
-        kids.setdefault(ppid, []).append(int(name))
-    out, stack = [], list(kids.get(pid, ()))
-    while stack:
-        p = stack.pop()
-        out.append(p)
-        stack.extend(kids.get(p, ()))
-    return out
-
-
-def cpu_ns(pid):
-    """/proc/<pid>/schedstat field 1: ns actually spent on a CPU."""
-    try:
-        with open("/proc/%d/schedstat" % pid, "rb") as fh:
-            return int(fh.read().split()[0])
-    except (OSError, ValueError, IndexError):
-        return None
-
-
-def kb(path, key):
-    try:
-        with open(path) as fh:
-            for line in fh:
-                if line.startswith(key):
-                    return float(line.split()[1]) / 1024.0
-    except OSError:
-        pass
-    return None
-
-
-start_main = cpu_ns(root_pid)
-if start_main is None:
-    sys.exit("shell pid %d has no readable schedstat" % root_pid)
-
-last = {root_pid: start_main}
-main_ns = 0
-tree_ns = 0
-max_children = 0
-child_names = []
-log_off = os.path.getsize(log_path)
-warns = 0
-
-t0 = time.monotonic()
-while True:
-    time.sleep(0.5)
-    kids = descendants(root_pid)
-    pids = [root_pid] + kids
-    if len(kids) > max_children:
-        max_children = len(kids)
-        child_names = sorted(comm(p) for p in kids)
-    cur = {}
-    for p in pids:
-        v = cpu_ns(p)
-        if v is not None:
-            cur[p] = v
-    for p, v in cur.items():
-        prev = last.get(p)
-        if prev is not None and v >= prev:
-            delta = v - prev
-            tree_ns += delta
-            if p == root_pid:
-                main_ns += delta
-    # Drop exited pids: a recycled pid would otherwise inherit a stale
-    # baseline and be credited with the new process's whole lifetime.
-    last = cur
-    if time.monotonic() >= t0 + window:
-        break
-elapsed = time.monotonic() - t0
-if elapsed <= 0:
-    sys.exit("idle window collapsed")
-
-# Everything the shell logged during the window, counting only complete lines
-# (a half-written line stays for the next read).
-with open(log_path, "rb") as fh:
-    fh.seek(log_off)
-    chunk = fh.read()
-end = chunk.rfind(b"\n")
-if end >= 0:
-    warns = sum(1 for line in chunk[:end].split(b"\n")
-                if WARN_RE.search(ANSI_RE.sub(b"", line)))
-
-# Diagnostic only (stderr): which helpers were alive during the window.
-print("idle children at max: %d %s" % (max_children, " ".join(child_names)), file=sys.stderr)
-
-status = "/proc/%d/status" % root_pid
-rss = kb(status, "VmRSS:")
-swap = kb(status, "VmSwap:")
-pss = kb("/proc/%d/smaps_rollup" % root_pid, "Pss:")
-if rss is None or swap is None or pss is None:
-    sys.exit("shell pid %d memory readback failed (rss=%s swap=%s pss=%s)"
-             % (root_pid, rss, swap, pss))
-
-pct = lambda ns: ns / (elapsed * 1e9) * 100.0
-for key, value in (
-        ("idle_cpu_pct", "%.2f" % pct(main_ns)),
-        ("idle_tree_cpu_pct", "%.2f" % pct(tree_ns)),
-        ("idle_rss_mb", "%.1f" % rss),
-        ("idle_pss_mb", "%.1f" % pss),
-        ("idle_swap_mb", "%.1f" % swap),
-        ("child_proc_count", "%d" % max_children),
-        ("qml_warn_count", "%d" % warns),
-):
-    print("%s=%s" % (key, value))
-PYIDLE
+python3 "$REPO/Scripts/test/lib/bench-idle.py" \
+  "$QS_PID" "$IDLE_WINDOW" "$LOG" > "$WORK/idle-metrics.txt" \
+  || { echo "FATAL: 空闲采样失败" >&2; exit 1; }
 echo "idle window ${IDLE_WINDOW}s: $(tr '\n' ' ' < "$WORK/idle-metrics.txt")" >&2
 
 # calibration (diagnostic only, stderr): median round trip of a no-op IPC call
