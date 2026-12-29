@@ -2,15 +2,26 @@
 # Performance benchmark for nosDshell — one invocation = one measurement round.
 #
 # Usage:
-#   Scripts/test/bench.sh            # run one round, print two metric lines
+#   Scripts/test/bench.sh            # run one round, print the metric lines
 #   NOSD_BENCH_DIR=/tmp/x Scripts/test/bench.sh
+#   NOSD_BENCH_IDLE_WINDOW=5 Scripts/test/bench.sh   # idle window seconds
 #
-# stdout carries EXACTLY two machine-parseable lines (written last, from a
-# file, so dbus-activated helper processes that inherit stdout cannot pollute
+# stdout carries EXACTLY the machine-parseable metric lines (written last, from
+# a file, so dbus-activated helper processes that inherit stdout cannot pollute
 # them; everything else goes to stderr). QS_PKG may select another Quickshell
 # package, but it must provide every QML module imported by shell.qml:
 #   metric: startup_ms = <int>
 #   metric: panel_toggle_ms = <int>
+#   metric: idle_cpu_pct = <float>
+#   metric: idle_tree_cpu_pct = <float>
+#   metric: idle_rss_mb = <float>
+#   metric: idle_pss_mb = <float>
+#   metric: idle_swap_mb = <float>
+#   metric: child_proc_count = <int>
+#   metric: qml_warn_count = <int>
+#
+# No line is printed when any measurement fails: the round exits non-zero
+# instead, so a caller can never mistake a broken run for a cheap one.
 #
 # Metric definitions (the judgement calls are deliberate, documented here):
 #
@@ -50,6 +61,47 @@
 #     Each close is polled until the crop returns to the baseline hash (the
 #     close fade holds the surface mapped briefly) plus a 0.3 s settle, so
 #     rounds never overlap.
+#
+#   idle_* / child_proc_count / qml_warn_count
+#     Measured over one untouched window (NOSD_BENCH_IDLE_WINDOW seconds,
+#     default 5) that starts after the 6 s settle and ends before the first
+#     panel open: no IPC call of ours is in flight, the launcher is closed, and
+#     reading /proc is passive — the shell is never poked while it is sampled.
+#     The window is what makes these numbers comparable between runs: a
+#     warning or a timer that repeats forever (a hidden panel spinning, an
+#     image that keeps failing to load) shows up as a rate, not as a count that
+#     grows with how long the round happened to take.
+#
+#     idle_cpu_pct       main process CPU time over the window, as a percentage
+#                        of ONE core. /proc/<pid>/stat's utime+stime tick at
+#                        10 ms, far too coarse for a shell idling at a few
+#                        percent, so the sample is /proc/<pid>/schedstat field
+#                        1 (nanoseconds actually spent on a CPU).
+#     idle_tree_cpu_pct  the same sum over the shell process tree: the shell
+#                        plus every descendant, including helpers that only
+#                        exist for part of the window (a 1 Hz sample loop
+#                        accumulates per-pid deltas, so a short-lived child that
+#                        exits mid-window still contributes what it burned).
+#     idle_rss_mb        main process VmRSS at the end of the window.
+#     idle_pss_mb        main process Pss from smaps_rollup — shared pages split
+#                        over their users, i.e. the shell's real footprint
+#                        rather than the number that counts every shared Qt
+#                        page once per map.
+#     idle_swap_mb       main process VmSwap at the end of the window.
+#     child_proc_count   descendants of the shell (the shell itself excluded)
+#                        seen alive during the window; the maximum over the
+#                        samples, so a child that is restarted in a loop cannot
+#                        hide between two samples.
+#     qml_warn_count     WARN lines emitted by the QML layer inside the window:
+#                        `WARN scene:`, `WARN qml:` (our Logger.w),
+#                        `WARN: qs:@/qs/…` and `WARN: Process failed to start`
+#                        (a QML Process element launching a helper that is not
+#                        there, e.g. a missing cava). Qt colourises the tag, so
+#                        the line is matched after stripping SGR sequences.
+#                        Quickshell's own C++/portal noise (qt.qpa.*,
+#                        quickshell.*, polkit, the portal registration) is
+#                        environment-dependent and identical in every run, so
+#                        it is deliberately not counted.
 #
 # Environment notes:
 #   - Same isolation as Scripts/test/verify.sh: dbus-run-session, headless
@@ -129,7 +181,7 @@ EOF
 # configuration instead of failing before the first metric.
 PKGS="${QS_PKG:-quickshell-nosd-git} sway dbus grim pipewire wireplumber
 font-google-noto font-google-noto-sans-cjk papirus-icon-theme adwaita-icon-theme
-qtwayland qtmultimedia qt5compat qtimageformats coreutils"
+qtwayland qtmultimedia qt5compat qtimageformats coreutils python"
 
 # --- inner script ------------------------------------------------------------
 INNER="$WORK/inner-bench.sh"
@@ -150,8 +202,19 @@ ready_sep_count() { grep -c -- '---------------------------' "$LOG" 2>/dev/null 
 # Screen-centre crop hash: the launcher is fullscreen, the crop avoids the
 # ticking bar clock, desktopWidgets are off and the wallpaper is static, so
 # the centre changes iff a panel (or its fade) is on screen.
+#
+# The hash is only produced for a screenshot that actually exists: piping grim
+# straight into md5sum would turn a failed capture into the well-known hash of
+# the empty string, which is non-empty and would make two broken captures look
+# like "the screen did not change".
 CENTER_GEOM="760,390 400x300"
-center_hash() { grim -g "$CENTER_GEOM" - 2>/dev/null | md5sum | cut -d' ' -f1; }
+center_hash() {
+  local shot="$WORK/crop.png"
+  rm -f "$shot"
+  grim -g "$CENTER_GEOM" "$shot" 2>/dev/null || return 0
+  [ -s "$shot" ] || return 0
+  md5sum < "$shot" | cut -d' ' -f1
+}
 
 # Scrub compositor-detection env inherited from the invoking session (verify.sh).
 unset NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE LABWC_PID
@@ -210,6 +273,157 @@ qs -p "$REPO" ipc call state all >/dev/null 2>&1 || { echo "FATAL: IPC not answe
 # settle: let the deferred-service Qt.callLater block + delayedInitTimer (1.5 s)
 # finish so toggle measurements run against a steady shell
 sleep 6
+
+# --- metrics 3..9: the idle window --------------------------------------------
+# Nothing in here talks to the shell: it reads /proc and the shell's own log,
+# both passively. Definitions are in the header comment.
+IDLE_WINDOW="${NOSD_BENCH_IDLE_WINDOW:-5}"
+python3 - "$QS_PID" "$IDLE_WINDOW" "$LOG" > "$WORK/idle-metrics.txt" <<'PYIDLE' || { echo "FATAL: idle sampling failed" >&2; exit 1; }
+import os, re, sys, time
+
+root_pid = int(sys.argv[1])
+window = float(sys.argv[2])
+log_path = sys.argv[3]
+
+# QML-layer warnings: the engine's own scene warnings, our Logger.w lines, the
+# `qs:@/qs/...` form Qt uses for warnings raised inside an image item, and the
+# Process element failing to launch a helper. Quickshell's C++/portal warnings
+# (qt.qpa.*, quickshell.*, polkit, the portal registration) are environment
+# noise and stay out.
+#
+# Qt colourises the tag, so "WARN scene:" never appears literally in the log:
+# the bytes are ESC[33m  WARN ESC[97m scene ESC[0m: ... Strip SGR sequences
+# before matching — matching the raw line counts zero and reports a silent
+# shell as a clean one.
+ANSI_RE = re.compile(rb"\x1b\[[0-9;]*m")
+WARN_RE = re.compile(rb"^\s*WARN (?:scene|qml):|^\s*WARN: (?:qs:@/qs/|Process failed to start)")
+
+
+def comm(pid):
+    try:
+        with open("/proc/%d/comm" % pid, "rb") as fh:
+            return fh.read().strip().decode("utf-8", "replace")
+    except OSError:
+        return "?"
+
+
+def descendants(pid):
+    """Every live descendant of pid (pid itself excluded), via ppid links."""
+    kids = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % name, "rb") as fh:
+                data = fh.read()
+            # comm carries spaces and parentheses: ppid sits after the last ')'
+            ppid = int(data[data.rfind(b")") + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        kids.setdefault(ppid, []).append(int(name))
+    out, stack = [], list(kids.get(pid, ()))
+    while stack:
+        p = stack.pop()
+        out.append(p)
+        stack.extend(kids.get(p, ()))
+    return out
+
+
+def cpu_ns(pid):
+    """/proc/<pid>/schedstat field 1: ns actually spent on a CPU."""
+    try:
+        with open("/proc/%d/schedstat" % pid, "rb") as fh:
+            return int(fh.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def kb(path, key):
+    try:
+        with open(path) as fh:
+            for line in fh:
+                if line.startswith(key):
+                    return float(line.split()[1]) / 1024.0
+    except OSError:
+        pass
+    return None
+
+
+start_main = cpu_ns(root_pid)
+if start_main is None:
+    sys.exit("shell pid %d has no readable schedstat" % root_pid)
+
+last = {root_pid: start_main}
+main_ns = 0
+tree_ns = 0
+max_children = 0
+child_names = []
+log_off = os.path.getsize(log_path)
+warns = 0
+
+t0 = time.monotonic()
+while True:
+    time.sleep(0.5)
+    kids = descendants(root_pid)
+    pids = [root_pid] + kids
+    if len(kids) > max_children:
+        max_children = len(kids)
+        child_names = sorted(comm(p) for p in kids)
+    cur = {}
+    for p in pids:
+        v = cpu_ns(p)
+        if v is not None:
+            cur[p] = v
+    for p, v in cur.items():
+        prev = last.get(p)
+        if prev is not None and v >= prev:
+            delta = v - prev
+            tree_ns += delta
+            if p == root_pid:
+                main_ns += delta
+    # Drop exited pids: a recycled pid would otherwise inherit a stale
+    # baseline and be credited with the new process's whole lifetime.
+    last = cur
+    if time.monotonic() >= t0 + window:
+        break
+elapsed = time.monotonic() - t0
+if elapsed <= 0:
+    sys.exit("idle window collapsed")
+
+# Everything the shell logged during the window, counting only complete lines
+# (a half-written line stays for the next read).
+with open(log_path, "rb") as fh:
+    fh.seek(log_off)
+    chunk = fh.read()
+end = chunk.rfind(b"\n")
+if end >= 0:
+    warns = sum(1 for line in chunk[:end].split(b"\n")
+                if WARN_RE.search(ANSI_RE.sub(b"", line)))
+
+# Diagnostic only (stderr): which helpers were alive during the window.
+print("idle children at max: %d %s" % (max_children, " ".join(child_names)), file=sys.stderr)
+
+status = "/proc/%d/status" % root_pid
+rss = kb(status, "VmRSS:")
+swap = kb(status, "VmSwap:")
+pss = kb("/proc/%d/smaps_rollup" % root_pid, "Pss:")
+if rss is None or swap is None or pss is None:
+    sys.exit("shell pid %d memory readback failed (rss=%s swap=%s pss=%s)"
+             % (root_pid, rss, swap, pss))
+
+pct = lambda ns: ns / (elapsed * 1e9) * 100.0
+for key, value in (
+        ("idle_cpu_pct", "%.2f" % pct(main_ns)),
+        ("idle_tree_cpu_pct", "%.2f" % pct(tree_ns)),
+        ("idle_rss_mb", "%.1f" % rss),
+        ("idle_pss_mb", "%.1f" % pss),
+        ("idle_swap_mb", "%.1f" % swap),
+        ("child_proc_count", "%d" % max_children),
+        ("qml_warn_count", "%d" % warns),
+):
+    print("%s=%s" % (key, value))
+PYIDLE
+echo "idle window ${IDLE_WINDOW}s: $(tr '\n' ' ' < "$WORK/idle-metrics.txt")" >&2
 
 # calibration (diagnostic only, stderr): median round trip of a no-op IPC call
 # — the fixed `qs ipc` client-process cost that every panel_toggle_ms sample
@@ -280,7 +494,16 @@ MEDIAN=$(printf '%s' "$SAMPLES" | sort -n | sed -n '2p')
 echo "panel_toggle samples(ms): $(printf '%s' "$SAMPLES" | tr '\n' ' ')median=$MEDIAN" >&2
 
 # --- metrics land in a file; the outer script owns stdout --------------------
-printf 'metric: startup_ms = %s\nmetric: panel_toggle_ms = %s\n' "$STARTUP_MS" "$MEDIAN" > "$METRICS"
+# All-or-nothing: an incomplete idle sample aborts the round instead of
+# emitting a partial metric set that a caller could read as a real result.
+[ "$(wc -l < "$WORK/idle-metrics.txt" 2>/dev/null || echo 0)" -eq 7 ] \
+  || { echo "FATAL: idle metrics incomplete — see $WORK/idle-metrics.txt" >&2; exit 1; }
+{
+  printf 'metric: startup_ms = %s\nmetric: panel_toggle_ms = %s\n' "$STARTUP_MS" "$MEDIAN"
+  while IFS='=' read -r idle_key idle_value; do
+    printf 'metric: %s = %s\n' "$idle_key" "$idle_value"
+  done < "$WORK/idle-metrics.txt"
+} > "$METRICS"
 echo "metrics written to $METRICS" >&2
 DBUSEOF
 INNEREOF
