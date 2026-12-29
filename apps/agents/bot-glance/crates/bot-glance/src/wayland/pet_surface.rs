@@ -215,12 +215,37 @@ enum VisualBackend {
         prior: Option<bot_glance_shared::pet::image::DecodedImage>,
         changed_at: Instant,
         fade_ms: u64,
+        once_until: Option<Instant>,
+        return_state: String,
+        breath_started: Instant,
     },
 }
 
+fn codex_state_name(name: &str) -> &str {
+    match name {
+        "thinking" | "result" => "review",
+        "working" => "running",
+        "success" => "jumping",
+        "error" => "failed",
+        "click" | "drag" | "whisper" => "waving",
+        "sleep" => "idle",
+        other => other,
+    }
+}
 impl VisualBackend {
     fn is_raster(&self) -> bool {
         !matches!(self, Self::Video)
+    }
+    /// 立绘包可声明固定位置（Galgame 立绘通常不参与拖拽/抛掷物理）。
+    fn fixed(&self) -> bool {
+        matches!(self, Self::Portrait { manifest, .. } if manifest.fixed)
+    }
+    /// 只有显式允许物理抛掷的立绘才进入飞行；视频与 Codex 精灵沿用旧抛掷。
+    fn allow_throw(&self) -> bool {
+        match self {
+            Self::Video | Self::Codex { .. } => true,
+            Self::Portrait { manifest, .. } => manifest.physics_throw,
+        }
     }
 }
 
@@ -657,7 +682,8 @@ impl NativePetInstance {
                 pixel_crisp,
                 ..
             } => {
-                let resolved = sheet.atlas.resolve(name).to_owned();
+                let requested = codex_state_name(name);
+                let resolved = sheet.atlas.resolve(requested).to_owned();
                 if *state != resolved {
                     if once {
                         *return_state = state.clone();
@@ -697,11 +723,22 @@ impl NativePetInstance {
                 prior,
                 changed_at,
                 fade_ms,
+                once_until,
+                return_state,
                 ..
             } => {
                 let Some(resolved) = manifest.resolve(name).map(str::to_owned) else {
                     return true;
                 };
+                if once {
+                    if once_until.is_none() {
+                        *return_state = state.clone();
+                    }
+                    *once_until =
+                        Some(Instant::now() + Duration::from_millis(manifest.click_hold_ms));
+                } else {
+                    *once_until = None;
+                }
                 if *state == resolved {
                     return true;
                 }
@@ -726,7 +763,6 @@ impl NativePetInstance {
         result
     }
 
-    #[allow(dead_code, reason = "multi-format backend scaffolding")]
     fn tick_visual(&mut self, now: Instant) {
         let mut raster = None;
         let mut restore = None;
@@ -768,15 +804,25 @@ impl NativePetInstance {
             prior,
             changed_at,
             fade_ms,
+            once_until,
+            return_state,
+            manifest,
+            state,
             ..
         } = &mut self.visual
         {
+            if once_until.is_some_and(|deadline| now >= deadline) {
+                *once_until = None;
+                restore = Some(return_state.clone());
+            }
             if prior.is_some() {
                 if now.saturating_duration_since(*changed_at) >= Duration::from_millis(*fade_ms) {
                     *prior = None;
-                } else {
-                    self.body_dirty = true;
                 }
+                self.body_dirty = true;
+            }
+            if manifest.breathing && state == "idle" {
+                self.body_dirty = true;
             }
         }
         if let Some(name) = restore {
@@ -882,6 +928,13 @@ impl NativePetInstance {
     }
 
     fn trigger_sleep(&mut self, roots: &PetRoots) -> bool {
+        if self.visual.is_raster() {
+            self.walk.stop();
+            self.flight.stop();
+            self.sleep_phase = Some(SleepPhase::Loop);
+            let _ = self.set_visual_state("sleep", false);
+            return true;
+        }
         let mut rng = default_random;
         let Some(picked) = pick_sleep_names(&self.config.entry.animations, &mut rng) else {
             return false;
@@ -906,6 +959,11 @@ impl NativePetInstance {
 
     fn trigger_wake(&mut self, roots: &PetRoots) {
         if self.sleep_phase.is_none() {
+            return;
+        }
+        if self.visual.is_raster() {
+            self.sleep_phase = None;
+            let _ = self.set_visual_state("idle", false);
             return;
         }
         let mut rng = default_random;
@@ -1040,6 +1098,9 @@ impl NativePetInstance {
             .as_secs_f64()
             .min(0.05);
         self.last_tick = now;
+        if self.visual.is_raster() {
+            self.tick_visual(now);
+        }
 
         // 1. 拉取单线程 libvpx 最新解码帧
         if let Some(player) = &self.player {
@@ -1079,6 +1140,7 @@ impl NativePetInstance {
         if let Some(started) = self.press_started {
             if !self.dragging
                 && !self.config.fixed_enabled
+                && !self.visual.fixed()
                 && started.elapsed() >= Duration::from_millis(long_press_ms)
             {
                 self.begin_drag(roots);
@@ -1129,7 +1191,9 @@ impl NativePetInstance {
             if step.at_rest {
                 self.flight.stop();
                 self.save_position(outputs);
-                if let Some(idle) = self.pick_idle_anim() {
+                if self.visual.is_raster() {
+                    let _ = self.set_visual_state("idle", false);
+                } else if let Some(idle) = self.pick_idle_anim() {
                     let _ = self.play_anim_file(roots, &idle, true);
                 }
             } else if self.config.entry.physics.flight_tilt {
@@ -1160,6 +1224,10 @@ impl NativePetInstance {
         self.walk.stop();
         self.flight.stop();
         let _ = crate::driver::revoke_lock_by_user();
+        if self.visual.is_raster() {
+            let _ = self.set_visual_state("drag", false);
+            return;
+        }
         let mut rng = default_random;
         if let Some(anim) = pick(&self.config.entry.animations.drag, None, &mut rng) {
             let anim = anim.to_owned();
@@ -1237,6 +1305,7 @@ impl NativePetInstance {
         let dy = sy - self.press_surface_xy.1;
         if !self.dragging
             && !self.config.fixed_enabled
+            && !self.visual.fixed()
             && (started.elapsed() >= Duration::from_millis(long_press_ms)
                 || dx.hypot(dy) >= DRAG_MOVE_THRESHOLD * 2.0)
         {
@@ -1319,6 +1388,13 @@ impl NativePetInstance {
         self.drag_moved = false;
 
         if was_dragging || moved {
+            // raster 后端（Codex/立绘）：无物理配置时稳定归位；显式启用抛掷的立绘
+            // 沿用现有 flight 积分器，不影响旧视频后端。
+            if self.visual.is_raster() && !self.visual.allow_throw() {
+                self.save_position(outputs);
+                let _ = self.set_visual_state("idle", false);
+                return None;
+            }
             let now_ms = self.drag_origin.elapsed().as_secs_f64() * 1000.0;
             let decision = decide_release(ReleaseInput {
                 box_pt: self.box_pos,
@@ -1359,10 +1435,14 @@ impl NativePetInstance {
             self.trigger_wake(roots);
             return None;
         }
-        let mut rng = default_random;
-        if let Some(click_anim) = pick(&self.config.entry.animations.clicks, None, &mut rng) {
-            let click_anim = click_anim.to_owned();
-            let _ = self.play_anim_file(roots, &click_anim, true);
+        if self.visual.is_raster() {
+            let _ = self.set_visual_state("click", true);
+        } else {
+            let mut rng = default_random;
+            if let Some(click_anim) = pick(&self.config.entry.animations.clicks, None, &mut rng) {
+                let click_anim = click_anim.to_owned();
+                let _ = self.play_anim_file(roots, &click_anim, true);
+            }
         }
         Some(PetWorldAction::push_ui(DaemonPush::TogglePrompt {
             pet_id: Some(self.id.clone()),
@@ -1462,7 +1542,45 @@ impl NativePetInstance {
         }
         let facing = self.facing;
         let tilt = self.tilt.deg;
-        let scale_y = self.squash.active_scale_y(Instant::now());
+        let now = Instant::now();
+        let scale_y = self
+            .squash
+            .active_scale_y(now)
+            .or_else(|| match &self.visual {
+                VisualBackend::Portrait {
+                    manifest,
+                    state,
+                    breath_started,
+                    ..
+                } if manifest.breathing && state == "idle" => Some(
+                    1.0 + 0.012
+                        * (now.saturating_duration_since(*breath_started).as_secs_f64()
+                            * std::f64::consts::TAU
+                            / 3.2)
+                            .sin()
+                            .max(0.0),
+                ),
+                _ => None,
+            });
+        let fade = match &self.visual {
+            VisualBackend::Portrait {
+                prior: Some(prior),
+                changed_at,
+                fade_ms,
+                ..
+            } if *fade_ms > 0 => {
+                let progress = now.saturating_duration_since(*changed_at).as_secs_f64()
+                    / (*fade_ms as f64 / 1000.0);
+                Some((
+                    prior.premul_bgra.as_ptr() as *mut u8,
+                    prior.width as i32,
+                    prior.height as i32,
+                    (1.0 - progress).clamp(0.0, 1.0),
+                    progress.clamp(0.0, 1.0),
+                ))
+            }
+            _ => None,
+        };
         let half = (self.metrics.half_w, self.metrics.half_h);
         let frame_ptr = self.cached_frame_argb.as_ptr() as *mut u8;
 
@@ -1490,11 +1608,47 @@ impl NativePetInstance {
             let mat = cairo::Matrix::new(
                 affine[0], affine[1], affine[2], affine[3], affine[4], affine[5],
             );
-            cr.transform(mat);
-            cr.scale(w / f64::from(fw), h / f64::from(fh));
-            if cr.set_source_surface(&src_surface, 0.0, 0.0).is_ok() {
-                cr.source().set_filter(cairo::Filter::Bilinear);
-                let _ = cr.paint();
+            if let Some((prior_ptr, prior_w, prior_h, prior_alpha, current_alpha)) = fade {
+                let prior_stride = prior_w * 4;
+                // SAFETY: prior image storage remains owned by the backend during this synchronous draw.
+                if let Ok(prior_surface) = unsafe {
+                    cairo::ImageSurface::create_for_data_unsafe(
+                        prior_ptr,
+                        cairo::Format::ARgb32,
+                        prior_w,
+                        prior_h,
+                        prior_stride,
+                    )
+                } {
+                    cr.set_operator(cairo::Operator::Over);
+                    let tr = pet_transform(facing, tilt, None);
+                    let affine = pet_transform_affine(&tr, half.0, half.1);
+                    cr.save().ok();
+                    cr.transform(cairo::Matrix::new(
+                        affine[0], affine[1], affine[2], affine[3], affine[4], affine[5],
+                    ));
+                    cr.scale(w / f64::from(prior_w), h / f64::from(prior_h));
+                    if cr.set_source_surface(&prior_surface, 0.0, 0.0).is_ok() {
+                        cr.source().set_filter(cairo::Filter::Bilinear);
+                        let _ = cr.paint_with_alpha(prior_alpha);
+                    }
+                    cr.restore().ok();
+                }
+                cr.save().ok();
+                cr.transform(mat);
+                cr.scale(w / f64::from(fw), h / f64::from(fh));
+                if cr.set_source_surface(&src_surface, 0.0, 0.0).is_ok() {
+                    cr.source().set_filter(cairo::Filter::Bilinear);
+                    let _ = cr.paint_with_alpha(current_alpha);
+                }
+                cr.restore().ok();
+            } else {
+                cr.transform(mat);
+                cr.scale(w / f64::from(fw), h / f64::from(fh));
+                if cr.set_source_surface(&src_surface, 0.0, 0.0).is_ok() {
+                    cr.source().set_filter(cairo::Filter::Bilinear);
+                    let _ = cr.paint();
+                }
             }
             drop(src_surface);
         });
@@ -1824,6 +1978,8 @@ impl NativePetWorld {
                             height: alpha.height as f64 * scale,
                         },
                     );
+                    let fade_ms = manifest.fade_ms;
+                    let breath_started = Instant::now();
                     let visual = VisualBackend::Portrait {
                         manifest,
                         images,
@@ -1831,7 +1987,10 @@ impl NativePetWorld {
                         current: image,
                         prior: None,
                         changed_at: Instant::now(),
-                        fade_ms: 0,
+                        fade_ms,
+                        once_until: None,
+                        return_state: "idle".to_owned(),
+                        breath_started,
                     };
                     (
                         PetInstanceConfig {
@@ -2027,7 +2186,9 @@ impl NativePetWorld {
             },
             Some(duration_ms.unwrap_or(BUBBLE_DURATION_MS)),
         );
-        if anim {
+        if anim && inst.visual.is_raster() {
+            let _ = inst.set_visual_state("whisper", true);
+        } else if anim {
             let mut rng = default_random;
             if let Some(slot) = inst
                 .config
@@ -2378,6 +2539,17 @@ impl NativePetWorld {
         }
     }
 
+    fn raster_work_state(state: WorkState) -> (&'static str, bool) {
+        match state {
+            WorkState::Thinking => ("thinking", false),
+            WorkState::Working => ("working", false),
+            WorkState::Result => ("result", false),
+            WorkState::Waiting => ("waiting", false),
+            WorkState::Success => ("success", true),
+            WorkState::Error => ("error", true),
+        }
+    }
+
     fn apply_work_state(
         &mut self,
         target: WorkTarget,
@@ -2392,6 +2564,9 @@ impl NativePetWorld {
             return;
         }
         let Some(next_state) = next else {
+            if inst.visual.is_raster() {
+                let _ = inst.set_visual_state("idle", false);
+            }
             if inst.bubble.work_target.is_some() {
                 inst.clear_bubble();
             }
@@ -2401,6 +2576,11 @@ impl NativePetWorld {
             return;
         }
         inst.present_work(Instant::now());
+        if inst.visual.is_raster() {
+            let (name, once) = Self::raster_work_state(next_state);
+            let _ = inst.set_visual_state(name, once);
+            return;
+        }
         let mut rng = default_random;
         if let Some(slot) = inst
             .config
@@ -3180,5 +3360,43 @@ mod tests {
         assert_eq!(layout.meme_draw_w, 0.0);
         assert!(layout.card_h < 80.0);
         assert!(layout.card_w < 160.0);
+    }
+
+    #[test]
+    fn codex_work_states_map_to_sheet_rows() {
+        assert_eq!(codex_state_name("thinking"), "review");
+        assert_eq!(codex_state_name("result"), "review");
+        assert_eq!(codex_state_name("working"), "running");
+        assert_eq!(codex_state_name("waiting"), "waiting");
+        assert_eq!(codex_state_name("success"), "jumping");
+        assert_eq!(codex_state_name("error"), "failed");
+        assert_eq!(codex_state_name("running-left"), "running-left");
+    }
+    #[test]
+    fn raster_work_states_map_to_static_portrait_slots() {
+        assert_eq!(
+            NativePetWorld::raster_work_state(WorkState::Thinking),
+            ("thinking", false)
+        );
+        assert_eq!(
+            NativePetWorld::raster_work_state(WorkState::Working),
+            ("working", false)
+        );
+        assert_eq!(
+            NativePetWorld::raster_work_state(WorkState::Result),
+            ("result", false)
+        );
+        assert_eq!(
+            NativePetWorld::raster_work_state(WorkState::Waiting),
+            ("waiting", false)
+        );
+        assert_eq!(
+            NativePetWorld::raster_work_state(WorkState::Success),
+            ("success", true)
+        );
+        assert_eq!(
+            NativePetWorld::raster_work_state(WorkState::Error),
+            ("error", true)
+        );
     }
 }
