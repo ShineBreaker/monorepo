@@ -62,7 +62,7 @@
               #:recursive? #t
               #:select? (tracked-file-predicate %source-dir)))
 
-;; Our quickshell fork (nosDshell/quickshell-nosd): upstream master
+;; Our quickshell fork (ShineBreaker/quickshell-nosd): upstream master
 ;; kept linear on top of the version 0.3.2 commit by a daily CI sync
 ;; (baseline cherry-pick; the baseline sits in .github/upstream-sync-base).
 ;; Beyond upstream it carries:
@@ -93,7 +93,7 @@
      (origin
        (method git-fetch)
        (uri (git-reference
-             (url "https://github.com/nosDshell/quickshell-nosd")
+             (url "https://github.com/ShineBreaker/quickshell-nosd")
              (commit "2cc9538ddf7167340ad3d8763bb365720a224f8c")))
        (file-name (git-file-name name version))
        (sha256

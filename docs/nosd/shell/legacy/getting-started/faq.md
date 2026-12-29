@@ -17,7 +17,7 @@ Find answers to common questions about Noctalia installation, configuration, and
 
 Noctalia v4 is packaged for NixOS, Gentoo, Fedora, Debian (including Ubuntu and PikaOS), openSUSE, and Void Linux. The `noctalia-shell` and `noctalia-shell-git` packages are no longer in the AUR, so Arch users need to build and install v4 manually. See the [Installation guide](installation.md) for details.
 
-For other distributions, install the **[quickshell-nosd fork](https://github.com/nosDshell/quickshell-nosd)** from source or your distribution's nosDshell package. The shell imports the fork-only `Quickshell.Services.Keyring` module, so the upstream `quickshell` package is not a supported runtime. See the [manual installation instructions](installation.md#manual-install) for steps.
+For other distributions, install the **[quickshell-nosd fork](https://github.com/ShineBreaker/quickshell-nosd)** from source or your distribution's nosDshell package. The shell imports the fork-only `Quickshell.Services.Keyring` module, so the upstream `quickshell` package is not a supported runtime. See the [manual installation instructions](installation.md#manual-install) for steps.
 
 </details>
 <details markdown="1">

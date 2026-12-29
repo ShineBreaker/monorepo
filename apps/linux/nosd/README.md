@@ -80,7 +80,7 @@ Wayland 平铺与滚动合成器（Niri、Hyprland、Sway 等）轻快高效，�
 ### 运行环境
 
 - **Wayland 合成器**：Niri、Hyprland、Sway、Scroll、Labwc 或 MangoWC
-- **[quickshell-nosd fork](https://github.com/nosDshell/quickshell-nosd)**：0.3.x；已发布运行时必须使用包含 `Quickshell.Services.Keyring` 的 fork，上游 `quickshell` 仅用于显式兼容性检查
+- **[quickshell-nosd fork](https://github.com/ShineBreaker/quickshell-nosd)**：0.3.x；已发布运行时必须使用包含 `Quickshell.Services.Keyring` 的 fork，上游 `quickshell` 仅用于显式兼容性检查
 - **图标主题**：推荐 Papirus 或 deepin
 - **可选命令行工具**（缺失时仅对应功能不可用）：`brightnessctl`、`ddcutil`、`wlsunset`、`wl-clipboard`、`cliphist`、`cava`、`power-profiles-daemon`、`udisksctl`，各工具用途见 [`CREDITS.md`](../../../docs/nosd/shell/CREDITS.md)
 
@@ -168,7 +168,7 @@ nosd 仓同时管理 shell 本体与全部周边主题，用一份 UI 契约保�
 | [`packages/nosd-kvantum-theme`](packages/nosd-kvantum-theme/README.md) | nosd Kvantum 主题 | `nosd` / `nosdDark`，与 shell 共用统一令牌生成 | `nosd-kvantum-theme-v*` |
 | [`packages/fcitx5-theme-nosd`](packages/fcitx5-theme-nosd/README.md) | fcitx5 主题 | `nosd` / `nosd-dark` 输入法皮肤 | `fcitx5-theme-nosd-v*` |
 
-不在本仓：[`quickshell-nosd`](https://github.com/nosDshell/quickshell-nosd)（quickshell fork，独立仓）、[`nosd-pkgs`](https://github.com/nosDshell/nosd-pkgs)（Guix channel + Nix flake 分发）。
+不在本仓：[`quickshell-nosd`](https://github.com/ShineBreaker/quickshell-nosd)（quickshell fork，独立仓）、[`nosd-pkgs`](https://github.com/nosDshell/nosd-pkgs)（Guix channel + Nix flake 分发）。
 
 ### UI 一致性契约
 

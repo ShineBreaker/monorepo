@@ -223,7 +223,7 @@ def patch_runtime_page(text, out_rel):
         replacements = [
             (
                 "For other distributions, you can install manually but will need to build **[noctalia-qs](https://github.com/noctalia-dev/noctalia-qs)** (our custom fork of Quickshell) from source - the upstream `quickshell` package from your distro's repositories will not work. See the [manual installation instructions](installation.md#manual-install) for steps.\n",
-                "For other distributions, install the **[quickshell-nosd fork](https://github.com/nosDshell/quickshell-nosd)** from source or your distribution's nosDshell package. The shell imports the fork-only `Quickshell.Services.Keyring` module, so the upstream `quickshell` package is not a supported runtime. See the [manual installation instructions](installation.md#manual-install) for steps.\n",
+                "For other distributions, install the **[quickshell-nosd fork](https://github.com/ShineBreaker/quickshell-nosd)** from source or your distribution's nosDshell package. The shell imports the fork-only `Quickshell.Services.Keyring` module, so the upstream `quickshell` package is not a supported runtime. See the [manual installation instructions](installation.md#manual-install) for steps.\n",
             ),
             (
                 "<summary><strong>Can I use noctalia-qs with other Quickshell-based projects?</strong></summary>\n",
