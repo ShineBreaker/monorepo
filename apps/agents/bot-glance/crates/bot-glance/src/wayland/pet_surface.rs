@@ -67,8 +67,8 @@ const WORK_PHRASE_INTERVAL: Duration = Duration::from_secs(7);
 const DRAG_MOVE_THRESHOLD: f64 = 8.0;
 
 /// 对齐上游 `dsh-pet`（`src/shared/whisper.ts` 与 `runtime/electron-helper/index.html`）的气泡尺寸体系：
-/// 以宠物宽度派生基准字号 `--f`，纯文字气泡紧凑横向收口，带表情包（`.has-img`）则放大配图至
-/// `7.4725 × --f`（约 `0.34 × 宠物宽`）并收窄气泡贴合图宽，呈现竖长的独立表情包气泡形态。
+/// 以宠物宽度派生基准字号 `--f`，纯文字气泡紧凑横向收口，表情包气泡直接按 `7.4725 × --f`
+/// （约 `0.34 × 宠物宽`）满幅圆角裁剪展示，不叠多余文案与外留白。
 #[derive(Clone, Copy, Debug)]
 struct BubbleMetrics {
     font_px: f64,
@@ -80,8 +80,6 @@ struct BubbleMetrics {
     min_w: f64,
     max_w: f64,
     meme_w: f64,
-    meme_radius: f64,
-    meme_gap: f64,
     shadow_pad: f64,
 }
 
@@ -101,8 +99,6 @@ impl BubbleMetrics {
             meme_w: (f * 7.4725)
                 .clamp(112.0, 168.0)
                 .min((pet_size * 0.42).max(112.0)),
-            meme_radius: (f * 0.5714).clamp(8.0, 13.0),
-            meme_gap: (f * 0.3736).clamp(6.0, 9.0),
             shadow_pad: BUBBLE_SHADOW_PAD,
         }
     }
@@ -221,6 +217,7 @@ pub struct NativePetInstance {
     bubble_pointer_xy: (f64, f64),
     cached_meme_path: Option<PathBuf>,
     cached_meme_img: Option<cairo::ImageSurface>,
+    cached_meme_edges: ((f64, f64, f64), (f64, f64, f64)),
 
     work_state: Option<WorkState>,
     work_session: Option<String>,
@@ -377,6 +374,7 @@ impl NativePetInstance {
             bubble_pointer_xy: (0.0, 0.0),
             cached_meme_path: None,
             cached_meme_img: None,
+            cached_meme_edges: ((1.0, 1.0, 1.0), (1.0, 1.0, 1.0)),
             work_state: None,
             work_session: None,
             work_phrase_cursor: 0,
@@ -1139,6 +1137,11 @@ impl NativePetInstance {
                 .as_ref()
                 .and_then(|p| std::fs::File::open(p).ok())
                 .and_then(|mut f| cairo::ImageSurface::create_from_png(&mut f).ok());
+            self.cached_meme_edges = self
+                .cached_meme_img
+                .as_mut()
+                .map(sample_meme_edge_colors)
+                .unwrap_or(((1.0, 1.0, 1.0), (1.0, 1.0, 1.0)));
         }
 
         let metrics = BubbleMetrics::for_pet(self.metrics.size);
@@ -1168,8 +1171,18 @@ impl NativePetInstance {
         }
         let bubble = self.bubble.clone();
         let meme = self.cached_meme_img.as_ref();
+        let meme_edges = self.cached_meme_edges;
         let res = self.bubble_surface.present_cairo(shm, qh, |cr, w, _h| {
-            draw_bubble_card(cr, w, layout, metrics, tail_on_top, &bubble, meme);
+            draw_bubble_card(
+                cr,
+                w,
+                layout,
+                metrics,
+                tail_on_top,
+                &bubble,
+                meme,
+                meme_edges,
+            );
         });
         if res.is_ok() {
             self.bubble_dirty = false;
@@ -1756,6 +1769,7 @@ impl NativePetWorld {
                 other_session,
                 within,
             );
+        let mut silenced = false;
         let text = if let Some(explicit) = task.filter(|t| !t.trim().is_empty()) {
             compact_bubble_text(explicit, 72)
         } else if keep_phrase {
@@ -1763,7 +1777,10 @@ impl NativePetWorld {
         } else {
             match lines::work_line(next_state) {
                 WorkLine::Custom(s) => s,
-                WorkLine::Silent => String::new(),
+                WorkLine::Silent => {
+                    silenced = true;
+                    String::new()
+                }
                 WorkLine::Default => {
                     let phrase = next_rotating_work_phrase(
                         next_state,
@@ -1784,7 +1801,11 @@ impl NativePetWorld {
         }
         let duration = next_state.is_terminal().then_some(BUBBLE_DURATION_MS);
         let mut rng = default_random;
-        let meme_name = memes::random_for_state(&inst.memes, next_state, &mut rng);
+        let meme_name = if silenced {
+            None
+        } else {
+            memes::random_for_state(&inst.memes, next_state, &mut rng)
+        };
         let meme_path = meme_name
             .as_deref()
             .and_then(|n| memes::lookup(&inst.memes, n))
@@ -1927,7 +1948,7 @@ impl NativePetWorld {
         };
         inst.set_bubble(
             BubbleContent {
-                text: entry.say_text(),
+                text: String::new(),
                 image_path: Some(entry.path),
                 image_name: Some(entry.name),
                 ..Default::default()
@@ -2203,14 +2224,28 @@ fn measure_bubble(
         (0.0, 0.0)
     };
     let has_meme = meme_draw_w > 0.0;
+    let has_progress = bubble
+        .progress
+        .as_ref()
+        .is_some_and(|p| !p.steps.is_empty());
 
-    // 带表情包时按 dsh-pet `.has-img` 紧贴图片宽度折行，形成更修长协调的竖版表情包气泡；
-    // 仅在展开多步清单时适当放宽，避免步骤标题过窄。
+    // 表情包气泡只裁剪显示表情包本身，不叠多余文案与外留白；
+    // 若当前工作态还带有可展开进度清单，则仅在图片下方保留紧凑进度栏。
+    if has_meme && !has_progress {
+        return BubbleLayout {
+            card_w: meme_draw_w,
+            card_h: meme_draw_h,
+            progress_offset_y: None,
+            meme_draw_w,
+            meme_draw_h,
+        };
+    }
+
     let max_text_w = if has_meme {
         if bubble.progress_expanded {
             meme_draw_w.max(196.0).min(m.max_w - m.pad_x * 2.0)
         } else {
-            meme_draw_w
+            (meme_draw_w - m.pad_x * 2.0).max(96.0)
         }
     } else {
         m.max_w - m.pad_x * 2.0
@@ -2222,13 +2257,9 @@ fn measure_bubble(
     if has_meme {
         content_w = content_w.max(meme_draw_w);
         content_h += meme_draw_h;
-    }
-    if !bubble.text.trim().is_empty() {
+    } else if !bubble.text.trim().is_empty() {
         let layout = make_text_layout(&cr, &bubble.text, m.font_px, false, max_text_w);
         let (tw, th) = layout.pixel_size();
-        if content_h > 0.0 {
-            content_h += m.meme_gap;
-        }
         content_w = content_w.max(f64::from(tw));
         content_h += f64::from(th);
     }
@@ -2252,8 +2283,12 @@ fn measure_bubble(
             if content_h > 0.0 {
                 content_h += 8.0;
             }
-            progress_offset_y = Some(m.pad_y + content_h);
-            content_w = content_w.max(f64::from(hw));
+            progress_offset_y = Some(if has_meme {
+                content_h
+            } else {
+                m.pad_y + content_h
+            });
+            content_w = content_w.max(f64::from(hw) + if has_meme { m.pad_x * 2.0 } else { 0.0 });
             content_h += f64::from(hh);
 
             if bubble.progress_expanded {
@@ -2266,26 +2301,34 @@ fn measure_bubble(
                     let line = format!("{glyph} {}", step.content);
                     let sl = make_text_layout(&cr, &line, 12.0, false, max_text_w);
                     let (sw, sh) = sl.pixel_size();
-                    content_w = content_w.max(f64::from(sw));
+                    content_w =
+                        content_w.max(f64::from(sw) + if has_meme { m.pad_x * 2.0 } else { 0.0 });
                     content_h += f64::from(sh) + 3.0;
                 }
             }
         }
     }
 
-    let min_card_w = if has_meme {
-        meme_draw_w + m.pad_x * 2.0
+    if has_meme {
+        let card_w = content_w.clamp(meme_draw_w, m.max_w);
+        let card_h = (content_h + m.pad_y).max(meme_draw_h);
+        BubbleLayout {
+            card_w,
+            card_h,
+            progress_offset_y,
+            meme_draw_w,
+            meme_draw_h,
+        }
     } else {
-        m.min_w
-    };
-    let card_w = (content_w + m.pad_x * 2.0).clamp(min_card_w, m.max_w);
-    let card_h = (content_h + m.pad_y * 2.0).max(38.0);
-    BubbleLayout {
-        card_w,
-        card_h,
-        progress_offset_y,
-        meme_draw_w,
-        meme_draw_h,
+        let card_w = (content_w + m.pad_x * 2.0).clamp(m.min_w, m.max_w);
+        let card_h = (content_h + m.pad_y * 2.0).max(38.0);
+        BubbleLayout {
+            card_w,
+            card_h,
+            progress_offset_y,
+            meme_draw_w,
+            meme_draw_h,
+        }
     }
 }
 
@@ -2306,6 +2349,69 @@ fn make_text_layout(
     layout
 }
 
+/// 采样表情包顶/底边缘背景色（用于气泡尾巴与表情包边缘无缝衔接，支持白底与深色全铺图）。
+fn sample_meme_edge_colors(surf: &mut cairo::ImageSurface) -> ((f64, f64, f64), (f64, f64, f64)) {
+    let default = ((1.0, 1.0, 1.0), (1.0, 1.0, 1.0));
+    let w = surf.width();
+    let h = surf.height();
+    let stride = surf.stride();
+    if w < 4 || h < 4 || stride < w * 4 {
+        return default;
+    }
+    let Ok(data) = surf.data() else {
+        return default;
+    };
+    let read_rgb = |px_x: i32, px_y: i32| -> (u8, u8, u8) {
+        let offset = (px_y * stride + px_x * 4) as usize;
+        if offset + 4 > data.len() {
+            return (255, 255, 255);
+        }
+        let word = u32::from_ne_bytes([
+            data[offset],
+            data[offset + 1],
+            data[offset + 2],
+            data[offset + 3],
+        ]);
+        (
+            ((word >> 16) & 0xff) as u8,
+            ((word >> 8) & 0xff) as u8,
+            (word & 0xff) as u8,
+        )
+    };
+
+    let corners = [
+        read_rgb(2, 2),
+        read_rgb(w - 3, 2),
+        read_rgb(2, h - 3),
+        read_rgb(w - 3, h - 3),
+    ];
+    let near_white: Vec<(u8, u8, u8)> = corners
+        .iter()
+        .copied()
+        .filter(|&(r, g, b)| r >= 238 && g >= 238 && b >= 238)
+        .collect();
+    if near_white.len() >= 2 {
+        let n = near_white.len() as f64;
+        let r = near_white.iter().map(|c| f64::from(c.0)).sum::<f64>() / (n * 255.0);
+        let g = near_white.iter().map(|c| f64::from(c.1)).sum::<f64>() / (n * 255.0);
+        let b = near_white.iter().map(|c| f64::from(c.2)).sum::<f64>() / (n * 255.0);
+        return ((r, g, b), (r, g, b));
+    }
+
+    let avg = |a: (u8, u8, u8), b: (u8, u8, u8)| -> (f64, f64, f64) {
+        (
+            (f64::from(a.0) + f64::from(b.0)) / 510.0,
+            (f64::from(a.1) + f64::from(b.1)) / 510.0,
+            (f64::from(a.2) + f64::from(b.2)) / 510.0,
+        )
+    };
+    (avg(corners[0], corners[1]), avg(corners[2], corners[3]))
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Cairo bubble renderer takes layout, metrics, orientation, content, optional meme surface, and edge colors"
+)]
 fn draw_bubble_card(
     cr: &cairo::Context,
     total_w: f64,
@@ -2314,6 +2420,7 @@ fn draw_bubble_card(
     tail_on_top: bool,
     bubble: &BubbleContent,
     meme: Option<&cairo::ImageSurface>,
+    meme_edges: ((f64, f64, f64), (f64, f64, f64)),
 ) {
     let x = ((total_w - layout.card_w) * 0.5).max(m.shadow_pad);
     let y = if tail_on_top {
@@ -2321,6 +2428,10 @@ fn draw_bubble_card(
     } else {
         m.shadow_pad
     };
+    let has_progress = bubble
+        .progress
+        .as_ref()
+        .is_some_and(|p| !p.steps.is_empty());
 
     // 柔和多层投影（无 1px 线框描边，对齐 dsh-pet 磨砂白圆泡观感）
     for (expand, dy, alpha) in [
@@ -2344,7 +2455,7 @@ fn draw_bubble_card(
         let _ = cr.fill();
     }
 
-    // 主体 + 尾巴单路径无缝填充（无描边、无半透明叠加接缝）
+    // 主体 + 尾巴单路径无缝填充：纯表情包气泡用采样到的边缘底色，文字/进度气泡用磨砂纯白
     bubble_outline_path(
         cr,
         x,
@@ -2356,41 +2467,49 @@ fn draw_bubble_card(
         m.tail_h,
         tail_on_top,
     );
-    cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+    if meme.is_some() && !has_progress {
+        let (r, g, b) = if tail_on_top {
+            meme_edges.0
+        } else {
+            meme_edges.1
+        };
+        cr.set_source_rgba(r, g, b, 1.0);
+    } else {
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+    }
     let _ = cr.fill();
 
-    let mut cur_y = y + m.pad_y;
     let max_text_w = layout.card_w - m.pad_x * 2.0;
 
-    if let Some(img) = meme {
+    let mut cur_y = if let Some(img) = meme {
+        // 直接按气泡圆角满幅裁剪绘制表情包，不显示冗余文案
         let iw = f64::from(img.width().max(1));
         let ih = f64::from(img.height().max(1));
         let draw_w = layout.meme_draw_w;
         let draw_h = layout.meme_draw_h;
         let img_x = x + (layout.card_w - draw_w) * 0.5;
         let _ = cr.save();
-        rounded_rect_path(cr, img_x, cur_y, draw_w, draw_h, m.meme_radius);
+        rounded_rect_path(cr, x, y, layout.card_w, layout.card_h, m.radius);
         cr.clip();
-        cr.translate(img_x, cur_y);
+        cr.translate(img_x, y);
         cr.scale(draw_w / iw, draw_h / ih);
         let _ = cr.set_source_surface(img, 0.0, 0.0);
         cr.source().set_filter(cairo::Filter::Bilinear);
         let _ = cr.paint();
         let _ = cr.restore();
-        cur_y += draw_h + m.meme_gap;
-    }
-
-    if !bubble.text.trim().is_empty() {
-        let text_layout = make_text_layout(cr, &bubble.text, m.font_px, false, max_text_w);
-        if meme.is_some() && text_layout.line_count() <= 1 {
-            text_layout.set_alignment(pango::Alignment::Center);
+        y + draw_h
+    } else {
+        let mut text_y = y + m.pad_y;
+        if !bubble.text.trim().is_empty() {
+            let text_layout = make_text_layout(cr, &bubble.text, m.font_px, false, max_text_w);
+            let (_, th) = text_layout.pixel_size();
+            cr.set_source_rgba(0.17, 0.17, 0.17, 0.96);
+            cr.move_to(x + m.pad_x, text_y);
+            text::show_layout(cr, &text_layout);
+            text_y += f64::from(th);
         }
-        let (_, th) = text_layout.pixel_size();
-        cr.set_source_rgba(0.17, 0.17, 0.17, 0.96);
-        cr.move_to(x + m.pad_x, cur_y);
-        text::show_layout(cr, &text_layout);
-        cur_y += f64::from(th);
-    }
+        text_y
+    };
 
     if let Some(progress) = &bubble.progress {
         if !progress.steps.is_empty() {
@@ -2516,7 +2635,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn meme_bubble_uses_dsh_pet_portrait_proportions() {
+    fn meme_bubble_crops_to_image_without_caption_text() {
         let m = BubbleMetrics::for_pet(462.0);
         // 与 dsh-pet 462px 默认宠物下的 157px 配图比例对齐（误差 < 2px）
         assert!(
@@ -2525,22 +2644,24 @@ mod tests {
             m.meme_w
         );
         let bubble = BubbleContent {
-            text: "Ciallo~ 今天也加油哦！".to_owned(),
+            text: "Ciallo~ 即使带了文案也不应在表情包气泡里撑高卡片".to_owned(),
             image_path: Some(PathBuf::from("Ciallo.png")),
             image_name: Some("Ciallo".to_owned()),
             ..Default::default()
         };
         let layout = measure_bubble(&bubble, Some((384, 384)), m);
         assert!(
-            layout.card_h > layout.card_w,
-            "meme bubble should form a taller portrait bubble (w={}, h={})",
+            (layout.card_w - m.meme_w).abs() < 0.01 && (layout.card_h - m.meme_w).abs() < 0.01,
+            "meme-only bubble should tightly crop to meme size without caption height (w={}, h={}, meme_w={})",
             layout.card_w,
-            layout.card_h
+            layout.card_h,
+            m.meme_w
         );
+        let wide = measure_bubble(&bubble, Some((384, 288)), m);
         assert!(
-            layout.card_w <= m.meme_w + m.pad_x * 2.0 + 1.0,
-            "meme bubble width should tightly hug the meme column (w={})",
-            layout.card_w
+            (wide.card_h - m.meme_w * 0.75).abs() < 1.0,
+            "non-square meme should preserve aspect ratio (h={})",
+            wide.card_h
         );
     }
 
