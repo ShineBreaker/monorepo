@@ -295,6 +295,7 @@ impl NativePetInstance {
         roots: &PetRoots,
         app_config: &Config,
         pet_cfg: PetInstanceConfig,
+        first_anim: Option<(String, PathBuf)>,
         visual: VisualBackend,
         geometry: PetFrameGeometry,
     ) -> Self {
@@ -358,7 +359,9 @@ impl NativePetInstance {
             &format!("bubble-{}", pet_cfg.id),
         );
 
-        let player = None;
+        let player = first_anim
+            .as_ref()
+            .and_then(|(_, path)| PetPlayer::play(path, EndMode::Once, None).ok());
         let memes = memes::catalog(roots, &pet_cfg.asset_root, &pet_cfg.entry.memes);
         let initial = match &visual {
             VisualBackend::Codex { current, .. } | VisualBackend::Portrait { current, .. } => {
@@ -1699,7 +1702,7 @@ impl NativePetWorld {
                 package_root: entry.root().to_path_buf(),
                 user_root: entry.root().to_path_buf(),
             };
-            let (pet_cfg, _, visual, geometry, roots) = match &entry.source {
+            let (pet_cfg, first_anim, visual, geometry, roots) = match &entry.source {
                 bot_glance_shared::pet::catalog::Source::Video(roots, pet, name, path) => (
                     (**pet).clone(),
                     Some((name.clone(), path.clone())),
@@ -1862,6 +1865,7 @@ impl NativePetWorld {
                 &roots,
                 config,
                 pet_cfg,
+                first_anim,
                 visual,
                 geometry,
             );
