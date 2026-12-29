@@ -1,0 +1,11 @@
+idle default normal stand base 待机 默认 常态 普通 站立
+think thinking ponder hmm 思考 想 疑惑
+work working busy code coding run running 工作 干活 忙碌 专注
+wait waiting ask input question 等待 询问 确认 等你
+success done happy smile yay cheer celebrate 完成 成功 开心 高兴 笑 耶
+error fail failed sad angry cry panic shock 出错 失败 错误 难过 生气 慌 惊
+result report output 汇报 结果
+click tap poke shy blush surprised 点击 戳 害羞 脸红
+drag grab lift carry 拖拽 拎起 抓
+sleep sleeping zzz nap rest 睡觉 休眠 困 睡
+whisper say talk speak chat 说话 发言 提醒

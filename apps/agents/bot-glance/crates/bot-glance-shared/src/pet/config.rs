@@ -227,7 +227,7 @@ impl Default for PositionSpec {
 }
 
 /// 单个条目（main / 未来的 pet pack）的条目级配置。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EntryConfig {
     pub animations: Animations,
     pub animation_weights: Weights,

@@ -379,6 +379,7 @@ pub struct ThrowSpace {
     pub areas: Vec<Rect>,
     pub panels: Vec<Rect>,
     pub size: f64,
+    pub height: f64,
     pub side_allow: f64,
 }
 
@@ -389,9 +390,21 @@ pub fn throw_space(
     size: f64,
     side_allow: f64,
 ) -> ThrowSpace {
+    throw_space_for_frame(areas, panels, size, size * 9. / 16., side_allow)
+}
+pub fn throw_space_for_frame(
+    areas: &[Rect],
+    panels: Option<&[Rect]>,
+    size: f64,
+    height: f64,
+    side_allow: f64,
+) -> ThrowSpace {
     let bounds = areas
         .iter()
-        .map(|area| throw_bounds_in(*area, size, side_allow))
+        .map(|area| ThrowBounds {
+            max_y: rect_bottom(area) - height,
+            ..throw_bounds_in(*area, size, side_allow)
+        })
         .collect();
     let panels = match panels {
         Some(panels) if panels.len() == areas.len() => panels.to_vec(),
@@ -402,6 +415,7 @@ pub fn throw_space(
         areas: areas.to_vec(),
         panels,
         size,
+        height,
         side_allow,
     }
 }
@@ -409,7 +423,7 @@ pub fn throw_space(
 /// 宠物当前归属哪块屏：身体中心所在屏，落在空洞里取最近（空列表 −1）。
 pub fn screen_of_box(space: &ThrowSpace, x: f64, y: f64) -> i32 {
     let cx = x + space.size / 2.0;
-    let cy = y + (space.size * 9.0) / 16.0 / 2.0;
+    let cy = y + space.height / 2.0;
     let hit = index_at_point(&space.areas, cx, cy);
     if hit >= 0 {
         hit as i32
@@ -460,7 +474,7 @@ pub fn throw_step_region(
             contacts: Vec::new(),
         };
     }
-    let height = (space.size * 9.0) / 16.0;
+    let height = space.height;
     let mut bounced = false;
     let mut hit: Option<ThrowHit> = None;
     let mut contacts = Vec::new();

@@ -1,4 +1,7 @@
 {
+  "pb.image.read": "Cannot read this image. Check file permissions.",
+  "pb.image.large": "This image is too large. Resize it and try again.",
+  "pb.image.invalid": "Invalid image. Choose a PNG, WebP or JPEG file.",
   "pb.assets.idle_empty": "animations.idle is empty",
   "pb.assets.idle_missing": "idle animation {path} is missing",
   "pb.assets.idle_non_empty": "animations.idle must contain non-empty strings",

@@ -31,7 +31,7 @@ done_toast_secs = 6
 [pet]
 enabled = true
 mode = "pet" # "pet", "badge", or "hidden"
-selected = "" # optional pet id to show; empty shows all desktop pets
+selected = "" # optional pet id to show; empty selects one available pet
 assets_dir = "" # optional directory containing config.jsonc and webm/
 layer = "overlay" # "overlay" or "top"
 default_cwd = "" # optional working directory for new pet sessions (supports ~)
@@ -115,7 +115,7 @@ pub struct PetConfig {
     /// 桌面助手形态：`"pet"`（优先原生桌宠，缺素材退回徽章）、`"badge"`（强制极简徽章）、`"hidden"`（隐藏伴侣，仅留托盘）。
     #[serde(default = "default_pet_mode")]
     pub mode: String,
-    /// 只显示指定 id 的桌宠；留空显示所有 `display` 为 desktop/both 的已配置宠物。
+    /// 只显示指定 id 的桌宠；留空自动选 1 个（不做多宠同屏）。
     pub selected: String,
     /// 显式素材目录（含 `config.jsonc` 与 `webm/`）；留空时按 DSH profile 顺序查找。
     pub assets_dir: String,
@@ -142,8 +142,32 @@ pub struct PetConfig {
     pub quota: QuotaSettings,
     /// 外部台词 JSON 文件路径；留空使用内置台词。
     pub lines_file: String,
+    /// `[pet.codex]`：Codex/Petdex 精灵表宠物的展示与行为偏好。
+    #[serde(default)]
+    pub codex: CodexPetConfig,
     /// `[pet.positions.<id>]`：指定 `monitor` 时为该显示器局部坐标，否则为相对主输出的旧全局逻辑像素。
     pub positions: BTreeMap<String, PetPosition>,
+}
+
+/// Codex/Petdex 精灵表宠物展示配置；缺省值保持轻量像素风默认。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct CodexPetConfig {
+    pub size: u32,
+    pub pixel_crisp: bool,
+    pub patrol: bool,
+    pub physics_throw: bool,
+}
+
+impl Default for CodexPetConfig {
+    fn default() -> Self {
+        Self {
+            size: 160,
+            pixel_crisp: true,
+            patrol: true,
+            physics_throw: true,
+        }
+    }
 }
 
 /// 套餐额度展示与提醒偏好；首次有效读数由运行时仅用于建立基线。
@@ -331,6 +355,7 @@ impl Default for PetConfig {
             magpie_url: String::new(),
             quota: QuotaSettings::default(),
             lines_file: String::new(),
+            codex: CodexPetConfig::default(),
             positions: BTreeMap::new(),
         }
     }
@@ -630,9 +655,8 @@ impl Config {
                 message: format!("{:?} is not \"overlay\" or \"top\"", self.pet.layer),
             });
         }
-        if !self.pet.selected.is_empty()
-            && !bot_glance_core::pet::is_valid_pet_id(&self.pet.selected)
-        {
+        check_range("pet.codex.size", self.pet.codex.size, 64, 480)?;
+        if !self.pet.selected.is_empty() && !crate::pet::catalog::valid_id(&self.pet.selected) {
             return Err(ConfigError::OutOfRange {
                 field: "pet.selected",
                 message: format!("{:?} is not a valid pet id", self.pet.selected),
@@ -747,7 +771,7 @@ impl Config {
             });
         }
         for (pet_id, position) in &self.pet.positions {
-            if !bot_glance_core::pet::is_valid_pet_id(pet_id) {
+            if !crate::pet::catalog::valid_id(pet_id) {
                 return Err(ConfigError::OutOfRange {
                     field: "pet.positions",
                     message: format!("pet id {pet_id:?} is not a valid pet id"),
@@ -928,7 +952,7 @@ pub fn save_widget_position_on_monitor(
 }
 
 fn validate_pet_position(pet_id: &str, x: i32, y: i32) -> Result<(), ConfigError> {
-    if !bot_glance_core::pet::is_valid_pet_id(pet_id) {
+    if !crate::pet::catalog::valid_id(pet_id) {
         return Err(ConfigError::OutOfRange {
             field: "pet.positions",
             message: format!("pet id {pet_id:?} is not a valid pet id"),
@@ -995,7 +1019,7 @@ pub fn save_pet_position_on_monitor(
 /// 移除某个桌宠的位置表项，保留 `[pet.positions]` 下的其它项与其它表/键。
 /// 文件不存在时什么也不做。
 pub fn clear_pet_position(path: impl AsRef<Path>, pet_id: &str) -> Result<(), ConfigError> {
-    if !bot_glance_core::pet::is_valid_pet_id(pet_id) {
+    if !crate::pet::catalog::valid_id(pet_id) {
         return Err(ConfigError::OutOfRange {
             field: "pet.positions",
             message: format!("pet id {pet_id:?} is not a valid pet id"),

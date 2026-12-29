@@ -1,4 +1,7 @@
 {
+  "pb.image.read": "无法读取图片，请检查文件权限。",
+  "pb.image.large": "图片过大，请缩小后重试。",
+  "pb.image.invalid": "图片无效，请改用 PNG、WebP 或 JPEG。",
   "pb.assets.idle_empty": "animations.idle 为空",
   "pb.assets.idle_missing": "缺少待机动画 {path}",
   "pb.assets.idle_non_empty": "animations.idle 必须是非空字符串数组",

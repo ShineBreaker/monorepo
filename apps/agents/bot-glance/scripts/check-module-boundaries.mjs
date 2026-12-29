@@ -80,6 +80,7 @@ const CORE_FORBIDDEN_SOURCE_TOKENS = [
 ];
 
 const DOMAIN_MODULES = [
+  ...["catalog","codex","paths","image","portrait"].map(name => `${SHARED_DIR}/src/pet/${name}.rs`),
   `${SHARED_DIR}/src/pet/config.rs`,
   `${SHARED_DIR}/src/pet/flow.rs`,
   `${SHARED_DIR}/src/pet/geometry.rs`,

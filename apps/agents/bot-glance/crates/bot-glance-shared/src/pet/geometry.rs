@@ -89,6 +89,110 @@ pub struct FitWindowInput {
     pub pin: Option<Rect>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PetFrameGeometry {
+    pub w: f64,
+    pub h: f64,
+    pub hit: HitRect,
+    pub top: f64,
+    pub feet: f64,
+}
+impl PetFrameGeometry {
+    pub fn video(size: f64) -> Self {
+        Self {
+            w: size,
+            h: size * 9. / 16.,
+            hit: scaled_hit_rect(size),
+            top: 0.085 * size,
+            feet: size * 9. / 16. - 0.04 * size,
+        }
+    }
+    pub fn image(w: f64, h: f64, b: HitRect) -> Self {
+        let width = (b.width + 8.).max(44.).min(w);
+        let height = (b.height + 8.).max(44.).min(h);
+        let hit = HitRect {
+            x: (b.x + (b.width - width) * 0.5).clamp(0., w - width),
+            y: (b.y + (b.height - height) * 0.5).clamp(0., h - height),
+            width,
+            height,
+        };
+        Self {
+            w,
+            h,
+            hit,
+            top: b.y,
+            feet: b.y + b.height,
+        }
+    }
+    pub fn metrics(self) -> PetMetrics {
+        PetMetrics {
+            size: self.w,
+            half_w: self.w / 2.,
+            half_h: self.h / 2.,
+            bottom_pad: self.h - self.feet,
+            side_allow: self.hit.x.min(self.w - self.hit.x - self.hit.width).max(0.),
+        }
+    }
+    pub fn reachable(self, area: Rect, pos: (f64, f64)) -> bool {
+        let (x, y, w, h) = hit_rect_i32(&self.hit);
+        let enough = |d: f64, l: i32, max: f64| {
+            let l = l as f64;
+            (d + l).min(max) - d.max(0.) >= (l / 2.).clamp(25., 44.).min(l).min(max)
+        };
+        enough((pos.0 - area.x).round() + x as f64, w, area.width)
+            && enough((pos.1 - area.y).round() + y as f64, h, area.height)
+    }
+    pub fn clamp(self, area: Rect, pos: (f64, f64)) -> (f64, f64) {
+        let b = self.hit;
+        let m = MIN_REACHABLE_PX;
+        (
+            area.x
+                + clamp_axis_or_center(
+                    pos.0 - area.x,
+                    m - b.x - b.width,
+                    area.width - b.x - m,
+                    (area.width - self.w) / 2.,
+                ),
+            area.y
+                + clamp_axis_or_center(
+                    pos.1 - area.y,
+                    m - b.y - b.height,
+                    area.height - b.y - m,
+                    (area.height - self.h) / 2.,
+                ),
+        )
+    }
+    pub fn restore(
+        self,
+        key: Option<&str>,
+        p: (i32, i32),
+        areas: &[displays::MonitorArea],
+    ) -> Option<(usize, (f64, f64))> {
+        let (x, y) = (p.0 as f64, p.1 as f64);
+        let i = if key.is_some() {
+            displays::fallback_monitor_index(areas, key)?
+        } else {
+            displays::monitor_index_for_point(
+                &displays::area_rects(areas),
+                x + self.w / 2.,
+                y + self.h / 2.,
+            )?
+        };
+        let r = areas[i].area;
+        Some((
+            i,
+            self.clamp(
+                r,
+                if key.is_some() {
+                    (r.x + x, r.y + y)
+                } else {
+                    (x, y)
+                },
+            ),
+        ))
+    }
+}
+
 /// 按宠物宽度算出盒子度量。
 pub fn derive_pet_metrics(size: f64) -> PetMetrics {
     PetMetrics {
