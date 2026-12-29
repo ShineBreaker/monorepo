@@ -790,7 +790,10 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
     signal_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     while !state.should_quit && !STOP_REQUESTED.load(Ordering::Acquire) {
-        let wl_has_companion = state.wayland.is_some();
+        let wl_fast_tick = state
+            .wayland
+            .as_ref()
+            .is_some_and(wayland::WaylandRuntime::needs_fast_tick);
         tokio::select! {
             _ = async {
                 if let Some(wl) = &state.wayland {
@@ -799,20 +802,36 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
                     std::future::pending::<()>().await;
                 }
             } => {
-                if let Some(wl) = &mut state.wayland {
-                    wl.dispatch_events();
+                let alive = state
+                    .wayland
+                    .as_mut()
+                    .is_none_or(|wl| {
+                        let ok = wl.dispatch_events();
+                        if ok {
+                            wl.render_dirty();
+                        }
+                        ok
+                    });
+                if !alive {
+                    state.wayland = None;
                 }
             }
             _ = async {
-                if wl_has_companion {
+                if wl_fast_tick {
                     frame_tick.tick().await;
                 } else {
                     std::future::pending::<()>().await;
                 }
             } => {
-                if let Some(wl) = &mut state.wayland {
-                    wl.dispatch_events();
-                    wl.tick_and_render();
+                let alive = state.wayland.as_mut().is_none_or(|wl| {
+                    let ok = wl.dispatch_events();
+                    if ok {
+                        wl.tick_and_render();
+                    }
+                    ok
+                });
+                if !alive {
+                    state.wayland = None;
                 }
                 state.refresh_cached_driver_facts();
             }

@@ -651,6 +651,22 @@ impl NativeBadge {
         }
     }
 
+    pub fn on_configure(&mut self, serial: u32, width: u32, height: u32) {
+        self.surface.on_configure(serial, width, height);
+        self.dirty = true;
+    }
+
+    pub fn needs_fast_tick(&self) -> bool {
+        self.dragging
+            || self.dirty
+            || self.press_started.is_some()
+            || self.done_clear_at.is_some()
+            || matches!(
+                self.look,
+                BadgeLook::Working | BadgeLook::Connecting | BadgeLook::NeedsInput
+            )
+    }
+
     pub fn render_if_dirty<D>(&mut self, shm: &wl_shm::WlShm, qh: &QueueHandle<D>)
     where
         D: Dispatch<wl_shm_pool::WlShmPool, ()> + Dispatch<wl_buffer::WlBuffer, ()> + 'static,

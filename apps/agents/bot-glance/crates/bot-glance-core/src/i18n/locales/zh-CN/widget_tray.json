@@ -136,7 +136,7 @@
   "wt.settings.launch_url_save": "保存并重连",
   "wt.settings.launch_url_failed": "保存启动行失败：{reason}",
   "wt.settings.default_target_title": "快捷输入默认目标",
-  "wt.settings.default_target_help": "Quick Prompt 未手动切换时使用的默认 Bot 目标。",
+  "wt.settings.default_target_help": "快捷输入未手动切换时使用的默认 Bot 目标。",
   "wt.settings.target_follow_recent": "跟随最近活跃 Bot",
   "wt.settings.target_fixed_bot": "固定默认 Bot",
   "wt.settings.target_follow_recent_summary": "跟随最近活跃 Bot",

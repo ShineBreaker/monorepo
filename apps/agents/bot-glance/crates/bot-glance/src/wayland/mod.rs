@@ -343,14 +343,34 @@ impl WaylandRuntime {
         }
     }
 
-    /// 非阻塞派发 Wayland 事件并处理完成的拖拽投放。
-    pub fn dispatch_events(&mut self) {
-        let _ = self.queue.dispatch_pending(&mut self.state);
-        let _ = self.conn.flush();
-        if let Some(guard) = self.queue.prepare_read() {
-            let _ = guard.read();
+    /// 非阻塞派发 Wayland 事件并处理完成的拖拽投放；返回 `false` 表示合成器连接已断开。
+    pub fn dispatch_events(&mut self) -> bool {
+        if let Err(err) = self.queue.dispatch_pending(&mut self.state) {
+            log::error!("wayland: dispatch_pending failed: {err}");
+            return false;
         }
-        let _ = self.queue.dispatch_pending(&mut self.state);
+        if let Err(err) = self.conn.flush() {
+            if !is_would_block(&err) {
+                log::error!("wayland: flush failed: {err}");
+                return false;
+            }
+        }
+        if let Some(guard) = self.queue.prepare_read() {
+            if let Err(err) = guard.read() {
+                if !is_would_block(&err) {
+                    log::error!("wayland: read failed: {err}");
+                    return false;
+                }
+            }
+        }
+        if let Err(err) = self.queue.dispatch_pending(&mut self.state) {
+            log::error!("wayland: post-read dispatch failed: {err}");
+            return false;
+        }
+        if let Some(err) = self.conn.protocol_error() {
+            log::error!("wayland: protocol error: {err}");
+            return false;
+        }
 
         while let Ok((text, paths)) = self.drop_rx.try_recv() {
             if text.is_some() || !paths.is_empty() {
@@ -367,6 +387,16 @@ impl WaylandRuntime {
                     let _ = self.state.actions_tx.send(act);
                 }
             }
+        }
+        true
+    }
+
+    /// 徽章静态待机或隐藏时不需要 60Hz 空转，降低空闲 CPU 唤醒。
+    pub fn needs_fast_tick(&self) -> bool {
+        match &self.state.companion {
+            Some(NativeCompanion::Pet(_)) => true,
+            Some(NativeCompanion::Badge(b)) => b.needs_fast_tick(),
+            None => false,
         }
     }
 
@@ -391,6 +421,7 @@ impl WaylandRuntime {
             Some(NativeCompanion::Badge(badge)) => badge.render_if_dirty(shm, &qh),
             None => {}
         }
+        let _ = self.conn.flush();
     }
 
     pub fn anchor_rect(&self) -> (i32, i32, i32, i32) {
@@ -833,15 +864,15 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for WaylandState {
         match &mut state.companion {
             Some(NativeCompanion::Badge(b)) => {
                 if b.surface.matches_layer(proxy) {
-                    b.surface.on_configure(serial, width, height);
+                    b.on_configure(serial, width, height);
                 }
             }
             Some(NativeCompanion::Pet(w)) => {
                 for inst in &mut w.instances {
                     if inst.body_surface.matches_layer(proxy) {
-                        inst.body_surface.on_configure(serial, width, height);
+                        inst.on_body_configure(serial, width, height);
                     } else if inst.bubble_surface.matches_layer(proxy) {
-                        inst.bubble_surface.on_configure(serial, width, height);
+                        inst.on_bubble_configure(serial, width, height);
                     }
                 }
             }
@@ -1175,6 +1206,14 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandState {
     wayland_client::event_created_child!(WaylandState, wl_data_device::WlDataDevice, [
         wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ()),
     ]);
+}
+
+fn is_would_block(err: &wayland_client::backend::WaylandError) -> bool {
+    matches!(
+        err,
+        wayland_client::backend::WaylandError::Io(io_err)
+            if io_err.kind() == std::io::ErrorKind::WouldBlock
+    )
 }
 
 fn make_pipe() -> Option<(OwnedFd, OwnedFd)> {

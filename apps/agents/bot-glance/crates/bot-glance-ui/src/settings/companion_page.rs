@@ -514,6 +514,11 @@ fn build_pet_section(
         move |_| apply(String::new())
     });
 
+    lines_entry.connect_activate({
+        let apply = Rc::clone(&apply_lines_path);
+        move |e| apply(e.text().to_string())
+    });
+
     lines_row.append(&lines_entry);
     lines_row.append(&browse_lines);
     lines_card.append(&lines_row);

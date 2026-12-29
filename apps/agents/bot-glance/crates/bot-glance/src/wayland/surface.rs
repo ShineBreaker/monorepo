@@ -34,6 +34,7 @@ pub struct LayerSurface {
     pub margin_top: i32,
     pub scale: i32,
     pub configured: bool,
+    pub awaiting_configure: bool,
     pub visible: bool,
     pub output_key: String,
     tag: String,
@@ -63,6 +64,84 @@ impl LayerSurface {
             + Dispatch<wl_region::WlRegion, ()>
             + 'static,
     {
+        Self::create_inner(
+            compositor,
+            layer_shell,
+            qh,
+            output,
+            output_key,
+            layer,
+            namespace,
+            width,
+            height,
+            scale,
+            tag,
+            true,
+        )
+    }
+
+    /// 创建初始未映射（隐藏）的层表面：首次真正显示前不发送初始空提交，避免无意义的 1×1 configure 与 unmap。
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Wayland surface construction needs compositor globals, geometry, and target output"
+    )]
+    pub fn create_hidden<D>(
+        compositor: &wl_compositor::WlCompositor,
+        layer_shell: &ZwlrLayerShellV1,
+        qh: &QueueHandle<D>,
+        output: Option<&wl_output::WlOutput>,
+        output_key: String,
+        layer: &str,
+        namespace: &str,
+        scale: i32,
+        tag: &str,
+    ) -> Self
+    where
+        D: Dispatch<wl_surface::WlSurface, ()>
+            + Dispatch<ZwlrLayerSurfaceV1, ()>
+            + Dispatch<wl_region::WlRegion, ()>
+            + 'static,
+    {
+        Self::create_inner(
+            compositor,
+            layer_shell,
+            qh,
+            output,
+            output_key,
+            layer,
+            namespace,
+            1,
+            1,
+            scale,
+            tag,
+            false,
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Internal Wayland surface constructor shares globals, geometry, target output, and initial commit state"
+    )]
+    fn create_inner<D>(
+        compositor: &wl_compositor::WlCompositor,
+        layer_shell: &ZwlrLayerShellV1,
+        qh: &QueueHandle<D>,
+        output: Option<&wl_output::WlOutput>,
+        output_key: String,
+        layer: &str,
+        namespace: &str,
+        width: i32,
+        height: i32,
+        scale: i32,
+        tag: &str,
+        initial_commit: bool,
+    ) -> Self
+    where
+        D: Dispatch<wl_surface::WlSurface, ()>
+            + Dispatch<ZwlrLayerSurfaceV1, ()>
+            + Dispatch<wl_region::WlRegion, ()>
+            + 'static,
+    {
         let surface = compositor.create_surface(qh, ());
         let wl_layer = parse_wl_layer(layer);
         let layer_surface =
@@ -77,8 +156,10 @@ impl LayerSurface {
         if surface.version() >= 3 {
             surface.set_buffer_scale(scale.max(1));
         }
-        // 首次空提交触发合成器回发 `configure`。
-        surface.commit();
+        if initial_commit {
+            // 首次空提交触发合成器回发 `configure`。
+            surface.commit();
+        }
         Self {
             surface,
             layer_surface,
@@ -89,7 +170,8 @@ impl LayerSurface {
             margin_top: 0,
             scale: scale.max(1),
             configured: false,
-            visible: true,
+            awaiting_configure: initial_commit,
+            visible: false,
             output_key,
             tag: tag.to_owned(),
         }
@@ -112,6 +194,7 @@ impl LayerSurface {
             self.logical_h = height as i32;
         }
         self.configured = true;
+        self.awaiting_configure = false;
     }
 
     pub fn on_buffer_release(&mut self, buffer: &wl_buffer::WlBuffer) {
@@ -126,10 +209,12 @@ impl LayerSurface {
         self.margin_left = left;
         self.margin_top = top;
         self.layer_surface.set_margin(top, 0, 0, left);
-        self.surface.commit();
+        if self.visible || self.configured || self.awaiting_configure {
+            self.surface.commit();
+        }
     }
 
-    /// 调整表面逻辑尺寸。
+    /// 调整表面逻辑尺寸并向合成器发起新的 configure 往返，严格遵守 `zwlr_layer_shell_v1` 协议。
     pub fn set_size(&mut self, width: i32, height: i32) {
         let w = width.max(1);
         let h = height.max(1);
@@ -139,6 +224,42 @@ impl LayerSurface {
         self.logical_w = w;
         self.logical_h = h;
         self.layer_surface.set_size(w as u32, h as u32);
+        self.configured = false;
+        self.awaiting_configure = true;
+        self.surface.commit();
+    }
+
+    /// 为下一次 `present_cairo` 对齐目标逻辑尺寸与位置：
+    /// 若表面刚从 `hide()` 恢复、尚未 configure 或目标尺寸变化，则先提交一次状态变更并等待
+    /// 合成器回发 `configure`（返回 `false`）；尺寸与 configure 完全一致时返回 `true`。
+    pub fn prepare_present(&mut self, width: i32, height: i32, left: i32, top: i32) -> bool {
+        let w = width.max(1);
+        let h = height.max(1);
+        let size_changed = self.logical_w != w || self.logical_h != h;
+        let pos_changed = self.margin_left != left || self.margin_top != top;
+
+        if size_changed {
+            self.logical_w = w;
+            self.logical_h = h;
+            self.layer_surface.set_size(w as u32, h as u32);
+        }
+        if pos_changed {
+            self.margin_left = left;
+            self.margin_top = top;
+            self.layer_surface.set_margin(top, 0, 0, left);
+        }
+
+        if !self.configured || size_changed {
+            // `zwlr_layer_shell_v1` 要求在 unmap（attach null）后或尺寸变化时先提交空/状态帧
+            // 拿到新 `configure` 并 `ack_configure`，才能附加新尺寸缓冲。
+            if !self.awaiting_configure || size_changed || pos_changed {
+                self.configured = false;
+                self.awaiting_configure = true;
+                self.surface.commit();
+            }
+            return false;
+        }
+        true
     }
 
     /// 设置输入命中矩形；`None` 表示整块表面可穿透（不拦截鼠标点击）。
@@ -160,12 +281,14 @@ impl LayerSurface {
         region.destroy();
     }
 
-    /// 隐藏表面并彻底释放 SHM 像素页（0 字节常驻）。
+    /// 隐藏表面并彻底释放 SHM 像素页（0 字节常驻）；重置 `configured` 以确保下次重显前走完整 configure。
     pub fn hide(&mut self) {
-        if !self.visible {
+        if !self.visible && !self.configured && !self.awaiting_configure {
             return;
         }
         self.visible = false;
+        self.configured = false;
+        self.awaiting_configure = false;
         self.surface.attach(None, 0, 0);
         self.surface.commit();
         self.buffers.clear();
