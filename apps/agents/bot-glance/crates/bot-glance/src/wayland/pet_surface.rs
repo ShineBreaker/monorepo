@@ -24,7 +24,7 @@ use bot_glance_shared::pet::flow::{
     decide_ended_cue_with_rng, decide_next_animation_with_rng, default_random, EndedCue,
 };
 use bot_glance_shared::pet::geometry::{
-    derive_pet_metrics, displays as gd, hit_rect_i32, scaled_hit_rect, PetFrameGeometry,
+    displays as gd, hit_rect_i32, PetFrameGeometry,
     PetMetrics, Rect,
 };
 use bot_glance_shared::pet::lines::{self, WorkLine};
@@ -62,8 +62,6 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLay
 
 const PET_NAMESPACE: &str = "bot-glance-pet";
 const BUBBLE_NAMESPACE: &str = "bot-glance-bubble";
-const BUBBLE_OVERLAP_TOP_RATIO: f64 = 0.085;
-const BUBBLE_OVERLAP_BOTTOM_RATIO: f64 = 0.040;
 const BUBBLE_SHADOW_PAD: f64 = 12.0;
 const WORK_PHRASE_INTERVAL: Duration = Duration::from_secs(6);
 const DRAG_MOVE_THRESHOLD: f64 = 8.0;
@@ -218,34 +216,12 @@ enum VisualBackend {
         prior: Option<bot_glance_shared::pet::image::DecodedImage>,
         changed_at: Instant,
         fade_ms: u64,
-        fixed: bool,
-        allow_throw: bool,
-        breathing: bool,
-    },
+                },
 }
 
 impl VisualBackend {
     fn is_raster(&self) -> bool {
         !matches!(self, Self::Video)
-    }
-    fn fixed(&self) -> bool {
-        matches!(self, Self::Portrait { fixed: true, .. })
-    }
-    fn allow_throw(&self) -> bool {
-        matches!(self, Self::Video | Self::Codex { .. })
-            || matches!(
-                self,
-                Self::Portrait {
-                    allow_throw: true,
-                    ..
-                }
-            )
-    }
-    fn state(&self) -> &str {
-        match self {
-            Self::Video => "idle",
-            Self::Codex { state, .. } | Self::Portrait { state, .. } => state,
-        }
     }
 }
 
@@ -320,7 +296,6 @@ impl NativePetInstance {
         roots: &PetRoots,
         app_config: &Config,
         pet_cfg: PetInstanceConfig,
-        first_anim: Option<(String, PathBuf)>,
         visual: VisualBackend,
         geometry: PetFrameGeometry,
     ) -> Self {
@@ -665,12 +640,6 @@ impl NativePetInstance {
         }
     }
 
-    fn set_raster(&mut self, image: bot_glance_shared::pet::image::DecodedImage) {
-        self.cached_frame_w = image.width;
-        self.cached_frame_h = image.height;
-        self.cached_frame_argb = image.premul_bgra;
-        self.body_dirty = true;
-    }
 
     fn set_visual_state(&mut self, name: &str, once: bool) -> bool {
         let mut raster = None;
@@ -756,6 +725,7 @@ impl NativePetInstance {
         result
     }
 
+#[allow(dead_code, reason="multi-format backend scaffolding")]
     fn tick_visual(&mut self, now: Instant) {
         let mut raster = None;
         let mut restore = None;
@@ -819,6 +789,7 @@ impl NativePetInstance {
         }
     }
 
+#[allow(dead_code, reason="multi-format backend scaffolding")]
     fn next_visual_deadline(&self) -> Option<Instant> {
         match &self.visual {
             VisualBackend::Video => None,
@@ -1649,7 +1620,8 @@ fn compose_raster(
     })
 }
 
-#[derive(Clone, Copy)]
+# [derive(Clone,Copy)]
+#[allow(dead_code, reason="reserved for future pet signals")]
 enum PetSignal {
     Thinking,
     Working,
@@ -1662,6 +1634,7 @@ enum PetSignal {
     Idle,
 }
 impl PetSignal {
+#[allow(dead_code, reason="multi-format backend scaffolding")]
     fn name(self) -> &'static str {
         match self {
             Self::Thinking => "thinking",
@@ -1677,6 +1650,7 @@ impl PetSignal {
     }
 }
 
+#[allow(dead_code, reason="multi-format backend scaffolding")]
 fn bubble_metrics(pet_size: f64) -> BubbleMetrics {
     let f = (pet_size * 0.0455).clamp(14.0, 21.0);
     let tail_h = (f * 0.3736).clamp(6.0, 9.0);
@@ -1727,7 +1701,7 @@ impl NativePetWorld {
                 package_root: entry.root().to_path_buf(),
                 user_root: entry.root().to_path_buf(),
             };
-            let (pet_cfg, first_anim, visual, geometry, roots) = match &entry.source {
+            let (pet_cfg, _, visual, geometry, roots) = match &entry.source {
                 bot_glance_shared::pet::catalog::Source::Video(roots, pet, name, path) => (
                     (**pet).clone(),
                     Some((name.clone(), path.clone())),
@@ -1857,9 +1831,6 @@ impl NativePetWorld {
                         prior: None,
                         changed_at: Instant::now(),
                         fade_ms: 0,
-                        fixed: false,
-                        allow_throw: false,
-                        breathing: false,
                     };
                     (
                         PetInstanceConfig {
@@ -1893,7 +1864,6 @@ impl NativePetWorld {
                 &roots,
                 config,
                 pet_cfg,
-                first_anim,
                 visual,
                 geometry,
             );
