@@ -17,13 +17,10 @@ impl BackendWindowLauncher for DshWindowLauncher {
     }
 
     fn open(&self, target: &BackendWindowTarget) -> Result<(), String> {
-        match target
+        let session_id = target
             .conversation_id
             .as_deref()
-            .filter(|id| !id.trim().is_empty())
-        {
-            Some(session_id) => dsh_frontend::open_session(&self.frontend, session_id),
-            None => dsh_frontend::open_uri(&self.frontend),
-        }
+            .filter(|id| !id.trim().is_empty());
+        dsh_frontend::launch(&self.frontend, session_id)
     }
 }

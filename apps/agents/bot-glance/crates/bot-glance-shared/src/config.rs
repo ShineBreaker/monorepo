@@ -15,7 +15,7 @@ url = "http://127.0.0.1:3080/"
 home = "~/.dsh"
 retry_max_attempts = 5
 retry_step_secs = 5
-frontend = "dsh-glance" # DSH frontend to open; currently only dsh-glance is supported
+frontend = "deepseek-harness-desktop" # main window only; use "dsh-glance" for session links
 open_on_startup = false
 
 [widget]
@@ -759,12 +759,13 @@ impl Config {
                 validate_monitor_key("pet.positions", key)?;
             }
         }
-        if !matches!(self.dsh.frontend.as_str(), "dsh-glance") {
+        if !crate::dsh_frontend::supports(&self.dsh.frontend) {
             return Err(ConfigError::OutOfRange {
                 field: "dsh.frontend",
                 message: format!(
-                    "{:?} is not a supported DSH frontend (only \"dsh-glance\")",
-                    self.dsh.frontend
+                    "{:?} is not a supported DSH frontend (expected one of: {})",
+                    self.dsh.frontend,
+                    crate::dsh_frontend::SUPPORTED.join(", ")
                 ),
             });
         }
@@ -1105,12 +1106,26 @@ mod tests {
                 0o600
             );
         }
+        assert_eq!(config.dsh.frontend, "deepseek-harness-desktop");
+        assert!(written.contains("frontend = \"deepseek-harness-desktop\""));
         assert!(written.contains("# -1 aligns to the lower-right corner"));
         assert!(written.contains("[ui]\nlanguage = \"zh-CN\""));
         // 文件里的 URL 与运行时形态一致，设置页原样读出再写回也不会产生第二种保存形态。
         assert!(written.contains("url = \"http://127.0.0.1:3080/\""));
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
+    }
+
+    #[test]
+    fn dsh_frontend_defaults_to_desktop_and_respects_explicit_glance() {
+        for document in ["", "[dsh]\nopen_on_startup = false\n"] {
+            let config = load_document(document).unwrap();
+            assert_eq!(config.dsh.frontend, "deepseek-harness-desktop");
+            assert!(!config.dsh.open_on_startup);
+        }
+        let config = load_document("[dsh]\nfrontend = \"dsh-glance\"\n").unwrap();
+        assert_eq!(config.dsh.frontend, "dsh-glance");
+        assert_out_of_range("[dsh]\nfrontend = \"other\"\n", "dsh.frontend");
     }
 
     #[test]

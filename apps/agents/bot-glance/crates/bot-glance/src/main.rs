@@ -33,7 +33,7 @@ use bot_glance_core::backend::{
 };
 use bot_glance_core::{i18n, security, ui_state};
 use bot_glance_dsh_adapter::dsh_client::{BridgeEvent, SessionEvent};
-use bot_glance_dsh_adapter::{auth, dsh_link, DshBackend, DshOptions};
+use bot_glance_dsh_adapter::{auth, DshBackend, DshOptions};
 use bot_glance_shared::config::{self, Config};
 use bot_glance_shared::ipc::{
     CliCommand, DaemonPush, ServerMessage, UiRequestKind, UiStateSnapshot,
@@ -317,39 +317,34 @@ impl DaemonState {
         }
     }
 
-    fn open_dsh_main_or_settings(&mut self) {
-        if self.dsh_main_available() {
-            self.open_dsh_uri(&dsh_link::open_uri());
-        } else {
-            self.ui_bridge.push_or_launch(
-                DaemonPush::ShowSettings {
-                    page: "backends".to_owned(),
-                },
-                &self.control_socket,
-            );
-        }
+    fn open_ui(&mut self, event: DaemonPush) -> Result<(), String> {
+        self.ui_bridge
+            .push_or_launch(event, &self.control_socket)
+            .then_some(())
+            .ok_or_else(|| i18n::t("core.cli.unavailable"))
     }
 
-    fn open_dsh_session_or_settings(&mut self, session_id: &str) {
-        if self.dsh_main_available() {
-            self.open_dsh_uri(&dsh_link::session_uri(session_id));
-        } else {
-            self.ui_bridge.push_or_launch(
-                DaemonPush::ShowSettings {
-                    page: "backends".to_owned(),
-                },
-                &self.control_socket,
-            );
+    fn open_dsh_or_settings(&mut self, session_id: Option<String>) -> Result<(), String> {
+        let router = build_window_router(&self.config);
+        if !router.is_available(BackendId::Dsh) {
+            return self.open_ui(DaemonPush::ShowSettings {
+                page: "backends".to_owned(),
+            });
         }
-    }
-
-    fn open_dsh_uri(&mut self, uri: &str) {
-        let frontend = self.config.dsh.frontend.trim().to_owned();
-        if let Err(error) = dsh_frontend::launch(&frontend, uri) {
-            log::warn!("cannot open DSH frontend {frontend:?} with {uri}: {error}");
+        let target = match session_id {
+            Some(id) => BackendWindowTarget::conversation(BackendId::Dsh, id),
+            None => BackendWindowTarget::main(BackendId::Dsh),
+        };
+        router.open(&target).inspect_err(|error| {
             if let Some(wl) = &mut self.wayland {
-                wl.announce(&error);
+                wl.announce(error);
             }
+        })
+    }
+
+    fn show_dsh_main(&mut self) {
+        if let Err(error) = self.open_dsh_or_settings(None) {
+            log::warn!("cannot open DSH frontend: {error}");
         }
     }
 
@@ -413,52 +408,43 @@ impl DaemonState {
         let mut outputs = Vec::new();
         let mut ok = true;
         for cmd in commands {
-            match cmd {
-                CliCommand::OpenMain => self.open_dsh_main_or_settings(),
-                CliCommand::OpenSettings { page } => {
-                    ok &= self.ui_bridge.push_or_launch(
-                        DaemonPush::ShowSettings {
-                            page: page.unwrap_or_else(|| "backends".to_owned()),
-                        },
-                        &self.control_socket,
-                    );
-                }
+            let result = match cmd {
+                CliCommand::OpenMain => self.open_dsh_or_settings(None),
                 CliCommand::OpenSession { session_id } => {
-                    self.open_dsh_session_or_settings(&session_id);
+                    self.open_dsh_or_settings(Some(session_id))
                 }
-                CliCommand::TogglePrompt => {
-                    let anchor = self.anchor_rect();
-                    ok &= self.ui_bridge.push_or_launch(
-                        DaemonPush::TogglePrompt {
-                            pet_id: None,
-                            anchor,
-                            text: None,
-                            paths: Vec::new(),
-                            force_open: false,
-                        },
-                        &self.control_socket,
-                    );
+                CliCommand::OpenSettings { page } => self.open_ui(DaemonPush::ShowSettings {
+                    page: page.unwrap_or_else(|| "backends".to_owned()),
+                }),
+                CliCommand::TogglePrompt => self.open_ui(DaemonPush::TogglePrompt {
+                    pet_id: None,
+                    anchor: self.anchor_rect(),
+                    text: None,
+                    paths: Vec::new(),
+                    force_open: false,
+                }),
+                CliCommand::BigBang => self.open_ui(DaemonPush::OpenBigBang {
+                    pet_id: None,
+                    anchor: self.anchor_rect(),
+                    text: None,
+                }),
+                CliCommand::Status => {
+                    outputs.push(self.status_report());
+                    continue;
                 }
-                CliCommand::BigBang => {
-                    let anchor = self.anchor_rect();
-                    ok &= self.ui_bridge.push_or_launch(
-                        DaemonPush::OpenBigBang {
-                            pet_id: None,
-                            anchor,
-                            text: None,
-                        },
-                        &self.control_socket,
-                    );
+                CliCommand::Eval { .. } => {
+                    outputs.push(i18n::t("core.cli.eval_unavailable"));
+                    continue;
                 }
-                CliCommand::Status => outputs.push(self.status_report()),
-                CliCommand::Eval { .. } => outputs.push(i18n::t("core.cli.eval_unavailable")),
                 CliCommand::Quit => {
                     self.should_quit = true;
+                    continue;
                 }
+            };
+            if let Err(error) = result {
+                ok = false;
+                outputs.push(error);
             }
-        }
-        if !ok {
-            outputs.push(i18n::t("core.cli.unavailable"));
         }
         (ok, outputs.join("\n"))
     }
@@ -478,6 +464,7 @@ impl DaemonState {
                 state,
             });
         };
+        let respond_open = |result: Result<(), String>| respond(result.is_ok(), result.err(), None);
         match request {
             UiRequestKind::GetState => respond(true, None, Some(self.ui_snapshot())),
             UiRequestKind::BackendCommand { command } => {
@@ -514,10 +501,7 @@ impl DaemonState {
                 }
                 respond(true, None, None);
             }
-            UiRequestKind::OpenDshMain => {
-                self.open_dsh_main_or_settings();
-                respond(true, None, None);
-            }
+            UiRequestKind::OpenDshMain => respond_open(self.open_dsh_or_settings(None)),
             UiRequestKind::OpenBackendWindow {
                 backend,
                 bot_id,
@@ -532,8 +516,7 @@ impl DaemonState {
                 }
             },
             UiRequestKind::OpenSession { session_id } => {
-                self.open_dsh_session_or_settings(&session_id);
-                respond(true, None, None);
+                respond_open(self.open_dsh_or_settings(Some(session_id)));
             }
             UiRequestKind::SaveLaunchUrl { text } => match auth::save_launch_url(&text) {
                 Ok(_) => {
@@ -592,7 +575,7 @@ impl DaemonState {
             CompanionAction::PushUi(push) => {
                 self.ui_bridge.push_or_launch(*push, &self.control_socket);
             }
-            CompanionAction::OpenDshMain => self.open_dsh_main_or_settings(),
+            CompanionAction::OpenDshMain => self.show_dsh_main(),
             CompanionAction::OpenBackendWindow {
                 backend,
                 bot_id,
@@ -794,14 +777,15 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
     state.sync_flags();
 
     if state.config.dsh.open_on_startup && state.dsh_main_available() {
-        state.open_dsh_main_or_settings();
+        state.show_dsh_main();
     }
 
-    if !startup_commands.is_empty() {
-        let (_, output) = state.handle_cli_commands(startup_commands);
-        if !output.is_empty() {
-            println!("{output}");
-        }
+    let (startup_ok, output) = state.handle_cli_commands(startup_commands);
+    if !startup_ok {
+        eprintln!("{output}");
+        state.should_quit = true;
+    } else if !output.is_empty() {
+        println!("{output}");
     }
 
     let mut popup_anchors = Vec::new();
@@ -921,7 +905,7 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
             }
             Some(tray_act) = tray_rx.recv() => {
                 match tray_act {
-                    TrayAction::OpenMain => state.open_dsh_main_or_settings(),
+                    TrayAction::OpenMain => state.show_dsh_main(),
                     TrayAction::QuickPrompt => { state.handle_cli_commands(vec![CliCommand::TogglePrompt]); }
                     TrayAction::BigBang => { state.handle_cli_commands(vec![CliCommand::BigBang]); }
                     TrayAction::Settings => { state.handle_cli_commands(vec![CliCommand::OpenSettings { page: None }]); }
@@ -1090,12 +1074,30 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
     state.ui_bridge.shutdown_ui();
     driver::shutdown();
     let _ = std::fs::remove_file(&control_socket);
-    ExitCode::SUCCESS
+    if startup_ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dsh_window_requires_an_enabled_backend_and_a_supported_frontend() {
+        let mut config = Config::default();
+        for frontend in dsh_frontend::SUPPORTED {
+            config.dsh.frontend = (*frontend).to_owned();
+            config.backends.dsh.enabled = false;
+            assert!(!build_window_router(&config).is_available(BackendId::Dsh));
+            config.backends.dsh.enabled = true;
+            assert!(build_window_router(&config).is_available(BackendId::Dsh));
+        }
+        config.dsh.frontend = "unsupported".to_owned();
+        assert!(!build_window_router(&config).is_available(BackendId::Dsh));
+    }
 
     #[test]
     fn cli_parses_all_supported_commands_and_rejects_unknown() {

@@ -10,6 +10,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ### Added
 
+- Default to DeepSeek Harness Desktop for DSH windows. Select `dsh-glance` in General for direct session navigation; existing explicit choices are preserved.
 - Recover active pets or the badge from the system tray without opening the DSH frontend. Automatically return an unreachable pet to a safe position after startup, a move or a display change. Re-register when the tray service restarts.
 
 ### Fixed
