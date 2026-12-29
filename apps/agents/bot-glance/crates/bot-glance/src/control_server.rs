@@ -1,8 +1,9 @@
 //! 守护进程控制套接字（`control.sock`）：
 //! 1. CLI 快捷转发（`--status`、`--open-settings`、`--toggle-prompt`、`--big-bang`、`--quit` 等，
-//!    <2ms 直达驻留守护进程，零 GTK 启动成本）；
+//!    直达驻留守护进程，不为状态查询初始化 GTK）；
 //! 2. 守护进程 ↔ 按需 GTK4 前端（`bot-glance-ui`）双向长连接与按需拉起管理。
 
+use bot_glance_core::i18n;
 use bot_glance_shared::ipc::{
     control_socket_path, CliCommand, ClientMessage, DaemonPush, ServerMessage, UiRequestKind,
 };
@@ -10,8 +11,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream as StdUnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader as TokioBufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, oneshot};
@@ -20,8 +21,10 @@ use tokio::sync::{mpsc, oneshot};
 /// 返回 `Ok(Some((ok, output)))` 表示已由现有实例处理；`Ok(None)` 表示当前没有运行中的实例。
 pub fn try_send_cli(commands: &[CliCommand]) -> Result<Option<(bool, String)>, String> {
     let path = control_socket_path();
-    let Ok(mut stream) = StdUnixStream::connect(&path) else {
-        return Ok(None);
+    let mut stream = match StdUnixStream::connect(&path) {
+        Ok(stream) => stream,
+        Err(e) if instance_absent(&e) => return Ok(None),
+        Err(e) => return Err(format!("无法连接守护进程：{e}")),
     };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -38,14 +41,22 @@ pub fn try_send_cli(commands: &[CliCommand]) -> Result<Option<(bool, String)>, S
     reader
         .read_line(&mut reply_line)
         .map_err(|e| format!("无法读取守护进程应答：{e}"))?;
-    if reply_line.trim().is_empty() {
-        return Ok(Some((true, String::new())));
-    }
+    parse_cli_reply(&reply_line).map(Some)
+}
+
+fn instance_absent(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+    )
+}
+
+fn parse_cli_reply(reply_line: &str) -> Result<(bool, String), String> {
     let reply: ServerMessage = serde_json::from_str(reply_line.trim())
-        .map_err(|e| format!("无法解析守护进程应答：{e}"))?;
+        .map_err(|e| i18n::t_args("core.cli.bad_reply", &[("error", &e.to_string())]))?;
     match reply {
-        ServerMessage::CliReply { ok, output } => Ok(Some((ok, output))),
-        _ => Ok(Some((true, String::new()))),
+        ServerMessage::CliReply { ok, output } => Ok((ok, output)),
+        _ => Err(i18n::t("core.cli.unexpected")),
     }
 }
 
@@ -54,11 +65,14 @@ pub enum ControlEvent {
     Cli {
         commands: Vec<CliCommand>,
         reply: oneshot::Sender<(bool, String)>,
+        flushed: oneshot::Receiver<()>,
     },
     UiConnected {
         tx: mpsc::UnboundedSender<ServerMessage>,
     },
-    UiDisconnected,
+    UiDisconnected {
+        tx: mpsc::UnboundedSender<ServerMessage>,
+    },
     UiRequest {
         id: u64,
         request: UiRequestKind,
@@ -76,10 +90,13 @@ pub fn bind_control_listener() -> Result<(UnixListener, PathBuf), String> {
     }
     if path.exists() {
         // 如果还能连上，说明已有实例存活，绝不能删掉它的套接字。
-        if StdUnixStream::connect(&path).is_ok() {
-            return Err(format!("已有 bot-glance 实例在运行：{}", path.display()));
+        match StdUnixStream::connect(&path) {
+            Ok(_) => return Err(format!("已有 bot-glance 实例在运行：{}", path.display())),
+            Err(e) if instance_absent(&e) => {
+                std::fs::remove_file(&path).map_err(|e| format!("无法清理旧控制套接字：{e}"))?;
+            }
+            Err(e) => return Err(format!("无法检查控制套接字：{e}")),
         }
-        let _ = std::fs::remove_file(&path);
     }
     let listener = UnixListener::bind(&path)
         .map_err(|e| format!("无法绑定控制套接字 {}：{e}", path.display()))?;
@@ -113,10 +130,12 @@ async fn handle_connection(stream: UnixStream, events: mpsc::UnboundedSender<Con
     match first_msg {
         ClientMessage::Cli { commands } => {
             let (tx, rx) = oneshot::channel();
+            let (written, flushed) = oneshot::channel();
             if events
                 .send(ControlEvent::Cli {
                     commands,
                     reply: tx,
+                    flushed,
                 })
                 .is_err()
             {
@@ -126,7 +145,9 @@ async fn handle_connection(stream: UnixStream, events: mpsc::UnboundedSender<Con
                 let reply = ServerMessage::CliReply { ok, output };
                 if let Ok(mut text) = serde_json::to_string(&reply) {
                     text.push('\n');
-                    let _ = write_half.write_all(text.as_bytes()).await;
+                    if write_half.write_all(text.as_bytes()).await.is_ok() {
+                        let _ = written.send(());
+                    }
                 }
             }
         }
@@ -164,47 +185,128 @@ async fn handle_connection(stream: UnixStream, events: mpsc::UnboundedSender<Con
                 }
             }
             writer_task.abort();
-            let _ = events.send(ControlEvent::UiDisconnected);
+            let _ = events.send(ControlEvent::UiDisconnected { tx: out_tx });
         }
         ClientMessage::UiRequest { .. } => {}
     }
 }
 
-/// 守护进程侧管理按需 UI 子进程的连接与缓冲队列。
+const MAX_PENDING: usize = 64;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(8);
+type CliSender = oneshot::Sender<(bool, String)>;
+
+/// 主循环顺带回收前端，不为每次开窗额外创建等待线程。
 #[derive(Default)]
 pub struct UiBridge {
     active_tx: Option<mpsc::UnboundedSender<ServerMessage>>,
+    children: Vec<Child>,
+    starting: Option<(u32, Instant)>,
     pending_pushes: Vec<DaemonPush>,
-    spawning: bool,
+    waiting_cli: Vec<(CliSender, String)>,
 }
 
 impl UiBridge {
     pub fn on_connected(&mut self, tx: mpsc::UnboundedSender<ServerMessage>) {
-        self.spawning = false;
-        for event in self.pending_pushes.drain(..) {
-            let _ = tx.send(ServerMessage::Push { event });
+        self.starting = None;
+        let delivered = self
+            .pending_pushes
+            .drain(..)
+            .all(|event| tx.send(ServerMessage::Push { event }).is_ok());
+        if !delivered {
+            self.fail_launch(&i18n::t("core.cli.disconnected"));
+            return;
         }
         self.active_tx = Some(tx);
+        for (reply, output) in self.waiting_cli.drain(..) {
+            let _ = reply.send((true, output));
+        }
     }
 
-    pub fn on_disconnected(&mut self) {
-        self.active_tx = None;
-        self.spawning = false;
+    pub fn on_disconnected(&mut self, tx: &mpsc::UnboundedSender<ServerMessage>) {
+        if self
+            .active_tx
+            .as_ref()
+            .is_some_and(|current| current.same_channel(tx))
+        {
+            self.active_tx = None;
+        }
     }
 
     pub fn is_connected(&self) -> bool {
-        self.active_tx.is_some()
+        self.active_tx.as_ref().is_some_and(|tx| !tx.is_closed())
     }
 
-    /// 推送仅在 UI 已打开时才需要的状态更新（不会为此拉起 UI 子进程）。
     pub fn push_if_connected(&self, event: DaemonPush) {
         if let Some(tx) = &self.active_tx {
-            let _ = tx.send(ServerMessage::Push { event });
+            if tx.send(ServerMessage::Push { event }).is_err() {
+                log::debug!("ui: state update skipped after disconnect");
+            }
         }
     }
 
-    /// 推送需要向用户展示的界面指令：若 UI 尚未运行，则立即按需拉起 `bot-glance-ui` 并排队等待握手。
-    pub fn push_or_launch(&mut self, event: DaemonPush, socket_path: &Path) {
+    fn fail_launch(&mut self, reason: &str) {
+        log::error!("ui: {reason}");
+        self.starting = None;
+        self.pending_pushes.clear();
+        for (reply, _) in self.waiting_cli.drain(..) {
+            let _ = reply.send((false, reason.to_owned()));
+        }
+    }
+
+    pub fn check_children(&mut self) {
+        let mut failure = None;
+        self.children.retain_mut(|child| {
+            let deadline = self
+                .starting
+                .filter(|(pid, _)| *pid == child.id())
+                .map(|(_, deadline)| deadline);
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if deadline.is_some() {
+                        failure = Some(i18n::t_args(
+                            "core.cli.failed",
+                            &[("status", &status.to_string())],
+                        ));
+                    } else if !status.success() {
+                        log::warn!("ui: frontend exited abnormally: {status}");
+                    }
+                    false
+                }
+                Ok(None) => {
+                    if deadline.is_some_and(|end| Instant::now() >= end) {
+                        if let Err(err) = child.kill() {
+                            log::warn!("ui: cannot stop unresponsive frontend: {err}");
+                        }
+                        failure = Some(i18n::t("core.cli.timeout"));
+                    }
+                    true
+                }
+                Err(err) => {
+                    log::warn!("ui: cannot inspect child: {err}");
+                    if deadline.is_some() {
+                        failure = Some(i18n::t_args(
+                            "core.cli.child",
+                            &[("error", &err.to_string())],
+                        ));
+                    }
+                    false
+                }
+            }
+        });
+        if let Some(reason) = failure {
+            self.fail_launch(&reason);
+        }
+    }
+
+    pub fn pending_count(&self) -> usize {
+        self.pending_pushes.len()
+    }
+
+    pub fn reply_after_registration(&mut self, reply: CliSender, output: String) {
+        self.waiting_cli.push((reply, output));
+    }
+
+    pub fn push_or_launch(&mut self, event: DaemonPush, socket_path: &Path) -> bool {
         if let Some(tx) = &self.active_tx {
             if tx
                 .send(ServerMessage::Push {
@@ -212,18 +314,28 @@ impl UiBridge {
                 })
                 .is_ok()
             {
-                return;
+                return true;
             }
             self.active_tx = None;
         }
-        self.pending_pushes.push(event);
-        if !self.spawning {
-            if spawn_ui_process(socket_path) {
-                self.spawning = true;
-            } else {
-                self.pending_pushes.clear();
+        if self.pending_pushes.len() >= MAX_PENDING {
+            log::warn!("ui: launch queue full");
+            return false;
+        }
+        if self.starting.is_none() {
+            match spawn_ui_process(socket_path) {
+                Ok(child) => {
+                    self.starting = Some((child.id(), Instant::now() + HANDSHAKE_TIMEOUT));
+                    self.children.push(child);
+                }
+                Err(err) => {
+                    self.fail_launch(&err);
+                    return false;
+                }
             }
         }
+        self.pending_pushes.push(event);
+        true
     }
 
     pub fn shutdown_ui(&mut self) {
@@ -232,47 +344,37 @@ impl UiBridge {
                 event: DaemonPush::Shutdown,
             });
         }
-        self.pending_pushes.clear();
-        self.spawning = false;
+        if let Some((pid, _)) = self.starting {
+            if let Some(child) = self.children.iter_mut().find(|c| c.id() == pid) {
+                if let Err(error) = child.kill() {
+                    log::warn!("ui: cannot stop starting child: {error}");
+                }
+            }
+            self.fail_launch(&i18n::t("core.cli.stopping"));
+        }
     }
 }
 
-/// 查找并拉起同目录下的 `bot-glance-ui`（回退 PATH），强制开启轻量化渲染环境（零 GL/Vulkan/LLVM，低 arena）。
-fn spawn_ui_process(socket_path: &Path) -> bool {
+/// 通过软件渲染避免为每个窗口初始化 GL/Vulkan 渲染器。
+fn spawn_ui_process(socket_path: &Path) -> Result<Child, String> {
     let exe = resolve_ui_binary();
-    let mut cmd = Command::new(&exe);
-    cmd.arg("--control-socket")
+    Command::new(&exe)
+        .arg("--control-socket")
         .arg(socket_path)
         .env("GDK_DISABLE", "gl,vulkan")
         .env("GSK_RENDERER", "cairo")
         .env("MALLOC_ARENA_MAX", "2")
-        .stdin(Stdio::null());
-    match cmd.spawn() {
-        Ok(child) => {
-            log::info!(
-                "ui: launched on-demand frontend {} (pid={})",
-                exe.display(),
-                child.id()
-            );
-            // 后台回收子进程防止僵尸进程（按需前端关窗 5s 后自行退出）。
-            std::thread::Builder::new()
-                .name("ui-reaper".to_owned())
-                .stack_size(128 * 1024)
-                .spawn(move || {
-                    let mut child = child;
-                    let _ = child.wait();
-                })
-                .ok();
-            true
-        }
-        Err(error) => {
-            log::error!(
-                "ui: cannot launch on-demand frontend {}: {error}",
-                exe.display()
-            );
-            false
-        }
-    }
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|e| {
+            i18n::t_args(
+                "core.cli.launch",
+                &[
+                    ("path", &exe.display().to_string()),
+                    ("error", &e.to_string()),
+                ],
+            )
+        })
 }
 
 fn resolve_ui_binary() -> PathBuf {

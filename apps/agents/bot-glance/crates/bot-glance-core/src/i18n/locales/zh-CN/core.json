@@ -1,4 +1,13 @@
 {
+  "core.cli.bad_reply": "无法解析守护进程应答：{error}",
+  "core.cli.unexpected": "守护进程返回了非 CLI 应答",
+  "core.cli.disconnected": "前端握手后立即断开",
+  "core.cli.failed": "前端注册前退出：{status}",
+  "core.cli.timeout": "前端注册超时",
+  "core.cli.child": "无法检查前端状态：{error}",
+  "core.cli.stopping": "守护进程正在退出",
+  "core.cli.launch": "无法启动前端 {path}：{error}",
+  "core.cli.unavailable": "无法打开前端，请检查 bot-glance-ui 和守护进程日志",
   "common.quota_source_usagebar": "AI UsageBar",
   "common.quota_source_magpie": "Magpie",
   "core.cli.eval_denied": "已拒绝：需设置 BOT_GLANCE_DEBUG 包含 eval（例如 BOT_GLANCE_DEBUG=1,eval）",

@@ -1,7 +1,7 @@
 //! `bot-glance` 零 GTK 常驻守护进程入口。
 //!
 //! 架构职责：
-//! - 单线程 Tokio 主循环（`new_current_thread`），常驻内存压低到 ~6–15 MiB PSS、线程 <8；
+//! - 单线程 Tokio 主循环（`new_current_thread`），按需拉起 UI 和各桌宠的解码线程；
 //! - 原生 Wayland Layer-Shell 渲染紧贴尺寸桌宠（单线程 `libvpx` VP9-alpha）或极简悬浮徽章；
 //! - 托管多后端适配器（Alma / DSH）、`bot-glance.sock` 统一驱动协议、`control.sock` 控制协议、
 //!   Linux `inotify` 配置热重载与 SNI 系统托盘；
@@ -149,20 +149,25 @@ where
 }
 
 fn main() -> ExitCode {
-    let config_path = config::config_path().unwrap_or_default();
-    let env_lookup = |key: &str| std::env::var(key).ok();
-    i18n::set_active(i18n::resolve_process_locale(&env_lookup, &config_path));
+    let init_locale = || {
+        let path = config::config_path().unwrap_or_default();
+        i18n::set_active(i18n::resolve_process_locale(
+            &|key| std::env::var(key).ok(),
+            &path,
+        ));
+    };
 
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let commands = match parse_command_line(args) {
         Ok(cmds) => cmds,
         Err(message) => {
+            init_locale();
             eprintln!("{}", message.render(i18n::active()));
             return ExitCode::FAILURE;
         }
     };
 
-    // 快路径：如果守护进程已在运行，直接经 control.sock 转发 CLI 指令并在 <2ms 内返回。
+    // 快路径：如果守护进程已在运行，直接转发指令，不重复加载配置与翻译资源。
     match control_server::try_send_cli(&commands) {
         Ok(Some((ok, output))) => {
             if !output.is_empty() {
@@ -186,6 +191,7 @@ fn main() -> ExitCode {
         }
     }
 
+    init_locale();
     debug::init_from_env();
     logging::init();
     if debug::flags().log {
@@ -367,7 +373,7 @@ impl DaemonState {
             }
         }
         self.config = next;
-        let lang = i18n::Locale::parse_tag(&self.config.ui.language).unwrap_or(i18n::Locale::ZhCn);
+        let lang = i18n::resolve_locale(&self.config.ui.language, &|key| std::env::var(key).ok());
         i18n::set_active(lang);
         if let Some(rt) = &mut self.runtime {
             let disabled = rt.apply_streams_from_config(&self.config);
@@ -402,11 +408,12 @@ impl DaemonState {
 
     fn handle_cli_commands(&mut self, commands: Vec<CliCommand>) -> (bool, String) {
         let mut outputs = Vec::new();
+        let mut ok = true;
         for cmd in commands {
             match cmd {
                 CliCommand::OpenMain => self.open_dsh_main_or_settings(),
                 CliCommand::OpenSettings { page } => {
-                    self.ui_bridge.push_or_launch(
+                    ok &= self.ui_bridge.push_or_launch(
                         DaemonPush::ShowSettings {
                             page: page.unwrap_or_else(|| "backends".to_owned()),
                         },
@@ -418,7 +425,7 @@ impl DaemonState {
                 }
                 CliCommand::TogglePrompt => {
                     let anchor = self.anchor_rect();
-                    self.ui_bridge.push_or_launch(
+                    ok &= self.ui_bridge.push_or_launch(
                         DaemonPush::TogglePrompt {
                             anchor,
                             text: None,
@@ -430,7 +437,7 @@ impl DaemonState {
                 }
                 CliCommand::BigBang => {
                     let anchor = self.anchor_rect();
-                    self.ui_bridge.push_or_launch(
+                    ok &= self.ui_bridge.push_or_launch(
                         DaemonPush::OpenBigBang { anchor, text: None },
                         &self.control_socket,
                     );
@@ -442,7 +449,10 @@ impl DaemonState {
                 }
             }
         }
-        (true, outputs.join("\n"))
+        if !ok {
+            outputs.push(i18n::t("core.cli.unavailable"));
+        }
+        (ok, outputs.join("\n"))
     }
 
     fn handle_ui_request(
@@ -837,16 +847,25 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
             }
             Some(ev) = control_rx.recv() => {
                 match ev {
-                    ControlEvent::Cli { commands, reply } => {
-                        let res = state.handle_cli_commands(commands);
-                        let _ = reply.send(res);
+                    ControlEvent::Cli { commands, reply, flushed } => {
+                        state.ui_bridge.check_children();
+                        let queued = state.ui_bridge.pending_count();
+                        let (ok, output) = state.handle_cli_commands(commands);
+                        if ok && !state.should_quit && state.ui_bridge.pending_count() > queued {
+                            state.ui_bridge.reply_after_registration(reply, output);
+                        } else {
+                            let _ = reply.send((ok, output));
+                            if state.should_quit && !matches!(tokio::time::timeout(Duration::from_secs(1), flushed).await, Ok(Ok(()))) {
+                                log::warn!("control: quit acknowledgement was not delivered");
+                            }
+                        }
                     }
                     ControlEvent::UiConnected { tx } => {
                         state.ui_bridge.on_connected(tx);
                         state.push_state_if_ui_connected();
                     }
-                    ControlEvent::UiDisconnected => {
-                        state.ui_bridge.on_disconnected();
+                    ControlEvent::UiDisconnected { tx } => {
+                        state.ui_bridge.on_disconnected(&tx);
                     }
                     ControlEvent::UiRequest { id, request, reply } => {
                         state.handle_ui_request(id, request, reply);
@@ -1028,6 +1047,7 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
                 }
             }
             _ = signal_check.tick() => {
+                state.ui_bridge.check_children();
                 if STOP_REQUESTED.load(Ordering::Acquire) {
                     log::info!("bot-glance daemon received termination signal; shutting down");
                     state.should_quit = true;

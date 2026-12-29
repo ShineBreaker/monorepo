@@ -1,4 +1,13 @@
 {
+  "core.cli.bad_reply": "Invalid daemon reply: {error}",
+  "core.cli.unexpected": "Unexpected daemon reply to CLI command",
+  "core.cli.disconnected": "Frontend disconnected during registration",
+  "core.cli.failed": "Frontend exited before registering: {status}",
+  "core.cli.timeout": "Frontend registration timed out",
+  "core.cli.child": "Cannot check frontend status: {error}",
+  "core.cli.stopping": "The daemon is shutting down",
+  "core.cli.launch": "Cannot start frontend {path}: {error}",
+  "core.cli.unavailable": "Cannot open the frontend. Check bot-glance-ui and the daemon log.",
   "common.quota_source_usagebar": "AI UsageBar",
   "common.quota_source_magpie": "Magpie",
   "core.cli.eval_denied": "Refused: requires BOT_GLANCE_DEBUG to include eval (e.g. BOT_GLANCE_DEBUG=1,eval)",
