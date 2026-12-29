@@ -36,10 +36,8 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
 
     // 顶部标题 + 右侧轻量刷新按钮（非主色，避免分散焦点）
     let header_row = GtkBox::new(Orientation::Horizontal, 12);
-    let head = page_header(
-        &i18n::t("wt.settings.nav_connection"),
-        &i18n::t("wt.settings.backends_description"),
-    );
+    header_row.set_valign(Align::Center);
+    let head = page_header(&i18n::t("wt.settings.nav_connection"));
     head.set_hexpand(true);
     header_row.append(&head);
 
@@ -48,7 +46,7 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
         &i18n::t("wt.settings.refresh_all"),
         "bg-btn-secondary",
     );
-    refresh_btn.set_valign(Align::Start);
+    refresh_btn.set_valign(Align::Center);
     refresh_btn.set_tooltip_text(Some(&i18n::t("wt.settings.refresh_all_tooltip")));
     header_row.append(&refresh_btn);
     page.append(&header_row);
@@ -69,7 +67,6 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
     let (alma_widget, alma_handles) = build_backend_card(
         BackendId::Alma,
         "Alma",
-        &i18n::t("wt.settings.backend_alma_desc"),
         ALMA_ICON_PNG,
         initial_cfg.backends.alma.enabled,
         client,
@@ -83,7 +80,6 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
     let (dsh_widget, dsh_handles) = build_backend_card(
         BackendId::Dsh,
         "DSH",
-        &i18n::t("wt.settings.backend_dsh_desc"),
         DSH_ICON_PNG,
         initial_cfg.backends.dsh.enabled,
         client,
@@ -94,10 +90,7 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
     page.append(&dsh_widget);
 
     // 唯一的「默认发送目标」卡片（合并旧版分散在各后端与底部的重复选择）
-    let target_card = section_card(
-        &i18n::t("wt.settings.default_target_title"),
-        Some(&i18n::t("wt.settings.default_target_help")),
-    );
+    let target_card = section_card(&i18n::t("wt.settings.default_target_title"));
     let target_options: Rc<RefCell<Vec<(String, String)>>> = Rc::new(RefCell::new(Vec::new()));
     let target_syncing = Rc::new(Cell::new(false));
     let target_model = StringList::new(&[&i18n::t("wt.settings.target_follow_recent")]);
@@ -217,14 +210,9 @@ pub fn build(client: &UiClient, window: &Window) -> (ScrolledWindow, super::Stat
     (wrap_scroll(&page), apply_state)
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Backend card constructor binds static branding, initial config, and IPC/error handles"
-)]
 fn build_backend_card(
     id: BackendId,
     title: &str,
-    description: &str,
     icon_png: &'static [u8],
     initial_enabled: bool,
     client: &UiClient,
@@ -236,11 +224,11 @@ fn build_backend_card(
 
     let top = GtkBox::new(Orientation::Horizontal, 12);
     top.set_valign(Align::Center);
-    top.append(&png_image(icon_png, 28));
+    top.append(&png_image(icon_png, 26));
 
-    let info = GtkBox::new(Orientation::Vertical, 2);
-    info.set_hexpand(true);
     let title_row = GtkBox::new(Orientation::Horizontal, 8);
+    title_row.set_hexpand(true);
+    title_row.set_valign(Align::Center);
     let name_lbl = Label::new(Some(title));
     name_lbl.add_css_class("bg-heading");
     title_row.append(&name_lbl);
@@ -249,13 +237,7 @@ fn build_backend_card(
     status_pill.add_css_class("bg-status-pill");
     status_pill.add_css_class("bg-status-muted");
     title_row.append(&status_pill);
-    info.append(&title_row);
-
-    let desc_lbl = Label::new(Some(description));
-    desc_lbl.add_css_class("bg-secondary");
-    desc_lbl.set_halign(Align::Start);
-    info.append(&desc_lbl);
-    top.append(&info);
+    top.append(&title_row);
 
     let switch = Switch::new();
     switch.add_css_class("bg-switch");

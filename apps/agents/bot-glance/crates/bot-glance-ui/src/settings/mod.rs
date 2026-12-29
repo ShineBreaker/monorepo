@@ -115,72 +115,39 @@ pub(crate) fn load_current_config() -> Config {
     }
 }
 
-pub(crate) fn section_card(title: &str, subtitle: Option<&str>) -> GtkBox {
+pub(crate) fn section_card(title: &str) -> GtkBox {
     let card = GtkBox::new(Orientation::Vertical, 10);
     card.add_css_class("bg-card");
     if !title.is_empty() {
-        let head = GtkBox::new(Orientation::Vertical, 2);
         let h = Label::new(Some(title));
         h.add_css_class("bg-heading");
         h.set_halign(Align::Start);
-        head.append(&h);
-        if let Some(sub) = subtitle {
-            let s = Label::new(Some(sub));
-            s.add_css_class("bg-secondary");
-            s.set_halign(Align::Start);
-            s.set_wrap(true);
-            s.set_xalign(0.0);
-            head.append(&s);
-        }
-        card.append(&head);
+        card.append(&h);
     }
     card
 }
 
-pub(crate) fn setting_row(
-    title: &str,
-    subtitle: Option<&str>,
-    control: &impl IsA<gtk4::Widget>,
-) -> GtkBox {
+pub(crate) fn setting_row(title: &str, control: &impl IsA<gtk4::Widget>) -> GtkBox {
     let row = GtkBox::new(Orientation::Horizontal, 16);
     row.add_css_class("bg-row");
     row.set_valign(Align::Center);
-    let left = GtkBox::new(Orientation::Vertical, 2);
-    left.set_hexpand(true);
-    left.set_valign(Align::Center);
     let t = Label::new(Some(title));
     t.add_css_class("bg-body");
+    t.set_hexpand(true);
     t.set_halign(Align::Start);
-    left.append(&t);
-    if let Some(sub) = subtitle {
-        let s = Label::new(Some(sub));
-        s.add_css_class("bg-secondary");
-        s.set_halign(Align::Start);
-        s.set_wrap(true);
-        s.set_xalign(0.0);
-        left.append(&s);
-    }
-    row.append(&left);
+    row.append(&t);
     control.set_valign(Align::Center);
     row.append(control);
     row
 }
 
-pub(crate) fn page_header(title: &str, subtitle: &str) -> GtkBox {
-    let head = GtkBox::new(Orientation::Vertical, 4);
-    head.set_margin_bottom(8);
+pub(crate) fn page_header(title: &str) -> GtkBox {
+    let head = GtkBox::new(Orientation::Vertical, 0);
+    head.set_margin_bottom(4);
     let t = Label::new(Some(title));
     t.add_css_class("bg-title");
     t.set_halign(Align::Start);
     head.append(&t);
-    if !subtitle.trim().is_empty() {
-        let s = Label::new(Some(subtitle));
-        s.add_css_class("bg-secondary");
-        s.set_halign(Align::Start);
-        s.set_wrap(true);
-        s.set_xalign(0.0);
-        head.append(&s);
-    }
     head
 }
 

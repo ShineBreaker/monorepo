@@ -18,10 +18,7 @@ use std::rc::Rc;
 
 pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWindow {
     let page = GtkBox::new(Orientation::Vertical, 16);
-    page.append(&page_header(
-        &i18n::t("wt.settings.nav_general_short"),
-        &i18n::t("wt.settings.general_description"),
-    ));
+    page.append(&page_header(&i18n::t("wt.settings.nav_general_short")));
 
     let feedback = Label::new(None);
     feedback.add_css_class("bg-banner-ok");
@@ -32,8 +29,8 @@ pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWi
 
     let cfg = load_current_config();
 
-    // 卡片 1：语言与启动偏好
-    let prefs_card = section_card(&i18n::t("wt.settings.language_title"), None);
+    // 卡片 1：语言与启动偏好（去掉与首行重名的卡片标题）
+    let prefs_card = section_card("");
 
     let lang_seg = GtkBox::new(Orientation::Horizontal, 2);
     lang_seg.add_css_class("bg-segmented");
@@ -60,7 +57,6 @@ pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWi
     }
     prefs_card.append(&setting_row(
         &i18n::t("wt.settings.language_title"),
-        Some(&i18n::t("wt.settings.language_live_note")),
         &lang_seg,
     ));
 
@@ -68,7 +64,7 @@ pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWi
     sep.add_css_class("bg-divider");
     prefs_card.append(&sep);
 
-    // 启动时打开 DSH 前端（不再展示只有 1 个选项的废下拉框）
+    // 启动时打开 DSH 前端
     let startup_sw = Switch::new();
     startup_sw.add_css_class("bg-switch");
     startup_sw.set_active(cfg.dsh.open_on_startup);
@@ -81,13 +77,12 @@ pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWi
     });
     prefs_card.append(&setting_row(
         &i18n::t("wt.settings.dsh_open_on_startup"),
-        None,
         &startup_sw,
     ));
     page.append(&prefs_card);
 
     // 卡片 2：路径、诊断与关于
-    let about_card = section_card(&i18n::t("wt.settings.about_title"), None);
+    let about_card = section_card(&i18n::t("wt.settings.about_title"));
 
     let cfg_path_str = config::config_path()
         .map(|p| p.display().to_string())
@@ -103,7 +98,6 @@ pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWi
     cfg_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
     about_card.append(&setting_row(
         &i18n::t("wt.settings.config_path_label"),
-        None,
         &cfg_lbl,
     ));
 
@@ -114,7 +108,6 @@ pub fn build(client: &UiClient, on_language_changed: Rc<dyn Fn()>) -> ScrolledWi
     log_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
     about_card.append(&setting_row(
         &i18n::t("wt.settings.logs_path_label"),
-        None,
         &log_lbl,
     ));
 

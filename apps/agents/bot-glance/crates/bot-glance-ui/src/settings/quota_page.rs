@@ -21,10 +21,8 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
     let page = GtkBox::new(Orientation::Vertical, 16);
 
     let header_row = GtkBox::new(Orientation::Horizontal, 12);
-    let head = page_header(
-        &i18n::t("wt.settings.nav_quota_short"),
-        &i18n::t("wt.settings.quota_page_description"),
-    );
+    header_row.set_valign(Align::Center);
+    let head = page_header(&i18n::t("wt.settings.nav_quota_short"));
     head.set_hexpand(true);
     header_row.append(&head);
 
@@ -33,7 +31,7 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
         &i18n::t("wt.settings.quota_refresh"),
         "bg-btn-secondary",
     );
-    discover_btn.set_valign(Align::Start);
+    discover_btn.set_valign(Align::Center);
     header_row.append(&discover_btn);
     page.append(&header_row);
 
@@ -47,8 +45,8 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
 
     let cfg = load_current_config();
 
-    // 卡片 1：来源、实时概览与显示目标（合并旧版 4 张零碎卡片）
-    let source_card = section_card(&i18n::t("wt.settings.quota_source_card_title"), None);
+    // 卡片 1：来源、实时概览与显示目标
+    let source_card = section_card(&i18n::t("wt.settings.quota_source_card_title"));
 
     // 紧凑实时剩余概览行（从守护进程直接预加载，不等手动点击）
     let reading_box = GtkBox::new(Orientation::Vertical, 6);
@@ -79,7 +77,6 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
     source_seg.append(&usagebar_btn);
     source_card.append(&setting_row(
         &i18n::t("wt.settings.quota_source"),
-        Some(&i18n::t("wt.settings.quota_source_note")),
         &source_seg,
     ));
 
@@ -153,7 +150,6 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
     });
     source_card.append(&setting_row(
         &i18n::t("wt.settings.balance_enabled"),
-        Some(&i18n::t("wt.settings.balance_enabled_note")),
         &show_switch,
     ));
 
@@ -184,16 +180,12 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
     });
     source_card.append(&setting_row(
         &i18n::t("wt.settings.quota_display"),
-        Some(&i18n::t("wt.settings.quota_display_note")),
         &display_dd,
     ));
     page.append(&source_card);
 
-    // 卡片 2：提醒规则（关注范围 + 低额阈值 + 3 个清晰开关）
-    let rules_card = section_card(
-        &i18n::t("wt.settings.quota_timing_title"),
-        Some(&i18n::t("wt.settings.quota_first_note")),
-    );
+    // 卡片 2：提醒规则（关注范围 + 低额阈值 + 3 个开关）
+    let rules_card = section_card(&i18n::t("wt.settings.quota_timing_title"));
 
     let watch_seg = GtkBox::new(Orientation::Horizontal, 2);
     watch_seg.add_css_class("bg-segmented");
@@ -241,7 +233,6 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
     watch_seg.append(&watch_follow_btn);
     rules_card.append(&setting_row(
         &i18n::t("wt.settings.quota_watch"),
-        None,
         &watch_seg,
     ));
 
@@ -281,7 +272,6 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
     });
     rules_card.append(&setting_row(
         &i18n::t("wt.settings.quota_thresholds"),
-        Some(&i18n::t("wt.settings.quota_thresholds_note")),
         &thresh_entry,
     ));
 
@@ -289,23 +279,20 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
     sep.add_css_class("bg-divider");
     rules_card.append(&sep);
 
-    for (title, note, initial, setter) in [
+    for (title, initial, setter) in [
         (
             i18n::t("wt.settings.quota_any_empty"),
-            i18n::t("wt.settings.quota_any_empty_note"),
             cfg.pet.quota.any_empty,
             (|c: &mut bot_glance_shared::config::Config, v: bool| c.pet.quota.any_empty = v)
                 as fn(&mut bot_glance_shared::config::Config, bool),
         ),
         (
             i18n::t("wt.settings.quota_all_empty"),
-            i18n::t("wt.settings.quota_all_empty_note"),
             cfg.pet.quota.all_empty,
             |c, v| c.pet.quota.all_empty = v,
         ),
         (
             i18n::t("wt.settings.quota_full"),
-            i18n::t("wt.settings.quota_full_note"),
             cfg.pet.quota.full,
             |c, v| c.pet.quota.full = v,
         ),
@@ -322,7 +309,7 @@ pub fn build(client: &UiClient) -> (ScrolledWindow, super::StateRefreshFn) {
             }
             glib::Propagation::Proceed
         });
-        rules_card.append(&setting_row(&title, Some(&note), &sw));
+        rules_card.append(&setting_row(&title, &sw));
     }
     page.append(&rules_card);
 

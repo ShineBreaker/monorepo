@@ -40,10 +40,7 @@ const LINES_TEMPLATE_JSON: &str = r#"{
 
 pub fn build(client: &UiClient, window: &Window) -> ScrolledWindow {
     let page = GtkBox::new(Orientation::Vertical, 16);
-    page.append(&page_header(
-        &i18n::t("wt.settings.nav_companion"),
-        &i18n::t("wt.settings.form_live_note"),
-    ));
+    page.append(&page_header(&i18n::t("wt.settings.nav_companion")));
 
     let feedback = Label::new(None);
     feedback.add_css_class("bg-banner-err");
@@ -57,7 +54,7 @@ pub fn build(client: &UiClient, window: &Window) -> ScrolledWindow {
     let initial_mode = cfg.pet.resolved_mode();
 
     // 1. 形态分段切换器（桌面宠物 | 极简徽章 | 隐藏）
-    let mode_card = section_card(&i18n::t("wt.settings.form_title"), None);
+    let mode_card = section_card(&i18n::t("wt.settings.form_title"));
     let seg = GtkBox::new(Orientation::Horizontal, 2);
     seg.add_css_class("bg-segmented");
     seg.set_homogeneous(true);
@@ -143,7 +140,7 @@ fn build_pet_section(
     let wrap = GtkBox::new(Orientation::Vertical, 16);
 
     // 卡片 A：形象、图层与素材
-    let appearance = section_card(&i18n::t("wt.settings.pet_title"), None);
+    let appearance = section_card(&i18n::t("wt.settings.pet_title"));
 
     // 已安装形象选择（只有 ≥2 个形象时才显示「自动（全部）」）
     let installed_pets: Vec<(String, String)> = bot_glance_shared::pet::asset_roots(cfg)
@@ -194,11 +191,7 @@ fn build_pet_section(
                 }
             }
         });
-        appearance.append(&setting_row(
-            &i18n::t("wt.settings.pets_title"),
-            None,
-            &dropdown,
-        ));
+        appearance.append(&setting_row(&i18n::t("wt.settings.pets_title"), &dropdown));
     }
 
     // 桌宠图层（人类语言，不暴露 overlay/top 内部词）
@@ -247,7 +240,6 @@ fn build_pet_section(
     layer_seg.append(&top_btn);
     appearance.append(&setting_row(
         &i18n::t("wt.settings.pet_layer_title"),
-        None,
         &layer_seg,
     ));
 
@@ -390,11 +382,8 @@ fn build_pet_section(
 
     wrap.append(&appearance);
 
-    // 卡片 B：台词包（合并旧版独立空洞的「台词包」页，支持浏览 + 一键导出合法模板 JSON）
-    let lines_card = section_card(
-        &i18n::t("wt.settings.lines_title"),
-        Some(&i18n::t("wt.settings.lines_note")),
-    );
+    // 卡片 B：台词包（支持浏览 + 一键导出合法模板 JSON）
+    let lines_card = section_card(&i18n::t("wt.settings.lines_title"));
     let lines_row = GtkBox::new(Orientation::Horizontal, 8);
     let lines_entry = Entry::new();
     lines_entry.add_css_class("bg-entry");
@@ -539,7 +528,7 @@ fn build_badge_section(
     window: &Window,
     feedback: &Label,
 ) -> GtkBox {
-    let card = section_card(&i18n::t("wt.settings.widget_title"), None);
+    let card = section_card(&i18n::t("wt.settings.widget_title"));
 
     // 尺寸 SpinButton
     let size_spin = SpinButton::with_range(36.0, 96.0, 4.0);
@@ -559,7 +548,6 @@ fn build_badge_section(
     });
     card.append(&setting_row(
         &i18n::t("wt.settings.widget_size"),
-        None,
         &size_spin,
     ));
 
@@ -594,7 +582,6 @@ fn build_badge_section(
     opacity_box.append(&opacity_lbl);
     card.append(&setting_row(
         &i18n::t("wt.settings.widget_opacity"),
-        None,
         &opacity_box,
     ));
 
@@ -674,10 +661,7 @@ fn build_interaction_section(
     window: &Window,
     feedback: &Label,
 ) -> GtkBox {
-    let card = section_card(
-        &i18n::t("wt.settings.assistant_interaction_title"),
-        Some(&i18n::t("wt.settings.assistant_description")),
-    );
+    let card = section_card(&i18n::t("wt.settings.assistant_interaction_title"));
 
     let long_press = SpinButton::with_range(0.0, 2000.0, 50.0);
     long_press.set_value(cfg.widget.long_press_ms as f64);
@@ -694,12 +678,12 @@ fn build_interaction_section(
     });
     card.append(&setting_row(
         &i18n::t("wt.settings.assistant_long_press_label"),
-        Some(&i18n::t("wt.settings.assistant_long_press_note")),
         &long_press,
     ));
 
     let done_toast = SpinButton::with_range(0.0, 60.0, 1.0);
     done_toast.set_value(cfg.widget.done_toast_secs as f64);
+    done_toast.set_tooltip_text(Some(&i18n::t("wt.settings.assistant_toast_note")));
     done_toast.connect_value_changed({
         let client = client.clone();
         let fb = feedback.clone();
@@ -713,7 +697,6 @@ fn build_interaction_section(
     });
     card.append(&setting_row(
         &i18n::t("wt.settings.assistant_done_toast_label"),
-        Some(&i18n::t("wt.settings.assistant_toast_note")),
         &done_toast,
     ));
 
@@ -833,7 +816,6 @@ fn build_interaction_section(
     }
     card.append(&setting_row(
         &i18n::t("wt.settings.assistant_auto_session_label"),
-        Some(&i18n::t("wt.settings.assistant_auto_session_note")),
         &preset_seg,
     ));
 
@@ -884,7 +866,6 @@ fn build_interaction_section(
     });
     card.append(&setting_row(
         &i18n::t("wt.settings.assistant_ds_bot_switch"),
-        Some(&i18n::t("wt.settings.assistant_ds_bot_note")),
         &ds_bot_switch,
     ));
     card.append(&ds_bot_id_row);
