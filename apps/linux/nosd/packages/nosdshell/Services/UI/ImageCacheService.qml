@@ -52,6 +52,12 @@ Singleton {
   // Internal State
   // -------------------------------------------------
   property var pendingRequests: ({})
+  // Notification cache PNGs are owned by NotificationService rows: a history
+  // row or a live popup keeps rendering its file, and an in-flight request in
+  // this service hands the same path to a row when it completes. The owner
+  // publishes a predicate here at startup so the explicit notification cache
+  // wipe keeps whatever is still referenced.
+  property var notificationCacheInUse: null
   property var fallbackQueue: []
   property bool fallbackProcessing: false
 
@@ -105,7 +111,13 @@ Singleton {
   }
 
   function cleanupOldCache() {
-    const dirs = [wpThumbDir, wpLargeDir, wpBlurredDir, notificationsDir, contributorsDir];
+    // notificationsDir is deliberately absent: its files are owned by
+    // NotificationService rows (history entries persist across sessions and
+    // keep rendering their cached PNG), so that service sweeps stale
+    // notification images itself with the references applied. An unconditional
+    // `find -mtime +15 -delete` here unlinked a cached PNG two history rows
+    // still pointed at.
+    const dirs = [wpThumbDir, wpLargeDir, wpBlurredDir, contributorsDir];
     dirs.forEach(function (dir) {
       Quickshell.execDetached(["find", dir, "-type", "f", "-mtime", "+15", "-delete"]);
     });
@@ -121,7 +133,7 @@ Singleton {
       import QtQuick
       import Quickshell.Io
       Process {
-        command: ["find", ${JSON.stringify(baseDir)}, "-type", "f", "-printf", ${JSON.stringify("%T\t%s\t%p\n")}]
+        command: ["find", ${JSON.stringify(baseDir)}, "-type", "f", "-printf", ${JSON.stringify("%T@\t%s\t%p\n")}]
         stdout: StdioCollector { waitForEnd: true }
         stderr: StdioCollector { waitForEnd: true }
       }
@@ -145,6 +157,12 @@ Singleton {
         const mtime = Number(fields[0]);
         const size = Number(fields[1]);
         const path = fields.slice(2).join("\t");
+        // Notification images are lifecycle-managed by NotificationService
+        // (a history row or live popup keeps its PNG until it releases it).
+        // Size-pruning them here unlinked files still on screen, so they are
+        // neither deleted nor counted against this budget.
+        if (path.startsWith(root.notificationsDir))
+          return result;
         if (Number.isFinite(mtime) && Number.isFinite(size) && path)
           result.push({
                         mtime: mtime,
@@ -1094,8 +1112,45 @@ Singleton {
 
   function clearNotifications() {
     Logger.i("ImageCache", "Clearing notifications cache");
-    Quickshell.execDetached(["rm", "-rf", notificationsDir]);
-    Quickshell.execDetached(["mkdir", "-p", notificationsDir]);
+    // Only unreferenced artifacts are unlinked: history rows, live popups and
+    // in-flight requests still own their PNG (NotificationService releases it
+    // when the last consumer goes). Blanking the directory left every surviving
+    // history row pointing at a deleted image.
+    const processString = `
+      import QtQuick
+      import Quickshell.Io
+      Process {
+        command: ["find", ${JSON.stringify(notificationsDir)}, "-mindepth", "1", "-maxdepth", "1", "-type", "f"]
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
+      }
+    `;
+
+    const processObject = Qt.createQmlObject(processString, root, "ClearNotificationsScan");
+    processObject.exited.connect(function (exitCode) {
+      if (exitCode === 0) {
+        const found = processObject.stdout.text.split("\n");
+        for (const path of found) {
+          if (!path || root.notificationCacheFileInUse(path))
+            continue;
+          Quickshell.execDetached(["rm", "-f", "--", path]);
+        }
+      }
+      processObject.destroy();
+    });
+    processObject.running = true;
+  }
+
+  // True when a notification cache artifact has a live owner. An owner that
+  // cannot answer keeps the file: a stale PNG is cheaper than a dangling row.
+  function notificationCacheFileInUse(path) {
+    if (!notificationCacheInUse)
+      return false;
+    try {
+      return notificationCacheInUse(path) === true;
+    } catch (e) {
+      return true;
+    }
   }
 
   function clearContributors() {

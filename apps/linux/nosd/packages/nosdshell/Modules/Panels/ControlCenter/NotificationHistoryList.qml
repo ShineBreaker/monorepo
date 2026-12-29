@@ -708,6 +708,9 @@ Item {
                 spacing: Style.marginS
 
                 NImageRounded {
+                  // Anchor marker for verify scenes: the icon box geometry has
+                  // to come from the scene tree, not from guessed pixels.
+                  objectName: "notifIcon"
                   Layout.preferredWidth: delegateItem.iconSize
                   Layout.preferredHeight: delegateItem.iconSize
                   Layout.alignment: Qt.AlignTop

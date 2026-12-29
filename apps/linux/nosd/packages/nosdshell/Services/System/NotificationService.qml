@@ -138,6 +138,11 @@ Singleton {
       updateNotificationServer();
     }
 
+    // The notification cache files are owned by the rows below: publish the
+    // reference test so ImageCacheService's explicit notification cache wipe
+    // keeps whatever a history row, a live popup or an in-flight request needs.
+    ImageCacheService.notificationCacheInUse = path => root.isCachedImageInUse(path);
+
     // Load state from ShellState
     Qt.callLater(() => {
       if (typeof ShellState !== 'undefined' && ShellState.isLoaded) {
@@ -442,6 +447,7 @@ Singleton {
       // Remove overflow
       while (popupModel.count > maxPopups) {
         const last = popupModel.get(popupModel.count - 1);
+        const lastCachedImage = last.cachedImage || "";
         // Remove the model row BEFORE dismiss(): notification.dismiss()
         // synchronously re-enters onClosed → dismissPopup, which would
         // otherwise remove this row and let the remove() below eat the
@@ -449,6 +455,9 @@ Singleton {
         // Overflow only removes from ACTIVE view, but keeps it for history
         popupModel.remove(popupModel.count - 1);
         popupState[last.id]?.notification?.dismiss(); // Visually dismiss
+        // The history row still holds the cached image when there is one;
+        // releaseCachedImage keeps the file until it does not.
+        releaseCachedImage(lastCachedImage);
         // DO NOT call cleanupNotification here, we want to keep it for history actions
       }
     });
@@ -555,7 +564,9 @@ Singleton {
     function removePopup(id) {
     const index = findPopupIndex(id);
     if (index >= 0) {
+    const cachedImage = popupModel.get(index).cachedImage || "";
     popupModel.remove(index);
+    releaseCachedImage(cachedImage);
   }
     cleanupNotification(id);
   }
@@ -654,22 +665,60 @@ Singleton {
     // that happened to introduce it leaves the history blanked the image of
     // every other row still referencing it: the delegate then loaded a missing
     // file and Qt logged "QML QQuickImage: Cannot open" again on each of its
-    // rebuilds. A file is only unlinked when the last reference is gone.
+    // rebuilds. A file is only unlinked when the last reference is gone, and
+    // this is the only place that unlinks one.
     function releaseCachedImage(cachedImage) {
-    const cachedPath = cachedImage ? cachedImage.replace(/^file:\/\//, "") : "";
-    if (!cachedPath || !cachedPath.startsWith(ImageCacheService.notificationsDir))
+    const cachedPath = cachedImageToPath(cachedImage);
+    if (!cachedPath || !cachedPath.startsWith(cachedImageToPath(ImageCacheService.notificationsDir)))
     return;
+    if (isCachedImageInUse(cachedPath))
+    return;
+    Quickshell.execDetached(["rm", "-f", "--", cachedPath]);
+  }
+
+    function cachedImageToPath(cachedImage) {
+    if (!cachedImage)
+    return "";
+    // "file://" prefix and repeated slashes address the same file; a raw string
+    // compare would miss a reference (a history file written with a redundant
+    // slash) and unlink a PNG another row still renders.
+    return String(cachedImage).replace(/^file:\/\//, "").replace(/\/{2,}/g, "/");
+  }
+
+    // True while a cached notification PNG has to stay on disk:
+    //   - a history row or a live popup renders it, or
+    //   - ImageCacheService still has a request for its key in flight; that
+    //     request is writing the PNG (its temp artifact must survive a wipe)
+    //     and will hand the final path to a row when it completes.
+    // ImageCacheService's explicit notification cache wipe asks the same
+    // question through notificationCacheInUse.
+    function isCachedImageInUse(cachedPath) {
+    cachedPath = cachedImageToPath(cachedPath);
+    if (!cachedPath)
+    return false;
     for (var i = 0; i < historyModel.count; i++) {
     const row = historyModel.get(i);
-    if (row.cachedImage && row.cachedImage.replace(/^file:\/\//, "") === cachedPath)
-    return;
+    if (cachedImageToPath(row.cachedImage) === cachedPath)
+    return true;
   }
     for (var j = 0; j < popupModel.count; j++) {
     const row = popupModel.get(j);
-    if (row.cachedImage && row.cachedImage.replace(/^file:\/\//, "") === cachedPath)
-    return;
+    if (cachedImageToPath(row.cachedImage) === cachedPath)
+    return true;
   }
-    Quickshell.execDetached(["rm", "-f", cachedPath]);
+    const key = cachedImageKey(cachedPath);
+    return key !== "" && !!ImageCacheService.pendingRequests[key];
+  }
+
+    // notificationsDir/<sha256>.png (or <sha256>.tmp-<sha256>.png) -> <sha256>,
+    // the key ImageCacheService indexes pendingRequests by.
+    function cachedImageKey(cachedPath) {
+    const dir = cachedImageToPath(ImageCacheService.notificationsDir);
+    if (!cachedPath || !cachedPath.startsWith(dir))
+    return "";
+    const name = cachedPath.substring(dir.length);
+    const dot = name.indexOf(".");
+    return dot > 0 ? name.substring(0, dot) : name;
   }
 
     // History management
@@ -717,6 +766,7 @@ Singleton {
     onLoadFailed: error => {
     if (error === 2)
     writeAdapter();
+    staleCacheSweep.running = true;
   }
 
     JsonAdapter {
@@ -729,6 +779,30 @@ Singleton {
     id: saveTimer
     interval: 200
     onTriggered: performSaveHistory()
+  }
+
+    // Age-based cache sweep for the notification cache directory. It lives here,
+    // not in ImageCacheService's generic prune, because the rows below are what
+    // decide whether a PNG is still needed: a history entry persists across
+    // sessions and keeps rendering its cached image, so a PNG older than the
+    // cache age limit with a row behind it must survive, while a stale file no
+    // row references (dropped write, crash, trimmed row) is still swept. Runs
+    // after the history is loaded so the references are known.
+    Process {
+    id: staleCacheSweep
+    command: ["find", ImageCacheService.notificationsDir, "-type", "f", "-mtime", "+15", "-print"]
+    stdout: StdioCollector {
+    id: staleCacheOutput
+    waitForEnd: true
+  }
+    onExited: function (exitCode) {
+    if (exitCode !== 0)
+    return;
+    const stale = staleCacheOutput.text.split("\n");
+    for (const path of stale) {
+    releaseCachedImage(path);
+  }
+  }
   }
 
     function saveHistory() {
@@ -781,6 +855,7 @@ Singleton {
   } catch (e) {
     Logger.e("Notifications", "Load failed:", e);
   }
+    staleCacheSweep.running = true;
   }
 
     function loadState() {
@@ -995,7 +1070,11 @@ Singleton {
     function dismissPopup(id) {
     const index = findPopupIndex(id);
     if (index >= 0) {
+    const cachedImage = popupModel.get(index).cachedImage || "";
     popupModel.remove(index);
+    // A history row normally still references the image; after a history
+    // clear this popup is the last consumer and has to release it.
+    releaseCachedImage(cachedImage);
   }
   }
 
@@ -1010,6 +1089,12 @@ Singleton {
   }
 
     function dismissAllPopups() {
+    const release = {};
+    for (var i = 0; i < popupModel.count; i++) {
+    const cachedImage = popupModel.get(i).cachedImage || "";
+    if (cachedImage)
+    release[cachedImage] = true;
+  }
     for (const id in popupState) {
     popupState[id].notification?.dismiss();
     popupState[id].watcher?.destroy();
@@ -1017,6 +1102,9 @@ Singleton {
     popupModel.clear();
     popupState = {};
     quickshellIdToInternalId = {};
+    for (const cachedImage in release) {
+    releaseCachedImage(cachedImage);
+  }
   }
 
     function invokeActionAndSuppressClose(id, actionId) {
@@ -1177,13 +1265,21 @@ Singleton {
   }
 
     function clearHistory() {
-    try {
-    Quickshell.execDetached(["sh", "-c", `rm -rf "${ImageCacheService.notificationsDir}"*`]);
-  } catch (e) {
-    Logger.e("Notifications", "Failed to clear cache directory:", e);
+    // Release exactly what the cleared rows owned. Blanking the whole cache
+    // directory also unlinked PNGs that a live popup still renders (the clear
+    // runs while the bubble is on screen) and the temp files of cache writes in
+    // flight, whose commit then failed. Rows, popups and in-flight requests now
+    // keep their file through releaseCachedImage.
+    const release = {};
+    for (var i = 0; i < historyModel.count; i++) {
+    const cachedImage = historyModel.get(i).cachedImage || "";
+    if (cachedImage)
+    release[cachedImage] = true;
   }
-
     historyModel.clear();
+    for (const cachedImage in release) {
+    releaseCachedImage(cachedImage);
+  }
     saveHistory();
   }
 
