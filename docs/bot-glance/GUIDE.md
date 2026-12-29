@@ -79,6 +79,8 @@ Security boundaries:
 
 The context menu varies with state: **Open DSH frontend** is shown only when `backends.dsh.enabled = true` and the configured frontend is supported; **New chat** is hidden while DS-Bot is bound (`pet.ds_bot_enabled` with a non-empty `pet.ds_bot_id`).
 
+Quick Prompt and Big Bang stay attached to the same pet when switching between them. Floating panels, menus and notifications follow the pet or badge across displays without reopening. Panels prefer the space below, notifications prefer the space above, and a tall panel can move to the side when neither fits. Settings remains an independent window.
+
 ### Quick Prompt Panel
 - A **Bot target chip** in the panel header selects where the prompt goes: **Follow most recently active Bot** (the default) or a fixed `backend · bot` from any enabled backend (Alma or DSH). Disabling a backend automatically resets a fixed target on that backend to *follow most recently active*. With no enabled backend, the chip shows an empty state with a button to open the backend settings page.
 - `Enter` sends to the selected target. For DSH workspace sessions it creates a session (`session/create` + `session/prompt`, using the first dropped file's parent directory as `cwd` if files are attached); Alma / DS-Bot targets go through `BackendManager`. `Shift+Enter` inserts a newline; `Esc`, clicking the close button, or clicking outside dismisses the panel.

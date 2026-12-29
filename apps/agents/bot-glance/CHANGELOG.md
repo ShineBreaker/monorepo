@@ -14,6 +14,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ### Fixed
 
+- Keep Quick Prompt, Big Bang, menus, the meme picker, About and notifications anchored to the companion as it moves. Use the actual popup size to avoid screen edges, and leave enough transparent space for soft shadows.
 - Recover after a UI launch fails, report CLI errors, and avoid reentrant GTK close panics. The UI exits after five idle seconds, not during an active download or a pending prompt.
 - Preserve invalid configuration, reject malformed quota thresholds, honor locale overrides on reload and keep backend switches consistent with effective settings.
 - Restore Quick Prompt draft/attachment recovery, duplicate submission protection, clipboard paste, ordered sticky notifications, and Big Bang clipboard fallback and full-text selection.
