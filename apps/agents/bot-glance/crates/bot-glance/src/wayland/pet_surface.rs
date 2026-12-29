@@ -60,16 +60,62 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 
 const PET_NAMESPACE: &str = "bot-glance-pet";
 const BUBBLE_NAMESPACE: &str = "bot-glance-bubble";
-const BUBBLE_OVERLAP_RATIO: f64 = 0.050;
-const BUBBLE_TAIL_W: f64 = 24.0;
-const BUBBLE_TAIL_H: f64 = 8.0;
-const BUBBLE_MAX_W: f64 = 276.0;
-const BUBBLE_PAD_X: f64 = 12.0;
-const BUBBLE_PAD_Y: f64 = 9.0;
-const BUBBLE_RADIUS: f64 = 12.0;
-const BUBBLE_SHADOW_PAD: f64 = 6.0;
+const BUBBLE_OVERLAP_TOP_RATIO: f64 = 0.085;
+const BUBBLE_OVERLAP_BOTTOM_RATIO: f64 = 0.040;
+const BUBBLE_SHADOW_PAD: f64 = 12.0;
 const WORK_PHRASE_INTERVAL: Duration = Duration::from_secs(7);
 const DRAG_MOVE_THRESHOLD: f64 = 8.0;
+
+/// 对齐上游 `dsh-pet`（`src/shared/whisper.ts` 与 `runtime/electron-helper/index.html`）的气泡尺寸体系：
+/// 以宠物宽度派生基准字号 `--f`，纯文字气泡紧凑横向收口，带表情包（`.has-img`）则放大配图至
+/// `7.4725 × --f`（约 `0.34 × 宠物宽`）并收窄气泡贴合图宽，呈现竖长的独立表情包气泡形态。
+#[derive(Clone, Copy, Debug)]
+struct BubbleMetrics {
+    font_px: f64,
+    pad_x: f64,
+    pad_y: f64,
+    radius: f64,
+    tail_h: f64,
+    tail_w: f64,
+    min_w: f64,
+    max_w: f64,
+    meme_w: f64,
+    meme_radius: f64,
+    meme_gap: f64,
+    shadow_pad: f64,
+}
+
+impl BubbleMetrics {
+    fn for_pet(pet_size: f64) -> Self {
+        let f = (pet_size * 0.0455).clamp(14.0, 21.0);
+        let tail_h = (f * 0.3736).clamp(6.0, 9.0);
+        Self {
+            font_px: (f * 0.7473).clamp(12.5, 15.5),
+            pad_x: (f * 0.6593).clamp(10.0, 15.0),
+            pad_y: (f * 0.4835).clamp(8.0, 12.0),
+            radius: (f * 0.7692).clamp(12.0, 17.0),
+            tail_h,
+            tail_w: tail_h * 2.2,
+            min_w: (f * 2.1978).clamp(56.0, 84.0),
+            max_w: (f * 10.989).clamp(180.0, 240.0).min(pet_size.max(180.0)),
+            meme_w: (f * 7.4725)
+                .clamp(112.0, 168.0)
+                .min((pet_size * 0.42).max(112.0)),
+            meme_radius: (f * 0.5714).clamp(8.0, 13.0),
+            meme_gap: (f * 0.3736).clamp(6.0, 9.0),
+            shadow_pad: BUBBLE_SHADOW_PAD,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct BubbleLayout {
+    card_w: f64,
+    card_h: f64,
+    progress_offset_y: Option<f64>,
+    meme_draw_w: f64,
+    meme_draw_h: f64,
+}
 
 #[derive(Debug)]
 pub enum PetWorldAction {
@@ -170,7 +216,8 @@ pub struct NativePetInstance {
     bubble: BubbleContent,
     bubble_expires_at: Option<Instant>,
     bubble_dirty: bool,
-    bubble_header_height: f64,
+    bubble_progress_top: Option<f64>,
+    bubble_tail_on_top: bool,
     bubble_pointer_xy: (f64, f64),
     cached_meme_path: Option<PathBuf>,
     cached_meme_img: Option<cairo::ImageSurface>,
@@ -325,7 +372,8 @@ impl NativePetInstance {
             bubble: BubbleContent::default(),
             bubble_expires_at: None,
             bubble_dirty: false,
-            bubble_header_height: 0.0,
+            bubble_progress_top: None,
+            bubble_tail_on_top: false,
             bubble_pointer_xy: (0.0, 0.0),
             cached_meme_path: None,
             cached_meme_img: None,
@@ -367,26 +415,47 @@ impl NativePetInstance {
         }
     }
 
-    fn compute_bubble_position(&self, bw: i32, bh: i32) -> (i32, i32) {
+    fn compute_bubble_placement(&self, bw: i32, bh: i32) -> (i32, i32, bool) {
         let center_x = self.box_pos.0 + f64::from(self.body_w) * 0.5;
-        let overlap = f64::from(self.body_w) * BUBBLE_OVERLAP_RATIO;
-        let target_bottom = self.box_pos.1 + overlap;
+        let overlap_top = f64::from(self.body_w) * BUBBLE_OVERLAP_TOP_RATIO;
+        let overlap_bottom = f64::from(self.body_w) * BUBBLE_OVERLAP_BOTTOM_RATIO;
         let raw_x = (center_x - f64::from(bw) * 0.5).round() as i32;
-        let raw_y = (target_bottom - f64::from(bh)).round() as i32;
+        let raw_y_above = (self.box_pos.1 + overlap_top - f64::from(bh)).round() as i32;
+        let raw_y_below = (self.box_pos.1 + f64::from(self.body_h) - overlap_bottom).round() as i32;
 
         let min_x = self.output_origin.0 + 8;
         let max_x = (self.output_origin.0 + self.output_rect.width as i32 - bw - 8).max(min_x);
         let min_y = self.output_origin.1 + 8;
         let max_y = (self.output_origin.1 + self.output_rect.height as i32 - bh - 8).max(min_y);
 
+        let (chosen_y, tail_on_top) = if raw_y_above >= min_y {
+            (raw_y_above.clamp(min_y, max_y), false)
+        } else if raw_y_below <= max_y {
+            (raw_y_below.clamp(min_y, max_y), true)
+        } else {
+            let above_clearance = (self.box_pos.1 + overlap_top) - f64::from(min_y);
+            let output_bottom = self.output_origin.1 + self.output_rect.height as i32 - 8;
+            let below_clearance = f64::from(output_bottom)
+                - (self.box_pos.1 + f64::from(self.body_h) - overlap_bottom);
+            if below_clearance > above_clearance {
+                (raw_y_below.clamp(min_y, max_y), true)
+            } else {
+                (raw_y_above.clamp(min_y, max_y), false)
+            }
+        };
+
         let clamped_x = raw_x.clamp(min_x, max_x) - self.output_origin.0;
-        let clamped_y = raw_y.clamp(min_y, max_y) - self.output_origin.1;
-        (clamped_x, clamped_y)
+        let clamped_y = chosen_y - self.output_origin.1;
+        (clamped_x, clamped_y, tail_on_top)
     }
 
     fn reposition_bubble(&mut self) {
-        let (clamped_x, clamped_y) = self
-            .compute_bubble_position(self.bubble_surface.logical_w, self.bubble_surface.logical_h);
+        let (clamped_x, clamped_y, tail_on_top) = self
+            .compute_bubble_placement(self.bubble_surface.logical_w, self.bubble_surface.logical_h);
+        if tail_on_top != self.bubble_tail_on_top {
+            self.bubble_tail_on_top = tail_on_top;
+            self.bubble_dirty = true;
+        }
         self.bubble_surface.set_position(clamped_x, clamped_y);
     }
 
@@ -937,12 +1006,9 @@ impl NativePetInstance {
             return None;
         }
         if self.bubble.progress.is_some()
-            && self.bubble_header_height > 0.0
-            && self.bubble_pointer_xy.1
-                >= f64::from(self.bubble_surface.logical_h)
-                    - self.bubble_header_height
-                    - BUBBLE_TAIL_H
-                    - BUBBLE_SHADOW_PAD
+            && self
+                .bubble_progress_top
+                .is_some_and(|top| self.bubble_pointer_xy.1 >= top)
         {
             self.bubble.progress_expanded = !self.bubble.progress_expanded;
             self.bubble_dirty = true;
@@ -1075,12 +1141,22 @@ impl NativePetInstance {
                 .and_then(|mut f| cairo::ImageSurface::create_from_png(&mut f).ok());
         }
 
-        let (card_w, card_h, header_h) =
-            measure_bubble(&self.bubble, self.cached_meme_img.is_some());
-        self.bubble_header_height = header_h;
-        let total_w = (card_w + BUBBLE_SHADOW_PAD * 2.0).ceil() as i32;
-        let total_h = (card_h + BUBBLE_TAIL_H + BUBBLE_SHADOW_PAD * 2.0).ceil() as i32;
-        let (clamped_x, clamped_y) = self.compute_bubble_position(total_w, total_h);
+        let metrics = BubbleMetrics::for_pet(self.metrics.size);
+        let meme_dims = self
+            .cached_meme_img
+            .as_ref()
+            .map(|img| (img.width(), img.height()));
+        let layout = measure_bubble(&self.bubble, meme_dims, metrics);
+        let total_w = (layout.card_w + metrics.shadow_pad * 2.0).ceil() as i32;
+        let total_h = (layout.card_h + metrics.tail_h + metrics.shadow_pad * 2.0).ceil() as i32;
+        let (clamped_x, clamped_y, tail_on_top) = self.compute_bubble_placement(total_w, total_h);
+        self.bubble_tail_on_top = tail_on_top;
+        let card_top = if tail_on_top {
+            metrics.shadow_pad + metrics.tail_h
+        } else {
+            metrics.shadow_pad
+        };
+        self.bubble_progress_top = layout.progress_offset_y.map(|dy| card_top + dy);
 
         self.bubble_surface
             .set_input_rect(compositor, qh, Some((0, 0, total_w, total_h)));
@@ -1093,7 +1169,7 @@ impl NativePetInstance {
         let bubble = self.bubble.clone();
         let meme = self.cached_meme_img.as_ref();
         let res = self.bubble_surface.present_cairo(shm, qh, |cr, w, _h| {
-            draw_bubble_card(cr, w, card_w, card_h, &bubble, meme);
+            draw_bubble_card(cr, w, layout, metrics, tail_on_top, &bubble, meme);
         });
         if res.is_ok() {
             self.bubble_dirty = false;
@@ -2098,31 +2174,66 @@ fn menu_nodes_to_dto(nodes: &[MenuNode]) -> Vec<MenuItemDto> {
         .collect()
 }
 
-fn measure_bubble(bubble: &BubbleContent, has_meme: bool) -> (f64, f64, f64) {
+fn measure_bubble(
+    bubble: &BubbleContent,
+    meme_dims: Option<(i32, i32)>,
+    m: BubbleMetrics,
+) -> BubbleLayout {
+    let fallback = BubbleLayout {
+        card_w: 160.0,
+        card_h: 44.0,
+        progress_offset_y: None,
+        meme_draw_w: 0.0,
+        meme_draw_h: 0.0,
+    };
     let Ok(surf) = cairo::ImageSurface::create(cairo::Format::ARgb32, 1, 1) else {
-        return (160.0, 44.0, 0.0);
+        return fallback;
     };
     let Ok(cr) = cairo::Context::new(&surf) else {
-        return (160.0, 44.0, 0.0);
+        return fallback;
     };
-    let max_text_w = BUBBLE_MAX_W - BUBBLE_PAD_X * 2.0;
+
+    let (meme_draw_w, meme_draw_h) = if let Some((iw, ih)) = meme_dims {
+        let iw = f64::from(iw.max(1));
+        let ih = f64::from(ih.max(1));
+        let w = m.meme_w;
+        let h = (w * ih / iw).clamp(72.0, m.meme_w * 1.35);
+        (w, h)
+    } else {
+        (0.0, 0.0)
+    };
+    let has_meme = meme_draw_w > 0.0;
+
+    // 带表情包时按 dsh-pet `.has-img` 紧贴图片宽度折行，形成更修长协调的竖版表情包气泡；
+    // 仅在展开多步清单时适当放宽，避免步骤标题过窄。
+    let max_text_w = if has_meme {
+        if bubble.progress_expanded {
+            meme_draw_w.max(196.0).min(m.max_w - m.pad_x * 2.0)
+        } else {
+            meme_draw_w
+        }
+    } else {
+        m.max_w - m.pad_x * 2.0
+    };
+
     let mut content_w: f64 = 0.0;
     let mut content_h: f64 = 0.0;
 
     if has_meme {
-        content_w = content_w.max(72.0);
-        content_h += 72.0;
+        content_w = content_w.max(meme_draw_w);
+        content_h += meme_draw_h;
     }
     if !bubble.text.trim().is_empty() {
-        let layout = make_text_layout(&cr, &bubble.text, 13.0, false, max_text_w);
+        let layout = make_text_layout(&cr, &bubble.text, m.font_px, false, max_text_w);
         let (tw, th) = layout.pixel_size();
         if content_h > 0.0 {
-            content_h += 6.0;
+            content_h += m.meme_gap;
         }
         content_w = content_w.max(f64::from(tw));
         content_h += f64::from(th);
     }
-    let mut header_h = 0.0;
+
+    let mut progress_offset_y = None;
     if let Some(progress) = &bubble.progress {
         if !progress.steps.is_empty() {
             let done = progress
@@ -2141,9 +2252,9 @@ fn measure_bubble(bubble: &BubbleContent, has_meme: bool) -> (f64, f64, f64) {
             if content_h > 0.0 {
                 content_h += 8.0;
             }
+            progress_offset_y = Some(m.pad_y + content_h);
             content_w = content_w.max(f64::from(hw));
             content_h += f64::from(hh);
-            header_h = f64::from(hh) + 8.0;
 
             if bubble.progress_expanded {
                 for step in progress.steps.iter().take(6) {
@@ -2157,14 +2268,25 @@ fn measure_bubble(bubble: &BubbleContent, has_meme: bool) -> (f64, f64, f64) {
                     let (sw, sh) = sl.pixel_size();
                     content_w = content_w.max(f64::from(sw));
                     content_h += f64::from(sh) + 3.0;
-                    header_h += f64::from(sh) + 3.0;
                 }
             }
         }
     }
-    let card_w = (content_w + BUBBLE_PAD_X * 2.0).clamp(84.0, BUBBLE_MAX_W);
-    let card_h = (content_h + BUBBLE_PAD_Y * 2.0).max(36.0);
-    (card_w, card_h, header_h)
+
+    let min_card_w = if has_meme {
+        meme_draw_w + m.pad_x * 2.0
+    } else {
+        m.min_w
+    };
+    let card_w = (content_w + m.pad_x * 2.0).clamp(min_card_w, m.max_w);
+    let card_h = (content_h + m.pad_y * 2.0).max(38.0);
+    BubbleLayout {
+        card_w,
+        card_h,
+        progress_offset_y,
+        meme_draw_w,
+        meme_draw_h,
+    }
 }
 
 fn make_text_layout(
@@ -2187,83 +2309,92 @@ fn make_text_layout(
 fn draw_bubble_card(
     cr: &cairo::Context,
     total_w: f64,
-    card_w: f64,
-    card_h: f64,
+    layout: BubbleLayout,
+    m: BubbleMetrics,
+    tail_on_top: bool,
     bubble: &BubbleContent,
     meme: Option<&cairo::ImageSurface>,
 ) {
-    let x = ((total_w - card_w) * 0.5).max(BUBBLE_SHADOW_PAD);
-    let y = BUBBLE_SHADOW_PAD;
-    let cx = x + card_w * 0.5;
+    let x = ((total_w - layout.card_w) * 0.5).max(m.shadow_pad);
+    let y = if tail_on_top {
+        m.shadow_pad + m.tail_h
+    } else {
+        m.shadow_pad
+    };
 
-    rounded_rect_path(cr, x, y + 2.0, card_w, card_h, BUBBLE_RADIUS);
-    cr.set_source_rgba(0.06, 0.10, 0.12, 0.11);
+    // 柔和多层投影（无 1px 线框描边，对齐 dsh-pet 磨砂白圆泡观感）
+    for (expand, dy, alpha) in [
+        (5.0, 5.0, 0.024),
+        (3.0, 3.5, 0.032),
+        (1.5, 2.0, 0.042),
+        (0.0, 1.0, 0.052),
+    ] {
+        bubble_outline_path(
+            cr,
+            x - expand,
+            y + dy - expand * 0.35,
+            layout.card_w + expand * 2.0,
+            layout.card_h + expand * 1.35,
+            m.radius + expand * 0.5,
+            m.tail_w,
+            m.tail_h,
+            tail_on_top,
+        );
+        cr.set_source_rgba(0.04, 0.06, 0.09, alpha);
+        let _ = cr.fill();
+    }
+
+    // 主体 + 尾巴单路径无缝填充（无描边、无半透明叠加接缝）
+    bubble_outline_path(
+        cr,
+        x,
+        y,
+        layout.card_w,
+        layout.card_h,
+        m.radius,
+        m.tail_w,
+        m.tail_h,
+        tail_on_top,
+    );
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
     let _ = cr.fill();
 
-    rounded_rect_path(cr, x, y, card_w, card_h, BUBBLE_RADIUS);
-    cr.set_source_rgba(0.985, 0.99, 0.99, 0.97);
-    let _ = cr.fill_preserve();
-    cr.set_source_rgba(0.10, 0.16, 0.18, 0.14);
-    cr.set_line_width(1.0);
-    let _ = cr.stroke();
-
-    let half = BUBBLE_TAIL_W * 0.5;
-    let top = y + card_h - 1.0;
-    let tip_y = top + BUBBLE_TAIL_H;
-    cr.new_path();
-    cr.move_to(cx - half, top);
-    cr.line_to(cx + half, top);
-    cr.curve_to(
-        cx + half * 0.45,
-        top + BUBBLE_TAIL_H * 0.6,
-        cx + 2.0,
-        tip_y,
-        cx,
-        tip_y,
-    );
-    cr.curve_to(
-        cx - 2.0,
-        tip_y,
-        cx - half * 0.45,
-        top + BUBBLE_TAIL_H * 0.6,
-        cx - half,
-        top,
-    );
-    cr.close_path();
-    cr.set_source_rgba(0.985, 0.99, 0.99, 0.97);
-    let _ = cr.fill();
-
-    let mut cur_y = y + BUBBLE_PAD_Y;
-    let max_text_w = card_w - BUBBLE_PAD_X * 2.0;
+    let mut cur_y = y + m.pad_y;
+    let max_text_w = layout.card_w - m.pad_x * 2.0;
 
     if let Some(img) = meme {
         let iw = f64::from(img.width().max(1));
         let ih = f64::from(img.height().max(1));
-        let scale = (72.0 / iw).min(72.0 / ih);
-        let draw_w = iw * scale;
-        let draw_h = ih * scale;
-        let img_x = x + (card_w - draw_w) * 0.5;
+        let draw_w = layout.meme_draw_w;
+        let draw_h = layout.meme_draw_h;
+        let img_x = x + (layout.card_w - draw_w) * 0.5;
         let _ = cr.save();
+        rounded_rect_path(cr, img_x, cur_y, draw_w, draw_h, m.meme_radius);
+        cr.clip();
         cr.translate(img_x, cur_y);
-        cr.scale(scale, scale);
+        cr.scale(draw_w / iw, draw_h / ih);
         let _ = cr.set_source_surface(img, 0.0, 0.0);
+        cr.source().set_filter(cairo::Filter::Bilinear);
         let _ = cr.paint();
         let _ = cr.restore();
-        cur_y += draw_h + 6.0;
+        cur_y += draw_h + m.meme_gap;
     }
 
     if !bubble.text.trim().is_empty() {
-        let layout = make_text_layout(cr, &bubble.text, 13.0, false, max_text_w);
-        let (_, th) = layout.pixel_size();
-        cr.set_source_rgba(0.11, 0.14, 0.16, 0.96);
-        cr.move_to(x + BUBBLE_PAD_X, cur_y);
-        text::show_layout(cr, &layout);
+        let text_layout = make_text_layout(cr, &bubble.text, m.font_px, false, max_text_w);
+        if meme.is_some() && text_layout.line_count() <= 1 {
+            text_layout.set_alignment(pango::Alignment::Center);
+        }
+        let (_, th) = text_layout.pixel_size();
+        cr.set_source_rgba(0.17, 0.17, 0.17, 0.96);
+        cr.move_to(x + m.pad_x, cur_y);
+        text::show_layout(cr, &text_layout);
         cur_y += f64::from(th);
     }
 
     if let Some(progress) = &bubble.progress {
         if !progress.steps.is_empty() {
-            if cur_y > y + BUBBLE_PAD_Y {
+            if cur_y > y + m.pad_y {
                 cur_y += 8.0;
             }
             let done = progress
@@ -2280,7 +2411,7 @@ fn draw_bubble_card(
             let hl = make_text_layout(cr, &header, 12.0, true, max_text_w);
             let (_, hh) = hl.pixel_size();
             cr.set_source_rgba(0.06, 0.45, 0.41, 0.96);
-            cr.move_to(x + BUBBLE_PAD_X, cur_y);
+            cr.move_to(x + m.pad_x, cur_y);
             text::show_layout(cr, &hl);
             cur_y += f64::from(hh) + 3.0;
 
@@ -2295,13 +2426,79 @@ fn draw_bubble_card(
                     let sl = make_text_layout(cr, &line, 12.0, false, max_text_w);
                     let (_, sh) = sl.pixel_size();
                     cr.set_source_rgba(rgba.0, rgba.1, rgba.2, rgba.3);
-                    cr.move_to(x + BUBBLE_PAD_X, cur_y);
+                    cr.move_to(x + m.pad_x, cur_y);
                     text::show_layout(cr, &sl);
                     cur_y += f64::from(sh) + 3.0;
                 }
             }
         }
     }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Unified bubble+tail Cairo path geometry needs rect, radius, tail size, and orientation"
+)]
+fn bubble_outline_path(
+    cr: &cairo::Context,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    r: f64,
+    tail_w: f64,
+    tail_h: f64,
+    tail_on_top: bool,
+) {
+    let r = r.min(w * 0.5).min(h * 0.5);
+    let cx = x + w * 0.5;
+    let half = (tail_w * 0.5).min((w * 0.5 - r).max(4.0));
+
+    cr.new_path();
+    cr.move_to(x + r, y);
+    if tail_on_top {
+        cr.line_to(cx - half, y);
+        cr.curve_to(
+            cx - half * 0.45,
+            y - tail_h * 0.55,
+            cx - 2.0,
+            y - tail_h,
+            cx,
+            y - tail_h,
+        );
+        cr.curve_to(
+            cx + 2.0,
+            y - tail_h,
+            cx + half * 0.45,
+            y - tail_h * 0.55,
+            cx + half,
+            y,
+        );
+    }
+    cr.arc(x + w - r, y + r, r, -PI * 0.5, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, PI * 0.5);
+    if !tail_on_top {
+        cr.line_to(cx + half, y + h);
+        cr.curve_to(
+            cx + half * 0.45,
+            y + h + tail_h * 0.55,
+            cx + 2.0,
+            y + h + tail_h,
+            cx,
+            y + h + tail_h,
+        );
+        cr.curve_to(
+            cx - 2.0,
+            y + h + tail_h,
+            cx - half * 0.45,
+            y + h + tail_h * 0.55,
+            cx - half,
+            y + h,
+        );
+    }
+    cr.arc(x + r, y + h - r, r, PI * 0.5, PI);
+    cr.arc(x + r, y + r, r, PI, PI * 1.5);
+    cr.close_path();
 }
 
 fn rounded_rect_path(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
@@ -2312,4 +2509,51 @@ fn rounded_rect_path(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64
     cr.arc(x + r, y + h - r, r, PI * 0.5, PI);
     cr.arc(x + r, y + r, r, PI, PI * 1.5);
     cr.close_path();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meme_bubble_uses_dsh_pet_portrait_proportions() {
+        let m = BubbleMetrics::for_pet(462.0);
+        // 与 dsh-pet 462px 默认宠物下的 157px 配图比例对齐（误差 < 2px）
+        assert!(
+            (m.meme_w - 157.0).abs() < 2.0,
+            "expected ~157px meme width at 462px pet, got {}",
+            m.meme_w
+        );
+        let bubble = BubbleContent {
+            text: "Ciallo~ 今天也加油哦！".to_owned(),
+            image_path: Some(PathBuf::from("Ciallo.png")),
+            image_name: Some("Ciallo".to_owned()),
+            ..Default::default()
+        };
+        let layout = measure_bubble(&bubble, Some((384, 384)), m);
+        assert!(
+            layout.card_h > layout.card_w,
+            "meme bubble should form a taller portrait bubble (w={}, h={})",
+            layout.card_w,
+            layout.card_h
+        );
+        assert!(
+            layout.card_w <= m.meme_w + m.pad_x * 2.0 + 1.0,
+            "meme bubble width should tightly hug the meme column (w={})",
+            layout.card_w
+        );
+    }
+
+    #[test]
+    fn text_only_bubble_remains_compact() {
+        let m = BubbleMetrics::for_pet(462.0);
+        let bubble = BubbleContent {
+            text: "搞定啦！".to_owned(),
+            ..Default::default()
+        };
+        let layout = measure_bubble(&bubble, None, m);
+        assert_eq!(layout.meme_draw_w, 0.0);
+        assert!(layout.card_h < 80.0);
+        assert!(layout.card_w < 160.0);
+    }
 }

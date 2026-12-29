@@ -2,7 +2,8 @@
 //! - 只用 2 档字重（`400` / `700`），省去额外字重字体页映射；
 //! - 全界面字号 ≥ `12px`，禁用降低透明度制造灰字，明暗双模全部实色令牌均满足 WCAG 2.2 AA；
 //! - 90% 中性实心面 / 9% 单色字 / ≤1% 品牌青绿色强调与语义状态色，零粉彩块、零装饰图标瓷砖；
-//! - 浅色模式浮层与卡片保留 1px 低对比细描边与极轻阴影，暗黑模式以表面亮度微抬区分层级；
+//! - 全面去线框化（无 `1px solid` 描边控件）：以多级实心表面色阶（画布 → 侧栏 → 卡片 → 控件底色）
+//!   与浅色极轻抬升阴影区分层次，输入框/下拉框/微调框/次按钮/分段轨道统一无边框实心填充；
 //! - 完整兼容 `gtk-interface-color-scheme`、`gtk-application-prefer-dark-theme` 与 `GTK_THEME=...:dark`。
 
 use gtk4::prelude::*;
@@ -12,16 +13,20 @@ use std::cell::OnceCell;
 struct Tokens {
     canvas: &'static str,
     sidebar: &'static str,
+    nav_active: &'static str,
     surface: &'static str,
     surface_subtle: &'static str,
     surface_hover: &'static str,
     surface_focus: &'static str,
-    border: &'static str,
-    border_strong: &'static str,
+    card_shadow: &'static str,
+    pill_shadow: &'static str,
     popup_shadow: &'static str,
     segment_track: &'static str,
+    segment_active: &'static str,
     switch_off: &'static str,
     switch_off_hover: &'static str,
+    slider_knob: &'static str,
+    slider_shadow: &'static str,
     divider: &'static str,
     ink: &'static str,
     ink_secondary: &'static str,
@@ -30,6 +35,8 @@ struct Tokens {
     accent_hover: &'static str,
     accent_ink: &'static str,
     accent_soft: &'static str,
+    accent_soft_hover: &'static str,
+    accent_ring: &'static str,
     on_accent: &'static str,
     success: &'static str,
     success_soft: &'static str,
@@ -37,66 +44,81 @@ struct Tokens {
     warning_soft: &'static str,
     error: &'static str,
     error_soft: &'static str,
+    error_soft_hover: &'static str,
 }
 
 const LIGHT: Tokens = Tokens {
-    canvas: "#f5f6f8",
-    sidebar: "#eef0f4",
+    canvas: "#f4f6f9",
+    sidebar: "#eaeef4",
+    nav_active: "#ffffff",
     surface: "#ffffff",
-    surface_subtle: "#f0f2f5",
-    surface_hover: "#e6e9ef",
-    surface_focus: "#ebeff4",
-    border: "alpha(#0f172a, 0.10)",
-    border_strong: "alpha(#0f172a, 0.16)",
-    popup_shadow: "0 8px 24px alpha(#0f172a, 0.12), 0 1px 3px alpha(#0f172a, 0.08)",
-    segment_track: "#e6e9ef",
-    switch_off: "#788294",
-    switch_off_hover: "#646e80",
-    divider: "alpha(#0f172a, 0.08)",
+    surface_subtle: "#e8ecf2",
+    surface_hover: "#dde3ec",
+    surface_focus: "#e4e9f1",
+    card_shadow: "0 1px 3px alpha(#0f172a, 0.05), 0 1px 2px alpha(#0f172a, 0.03)",
+    pill_shadow: "0 1px 3px alpha(#0f172a, 0.08)",
+    popup_shadow: "0 10px 28px alpha(#0f172a, 0.14), 0 2px 6px alpha(#0f172a, 0.06)",
+    segment_track: "#e3e8ef",
+    segment_active: "#ffffff",
+    switch_off: "#707a8d",
+    switch_off_hover: "#5d677a",
+    slider_knob: "#ffffff",
+    slider_shadow: "0 1px 4px alpha(#0f172a, 0.28)",
+    divider: "alpha(#0f172a, 0.06)",
     ink: "#14181f",
     ink_secondary: "#49515e",
-    ink_muted: "#596272",
+    ink_muted: "#535c6b",
     accent: "#0f766e",
     accent_hover: "#115e59",
     accent_ink: "#0f6b63",
-    accent_soft: "alpha(#0f766e, 0.10)",
+    accent_soft: "alpha(#0f766e, 0.12)",
+    accent_soft_hover: "alpha(#0f766e, 0.18)",
+    accent_ring: "alpha(#0f766e, 0.32)",
     on_accent: "#ffffff",
     success: "#15803d",
     success_soft: "alpha(#15803d, 0.11)",
     warning: "#a16207",
     warning_soft: "alpha(#a16207, 0.12)",
     error: "#c81e1e",
-    error_soft: "alpha(#c81e1e, 0.10)",
+    error_soft: "alpha(#c81e1e, 0.11)",
+    error_soft_hover: "alpha(#c81e1e, 0.18)",
 };
 
 const DARK: Tokens = Tokens {
     canvas: "#14171c",
-    sidebar: "#191c22",
-    surface: "#1f232b",
-    surface_subtle: "#272c36",
-    surface_hover: "#303643",
-    surface_focus: "#2c3340",
-    border: "alpha(#ffffff, 0.09)",
-    border_strong: "alpha(#ffffff, 0.15)",
-    popup_shadow: "0 10px 28px alpha(#000000, 0.45), 0 1px 4px alpha(#000000, 0.30)",
-    segment_track: "#171a20",
-    switch_off: "#6c7689",
-    switch_off_hover: "#7c879c",
-    divider: "alpha(#ffffff, 0.08)",
+    sidebar: "#191d24",
+    nav_active: "#262c37",
+    surface: "#20252e",
+    surface_subtle: "#2a303c",
+    surface_hover: "#333a48",
+    surface_focus: "#2e3645",
+    card_shadow: "none",
+    pill_shadow: "none",
+    popup_shadow: "0 12px 32px alpha(#000000, 0.52), 0 2px 6px alpha(#000000, 0.32)",
+    segment_track: "#161a21",
+    segment_active: "#2d3442",
+    switch_off: "#758094",
+    switch_off_hover: "#8591a6",
+    slider_knob: "#f1f5f9",
+    slider_shadow: "0 1px 4px alpha(#000000, 0.45)",
+    divider: "alpha(#ffffff, 0.06)",
     ink: "#eef1f6",
     ink_secondary: "#b5bcc9",
-    ink_muted: "#959eab",
+    ink_muted: "#9ca6b5",
     accent: "#0f766e",
     accent_hover: "#118278",
     accent_ink: "#5eead4",
     accent_soft: "alpha(#14b8a6, 0.18)",
+    accent_soft_hover: "alpha(#14b8a6, 0.26)",
+    accent_ring: "alpha(#2dd4bf, 0.38)",
     on_accent: "#ffffff",
     success: "#34d399",
     success_soft: "alpha(#34d399, 0.16)",
     warning: "#fbbf24",
     warning_soft: "alpha(#fbbf24, 0.16)",
-    error: "#f87171",
+    error: "#fca5a5",
     error_soft: "alpha(#f87171, 0.16)",
+    error_soft_hover: "alpha(#f87171, 0.24)",
 };
 
 fn themed_rules(t: Tokens) -> String {
@@ -108,7 +130,7 @@ window.bg-settings-window {{
 }}
 .bg-settings-sidebar {{
     background-color: {sidebar};
-    border-right: 1px solid {divider};
+    border: none;
 }}
 .bg-settings-brand-title {{ color: {ink}; }}
 .bg-settings-brand-ver {{ color: {ink_muted}; }}
@@ -126,17 +148,20 @@ button.bg-nav-item:hover {{
 }}
 button.bg-nav-item.is-active {{
     background-image: none;
-    background-color: {surface};
+    border: none;
+    background-color: {nav_active};
     color: {ink};
-    border: 1px solid {border};
+    box-shadow: {pill_shadow};
 }}
 .bg-card {{
     background-color: {surface};
-    border: 1px solid {border};
+    border: none;
+    box-shadow: {card_shadow};
 }}
 .bg-card-subtle {{
     background-color: {surface_subtle};
-    border: 1px solid {border};
+    border: none;
+    box-shadow: none;
 }}
 .bg-divider {{
     background-color: {divider};
@@ -152,22 +177,23 @@ button.bg-nav-item.is-active {{
 .bg-status-muted {{ color: {ink_secondary}; background-color: {surface_subtle}; }}
 .bg-banner-err {{
     background-color: {error_soft};
-    border: 1px solid {error};
+    border: none;
     color: {error};
 }}
 .bg-banner-ok {{
     background-color: {success_soft};
+    border: none;
     color: {success};
 }}
 .bg-popup-card {{
     background-color: {surface};
     color: {ink};
-    border: 1px solid {border_strong};
+    border: none;
     box-shadow: {popup_shadow};
 }}
 .bg-popup-card.drag-over {{
     background-color: {surface_focus};
-    border-color: {accent};
+    box-shadow: {popup_shadow}, inset 0 0 0 2px {accent_ring};
 }}
 .bg-toast-bar.is-needs-input {{ background-color: {warning}; }}
 .bg-toast-bar.is-error {{ background-color: {error}; }}
@@ -196,7 +222,7 @@ button.bg-btn-primary:disabled {{
 }}
 button.bg-btn-secondary {{
     background-image: none;
-    border: 1px solid {border};
+    border: none;
     box-shadow: none;
     background-color: {surface_subtle};
     color: {ink};
@@ -224,18 +250,19 @@ button.bg-btn-ghost:hover:not(:disabled) {{
 }}
 button.bg-btn-danger {{
     background-image: none;
-    border: 1px solid {error};
+    border: none;
     box-shadow: none;
-    background-color: transparent;
+    background-color: {error_soft};
     color: {error};
 }}
 button.bg-btn-danger:hover:not(:disabled) {{
     background-image: none;
-    background-color: {error_soft};
+    background-color: {error_soft_hover};
 }}
 .bg-segmented {{
     background-color: {segment_track};
-    border: 1px solid {border};
+    border: none;
+    box-shadow: none;
 }}
 .bg-segmented button {{
     background-image: none;
@@ -250,13 +277,14 @@ button.bg-btn-danger:hover:not(:disabled) {{
 }}
 .bg-segmented button.is-active {{
     background-image: none;
-    background-color: {surface};
+    border: none;
+    background-color: {segment_active};
     color: {ink};
-    border: 1px solid {border};
+    box-shadow: {pill_shadow};
 }}
 button.bg-chip {{
     background-image: none;
-    border: 1px solid {border};
+    border: none;
     box-shadow: none;
     background-color: {surface_subtle};
     color: {ink};
@@ -267,28 +295,34 @@ button.bg-chip:hover:not(:disabled) {{
 }}
 button.bg-chip.is-selected {{
     background-image: none;
-    border-color: {accent};
-    background-color: {accent};
-    color: {on_accent};
+    border: none;
+    box-shadow: none;
+    background-color: {accent_soft};
+    color: {accent_ink};
 }}
 button.bg-chip.is-selected:hover {{
     background-image: none;
-    background-color: {accent_hover};
+    background-color: {accent_soft_hover};
 }}
 .bg-route-pill {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
     background-color: {surface_subtle};
-    border: 1px solid {border};
     color: {ink};
+}}
+.bg-route-pill:hover {{
+    background-image: none;
+    background-color: {surface_hover};
 }}
 .bg-route-pill.is-bot {{
     background-color: {accent_soft};
-    border-color: transparent;
     color: {accent_ink};
 }}
 entry.bg-entry,
 .bg-entry {{
     background-image: none;
-    border: 1px solid {border};
+    border: none;
     box-shadow: none;
     background-color: {surface_subtle};
     color: {ink};
@@ -296,16 +330,17 @@ entry.bg-entry,
 }}
 entry.bg-entry:focus-within,
 .bg-entry:focus-within {{
-    border-color: {accent};
     background-color: {surface_focus};
+    box-shadow: inset 0 0 0 2px {accent_ring};
 }}
 .bg-prompt-scroll {{
     background-color: {surface_subtle};
-    border: 1px solid {border};
+    border: none;
+    box-shadow: none;
 }}
 .bg-prompt-scroll:focus-within {{
-    border-color: {accent};
     background-color: {surface_focus};
+    box-shadow: none;
 }}
 .bg-prompt-input,
 .bg-prompt-input text {{
@@ -336,10 +371,14 @@ switch.bg-switch > slider {{
 }}
 window.bg-settings-window spinbutton {{
     background-image: none;
-    border: 1px solid {border};
+    border: none;
     box-shadow: none;
     background-color: {surface_subtle};
     color: {ink};
+}}
+window.bg-settings-window spinbutton:focus-within {{
+    background-color: {surface_focus};
+    box-shadow: inset 0 0 0 2px {accent_ring};
 }}
 window.bg-settings-window spinbutton > text {{
     background-color: transparent;
@@ -357,11 +396,42 @@ window.bg-settings-window spinbutton > button:hover {{
     background-color: {surface_hover};
     color: {ink};
 }}
+window.bg-settings-window dropdown > button {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {ink};
+}}
+window.bg-settings-window dropdown > button:hover,
+window.bg-settings-window dropdown > button:checked {{
+    background-image: none;
+    background-color: {surface_hover};
+}}
+window.bg-settings-window dropdown popover > contents {{
+    background-color: {surface};
+    color: {ink};
+    border: none;
+    box-shadow: {popup_shadow};
+}}
+window.bg-settings-window dropdown popover listview > row:hover {{
+    background-color: {surface_hover};
+}}
+window.bg-settings-window progressbar trough {{
+    background-image: none;
+    background-color: {segment_track};
+    border: none;
+}}
+window.bg-settings-window progressbar progress {{
+    background-image: none;
+    background-color: {accent};
+    border: none;
+}}
 window.bg-settings-window scale trough {{
     background-image: none;
     background-color: {segment_track};
     border: none;
-    min-height: 4px;
+    min-height: 5px;
     border-radius: 999px;
 }}
 window.bg-settings-window scale highlight {{
@@ -375,38 +445,43 @@ window.bg-settings-window scale highlight {{
 }}
 window.bg-settings-window scale slider {{
     background-image: none;
-    background-color: {surface};
-    border: 2px solid {accent};
-    box-shadow: none;
-    min-width: 16px;
-    min-height: 16px;
+    background-color: {slider_knob};
+    border: none;
+    box-shadow: {slider_shadow};
+    min-width: 18px;
+    min-height: 18px;
     border-radius: 999px;
 }}
 popover.bg-popover > contents {{
     background-color: {surface};
     color: {ink};
-    border: 1px solid {border_strong};
+    border: none;
     box-shadow: {popup_shadow};
 }}
 window button:focus-visible,
 window entry:focus-visible,
-window switch:focus-visible {{
+window switch:focus-visible,
+window dropdown > button:focus-visible {{
     outline: 2px solid {accent};
     outline-offset: 2px;
 }}
 "#,
         canvas = t.canvas,
         sidebar = t.sidebar,
+        nav_active = t.nav_active,
         surface = t.surface,
         surface_subtle = t.surface_subtle,
         surface_hover = t.surface_hover,
         surface_focus = t.surface_focus,
-        border = t.border,
-        border_strong = t.border_strong,
+        card_shadow = t.card_shadow,
+        pill_shadow = t.pill_shadow,
         popup_shadow = t.popup_shadow,
         segment_track = t.segment_track,
+        segment_active = t.segment_active,
         switch_off = t.switch_off,
         switch_off_hover = t.switch_off_hover,
+        slider_knob = t.slider_knob,
+        slider_shadow = t.slider_shadow,
         divider = t.divider,
         ink = t.ink,
         ink_secondary = t.ink_secondary,
@@ -415,6 +490,8 @@ window switch:focus-visible {{
         accent_hover = t.accent_hover,
         accent_ink = t.accent_ink,
         accent_soft = t.accent_soft,
+        accent_soft_hover = t.accent_soft_hover,
+        accent_ring = t.accent_ring,
         on_accent = t.on_accent,
         success = t.success,
         success_soft = t.success_soft,
@@ -422,6 +499,7 @@ window switch:focus-visible {{
         warning_soft = t.warning_soft,
         error = t.error,
         error_soft = t.error_soft,
+        error_soft_hover = t.error_soft_hover,
     )
 }
 
@@ -527,7 +605,7 @@ button.bg-btn-primary,
 button.bg-btn-secondary,
 button.bg-btn-ghost,
 button.bg-btn-danger {
-    min-height: 34px;
+    min-height: 36px;
     padding: 4px 14px;
     border-radius: 9px;
     font-size: 13px;
@@ -559,7 +637,7 @@ button.bg-btn-icon {
 }
 button.bg-chip {
     min-height: 30px;
-    padding: 4px 11px;
+    padding: 4px 12px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: 400;
@@ -569,21 +647,21 @@ button.bg-chip.is-selected {
 }
 .bg-route-pill {
     min-height: 30px;
-    padding: 3px 10px;
+    padding: 3px 11px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: 700;
 }
 entry.bg-entry,
 .bg-entry {
-    min-height: 34px;
-    padding: 4px 10px;
+    min-height: 36px;
+    padding: 4px 12px;
     border-radius: 9px;
     font-size: 13px;
 }
 .bg-prompt-scroll {
     border-radius: 10px;
-    padding: 8px 10px;
+    padding: 8px 12px;
 }
 .bg-prompt-input {
     font-size: 14px;
@@ -602,7 +680,7 @@ switch.bg-switch > slider {
     border-radius: 999px;
 }
 window.bg-settings-window spinbutton {
-    min-height: 34px;
+    min-height: 36px;
     padding: 2px 3px 2px 6px;
     border-radius: 9px;
     font-size: 13px;
@@ -617,6 +695,30 @@ window.bg-settings-window spinbutton > button {
     min-height: 28px;
     padding: 0;
     border-radius: 7px;
+}
+window.bg-settings-window dropdown > button {
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 400;
+    transition: background-color 120ms ease;
+}
+window.bg-settings-window dropdown popover > contents {
+    border-radius: 12px;
+    padding: 6px;
+}
+window.bg-settings-window dropdown popover listview > row {
+    border-radius: 8px;
+    padding: 6px 10px;
+}
+window.bg-settings-window progressbar trough {
+    min-height: 6px;
+    border-radius: 999px;
+}
+window.bg-settings-window progressbar progress {
+    min-height: 6px;
+    border-radius: 999px;
 }
 .bg-row {
     min-height: 40px;
@@ -752,9 +854,23 @@ mod tests {
 
     #[test]
     fn tokens_meet_wcag_aa_in_both_light_and_dark_modes() {
-        for (name, t, soft_rgb, soft_alpha) in [
-            ("light", LIGHT, parse_hex("#0f766e"), 0.10),
-            ("dark", DARK, parse_hex("#14b8a6"), 0.18),
+        for (name, t, soft_rgb, soft_alpha, err_rgb, err_alpha) in [
+            (
+                "light",
+                LIGHT,
+                parse_hex("#0f766e"),
+                0.12,
+                parse_hex("#c81e1e"),
+                0.11,
+            ),
+            (
+                "dark",
+                DARK,
+                parse_hex("#14b8a6"),
+                0.18,
+                parse_hex("#f87171"),
+                0.16,
+            ),
         ] {
             let surface = parse_hex(t.surface);
             let subtle = parse_hex(t.surface_subtle);
@@ -763,6 +879,7 @@ mod tests {
             let on_accent = parse_hex(t.on_accent);
             let accent_ink = parse_hex(t.accent_ink);
             let soft_on_surface = blend(soft_rgb, surface, soft_alpha);
+            let err_on_surface = blend(err_rgb, surface, err_alpha);
             for (pair, ratio) in [
                 ("ink/surface", contrast(parse_hex(t.ink), surface)),
                 ("ink/subtle", contrast(parse_hex(t.ink), subtle)),
@@ -778,6 +895,10 @@ mod tests {
                     contrast(accent_ink, soft_on_surface),
                 ),
                 ("error/surface", contrast(parse_hex(t.error), surface)),
+                (
+                    "error/error_soft",
+                    contrast(parse_hex(t.error), err_on_surface),
+                ),
             ] {
                 assert!(
                     ratio >= 4.5,
@@ -793,7 +914,7 @@ mod tests {
     }
 
     #[test]
-    fn css_uses_two_font_weights_and_no_sub_12px_text() {
+    fn css_uses_two_font_weights_borderless_surfaces_and_no_sub_12px_text() {
         let css = shared_css();
         assert!(
             !css.contains("font-weight: 500"),
@@ -812,6 +933,13 @@ mod tests {
             "no text smaller than 12px"
         );
         assert!(css.contains("@media (prefers-color-scheme: dark)"));
-        assert!(css.contains("border: 1px solid"));
+        assert!(
+            !css.contains("border: 1px solid") && !css.contains("border: 2px solid"),
+            "avoid wireframe borders; use solid tonal surfaces instead"
+        );
+        assert!(
+            css.contains("dropdown > button"),
+            "DropDown buttons must also override Adwaita wireframe borders"
+        );
     }
 }
