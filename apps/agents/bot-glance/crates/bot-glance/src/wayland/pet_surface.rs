@@ -689,11 +689,7 @@ impl NativePetInstance {
         // 1. 拉取单线程 libvpx 最新解码帧
         if let Some(player) = &self.player {
             if let Some((gen, (w, h))) =
-                player.with_latest_frame(self.last_frame_gen, |w, h, src| {
-                    self.cached_frame_argb.resize(src.len(), 0);
-                    self.cached_frame_argb.copy_from_slice(src);
-                    (w, h)
-                })
+                player.take_latest_frame(self.last_frame_gen, &mut self.cached_frame_argb)
             {
                 self.last_frame_gen = gen;
                 self.cached_frame_w = w;

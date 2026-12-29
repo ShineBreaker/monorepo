@@ -1,8 +1,7 @@
 //! 直调 `libvpx`（单线程 `threads=1`）+ 纯 Rust WebM 解复用器的 VP9-alpha 播放内核。
 //!
-//! 彻底取代 GStreamer 四件套（原 `vp9alphadecodebin` 动辄 42 个 `vpx tile worker` 线程、
-//! 每帧 2 次 921 KB 堆拷贝与 2.2 GB 依赖闭包）。本播放器只用 **1 条轻量解码线程**、
-//! **2 块预分配复用帧缓冲**，直接产出预乘 `ARGB8888` 像素供 Wayland `wl_shm` / Cairo 零拷贝绘制。
+//! 每个播放实例使用 1 个解码线程和 2 个复用 ARGB 缓冲，解码与显示通过所有权交换交接。
+//! Cairo 负责缩放并写入 Wayland SHM；libvpx 的内部参考帧和 SHM 不计算在这两个缓冲内。
 
 use bot_glance_shared::pet::webm::WebmTrack;
 use std::ffi::c_void;
@@ -191,6 +190,7 @@ impl PetPlayer {
         self.shared
             .end_mode
             .store(u8::from(mode == EndMode::Once), Ordering::Release);
+        self.shared.wake();
     }
 
     pub fn take_ended(&self) -> bool {
@@ -220,23 +220,26 @@ impl PetPlayer {
         Some((self.shared.position_us.load(Ordering::Acquire) as f64) / 1_000_000.0)
     }
 
-    /// 零分配读取最新一帧：若 `generation` 有变化则回调 `f(width, height, argb_bytes)` 并返回新代数。
-    pub fn with_latest_frame<R>(
+    /// 解码中不阻塞主循环；复用渲染端交回的上一帧，不复制整张图片。
+    pub fn take_latest_frame(
         &self,
-        last_gen: u64,
-        f: impl FnOnce(u32, u32, &[u8]) -> R,
-    ) -> Option<(u64, R)> {
-        let guard = self.shared.frame.lock().ok()?;
-        if guard.generation == last_gen || guard.width == 0 || guard.height == 0 {
+        last: u64,
+        previous: &mut Vec<u8>,
+    ) -> Option<(u64, (u32, u32))> {
+        self.shared.frame.try_lock().ok()?.exchange(last, previous)
+    }
+}
+
+impl FrameBuffer {
+    fn exchange(&mut self, last: u64, previous: &mut Vec<u8>) -> Option<(u64, (u32, u32))> {
+        if self.generation == last || self.width == 0 || self.height == 0 {
             return None;
         }
-        let len = (guard.width as usize) * (guard.height as usize) * 4;
-        if len > guard.argb.len() {
-            return None;
-        }
-        let gen = guard.generation;
-        let result = f(guard.width, guard.height, &guard.argb[..len]);
-        Some((gen, result))
+        previous.resize(self.argb.len(), 0);
+        std::mem::swap(previous, &mut self.argb);
+        let size = (self.width, self.height);
+        self.width = 0;
+        Some((self.generation, size))
     }
 }
 
@@ -251,7 +254,14 @@ impl Drop for PetPlayer {
 }
 
 fn decode_loop(track: WebmTrack, mut decoder: VpxDecoder, shared: Arc<SharedState>) {
-    let mut scratch = vec![0u8; FRAME_SIZE];
+    let need = (track.width as usize)
+        .saturating_mul(track.height as usize)
+        .saturating_mul(4);
+    let capacity = if (1..=1920 * 1080 * 4).contains(&need) {
+        need
+    } else {
+        FRAME_SIZE
+    };
     let mut generation = 0u64;
 
     loop {
@@ -289,7 +299,9 @@ fn decode_loop(track: WebmTrack, mut decoder: VpxDecoder, shared: Arc<SharedStat
             if target > now {
                 let wait = target - now;
                 let guard = shared.wake_lock.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = shared.wake_cv.wait_timeout(guard, wait);
+                let _ = shared.wake_cv.wait_timeout_while(guard, wait, |_| {
+                    !shared.stop.load(Ordering::Acquire) && !shared.paused.load(Ordering::Acquire)
+                });
                 if shared.stop.load(Ordering::Acquire) {
                     return;
                 }
@@ -300,22 +312,17 @@ fn decode_loop(track: WebmTrack, mut decoder: VpxDecoder, shared: Arc<SharedStat
 
             let color = track.color_bytes(&pkt);
             let alpha = track.alpha_bytes(&pkt);
-            let need = (track.width as usize) * (track.height as usize) * 4;
-            if need > scratch.len() && need <= 1920 * 1080 * 4 {
-                scratch.resize(need, 0);
-            }
-            match decoder.decode_argb(color, alpha, &mut scratch) {
+            let Ok(mut slot) = shared.frame.lock() else {
+                return;
+            };
+            slot.argb.resize(capacity, 0);
+            match decoder.decode_argb(color, alpha, &mut slot.argb) {
                 Ok(Some((w, h))) => {
                     generation = generation.wrapping_add(1);
-                    if let Ok(mut slot) = shared.frame.lock() {
-                        if slot.argb.len() < scratch.len() {
-                            slot.argb.resize(scratch.len(), 0);
-                        }
-                        std::mem::swap(&mut slot.argb, &mut scratch);
-                        slot.width = w;
-                        slot.height = h;
-                        slot.generation = generation;
-                    }
+                    slot.width = w;
+                    slot.height = h;
+                    slot.generation = generation;
+                    drop(slot);
                     shared.position_us.store(pkt.pts_us, Ordering::Release);
                     shared.ready.store(true, Ordering::Release);
                     if let Some(cb) = &shared.on_frame {
@@ -333,7 +340,9 @@ fn decode_loop(track: WebmTrack, mut decoder: VpxDecoder, shared: Arc<SharedStat
         // 等最后一帧按自身时长播完再结束/循环。
         let tail_wait = Duration::from_micros(track.default_frame_us);
         let guard = shared.wake_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = shared.wake_cv.wait_timeout(guard, tail_wait);
+        let _ = shared
+            .wake_cv
+            .wait_timeout_while(guard, tail_wait, |_| !shared.stop.load(Ordering::Acquire));
         if shared.stop.load(Ordering::Acquire) {
             return;
         }
@@ -371,6 +380,33 @@ fn decode_loop(track: WebmTrack, mut decoder: VpxDecoder, shared: Arc<SharedStat
 const CLICK_SOUND_REL: &str = "sound/click-duck.wav";
 const CLICK_SOUND_THROTTLE: Duration = Duration::from_millis(100);
 static LAST_CLICK_SOUND: Mutex<Option<Instant>> = Mutex::new(None);
+static ACTIVE_SOUNDS: AtomicU8 = AtomicU8::new(0);
+
+struct SoundSlot;
+
+impl Drop for SoundSlot {
+    fn drop(&mut self) {
+        ACTIVE_SOUNDS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn player_finished(mut child: std::process::Child, deadline: Instant) -> bool {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
+            _ => {
+                if let Err(err) = child.kill() {
+                    log::debug!("click: cannot stop player: {err}");
+                }
+                if let Err(err) = child.wait() {
+                    log::warn!("click: cannot reap player: {err}");
+                }
+                return false;
+            }
+        }
+    }
+}
 
 pub fn click_sound_path(roots: &bot_glance_core::pet::PetRoots) -> Option<std::path::PathBuf> {
     [
@@ -403,27 +439,45 @@ pub fn play_click_sound(enabled: bool, roots: &bot_glance_core::pet::PetRoots) {
     let Some(path) = click_sound_path(roots) else {
         return;
     };
-    let _ = thread::Builder::new()
+    // 允许短音效自然重叠，但音频服务卡住时也不能无限积累线程或子进程。
+    if ACTIVE_SOUNDS
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            (n < 3).then_some(n + 1)
+        })
+        .is_err()
+    {
+        return;
+    }
+    let slot = SoundSlot;
+    if let Err(err) = thread::Builder::new()
         .name("click-sound".to_owned())
         .stack_size(256 * 1024)
         .spawn(move || {
+            let _slot = slot;
+            let deadline = Instant::now() + Duration::from_secs(3);
             for (bin, args) in [
                 ("pw-play", vec!["--volume".to_owned(), "0.5".to_owned()]),
                 ("paplay", vec!["--volume=32768".to_owned()]),
                 ("aplay", vec!["-q".to_owned()]),
             ] {
-                let status = std::process::Command::new(bin)
+                if Instant::now() >= deadline {
+                    break;
+                }
+                let player = std::process::Command::new(bin)
                     .args(&args)
                     .arg(&path)
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
-                    .status();
-                if status.is_ok_and(|s| s.success()) {
+                    .spawn();
+                if player.is_ok_and(|child| player_finished(child, deadline)) {
                     return;
                 }
             }
-        });
+        })
+    {
+        log::warn!("click: cannot start playback worker: {err}");
+    }
 }
 
 #[cfg(test)]
@@ -477,6 +531,37 @@ mod tests {
             opaque_pixels > 1000,
             "character should have visible opaque pixels, got {opaque_pixels}"
         );
+    }
+
+    #[test]
+    fn latest_frame_exchanges_two_allocations_without_a_third_copy() {
+        let mut frame = FrameBuffer {
+            width: 1,
+            height: 1,
+            generation: 1,
+            argb: vec![1; 4],
+        };
+        let mut prev = vec![2; 4];
+        let (a, b) = (frame.argb.as_ptr(), prev.as_ptr());
+        assert_eq!(frame.exchange(0, &mut prev), Some((1, (1, 1))));
+        assert_eq!((frame.argb.as_ptr(), prev.as_ptr()), (b, a));
+        assert_eq!(prev, [1; 4]);
+        assert_eq!(frame.exchange(1, &mut prev), None);
+        frame.generation += 1;
+        frame.width = 1;
+        assert_eq!(frame.exchange(1, &mut prev), Some((2, (1, 1))));
+        assert_eq!((frame.argb.as_ptr(), prev.as_ptr()), (a, b));
+    }
+
+    #[test]
+    fn stalled_click_player_is_stopped_and_reaped() {
+        let child = std::process::Command::new("sleep")
+            .arg("10")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        assert!(!player_finished(child, Instant::now()));
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
     }
 
     #[test]
