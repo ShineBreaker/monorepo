@@ -174,20 +174,28 @@ pub fn display_allowed(gate: DisplayGate) -> bool {
 /// 在后台线程调用：限时 5 秒、禁重定向、禁代理，只接受 loopback HTTP 基址；失败静默返回 `None`。
 pub fn fetch_body_blocking(base_url: &str, path: &str) -> Option<Vec<u8>> {
     use std::io::{Read, Write};
-    use std::net::TcpStream;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+    use std::time::Instant;
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    let remaining = || deadline.checked_duration_since(Instant::now());
 
     let normalized = bot_glance_backend_api::normalize_loopback_http_base_url(base_url).ok()?;
     let url = url::Url::parse(&format!("{normalized}{path}")).ok()?;
     let host = url.host_str()?;
     let port = url.port_or_known_default()?;
-    let addr = if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
+    // Url::host_str 已含 IPv6 方括号；连接用类型化地址，localhost 不经 DNS。
+    let addr = format!("{host}:{port}");
+    let v4 = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let v6 = IpAddr::V6(Ipv6Addr::LOCALHOST);
+    let ips = match url.host()? {
+        url::Host::Ipv4(ip) if ip.is_loopback() => &[v4][..],
+        url::Host::Ipv6(ip) if ip.is_loopback() => &[v6][..],
+        url::Host::Domain("localhost") => &[v4, v6][..],
+        _ => return None,
     };
-    let mut stream = TcpStream::connect(&addr).ok()?;
-    let _ = stream.set_read_timeout(Some(REQUEST_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(REQUEST_TIMEOUT));
+    let mut stream = ips.iter().find_map(|ip| {
+        TcpStream::connect_timeout(&SocketAddr::new(*ip, port), remaining()?).ok()
+    })?;
     let target = match url.query() {
         Some(q) => format!("{}?{q}", url.path()),
         None => url.path().to_owned(),
@@ -195,22 +203,56 @@ pub fn fetch_body_blocking(base_url: &str, path: &str) -> Option<Vec<u8>> {
     let request = format!(
         "GET {target} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAccept: application/json\r\n\r\n"
     );
-    stream.write_all(request.as_bytes()).ok()?;
+    let mut bytes = request.as_bytes();
+    while !bytes.is_empty() {
+        stream.set_write_timeout(Some(remaining()?)).ok()?;
+        let written = stream.write(bytes).ok()?;
+        if written == 0 {
+            return None;
+        }
+        bytes = &bytes[written..];
+    }
 
     let mut raw = Vec::new();
     let mut chunk = [0u8; 8192];
     const MAX_BYTES: usize = 4 * 1024 * 1024 + 16 * 1024;
+    let mut expected = None;
     loop {
+        stream.set_read_timeout(Some(remaining()?)).ok()?;
         match stream.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => {
                 if raw.len() + n > MAX_BYTES {
                     return None;
                 }
+                let previous = raw.len();
                 raw.extend_from_slice(&chunk[..n]);
+                if expected.is_none() {
+                    if let Some(i) = raw[previous.saturating_sub(3)..]
+                        .windows(4)
+                        .position(|w| w == b"\r\n\r\n")
+                    {
+                        let head_len = previous.saturating_sub(3) + i + 4;
+                        let header = std::str::from_utf8(&raw[..head_len]).ok()?;
+                        for (name, value) in header.lines().filter_map(|line| line.split_once(':'))
+                        {
+                            if name.eq_ignore_ascii_case("content-length") {
+                                expected = Some(
+                                    head_len.checked_add(value.trim().parse::<usize>().ok()?)?,
+                                );
+                            }
+                        }
+                    }
+                }
+                if expected.is_some_and(|len| raw.len() >= len) {
+                    break;
+                }
             }
             Err(_) => return None,
         }
+    }
+    if expected.is_some_and(|len| raw.len() != len) {
+        return None;
     }
     let sep = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
     let head = std::str::from_utf8(&raw[..sep]).ok()?;
@@ -220,7 +262,6 @@ pub fn fetch_body_blocking(base_url: &str, path: &str) -> Option<Vec<u8>> {
         log::debug!("pet: balance request returned HTTP {status_code}");
         return None;
     }
-    let body_raw = &raw[sep + 4..];
     let is_chunked = head.lines().skip(1).any(|line| {
         let Some((k, v)) = line.split_once(':') else {
             return false;
@@ -229,9 +270,10 @@ pub fn fetch_body_blocking(base_url: &str, path: &str) -> Option<Vec<u8>> {
             && v.to_ascii_lowercase().contains("chunked")
     });
     let body = if is_chunked {
-        decode_chunked(body_raw)?
+        decode_chunked(&raw[sep + 4..])?
     } else {
-        body_raw.to_vec()
+        raw.drain(..sep + 4);
+        raw
     };
     if body.len() > 4 * 1024 * 1024 {
         return None;
@@ -253,7 +295,7 @@ fn decode_chunked(mut input: &[u8]) -> Option<Vec<u8>> {
         if size == 0 {
             break;
         }
-        if input.len() < size + 2 || &input[size..size + 2] != b"\r\n" {
+        if input.get(size..size.checked_add(2)?)? != b"\r\n" {
             return None;
         }
         if out.len() + size > 4 * 1024 * 1024 {
@@ -574,6 +616,50 @@ mod tests {
         ] {
             assert!(!is_valid_magpie_base_url(invalid), "{invalid}");
         }
+    }
+
+    #[test]
+    fn ipv6_loopback_includes_exactly_one_pair_of_brackets() {
+        let listener = match TcpListener::bind("[::1]:0") {
+            Ok(socket) => socket,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::Unsupported
+                ) =>
+            {
+                return
+            }
+            Err(e) => panic!("{e}"),
+        };
+        let address = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut peer, _) = listener.accept().unwrap();
+            let mut reader = std::io::BufReader::new(&peer);
+            let mut header = String::new();
+            while !header.ends_with("\r\n\r\n") {
+                assert!(std::io::BufRead::read_line(&mut reader, &mut header).unwrap() > 0);
+            }
+            peer.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .unwrap();
+            header
+        });
+        assert_eq!(
+            fetch_body_blocking(&format!("http://{address}/prefix"), QUOTAS_PATH).as_deref(),
+            Some(&b"{}"[..])
+        );
+        let header = handle.join().unwrap();
+        assert!(header.contains(&format!("Host: {address}\r\n")));
+        assert!(header.starts_with("GET /prefix/v1/magpie/quotas "));
+    }
+
+    #[test]
+    fn chunked_quota_accepts_extensions_and_rejects_truncated_data() {
+        assert_eq!(
+            decode_chunked(b"2;key=value\r\n{}\r\n0\r\n\r\n").unwrap(),
+            b"{}"
+        );
+        assert!(decode_chunked(b"3\r\n{}").is_none());
     }
 
     #[test]
