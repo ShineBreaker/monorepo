@@ -395,7 +395,7 @@ fn spawn_ui_process(socket_path: &Path) -> Result<Child, String> {
         })
 }
 
-fn resolve_ui_binary() -> PathBuf {
+pub(crate) fn resolve_ui_binary() -> PathBuf {
     if let Ok(explicit) = std::env::var("BOT_GLANCE_UI_BIN") {
         let trimmed = explicit.trim();
         if !trimmed.is_empty() {

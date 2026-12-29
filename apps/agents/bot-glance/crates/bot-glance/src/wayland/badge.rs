@@ -1,6 +1,6 @@
-//! 原生 Cairo 极简悬浮徽章（零 GTK4、约 10 KB SHM 共享内存）。
+//! 原生 Cairo 极简悬浮徽章（零 GTK4、按徽章尺寸分配 SHM）。
 //!
-//! 绘制 6 种运行态视觉（空闲 / 连接中 / 工作中 / 待输入 / 出错 / 完成）、自定义 PNG 图标、
+//! 绘制 6 种运行态视觉（空闲 / 连接中 / 工作中 / 待输入 / 出错 / 完成）、自定义 PNG / SVG 图标、
 //! 并发运行数角标与拖动光环；完整保留长按拖动、零漂移回写配置、短按打开快捷输入、
 //! 中键大爆炸、右键弹出菜单（委派给按需 UI 进程）与跨后端会话状态汇总。
 
@@ -98,7 +98,7 @@ impl BadgeAction {
 pub struct NativeBadge {
     pub surface: LayerSurface,
     config: WidgetConfig,
-    icon: Option<cairo::ImageSurface>,
+    icon: BadgeIcon,
     look: BadgeLook,
     sessions: HashMap<String, BotRunState>,
     bot_states: HashMap<(BackendId, String), BotRunState>,
@@ -149,7 +149,7 @@ impl NativeBadge {
         surface.set_position(x, y);
         surface.set_input_rect(compositor, qh, Some((0, 0, size, size)));
 
-        let icon = load_icon_png(&config.icon_path);
+        let icon = BadgeIcon::load(&config.icon_path);
         Self {
             surface,
             config: config.clone(),
@@ -183,7 +183,7 @@ impl NativeBadge {
     {
         let size = config.size.clamp(36, 96);
         if self.config.icon_path != config.icon_path {
-            self.icon = load_icon_png(&config.icon_path);
+            self.icon = BadgeIcon::load(&config.icon_path);
         }
         if self.config.size != size {
             self.surface.set_size(size, size);
@@ -654,6 +654,7 @@ impl NativeBadge {
         let now = Instant::now();
         let dt = now.saturating_duration_since(self.last_tick).as_secs_f64();
         self.last_tick = now;
+        self.dirty |= self.icon.poll();
 
         if let Some(deadline) = self.done_clear_at {
             if now >= deadline {
@@ -688,6 +689,7 @@ impl NativeBadge {
 
     pub fn needs_fast_tick(&self) -> bool {
         self.dragging
+            || self.icon.pending.is_some()
             || self.dirty
             || self.press_started.is_some()
             || self.done_clear_at.is_some()
@@ -709,7 +711,7 @@ impl NativeBadge {
         let dragging = self.dragging;
         let running = self.running_count();
         let pulse = self.pulse_phase;
-        let icon = self.icon.as_ref();
+        let icon = self.icon.image.as_ref();
 
         if let Err(error) = self.surface.present_cairo(shm, qh, |cr, w, h| {
             draw_badge(cr, w, h, look, opacity, dragging, running, pulse, icon);
@@ -883,13 +885,105 @@ fn draw_badge(
     }
 }
 
-fn load_icon_png(path: &str) -> Option<cairo::ImageSurface> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
-        return None;
+#[derive(Default)]
+struct BadgeIcon {
+    image: Option<cairo::ImageSurface>,
+    pending: Option<std::sync::mpsc::Receiver<Option<Vec<u8>>>>,
+}
+
+impl BadgeIcon {
+    fn load(path: &str) -> Self {
+        let path = std::path::Path::new(path.trim());
+        if path.as_os_str().is_empty() {
+            return Self::default();
+        }
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+        {
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            let path = path.to_owned();
+            match std::thread::Builder::new()
+                .name("badge-icon".into())
+                .spawn(move || {
+                    let result = rasterize_svg(&path);
+                    // 配置切换后旧的接收端已经消失，不得覆盖新图标。
+                    let _ = tx.send(result);
+                }) {
+                Ok(_) => {
+                    return Self {
+                        image: None,
+                        pending: Some(rx),
+                    }
+                }
+                Err(err) => log::warn!("badge: cannot start SVG loader: {err}"),
+            }
+            return Self::default();
+        }
+        let image = std::fs::File::open(path)
+            .ok()
+            .and_then(|mut file| cairo::ImageSurface::create_from_png(&mut file).ok());
+        if image.is_none() {
+            log::warn!("badge: cannot load PNG icon; using default");
+        }
+        Self {
+            image,
+            pending: None,
+        }
     }
-    let mut file = std::fs::File::open(trimmed).ok()?;
-    cairo::ImageSurface::create_from_png(&mut file).ok()
+
+    fn poll(&mut self) -> bool {
+        let Some(rx) = &self.pending else {
+            return false;
+        };
+        let bytes = match rx.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(_) => None,
+            Ok(bytes) => bytes,
+        };
+        self.pending = None;
+        self.image =
+            bytes.and_then(|data| cairo::ImageSurface::create_from_png(&mut data.as_slice()).ok());
+        if self.image.is_none() {
+            log::warn!("badge: cannot load SVG icon; using default");
+        }
+        true
+    }
+}
+
+/// 守护进程不链接 GTK；仅当配置 SVG 时启动一次有时限的无窗解码。
+fn rasterize_svg(path: &std::path::Path) -> Option<Vec<u8>> {
+    let context = glib::MainContext::new();
+    context
+        .with_thread_default(|| {
+            context.block_on(async {
+                let ui = crate::control_server::resolve_ui_binary();
+                let child = gio::Subprocess::newv(
+                    &[
+                        ui.as_os_str(),
+                        std::ffi::OsStr::new("--rasterize-icon"),
+                        path.as_os_str(),
+                    ],
+                    gio::SubprocessFlags::STDOUT_PIPE,
+                )
+                .ok()?;
+                match glib::future_with_timeout(
+                    Duration::from_secs(5),
+                    child.communicate_future(None),
+                )
+                .await
+                {
+                    Ok(Ok((Some(data), _))) if child.is_successful() => Some(data.to_vec()),
+                    Err(_) => {
+                        child.force_exit();
+                        None
+                    }
+                    _ => None,
+                }
+            })
+        })
+        .ok()
+        .flatten()
 }
 
 #[cfg(test)]
@@ -906,10 +1000,19 @@ mod tests {
             BadgeLook::Working,
             BadgeLook::Done,
             BadgeLook::Connecting,
-        ].into_iter().enumerate() {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let active = states[start..].iter().copied();
-            assert_eq!(aggregate_look(Some(BadgeLook::Connecting), active.clone().rev()), expected);
-            assert_eq!(aggregate_look(Some(BadgeLook::Error), active), BadgeLook::Error);
+            assert_eq!(
+                aggregate_look(Some(BadgeLook::Connecting), active.clone().rev()),
+                expected
+            );
+            assert_eq!(
+                aggregate_look(Some(BadgeLook::Error), active),
+                BadgeLook::Error
+            );
         }
         assert_eq!(aggregate_look(None, std::iter::empty()), BadgeLook::Idle);
     }
@@ -917,7 +1020,10 @@ mod tests {
     #[test]
     fn badge_menu_keeps_actions_without_dsh() {
         let items = build_badge_context_menu(false);
-        let actions: Vec<_> = items.iter().filter_map(|item| item.action.as_deref()).collect();
+        let actions: Vec<_> = items
+            .iter()
+            .filter_map(|item| item.action.as_deref())
+            .collect();
         assert!(!actions.contains(&"badge:open_main"));
         assert!(actions.contains(&"badge:big_bang"));
         assert!(actions.contains(&"badge:reset"));

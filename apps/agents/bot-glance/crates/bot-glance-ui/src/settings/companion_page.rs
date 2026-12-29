@@ -541,8 +541,9 @@ fn build_badge_section(
         let fb = feedback.clone();
         move |_| {
             let filter = FileFilter::new();
-            filter.set_name(Some("PNG"));
-            filter.add_pattern("*.png");
+            for ext in ["png", "svg"] {
+                filter.add_suffix(ext);
+            }
             let filters = gio::ListStore::new::<FileFilter>();
             filters.append(&filter);
             let dialog = FileDialog::builder().filters(&filters).build();

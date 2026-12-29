@@ -92,6 +92,19 @@ fn refresh_locale() {
 }
 
 fn main() -> glib::ExitCode {
+    // 不打开窗口或连接守护进程。使用与设置页相同的发行版图像加载器，并立即退出。
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--rasterize-icon")) {
+        use std::io::Write;
+        let Some(path) = std::env::args_os().nth(2) else {
+            return glib::ExitCode::FAILURE;
+        };
+        let rendered = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 256, 256, true)
+            .and_then(|pix| pix.save_to_bufferv("png", &[]));
+        return match rendered {
+            Ok(bytes) if std::io::stdout().write_all(&bytes).is_ok() => glib::ExitCode::SUCCESS,
+            _ => glib::ExitCode::FAILURE,
+        };
+    }
     ensure_lightweight_gtk_env();
     refresh_locale();
     let mode = Rc::new(RefCell::new(Some(parse_args())));
