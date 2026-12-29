@@ -264,7 +264,7 @@ def unregistered_deletes():
         §6.1's scope note, e.g. Migration80).
     """
     # DESIGN.md 是内容文档，已迁到仓库根 docs/nosd/shell/。
-    design = (WORKSPACE / "docs" / "nosdshell" / "DESIGN.md").read_text(errors="replace")
+    design = (WORKSPACE / "docs" / "nosd" / "shell" / "DESIGN.md").read_text(errors="replace")
     m = re.search(r"### 6\.1.*?\n## ", design, re.S)
     section = m.group(0) if m else ""
     hits = []
