@@ -6,8 +6,10 @@
 //! - 所有表单输入保留宽敞宽度，语言切换即时刷新界面无需重启。
 
 pub mod backends_page;
+pub mod codex_gallery;
 pub mod companion_page;
 pub mod general_page;
+pub mod portrait_editor;
 pub mod quota_page;
 
 use crate::icons::{self, Icon};
@@ -208,6 +210,7 @@ pub struct SettingsHost {
     app: gtk4::Application,
     client: UiClient,
     window: RefCell<Option<Window>>,
+    aux_windows: RefCell<Vec<glib::WeakRef<Window>>>,
     current_page: Cell<SettingsPage>,
     saved: Rc<RefCell<Config>>,
     banner: Label,
@@ -234,6 +237,7 @@ impl SettingsHost {
             app: app.clone(),
             client,
             window: RefCell::new(None),
+            aux_windows: RefCell::new(Vec::new()),
             current_page: Cell::new(SettingsPage::Backends),
             backends_refresh: RefCell::new(None),
             quota_refresh: RefCell::new(None),
@@ -259,6 +263,26 @@ impl SettingsHost {
 
     pub fn is_open(&self) -> bool {
         self.window.borrow().is_some()
+            || self
+                .aux_windows
+                .borrow()
+                .iter()
+                .any(|window| window.upgrade().is_some_and(|window| window.is_visible()))
+    }
+
+    pub fn track_aux_window(self: &Rc<Self>, window: &Window) {
+        self.aux_windows.borrow_mut().push(window.downgrade());
+        let weak = Rc::downgrade(self);
+        window.connect_close_request(move |_| {
+            let weak = weak.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(host) = weak.upgrade() {
+                    (host.on_activity_changed)();
+                }
+            });
+            glib::Propagation::Proceed
+        });
+        (self.on_activity_changed)();
     }
 
     pub fn close(&self) {
@@ -288,6 +312,11 @@ impl SettingsHost {
         // 打开前主动拉取一次守护进程实时状态（后端与额度读数）
         self.client.fire(UiRequestKind::GetState);
         self.show_error(None);
+        self.rebuild_window(page);
+    }
+
+    pub fn rebuild_current(self: &Rc<Self>, page: SettingsPage) {
+        self.current_page.set(page);
         self.rebuild_window(page);
     }
 

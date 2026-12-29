@@ -10,6 +10,7 @@ pub mod download;
 pub mod icons;
 pub mod ipc_client;
 pub mod pet_popups;
+pub mod petdex_client;
 pub mod prompt_panel;
 pub mod settings;
 pub mod style;

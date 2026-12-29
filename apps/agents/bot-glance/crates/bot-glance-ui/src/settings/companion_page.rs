@@ -13,7 +13,6 @@ use bot_glance_core::i18n;
 use bot_glance_core::pet_assets as assets;
 use bot_glance_shared::config::CompanionMode;
 use bot_glance_shared::ipc::UiRequestKind;
-use bot_glance_shared::pet::config::{flatten_pets, read_all_config};
 use bot_glance_shared::pet::{lines, DSH_PET_VERSION};
 use gtk4::prelude::*;
 use gtk4::{
@@ -140,59 +139,261 @@ fn build_pet_section(
     // 卡片 A：形象、图层与素材
     let appearance = section_card(&i18n::t("wt.settings.pet_title"));
 
-    // 已安装形象选择（只有 ≥2 个形象时才显示「自动（全部）」）
-    let installed_pets: Vec<(String, String)> = bot_glance_shared::pet::asset_roots(cfg)
-        .and_then(|roots| read_all_config(&roots, true).ok())
-        .map(|merged| {
-            flatten_pets(&merged)
-                .into_iter()
-                .filter(|p| p.display.is_desktop_visible())
-                .map(|p| (p.id, p.name))
-                .collect()
-        })
-        .unwrap_or_default();
+    // 统一宠物库：永远单选，格式由共享 catalog 负责发现与去重。
+    let catalog_entries = bot_glance_shared::pet::catalog::discover(cfg);
+    let actions = GtkBox::new(Orientation::Horizontal, 8);
+    let import = Button::with_label(&i18n::t("wt.pet.import_codex"));
+    import.add_css_class("bg-btn-secondary");
+    let import_folder = Button::with_label(&i18n::t("wt.pet.import_folder"));
+    import_folder.add_css_class("bg-btn-secondary");
 
-    if !installed_pets.is_empty() {
-        let mut ids: Vec<String> = Vec::new();
-        let mut labels: Vec<String> = Vec::new();
-        if installed_pets.len() >= 2 {
-            ids.push(String::new());
-            labels.push(i18n::t("wt.settings.pets_all"));
-        }
-        for (id, name) in &installed_pets {
-            ids.push(id.clone());
-            labels.push(if name.trim().is_empty() {
-                id.clone()
-            } else {
-                name.clone()
-            });
-        }
-        let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let model = StringList::new(&label_refs);
-        let dropdown = DropDown::new(Some(model), gtk4::Expression::NONE);
-        let sel = ids
-            .iter()
-            .position(|id| id == cfg.pet.selected.trim())
-            .unwrap_or(0);
-        dropdown.set_selected(sel as u32);
-        dropdown.connect_selected_notify({
+    let gallery = Button::with_label(&i18n::t("wt.petdex.title"));
+    gallery.add_css_class("bg-btn-secondary");
+    let editor = Button::with_label(&i18n::t("wt.pet.new_portrait"));
+    editor.add_css_class("bg-btn-primary");
+    actions.append(&import);
+    actions.append(&import_folder);
+    actions.append(&gallery);
+    actions.append(&editor);
+    appearance.append(&actions);
+    let selected_id = if cfg.pet.selected.trim().is_empty() {
+        catalog_entries
+            .first()
+            .map(|entry| entry.id.as_str())
+            .unwrap_or("")
+            .to_owned()
+    } else {
+        cfg.pet.selected.trim().to_owned()
+    };
+    if selected_id.starts_with("codex:") {
+        let size = SpinButton::with_range(64.0, 480.0, 8.0);
+        size.set_value(cfg.pet.codex.size as f64);
+        let crisp = Switch::new();
+        crisp.set_active(cfg.pet.codex.pixel_crisp);
+        let patrol = Switch::new();
+        patrol.set_active(cfg.pet.codex.patrol);
+        let throw_switch = Switch::new();
+        throw_switch.set_active(cfg.pet.codex.physics_throw);
+        let client_size = client.clone();
+        size.connect_value_changed(move |spin| {
+            let value = spin.value_as_int().clamp(64, 480) as u32;
+            let _ = save_config_update(&client_size, |c| c.pet.codex.size = value);
+        });
+        let client_crisp = client.clone();
+        crisp.connect_state_set(move |_, active| {
+            let _ = save_config_update(&client_crisp, |c| c.pet.codex.pixel_crisp = active);
+            glib::Propagation::Proceed
+        });
+        let client_patrol = client.clone();
+        patrol.connect_state_set(move |_, active| {
+            let _ = save_config_update(&client_patrol, |c| c.pet.codex.patrol = active);
+            glib::Propagation::Proceed
+        });
+        let client_throw = client.clone();
+        throw_switch.connect_state_set(move |_, active| {
+            let _ = save_config_update(&client_throw, |c| c.pet.codex.physics_throw = active);
+            glib::Propagation::Proceed
+        });
+        appearance.append(&setting_row(&i18n::t("wt.pet.codex_size"), &size));
+        appearance.append(&setting_row(&i18n::t("wt.pet.codex_crisp"), &crisp));
+        appearance.append(&setting_row(&i18n::t("wt.pet.codex_patrol"), &patrol));
+        appearance.append(&setting_row(&i18n::t("wt.pet.codex_throw"), &throw_switch));
+    } else if selected_id.starts_with("portrait:") {
+        let edit = Button::with_label(&i18n::t("wt.pet.edit_portrait"));
+        edit.add_css_class("bg-btn-secondary");
+        let client_edit = client.clone();
+        let win_edit = window.clone();
+        let id = selected_id.clone();
+        edit.connect_clicked(move |_| {
+            super::portrait_editor::open(&client_edit, &win_edit, Some(id.clone()))
+        });
+        appearance.append(&edit);
+    }
+    let client_import = client.clone();
+    let win_import = window.clone();
+    let fb_import = feedback.clone();
+    import.connect_clicked(move |_| {
+        let filter = FileFilter::new();
+        filter.add_suffix("png");
+        filter.add_suffix("webp");
+        let filters = gio::ListStore::new::<FileFilter>();
+        filters.append(&filter);
+        let dialog = FileDialog::builder()
+            .title(i18n::t("wt.pet.import_title"))
+            .filters(&filters)
+            .build();
+        let client = client_import.clone();
+        let fb = fb_import.clone();
+        dialog.open(
+            Some(&win_import),
+            None::<&gio::Cancellable>,
+            move |result| {
+                if let Ok(file) = result {
+                    if let Some(path) = file.path() {
+                        match bot_glance_shared::pet::codex::import(&path) {
+                            Ok(id) => {
+                                fb.set_visible(false);
+                                let _ = save_config_update(&client, |c| c.pet.selected = id);
+                                client.ipc.fire(UiRequestKind::PromotePet);
+                            }
+                            Err(error) => {
+                                fb.set_label(&i18n::t_args(
+                                    "wt.pet.import_failed",
+                                    &[("error", &error.to_string())],
+                                ));
+                                fb.set_visible(true);
+                            }
+                        }
+                    }
+                }
+            },
+        );
+    });
+    let client_folder = client.clone();
+    let win_folder = window.clone();
+    let fb_folder = feedback.clone();
+    import_folder.connect_clicked(move |_| {
+        let dialog = FileDialog::builder()
+            .title(i18n::t("wt.pet.import_folder_title"))
+            .build();
+        let client = client_folder.clone();
+        let fb = fb_folder.clone();
+        dialog.select_folder(
+            Some(&win_folder),
+            None::<&gio::Cancellable>,
+            move |result| {
+                if let Ok(file) = result {
+                    if let Some(path) = file.path() {
+                        match bot_glance_shared::pet::codex::import(&path) {
+                            Ok(id) => {
+                                let id_save = id.clone();
+                                let _ = save_config_update(&client, |c| c.pet.selected = id_save);
+                                client.ipc.fire(UiRequestKind::PromotePet);
+                                fb.set_visible(false);
+                            }
+                            Err(error) => {
+                                fb.set_label(&i18n::t_args(
+                                    "wt.pet.import_failed",
+                                    &[("error", &error.to_string())],
+                                ));
+                                fb.set_visible(true)
+                            }
+                        }
+                    }
+                }
+            },
+        );
+    });
+
+    let client_gallery = client.clone();
+    let win_gallery = window.clone();
+    gallery.connect_clicked(move |_| super::codex_gallery::open(&client_gallery, &win_gallery));
+    let client_editor = client.clone();
+    let win_editor = window.clone();
+    editor
+        .connect_clicked(move |_| super::portrait_editor::open(&client_editor, &win_editor, None));
+
+    let ids = catalog_entries
+        .iter()
+        .map(|entry| entry.id.clone())
+        .collect::<Vec<_>>();
+    let labels = catalog_entries
+        .iter()
+        .map(|entry| format!("{} · {}", entry.name, entry.id))
+        .collect::<Vec<_>>();
+    let delete_button = Button::with_label(&i18n::t("wt.pet.delete"));
+    delete_button.add_css_class("bg-btn-ghost");
+    delete_button.set_visible(false);
+    let dropdown = if ids.is_empty() {
+        None
+    } else {
+        let model = StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+        let dd = DropDown::new(Some(model), gtk4::Expression::NONE);
+        let active_id = if cfg.pet.selected.trim().is_empty() {
+            catalog_entries
+                .first()
+                .map(|entry| entry.id.as_str())
+                .unwrap_or("")
+        } else {
+            cfg.pet.selected.trim()
+        };
+        dd.set_selected(ids.iter().position(|id| id == active_id).unwrap_or(0) as u32);
+        dd.connect_selected_notify({
             let client = client.clone();
             let fb = feedback.clone();
+            let ids = ids.clone();
+            let entries = catalog_entries.clone();
+            let delete = delete_button.clone();
             move |dd| {
-                let idx = dd.selected() as usize;
-                let chosen = ids.get(idx).cloned().unwrap_or_default();
-                if let Err(msg) = save_config_update(&client, |c| c.pet.selected = chosen) {
-                    fb.set_label(&msg);
-                    fb.set_visible(true);
-                } else {
-                    fb.set_visible(false);
+                let index = dd.selected() as usize;
+                let chosen = ids.get(index).cloned().unwrap_or_default();
+                delete.set_visible(entries.get(index).is_some_and(|entry| entry.managed));
+                match save_config_update(&client, |c| c.pet.selected = chosen) {
+                    Ok(_) => fb.set_visible(false),
+                    Err(error) => {
+                        fb.set_label(&error);
+                        fb.set_visible(true)
+                    }
                 }
             }
         });
-        appearance.append(&setting_row(&i18n::t("wt.settings.pets_title"), &dropdown));
+        let active_index = dd.selected() as usize;
+        delete_button.set_visible(
+            catalog_entries
+                .get(active_index)
+                .is_some_and(|entry| entry.managed),
+        );
+        appearance.append(&setting_row(&i18n::t("wt.pet.current"), &dd));
+        Some(dd)
+    };
+
+    if let Some(dropdown) = dropdown.as_ref() {
+        let dropdown_for_delete = dropdown.clone();
+        let entries = catalog_entries.clone();
+        let client = client.clone();
+        let fb = feedback.clone();
+        let win = window.clone();
+        let weak_host = client.host.clone();
+        delete_button.connect_clicked(move |_| {
+            let index = dropdown_for_delete.selected() as usize;
+            let Some(entry) = entries.get(index).cloned() else {
+                return;
+            };
+            if !entry.managed {
+                return;
+            }
+            let dialog = gtk4::AlertDialog::builder()
+                .message(i18n::t_args(
+                    "wt.pet.delete_confirm",
+                    &[("name", &entry.name)],
+                ))
+                .buttons([i18n::t("wt.pet.cancel"), i18n::t("wt.pet.delete")])
+                .cancel_button(0)
+                .default_button(0)
+                .build();
+            let client = client.clone();
+            let fb = fb.clone();
+            let host = weak_host.clone();
+            dialog.choose(Some(&win), None::<&gio::Cancellable>, move |answer| {
+                if matches!(answer, Ok(1)) {
+                    match entry.delete() {
+                        Ok(()) => {
+                            let _ = save_config_update(&client, |c| c.pet.selected.clear());
+                            if let Some(host) = host.upgrade() {
+                                host.rebuild_window(super::SettingsPage::Companion);
+                            }
+                        }
+                        Err(error) => {
+                            fb.set_label(&error.to_string());
+                            fb.set_visible(true);
+                        }
+                    }
+                }
+            });
+        });
+        appearance.append(&delete_button);
     }
 
-    // 桌宠图层（人类语言，不暴露 overlay/top 内部词）
     let layer_seg = GtkBox::new(Orientation::Horizontal, 2);
     layer_seg.add_css_class("bg-segmented");
     let overlay_btn = Button::with_label(&i18n::t("wt.settings.layer_overlay_human"));
