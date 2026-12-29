@@ -19,6 +19,7 @@
   "wt.toast.status_needs_input": "Waiting for your reply",
   "wt.toast.title_fallback": "Session",
   "wt.toast.window_title": "BOT Glance toast",
+  "wt.pet.menu_back": "Back to previous menu",
   "wt.tray.menu_reset_position": "Reset companion position",
   "wt.tray.menu_reload": "Reload configuration",
   "wt.tray.menu_open_main": "Open DSH frontend",

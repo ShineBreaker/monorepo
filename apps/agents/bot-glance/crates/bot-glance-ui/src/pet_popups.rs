@@ -115,29 +115,42 @@ impl PetPopupsHost {
         window
     }
 
-    /// 渲染桌宠/徽章右键菜单（支持子菜单折叠展开）。
+    /// 主菜单和各级子菜单共用一个跟随窗口，不在菜单内展开缩进树。
     pub fn show_context_menu(
         self: &Rc<Self>,
         anchor: (i32, i32),
         pet_id: String,
         items: Vec<MenuItemDto>,
     ) {
-        let est_h = (items.len() as i32 * 36 + 24).clamp(120, 420);
+        let est_h = (items.len().min(8) as i32 * MENU_STEP + 26).max(72);
         let window = self.create_popup_window("bot-glance-menu", anchor, 212, est_h);
 
         let card = GtkBox::new(Orientation::Vertical, 2);
         displays::style_card(&card);
 
-        let scroll = ScrolledWindow::builder()
-            .hscrollbar_policy(PolicyType::Never)
-            .vscrollbar_policy(PolicyType::Automatic)
-            .max_content_height(380)
-            .propagate_natural_height(true)
-            .build();
-        let list = GtkBox::new(Orientation::Vertical, 2);
-        populate_menu_items(&list, &items, &pet_id, &self.client, self);
-        scroll.set_child(Some(&list));
-        card.append(&scroll);
+        let pages = Rc::new(MenuPages {
+            stack: gtk4::Stack::builder()
+                .hhomogeneous(false)
+                .vhomogeneous(false)
+                .build(),
+            previous: RefCell::default(),
+            host: Rc::downgrade(self),
+            pet_id,
+        });
+        pages.show(None, &items);
+        card.append(&pages.stack);
+        // 键盘控制器随窗口销毁；页内按钮只持有弱引用。
+        let keys = EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        keys.connect_key_pressed(move |_, key, _, _| {
+            if matches!(key, gdk::Key::Left | gdk::Key::BackSpace | gdk::Key::Escape)
+                && pages.back()
+            {
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        window.add_controller(keys);
 
         window.set_child(Some(&card));
         self.active_window.replace(Some(window.clone()));
@@ -269,50 +282,238 @@ impl PetPopupsHost {
     }
 }
 
-fn populate_menu_items(
-    container: &GtkBox,
-    items: &[MenuItemDto],
-    pet_id: &str,
-    client: &UiClient,
-    host: &Rc<PetPopupsHost>,
-) {
-    for item in items {
-        if item.separator {
-            let sep = Separator::new(Orientation::Horizontal);
-            sep.add_css_class("bg-divider");
-            container.append(&sep);
-            continue;
+// 36px 内容高度、上下各 4px 内边距，再加 2px 行间距。
+const MENU_STEP: i32 = 46;
+
+struct MenuPages {
+    stack: gtk4::Stack,
+    previous: RefCell<Vec<(gtk4::Widget, Button)>>,
+    host: std::rc::Weak<PetPopupsHost>,
+    pet_id: String,
+}
+
+impl MenuPages {
+    fn back(&self) -> bool {
+        let Some((parent, trigger)) = self.previous.borrow_mut().pop() else {
+            return false;
+        };
+        let child = self.stack.visible_child();
+        self.stack.set_visible_child(&parent);
+        if let Some(child) = child {
+            self.stack.remove(&child);
         }
-        if !item.children.is_empty() {
-            let exp = gtk4::Expander::new(Some(&item.label));
-            let sub = GtkBox::new(Orientation::Vertical, 2);
-            sub.set_margin_start(12);
-            populate_menu_items(&sub, &item.children, pet_id, client, host);
-            exp.set_child(Some(&sub));
-            container.append(&exp);
-            continue;
-        }
-        let btn = Button::new();
-        btn.add_css_class("bg-btn-ghost");
-        btn.add_css_class("bg-menu-row");
-        let lbl = Label::new(Some(&item.label));
-        lbl.set_halign(Align::Start);
-        lbl.set_hexpand(true);
-        btn.set_child(Some(&lbl));
-        if let Some(act) = item.action.clone() {
-            let c = client.clone();
-            let pid = pet_id.to_owned();
-            let weak = Rc::downgrade(host);
-            btn.connect_clicked(move |_| {
-                c.fire(UiRequestKind::PetMenuAction {
-                    pet_id: pid.clone(),
-                    action: act.clone(),
-                });
-                if let Some(h) = weak.upgrade() {
-                    h.close();
+        trigger.grab_focus();
+        true
+    }
+
+    fn show(self: &Rc<Self>, title: Option<&str>, items: &[MenuItemDto]) {
+        let page = GtkBox::new(Orientation::Vertical, 2);
+        if let Some(title) = title {
+            // 返回行留在滚动区之外，即使长列表滚到底也能直接返回。
+            let back = menu_row(title, Some(Icon::ChevronLeft));
+            let hint = i18n::t("wt.pet.menu_back");
+            back.set_tooltip_text(Some(&hint));
+            back.update_property(&[
+                gtk4::accessible::Property::Label(&hint),
+                gtk4::accessible::Property::Description(title),
+            ]);
+            let weak = Rc::downgrade(self);
+            back.connect_clicked(move |_| {
+                if let Some(nav) = weak.upgrade() {
+                    nav.back();
                 }
             });
+            page.append(&back);
+            let divider = Separator::new(Orientation::Horizontal);
+            divider.add_css_class("bg-divider");
+            page.append(&divider);
         }
-        container.append(&btn);
+        let rows = if title.is_some() { 7 } else { 8 };
+        let scroll = ScrolledWindow::builder()
+            .hscrollbar_policy(PolicyType::Never)
+            .vscrollbar_policy(PolicyType::Automatic)
+            .max_content_height(rows * MENU_STEP - 2)
+            .propagate_natural_height(true)
+            .build();
+        let list = GtkBox::new(Orientation::Vertical, 2);
+        for item in items {
+            if item.separator {
+                let sep = Separator::new(Orientation::Horizontal);
+                sep.add_css_class("bg-divider");
+                list.append(&sep);
+                continue;
+            }
+            let icon = if !item.children.is_empty() {
+                Some(Icon::ChevronRight)
+            } else {
+                item.checked.then_some(Icon::Check)
+            };
+            let row = menu_row(&item.label, icon);
+            if !item.children.is_empty() {
+                let weak = Rc::downgrade(self);
+                let children = item.children.clone();
+                let title = item.label.clone();
+                row.connect_clicked(move |button| {
+                    let Some(nav) = weak.upgrade() else {
+                        return;
+                    };
+                    let Some(parent) = nav.stack.visible_child() else {
+                        return;
+                    };
+                    nav.previous.borrow_mut().push((parent, button.clone()));
+                    nav.show(Some(&title), &children);
+                });
+                let keys = EventControllerKey::new();
+                keys.connect_key_pressed(move |ctrl, key, _, _| {
+                    if key == gdk::Key::Right {
+                        if let Some(btn) = ctrl.widget().and_downcast::<Button>() {
+                            btn.emit_clicked();
+                            return glib::Propagation::Stop;
+                        }
+                    }
+                    glib::Propagation::Proceed
+                });
+                row.add_controller(keys);
+            } else if let Some(action) = item.action.clone() {
+                let weak = self.host.clone();
+                let pet_id = self.pet_id.clone();
+                row.connect_clicked(move |_| {
+                    if let Some(host) = weak.upgrade() {
+                        host.client.fire(UiRequestKind::PetMenuAction {
+                            pet_id: pet_id.clone(),
+                            action: action.clone(),
+                        });
+                        host.close();
+                    }
+                });
+            } else {
+                row.set_sensitive(false);
+            }
+            list.append(&row);
+        }
+        scroll.set_child(Some(&list));
+        page.append(&scroll);
+        self.stack.add_child(&page);
+        self.stack.set_visible_child(&page);
+        if title.is_some() {
+            list.child_focus(gtk4::DirectionType::TabForward);
+        }
+    }
+}
+
+fn menu_row(text: &str, icon: Option<Icon>) -> Button {
+    let button = Button::new();
+    button.add_css_class("bg-btn-ghost");
+    button.add_css_class("bg-menu-row");
+    let content = GtkBox::new(Orientation::Horizontal, 8);
+    let label = Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    label.set_single_line_mode(true);
+    label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    content.append(&label);
+    if let Some(icon) = icon {
+        let mark = icons::widget(icon, 14);
+        if icon == Icon::ChevronLeft {
+            content.prepend(&mark);
+        } else {
+            content.append(&mark);
+        }
+    }
+    label.set_has_tooltip(true);
+    label.connect_query_tooltip(|lbl, _, _, _, tooltip| {
+        if !lbl.layout().is_ellipsized() {
+            return false;
+        }
+        tooltip.set_text(Some(&lbl.text()));
+        true
+    });
+    button.set_child(Some(&content));
+    button
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nested_menu() -> Vec<MenuItemDto> {
+        let item = |name: &str, children: Vec<MenuItemDto>| MenuItemDto {
+            label: name.into(),
+            action: children.is_empty().then(|| "anim:idle".into()),
+            checked: false,
+            separator: false,
+            children,
+        };
+        vec![
+            item("0", vec![]),
+            item("1", vec![item("2", vec![item("3", vec![])])]),
+        ]
+    }
+
+    #[test]
+    #[ignore = "需要隔离的 Xvfb、HOME 和 D-Bus"]
+    fn isolated_menu_navigation_keeps_uniform_rows_and_restores_the_parent() {
+        let home = std::env::var_os("BOT_GLANCE_UI_TEST_HOME").unwrap();
+        assert_eq!(std::env::var_os("HOME").unwrap(), home);
+        gtk4::init().unwrap();
+        crate::style::install_shared();
+        let nav = Rc::new(MenuPages {
+            stack: gtk4::Stack::new(),
+            previous: RefCell::default(),
+            host: std::rc::Weak::new(),
+            pet_id: "main".into(),
+        });
+        let page = || nav.stack.visible_child().unwrap();
+        let row = |index: u32| {
+            let scroll = page()
+                .last_child()
+                .unwrap()
+                .downcast::<ScrolledWindow>()
+                .unwrap();
+            let viewport = scroll
+                .child()
+                .unwrap()
+                .downcast::<gtk4::Viewport>()
+                .unwrap();
+            let list = viewport.child().unwrap();
+            let button = list
+                .observe_children()
+                .item(index)
+                .and_downcast::<Button>()
+                .unwrap();
+            assert!(button.has_css_class("bg-menu-row") && button.has_css_class("bg-btn-ghost"));
+            button
+        };
+        // 焦点交接需要实际的 GtkRoot，不能只用未挂载的 Stack 测试。
+        let window = Window::new();
+        window.set_child(Some(&nav.stack));
+        nav.show(None, &nested_menu());
+        window.present();
+        let root = page();
+        let height = row(0).measure(Orientation::Vertical, -1).1;
+        assert_eq!(row(1).measure(Orientation::Vertical, -1).1, height);
+        row(1).emit_clicked();
+        let category = page();
+        assert_ne!(category, root);
+        assert_eq!(row(0).measure(Orientation::Vertical, -1).1, height);
+        row(0).emit_clicked();
+        assert_ne!(page(), category);
+        assert_eq!(row(0).measure(Orientation::Vertical, -1).1, height);
+        page()
+            .first_child()
+            .unwrap()
+            .downcast::<Button>()
+            .unwrap()
+            .emit_clicked();
+        assert_eq!(page(), category);
+        assert!(nav.back());
+        assert_eq!(page(), root);
+        assert!(!nav.back());
+        assert_eq!(nav.stack.pages().n_items(), 1);
+        assert_eq!(
+            gtk4::prelude::GtkWindowExt::focus(&window),
+            Some(row(1).upcast())
+        );
+        window.destroy();
     }
 }

@@ -34,6 +34,8 @@ pub enum Icon {
     File,
     ChevronUp,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     Search,
     Check,
     Refresh,
@@ -365,6 +367,17 @@ fn paint(cr: &Context, icon: Icon) {
             cr.move_to(9.2, 2.6);
             cr.line_to(9.2, 5.4);
             cr.line_to(12.0, 5.4);
+            let _ = cr.stroke();
+        }
+        Icon::ChevronLeft | Icon::ChevronRight => {
+            let (start, tip) = if icon == Icon::ChevronLeft {
+                (10.0, 5.6)
+            } else {
+                (6.0, 10.4)
+            };
+            cr.move_to(start, 3.8);
+            cr.line_to(tip, 8.0);
+            cr.line_to(start, 12.2);
             let _ = cr.stroke();
         }
         Icon::ChevronUp => {

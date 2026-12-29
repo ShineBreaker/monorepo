@@ -465,6 +465,9 @@ window dropdown > button:focus-visible {{
     outline: 2px solid {accent};
     outline-offset: 2px;
 }}
+window button.bg-menu-row:focus-visible {{
+    outline-offset: -2px;
+}}
 "#,
         canvas = t.canvas,
         sidebar = t.sidebar,
@@ -731,7 +734,7 @@ popover.bg-popover > contents {
     padding: 6px;
 }
 button.bg-menu-row {
-    min-height: 34px;
+    min-height: 36px;
     padding: 4px 10px;
     border-radius: 8px;
     font-size: 13px;

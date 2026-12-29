@@ -19,6 +19,7 @@
   "wt.toast.status_needs_input": "等待你的回复",
   "wt.toast.title_fallback": "会话",
   "wt.toast.window_title": "BOT Glance toast",
+  "wt.pet.menu_back": "返回上一级",
   "wt.tray.menu_reset_position": "重置桌宠位置",
   "wt.tray.menu_reload": "重新加载配置",
   "wt.tray.menu_open_main": "打开 DSH 前端",
