@@ -1,6 +1,6 @@
 //! 大爆炸（Big Bang）按需弹窗：零 `jieba-rs`、零堆词典常驻内存。
 //!
-//! 使用内置 707 词静态二分表 [`crate::tokenizer`] 完成中英混排/URL/路径分块，支持词/句切换、
+//! 使用内置静态二分表 [`crate::tokenizer`] 完成中英混排/URL/路径分块，支持词/句切换、
 //! 点击多选、预览微调、一键复制、翻译/解释/总结/润色与唯一主按钮「发给智能体」。
 
 use crate::displays;
@@ -30,7 +30,11 @@ const SIZE: (i32, i32) = (512, 396);
 const GAP: i32 = 8;
 
 /// 拼装选中词块：英文/数字相邻补空格，中文直接拼接。
-pub fn join_tokens(tokens: &[String], selected: &BTreeSet<usize>) -> String {
+pub fn join_tokens(tokens: &[String], selected: &BTreeSet<usize>, source: &str) -> String {
+    // 全选不经分词结果反推原文，避免吃掉标点、代码缩进和换行。
+    if !tokens.is_empty() && selected.len() == tokens.len() {
+        return source.to_owned();
+    }
     let mut out = String::new();
     for (idx, tok) in tokens.iter().enumerate() {
         if !selected.contains(&idx) {
@@ -225,13 +229,14 @@ impl BigBangHost {
         let chip_buttons: Rc<RefCell<Vec<Button>>> = Rc::new(RefCell::new(Vec::new()));
 
         let sync_preview = Rc::new({
+            let source = Rc::clone(&source_text);
             let tokens = Rc::clone(&tokens);
             let selected = Rc::clone(&selected);
             let preview = preview.clone();
             let copy_btn = copy_btn.clone();
             let ask_btn = ask_btn.clone();
             move || {
-                let text = join_tokens(&tokens.borrow(), &selected.borrow());
+                let text = join_tokens(&tokens.borrow(), &selected.borrow(), &source.borrow());
                 preview.set_text(&text);
                 let has = !text.trim().is_empty();
                 copy_btn.set_sensitive(has);
@@ -253,12 +258,13 @@ impl BigBangHost {
                 }
                 chip_buttons.borrow_mut().clear();
                 selected.borrow_mut().clear();
-                let src = source_text.borrow().clone();
+                let src = source_text.borrow();
                 let next_tokens = match mode.get() {
                     SegmentMode::Words => segment_words(&src),
                     SegmentMode::Sentences => segment_sentences(&src),
                 };
-                *tokens.borrow_mut() = next_tokens.clone();
+                *tokens.borrow_mut() = next_tokens;
+                let next_tokens = tokens.borrow();
                 if next_tokens.is_empty() {
                     let empty = Label::new(Some(&i18n::t("wt.bigbang.empty")));
                     empty.add_css_class("bg-muted");
@@ -449,7 +455,38 @@ impl BigBangHost {
     }
 }
 
-/// 异步读取系统主选区（Primary Selection），无文本时回落剪贴板。
+/// 无键盘焦点的 Wayland 面板可能收不到选区通知，沿用旧版 wl-paste 回退。
+/// stdout 必须与进程退出并行读取，否则长文本会填满管道。
+async fn wayland_clipboard() -> String {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return String::new();
+    }
+    for args in [
+        &["wl-paste", "--primary", "--no-newline", "--type", "text"][..],
+        &["wl-paste", "--no-newline", "--type", "text"][..],
+    ] {
+        let argv = args.iter().map(std::ffi::OsStr::new).collect::<Vec<_>>();
+        let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
+        let Ok(child) = gio::Subprocess::newv(&argv, flags) else {
+            break;
+        };
+        let result = glib::future_with_timeout(
+            std::time::Duration::from_millis(750),
+            child.communicate_utf8_future(None),
+        )
+        .await;
+        match result {
+            Ok(Ok((Some(text), _))) if child.is_successful() && !text.trim().is_empty() => {
+                return text.trim().to_owned();
+            }
+            Err(_) => child.force_exit(),
+            _ => {}
+        }
+    }
+    String::new()
+}
+
+/// 优先主选区，其次普通剪贴板；只在两者均无文本时调用外部工具。
 pub fn read_selection_or_clipboard(on_ready: impl FnOnce(String) + 'static) {
     let Some(display) = gdk::Display::default() else {
         on_ready(String::new());
@@ -474,9 +511,35 @@ pub fn read_selection_or_clipboard(on_ready: impl FnOnce(String) + 'static) {
                 .flatten()
                 .map(|s| s.trim().to_owned())
                 .unwrap_or_default();
-            if let Some(f) = cb.borrow_mut().take() {
-                f(text);
+            if let Some(f) = cb.take() {
+                if text.is_empty() {
+                    glib::spawn_future_local(async move {
+                        f(wayland_clipboard().await);
+                    });
+                } else {
+                    f(text);
+                }
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_all_roundtrips_punctuation_and_line_breaks() {
+        let source = "今天下午三点开会，测试桌面助手。\n  Wayland 123";
+        let tokens = segment_words(source);
+        assert_eq!(
+            join_tokens(&tokens, &(0..tokens.len()).collect(), source),
+            source
+        );
+        assert_eq!(
+            join_tokens(&tokens, &BTreeSet::from([1, 2]), source),
+            "下午三点"
+        );
+        assert_eq!(join_tokens(&tokens, &BTreeSet::new(), source), "");
+    }
 }

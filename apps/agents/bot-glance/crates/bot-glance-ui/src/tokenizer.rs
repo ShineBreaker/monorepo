@@ -135,7 +135,7 @@ fn in_lexicon(word: &str) -> bool {
     LEXICON.binary_search(&word).is_ok()
 }
 
-fn fmm_cut(chars: &[char], run: &str, offsets: &[usize]) -> Vec<String> {
+fn fmm_cut<'a>(chars: &[char], run: &'a str, offsets: &[usize]) -> Vec<&'a str> {
     let mut out = Vec::new();
     let n = chars.len();
     let mut i = 0;
@@ -150,17 +150,17 @@ fn fmm_cut(chars: &[char], run: &str, offsets: &[usize]) -> Vec<String> {
             }
         }
         if let Some((len, slice)) = matched {
-            out.push(slice.to_owned());
+            out.push(slice);
             i += len;
         } else {
-            out.push(chars[i].to_string());
+            out.push(&run[offsets[i]..offsets[i + 1]]);
             i += 1;
         }
     }
     out
 }
 
-fn rmm_cut(chars: &[char], run: &str, offsets: &[usize]) -> Vec<String> {
+fn rmm_cut<'a>(chars: &[char], run: &'a str, offsets: &[usize]) -> Vec<&'a str> {
     let mut out = Vec::new();
     let mut end = chars.len();
     while end > 0 {
@@ -175,18 +175,18 @@ fn rmm_cut(chars: &[char], run: &str, offsets: &[usize]) -> Vec<String> {
             }
         }
         if let Some((len, slice)) = matched {
-            out.push(slice.to_owned());
+            out.push(slice);
             end -= len;
         } else {
             end -= 1;
-            out.push(chars[end].to_string());
+            out.push(&run[offsets[end]..offsets[end + 1]]);
         }
     }
     out.reverse();
     out
 }
 
-fn single_char_count(tokens: &[String]) -> usize {
+fn single_char_count(tokens: &[&str]) -> usize {
     tokens.iter().filter(|t| t.chars().count() == 1).count()
 }
 
@@ -228,14 +228,14 @@ fn chinese_tokens(run: &str) -> Vec<String> {
             let b = chosen[i + 1].chars().next().unwrap_or(' ');
             if !is_function_char(a) && !is_function_char(b) {
                 let mut pair = String::with_capacity(chosen[i].len() + chosen[i + 1].len());
-                pair.push_str(&chosen[i]);
-                pair.push_str(&chosen[i + 1]);
+                pair.push_str(chosen[i]);
+                pair.push_str(chosen[i + 1]);
                 merged.push(pair);
                 i += 2;
                 continue;
             }
         }
-        merged.push(chosen[i].clone());
+        merged.push(chosen[i].to_owned());
         i += 1;
     }
     merged
@@ -271,6 +271,14 @@ pub fn segment_words(text: &str) -> Vec<String> {
             if token.chars().any(|ch| ch.is_alphanumeric()) {
                 tokens.push(token.to_owned());
             }
+            continue;
+        }
+        if c.is_alphanumeric() {
+            let start = index;
+            while index < chars.len() && !is_han(chars[index]) && chars[index].is_alphanumeric() {
+                index += 1;
+            }
+            tokens.push(chars[start..index].iter().collect());
             continue;
         }
         index += 1;
@@ -373,9 +381,15 @@ static LEXICON: &[&str] = &[
     "一直",
     "一起",
     "一键",
+    "七点",
+    "三点",
     "上下文",
     "上传",
+    "上午",
+    "上课",
+    "下午",
     "下拉框",
+    "下课",
     "下载",
     "下降",
     "不仅",
@@ -392,6 +406,8 @@ static LEXICON: &[&str] = &[
     "世界",
     "东西",
     "两个",
+    "两点",
+    "中午",
     "中文",
     "中键",
     "为什么",
@@ -399,8 +415,16 @@ static LEXICON: &[&str] = &[
     "之前",
     "之后",
     "之间",
+    "九点",
     "事件",
     "事情",
+    "二十一点",
+    "二十三点",
+    "二十二点",
+    "二十四点",
+    "二十点",
+    "二点",
+    "五点",
     "产品",
     "亮色",
     "人工智能",
@@ -418,6 +442,7 @@ static LEXICON: &[&str] = &[
     "任务",
     "优化",
     "优雅",
+    "会议",
     "但是",
     "位置",
     "体积",
@@ -437,6 +462,7 @@ static LEXICON: &[&str] = &[
     "偏大",
     "偏小",
     "停用",
+    "傍晚",
     "像素",
     "允许",
     "兆字节",
@@ -445,6 +471,8 @@ static LEXICON: &[&str] = &[
     "全屏",
     "全选",
     "全部",
+    "八点",
+    "六点",
     "关于",
     "关闭",
     "其中",
@@ -461,6 +489,7 @@ static LEXICON: &[&str] = &[
     "写死",
     "决定",
     "准备",
+    "凌晨",
     "减少",
     "几个",
     "凭据",
@@ -476,6 +505,7 @@ static LEXICON: &[&str] = &[
     "分词",
     "分词器",
     "分辨率",
+    "分钟",
     "切换",
     "列表",
     "刚刚",
@@ -483,6 +513,7 @@ static LEXICON: &[&str] = &[
     "删除",
     "判断",
     "刷新",
+    "前天",
     "前端",
     "剪切",
     "剪贴板",
@@ -495,8 +526,19 @@ static LEXICON: &[&str] = &[
     "动画",
     "包括",
     "区域",
+    "十一点",
+    "十七点",
+    "十三点",
+    "十九点",
+    "十二点",
+    "十五点",
     "十倍",
+    "十八点",
+    "十六点",
     "十分",
+    "十四点",
+    "十点",
+    "半点",
     "协议",
     "单击",
     "单线程",
@@ -544,17 +586,27 @@ static LEXICON: &[&str] = &[
     "同时",
     "同步",
     "名称",
+    "后天",
     "后端",
     "后续",
     "向右",
     "向左",
     "启动",
     "启用",
+    "周一",
+    "周三",
+    "周二",
+    "周五",
+    "周六",
+    "周四",
+    "周日",
+    "周末",
     "命令",
     "命令行",
     "响应",
     "哪些",
     "哪里",
+    "四点",
     "回调",
     "因为",
     "固定",
@@ -577,6 +629,7 @@ static LEXICON: &[&str] = &[
     "多屏",
     "多线程",
     "多语言",
+    "夜里",
     "大家",
     "大小",
     "大幅",
@@ -602,6 +655,7 @@ static LEXICON: &[&str] = &[
     "它们",
     "守护进程",
     "安全",
+    "安排",
     "安装",
     "完成",
     "完整",
@@ -620,6 +674,7 @@ static LEXICON: &[&str] = &[
     "导入",
     "导出",
     "将要",
+    "小时",
     "尝试",
     "尺寸",
     "层次",
@@ -648,6 +703,7 @@ static LEXICON: &[&str] = &[
     "应该",
     "延迟",
     "建议",
+    "开会",
     "开关",
     "开发",
     "开启",
@@ -742,6 +798,7 @@ static LEXICON: &[&str] = &[
     "数据",
     "数据库",
     "数据结构",
+    "整点",
     "文件",
     "文件夹",
     "文字",
@@ -754,6 +811,9 @@ static LEXICON: &[&str] = &[
     "方法",
     "无效",
     "日志",
+    "日程",
+    "早上",
+    "早晨",
     "时候",
     "时间",
     "明天",
@@ -763,6 +823,7 @@ static LEXICON: &[&str] = &[
     "显存",
     "显示",
     "显示器",
+    "晚上",
     "普通",
     "暂停",
     "暂无",
@@ -827,6 +888,7 @@ static LEXICON: &[&str] = &[
     "深度学习",
     "深色",
     "混乱",
+    "清晨",
     "清晰",
     "清理",
     "清空",
@@ -927,6 +989,7 @@ static LEXICON: &[&str] = &[
     "翻倍",
     "翻译",
     "老师",
+    "考试",
     "而且",
     "耗尽",
     "聚焦",
@@ -1049,6 +1112,7 @@ static LEXICON: &[&str] = &[
     "随时",
     "隐藏",
     "隔离",
+    "零点",
     "需要",
     "静默",
     "非常",
@@ -1058,6 +1122,7 @@ static LEXICON: &[&str] = &[
     "页面",
     "顶部",
     "项目",
+    "预约",
     "预览",
     "颜色",
     "额度",
@@ -1099,6 +1164,22 @@ mod tests {
             "{words:?}"
         );
         assert!(words.contains(&"Cargo.toml".to_owned()), "{words:?}");
+    }
+
+    #[test]
+    fn separates_clock_phrases_and_keeps_non_ascii_words() {
+        assert_eq!(
+            segment_words("今天下午三点开会"),
+            ["今天", "下午", "三点", "开会"]
+        );
+        assert_eq!(
+            segment_words("明天上午十一点上课"),
+            ["明天", "上午", "十一点", "上课"]
+        );
+        assert_eq!(
+            segment_words("こんにちは 世界 Привет"),
+            ["こんにちは", "世界", "Привет"]
+        );
     }
 
     #[test]
