@@ -818,23 +818,30 @@ pub mod displays {
         let below = anchor.1 + anchor.3 + gap;
         let above = anchor.1 - gap - item.1;
         let max_y = (h - item.1).max(0);
-        let y = match style {
-            PopupStyle::AboveFirst => {
-                let raw = if above >= 0 { above } else { below };
-                raw.clamp(0, max_y)
-            }
-            PopupStyle::BelowFirst => {
-                let raw = if below + item.1 <= h {
-                    below
-                } else if above >= 0 {
+        // 根据实测尺寸换边。两侧竖向空间都不足时，优先把可交互的身体让出来。
+        let fits_above = above >= 0;
+        let fits_below = below + item.1 <= h;
+        let y = match (style, fits_above, fits_below) {
+            (PopupStyle::AboveFirst, true, _) | (_, true, false) => above,
+            (_, _, true) => below,
+            (_, false, false) => {
+                let left = anchor.0 - gap - item.0;
+                let right = anchor.0 + anchor.2 + gap;
+                let center_y = (anchor.1 + anchor.3 / 2 - item.1 / 2).clamp(0, max_y);
+                if right <= max_x && right >= 0 {
+                    return (ox + right, oy + center_y);
+                }
+                if left >= 0 && left <= max_x {
+                    return (ox + left, oy + center_y);
+                }
+                if anchor.1 >= h - anchor.1 - anchor.3 {
                     above
                 } else {
                     below
-                };
-                raw.clamp(0, max_y)
+                }
             }
         };
-        (ox + x, oy + y)
+        (ox + x, oy + y.clamp(0, max_y))
     }
 }
 
@@ -1241,6 +1248,31 @@ mod tests {
         assert!(
             relocate_body_on_hotplug(&[], Some("DP-1"), (0.0, 0.0), (0.0, 0.0), 240.0).is_none()
         );
+    }
+
+    #[test]
+    fn tall_popups_use_the_free_side_and_keep_the_pet_clickable() {
+        let area = Rect {
+            x: -1440.0,
+            y: 0.0,
+            width: 1440.0,
+            height: 900.0,
+        };
+        let size = (512, 422);
+        for (x, expected) in [(-1200, -1018), (-410, -934)] {
+            let anchor = (x, 330, 170, 210);
+            let at = place_popup_in_area(anchor, area, size, PopupStyle::BelowFirst, 12);
+            assert_eq!(at, (expected, 224));
+            assert!(at.0 + size.0 <= x || at.0 >= x + anchor.2);
+        }
+        let narrow = Rect {
+            x: 0.0,
+            width: 520.0,
+            ..area
+        };
+        let clipped =
+            place_popup_in_area((90, 370, 175, 206), narrow, size, PopupStyle::BelowFirst, 8);
+        assert_eq!(clipped, (0, 0));
     }
 
     #[test]
