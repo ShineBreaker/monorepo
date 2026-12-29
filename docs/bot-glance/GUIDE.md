@@ -77,6 +77,8 @@ Security boundaries:
 | **Drop local files** | Opens Quick Prompt with absolute paths attached as text | Same |
 | **Right-click** | Quick prompt, Big Bang, Reset position, Settings, Reconnect, Quit | Quick prompt, Settings, Big Bang, Actions, Sleep/Wake, Reset this pet, About. Backend and pack options vary. |
 
+In the pet menu, a right arrow opens a group in the same window. Select the top row to go back, or use Left, Backspace or Escape. Escape closes the root menu. Right opens a focused group; Enter activates a focused row.
+
 The context menu varies with state: **Open DSH frontend** is shown only when `backends.dsh.enabled = true` and the configured frontend is supported; **New chat** is hidden while DS-Bot is bound (`pet.ds_bot_enabled` with a non-empty `pet.ds_bot_id`).
 
 Quick Prompt and Big Bang stay attached to the same pet when switching between them. Floating panels, menus and notifications follow the pet or badge across displays without reopening. Panels prefer the space below, notifications prefer the space above, and a tall panel can move to the side when neither fits. Settings remains an independent window.

@@ -14,6 +14,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ### Fixed
 
+- Use the same full-width menu rows for Actions, nested groups and commands. Navigate one level at a time with a pinned back row and keyboard controls.
 - Keep Quick Prompt, Big Bang, menus, the meme picker, About and notifications anchored to the companion as it moves. Use the actual popup size to avoid screen edges, and leave enough transparent space for soft shadows.
 - Recover after a UI launch fails, report CLI errors, and avoid reentrant GTK close panics. The UI exits after five idle seconds, not during an active download or a pending prompt.
 - Preserve invalid configuration, reject malformed quota thresholds, honor locale overrides on reload and keep backend switches consistent with effective settings.
