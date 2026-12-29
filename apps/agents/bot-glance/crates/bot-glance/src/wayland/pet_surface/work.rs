@@ -141,6 +141,23 @@ impl WorkDisplay {
         self.presentation = Presentation::Refresh;
     }
 
+    /// 最近一个需要再次推进展示状态的时刻；静默、无期限状态不唤醒主循环。
+    pub fn next_deadline(&self) -> Option<Instant> {
+        let state = self.state?;
+        let shown = self.shown_at?;
+        if state.is_terminal() {
+            Some(shown + Duration::from_millis(BUBBLE_DURATION_MS))
+        } else if ordinary(state)
+            && self.progress.is_none()
+            && self.task.is_none()
+            && self.presentation == Presentation::Shown
+        {
+            Some(shown + WORK_PHRASE_INTERVAL)
+        } else {
+            None
+        }
+    }
+
     /// None 表示保持当前气泡；空内容表示明确收起工作气泡。
     pub fn present(
         &mut self,

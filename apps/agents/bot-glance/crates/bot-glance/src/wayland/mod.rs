@@ -438,12 +438,15 @@ impl WaylandRuntime {
         true
     }
 
-    /// 徽章静态待机或隐藏时不需要 60Hz 空转，降低空闲 CPU 唤醒。
-    pub fn needs_fast_tick(&self) -> bool {
+    /// 只在播放器、状态期限或物理动画确实需要推进时唤醒事件循环。
+    pub fn next_tick_deadline(&self) -> Option<std::time::Instant> {
+        let now = std::time::Instant::now();
         match &self.state.companion {
-            Some(NativeCompanion::Pet(_)) => true,
-            Some(NativeCompanion::Badge(b)) => b.needs_fast_tick(),
-            None => false,
+            Some(NativeCompanion::Pet(world)) => world.next_tick_deadline(now),
+            Some(NativeCompanion::Badge(badge)) if badge.needs_fast_tick() => {
+                Some(now + std::time::Duration::from_millis(16))
+            }
+            _ => None,
         }
     }
 

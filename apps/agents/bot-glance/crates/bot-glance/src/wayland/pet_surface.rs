@@ -836,19 +836,54 @@ impl NativePetInstance {
         }
     }
 
-    #[allow(dead_code, reason = "multi-format backend scaffolding")]
-    fn next_visual_deadline(&self) -> Option<Instant> {
+    fn next_visual_deadline(&self, now: Instant) -> Option<Instant> {
         match &self.visual {
             VisualBackend::Video => None,
             VisualBackend::Codex { deadline, .. } => Some(*deadline),
             VisualBackend::Portrait {
-                prior: Some(_),
+                prior,
                 changed_at,
                 fade_ms,
+                once_until,
+                manifest,
+                state,
                 ..
-            } => Some(*changed_at + Duration::from_millis(*fade_ms)),
-            _ => None,
+            } => {
+                let fade = prior.as_ref().filter(|_| *fade_ms > 0).map(|_| {
+                    (*changed_at + Duration::from_millis(*fade_ms))
+                        .min(now + Duration::from_millis(16))
+                });
+                let breathing = (manifest.breathing && state == "idle")
+                    .then_some(now + Duration::from_millis(16));
+                fade.into_iter().chain(*once_until).chain(breathing).min()
+            }
         }
+    }
+
+    fn next_tick_deadline(&self, now: Instant, long_press_ms: u64) -> Option<Instant> {
+        let mut deadline = self.next_visual_deadline(now);
+        let mut include = |next: Option<Instant>| {
+            deadline = match (deadline, next) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        };
+        if self.player.is_some()
+            || self.walk.is_active()
+            || self.flight.is_flying()
+            || self.squash.active_scale_y(now).is_some()
+            || self.tilt.deg.abs() > 0.05
+        {
+            include(Some(now + Duration::from_millis(16)));
+        }
+        if let Some(started) = self.press_started {
+            if !self.dragging && !self.config.fixed_enabled && !self.visual.fixed() {
+                include(Some(started + Duration::from_millis(long_press_ms)));
+            }
+        }
+        include(self.bubble_expires_at);
+        include(self.work.next_deadline());
+        deadline
     }
 
     fn play_anim_file(&mut self, roots: &PetRoots, name: &str, once: bool) -> bool {
@@ -2790,6 +2825,39 @@ impl NativePetWorld {
         }
     }
 
+    pub fn next_tick_deadline(&self, now: Instant) -> Option<Instant> {
+        let mut deadline: Option<Instant> = None;
+        let mut include = |next: Option<Instant>| {
+            deadline = match (deadline, next) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        };
+        for inst in &self.instances {
+            include(inst.next_tick_deadline(now, self.long_press_ms));
+        }
+        if self.balance_enabled
+            && self
+                .instances
+                .iter()
+                .any(|inst| inst.config.balance_enabled)
+        {
+            if self.quota_rx.is_some() {
+                include(Some(now + Duration::from_millis(20)));
+            } else {
+                let interval = self
+                    .instances
+                    .first()
+                    .and_then(|inst| inst.config.entry.events_refresh_sec.get("balance").copied())
+                    .unwrap_or(balance::DEFAULT_REFRESH_SECS);
+                if interval > 0.0 && interval.is_finite() {
+                    let delay = Duration::from_secs_f64(interval);
+                    include(Some(self.last_quota_poll.map_or(now, |last| last + delay)));
+                }
+            }
+        }
+        deadline
+    }
     pub fn tick(&mut self, outputs: &OutputSet) {
         self.poll_quota_tick();
         let now = Instant::now();

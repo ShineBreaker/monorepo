@@ -805,17 +805,14 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
     }
 
     let mut popup_anchors = Vec::new();
-    let mut frame_tick = tokio::time::interval(Duration::from_millis(16));
-    frame_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
     let mut signal_check = tokio::time::interval(Duration::from_millis(250));
     signal_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     while !state.should_quit && !STOP_REQUESTED.load(Ordering::Acquire) {
-        let wl_fast_tick = state
+        let wl_tick_deadline = state
             .wayland
             .as_ref()
-            .is_some_and(wayland::WaylandRuntime::needs_fast_tick);
+            .and_then(wayland::WaylandRuntime::next_tick_deadline);
         tokio::select! {
             _ = async {
                 if let Some(wl) = &state.wayland {
@@ -839,8 +836,8 @@ async fn run_daemon(startup_commands: Vec<CliCommand>) -> ExitCode {
                 }
             }
             _ = async {
-                if wl_fast_tick {
-                    frame_tick.tick().await;
+                if let Some(deadline) = wl_tick_deadline {
+                    tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
                 } else {
                     std::future::pending::<()>().await;
                 }
