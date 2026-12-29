@@ -57,7 +57,7 @@ const LIGHT: Tokens = Tokens {
     surface_focus: "#e4e9f1",
     card_shadow: "0 1px 3px alpha(#0f172a, 0.05), 0 1px 2px alpha(#0f172a, 0.03)",
     pill_shadow: "0 1px 3px alpha(#0f172a, 0.08)",
-    popup_shadow: "0 10px 28px alpha(#0f172a, 0.14), 0 2px 6px alpha(#0f172a, 0.06)",
+    popup_shadow: "0 3px 8px alpha(#0f172a, 0.14), 0 1px 3px alpha(#0f172a, 0.06)",
     segment_track: "#e3e8ef",
     segment_active: "#ffffff",
     switch_off: "#707a8d",
@@ -94,7 +94,7 @@ const DARK: Tokens = Tokens {
     surface_focus: "#2e3645",
     card_shadow: "none",
     pill_shadow: "none",
-    popup_shadow: "0 12px 32px alpha(#000000, 0.52), 0 2px 6px alpha(#000000, 0.32)",
+    popup_shadow: "0 3px 8px alpha(#000000, 0.22), 0 1px 3px alpha(#000000, 0.12)",
     segment_track: "#161a21",
     segment_active: "#2d3442",
     switch_off: "#758094",
@@ -505,8 +505,11 @@ window dropdown > button:focus-visible {{
 
 pub fn shared_css() -> String {
     let base = r#"
-window.bg-transparent-layer {
-    background-color: transparent;
+window.bg-transparent-layer,
+window.bg-transparent-layer > decoration {
+    background: transparent;
+    box-shadow: none;
+    border: none;
 }
 .bg-settings-sidebar {
     padding: 16px 12px;
