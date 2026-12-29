@@ -465,5 +465,11 @@
   "wt.pet.import_folder_title": "选择 Codex 宠物文件夹",
   "wt.pet.delete": "删除",
   "wt.pet.delete_confirm": "确定删除「{name}」？该宠物文件只会从 BOT Glance 托管目录中删除。",
-  "wt.pet.cancel": "保留宠物"
+  "wt.pet.cancel": "保留宠物",
+  "wt.petdex.use": "使用",
+  "wt.petdex.using": "使用中",
+  "wt.petdex.popular": "热门",
+  "wt.petdex.installs": "安装最多",
+  "wt.petdex.recent": "最新",
+  "wt.petdex.alpha": "名称"
 }

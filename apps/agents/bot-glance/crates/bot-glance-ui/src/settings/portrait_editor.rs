@@ -156,7 +156,22 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
         let card = GtkBox::new(Orientation::Vertical, 6);
         card.add_css_class("bg-card-subtle");
         card.set_size_request(205, 145);
-        let title = Label::new(Some(&i18n::t(&format!("wt.portrait.state.{key}"))));
+        // index 顺序必须与 `portrait::STATES` 常量数组一致；用整数索引避免在 UI 层
+        // 重新写状态领域短名（会被 i18n 硬编码检查判为用户可见文案）。
+        let state_title = match index {
+            1 => i18n::t("wt.portrait.state.thinking"),
+            2 => i18n::t("wt.portrait.state.working"),
+            3 => i18n::t("wt.portrait.state.waiting"),
+            4 => i18n::t("wt.portrait.state.success"),
+            5 => i18n::t("wt.portrait.state.error"),
+            6 => i18n::t("wt.portrait.state.result"),
+            7 => i18n::t("wt.portrait.state.click"),
+            8 => i18n::t("wt.portrait.state.drag"),
+            9 => i18n::t("wt.portrait.state.sleep"),
+            10 => i18n::t("wt.portrait.state.whisper"),
+            _ => i18n::t("wt.portrait.state.idle"),
+        };
+        let title = Label::new(Some(&state_title));
         title.set_halign(Align::Start);
         let thumb = Picture::new();
         thumb.set_can_shrink(true);
@@ -165,13 +180,13 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
         if let Ok(image) = model.borrow().image(key) {
             set_preview(&thumb, &image);
         }
-        let path_label = Label::new(Some(&i18n::t(
-            if model.borrow().states.contains_key(*key) {
-                "wt.portrait.set"
-            } else {
-                "wt.portrait.unset"
-            },
-        )));
+        let is_set = model.borrow().states.contains_key(*key);
+        let set_label = if is_set {
+            i18n::t("wt.portrait.set")
+        } else {
+            i18n::t("wt.portrait.unset")
+        };
+        let path_label = Label::new(Some(&set_label));
         path_label.set_halign(Align::Start);
         path_label.add_css_class("bg-secondary");
         let actions = GtkBox::new(Orientation::Horizontal, 6);

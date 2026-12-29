@@ -172,11 +172,12 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window) {
                             let slug = pet.slug.clone();
                             let id = format!("codex:{slug}");
                             let active = Rc::new(Cell::new(installed.contains(&id)));
-                            let action = Button::with_label(&i18n::t(if active.get() {
-                                "wt.petdex.use"
+                            let initial_label = if active.get() {
+                                i18n::t("wt.petdex.use")
                             } else {
-                                "wt.petdex.install"
-                            }));
+                                i18n::t("wt.petdex.install")
+                            };
+                            let action = Button::with_label(&initial_label);
                             action.add_css_class(if active.get() {
                                 "bg-btn-secondary"
                             } else {

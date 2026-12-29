@@ -46,5 +46,6 @@
   "core.petdex.install_invalid": "Petdex 安装信息无法读取：{error}",
   "core.petdex.slug_mismatch": "Petdex 返回的宠物标识与请求不一致",
   "core.petdex.untrusted_asset": "Petdex 资产地址不在可信主机白名单内",
-  "core.petdex.not_found": "Petdex 找不到这只宠物"
+  "core.petdex.not_found": "Petdex 找不到这只宠物",
+  "core.petdex.too_large": "Petdex 资产超过大小上限"
 }

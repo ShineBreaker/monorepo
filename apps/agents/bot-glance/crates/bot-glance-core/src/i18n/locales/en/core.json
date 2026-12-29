@@ -46,5 +46,6 @@
   "core.petdex.install_invalid": "Petdex install metadata is unreadable: {error}",
   "core.petdex.slug_mismatch": "Petdex returned a different pet identifier",
   "core.petdex.untrusted_asset": "Petdex asset URL is outside the trusted host allowlist",
-  "core.petdex.not_found": "Petdex could not find this pet"
+  "core.petdex.not_found": "Petdex could not find this pet",
+  "core.petdex.too_large": "Petdex asset exceeds the size limit"
 }

@@ -465,5 +465,11 @@
   "wt.pet.import_folder_title": "Choose a Codex pet folder",
   "wt.pet.delete": "Delete",
   "wt.pet.delete_confirm": "Delete “{name}”? Only its files in BOT Glance’s managed directory will be removed.",
-  "wt.pet.cancel": "Keep pet"
+  "wt.pet.cancel": "Keep pet",
+  "wt.petdex.use": "Use",
+  "wt.petdex.using": "Using",
+  "wt.petdex.popular": "Popular",
+  "wt.petdex.installs": "Most installed",
+  "wt.petdex.recent": "Recent",
+  "wt.petdex.alpha": "Name"
 }
