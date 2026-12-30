@@ -235,6 +235,9 @@ fn build_pet_section(
                                 fb.set_visible(false);
                                 let _ = save_config_update(&client, |c| c.pet.selected = id);
                                 client.ipc.fire(UiRequestKind::PromotePet);
+                                if let Some(host) = client.host.upgrade() {
+                                    host.refresh_companion();
+                                }
                             }
                             Err(error) => {
                                 fb.set_label(&i18n::t_args(
@@ -270,6 +273,9 @@ fn build_pet_section(
                                 let _ = save_config_update(&client, |c| c.pet.selected = id_save);
                                 client.ipc.fire(UiRequestKind::PromotePet);
                                 fb.set_visible(false);
+                                if let Some(host) = client.host.upgrade() {
+                                    host.refresh_companion();
+                                }
                             }
                             Err(error) => {
                                 fb.set_label(&i18n::t_args(

@@ -491,6 +491,9 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
                 editor_save
                     .ipc
                     .fire(bot_glance_shared::ipc::UiRequestKind::PromotePet);
+                if let Some(host) = editor_save.host.upgrade() {
+                    host.refresh_companion();
+                }
                 let _ = id;
             }
             Err(error) => status_save.set_label(&i18n::t_args(

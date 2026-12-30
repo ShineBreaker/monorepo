@@ -168,3 +168,64 @@ fn isolated_settings_and_window_lifecycle() {
     assert!((4.9..6.0).contains(&elapsed.as_secs_f64()));
     drop(server.join().unwrap());
 }
+
+#[test]
+#[ignore = "需要专用 Xvfb 和空的 BOT_GLANCE_UI_TEST_HOME，禁止连接真实桌面"]
+fn companion_dropdown_refreshes_after_new_pet_install() {
+    let home = PathBuf::from(std::env::var_os("BOT_GLANCE_UI_TEST_HOME").unwrap());
+    assert!(home.is_absolute());
+    assert_eq!(std::env::var_os("HOME").unwrap(), home);
+    let path = config::config_path().unwrap();
+    assert!(path.starts_with(&home) && !path.exists());
+    let root = bot_glance_shared::pet::paths::codex_managed_root_with_env(
+        &bot_glance_shared::pet::paths::env,
+    )
+    .unwrap();
+    let app = gtk4::Application::builder()
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    let finished = Rc::new(Cell::new(false));
+    app.connect_activate({
+        let finished = finished.clone();
+        move |app| {
+            crate::style::install_shared();
+            let host = SettingsHost::new(app, UiClient::standalone(), Rc::new(|| {}));
+            host.open(SettingsPage::Companion);
+            let finished = finished.clone();
+            let root = root.clone();
+            glib::MainContext::default().spawn_local(async move {
+                glib::timeout_future(Duration::from_millis(250)).await;
+                let has_pet = |want: &str| {
+                    let window = host.window.borrow().clone().unwrap();
+                    find(window.upcast_ref(), &|dd: &gtk4::DropDown| {
+                        dd.model()
+                            .and_then(|model| model.downcast::<gtk4::StringList>().ok())
+                            .is_some_and(|list| {
+                                (0..list.n_items()).any(|index| {
+                                    list.string(index)
+                                        .is_some_and(|value| value.contains(want))
+                                })
+                            })
+                    })
+                    .is_some()
+                };
+                assert!(!has_pet("TestPet"));
+                let pet = root.join("testpet");
+                std::fs::create_dir_all(&pet).unwrap();
+                std::fs::write(
+                    pet.join("pet.json"),
+                    r#"{"name":"TestPet","displayName":"TestPet","spritesheetPath":"spritesheet.png"}"#,
+                )
+                .unwrap();
+                std::fs::write(pet.join("spritesheet.png"), b"fixture").unwrap();
+                host.refresh_companion();
+                glib::timeout_future(Duration::from_millis(250)).await;
+                assert!(has_pet("TestPet"));
+                host.close();
+                finished.set(true);
+            });
+        }
+    });
+    assert_eq!(app.run_with_args::<&str>(&[]), glib::ExitCode::SUCCESS);
+    assert!(finished.get());
+}

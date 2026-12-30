@@ -210,6 +210,7 @@ pub struct SettingsHost {
     app: gtk4::Application,
     client: UiClient,
     window: RefCell<Option<Window>>,
+    stack: RefCell<Option<Stack>>,
     aux_windows: RefCell<Vec<glib::WeakRef<Window>>>,
     current_page: Cell<SettingsPage>,
     saved: Rc<RefCell<Config>>,
@@ -237,6 +238,7 @@ impl SettingsHost {
             app: app.clone(),
             client,
             window: RefCell::new(None),
+            stack: RefCell::new(None),
             aux_windows: RefCell::new(Vec::new()),
             current_page: Cell::new(SettingsPage::Backends),
             backends_refresh: RefCell::new(None),
@@ -288,6 +290,7 @@ impl SettingsHost {
     pub fn close(&self) {
         self.backends_refresh.borrow_mut().take();
         self.quota_refresh.borrow_mut().take();
+        self.stack.borrow_mut().take();
         // destroy 和活跃状态回调都会同步重入，先释放借用。
         let window = self.window.take();
         if let Some(win) = window {
@@ -318,6 +321,40 @@ impl SettingsHost {
     pub fn rebuild_current(self: &Rc<Self>, page: SettingsPage) {
         self.current_page.set(page);
         self.rebuild_window(page);
+    }
+
+    /// 安装、导入或保存宠物后原地重建「桌宠与交互」页，刷新宠物库下拉与当前选择。
+    pub fn refresh_companion(self: &Rc<Self>) {
+        let host = Rc::clone(self);
+        glib::idle_add_local_once(move || host.refresh_companion_now());
+    }
+
+    fn refresh_companion_now(self: &Rc<Self>) {
+        let Some(stack) = self.stack.borrow().clone() else {
+            return;
+        };
+        let Some(window) = self.window.borrow().clone() else {
+            return;
+        };
+        if let Some(config) = config::config_path()
+            .ok()
+            .and_then(|path| read_config(&path).ok())
+        {
+            self.saved.replace(config);
+        }
+        let editor = SettingsEditor {
+            ipc: self.client.clone(),
+            host: Rc::downgrade(self),
+            saved: self.saved.clone(),
+        };
+        let page = companion_page::build(&editor, &window);
+        if let Some(old) = stack.child_by_name(SettingsPage::Companion.name()) {
+            stack.remove(&old);
+        }
+        stack.add_named(&page, Some(SettingsPage::Companion.name()));
+        if self.current_page.get() == SettingsPage::Companion {
+            stack.set_visible_child_name(SettingsPage::Companion.name());
+        }
     }
 
     fn rebuild_window(self: &Rc<Self>, initial_page: SettingsPage) {
@@ -378,6 +415,7 @@ impl SettingsHost {
         sidebar.append(&brand);
 
         let stack = Stack::new();
+        self.stack.replace(Some(stack.clone()));
         stack.set_transition_type(StackTransitionType::Crossfade);
         stack.set_transition_duration(120);
         stack.set_hexpand(true);
@@ -472,6 +510,7 @@ impl SettingsHost {
                 h.backends_refresh.borrow_mut().take();
                 h.quota_refresh.borrow_mut().take();
                 h.window.borrow_mut().take();
+                h.stack.borrow_mut().take();
                 (h.on_activity_changed)();
             }
             glib::Propagation::Proceed

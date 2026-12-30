@@ -193,6 +193,9 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window) {
                                     });
                                     button.set_label(&i18n::t("wt.petdex.using"));
                                     edit.ipc.fire(UiRequestKind::PromotePet);
+                                    if let Some(host) = edit.host.upgrade() {
+                                        host.refresh_companion();
+                                    }
                                     return;
                                 }
                                 button.set_sensitive(false);
@@ -214,7 +217,10 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window) {
                                             });
                                             button.set_label(&i18n::t("wt.petdex.using"));
                                             button.set_sensitive(true);
-                                            editor.ipc.fire(UiRequestKind::PromotePet)
+                                            editor.ipc.fire(UiRequestKind::PromotePet);
+                                            if let Some(host) = editor.host.upgrade() {
+                                                host.refresh_companion();
+                                            }
                                         }
                                         Err(error) => {
                                             button.set_label(&i18n::t("wt.petdex.retry"));
