@@ -4,12 +4,9 @@
 //! - 像素锐利/双线性自适应缩略图绘图区；
 //! - 带状态圆点的状态胶囊与系统文件管理器打开助手。
 
-#![allow(dead_code)]
-
 use crate::icons::{self, Icon};
 use bot_glance_shared::pet::image::DecodedImage;
 use gtk4::cairo::{Context, Filter, Format, ImageSurface};
-use gtk4::gdk;
 use gtk4::prelude::*;
 use gtk4::{
     Align, Box as GtkBox, DrawingArea, Entry, EventControllerFocus, Label, Orientation, Scale,
@@ -88,17 +85,6 @@ pub(crate) fn update_status_pill(
     pill.add_css_class(kind.pill_class());
     dot.add_css_class(kind.dot_class());
     label.set_label(text);
-}
-
-pub(crate) fn decoded_to_texture(image: &DecodedImage) -> gdk::MemoryTexture {
-    let bytes = glib::Bytes::from_owned(image.premul_bgra.clone());
-    gdk::MemoryTexture::new(
-        image.width as i32,
-        image.height as i32,
-        gdk::MemoryFormat::B8g8r8a8Premultiplied,
-        &bytes,
-        image.width as usize * 4,
-    )
 }
 
 /// 在给定逻辑盒子里按比例绘制已解码图像：`crisp = true` 用邻近缩放（像素宠锐利），否则双线性。

@@ -1,38 +1,114 @@
-//! 设置页 3：「额度提醒」—— 精简为 2 张卡片，自动预加载守护进程实时读数，并按来源动态隐藏 Magpie 地址。
+//! 设置页 4：「额度提醒」—— 自定义 Cairo 实时额度仪表盘、交互式阈值胶囊、直点切换显示目标与三态提醒范围。
 
-use super::SettingsEditor;
-use super::{page_header, save_config_update, section_card, setting_row, wrap_scroll};
+use super::widgets::bind_blur_save_entry;
+use super::{
+    page_header, save_config_update, section_card, setting_row, wrap_scroll, SettingsEditor,
+};
 use crate::icons::{self, Icon};
+use crate::style::{self, CairoPalette, Rgb};
 use bot_glance_core::i18n;
+use bot_glance_shared::config::CompanionMode;
 use bot_glance_shared::ipc::UiStateSnapshot;
 use bot_glance_shared::pet::balance;
 use bot_glance_shared::pet::quota::{self, Reading, SOURCE_MAGPIE, SOURCE_USAGEBAR, WATCH_DISPLAY};
+use gtk4::cairo::Context;
 use gtk4::prelude::*;
 use gtk4::{
-    Align, Box as GtkBox, Button, DropDown, Entry, Label, Orientation, ProgressBar, ScrolledWindow,
-    Separator, StringList, Switch,
+    Align, Box as GtkBox, Button, DrawingArea, Entry, FlowBox, Label, Orientation, Popover,
+    ScrolledWindow, SelectionMode, Separator, SpinButton, Switch,
 };
 use std::cell::{Cell, RefCell};
+use std::f64::consts::PI;
 use std::rc::Rc;
 
-// 只有显式清空才关闭提醒；任一无效字段均拒绝整次编辑。
-fn parse_thresholds(input: &str) -> Option<Vec<u8>> {
-    if input.trim().is_empty() {
-        return Some(Vec::new());
+const THRESHOLD_PRESETS: [u8; 5] = [50, 30, 20, 10, 5];
+
+fn rounded_rect(cr: &Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    let r = r.min(w * 0.5).min(h * 0.5);
+    if w <= 0.0 || h <= 0.0 {
+        return;
     }
-    let mut values = Vec::new();
-    for group in input.split([',', '，']) {
-        if group.trim().is_empty() {
-            return None;
-        }
-        for field in group.split_whitespace() {
-            let value = field.parse::<u8>().ok().filter(|v| (1..=99).contains(v))?;
-            values.push(value);
-        }
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -PI * 0.5, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, PI * 0.5);
+    cr.arc(x + r, y + h - r, r, PI * 0.5, PI);
+    cr.arc(x + r, y + r, r, PI, PI * 1.5);
+    cr.close_path();
+}
+
+fn bar_semantic_color(remaining: f64, thresholds: &[u8], p: &CairoPalette) -> Rgb {
+    let lowest = thresholds.iter().copied().min().unwrap_or(5);
+    let highest = thresholds.iter().copied().max().unwrap_or(20);
+    if remaining <= f64::from(lowest) {
+        p.error
+    } else if remaining <= f64::from(highest) {
+        p.warning
+    } else {
+        p.accent
     }
-    values.sort_unstable_by(|a, b| b.cmp(a));
-    values.dedup();
-    Some(values)
+}
+
+/// 合并并规范化阈值列表（1..=99，降序去重）。
+pub(crate) fn insert_threshold(list: &[u8], value: u8) -> Option<Vec<u8>> {
+    if !(1..=99).contains(&value) {
+        return None;
+    }
+    let mut next = list.to_vec();
+    if !next.contains(&value) {
+        next.push(value);
+    }
+    next.sort_unstable_by(|a, b| b.cmp(a));
+    next.dedup();
+    Some(next)
+}
+
+pub(crate) fn remove_threshold(list: &[u8], value: u8) -> Vec<u8> {
+    list.iter().copied().filter(|&v| v != value).collect()
+}
+
+fn mini_quota_bar(remaining: f64, thresholds: Vec<u8>) -> DrawingArea {
+    let area = DrawingArea::new();
+    area.set_content_width(76);
+    area.set_content_height(10);
+    area.set_valign(Align::Center);
+    area.set_can_target(false);
+    area.set_draw_func(move |_, cr, w, h| {
+        let p = style::cairo_palette();
+        let w = f64::from(w);
+        let h = f64::from(h);
+        let bar_h = 6.0;
+        let y = (h - bar_h) * 0.5;
+        rounded_rect(cr, 0.0, y, w, bar_h, bar_h * 0.5);
+        cr.set_source_rgb(p.track.0, p.track.1, p.track.2);
+        let _ = cr.fill();
+
+        let frac = (remaining / 100.0).clamp(0.0, 1.0);
+        let fill_w = (w * frac).max(if frac > 0.0 { bar_h } else { 0.0 });
+        if fill_w > 0.0 {
+            let color = bar_semantic_color(remaining, &thresholds, &p);
+            rounded_rect(cr, 0.0, y, fill_w, bar_h, bar_h * 0.5);
+            cr.set_source_rgb(color.0, color.1, color.2);
+            let _ = cr.fill();
+        }
+    });
+    area
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum WatchScope {
+    All,
+    FollowDisplay,
+    Custom,
+}
+
+fn resolve_watch_scope(watch: &[String]) -> WatchScope {
+    if watch.is_empty() {
+        WatchScope::All
+    } else if watch.len() == 1 && watch[0] == WATCH_DISPLAY {
+        WatchScope::FollowDisplay
+    } else {
+        WatchScope::Custom
+    }
 }
 
 pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRefreshFn) {
@@ -63,28 +139,124 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
 
     let cfg = client.config();
 
-    // 卡片 1：来源、实时概览与显示目标
+    // 非宠物形态时给出轻量内联提示
+    if cfg.pet.resolved_mode() != CompanionMode::Pet {
+        let notice = GtkBox::new(Orientation::Horizontal, 8);
+        notice.add_css_class("bg-card-subtle");
+        notice.set_valign(Align::Center);
+        notice.append(&icons::widget(Icon::Info, 15));
+        let txt = Label::new(Some(&i18n::t("wt.settings.quota_mode_note")));
+        txt.add_css_class("bg-secondary");
+        txt.set_wrap(true);
+        txt.set_xalign(0.0);
+        txt.set_hexpand(true);
+        notice.append(&txt);
+        page.append(&notice);
+    }
+
+    // 共享运行时读数与阈值状态，驱动 Cairo 刻度条与多套餐列表实时联动
+    let latest_readings: Rc<RefCell<Vec<Reading>>> = Rc::new(RefCell::new(Vec::new()));
+    let active_remaining: Rc<RefCell<Option<f64>>> = Rc::new(RefCell::new(None));
+    let active_thresholds: Rc<RefCell<Vec<u8>>> =
+        Rc::new(RefCell::new(cfg.pet.quota.thresholds.clone()));
+
+    // 卡片 1：实时额度仪表盘、数据来源与显示目标
     let source_card = section_card(&i18n::t("wt.settings.quota_source_card_title"));
 
-    // 紧凑实时剩余概览行（从守护进程直接预加载，不等手动点击）
-    let reading_box = GtkBox::new(Orientation::Vertical, 6);
-    reading_box.add_css_class("bg-card-subtle");
-    let reading_top = GtkBox::new(Orientation::Horizontal, 8);
+    let hero_box = GtkBox::new(Orientation::Vertical, 8);
+    hero_box.add_css_class("bg-stage-canvas");
+
+    let hero_top = GtkBox::new(Orientation::Horizontal, 10);
+    hero_top.set_valign(Align::Center);
     let reading_name = Label::new(Some(&i18n::t("wt.settings.quota_hero_empty")));
-    reading_name.add_css_class("bg-secondary");
+    reading_name.add_css_class("bg-heading");
     reading_name.set_hexpand(true);
     reading_name.set_halign(Align::Start);
-    reading_name.set_wrap(true);
+    reading_name.set_single_line_mode(true);
+    reading_name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     let reading_pct = Label::new(None);
-    reading_pct.add_css_class("bg-heading");
+    reading_pct.add_css_class("bg-title");
     reading_pct.add_css_class("bg-mono");
-    reading_top.append(&reading_name);
-    reading_top.append(&reading_pct);
-    let reading_bar = ProgressBar::new();
-    reading_bar.set_visible(false);
-    reading_box.append(&reading_top);
-    reading_box.append(&reading_bar);
-    source_card.append(&reading_box);
+    hero_top.append(&reading_name);
+    hero_top.append(&reading_pct);
+    hero_box.append(&hero_top);
+
+    // 自定义 Cairo 仪表条 + 低额阈值竖向刻度与小标
+    let meter = DrawingArea::new();
+    meter.set_content_height(38);
+    meter.set_hexpand(true);
+    meter.set_draw_func({
+        let active_remaining = Rc::clone(&active_remaining);
+        let active_thresholds = Rc::clone(&active_thresholds);
+        move |_area, cr, w, _h| {
+            let p = style::cairo_palette();
+            let w = f64::from(w);
+            let pad = 2.0;
+            let bar_w = (w - pad * 2.0).max(1.0);
+            let bar_y = 6.0;
+            let bar_h = 12.0;
+            let thresholds = active_thresholds.borrow();
+
+            // 轨道底色
+            rounded_rect(cr, pad, bar_y, bar_w, bar_h, bar_h * 0.5);
+            cr.set_source_rgb(p.track.0, p.track.1, p.track.2);
+            let _ = cr.fill();
+
+            // 语义色剩余填充
+            if let Some(rem) = *active_remaining.borrow() {
+                let frac = (rem / 100.0).clamp(0.0, 1.0);
+                let fill_w = (bar_w * frac).max(if frac > 0.0 { bar_h } else { 0.0 });
+                if fill_w > 0.0 {
+                    let color = bar_semantic_color(rem, &thresholds, &p);
+                    rounded_rect(cr, pad, bar_y, fill_w, bar_h, bar_h * 0.5);
+                    cr.set_source_rgb(color.0, color.1, color.2);
+                    let _ = cr.fill();
+                }
+            }
+
+            // 绘制阈值竖向刻度线与百分比小标
+            cr.select_font_face(
+                "sans-serif",
+                gtk4::cairo::FontSlant::Normal,
+                gtk4::cairo::FontWeight::Normal,
+            );
+            cr.set_font_size(11.5);
+            let mut last_label_right = -100.0_f64;
+            let mut sorted: Vec<u8> = thresholds.iter().copied().collect();
+            sorted.sort_unstable();
+            for thresh in sorted {
+                let x = pad + bar_w * (f64::from(thresh) / 100.0);
+                let is_lowest = thresholds.iter().copied().min() == Some(thresh);
+                let tick_color = if is_lowest { p.error } else { p.warning };
+
+                cr.set_source_rgb(tick_color.0, tick_color.1, tick_color.2);
+                cr.set_line_width(2.0);
+                cr.move_to(x, bar_y - 3.0);
+                cr.line_to(x, bar_y + bar_h + 3.0);
+                let _ = cr.stroke();
+
+                let text = i18n::t_args(
+                    "wt.settings.quota_hero_percent",
+                    &[("percent", &thresh.to_string())],
+                );
+                let tw = cr.text_extents(&text).map(|e| e.width()).unwrap_or(24.0);
+                let lx = (x - tw * 0.5).clamp(pad, (w - pad - tw).max(pad));
+                if lx > last_label_right + 4.0 {
+                    cr.set_source_rgb(p.ink_secondary.0, p.ink_secondary.1, p.ink_secondary.2);
+                    cr.move_to(lx, bar_y + bar_h + 15.0);
+                    let _ = cr.show_text(&text);
+                    last_label_right = lx + tw;
+                }
+            }
+        }
+    });
+    hero_box.append(&meter);
+
+    // 多套餐迷你进度条列表（点击直接切换显示目标，告别盲选下拉框）
+    let plans_list = GtkBox::new(Orientation::Vertical, 6);
+    plans_list.set_visible(false);
+    hero_box.append(&plans_list);
+    source_card.append(&hero_box);
 
     // 数据来源分段切换（Magpie | AI UsageBar）
     let source_seg = GtkBox::new(Orientation::Horizontal, 2);
@@ -98,7 +270,7 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
         &source_seg,
     ));
 
-    // Magpie 地址行：仅在选择 Magpie 时可见，选 AI UsageBar 时彻底隐藏
+    // Magpie 地址行：仅选 Magpie 时显示，回车或失焦自动校验并保存
     let magpie_box = GtkBox::new(Orientation::Vertical, 4);
     let magpie_lbl = Label::new(Some(&i18n::t("wt.settings.balance_magpie_url")));
     magpie_lbl.add_css_class("bg-body");
@@ -108,23 +280,14 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
     magpie_entry.set_hexpand(true);
     magpie_entry.set_text(&cfg.pet.magpie_url);
     magpie_entry.set_placeholder_text(Some(&i18n::t("wt.settings.balance_magpie_url_placeholder")));
-    magpie_entry.connect_activate({
+    bind_blur_save_entry(&magpie_entry, &feedback, {
         let client = client.clone();
-        let fb = feedback.clone();
-        move |e| {
-            let val = e.text().trim().to_owned();
+        move |val| {
             if !val.is_empty() && !balance::is_valid_magpie_base_url(&val) {
-                fb.set_label(&i18n::t("wt.settings.url_invalid"));
-                fb.set_visible(true);
-                return;
+                return Err(i18n::t("wt.settings.url_invalid"));
             }
-            match save_config_update(&client, |c| c.pet.magpie_url = val) {
-                Ok(_) => fb.set_visible(false),
-                Err(msg) => {
-                    fb.set_label(&msg);
-                    fb.set_visible(true);
-                }
-            }
+            save_config_update(&client, |c| c.pet.magpie_url = val.clone())?;
+            Ok(val)
         }
     });
     magpie_box.append(&magpie_lbl);
@@ -149,7 +312,7 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
     });
     sync_source_ui(&cfg.pet.quota.source);
 
-    // 桌宠气泡显示余额开关
+    // 气泡显示额度开关
     let show_switch = Switch::new();
     show_switch.add_css_class("bg-switch");
     show_switch.set_active(cfg.pet.balance_enabled);
@@ -170,150 +333,294 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
         &i18n::t("wt.settings.balance_enabled"),
         &show_switch,
     ));
-
-    // 显示目标下拉框
-    let display_ids: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(vec![String::new()]));
-    let display_syncing = Rc::new(Cell::new(false));
-    let display_model = StringList::new(&[&i18n::t("wt.settings.quota_display_lowest")]);
-    let display_dd = DropDown::new(Some(display_model.clone()), gtk4::Expression::NONE);
-    display_dd.connect_selected_notify({
-        let client = client.clone();
-        let ids = Rc::clone(&display_ids);
-        let syncing = Rc::clone(&display_syncing);
-        let fb = feedback.clone();
-        move |dd| {
-            if syncing.get() {
-                return;
-            }
-            let chosen = ids
-                .borrow()
-                .get(dd.selected() as usize)
-                .cloned()
-                .unwrap_or_default();
-            if let Err(msg) = save_config_update(&client, |c| c.pet.quota.display = chosen) {
-                fb.set_label(&msg);
-                fb.set_visible(true);
-            }
-        }
-    });
-    source_card.append(&setting_row(
-        &i18n::t("wt.settings.quota_display"),
-        &display_dd,
-    ));
     page.append(&source_card);
 
-    // 卡片 2：提醒规则（关注范围 + 低额阈值 + 3 个开关）
+    // 卡片 2：提醒规则（交互式阈值胶囊 + 三态提醒范围 + 3 个事件开关）
     let rules_card = section_card(&i18n::t("wt.settings.quota_timing_title"));
 
-    let watch_seg = GtkBox::new(Orientation::Horizontal, 2);
-    watch_seg.add_css_class("bg-segmented");
-    let watch_all_btn = Button::with_label(&i18n::t("wt.settings.quota_watch_all"));
-    let watch_follow_btn = Button::with_label(&i18n::t("wt.settings.quota_watch_follow"));
-    let is_follow = cfg.pet.quota.watch.len() == 1 && cfg.pet.quota.watch[0] == WATCH_DISPLAY;
-    if is_follow {
-        watch_follow_btn.add_css_class("is-active");
-    } else if cfg.pet.quota.watch.is_empty() {
-        watch_all_btn.add_css_class("is-active");
+    // 交互式阈值胶囊区
+    let thresh_head = GtkBox::new(Orientation::Horizontal, 8);
+    thresh_head.set_valign(Align::Center);
+    let thresh_lbl = Label::new(Some(&i18n::t("wt.settings.quota_thresholds")));
+    thresh_lbl.add_css_class("bg-body");
+    thresh_lbl.set_hexpand(true);
+    thresh_lbl.set_halign(Align::Start);
+    thresh_head.append(&thresh_lbl);
+
+    let add_thresh_btn = icons::pill_button(
+        Icon::Plus,
+        &i18n::t("wt.settings.quota_threshold_add"),
+        "bg-btn-secondary",
+    );
+    thresh_head.append(&add_thresh_btn);
+    rules_card.append(&thresh_head);
+
+    let thresh_flow = FlowBox::new();
+    thresh_flow.set_selection_mode(SelectionMode::None);
+    thresh_flow.set_column_spacing(6);
+    thresh_flow.set_row_spacing(6);
+    rules_card.append(&thresh_flow);
+
+    // 稍后与读数渲染绑定，先建一个引用占位，阈值变化时同步重绘仪表条与迷你条
+    let refresh_readings_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+
+    let rebuild_threshold_chips: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    {
+        let client = client.clone();
+        let thresh_flow = thresh_flow.clone();
+        let active_thresholds = Rc::clone(&active_thresholds);
+        let meter = meter.clone();
+        let fb = feedback.clone();
+        let self_slot = Rc::clone(&rebuild_threshold_chips);
+        let refresh_readings = Rc::clone(&refresh_readings_slot);
+        let func: Rc<dyn Fn()> = Rc::new(move || {
+            while let Some(child) = thresh_flow.first_child() {
+                thresh_flow.remove(&child);
+            }
+            let current = active_thresholds.borrow().clone();
+            if current.is_empty() {
+                let off = Label::new(Some(&i18n::t("wt.settings.quota_threshold_off")));
+                off.add_css_class("bg-secondary");
+                off.set_halign(Align::Start);
+                thresh_flow.insert(&off, -1);
+                return;
+            }
+            for pct in current {
+                let chip = GtkBox::new(Orientation::Horizontal, 4);
+                chip.add_css_class("bg-threshold-chip");
+                chip.set_valign(Align::Center);
+                let lbl = Label::new(Some(&i18n::t_args(
+                    "wt.settings.quota_threshold_chip",
+                    &[("percent", &pct.to_string())],
+                )));
+                lbl.add_css_class("bg-mono");
+                let rm = icons::icon_button(
+                    Icon::Close,
+                    11,
+                    &i18n::t_args(
+                        "wt.settings.quota_threshold_remove",
+                        &[("percent", &pct.to_string())],
+                    ),
+                    "bg-btn-ghost",
+                );
+                rm.connect_clicked({
+                    let client = client.clone();
+                    let active_thresholds = Rc::clone(&active_thresholds);
+                    let meter = meter.clone();
+                    let fb = fb.clone();
+                    let self_slot = Rc::clone(&self_slot);
+                    let refresh_readings = Rc::clone(&refresh_readings);
+                    move |_| {
+                        let next = remove_threshold(&active_thresholds.borrow(), pct);
+                        match save_config_update(&client, |c| c.pet.quota.thresholds = next.clone())
+                        {
+                            Ok(_) => {
+                                active_thresholds.replace(next);
+                                fb.set_visible(false);
+                                meter.queue_draw();
+                                if let Some(rebuild) = self_slot.borrow().clone() {
+                                    rebuild();
+                                }
+                                if let Some(redraw) = refresh_readings.borrow().clone() {
+                                    redraw();
+                                }
+                            }
+                            Err(msg) => {
+                                fb.set_label(&msg);
+                                fb.set_visible(true);
+                            }
+                        }
+                    }
+                });
+                chip.append(&lbl);
+                chip.append(&rm);
+                thresh_flow.insert(&chip, -1);
+            }
+        });
+        *rebuild_threshold_chips.borrow_mut() = Some(Rc::clone(&func));
+        func();
     }
-    let watch_options = GtkBox::new(Orientation::Vertical, 4);
-    watch_options.set_tooltip_text(Some(&i18n::t("wt.settings.quota_watch_note")));
-    let clear_checks = Rc::new({
-        let options = watch_options.clone();
-        move || {
-            let mut child = options.first_child();
-            while let Some(widget) = child {
-                child = widget.next_sibling();
-                if let Some(check) = widget.downcast_ref::<gtk4::CheckButton>() {
-                    check.set_active(false);
+
+    // 「+ 添加一档」轻量浮层（常用档位快捷点选 + 自定义 1..99 数值）
+    let add_popover = Popover::new();
+    add_popover.add_css_class("bg-popover");
+    let pop_box = GtkBox::new(Orientation::Vertical, 10);
+    pop_box.set_margin_top(4);
+    pop_box.set_margin_bottom(4);
+    pop_box.set_margin_start(4);
+    pop_box.set_margin_end(4);
+
+    let commit_add_threshold = Rc::new({
+        let client = client.clone();
+        let active_thresholds = Rc::clone(&active_thresholds);
+        let meter = meter.clone();
+        let fb = feedback.clone();
+        let rebuild_chips = Rc::clone(&rebuild_threshold_chips);
+        let refresh_readings = Rc::clone(&refresh_readings_slot);
+        let pop = add_popover.clone();
+        move |val: u8| {
+            let Some(next) = insert_threshold(&active_thresholds.borrow(), val) else {
+                fb.set_label(&i18n::t("wt.settings.threshold_invalid"));
+                fb.set_visible(true);
+                return;
+            };
+            match save_config_update(&client, |c| c.pet.quota.thresholds = next.clone()) {
+                Ok(_) => {
+                    active_thresholds.replace(next);
+                    fb.set_visible(false);
+                    pop.popdown();
+                    meter.queue_draw();
+                    if let Some(rebuild) = rebuild_chips.borrow().clone() {
+                        rebuild();
+                    }
+                    if let Some(redraw) = refresh_readings.borrow().clone() {
+                        redraw();
+                    }
+                }
+                Err(msg) => {
+                    fb.set_label(&msg);
+                    fb.set_visible(true);
                 }
             }
         }
     });
-    watch_all_btn.connect_clicked({
-        let clear = clear_checks.clone();
-        let client = client.clone();
-        let a = watch_all_btn.clone();
-        let f = watch_follow_btn.clone();
-        let fb = feedback.clone();
-        move |_| {
-            if let Err(msg) = save_config_update(&client, |c| c.pet.quota.watch.clear()) {
-                fb.set_label(&msg);
-                fb.set_visible(true);
-            } else {
-                clear();
-                a.add_css_class("is-active");
-                f.remove_css_class("is-active");
-            }
-        }
+
+    let presets_row = GtkBox::new(Orientation::Horizontal, 6);
+    for preset in THRESHOLD_PRESETS {
+        let btn = Button::with_label(&i18n::t_args(
+            "wt.settings.quota_hero_percent",
+            &[("percent", &preset.to_string())],
+        ));
+        btn.add_css_class("bg-toggle-chip");
+        let add_fn = Rc::clone(&commit_add_threshold);
+        btn.connect_clicked(move |_| add_fn(preset));
+        presets_row.append(&btn);
+    }
+    pop_box.append(&presets_row);
+
+    let custom_thresh_row = GtkBox::new(Orientation::Horizontal, 8);
+    let thresh_spin = SpinButton::with_range(1.0, 99.0, 1.0);
+    thresh_spin.set_value(15.0);
+    thresh_spin.set_hexpand(true);
+    let confirm_add = Button::with_label(&i18n::t("wt.settings.quota_threshold_confirm"));
+    confirm_add.add_css_class("bg-btn-primary");
+    confirm_add.connect_clicked({
+        let spin = thresh_spin.clone();
+        let add_fn = Rc::clone(&commit_add_threshold);
+        move |_| add_fn(spin.value_as_int().clamp(1, 99) as u8)
     });
-    watch_follow_btn.connect_clicked({
-        let clear = clear_checks;
-        let client = client.clone();
-        let a = watch_all_btn.clone();
-        let f = watch_follow_btn.clone();
-        let fb = feedback.clone();
-        move |_| {
-            if let Err(msg) = save_config_update(&client, |c| {
-                c.pet.quota.watch = vec![WATCH_DISPLAY.to_owned()]
-            }) {
-                fb.set_label(&msg);
-                fb.set_visible(true);
-            } else {
-                clear();
-                f.add_css_class("is-active");
-                a.remove_css_class("is-active");
-            }
-        }
+    custom_thresh_row.append(&thresh_spin);
+    custom_thresh_row.append(&confirm_add);
+    pop_box.append(&custom_thresh_row);
+    add_popover.set_child(Some(&pop_box));
+    add_popover.set_parent(&add_thresh_btn);
+    add_thresh_btn.connect_clicked({
+        let pop = add_popover.clone();
+        move |_| pop.popup()
     });
+
+    let sep1 = Separator::new(Orientation::Horizontal);
+    sep1.add_css_class("bg-divider");
+    rules_card.append(&sep1);
+
+    // 三态提醒范围：全部 | 仅显示目标 | 自选（仅自选时露出无边框胶囊多选）
+    let scope_state = Rc::new(Cell::new(resolve_watch_scope(&cfg.pet.quota.watch)));
+    let watch_seg = GtkBox::new(Orientation::Horizontal, 2);
+    watch_seg.add_css_class("bg-segmented");
+    let watch_all_btn = Button::with_label(&i18n::t("wt.settings.quota_watch_all"));
+    let watch_follow_btn = Button::with_label(&i18n::t("wt.settings.quota_watch_follow"));
+    let watch_custom_btn = Button::with_label(&i18n::t("wt.settings.quota_watch_custom"));
     watch_seg.append(&watch_all_btn);
     watch_seg.append(&watch_follow_btn);
+    watch_seg.append(&watch_custom_btn);
     rules_card.append(&setting_row(
         &i18n::t("wt.settings.quota_watch"),
         &watch_seg,
     ));
 
-    rules_card.append(&watch_options);
+    let watch_chips_wrap = GtkBox::new(Orientation::Vertical, 6);
+    let watch_flow = FlowBox::new();
+    watch_flow.set_selection_mode(SelectionMode::None);
+    watch_flow.set_column_spacing(6);
+    watch_flow.set_row_spacing(6);
+    let watch_empty_lbl = Label::new(Some(&i18n::t("wt.settings.quota_watch_empty")));
+    watch_empty_lbl.add_css_class("bg-secondary");
+    watch_empty_lbl.set_halign(Align::Start);
+    watch_empty_lbl.set_visible(false);
+    watch_chips_wrap.append(&watch_flow);
+    watch_chips_wrap.append(&watch_empty_lbl);
+    rules_card.append(&watch_chips_wrap);
 
-    // 低额百分比阈值输入（逗号分隔，如 20, 5；清空即关闭）
-    let thresh_entry = Entry::new();
-    thresh_entry.add_css_class("bg-entry");
-    thresh_entry.set_width_chars(14);
-    let initial_thresh: String = cfg
-        .pet
-        .quota
-        .thresholds
-        .iter()
-        .map(u8::to_string)
-        .collect::<Vec<_>>()
-        .join(", ");
-    thresh_entry.set_text(&initial_thresh);
-    thresh_entry.set_placeholder_text(Some("20, 5"));
-    thresh_entry.connect_activate({
+    let sync_scope_ui = Rc::new({
+        let all = watch_all_btn.clone();
+        let follow = watch_follow_btn.clone();
+        let custom = watch_custom_btn.clone();
+        let wrap = watch_chips_wrap.clone();
+        move |scope: WatchScope| {
+            for (btn, target) in [
+                (&all, WatchScope::All),
+                (&follow, WatchScope::FollowDisplay),
+                (&custom, WatchScope::Custom),
+            ] {
+                if scope == target {
+                    btn.add_css_class("is-active");
+                } else {
+                    btn.remove_css_class("is-active");
+                }
+            }
+            wrap.set_visible(scope == WatchScope::Custom);
+        }
+    });
+    sync_scope_ui(scope_state.get());
+
+    watch_all_btn.connect_clicked({
         let client = client.clone();
+        let scope_state = Rc::clone(&scope_state);
+        let sync = Rc::clone(&sync_scope_ui);
         let fb = feedback.clone();
-        move |e| {
-            let Some(parsed) = parse_thresholds(&e.text()) else {
-                fb.set_label(&i18n::t("wt.settings.threshold_invalid"));
-                fb.set_visible(true);
-                e.select_region(0, -1);
-                return;
-            };
-            if let Err(msg) = save_config_update(&client, |c| c.pet.quota.thresholds = parsed) {
+        move |_| match save_config_update(&client, |c| c.pet.quota.watch.clear()) {
+            Ok(_) => {
+                scope_state.set(WatchScope::All);
+                sync(WatchScope::All);
+                fb.set_visible(false);
+            }
+            Err(msg) => {
                 fb.set_label(&msg);
                 fb.set_visible(true);
-            } else {
-                fb.set_visible(false);
             }
         }
     });
-    rules_card.append(&setting_row(
-        &i18n::t("wt.settings.quota_thresholds"),
-        &thresh_entry,
-    ));
+    watch_follow_btn.connect_clicked({
+        let client = client.clone();
+        let scope_state = Rc::clone(&scope_state);
+        let sync = Rc::clone(&sync_scope_ui);
+        let fb = feedback.clone();
+        move |_| match save_config_update(&client, |c| {
+            c.pet.quota.watch = vec![WATCH_DISPLAY.to_owned()]
+        }) {
+            Ok(_) => {
+                scope_state.set(WatchScope::FollowDisplay);
+                sync(WatchScope::FollowDisplay);
+                fb.set_visible(false);
+            }
+            Err(msg) => {
+                fb.set_label(&msg);
+                fb.set_visible(true);
+            }
+        }
+    });
+    watch_custom_btn.connect_clicked({
+        let scope_state = Rc::clone(&scope_state);
+        let sync = Rc::clone(&sync_scope_ui);
+        move |_| {
+            scope_state.set(WatchScope::Custom);
+            sync(WatchScope::Custom);
+        }
+    });
 
-    let sep = Separator::new(Orientation::Horizontal);
-    sep.add_css_class("bg-divider");
-    rules_card.append(&sep);
+    let sep2 = Separator::new(Orientation::Horizontal);
+    sep2.add_css_class("bg-divider");
+    rules_card.append(&sep2);
 
     for (title, initial, setter) in [
         (
@@ -349,19 +656,30 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
     }
     page.append(&rules_card);
 
-    // 读数渲染闭包（同时响应守护进程预加载与手动「发现套餐」）
-    let apply_readings = Rc::new({
+    // 读数渲染闭包：更新顶部仪表、直点显示目标行与自选无边框胶囊
+    let render_readings: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    {
         let client = client.clone();
+        let latest_readings = Rc::clone(&latest_readings);
+        let active_remaining = Rc::clone(&active_remaining);
+        let active_thresholds = Rc::clone(&active_thresholds);
         let reading_name = reading_name.clone();
         let reading_pct = reading_pct.clone();
-        let reading_bar = reading_bar.clone();
-        let display_model = display_model.clone();
-        let display_dd = display_dd.clone();
-        let display_ids = Rc::clone(&display_ids);
-        let display_syncing = Rc::clone(&display_syncing);
-        move |rows: &[Reading]| {
+        let meter = meter.clone();
+        let plans_list = plans_list.clone();
+        let watch_flow = watch_flow.clone();
+        let watch_empty_lbl = watch_empty_lbl.clone();
+        let scope_state = Rc::clone(&scope_state);
+        let sync_scope = Rc::clone(&sync_scope_ui);
+        let fb = feedback.clone();
+        let self_slot = Rc::clone(&render_readings);
+
+        let func: Rc<dyn Fn()> = Rc::new(move || {
+            let rows = latest_readings.borrow().clone();
             let current_cfg = client.config();
-            if let Some(picked) = quota::select(rows, &current_cfg.pet.quota.display) {
+            let thresholds = active_thresholds.borrow().clone();
+
+            if let Some(picked) = quota::select(&rows, &current_cfg.pet.quota.display) {
                 let label = if picked.window.is_empty() {
                     picked.plan.clone()
                 } else {
@@ -372,23 +690,124 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
                     "wt.settings.quota_hero_percent",
                     &[("percent", &format!("{:.0}", picked.remaining))],
                 ));
-                reading_bar.set_fraction((picked.remaining / 100.0).clamp(0.0, 1.0));
-                reading_bar.set_visible(true);
+                active_remaining.replace(Some(picked.remaining));
             } else {
                 reading_name.set_label(&i18n::t("wt.settings.quota_hero_empty"));
                 reading_pct.set_label("");
-                reading_bar.set_visible(false);
+                active_remaining.replace(None);
+            }
+            meter.queue_draw();
+
+            // 构建可直点的显示目标迷你条列表
+            while let Some(child) = plans_list.first_child() {
+                plans_list.remove(&child);
+            }
+            if !rows.is_empty() || !current_cfg.pet.quota.display.is_empty() {
+                // 第一行：最低剩余（自动）
+                let lowest_row = Button::new();
+                lowest_row.add_css_class("bg-quota-row");
+                let is_lowest = current_cfg.pet.quota.display.is_empty();
+                if is_lowest {
+                    lowest_row.add_css_class("is-active");
+                }
+                let inner = GtkBox::new(Orientation::Horizontal, 8);
+                inner.set_valign(Align::Center);
+                let lbl = Label::new(Some(&i18n::t("wt.settings.quota_display_lowest")));
+                lbl.add_css_class("bg-body");
+                lbl.set_hexpand(true);
+                lbl.set_halign(Align::Start);
+                inner.append(&lbl);
+                if is_lowest {
+                    inner.append(&icons::widget(Icon::Check, 14));
+                }
+                lowest_row.set_child(Some(&inner));
+                lowest_row.connect_clicked({
+                    let client = client.clone();
+                    let fb = fb.clone();
+                    let self_slot = Rc::clone(&self_slot);
+                    move |_| match save_config_update(&client, |c| c.pet.quota.display.clear()) {
+                        Ok(_) => {
+                            fb.set_visible(false);
+                            if let Some(redraw) = self_slot.borrow().clone() {
+                                redraw();
+                            }
+                        }
+                        Err(msg) => {
+                            fb.set_label(&msg);
+                            fb.set_visible(true);
+                        }
+                    }
+                });
+                plans_list.append(&lowest_row);
+
+                for row in &rows {
+                    let key = row.key();
+                    let is_active = current_cfg.pet.quota.display == key
+                        || current_cfg.pet.quota.display == row.plan_id;
+                    let btn = Button::new();
+                    btn.add_css_class("bg-quota-row");
+                    if is_active {
+                        btn.add_css_class("is-active");
+                    }
+                    let line = GtkBox::new(Orientation::Horizontal, 10);
+                    line.set_valign(Align::Center);
+                    let title_text = if row.window.is_empty() {
+                        row.plan.clone()
+                    } else {
+                        format!("{} · {}", row.plan, row.window)
+                    };
+                    let title = Label::new(Some(&title_text));
+                    title.add_css_class("bg-body");
+                    title.set_hexpand(true);
+                    title.set_halign(Align::Start);
+                    title.set_single_line_mode(true);
+                    title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                    line.append(&title);
+                    line.append(&mini_quota_bar(row.remaining, thresholds.clone()));
+                    let pct = Label::new(Some(&i18n::t_args(
+                        "wt.settings.quota_hero_percent",
+                        &[("percent", &format!("{:.0}", row.remaining))],
+                    )));
+                    pct.add_css_class("bg-mono");
+                    pct.set_width_chars(4);
+                    pct.set_xalign(1.0);
+                    line.append(&pct);
+                    if is_active {
+                        line.append(&icons::widget(Icon::Check, 13));
+                    }
+                    btn.set_child(Some(&line));
+                    btn.connect_clicked({
+                        let client = client.clone();
+                        let fb = fb.clone();
+                        let self_slot = Rc::clone(&self_slot);
+                        move |_| match save_config_update(&client, |c| {
+                            c.pet.quota.display = key.clone()
+                        }) {
+                            Ok(_) => {
+                                fb.set_visible(false);
+                                if let Some(redraw) = self_slot.borrow().clone() {
+                                    redraw();
+                                }
+                            }
+                            Err(msg) => {
+                                fb.set_label(&msg);
+                                fb.set_visible(true);
+                            }
+                        }
+                    });
+                    plans_list.append(&btn);
+                }
+                plans_list.set_visible(true);
+            } else {
+                plans_list.set_visible(false);
             }
 
-            display_syncing.set(true);
-            let mut ids = vec![String::new()];
-            let mut labels = vec![i18n::t("wt.settings.quota_display_lowest")];
-            while let Some(child) = watch_options.first_child() {
-                watch_options.remove(&child);
+            // 重建自选提醒的无边框胶囊列表（替代原生蓝框 CheckButton）
+            while let Some(child) = watch_flow.first_child() {
+                watch_flow.remove(&child);
             }
-            let mut options = quota::options(rows);
+            let mut options = quota::options(&rows);
             let saved = &current_cfg.pet.quota;
-            // 暂时离线的目标仍可取消，不把原有多选误标为“全部”。
             for id in saved.watch.iter().chain(std::iter::once(&saved.display)) {
                 if !id.is_empty()
                     && id != WATCH_DISPLAY
@@ -397,57 +816,76 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
                     options.push((id.clone(), id.clone()));
                 }
             }
+            watch_empty_lbl.set_visible(options.is_empty());
             for (id, label) in options {
-                let check = gtk4::CheckButton::with_label(&label);
-                check.set_active(saved.watch.contains(&id));
-                check.connect_toggled({
+                let checked = saved.watch.contains(&id);
+                let chip = Button::new();
+                chip.add_css_class("bg-toggle-chip");
+                if checked {
+                    chip.add_css_class("is-active");
+                }
+                let inner = GtkBox::new(Orientation::Horizontal, 5);
+                if checked {
+                    inner.append(&icons::widget(Icon::Check, 12));
+                }
+                inner.append(&Label::new(Some(&label)));
+                chip.set_child(Some(&inner));
+                chip.connect_clicked({
                     let client = client.clone();
                     let key = id.clone();
-                    let all = watch_all_btn.downgrade();
-                    let follow = watch_follow_btn.downgrade();
-                    move |button| {
-                        let active = button.is_active();
-                        if client.config().pet.quota.watch.contains(&key) == active {
-                            return;
-                        }
-                        if let Ok(updated) = save_config_update(&client, |c| {
+                    let scope_state = Rc::clone(&scope_state);
+                    let sync_scope = Rc::clone(&sync_scope);
+                    let fb = fb.clone();
+                    let self_slot = Rc::clone(&self_slot);
+                    move |_| {
+                        let currently_on = client.config().pet.quota.watch.contains(&key);
+                        match save_config_update(&client, |c| {
                             let keys = &mut c.pet.quota.watch;
                             keys.retain(|k| k != WATCH_DISPLAY && k != &key);
-                            if active {
+                            if !currently_on {
                                 keys.push(key.clone());
                             }
                         }) {
-                            if let Some(btn) = all.upgrade() {
-                                if updated.pet.quota.watch.is_empty() {
-                                    btn.add_css_class("is-active");
+                            Ok(updated) => {
+                                fb.set_visible(false);
+                                let next_scope = if updated.pet.quota.watch.is_empty() {
+                                    WatchScope::All
                                 } else {
-                                    btn.remove_css_class("is-active");
+                                    WatchScope::Custom
+                                };
+                                scope_state.set(next_scope);
+                                sync_scope(next_scope);
+                                if let Some(redraw) = self_slot.borrow().clone() {
+                                    redraw();
                                 }
                             }
-                            if let Some(btn) = follow.upgrade() {
-                                btn.remove_css_class("is-active");
+                            Err(msg) => {
+                                fb.set_label(&msg);
+                                fb.set_visible(true);
                             }
                         }
                     }
                 });
-                watch_options.append(&check);
-                ids.push(id);
-                labels.push(label);
+                watch_flow.insert(&chip, -1);
             }
-            let n = display_model.n_items();
-            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-            display_model.splice(0, n, &refs);
-            let sel = ids
-                .iter()
-                .position(|id| id == &current_cfg.pet.quota.display)
-                .unwrap_or(0);
-            *display_ids.borrow_mut() = ids;
-            display_dd.set_selected(sel as u32);
-            display_syncing.set(false);
+        });
+
+        *render_readings.borrow_mut() = Some(Rc::clone(&func));
+        *refresh_readings_slot.borrow_mut() = Some(Rc::clone(&func));
+    }
+
+    let apply_readings = Rc::new({
+        let latest_readings = Rc::clone(&latest_readings);
+        let render = Rc::clone(&render_readings);
+        move |rows: &[Reading]| {
+            latest_readings.replace(rows.to_vec());
+            if let Some(redraw) = render.borrow().clone() {
+                redraw();
+            }
         }
     });
 
-    // 后台异步拉取一次读数（供手动刷新与来源切换后立即更新）
+    // 后台异步拉取一次读数
     let fetch_now = Rc::new({
         let client = client.clone();
         let discover_btn = discover_btn.clone();
@@ -514,7 +952,6 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
         move |_| fetch(false)
     });
 
-    // 初始值来自缓存，随后由 GetState 回包或推送刷新；离线预览不访问真实服务。
     apply_readings(&client.ipc.state().quota_readings);
 
     let on_state: Rc<dyn Fn(&UiStateSnapshot)> = Rc::new({
@@ -531,16 +968,15 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
 
 #[cfg(test)]
 mod tests {
-    use super::parse_thresholds;
+    use super::{insert_threshold, remove_threshold};
 
     #[test]
-    fn thresholds_reject_whole_invalid_edit() {
-        for value in [
-            "oops", "0", "100", "256", "20,err,5", "5，0", "1,,3", ",", "20,",
-        ] {
-            assert_eq!(parse_thresholds(value), None, "{value}");
-        }
-        assert_eq!(parse_thresholds("  "), Some(vec![]));
-        assert_eq!(parse_thresholds("1， 20 99,20"), Some(vec![99, 20, 1]));
+    fn threshold_chips_validate_dedup_and_sort_descending() {
+        assert_eq!(insert_threshold(&[20, 5], 0), None);
+        assert_eq!(insert_threshold(&[20, 5], 100), None);
+        assert_eq!(insert_threshold(&[20, 5], 15), Some(vec![20, 15, 5]));
+        assert_eq!(insert_threshold(&[20, 5], 20), Some(vec![20, 5]));
+        assert_eq!(remove_threshold(&[20, 15, 5], 15), vec![20, 5]);
+        assert_eq!(remove_threshold(&[5], 5), Vec::<u8>::new());
     }
 }

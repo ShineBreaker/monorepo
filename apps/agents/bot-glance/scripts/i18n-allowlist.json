@@ -431,12 +431,6 @@
       "reason": "复制到剪贴板的固定诊断文本模板（config/logs 机器字段）"
     },
     {
-      "file": "crates/bot-glance-ui/src/settings/quota_page.rs",
-      "item": "build",
-      "rule": "rust.sink",
-      "reason": "纯数字阈值示例占位符 20, 5，不翻译"
-    },
-    {
       "file": "crates/bot-glance-backend-api/src/lib.rs",
       "item": "BackendError::fmt",
       "reason": "BackendError Display 仅日志/诊断，§3.2 延后本地化"

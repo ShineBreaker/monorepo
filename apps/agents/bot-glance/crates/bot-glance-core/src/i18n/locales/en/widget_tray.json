@@ -503,5 +503,12 @@
   "wt.settings.lines_preview_tooltip": "Click to preview another line",
   "wt.settings.lines_import_json": "Import JSON…",
   "wt.settings.position_reset_done": "Companion position reset",
-  "wt.settings.target_select_bot": "Choose a bot"
+  "wt.settings.target_select_bot": "Choose a bot",
+  "wt.settings.quota_watch_custom": "Selected",
+  "wt.settings.quota_watch_empty": "Click “Discover plans” above to load available plans",
+  "wt.settings.quota_threshold_confirm": "Add",
+  "wt.settings.dsh_frontend_desktop_short": "Official Desktop",
+  "wt.settings.dsh_frontend_desktop_cap": "Opens main window",
+  "wt.settings.dsh_frontend_glance_cap": "Opens specific sessions",
+  "wt.settings.path_copied": "Path copied"
 }

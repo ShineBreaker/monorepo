@@ -503,5 +503,12 @@
   "wt.settings.lines_preview_tooltip": "点击换一句试看",
   "wt.settings.lines_import_json": "导入 JSON…",
   "wt.settings.position_reset_done": "已重置桌面伴侣位置",
-  "wt.settings.target_select_bot": "选择 Bot"
+  "wt.settings.target_select_bot": "选择 Bot",
+  "wt.settings.quota_watch_custom": "自选",
+  "wt.settings.quota_watch_empty": "请先点击右上角「发现套餐」获取可选列表",
+  "wt.settings.quota_threshold_confirm": "添加",
+  "wt.settings.dsh_frontend_desktop_short": "官方桌面版",
+  "wt.settings.dsh_frontend_desktop_cap": "唤起 DSH 主窗口",
+  "wt.settings.dsh_frontend_glance_cap": "支持直达指定会话",
+  "wt.settings.path_copied": "已复制路径"
 }
