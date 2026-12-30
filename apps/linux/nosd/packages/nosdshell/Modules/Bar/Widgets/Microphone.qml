@@ -150,7 +150,7 @@ Item {
     forceOpen: displayMode === "alwaysShow"
     forceClose: displayMode === "alwaysHide"
     tooltipText: {
-      if (PanelService.getPanel("audioPanel", screen)?.isPanelOpen) {
+      if (PanelService.isPanelOpen("audioPanel", screen)) {
         return "";
       } else {
         const nick = AudioService.source?.nickname ?? "";

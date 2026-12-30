@@ -335,96 +335,171 @@ PanelWindow {
     }
 
     // ---------------------------------------
-    // All panels always exist
+    // All panels: lazy Loader slots (PanelService factories)
     // ---------------------------------------
-    AudioPanel {
-      id: audioPanel
-      objectName: "audioPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "audioPanel"
       screen: root.screen
+      panelComponent: Component {
+        AudioPanel {
+          objectName: "audioPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    MediaPlayerPanel {
-      id: mediaPlayerPanel
-      objectName: "mediaPlayerPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "mediaPlayerPanel"
       screen: root.screen
+      panelComponent: Component {
+        MediaPlayerPanel {
+          objectName: "mediaPlayerPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    BatteryPanel {
-      id: batteryPanel
-      objectName: "batteryPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "batteryPanel"
       screen: root.screen
+      panelComponent: Component {
+        BatteryPanel {
+          objectName: "batteryPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    BluetoothPanel {
-      id: bluetoothPanel
-      objectName: "bluetoothPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "bluetoothPanel"
       screen: root.screen
+      panelComponent: Component {
+        BluetoothPanel {
+          objectName: "bluetoothPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    BrightnessPanel {
-      id: brightnessPanel
-      objectName: "brightnessPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "brightnessPanel"
       screen: root.screen
+      panelComponent: Component {
+        BrightnessPanel {
+          objectName: "brightnessPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    ControlCenterPanel {
-      id: controlCenterPanel
-      objectName: "controlCenterPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "controlCenterPanel"
       screen: root.screen
+      panelComponent: Component {
+        ControlCenterPanel {
+          objectName: "controlCenterPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    ClockPanel {
-      id: clockPanel
-      objectName: "clockPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "clockPanel"
       screen: root.screen
+      panelComponent: Component {
+        ClockPanel {
+          objectName: "clockPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    SessionMenu {
-      id: sessionMenuPanel
-      objectName: "sessionMenuPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "sessionMenuPanel"
       screen: root.screen
+      panelComponent: Component {
+        SessionMenu {
+          objectName: "sessionMenuPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    SettingsPanel {
-      id: settingsPanel
-      objectName: "settingsPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "settingsPanel"
       screen: root.screen
+      panelComponent: Component {
+        SettingsPanel {
+          objectName: "settingsPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    SetupWizard {
-      id: setupWizardPanel
-      objectName: "setupWizardPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "setupWizardPanel"
       screen: root.screen
+      panelComponent: Component {
+        SetupWizard {
+          objectName: "setupWizardPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    TrayDrawerPanel {
-      id: trayDrawerPanel
-      objectName: "trayDrawerPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "trayDrawerPanel"
       screen: root.screen
+      panelComponent: Component {
+        TrayDrawerPanel {
+          objectName: "trayDrawerPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    WallpaperPanel {
-      id: wallpaperPanel
-      objectName: "wallpaperPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "wallpaperPanel"
       screen: root.screen
+      panelComponent: Component {
+        WallpaperPanel {
+          objectName: "wallpaperPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    NetworkPanel {
-      id: networkPanel
-      objectName: "networkPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "networkPanel"
       screen: root.screen
+      panelComponent: Component {
+        NetworkPanel {
+          objectName: "networkPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    SystemStatsPanel {
-      id: systemStatsPanel
-      objectName: "systemStatsPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "systemStatsPanel"
       screen: root.screen
+      panelComponent: Component {
+        SystemStatsPanel {
+          objectName: "systemStatsPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    UsbDrivePanel {
-      id: usbDrivePanel
-      objectName: "usbDrivePanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "usbDrivePanel"
       screen: root.screen
+      panelComponent: Component {
+        UsbDrivePanel {
+          objectName: "usbDrivePanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
     // ----------------------------------------------

@@ -128,8 +128,7 @@ Variants {
 
       // Left of the control center when it is open (DESIGN §3.6,
       // dde-osd/notification/bubblemanager.cpp getX: bubbles sit left of the CC)
-      readonly property var ccPanel: PanelService.getPanel("controlCenterPanel", notifWindow.screen)
-      readonly property bool ccOpen: (ccPanel && ccPanel.isPanelOpen) || false
+      readonly property bool ccOpen: PanelService.isPanelOpen("controlCenterPanel", notifWindow.screen)
       readonly property real ccWidth: ccOpen ? Style.controlCenterWidth : 0
 
       // DDE bubble metrics — see Style §3.6 block

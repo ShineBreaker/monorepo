@@ -47,7 +47,7 @@ NIconButton {
   recolorIcon: onShellSurface
   iconRatio: fashionMode ? 0.45 : (efficientMode ? 16.0 / baseSize : 0.48)
   tooltipText: {
-    if (PanelService.getPanel("sessionMenuPanel", screen)?.isPanelOpen)
+    if (PanelService.isPanelOpen("sessionMenuPanel", screen))
       return "";
     else
       return I18n.tr("tooltips.session-menu");

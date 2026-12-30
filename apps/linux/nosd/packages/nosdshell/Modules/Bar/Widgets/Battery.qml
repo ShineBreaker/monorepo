@@ -265,7 +265,7 @@ Item {
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     cursorShape: Qt.PointingHandCursor
     onEntered: {
-      if (!getBatteryPanel()?.isPanelOpen && root.tooltipContent) {
+      if (!PanelService.isPanelOpen("batteryPanel", screen) && root.tooltipContent) {
         TooltipService.show(root, root.tooltipContent, BarService.getTooltipDirection(root.screen?.name, root.section === "dock"));
         tooltipRefreshTimer.start();
       }
@@ -321,7 +321,7 @@ Item {
     customTextIconColor: root.stateColor
     customIconColor: root.stateColor
     customTextColor: root.stateColor
-    tooltipText: !getBatteryPanel()?.isPanelOpen ? root.tooltipContent : ""
+    tooltipText: !PanelService.isPanelOpen("batteryPanel", screen) ? root.tooltipContent : ""
     onClicked: toggleBatteryPanel()
     onRightClicked: PanelService.showContextMenu(contextMenu, pill, screen)
     onWheel: function (delta) {

@@ -349,7 +349,7 @@ Item {
     hoverEnabled: true
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     onEntered: {
-      if (!PanelService.getPanel("clockPanel", screen)?.isPanelOpen) {
+      if (!PanelService.isPanelOpen("clockPanel", screen)) {
         TooltipService.show(root, buildTooltipText(), BarService.getTooltipDirection(root.screen?.name, root.section === "dock"));
         tooltipRefreshTimer.start();
       }
@@ -373,7 +373,7 @@ Item {
     interval: 1000
     repeat: true
     onTriggered: {
-      if (clockMouseArea.containsMouse && !PanelService.getPanel("clockPanel", screen)?.isPanelOpen) {
+      if (clockMouseArea.containsMouse && !PanelService.isPanelOpen("clockPanel", screen)) {
         TooltipService.updateText(buildTooltipText());
       }
     }

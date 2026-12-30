@@ -43,7 +43,7 @@ NIconButton {
   iconRatio: fashionMode ? 0.45 : 0.48
   icon: "wallpaper-selector"
   tooltipText: {
-    if (PanelService.getPanel("wallpaperPanel", screen)?.isPanelOpen) {
+    if (PanelService.isPanelOpen("wallpaperPanel", screen)) {
       return "";
     } else {
       return I18n.tr("tooltips.wallpaper-selector");

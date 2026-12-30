@@ -29,9 +29,16 @@ SmartPanel {
   // The DDE frame has no arrow and no grow animation of its own.
   arrowPopup: false
 
-  // Hold the frame content across close/open cycles: the all-settings page
-  // and notification history keep their loaded state, reopening is instant.
-  keepContentAlive: true
+  // Content starts unloaded; opening keeps it alive only while the frame is
+  // in use so an accidental close/reopen stays instant, then the idle timer
+  // releases the heavy SettingsModuleView subtree.
+  keepContentAlive: false
+  // Delay before a closed frame drops its content tree. Tests can shorten it
+  // through NOSD_PANEL_IDLE_UNLOAD_MS.
+  property int idleUnloadDelayMs: {
+    const envMs = Number(Quickshell.env("NOSD_PANEL_IDLE_UNLOAD_MS") || "");
+    return envMs > 0 ? envMs : 15000;
+  }
 
   // Present as a full-height edge sheet (DESIGN §3.5.1) with its own shadow.
   edgeSheet: true
@@ -46,19 +53,23 @@ SmartPanel {
   // Scene forensics: the whole frame registers as "cc-<screen>" so
   // `qs ipc call debug tree cc-HEADLESS-1` dumps the paint/delivery order.
   property string _dbgName: ""
-  Component.onDestruction: {
-    if (root._dbgName !== "")
-      DebugService.unregisterRoot(root._dbgName);
-  }
-  onScreenChanged: {
+  function _registerDebugRoot() {
     if (root._dbgName !== "")
       DebugService.unregisterRoot(root._dbgName);
     if (screen && screen.name) {
       root._dbgName = "cc-" + screen.name;
       DebugService.registerRoot(root._dbgName, root);
       Logger.d("Debug", "registered", root._dbgName, "for", root.objectName);
+    } else {
+      root._dbgName = "";
     }
   }
+  Component.onCompleted: _registerDebugRoot()
+  Component.onDestruction: {
+    if (root._dbgName !== "")
+      DebugService.unregisterRoot(root._dbgName);
+  }
+  onScreenChanged: _registerDebugRoot()
 
   // Which module the middle area shows (null = home page, DESIGN §3.5.3)
   property var activeModule: null
@@ -109,12 +120,35 @@ SmartPanel {
 
   // Page state resets on close. This must live at the root: the closed signal
   // is emitted after isPanelOpen=false unloads panelContent, so a handler
-  // inside the content would already be destroyed.
+  // inside the content would already be destroyed. The idle timer releases a
+  // kept-alive content tree unless the frame is reopened first.
   onClosed: {
     MediaService.autoSwitchingPaused = false;
     allSettingsPage = false;
     activeModule = null;
     pendingQuickPage = "";
+    idleUnloadTimer.restart();
+  }
+
+  onOpened: {
+    idleUnloadTimer.stop();
+    keepContentAlive = true;
+  }
+
+  Timer {
+    id: idleUnloadTimer
+    interval: root.idleUnloadDelayMs
+    repeat: false
+    onTriggered: {
+      if (root.isPanelOpen)
+        return;
+      root.keepContentAlive = false;
+      root._moduleView = null;
+      Logger.i("ControlCenterPanel", "Idle unload: releasing content tree");
+      Qt.callLater(function () {
+        gc();
+      });
+    }
   }
 
   // Positioning: flush right edge, full height, square corners.
@@ -139,6 +173,10 @@ SmartPanel {
     focus: true
 
     Component.onCompleted: root._moduleView = moduleView
+    Component.onDestruction: {
+      if (root._moduleView === moduleView)
+        root._moduleView = null;
+    }
 
     readonly property var contentPreferredWidth: undefined
     readonly property var contentPreferredHeight: undefined

@@ -977,7 +977,7 @@ Item {
       }
     }
     onEntered: {
-      if (!PanelService.getPanel("systemStatsPanel", screen).isPanelOpen) {
+      if (!PanelService.isPanelOpen("systemStatsPanel", screen)) {
         TooltipService.show(root, buildTooltipContent(), BarService.getTooltipDirection(root.screen?.name, root.section === "dock"));
         tooltipRefreshTimer.start();
       }

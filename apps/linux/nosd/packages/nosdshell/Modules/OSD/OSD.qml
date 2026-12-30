@@ -214,12 +214,9 @@ Variants {
 
       root.currentBrightness = newBrightness;
       // Don't show OSD if brightness panel is open
-      var brightnessPanel = PanelService.getPanel("brightnessPanel", root.modelData);
-      var controlCenterPanel = PanelService.getPanel("controlCenterPanel", root.modelData);
-
-      if (brightnessPanel && brightnessPanel.isPanelOpen)
+      if (PanelService.isPanelOpen("brightnessPanel", root.modelData))
         return;
-      if (controlCenterPanel && controlCenterPanel.isPanelOpen) {
+      if (PanelService.isPanelOpen("controlCenterPanel", root.modelData)) {
         var cards = Settings.data.controlCenter.cards || [];
         if (cards.some(c => c.enabled && c.id === "brightness-card"))
           return;
@@ -248,11 +245,9 @@ Variants {
 
       // Suppress Audio OSD if Audio Panel or Control Center (with audio card) is open
       if (type === OSD.Type.Volume || type === OSD.Type.InputVolume) {
-        var audioPanel = PanelService.getPanel("audioPanel", root.modelData);
-        if (audioPanel && audioPanel.isPanelOpen)
+        if (PanelService.isPanelOpen("audioPanel", root.modelData))
           return;
-        var controlCenterPanel = PanelService.getPanel("controlCenterPanel", root.modelData);
-        if (controlCenterPanel && controlCenterPanel.isPanelOpen) {
+        if (PanelService.isPanelOpen("controlCenterPanel", root.modelData)) {
           var cards = Settings.data.controlCenter.cards || [];
           if (cards.some(c => c.enabled && c.id === "audio-card"))
             return;

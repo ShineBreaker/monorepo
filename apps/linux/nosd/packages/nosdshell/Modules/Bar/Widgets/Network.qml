@@ -140,7 +140,7 @@ Item {
       PanelService.showContextMenu(contextMenu, pill, screen);
     }
     tooltipText: {
-      if (PanelService.getPanel("networkPanel", screen)?.isPanelOpen) {
+      if (PanelService.isPanelOpen("networkPanel", screen)) {
         return "";
       }
       return root.currentStatus(true);

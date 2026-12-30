@@ -151,7 +151,7 @@ Item {
       PanelService.showContextMenu(contextMenu, pill, screen);
     }
     tooltipText: {
-      if (PanelService.getPanel("bluetoothPanel", screen)?.isPanelOpen) {
+      if (PanelService.isPanelOpen("bluetoothPanel", screen)) {
         return "";
       }
       if (pill.text !== "") {

@@ -48,6 +48,8 @@ PanelWindow {
   // isPanelOpen drives everything; MainScreen/PanelService only ever call
   // open()/close() and read isPanelOpen.
   property bool isPanelOpen: false
+  property var _unloadHost: null
+  signal panelClosed
 
   visible: isPanelOpen
 
@@ -63,6 +65,7 @@ PanelWindow {
       return;
     isPanelOpen = false;
     PanelService.closedPanel(root);
+    panelClosed();
   }
 
   function closeImmediately() {
@@ -75,6 +78,16 @@ PanelWindow {
     } else {
       open();
     }
+  }
+
+  onPanelClosed: {
+    Qt.callLater(function () {
+      if (root.isPanelOpen)
+        return;
+      if (typeof root._unloadHost === "function")
+        root._unloadHost();
+      gc();
+    });
   }
 
   Component.onCompleted: PanelService.registerPanel(root)

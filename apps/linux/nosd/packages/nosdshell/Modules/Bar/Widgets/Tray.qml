@@ -388,7 +388,7 @@ Item {
       width: efficientMode ? 24 : (isVertical ? barHeight : capsuleHeight)
       height: efficientMode ? 24 : (isVertical ? capsuleHeight : barHeight)
       tooltipText: {
-        if (PanelService.getPanel("trayDrawerPanel", root.screen)?.isPanelOpen) {
+        if (PanelService.isPanelOpen("trayDrawerPanel", root.screen)) {
           return "";
         } else {
           return I18n.tr("tooltips.open-tray-dropdown");

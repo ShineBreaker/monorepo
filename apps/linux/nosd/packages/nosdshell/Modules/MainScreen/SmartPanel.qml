@@ -73,6 +73,10 @@ Item {
   // Set once the content Loader finishes its first load.
   property bool _contentReady: false
 
+  // Optional teardown hook installed by MainScreen's lazy slot: lets a heavy
+  // panel drop its outer Loader after it has finished closing.
+  property var _unloadHost: null
+
   // Reopen path for keep-alive panels: the Loader stays active so onLoaded
   // never refires; drive the same finish sequence a fresh load would run.
   onIsPanelOpenChanged: {
@@ -1715,6 +1719,14 @@ Item {
         root._contentReady = true;
         // Wait for contentPreferredWidth/Height to be available before making visible
         Qt.callLater(root.finishOpen);
+      }
+      onItemChanged: {
+        if (contentLoader.item === null)
+          root._contentReady = false;
+      }
+      onActiveChanged: {
+        if (!contentLoader.active)
+          root._contentReady = false;
       }
     }
   }

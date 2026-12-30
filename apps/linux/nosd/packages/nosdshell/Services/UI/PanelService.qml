@@ -13,6 +13,14 @@ Singleton {
 
   // Panels
   property var registeredPanels: ({})
+  // On-demand factory registry keyed by panelKey ("<name>-<screen.name>").
+  // MainScreen's lazy slots register a factory that synchronously activates
+  // their Loader when the panel is first requested.
+  property var panelFactories: ({})
+  // Bumped whenever a panel enters/leaves registeredPanels so QML bindings
+  // that only inspect state (tooltips, OSD suppression, ...) re-evaluate
+  // without mutating registeredPanels in a way QML can observe.
+  property int panelsRevision: 0
   property var openedPanel: null
   property var closingPanel: null
   property bool closedImmediately: false
@@ -50,19 +58,49 @@ Singleton {
     if (!panel || !panel.objectName)
       return;
     registeredPanels[panel.objectName] = panel;
+    panelsRevision += 1;
     Logger.d("PanelService", "Registered panel:", panel.objectName);
+  }
+
+  // Register a lazy factory for panelKey; getPanel() calls it synchronously
+  // when the panel is first requested.
+  function registerPanelFactory(panelKey, factoryFn) {
+    if (!panelKey || typeof factoryFn !== "function")
+      return;
+    panelFactories[panelKey] = factoryFn;
+    Logger.d("PanelService", "Registered panel factory:", panelKey);
+  }
+
+  function unregisterPanelFactory(panelKey) {
+    if (!panelKey)
+      return;
+    if (panelKey in panelFactories) {
+      delete panelFactories[panelKey];
+      Logger.d("PanelService", "Unregistered panel factory:", panelKey);
+    }
+  }
+
+  function isPanelLoaded(panelKey) {
+    // Read the revision so QML bindings re-evaluate on registry changes.
+    if (panelsRevision < 0)
+      return false;
+    return panelKey in registeredPanels;
   }
 
   function unregisterPanel(panel) {
     if (!panel)
       return;
 
+    var removed = false;
     for (const key in registeredPanels) {
       if (registeredPanels[key] === panel) {
         delete registeredPanels[key];
+        removed = true;
         Logger.d("PanelService", "Unregistered panel:", key);
       }
     }
+    if (removed)
+      panelsRevision += 1;
 
     // A Loader can destroy a panel while it is still opening or closing. Do
     // not leave a dead QObject in the global routing or background slots.
@@ -75,6 +113,11 @@ Singleton {
     if (wasClosing) {
       closingPanel = null;
       assignToSlot(1, null);
+    }
+    // Scrub any remaining slot reference to this panel.
+    for (var i = 0; i < backgroundSlotAssignments.length; i++) {
+      if (backgroundSlotAssignments[i] === panel)
+        assignToSlot(i, null);
     }
     if (wasOpened || wasClosing) {
       isInitializingKeyboard = false;
@@ -236,13 +279,73 @@ Singleton {
   // Returns a panel (loads it on-demand if not yet loaded)
   // By default, if panel not found on screen, tries other screens (favoring 0x0)
   // Pass fallback=false to disable this behavior
+  function _loadPanelFromFactory(panelKey) {
+    if (!(panelKey in panelFactories))
+      return null;
+    var produced = panelFactories[panelKey]();
+    return registeredPanels[panelKey] || produced || null;
+  }
+
+  // Non-loading state lookup used by tooltips and OSD suppression.
+  function isPanelOpen(name, screen, fallback = true) {
+    // Read the revision so QML bindings track lazy panel registration.
+    if (panelsRevision < 0)
+      return false;
+    var panel = _loadedPanel(name, screen, fallback);
+    return !!(panel && panel.isPanelOpen);
+  }
+
+  function _loadedPanel(name, screen, fallback) {
+    if (!screen) {
+      for (var key in registeredPanels) {
+        if (key.startsWith(name + "-"))
+          return registeredPanels[key];
+      }
+      return null;
+    }
+    var panelKey = `${name}-${screen.name}`;
+    if (registeredPanels[panelKey])
+      return registeredPanels[panelKey];
+    if (!fallback)
+      return null;
+    var fallbackScreen = findFallbackScreen();
+    if (fallbackScreen && fallbackScreen.name !== screen.name) {
+      var fallbackKey = `${name}-${fallbackScreen.name}`;
+      if (registeredPanels[fallbackKey])
+        return registeredPanels[fallbackKey];
+    }
+    for (var otherKey in registeredPanels) {
+      if (otherKey.startsWith(name + "-"))
+        return registeredPanels[otherKey];
+    }
+    return null;
+  }
+
   function getPanel(name, screen, fallback = true) {
     if (!screen) {
       Logger.d("PanelService", "missing screen for getPanel:", name);
-      // If no screen specified, return the first matching panel
+      // If no screen specified, return the first matching loaded panel.
       for (var key in registeredPanels) {
         if (key.startsWith(name + "-")) {
           return registeredPanels[key];
+        }
+      }
+      // Nothing loaded yet: activate the preferred fallback screen's factory
+      // first, then any other matching factory.
+      var preferred = findFallbackScreen();
+      if (preferred) {
+        var preferredKey = `${name}-${preferred.name}`;
+        if (preferredKey in panelFactories) {
+          var preferredPanel = _loadPanelFromFactory(preferredKey);
+          if (preferredPanel)
+            return preferredPanel;
+        }
+      }
+      for (var factoryKey in panelFactories) {
+        if (factoryKey.startsWith(name + "-")) {
+          var factoryPanel = _loadPanelFromFactory(factoryKey);
+          if (factoryPanel)
+            return factoryPanel;
         }
       }
       return null;
@@ -255,6 +358,15 @@ Singleton {
       return registeredPanels[panelKey];
     }
 
+    // Lazily instantiate through the registered factory. MainScreen's slot
+    // activates its Loader synchronously (asynchronous: false), so the panel
+    // registers itself before the factory call returns.
+    if (panelKey in panelFactories) {
+      var panel = _loadPanelFromFactory(panelKey);
+      if (panel)
+        return panel;
+    }
+
     // If fallback enabled, try to find panel on another screen
     if (fallback) {
       // First try the primary screen (0x0)
@@ -265,13 +377,29 @@ Singleton {
           Logger.d("PanelService", "Panel fallback from", screen.name, "to", fallbackScreen.name);
           return registeredPanels[fallbackKey];
         }
+        if (fallbackKey in panelFactories) {
+          var fallbackPanel = _loadPanelFromFactory(fallbackKey);
+          if (fallbackPanel) {
+            Logger.d("PanelService", "Panel fallback from", screen.name, "to", fallbackScreen.name);
+            return fallbackPanel;
+          }
+        }
       }
 
       // Try any other screen
-      for (var key in registeredPanels) {
-        if (key.startsWith(name + "-")) {
-          Logger.d("PanelService", "Panel fallback to first available:", key);
-          return registeredPanels[key];
+      for (var otherKey in registeredPanels) {
+        if (otherKey.startsWith(name + "-")) {
+          Logger.d("PanelService", "Panel fallback to first available:", otherKey);
+          return registeredPanels[otherKey];
+        }
+      }
+      for (var otherFactoryKey in panelFactories) {
+        if (otherFactoryKey.startsWith(name + "-")) {
+          var otherPanel = _loadPanelFromFactory(otherFactoryKey);
+          if (otherPanel) {
+            Logger.d("PanelService", "Panel fallback to first available:", otherFactoryKey);
+            return otherPanel;
+          }
         }
       }
     }
@@ -282,7 +410,7 @@ Singleton {
 
   // Check if a panel exists
   function hasPanel(name) {
-    return name in registeredPanels;
+    return (name in registeredPanels) || (name in panelFactories);
   }
 
   // Returns the item's rect in screen coordinates (origin at the screen's
@@ -465,6 +593,12 @@ Singleton {
     if (closingPanel && closingPanel === panel) {
       closingPanel = null;
       assignToSlot(1, null);
+    }
+
+    // Scrub any remaining background slot reference to this panel.
+    for (var i = 0; i < backgroundSlotAssignments.length; i++) {
+      if (backgroundSlotAssignments[i] === panel)
+        assignToSlot(i, null);
     }
 
     // Reset keyboard init state

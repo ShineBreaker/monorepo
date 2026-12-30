@@ -48,11 +48,11 @@ NIconButton {
     const mode = Settings.data.ui.settingsPanelMode;
     var open = false;
     if (mode === "controlCenter")
-      open = PanelService.getPanel("controlCenterPanel", screen)?.isPanelOpen ?? false;
+      open = PanelService.isPanelOpen("controlCenterPanel", screen);
     else if (mode === "window")
       open = SettingsPanelService.isWindowOpen;
     else
-      open = PanelService.getPanel("settingsPanel", screen)?.isPanelOpen ?? false;
+      open = PanelService.isPanelOpen("settingsPanel", screen);
     return open ? "" : I18n.tr("tooltips.open-settings");
   }
   tooltipDirection: BarService.getTooltipDirection(screen?.name, root.section === "dock")

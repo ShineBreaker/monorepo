@@ -97,7 +97,7 @@ NIconButton {
   recolorIcon: onShellSurface
   iconRatio: fashionMode ? 0.45 : (efficientMode ? 16.0 / baseSize : 0.48)
   tooltipText: {
-    if (PanelService.getPanel("controlCenterPanel", screen)?.isPanelOpen) {
+    if (PanelService.isPanelOpen("controlCenterPanel", screen)) {
       return "";
     } else {
       return I18n.tr("tooltips.open-notification-history-enable-dnd");

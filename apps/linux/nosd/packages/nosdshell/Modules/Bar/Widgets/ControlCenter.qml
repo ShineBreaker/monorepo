@@ -54,7 +54,7 @@ NIconButton {
   // If using distro logo, don't use theme icon.
   icon: (customIconPath === "" && !useDistroLogo) ? customIcon : ""
   tooltipText: {
-    if (!screen || PanelService.getPanel("controlCenterPanel", screen)?.isPanelOpen) {
+    if (!screen || PanelService.isPanelOpen("controlCenterPanel", screen)) {
       return "";
     } else {
       return I18n.tr("tooltips.open-control-center");

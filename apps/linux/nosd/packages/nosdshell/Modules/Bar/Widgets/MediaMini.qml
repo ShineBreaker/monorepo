@@ -404,8 +404,7 @@ Item {
       }
       var scrollMode = scrollingMode;
       if ((isVertical || scrollMode === "never")) {
-        var panel = PanelService.getPanel("mediaPlayerPanel", screen);
-        if (panel && !panel.isPanelOpen) {
+        if (!PanelService.isPanelOpen("mediaPlayerPanel", screen)) {
           TooltipService.show(root, title, BarService.getTooltipDirection(root.screen?.name, root.section === "dock"));
         }
       }

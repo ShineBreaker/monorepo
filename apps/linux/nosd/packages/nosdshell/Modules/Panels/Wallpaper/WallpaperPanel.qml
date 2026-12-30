@@ -18,6 +18,9 @@ SmartPanel {
   dimsBackground: false
 
   property var contentItem: null
+  // Do not keep the filmstrip (and its thumbnail textures) resident after
+  // the panel closes.
+  keepContentAlive: false
 
   // §3.10: the strip spans the whole screen and sits on the bottom edge, which
   // SmartPanel's bottom edge-sheet branch handles.
@@ -56,6 +59,18 @@ SmartPanel {
   }
   function onEnterPressed() {
     onReturnPressed();
+  }
+
+  onClosed: {
+    root.contentItem = null;
+    Qt.callLater(function () {
+      // Reopened before the deferred unload ran: keep the loaded panel.
+      if (root.isPanelOpen)
+        return;
+      if (typeof root._unloadHost === "function")
+        root._unloadHost();
+      gc();
+    });
   }
 
   panelContent: Item {
