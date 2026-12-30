@@ -20,32 +20,62 @@ Item {
   // "transparent" disables, keeping colored artwork and photos untouched.
   property color symbolicColor: "transparent"
 
-  // Latched so a failed primary image cannot bounce back once the fallback is showing
-  property bool _primaryFailed: false
-  onImagePathChanged: _primaryFailed = false
+  // A source that reported Image.Error stays out of the fallback chain for the
+  // rest of this item's life, so a live item never re-requests a URL it already
+  // failed to open (a cached notification PNG that was evicted still addressed
+  // by a row, a deleted custom avatar). Without this the loader keeps the dead
+  // URL and its Image re-errors on every binding refresh instead of falling
+  // through to fallbackImagePath, then to the glyph.
+  property bool _imageFailed: false
+  property bool _fallbackFailed: false
+  onImagePathChanged: {
+    _imageFailed = false;
+    _fallbackFailed = false;
+  }
+  onFallbackImagePathChanged: _fallbackFailed = false
 
-  readonly property bool _useFallback: fallbackImagePath !== "" && (imagePath === "" || _primaryFailed)
-  readonly property string _effectiveSource: _useFallback ? fallbackImagePath : imagePath
+  // Fallback chain: the requested image, then fallbackImagePath when one is
+  // configured, then nothing (nothing = the glyph below).
+  readonly property string _effectiveSource: {
+    if (imagePath !== "" && !_imageFailed) {
+      return imagePath;
+    }
+    if (fallbackImagePath !== "" && !_fallbackFailed) {
+      return fallbackImagePath;
+    }
+    return "";
+  }
   readonly property bool _isAnimated: _effectiveSource.toLowerCase().endsWith(".gif")
   readonly property Item imageSource: imageSourceLoader.item
-  // The glyph is the last resort: no image at all, or the fallback image itself failed
-  readonly property bool showFallback: {
-    if (fallbackIcon === "") {
-      return false;
-    }
-    if (_effectiveSource === "") {
-      return true;
-    }
-    return _useFallback && status === Image.Error;
-  }
+  // The glyph is the last resort: no image left to render at all
+  readonly property bool showFallback: fallbackIcon !== "" && _effectiveSource === ""
   readonly property int status: imageSource ? imageSource.status : Image.Null
   readonly property bool _isSymbolicSource: symbolicColor.a > 0 && ThemeIcons.isSymbolicPath(_effectiveSource)
 
   // The Loader only tracks component load, so the image status has to report back here
   function noteImageStatus(imageStatus) {
-    if (imageStatus === Image.Error && !root._useFallback) {
-      root._primaryFailed = true;
+    if (imageStatus !== Image.Error) {
+      return;
     }
+    const failed = root._effectiveSource;
+    if (failed === "") {
+      return;
+    }
+    // Deferred: this runs inside the Image's statusChanged handler, and latching
+    // the failure re-evaluates the Loader that owns the emitting item. Both
+    // latches are set here (one path may be both) so a pair of equal dead
+    // sources cannot bounce the loader between them.
+    Qt.callLater(function () {
+      if (!root || root._effectiveSource !== failed) {
+        return;
+      }
+      if (failed === root.imagePath) {
+        root._imageFailed = true;
+      }
+      if (failed === root.fallbackImagePath) {
+        root._fallbackFailed = true;
+      }
+    });
   }
 
   Rectangle {
