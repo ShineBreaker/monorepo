@@ -11,7 +11,7 @@ use gtk4::cairo::Context;
 use gtk4::gdk;
 use gtk4::prelude::*;
 use gtk4::{
-    Align, Box as GtkBox, Button, DrawingArea, DropTarget, Entry, Expander, FileDialog, FileFilter,
+    Align, Box as GtkBox, DrawingArea, DropTarget, Entry, Expander, FileDialog, FileFilter,
     FlowBox, GestureClick, Label, Orientation, Overlay, PolicyType, Scale, ScrolledWindow,
     SelectionMode, Switch, Window,
 };

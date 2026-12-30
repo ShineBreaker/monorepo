@@ -520,7 +520,7 @@ impl SettingsHost {
         stack.set_hexpand(true);
         stack.set_vexpand(true);
 
-        let (backends_widget, backends_cb) = backends_page::build(&editor);
+        let (backends_widget, backends_cb) = backends_page::build(&editor, &window);
         *self.backends_refresh.borrow_mut() = Some(backends_cb);
         let appearance_widget = appearance_page::build(&editor, &window);
         let interaction_widget = interaction_page::build(&editor, &window);

@@ -1,12 +1,15 @@
-//! 设置页 1：「连接」—— Alma / DSH 后端启停、随包插件同步与唯一的默认发送目标。
+//! 设置页 1：「连接」—— Alma / DSH 后端启停、在线 Bot 胶囊、DSH 会话默认项与默认发送目标。
 //!
-//! 消除旧版两处重复的「默认 Bot」选择与杂乱芯片墙：每个后端只留清晰状态胶囊、开关与必要操作，
-//! 页面底部收敛为唯一的「默认发送目标」选择框。
+//! 严格按 `docs/DESIGN.md` 渐进披露与关注点分离：
+//! - 停用的后端卡片自动收起，仅留品牌图标、名称、探测态与开关；
+//! - 启用后展示在线 Bot 胶囊、带图标操作按钮与插件状态；DSH 会话默认项（默认目录 / 自动新会话 / DS-Bot 绑定）收口在 DSH 卡片内；
+//! - 所有输入框支持回车与失焦自动保存，破坏性「卸载插件」收进高级折叠区并带确认弹窗；
+//! - 底部「快捷输入默认目标」提供「跟随最近活跃 | 固定默认 Bot」分段与按后端分组的带图标 Bot 选择器。
 
-use super::SettingsEditor;
+use super::widgets::{bind_blur_save_entry, status_pill, update_status_pill, StatusKind};
 use super::{
-    page_header, png_image, save_config_update, section_card, wrap_scroll, ALMA_ICON_PNG,
-    DSH_ICON_PNG,
+    page_header, png_image, save_config_update, section_card, setting_row, wrap_scroll,
+    SettingsEditor, ALMA_ICON_PNG, DSH_ICON_PNG,
 };
 use crate::icons::{self, Icon};
 use bot_glance_core::backend::{BackendDetection, BackendId, PluginState};
@@ -14,8 +17,8 @@ use bot_glance_core::i18n;
 use bot_glance_shared::ipc::{BackendCommandDto, BackendStatusDto, UiRequestKind, UiStateSnapshot};
 use gtk4::prelude::*;
 use gtk4::{
-    Align, Box as GtkBox, Button, DropDown, Entry, Expander, Label, Orientation, ScrolledWindow,
-    Separator, StringList, Switch,
+    AlertDialog, Align, Box as GtkBox, Button, Entry, Expander, FileDialog, FlowBox, Label,
+    Orientation, Popover, ScrolledWindow, SelectionMode, Separator, SpinButton, Switch, Window,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -23,19 +26,33 @@ use std::rc::Rc;
 struct BackendCardHandles {
     id: BackendId,
     title: String,
-    status_pill: Label,
+    status_box: GtkBox,
+    status_dot: GtkBox,
+    status_label: Label,
+    enabled_body: GtkBox,
+    bots_flow: FlowBox,
     plugin_label: Label,
     switch: Switch,
     resync_btn: Button,
-    open_btn: Button,
-    uninstall_btn: Button,
+    uninstall_row: GtkBox,
     syncing: Cell<bool>,
 }
 
-pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRefreshFn) {
+fn backend_icon_widget(id: BackendId, px: i32) -> gtk4::Widget {
+    match id {
+        BackendId::Alma => png_image(ALMA_ICON_PNG, px).upcast(),
+        BackendId::Dsh => png_image(DSH_ICON_PNG, px).upcast(),
+        BackendId::Other(_) => icons::widget(Icon::Plug, px).upcast(),
+    }
+}
+
+pub(super) fn build(
+    client: &SettingsEditor,
+    window: &Window,
+) -> (ScrolledWindow, super::StateRefreshFn) {
     let page = GtkBox::new(Orientation::Vertical, 16);
 
-    // 顶部标题 + 右侧轻量刷新按钮（非主色，避免分散焦点）
+    // 顶部标题 + 右侧轻量刷新按钮
     let header_row = GtkBox::new(Orientation::Horizontal, 12);
     header_row.set_valign(Align::Center);
     let head = page_header(&i18n::t("wt.settings.nav_connection"));
@@ -52,7 +69,6 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
     header_row.append(&refresh_btn);
     page.append(&header_row);
 
-    // 顶部统一反馈条（仅出错时显现）
     let error_banner = Label::new(None);
     error_banner.add_css_class("bg-banner-err");
     error_banner.set_halign(Align::Fill);
@@ -65,43 +81,231 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
     page.append(&list);
     let cards = RefCell::new(Vec::<Rc<BackendCardHandles>>::new());
 
-    // 唯一的「默认发送目标」卡片（合并旧版分散在各后端与底部的重复选择）
+    // 底部：快捷输入默认目标（跟随最近活跃 | 固定默认 Bot + 分组带图标选择器）
     let target_card = section_card(&i18n::t("wt.settings.default_target_title"));
-    let target_options: Rc<RefCell<Vec<(String, String)>>> = Rc::new(RefCell::new(Vec::new()));
-    let target_syncing = Rc::new(Cell::new(false));
-    let target_model = StringList::new(&[&i18n::t("wt.settings.target_follow_recent")]);
-    let target_dropdown = DropDown::new(Some(target_model.clone()), gtk4::Expression::NONE);
-    target_dropdown.set_hexpand(true);
-    target_card.append(&target_dropdown);
+    let target_seg = GtkBox::new(Orientation::Horizontal, 2);
+    target_seg.add_css_class("bg-segmented");
+    target_seg.set_homogeneous(true);
+    let auto_btn = Button::with_label(&i18n::t("wt.settings.target_follow_recent"));
+    let fixed_btn = Button::with_label(&i18n::t("wt.settings.target_fixed_bot"));
+    target_seg.append(&auto_btn);
+    target_seg.append(&fixed_btn);
+    target_card.append(&target_seg);
 
-    target_dropdown.connect_selected_notify({
+    let fixed_row = GtkBox::new(Orientation::Horizontal, 12);
+    fixed_row.add_css_class("bg-row");
+    fixed_row.set_valign(Align::Center);
+    let fixed_lbl = Label::new(Some(&i18n::t("wt.settings.target_fixed_pick_label")));
+    fixed_lbl.add_css_class("bg-body");
+    fixed_lbl.set_hexpand(true);
+    fixed_lbl.set_halign(Align::Start);
+    fixed_row.append(&fixed_lbl);
+
+    let bot_picker_btn = Button::new();
+    bot_picker_btn.add_css_class("bg-pet-picker");
+    let bot_picker_trigger = GtkBox::new(Orientation::Horizontal, 8);
+    bot_picker_trigger.set_valign(Align::Center);
+    bot_picker_btn.set_child(Some(&bot_picker_trigger));
+
+    let bot_popover = Popover::new();
+    bot_popover.add_css_class("bg-popover");
+    let bot_popover_list = GtkBox::new(Orientation::Vertical, 6);
+    bot_popover.set_child(Some(&bot_popover_list));
+    bot_popover.set_parent(&bot_picker_btn);
+    bot_picker_btn.connect_clicked({
+        let pop = bot_popover.clone();
+        move |_| pop.popup()
+    });
+    fixed_row.append(&bot_picker_btn);
+    target_card.append(&fixed_row);
+
+    let available_bots: Rc<RefCell<Vec<(BackendId, String, String, String)>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let fixed_mode = Rc::new(Cell::new(
+        !client.config().backends.default_backend.is_empty(),
+    ));
+
+    let refresh_target_ui = Rc::new({
         let client = client.clone();
-        let opts = Rc::clone(&target_options);
-        let syncing = Rc::clone(&target_syncing);
+        let auto_btn = auto_btn.clone();
+        let fixed_btn = fixed_btn.clone();
+        let fixed_row = fixed_row.clone();
+        let trigger = bot_picker_trigger.clone();
+        let list_box = bot_popover_list.clone();
+        let popover = bot_popover.clone();
+        let bots_ref = Rc::clone(&available_bots);
+        let fixed_mode = Rc::clone(&fixed_mode);
         let err = error_banner.clone();
-        move |dd| {
-            if syncing.get() {
+        move || {
+            let cfg = client.config();
+            let is_fixed = fixed_mode.get() || !cfg.backends.default_backend.is_empty();
+            if is_fixed {
+                fixed_btn.add_css_class("is-active");
+                auto_btn.remove_css_class("is-active");
+            } else {
+                auto_btn.add_css_class("is-active");
+                fixed_btn.remove_css_class("is-active");
+            }
+            fixed_row.set_visible(is_fixed);
+
+            let bots = bots_ref.borrow();
+            let current = bots.iter().find(|(id, _, bot_id, _)| {
+                id.as_str() == cfg.backends.default_backend
+                    && *bot_id == cfg.backends.default_bot_id
+            });
+
+            while let Some(child) = trigger.first_child() {
+                trigger.remove(&child);
+            }
+            if let Some((backend_id, _, _, bot_name)) = current {
+                trigger.append(&backend_icon_widget(*backend_id, 18));
+                let lbl = Label::new(Some(bot_name));
+                lbl.set_single_line_mode(true);
+                lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                trigger.append(&lbl);
+            } else {
+                let lbl = Label::new(Some(&if bots.is_empty() {
+                    i18n::t("wt.settings.no_bots")
+                } else {
+                    i18n::t("wt.settings.target_select_bot")
+                }));
+                lbl.add_css_class("bg-secondary");
+                trigger.append(&lbl);
+            }
+            trigger.append(&icons::widget(Icon::ChevronDown, 13));
+
+            while let Some(child) = list_box.first_child() {
+                list_box.remove(&child);
+            }
+            if bots.is_empty() {
+                let empty = Label::new(Some(&i18n::t("wt.settings.no_bots")));
+                empty.add_css_class("bg-secondary");
+                empty.set_margin_top(6);
+                empty.set_margin_bottom(6);
+                empty.set_margin_start(8);
+                empty.set_margin_end(8);
+                list_box.append(&empty);
                 return;
             }
-            let idx = dd.selected() as usize;
-            let choice = opts.borrow().get(idx).cloned();
-            let res = save_config_update(&client, |cfg| {
-                if let Some((backend, bot_id)) = choice {
-                    cfg.backends.default_backend = backend;
-                    cfg.backends.default_bot_id = bot_id;
-                } else {
-                    cfg.backends.default_backend.clear();
-                    cfg.backends.default_bot_id.clear();
+
+            // 按后端分组：组头显示后端图标与名称，组内每项只显示 Bot 名称
+            let mut seen_backends: Vec<(BackendId, String)> = Vec::new();
+            for (bid, bname, _, _) in bots.iter() {
+                if !seen_backends.iter().any(|(id, _)| id == bid) {
+                    seen_backends.push((*bid, bname.clone()));
                 }
-            });
-            if let Err(msg) = res {
-                err.set_label(&msg);
-                err.set_visible(true);
-            } else {
-                err.set_visible(false);
+            }
+            for (bid, bname) in seen_backends {
+                let group_head = GtkBox::new(Orientation::Horizontal, 6);
+                group_head.set_margin_start(6);
+                group_head.set_margin_top(4);
+                group_head.append(&backend_icon_widget(bid, 15));
+                let head_lbl = Label::new(Some(&bname));
+                head_lbl.add_css_class("bg-secondary");
+                head_lbl.set_halign(Align::Start);
+                group_head.append(&head_lbl);
+                list_box.append(&group_head);
+
+                for (item_bid, _, bot_id, bot_name) in bots.iter().filter(|(id, ..)| *id == bid) {
+                    let row_btn = Button::new();
+                    row_btn.add_css_class("bg-btn-ghost");
+                    row_btn.add_css_class("bg-menu-row");
+                    let row = GtkBox::new(Orientation::Horizontal, 8);
+                    let name_lbl = Label::new(Some(bot_name));
+                    name_lbl.set_xalign(0.0);
+                    name_lbl.set_hexpand(true);
+                    name_lbl.set_single_line_mode(true);
+                    name_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                    row.append(&name_lbl);
+                    let selected = item_bid.as_str() == cfg.backends.default_backend
+                        && *bot_id == cfg.backends.default_bot_id;
+                    if selected {
+                        row.append(&icons::widget(Icon::Check, 14));
+                    }
+                    row_btn.set_child(Some(&row));
+
+                    let chosen_backend = item_bid.as_str().to_owned();
+                    let chosen_bot = bot_id.clone();
+                    let client = client.clone();
+                    let err = err.clone();
+                    let pop = popover.clone();
+                    let fixed_flag = Rc::clone(&fixed_mode);
+                    let trigger_ref = trigger.clone();
+                    let chosen_id = *item_bid;
+                    let chosen_name = bot_name.clone();
+                    row_btn.connect_clicked(move |_| {
+                        match save_config_update(&client, |c| {
+                            c.backends.default_backend = chosen_backend.clone();
+                            c.backends.default_bot_id = chosen_bot.clone();
+                        }) {
+                            Ok(_) => {
+                                fixed_flag.set(true);
+                                err.set_visible(false);
+                                pop.popdown();
+                                while let Some(ch) = trigger_ref.first_child() {
+                                    trigger_ref.remove(&ch);
+                                }
+                                trigger_ref.append(&backend_icon_widget(chosen_id, 18));
+                                let lbl = Label::new(Some(&chosen_name));
+                                lbl.set_single_line_mode(true);
+                                trigger_ref.append(&lbl);
+                                trigger_ref.append(&icons::widget(Icon::ChevronDown, 13));
+                            }
+                            Err(msg) => {
+                                err.set_label(&msg);
+                                err.set_visible(true);
+                            }
+                        }
+                    });
+                    list_box.append(&row_btn);
+                }
             }
         }
     });
+
+    auto_btn.connect_clicked({
+        let client = client.clone();
+        let fixed_mode = Rc::clone(&fixed_mode);
+        let refresh = Rc::clone(&refresh_target_ui);
+        let err = error_banner.clone();
+        move |_| match save_config_update(&client, |cfg| {
+            cfg.backends.default_backend.clear();
+            cfg.backends.default_bot_id.clear();
+        }) {
+            Ok(_) => {
+                fixed_mode.set(false);
+                err.set_visible(false);
+                refresh();
+            }
+            Err(msg) => {
+                err.set_label(&msg);
+                err.set_visible(true);
+            }
+        }
+    });
+
+    fixed_btn.connect_clicked({
+        let client = client.clone();
+        let fixed_mode = Rc::clone(&fixed_mode);
+        let bots_ref = Rc::clone(&available_bots);
+        let refresh = Rc::clone(&refresh_target_ui);
+        let err = error_banner.clone();
+        move |_| {
+            fixed_mode.set(true);
+            // 若当前尚未指定固定 Bot 且列表有可用 Bot，自动预选第一项减少多余一步
+            if client.config().backends.default_backend.is_empty() {
+                if let Some((bid, _, bot_id, _)) = bots_ref.borrow().first().cloned() {
+                    let _ = save_config_update(&client, |cfg| {
+                        cfg.backends.default_backend = bid.as_str().to_owned();
+                        cfg.backends.default_bot_id = bot_id;
+                    });
+                }
+            }
+            err.set_visible(false);
+            refresh();
+        }
+    });
+
     page.append(&target_card);
 
     // 刷新按钮动作
@@ -129,16 +333,14 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
         }
     });
 
-    // 状态同步闭包（响应守护进程推送）
+    // 状态同步闭包
     let apply_state: Rc<dyn Fn(&UiStateSnapshot)> = Rc::new({
         let client = client.clone();
+        let window = window.clone();
         let error_banner = error_banner.clone();
-        let target_model = target_model.clone();
-        let target_dropdown = target_dropdown.clone();
-        let target_options = Rc::clone(&target_options);
-        let target_syncing = Rc::clone(&target_syncing);
+        let available_bots = Rc::clone(&available_bots);
+        let refresh_target = Rc::clone(&refresh_target_ui);
         move |snap: &UiStateSnapshot| {
-            // 仅注册表成员或名称改变时重建，普通推送不得清空正在编辑的连接信息。
             let rows = backend_rows(snap, &client);
             let changed = !cards
                 .borrow()
@@ -152,7 +354,7 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
                 let mut next = Vec::new();
                 for (id, title, enabled) in rows {
                     let (widget, handles) =
-                        build_backend_card(id, &title, enabled, &client, &error_banner);
+                        build_backend_card(id, &title, enabled, &client, &window, &error_banner);
                     list.append(&widget);
                     next.push(handles);
                 }
@@ -163,42 +365,25 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
                     apply_card_status(card, status);
                 }
             }
-            // 更新唯一的默认目标下拉框
-            target_syncing.set(true);
-            let cfg = client.config();
-            let mut entries: Vec<(String, String, String)> = vec![(
-                String::new(),
-                String::new(),
-                i18n::t("wt.settings.target_follow_recent"),
-            )];
+            let mut bots = Vec::new();
             for status in &snap.backend_snapshot.statuses {
                 if !status.enabled {
                     continue;
                 }
                 for bot in &status.bots {
-                    let label = i18n::t_args(
-                        "wt.prompt.target_bot",
-                        &[("backend", &status.display_name), ("bot", &bot.name)],
-                    );
-                    entries.push((status.id.as_str().to_owned(), bot.bot_id.clone(), label));
+                    bots.push((
+                        status.id,
+                        status.display_name.clone(),
+                        bot.bot_id.clone(),
+                        bot.name.clone(),
+                    ));
                 }
             }
-            let n = target_model.n_items();
-            let labels: Vec<&str> = entries.iter().map(|(_, _, l)| l.as_str()).collect();
-            target_model.splice(0, n, &labels);
-            let selected_idx = entries
-                .iter()
-                .position(|(b, id, _)| {
-                    *b == cfg.backends.default_backend && *id == cfg.backends.default_bot_id
-                })
-                .unwrap_or(0);
-            *target_options.borrow_mut() = entries.into_iter().map(|(b, id, _)| (b, id)).collect();
-            target_dropdown.set_selected(selected_idx as u32);
-            target_syncing.set(false);
+            available_bots.replace(bots);
+            refresh_target();
         }
     });
 
-    // 初次挂载时先用缓存快照填充，并主动触发一次探测
     apply_state(&client.ipc.state());
     client.ipc.fire(UiRequestKind::BackendCommand {
         command: BackendCommandDto::DetectAll,
@@ -235,18 +420,16 @@ fn build_backend_card(
     title: &str,
     initial_enabled: bool,
     client: &SettingsEditor,
+    window: &Window,
     error_banner: &Label,
 ) -> (GtkBox, Rc<BackendCardHandles>) {
     let card = GtkBox::new(Orientation::Vertical, 10);
     card.add_css_class("bg-card");
 
+    // 顶行：图标 + 名称 + 带实心状态点的状态胶囊 + 开关
     let top = GtkBox::new(Orientation::Horizontal, 12);
     top.set_valign(Align::Center);
-    match id {
-        BackendId::Alma => top.append(&png_image(ALMA_ICON_PNG, 26)),
-        BackendId::Dsh => top.append(&png_image(DSH_ICON_PNG, 26)),
-        BackendId::Other(_) => top.append(&icons::widget(Icon::Plug, 26)),
-    }
+    top.append(&backend_icon_widget(id, 28));
 
     let title_row = GtkBox::new(Orientation::Horizontal, 8);
     title_row.set_hexpand(true);
@@ -255,10 +438,9 @@ fn build_backend_card(
     name_lbl.add_css_class("bg-heading");
     title_row.append(&name_lbl);
 
-    let status_pill = Label::new(Some(&i18n::t("wt.settings.backend_probing")));
-    status_pill.add_css_class("bg-status-pill");
-    status_pill.add_css_class("bg-status-muted");
-    title_row.append(&status_pill);
+    let (status_box, status_dot, status_label) =
+        status_pill(&i18n::t("wt.settings.backend_probing"), StatusKind::Muted);
+    title_row.append(&status_box);
     top.append(&title_row);
 
     let switch = Switch::new();
@@ -268,7 +450,21 @@ fn build_backend_card(
     top.append(&switch);
     card.append(&top);
 
+    // 启用后才展开的运行体（停用时整块隐藏，保持界面极简）
+    let enabled_body = GtkBox::new(Orientation::Vertical, 10);
+    enabled_body.set_visible(initial_enabled);
+
+    // 在线 Bot 胶囊流
+    let bots_flow = FlowBox::new();
+    bots_flow.set_selection_mode(SelectionMode::None);
+    bots_flow.set_column_spacing(6);
+    bots_flow.set_row_spacing(6);
+    bots_flow.set_visible(false);
+    enabled_body.append(&bots_flow);
+
+    // 插件状态与图标化操作行
     let actions_row = GtkBox::new(Orientation::Horizontal, 8);
+    actions_row.set_valign(Align::Center);
     let plugin_label = Label::new(Some(&i18n::t("wt.settings.plugin_not_installed")));
     plugin_label.add_css_class("bg-muted");
     plugin_label.set_hexpand(true);
@@ -280,8 +476,7 @@ fn build_backend_card(
         BackendId::Alma => i18n::t("wt.prompt.open_in_alma"),
         BackendId::Other(_) => i18n::t("wt.prompt.open_in_main"),
     };
-    let open_btn = Button::with_label(&open_label);
-    open_btn.add_css_class("bg-btn-ghost");
+    let open_btn = icons::pill_button(Icon::OpenWindow, &open_label, "bg-btn-secondary");
     open_btn.connect_clicked({
         let client = client.clone();
         move |_| {
@@ -293,8 +488,12 @@ fn build_backend_card(
         }
     });
     actions_row.append(&open_btn);
-    let reconnect = Button::with_label(&i18n::t("wt.settings.reconnect_backend"));
-    reconnect.add_css_class("bg-btn-ghost");
+
+    let reconnect = icons::pill_button(
+        Icon::Refresh,
+        &i18n::t("wt.settings.reconnect_backend"),
+        "bg-btn-secondary",
+    );
     reconnect.connect_clicked({
         let ipc = client.ipc.clone();
         let banner = error_banner.clone();
@@ -318,14 +517,248 @@ fn build_backend_card(
     let resync_btn = Button::with_label(&i18n::t("wt.settings.resync_plugin"));
     resync_btn.add_css_class("bg-btn-secondary");
     actions_row.append(&resync_btn);
+    enabled_body.append(&actions_row);
 
-    let uninstall_btn = Button::with_label(&i18n::t("wt.settings.uninstall_plugin"));
-    uninstall_btn.add_css_class("bg-btn-danger");
-    uninstall_btn.set_visible(false);
-    actions_row.append(&uninstall_btn);
-    card.append(&actions_row);
+    // DSH 专属会话默认项（已拍板归入连接页 DSH 卡片，停用时自动收起）
+    if id == BackendId::Dsh {
+        let cfg = client.config();
+        let sep = Separator::new(Orientation::Horizontal);
+        sep.add_css_class("bg-divider");
+        enabled_body.append(&sep);
 
-    // 按需折叠的连接配置（仅在需要手动改端口/目录/粘贴启动行时展开）
+        let dsh_box = GtkBox::new(Orientation::Vertical, 10);
+        let dsh_title = Label::new(Some(&i18n::t("wt.settings.assistant_dsh_section_title")));
+        dsh_title.add_css_class("bg-secondary");
+        dsh_title.set_halign(Align::Start);
+        dsh_box.append(&dsh_title);
+
+        // 默认工作目录（失焦自动保存 + 文件夹选择器）
+        let cwd_row = GtkBox::new(Orientation::Horizontal, 8);
+        let cwd_entry = Entry::new();
+        cwd_entry.add_css_class("bg-entry");
+        cwd_entry.set_hexpand(true);
+        cwd_entry.set_text(&cfg.pet.default_cwd);
+        cwd_entry.set_placeholder_text(Some(&i18n::t("wt.settings.assistant_cwd_placeholder")));
+        bind_blur_save_entry(&cwd_entry, error_banner, {
+            let client = client.clone();
+            move |val| {
+                save_config_update(&client, |c| c.pet.default_cwd = val.clone())?;
+                Ok(val)
+            }
+        });
+        let folder_btn = icons::pill_button(
+            Icon::Folder,
+            &i18n::t("wt.settings.choose_folder"),
+            "bg-btn-secondary",
+        );
+        folder_btn.connect_clicked({
+            let win = window.clone();
+            let entry = cwd_entry.clone();
+            let client = client.clone();
+            let fb = error_banner.clone();
+            move |_| {
+                let dialog = FileDialog::builder()
+                    .title(i18n::t("wt.settings.assistant_cwd_label"))
+                    .build();
+                let e = entry.clone();
+                let c = client.clone();
+                let f = fb.clone();
+                dialog.select_folder(Some(&win), None::<&gio::Cancellable>, move |res| {
+                    if let Ok(file) = res {
+                        if let Some(p) = file.path() {
+                            let s = p.display().to_string();
+                            e.set_text(&s);
+                            if let Err(msg) = save_config_update(&c, |cfg| cfg.pet.default_cwd = s)
+                            {
+                                f.set_label(&msg);
+                                f.set_visible(true);
+                            } else {
+                                f.set_visible(false);
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        cwd_row.append(&cwd_entry);
+        cwd_row.append(&folder_btn);
+        let cwd_lbl = Label::new(Some(&i18n::t("wt.settings.assistant_cwd_label")));
+        cwd_lbl.add_css_class("bg-body");
+        cwd_lbl.set_halign(Align::Start);
+        dsh_box.append(&cwd_lbl);
+        dsh_box.append(&cwd_row);
+
+        // 自动新会话：5 段（10 分钟 | 30 分钟 | 1 小时 | 4 小时 | 自定义），仅自定义态露出秒数输入
+        let presets: [(u64, String); 4] = [
+            (
+                600,
+                i18n::t_args("wt.settings.minutes_suffix", &[("mins", "10")]),
+            ),
+            (
+                1800,
+                i18n::t_args("wt.settings.minutes_suffix", &[("mins", "30")]),
+            ),
+            (
+                3600,
+                i18n::t_args("wt.settings.hours_suffix", &[("hours", "1")]),
+            ),
+            (
+                14400,
+                i18n::t_args("wt.settings.hours_suffix", &[("hours", "4")]),
+            ),
+        ];
+        let is_preset = presets
+            .iter()
+            .any(|(s, _)| *s == cfg.pet.auto_new_session_secs);
+        let preset_seg = GtkBox::new(Orientation::Horizontal, 2);
+        preset_seg.add_css_class("bg-segmented");
+        let preset_btns: Rc<RefCell<Vec<(Option<u64>, Button)>>> =
+            Rc::new(RefCell::new(Vec::new()));
+        let syncing_secs = Rc::new(Cell::new(false));
+
+        let custom_spin = SpinButton::with_range(1.0, 86400.0, 60.0);
+        custom_spin.set_value(cfg.pet.auto_new_session_secs as f64);
+        let custom_row = setting_row(&i18n::t("wt.settings.custom_session_seconds"), &custom_spin);
+        custom_row.set_visible(!is_preset);
+
+        for (secs, label) in presets {
+            let b = Button::with_label(&label);
+            if cfg.pet.auto_new_session_secs == secs {
+                b.add_css_class("is-active");
+            }
+            let client = client.clone();
+            let all = Rc::clone(&preset_btns);
+            let fb = error_banner.clone();
+            let sync = Rc::clone(&syncing_secs);
+            let spin = custom_spin.clone();
+            let crow = custom_row.clone();
+            b.connect_clicked(move |_| {
+                if sync.get() {
+                    return;
+                }
+                if let Err(msg) =
+                    save_config_update(&client, |c| c.pet.auto_new_session_secs = secs)
+                {
+                    fb.set_label(&msg);
+                    fb.set_visible(true);
+                    return;
+                }
+                fb.set_visible(false);
+                sync.set(true);
+                spin.set_value(secs as f64);
+                sync.set(false);
+                crow.set_visible(false);
+                for (opt, btn) in all.borrow().iter() {
+                    if *opt == Some(secs) {
+                        btn.add_css_class("is-active");
+                    } else {
+                        btn.remove_css_class("is-active");
+                    }
+                }
+            });
+            preset_btns.borrow_mut().push((Some(secs), b.clone()));
+            preset_seg.append(&b);
+        }
+
+        let custom_btn = Button::with_label(&i18n::t("wt.settings.custom_short"));
+        if !is_preset {
+            custom_btn.add_css_class("is-active");
+        }
+        custom_btn.connect_clicked({
+            let all = Rc::clone(&preset_btns);
+            let crow = custom_row.clone();
+            move |_| {
+                crow.set_visible(true);
+                for (opt, btn) in all.borrow().iter() {
+                    if opt.is_none() {
+                        btn.add_css_class("is-active");
+                    } else {
+                        btn.remove_css_class("is-active");
+                    }
+                }
+            }
+        });
+        preset_btns.borrow_mut().push((None, custom_btn.clone()));
+        preset_seg.append(&custom_btn);
+
+        dsh_box.append(&setting_row(
+            &i18n::t("wt.settings.assistant_auto_session_label"),
+            &preset_seg,
+        ));
+        custom_spin.connect_value_changed({
+            let client = client.clone();
+            let sync = Rc::clone(&syncing_secs);
+            let fb = error_banner.clone();
+            move |spin| {
+                if sync.get() {
+                    return;
+                }
+                let secs = spin.value_as_int().clamp(1, 86400) as u64;
+                if let Err(msg) =
+                    save_config_update(&client, |c| c.pet.auto_new_session_secs = secs)
+                {
+                    fb.set_label(&msg);
+                    fb.set_visible(true);
+                } else {
+                    fb.set_visible(false);
+                }
+            }
+        });
+        dsh_box.append(&custom_row);
+
+        // DS-Bot 绑定（开启后才展开 ID 输入，支持失焦保存）
+        let ds_bot_switch = Switch::new();
+        ds_bot_switch.add_css_class("bg-switch");
+        ds_bot_switch.set_active(cfg.pet.ds_bot_enabled);
+
+        let ds_bot_id_row = GtkBox::new(Orientation::Horizontal, 8);
+        let ds_bot_id_entry = Entry::new();
+        ds_bot_id_entry.add_css_class("bg-entry");
+        ds_bot_id_entry.set_hexpand(true);
+        ds_bot_id_entry.set_text(&cfg.pet.ds_bot_id);
+        ds_bot_id_entry.set_placeholder_text(Some(&i18n::t(
+            "wt.settings.assistant_ds_bot_id_placeholder",
+        )));
+        bind_blur_save_entry(&ds_bot_id_entry, error_banner, {
+            let client = client.clone();
+            move |val| {
+                save_config_update(&client, |c| c.pet.ds_bot_id = val.clone())?;
+                Ok(val)
+            }
+        });
+        ds_bot_id_row.append(&ds_bot_id_entry);
+        ds_bot_id_row.set_visible(cfg.pet.ds_bot_enabled);
+
+        ds_bot_switch.connect_state_set({
+            let client = client.clone();
+            let id_row = ds_bot_id_row.clone();
+            let fb = error_banner.clone();
+            move |_, active| {
+                match save_config_update(&client, |c| c.pet.ds_bot_enabled = active) {
+                    Ok(_) => {
+                        id_row.set_visible(active);
+                        fb.set_visible(false);
+                    }
+                    Err(msg) => {
+                        fb.set_label(&msg);
+                        fb.set_visible(true);
+                    }
+                }
+                glib::Propagation::Proceed
+            }
+        });
+        dsh_box.append(&setting_row(
+            &i18n::t("wt.settings.assistant_ds_bot_switch"),
+            &ds_bot_switch,
+        ));
+        dsh_box.append(&ds_bot_id_row);
+
+        enabled_body.append(&dsh_box);
+    }
+
+    card.append(&enabled_body);
+
+    // 折叠的高级区（连接地址/目录、启动链接、低频破坏性的卸载插件）
     let cfg = client.config();
     let advanced = Expander::new(Some(&i18n::t("wt.settings.advanced_connection")));
     let adv_box = GtkBox::new(Orientation::Vertical, 10);
@@ -344,7 +777,19 @@ fn build_backend_card(
             entry.set_hexpand(true);
             entry.set_text(&cfg.backends.alma.url);
             entry.set_placeholder_text(Some(&i18n::t("wt.settings.alma_url_placeholder")));
-            let save_btn = Button::with_label(&i18n::t("wt.settings.reconnect_backend"));
+            bind_blur_save_entry(&entry, error_banner, {
+                let client = client.clone();
+                move |val| {
+                    save_config_update(&client, |c| c.backends.alma.url = val.clone())?;
+                    client.ipc.fire(UiRequestKind::BackendCommand {
+                        command: BackendCommandDto::ReconnectBackend {
+                            id: BackendId::Alma,
+                        },
+                    });
+                    Ok(val)
+                }
+            });
+            let save_btn = Button::with_label(&i18n::t("wt.settings.launch_url_save"));
             save_btn.add_css_class("bg-btn-secondary");
             save_btn.connect_clicked({
                 let entry = entry.clone();
@@ -384,7 +829,20 @@ fn build_backend_card(
             home_entry.set_hexpand(true);
             home_entry.set_text(&cfg.dsh.home.display().to_string());
             home_entry.set_placeholder_text(Some(&i18n::t("wt.settings.dsh_home_placeholder")));
-            let home_save = Button::with_label(&i18n::t("wt.settings.reconnect_backend"));
+            bind_blur_save_entry(&home_entry, error_banner, {
+                let client = client.clone();
+                move |val| {
+                    if val.is_empty() {
+                        return Err(i18n::t("wt.settings.dsh_home_invalid"));
+                    }
+                    save_config_update(&client, |c| c.dsh.home = std::path::PathBuf::from(&val))?;
+                    client.ipc.fire(UiRequestKind::BackendCommand {
+                        command: BackendCommandDto::ReconnectBackend { id: BackendId::Dsh },
+                    });
+                    Ok(val)
+                }
+            });
+            let home_save = Button::with_label(&i18n::t("wt.settings.launch_url_save"));
             home_save.add_css_class("bg-btn-secondary");
             home_save.connect_clicked({
                 let entry = home_entry.clone();
@@ -466,24 +924,36 @@ fn build_backend_card(
         }
         BackendId::Other(_) => {}
     }
+
+    // 破坏性「卸载插件」收入高级折叠区底部，并走二次确认弹窗
+    let uninstall_row = GtkBox::new(Orientation::Horizontal, 8);
+    uninstall_row.set_visible(false);
+    let uninstall_btn = icons::pill_button(
+        Icon::Trash,
+        &i18n::t("wt.settings.uninstall_plugin"),
+        "bg-btn-danger",
+    );
+    uninstall_row.append(&uninstall_btn);
+    adv_box.append(&uninstall_row);
+
     advanced.set_child(Some(&adv_box));
-    if adv_box.first_child().is_some() {
-        card.append(&advanced);
-    }
+    card.append(&advanced);
 
     let handles = Rc::new(BackendCardHandles {
         id,
         title: title.into(),
-        status_pill,
+        status_box,
+        status_dot,
+        status_label,
+        enabled_body,
+        bots_flow,
         plugin_label,
         switch: switch.clone(),
         resync_btn: resync_btn.clone(),
-        open_btn,
-        uninstall_btn: uninstall_btn.clone(),
+        uninstall_row,
         syncing: Cell::new(false),
     });
 
-    // 开关点击：启用或停用后端
     switch.connect_state_set({
         let h = Rc::downgrade(&handles);
         let client = client.clone();
@@ -561,29 +1031,55 @@ fn build_backend_card(
         let h = Rc::downgrade(&handles);
         let client = client.clone();
         let err = error_banner.clone();
+        let win = window.clone();
+        let backend_name = title.to_owned();
         move |btn| {
-            btn.set_sensitive(false);
-            err.set_visible(false);
-            let btn_done = btn.clone();
-            let err_done = err.clone();
-            let Some(h_done) = h.upgrade() else { return };
-            client.ipc.request(
-                UiRequestKind::BackendCommand {
-                    command: BackendCommandDto::UninstallPlugin { id },
-                },
-                move |res| {
-                    btn_done.set_sensitive(true);
-                    if let Some(msg) = res.error {
-                        err_done.set_label(&msg);
-                        err_done.set_visible(true);
-                    }
-                    if let Some(snap) = res.state {
-                        if let Some(st) = snap.backend_snapshot.status(id) {
-                            apply_card_status(&h_done, st);
+            let dialog = AlertDialog::builder()
+                .message(i18n::t_args(
+                    "wt.settings.uninstall_confirm_title",
+                    &[("backend", &backend_name)],
+                ))
+                .detail(i18n::t("wt.settings.uninstall_confirm_detail"))
+                .buttons([
+                    i18n::t("wt.settings.cancel"),
+                    i18n::t("wt.settings.uninstall_action"),
+                ])
+                .cancel_button(0)
+                .default_button(0)
+                .build();
+            let btn_do = btn.clone();
+            let h_weak = h.clone();
+            let client = client.clone();
+            let err = err.clone();
+            dialog.choose(Some(&win), None::<&gio::Cancellable>, move |answer| {
+                if !matches!(answer, Ok(1)) {
+                    return;
+                }
+                let Some(h_done) = h_weak.upgrade() else {
+                    return;
+                };
+                btn_do.set_sensitive(false);
+                err.set_visible(false);
+                let btn_done = btn_do.clone();
+                let err_done = err.clone();
+                client.ipc.request(
+                    UiRequestKind::BackendCommand {
+                        command: BackendCommandDto::UninstallPlugin { id },
+                    },
+                    move |res| {
+                        btn_done.set_sensitive(true);
+                        if let Some(msg) = res.error {
+                            err_done.set_label(&msg);
+                            err_done.set_visible(true);
                         }
-                    }
-                },
-            );
+                        if let Some(snap) = res.state {
+                            if let Some(st) = snap.backend_snapshot.status(id) {
+                                apply_card_status(&h_done, st);
+                            }
+                        }
+                    },
+                );
+            });
         }
     });
 
@@ -595,39 +1091,53 @@ fn apply_card_status(card: &BackendCardHandles, status: &BackendStatusDto) {
     card.switch.set_active(status.enabled);
     card.switch.set_state(status.enabled);
     card.syncing.set(false);
+    card.enabled_body.set_visible(status.enabled);
 
-    for cls in [
-        "bg-status-ok",
-        "bg-status-warn",
-        "bg-status-err",
-        "bg-status-muted",
-    ] {
-        card.status_pill.remove_css_class(cls);
-    }
-    let (pill_text, pill_cls) = match &status.detection {
+    let (pill_text, pill_kind) = match &status.detection {
         BackendDetection::Ready { bots_count } if status.enabled => (
             i18n::t_args(
                 "wt.settings.backend_connected",
                 &[("bots_count", &bots_count.to_string())],
             ),
-            "bg-status-ok",
+            StatusKind::Ok,
         ),
-        BackendDetection::Ready { .. } => (i18n::t("wt.settings.status_ready"), "bg-status-muted"),
-        BackendDetection::NeedsAuth => (i18n::t("wt.settings.status_needs_auth"), "bg-status-warn"),
+        BackendDetection::Ready { .. } => (i18n::t("wt.settings.status_ready"), StatusKind::Muted),
+        BackendDetection::NeedsAuth => (i18n::t("wt.settings.status_needs_auth"), StatusKind::Warn),
         BackendDetection::Stopped => (
             i18n::t("wt.settings.status_stopped"),
             if status.enabled {
-                "bg-status-err"
+                StatusKind::Err
             } else {
-                "bg-status-muted"
+                StatusKind::Muted
             },
         ),
         BackendDetection::NotInstalled => {
-            (i18n::t("wt.settings.status_missing"), "bg-status-muted")
+            (i18n::t("wt.settings.status_missing"), StatusKind::Muted)
         }
     };
-    card.status_pill.set_label(&pill_text);
-    card.status_pill.add_css_class(pill_cls);
+    update_status_pill(
+        &card.status_box,
+        &card.status_dot,
+        &card.status_label,
+        &pill_text,
+        pill_kind,
+    );
+
+    // 刷新在线 Bot 胶囊
+    while let Some(child) = card.bots_flow.first_child() {
+        card.bots_flow.remove(&child);
+    }
+    for bot in &status.bots {
+        let chip = GtkBox::new(Orientation::Horizontal, 5);
+        chip.add_css_class("bg-bot-pill");
+        chip.append(&icons::widget(Icon::Bot, 13));
+        let lbl = Label::new(Some(&bot.name));
+        lbl.set_single_line_mode(true);
+        chip.append(&lbl);
+        card.bots_flow.insert(&chip, -1);
+    }
+    card.bots_flow
+        .set_visible(status.enabled && !status.bots.is_empty());
 
     let plugin_text = match status.plugin_state {
         PluginState::NotInstalled => i18n::t("wt.settings.plugin_not_installed"),
@@ -641,7 +1151,6 @@ fn apply_card_status(card: &BackendCardHandles, status: &BackendStatusDto) {
         PluginState::Outdated => i18n::t("wt.settings.update_plugin"),
         _ => i18n::t("wt.settings.resync_plugin"),
     });
-    card.uninstall_btn
+    card.uninstall_row
         .set_visible(status.plugin_state != PluginState::NotInstalled);
-    card.open_btn.set_visible(status.enabled);
 }

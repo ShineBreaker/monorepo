@@ -498,5 +498,10 @@
   "wt.pet.secs_decimal": "{secs} 秒",
   "wt.settings.off_short": "关闭",
   "wt.portrait.replace_tooltip": "更换图片",
-  "wt.portrait.clear_tooltip": "清除图片"
+  "wt.portrait.clear_tooltip": "清除图片",
+  "wt.settings.custom_short": "自定义",
+  "wt.settings.lines_preview_tooltip": "点击换一句试看",
+  "wt.settings.lines_import_json": "导入 JSON…",
+  "wt.settings.position_reset_done": "已重置桌面伴侣位置",
+  "wt.settings.target_select_bot": "选择 Bot"
 }

@@ -547,7 +547,7 @@ impl DaemonState {
             }
             UiRequestKind::ResetBadgePosition => {
                 if let Some(wl) = &mut self.wayland {
-                    wl.reset_badge_position();
+                    wl.reset_companion_position();
                 }
                 respond(true, None, Some(self.ui_snapshot()));
             }

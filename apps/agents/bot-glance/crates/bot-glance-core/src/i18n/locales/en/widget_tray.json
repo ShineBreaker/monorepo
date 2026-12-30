@@ -498,5 +498,10 @@
   "wt.pet.secs_decimal": "{secs} s",
   "wt.settings.off_short": "Off",
   "wt.portrait.replace_tooltip": "Replace image",
-  "wt.portrait.clear_tooltip": "Clear image"
+  "wt.portrait.clear_tooltip": "Clear image",
+  "wt.settings.custom_short": "Custom",
+  "wt.settings.lines_preview_tooltip": "Click to preview another line",
+  "wt.settings.lines_import_json": "Import JSON…",
+  "wt.settings.position_reset_done": "Companion position reset",
+  "wt.settings.target_select_bot": "Choose a bot"
 }
