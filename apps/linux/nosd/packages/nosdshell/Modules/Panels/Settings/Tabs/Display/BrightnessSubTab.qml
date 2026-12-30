@@ -109,10 +109,7 @@ ColumnLayout {
 
           NText {
             Layout.fillWidth: true
-            readonly property real compositorScale: {
-              const info = CompositorService.displayScales[modelData.name];
-              return (info && info.scale) ? info.scale : 1.0;
-            }
+            readonly property real compositorScale: CompositorUi.getDisplayScale(modelData.name)
             text: {
               I18n.tr("system.monitor-description", {
                         "model": modelData.model,

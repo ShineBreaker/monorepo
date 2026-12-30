@@ -1,5 +1,6 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Window
 import Quickshell
@@ -8,7 +9,6 @@ import Quickshell.Services.Notifications
 import Quickshell.Wayland
 import "../../Helpers/sha256.js" as Checksum
 import qs.Commons
-import qs.Services.Compositor
 import qs.Services.Media
 import qs.Services.Power
 import qs.Services.System
@@ -1284,18 +1284,21 @@ Singleton {
 
     const normalizedName = appName.toLowerCase().replace(/\s+/g, "");
 
-    for (var i = 0; i < CompositorService.windows.count; i++) {
-    const win = CompositorService.windows.get(i);
-    const winAppId = (win.appId || "").toLowerCase();
+    const windowsModel = NosdCore.listModel("compositor.windows");
+    for (var i = 0; i < windowsModel.count; i++) {
+      const win = windowsModel.get(i);
+      const winAppId = (win.appId || "").toLowerCase();
 
-    const segments = winAppId.split(".");
-    const lastSegment = segments[segments.length - 1] || "";
+      const segments = winAppId.split(".");
+      const lastSegment = segments[segments.length - 1] || "";
 
-    if (winAppId === normalizedName || lastSegment === normalizedName || winAppId.includes(normalizedName) || normalizedName.includes(lastSegment)) {
-    CompositorService.focusWindow(win);
-    return true;
-  }
-  }
+      if (winAppId === normalizedName || lastSegment === normalizedName || winAppId.includes(normalizedName) || normalizedName.includes(lastSegment)) {
+        NosdCore.call("compositor.focus_window", {
+          id: win.id
+        });
+        return true;
+      }
+    }
 
     Logger.d("NotificationService", "No window found for app: " + appName);
     return false;

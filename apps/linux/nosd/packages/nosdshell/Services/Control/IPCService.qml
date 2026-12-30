@@ -10,7 +10,6 @@ import Quickshell.Widgets
 import qs.Commons
 import qs.Modules.Dock
 import qs.Modules.Panels.Settings
-import qs.Services.Compositor
 import qs.Services.Debug
 import qs.Services.Hardware
 import qs.Services.Location
@@ -496,7 +495,7 @@ Singleton {
     function lock() {
       // Only lock if not already locked (prevents the red screen issue)
       if (!PanelService.lockScreen.active) {
-        CompositorService.lock();
+        SessionActions.lock();
       }
     }
   }
@@ -528,10 +527,10 @@ Singleton {
   IpcHandler {
     target: "monitors"
     function on() {
-      CompositorService.turnOnMonitors();
+      NosdCore.call("compositor.power_on_monitors", {});
     }
     function off() {
-      CompositorService.turnOffMonitors();
+      NosdCore.call("compositor.power_off_monitors", {});
     }
   }
 
@@ -643,14 +642,14 @@ Singleton {
 
     function lock() {
       if (!PanelService.lockScreen.active) {
-        CompositorService.lock();
+        SessionActions.lock();
       }
     }
 
     function lockAndSuspend() {
       // Only lock and suspend if not already locked
       if (!PanelService.lockScreen.active) {
-        CompositorService.lockAndSuspend();
+        SessionActions.lockAndSuspend();
       }
     }
   }

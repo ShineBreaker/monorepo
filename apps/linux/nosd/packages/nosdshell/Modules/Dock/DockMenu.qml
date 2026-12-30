@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -29,8 +30,8 @@ PopupWindow {
   property bool canAutoClose: false
 
   // The fashion dock feeds Quickshell Toplevel objects (activate()/close());
-  // the efficient taskbar feeds CompositorService backend windows, which are
-  // plain data — focus/close route through the service instead and liveness
+  // the efficient taskbar feeds compositor.windows rows, which are plain
+  // data — focus/close route through NosdCore RPCs instead and liveness
   // filtering against ToplevelManager is skipped (the taskbar model already
   // maintains it).
   property bool backendWindows: false
@@ -191,7 +192,7 @@ PopupWindow {
               "icon": "cpu",
               "text": I18n.tr("dock-menu.task-manager"),
               "action": function () {
-                CompositorService.launchInTerminal(Settings.data.dock.taskManagerCommand);
+                CompositorUi.launchInTerminal(Settings.data.dock.taskManagerCommand);
                 closeAndReset();
               }
             },
@@ -558,8 +559,10 @@ PopupWindow {
 
   function handleFocus(targetToplevel) {
     if (root.backendWindows) {
-      if (targetToplevel)
-        CompositorService.focusWindow(targetToplevel);
+      if (targetToplevel && targetToplevel.id !== undefined)
+        NosdCore.call("compositor.focus_window", {
+          id: targetToplevel.id
+        });
     } else if (targetToplevel?.activate) {
       targetToplevel.activate();
     }
@@ -577,7 +580,7 @@ PopupWindow {
     if (appId) {
       const app = ThemeIcons.findAppEntry(appId);
       if (app) {
-        CompositorService.launchDesktopEntry(app);
+        CompositorUi.launchDesktopEntry(app);
       } else {
         Logger.w("DockMenu", `Could not find desktop entry for app: ${appId}`);
       }
@@ -587,8 +590,10 @@ PopupWindow {
 
   function handleClose(targetToplevel) {
     if (root.backendWindows) {
-      if (targetToplevel) {
-        CompositorService.closeWindow(targetToplevel);
+      if (targetToplevel && targetToplevel.id !== undefined) {
+        NosdCore.call("compositor.close_window", {
+          id: targetToplevel.id
+        });
         if (root.onAppClosed && typeof root.onAppClosed === "function") {
           Qt.callLater(root.onAppClosed);
         }
@@ -610,8 +615,10 @@ PopupWindow {
   function handleCloseAll(windows) {
     windows.forEach(window => {
                       if (root.backendWindows) {
-                        if (window)
-                        CompositorService.closeWindow(window);
+                        if (window && window.id !== undefined)
+                        NosdCore.call("compositor.close_window", {
+                          id: window.id
+                        });
                       } else if (window && ToplevelManager && ToplevelManager.toplevels.values.includes(window) && window.close) {
                         window.close();
                       }

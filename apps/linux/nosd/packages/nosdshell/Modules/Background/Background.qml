@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
@@ -72,6 +73,8 @@ Variants {
       property vector4d solidColor1: Qt.vector4d(_solidColor1.r, _solidColor1.g, _solidColor1.b, 1.0)
       property vector4d solidColor2: Qt.vector4d(_solidColor2.r, _solidColor2.g, _solidColor2.b, 1.0)
 
+      property var compositorDisplayScales: NosdCore.topic("compositor.state").data.displayScales
+
       Component.onCompleted: setWallpaperInitial()
 
       Component.onDestruction: {
@@ -100,31 +103,28 @@ Variants {
         }
       }
 
-      Connections {
-        target: CompositorService
-        function onDisplayScalesChanged() {
-          if (!WallpaperService.isInitialized) {
-            return;
-          }
-
-          const currentPath = WallpaperService.getWallpaper(modelData.name);
-          if (!currentPath || WallpaperService.isSolidColorPath(currentPath)) {
-            return;
-          }
-
-          if (isStartupTransition) {
-            // During startup, just ensure the correct cache exists without visual changes
-            const compositorScale = CompositorService.getDisplayScale(modelData.name);
-            const targetWidth = Math.round(bgLoader.liveScreen.width * compositorScale);
-            const targetHeight = Math.round(bgLoader.liveScreen.height * compositorScale);
-            ImageCacheService.getLarge(currentPath, targetWidth, targetHeight, function (cachedPath, success) {
-              WallpaperService.wallpaperProcessingComplete(modelData.name, currentPath, success ? cachedPath : "");
-            });
-            return;
-          }
-
-          requestPreprocessedWallpaper(currentPath);
+      onCompositorDisplayScalesChanged: {
+        if (!WallpaperService.isInitialized) {
+          return;
         }
+
+        const currentPath = WallpaperService.getWallpaper(modelData.name);
+        if (!currentPath || WallpaperService.isSolidColorPath(currentPath)) {
+          return;
+        }
+
+        if (isStartupTransition) {
+          // During startup, just ensure the correct cache exists without visual changes
+          const compositorScale = CompositorUi.getDisplayScale(modelData.name);
+          const targetWidth = Math.round(bgLoader.liveScreen.width * compositorScale);
+          const targetHeight = Math.round(bgLoader.liveScreen.height * compositorScale);
+          ImageCacheService.getLarge(currentPath, targetWidth, targetHeight, function (cachedPath, success) {
+            WallpaperService.wallpaperProcessingComplete(modelData.name, currentPath, success ? cachedPath : "");
+          });
+          return;
+        }
+
+        requestPreprocessedWallpaper(currentPath);
       }
 
       color: "transparent"
@@ -516,7 +516,7 @@ Variants {
           return;
         }
 
-        const compositorScale = CompositorService.getDisplayScale(modelData.name);
+        const compositorScale = CompositorUi.getDisplayScale(modelData.name);
         const targetWidth = Math.round(bgLoader.liveScreen.width * compositorScale);
         const targetHeight = Math.round(bgLoader.liveScreen.height * compositorScale);
 
@@ -551,7 +551,7 @@ Variants {
           return;
         }
 
-        const compositorScale = CompositorService.getDisplayScale(modelData.name);
+        const compositorScale = CompositorUi.getDisplayScale(modelData.name);
         const targetWidth = Math.round(bgLoader.liveScreen.width * compositorScale);
         const targetHeight = Math.round(bgLoader.liveScreen.height * compositorScale);
 

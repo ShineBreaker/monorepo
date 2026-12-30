@@ -157,7 +157,7 @@ ShellRoot {
   // Exercises the bridge subscription lifecycle for the shell's lifetime;
   // NosdCore resends the sub after reconnects and releases it on exit.
   NosdSubscription {
-    topics: ["core.lifecycle"]
+    topics: ["core.lifecycle", "compositor.state", "compositor.workspaces", "compositor.windows"]
     active: true
   }
 

@@ -64,13 +64,11 @@ ColumnLayout {
   function getMonitorsText(separator) {
     const sep = separator || "\n";
     const screens = Quickshell.screens || [];
-    const scales = CompositorService.displayScales || {};
     let lines = [];
     for (let i = 0; i < screens.length; i++) {
       const screen = screens[i];
       const name = screen.name || "Unknown";
-      const scaleData = scales[name];
-      const scaleValue = (typeof scaleData === "object" && scaleData !== null) ? (scaleData.scale || 1.0) : (scaleData || 1.0);
+      const scaleValue = CompositorUi.getDisplayScale(name);
       lines.push(name + ": " + screen.width + "x" + screen.height + " @ " + scaleValue + "x");
     }
     return lines.join(sep);
@@ -740,9 +738,7 @@ ColumnLayout {
               if (isLabel)
                 return I18n.tr("panels.about.system-monitor");
               const name = screen?.name || "Unknown";
-              const scales = CompositorService.displayScales || {};
-              const scaleData = scales[name];
-              const scaleValue = (typeof scaleData === "object" && scaleData !== null) ? (scaleData.scale || 1.0) : (scaleData || 1.0);
+              const scaleValue = CompositorUi.getDisplayScale(name);
               return name + ": " + (screen?.width || 0) + "x" + (screen?.height || 0) + " @ " + scaleValue + "x";
             }
             color: isLabel ? Colors.onShellTertiary : Colors.onShell

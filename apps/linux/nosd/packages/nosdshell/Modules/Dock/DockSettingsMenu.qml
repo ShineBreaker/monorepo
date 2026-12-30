@@ -221,7 +221,7 @@ Singleton {
       return true;
     }
     if (action === "taskmanager") {
-      CompositorService.launchInTerminal(dock.taskManagerCommand);
+      CompositorUi.launchInTerminal(dock.taskManagerCommand);
       return false;
     }
     if (action === "settings") {

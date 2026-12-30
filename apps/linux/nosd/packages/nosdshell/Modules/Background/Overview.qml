@@ -8,7 +8,7 @@ import qs.Services.Power
 import qs.Services.UI
 
 Loader {
-  active: CompositorService.isNiri && Settings.data.wallpaper.enabled && Settings.data.wallpaper.overviewEnabled && (!PowerProfileService.performanceMode || !Settings.data.performance.disableWallpaper)
+  active: CompositorUi.isNiri && Settings.data.wallpaper.enabled && Settings.data.wallpaper.overviewEnabled && (!PowerProfileService.performanceMode || !Settings.data.performance.disableWallpaper)
 
   sourceComponent: Variants {
     model: Quickshell.screens

@@ -1,7 +1,7 @@
+import Nosd.Core 1.0
 import QtQuick
 import "../../../Commons/WorkspaceQuery.js" as WorkspaceQuery
 import qs.Commons
-import qs.Services.Compositor
 import qs.Widgets
 
 Item {
@@ -164,7 +164,13 @@ Item {
     cursorShape: Qt.PointingHandCursor
     hoverEnabled: true
     onClicked: {
-      CompositorService.switchToWorkspace(workspace);
+      const id = (workspace && workspace.wsId !== undefined) ? workspace.wsId : (workspace ? workspace.id : undefined);
+      NosdCore.call("compositor.switch_workspace", {
+                      id: id,
+                      idx: workspace.idx,
+                      name: workspace.name || "",
+                      output: workspace.output || ""
+                    });
     }
   }
 

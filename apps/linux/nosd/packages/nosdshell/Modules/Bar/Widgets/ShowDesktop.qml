@@ -1,7 +1,7 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Compositor
 import qs.Services.UI
 
 // DDE efficient-mode show-desktop strip: a thin bar at the far end of the
@@ -40,8 +40,7 @@ Item {
   visible: !hidden
 
   function backendSupportsAction() {
-    var backend = CompositorService.backend;
-    return backend && (backend.toggleShowDesktop || backend.toggleOverview);
+    return NosdCore.topic("compositor.state").data.isNiri === true;
   }
 
   Component.onCompleted: {
@@ -50,8 +49,8 @@ Item {
   }
 
   Connections {
-    target: CompositorService
-    function onBackendChanged() {
+    target: NosdCore.topic("compositor.state")
+    function onRevChanged() {
       root.hidden = !root.backendSupportsAction();
     }
   }
@@ -75,8 +74,11 @@ Item {
     onExited: TooltipService.hide()
     onClicked: {
       TooltipService.hide();
-      if (!CompositorService.toggleShowDesktop())
+      if (root.backendSupportsAction()) {
+        NosdCore.call("compositor.show_desktop", {});
+      } else {
         root.hidden = true;
+      }
     }
   }
 }

@@ -4,7 +4,7 @@ Built-in nosDshell plugin that opens the application launcher and starts searchi
 
 ## Behavior
 
-- Tracks `CompositorService.overviewActive` to detect when Niri enters or leaves overview mode.
+- Tracks `compositor.state` `overviewActive` to detect when Niri enters or leaves overview mode.
 - Places a transparent, click-through overlay on every screen while the overview is open so pointer clicks still reach Niri's window previews.
 - Forwards arrow keys (`Left`, `Right`, `Up`, `Down`) to Niri column and workspace navigation, and `Escape` or `Return` to exit the overview.
 - Opens the nosDshell launcher with the typed character (`LauncherState.openWithSearch`) when you press any printable key.

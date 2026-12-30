@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Effects
 import Quickshell
@@ -49,12 +50,10 @@ Item {
   }
 
   // Listen for display scale changes
-  Connections {
-    target: CompositorService
-    function onDisplayScalesChanged() {
-      if (screen && width > 0 && height > 0) {
-        Qt.callLater(requestCachedWallpaper);
-      }
+  property var compositorDisplayScales: NosdCore.topic("compositor.state").data.displayScales
+  onCompositorDisplayScalesChanged: {
+    if (screen && width > 0 && height > 0) {
+      Qt.callLater(requestCachedWallpaper);
     }
   }
 
@@ -87,7 +86,7 @@ Item {
       return;
     }
 
-    const compositorScale = CompositorService.getDisplayScale(screen.name);
+    const compositorScale = CompositorUi.getDisplayScale(screen.name);
     const targetWidth = Math.round(width * compositorScale);
     const targetHeight = Math.round(height * compositorScale);
     if (targetWidth <= 0 || targetHeight <= 0) {

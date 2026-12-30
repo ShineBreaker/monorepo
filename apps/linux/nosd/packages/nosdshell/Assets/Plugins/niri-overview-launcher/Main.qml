@@ -2,23 +2,23 @@
 // Adapted: the shell's launcher is not a PanelService panel — upstream's
 // getPanel("launcherPanel").open()/setSearchText() map to
 // LauncherState.openWithSearch(), and close tracking uses LauncherState.closed.
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import qs.Services.Compositor
 import qs.Services.UI
 
 Item {
     id: root
     property var pluginApi: null
-    property bool inOverview: CompositorService.overviewActive
+    property bool inOverview: NosdCore.topic("compositor.state").data.overviewActive === true
     property bool launcherOpen: false
 
     Connections {
-        target: CompositorService
+        target: NosdCore.topic("compositor.state")
 
-        function onOverviewActiveChanged() {
-            if (!CompositorService.overviewActive) {
+        function onRevChanged() {
+            if (NosdCore.topic("compositor.state").data.overviewActive !== true) {
                 root.launcherOpen = false;
             }
         }
@@ -30,7 +30,7 @@ Item {
         function onClosed() {
             // User launched an app or dismissed the launcher: exit overview.
             if (root.launcherOpen && root.inOverview) {
-                Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);
+                NosdCore.call("compositor.toggle_overview", {});
             }
             root.launcherOpen = false;
         }
@@ -79,27 +79,35 @@ Item {
                 focus: true
                 Keys.onPressed: event => {
                     if ([Qt.Key_Escape, Qt.Key_Return].includes(event.key)) {
-                        Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);
+                        NosdCore.call("compositor.toggle_overview", {});
                         event.accepted = true;
                         return;
                     }
                     if (event.key === Qt.Key_Left) {
-                        Quickshell.execDetached(["niri", "msg", "action", "focus-column-left"]);
+                        NosdCore.call("compositor.action", {
+                            action: "focus-column-left"
+                        });
                         event.accepted = true;
                         return;
                     }
                     if (event.key === Qt.Key_Right) {
-                        Quickshell.execDetached(["niri", "msg", "action", "focus-column-right"]);
+                        NosdCore.call("compositor.action", {
+                            action: "focus-column-right"
+                        });
                         event.accepted = true;
                         return;
                     }
                     if (event.key === Qt.Key_Up) {
-                        Quickshell.execDetached(["niri", "msg", "action", "focus-workspace-up"]);
+                        NosdCore.call("compositor.action", {
+                            action: "focus-workspace-up"
+                        });
                         event.accepted = true;
                         return;
                     }
                     if (event.key === Qt.Key_Down) {
-                        Quickshell.execDetached(["niri", "msg", "action", "focus-workspace-down"]);
+                        NosdCore.call("compositor.action", {
+                            action: "focus-workspace-down"
+                        });
                         event.accepted = true;
                         return;
                     }

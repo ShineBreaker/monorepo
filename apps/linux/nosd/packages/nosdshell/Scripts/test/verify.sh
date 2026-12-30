@@ -394,7 +394,7 @@ dbus-run-session -- bash <<'DBUSEOF'
 set -uo pipefail
 
 # Scrub compositor-detection env inherited from the invoking session: a stray
-# NIRI_SOCKET/HYPRLAND signature makes CompositorService connect to the user's
+# NIRI_SOCKET/HYPRLAND signature makes nosd-daemon connect to the user's
 # real compositor and leak its windows into "isolated" shots.
 unset NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE LABWC_PID
 export XDG_CURRENT_DESKTOP=sway
@@ -789,6 +789,19 @@ print(ns[0]['id'] if ns else '')
   echo "spawned windows: $FOOT_PIDS (moved $moved)"
 }
 spawn_verify_windows
+
+# Software-rendered startup can stall the QML thread for tens of seconds on a
+# cold shader cache (first frame + delayed init). Probe again now that the
+# windows exist: an IPC call made during the stall blocks until the QML thread
+# is responsive, then the settle guarantees scenes do not shoot a
+# pre-first-frame shell. (An immediate probe can win the race before the
+# delayed-init timer fires, which is why the wait above is not sufficient.)
+for _i in $(seq 1 60); do
+  qs -p "$REPO" ipc call state all >/dev/null 2>&1 && break
+  kill -0 "$QS_PID" 2>/dev/null || { echo "qs exited early — see $LOG"; exit 1; }
+  sleep 0.5
+done
+sleep 4
 
 # dock strip rectangle "<x>,<y> <w>x<h>" for imagemagick, from DOCK_POSITION.
 # Screen is 1920x1080 (sway config + swaymsg create_output above).

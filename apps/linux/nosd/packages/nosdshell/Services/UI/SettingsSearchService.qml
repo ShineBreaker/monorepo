@@ -28,7 +28,7 @@ Singleton {
   }
 
   readonly property var _roots: ({
-                                   "CompositorService": CompositorService,
+                                   "CompositorUi": CompositorUi,
                                    "Settings": Settings,
                                    "Quickshell": Quickshell,
                                    "IdleService": IdleService,

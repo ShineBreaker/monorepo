@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
@@ -5,7 +6,6 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import qs.Modules.Panels.Settings
-import qs.Services.Compositor
 import qs.Services.Plugins
 import qs.Services.Power
 import qs.Services.UI
@@ -54,7 +54,7 @@ Variants {
 
     // Only create PanelWindow if enabled AND (screen has widgets OR in edit mode)
     // During compositor overview, show widgets only when overviewEnabled is true.
-    active: modelData && Settings.data.desktopWidgets.enabled && (screenWidgets.length > 0 || DesktopWidgetRegistry.editMode) && (!CompositorService.overviewActive || Settings.data.desktopWidgets.overviewEnabled) && (!PowerProfileService.performanceMode || !Settings.data.performance.disableDesktopWidgets) && !PanelService.lockScreen?.active
+    active: modelData && Settings.data.desktopWidgets.enabled && (screenWidgets.length > 0 || DesktopWidgetRegistry.editMode) && (!(NosdCore.topic("compositor.state").data.overviewActive === true) || Settings.data.desktopWidgets.overviewEnabled) && (!PowerProfileService.performanceMode || !Settings.data.performance.disableDesktopWidgets) && !PanelService.lockScreen?.active
 
     sourceComponent: PanelWindow {
       id: window

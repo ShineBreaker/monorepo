@@ -124,10 +124,7 @@ ColumnLayout {
       model: Quickshell.screens || []
       delegate: NCheckbox {
         Layout.fillWidth: true
-        readonly property real compositorScale: {
-          const info = CompositorService.displayScales[modelData.name];
-          return (info && info.scale) ? info.scale : 1.0;
-        }
+        readonly property real compositorScale: CompositorUi.getDisplayScale(modelData.name)
         label: modelData.name || I18n.tr("common.unknown")
         description: {
           I18n.tr("system.monitor-description", {

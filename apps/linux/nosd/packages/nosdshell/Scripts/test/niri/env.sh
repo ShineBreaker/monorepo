@@ -59,7 +59,7 @@ export NOSD_CACHE_DIR="$ISO/cache/nosdshell/"
 export XDG_CURRENT_DESKTOP=niri
 
 # Compositor fingerprints: never let the nested side inherit a socket or pid
-# that points at the real session (CompositorService, tray daemons and niri's
+# that points at the real session (nosd-daemon, tray daemons and niri's
 # own client code all probe these).
 unset NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE LABWC_PID SWAYSOCK I3SOCK WAYLAND_DISPLAY
 

@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Compositor
 import qs.Services.UI
 
 // Shared dde-shutdown power-action data, used by both the dde-shutdown panel
@@ -89,7 +88,7 @@ QtObject {
 
   // dde-launcher's searchwidget.cpp:66 — switch user is only offered with a
   // greeter; nosDshell has no switch-user action, so it stays hidden.
-  readonly property bool switchUserAvailable: typeof CompositorService.switchUser === "function"
+  readonly property bool switchUserAvailable: false
 
   // DDE button order (dde-shutdown contentwidget.cpp)
   readonly property var ddeOrder: ["shutdown", "reboot", "suspend", "hibernate", "lock", "switchUser", "logout", "rebootToUefi"]

@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -26,7 +27,6 @@ import qs.Modules.Panels.SetupWizard
 import qs.Modules.Panels.SystemStats
 import qs.Modules.Panels.Tray
 import qs.Modules.Panels.Wallpaper
-import qs.Services.Compositor
 import qs.Services.Debug
 import qs.Services.Power
 import qs.Services.UI
@@ -76,13 +76,6 @@ PanelWindow {
       // leaves the modal on screen. Yield so that surface can take the keys.
       if (PanelService.screenHasDialog(root.screen))
         return WlrKeyboardFocus.OnDemand;
-      // Hyprland's Exclusive captures ALL input globally (including pointer),
-      // preventing click-to-close from working on other monitors.
-      // Workaround: briefly use Exclusive when panel opens (for text input focus),
-      // then switch to OnDemand (for click-to-close on other screens).
-      if (CompositorService.isHyprland) {
-        return PanelService.isInitializingKeyboard ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand;
-      }
       return PanelService.openedPanel.exclusiveKeyboard ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand;
     }
     // Panel open on ANOTHER screen: OnDemand allows receiving pointer events for click-to-close
@@ -472,7 +465,7 @@ PanelWindow {
 
       // A fullscreen window on this output covers the bar regardless of the
       // auto-hide mode — mirrors BarContentWindow.effectivelyHidden.
-      readonly property bool fullscreenCovered: screen ? CompositorService.outputHasFullscreen(screen.name) : false
+      readonly property bool fullscreenCovered: screen ? ((NosdCore.topic("compositor.state").data.fullscreenOutputs || []).indexOf(screen.name) !== -1) : false
       readonly property bool effectivelyHidden: isHidden || fullscreenCovered
 
       Connections {

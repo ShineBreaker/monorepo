@@ -1,9 +1,9 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Compositor
 import qs.Services.UI
 
 Singleton {
@@ -56,7 +56,7 @@ Singleton {
     } else if (!Settings.data.dock.enabled) {
       return false;
     }
-    if (Settings.data.bar.hideOnOverview && CompositorService.overviewActive) {
+    if (Settings.data.bar.hideOnOverview && NosdCore.topic("compositor.state").data.overviewActive === true) {
       return false;
     }
     return true;
@@ -315,12 +315,20 @@ Singleton {
 
   // Workspace switch handler - directly show bar on the focused workspace screen
   Connections {
-    target: CompositorService
-    function onWorkspaceChanged() {
+    target: NosdCore.topic("compositor.workspaces")
+    function onRevChanged() {
       if (!Settings.data.bar.showOnWorkspaceSwitch)
         return;
 
-      var ws = CompositorService.getCurrentWorkspace();
+      const workspaces = NosdCore.listModel("compositor.workspaces");
+      var ws = null;
+      for (var wi = 0; wi < workspaces.count; wi++) {
+        const candidate = workspaces.get(wi);
+        if (candidate && candidate.isFocused) {
+          ws = candidate;
+          break;
+        }
+      }
       if (!ws || !ws.output) {
         return;
       }

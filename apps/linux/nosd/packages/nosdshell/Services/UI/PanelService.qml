@@ -1,9 +1,9 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Compositor
 
 Singleton {
   id: root
@@ -476,14 +476,18 @@ Singleton {
   }
 
   // Close panels when compositor overview opens (if setting is enabled)
+  property bool _overviewWasActive: false
+
   Connections {
-    target: CompositorService
+    target: NosdCore.topic("compositor.state")
     enabled: Settings.data.bar.hideOnOverview
 
-    function onOverviewActiveChanged() {
-      if (CompositorService.overviewActive && root.openedPanel) {
+    function onRevChanged() {
+      const active = NosdCore.topic("compositor.state").data.overviewActive === true;
+      if (active && !root._overviewWasActive && root.openedPanel) {
         root.openedPanel.close();
       }
+      root._overviewWasActive = active;
     }
   }
 }

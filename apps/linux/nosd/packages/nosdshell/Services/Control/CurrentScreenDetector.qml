@@ -1,8 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
-import qs.Services.Compositor
 import qs.Services.UI
 
 /**
@@ -83,8 +83,17 @@ Item {
               return;
             }
 
-              // Try compositor-specific focused monitor detection first
-              let screen = CompositorService.getFocusedScreen();
+              // Try compositor-reported focused output first
+              const focusedOutput = NosdCore.topic("compositor.state").data.focusedOutput || "";
+              let screen = null;
+              if (focusedOutput) {
+                for (let si = 0; si < Quickshell.screens.length; si++) {
+                  if (Quickshell.screens[si].name === focusedOutput) {
+                    screen = Quickshell.screens[si];
+                    break;
+                  }
+                }
+              }
 
               if (screen) {
                 // Apply the bar check if configured (skip for overlay launcher etc.)

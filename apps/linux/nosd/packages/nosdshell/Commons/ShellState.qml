@@ -42,7 +42,7 @@ Singleton {
     adapter: JsonAdapter {
       id: adapter
 
-      // CompositorService: display scales
+      // 合成器显示缩放（compositor.state）
       property var display: ({})
 
       // NotificationService: notification state
@@ -149,7 +149,7 @@ Singleton {
 
   // Convenience functions for each service
 
-  // Display state (CompositorService)
+  // Display state (compositor.state 缓存)
   function setDisplay(displayData) {
     adapter.display = displayData;
     save();

@@ -246,12 +246,12 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
   **绑定内读取可变 ListModel 行一律禁止。** `model.<role>`、`modelData.<role>`、`get(i).<role>`、乃至 `get()` 返回的"快照"对象（实为活代理 `QQmlListElement`）都不是 notify 属性——绑定求值时 `getterFallback` → `QQmlPropertyCapture::captureNonBindableProperty`，下一次 `set`/`remove`/`clear`/`setProperty` 后捕获到的行元素已死，GC `MarkStack::drain` 或当即重估即 SIGSEGV。合法读取只有两条路：
   1. **行角色逐个声明为 `required property <type> <role>`**——引擎负责赋值与 `setProperty` 更新，绑定挂在委托自己的普通属性上。委托一旦声明任意 required 属性，context 注入的行包装器即关闭，再读 `model.<role>` 恒 `undefined`（行退化为空条目）。`id` 是保留字不能作 required 名——角色改名避开（`wid`/`wsId`/`notifId`）。委托需要整行对象时，在委托内用 required 角色组装普通 dict（`Workspace` 的 pill/grouped、`Notification` 卡片均如此）。
      
-     **行数据来自合成器后端时一律用 `var`。** typed required（`bool`/`int`/`string`）拿到 `undefined` 或异型值会让委托孵化失败、整行消失——后端字段缺省是常态（niri 工作区可缺 `is_urgent`，LabwcService 的 `id` 是字符串）。`Workspace` 的工作区委托因此全 `var`，并在行字典构建处收敛型别（`isFocused === true`、`idx | 0`、`name || ""`）；自行构造行的内部模型（`itemRows`/`dockRows`/`popupModel`）才用 typed required 换取类型约束。
+     **行数据来自合成器后端时一律用 `var`。** typed required（`bool`/`int`/`string`）拿到 `undefined` 或异型值会让委托孵化失败、整行消失——后端字段缺省是常态（niri 工作区可缺 `is_urgent`，工作区 `id` 也可能是字符串）。`Workspace` 的工作区委托因此全 `var`，并在行字典构建处收敛型别（`isFocused === true`、`idx | 0`、`name || ""`）；自行构造行的内部模型（`itemRows`/`dockRows`/`popupModel`）才用 typed required 换取类型约束。
 
      **行字典永不写 `null`/`undefined`。** `append`/`insert`/`set` 里值为 `null`/`undefined` 的键根本不建角色——该角色缺失时 required 属性孵化期报 `Required property X was not initialized`，委托整批消失但镜像数组照样算出宽度，表现为"占位在、内容空"。缺省字段一律写类型对应的 falsy 哨兵（`0`/`""`/`false`），消费方按存在性判断不受影响（`Workspace` 的 `handle`/`oid`：sway 写真 QObject，其余后端 `0`）。
   2. **普通 dict 镜像数组**——`property var _rows: []` 由 `Component.onCompleted` + 模型 `Connections`（`onCountChanged`/`onDataChanged`）在 JS handler 里重建（`.get()` 只出现在 handler/函数体内——那里是安全区），绑定只读镜像。用于跨模型查找（`NComboBox._modelRows`/`NSearchableComboBox._modelRows`/`_activeRows`、`NotificationHistoryList._historyRows`、`Workspace._workspaceRows`）、index-key 委托（`Tray`/`NSectionEditor`/`groupedContainer.liveWindows`），以及服务侧"窗口对象"——**ListModel 行代理永不入数据结构**：entry 里存窗口一律快照成普通 dict（`handle` 字段保留真 QObject 供 activate/close），否则下游绑定读到 `entry.window.isFocused` 仍会捕获死代理（`Taskbar` 的教训）。
   
-  服务函数同样受限：返回 `.get()` 代理的 helper（`getFocusedWindow`/`getActiveWorkspaces`）只能被函数体调用，绑定要的事实由服务以普通属性维护（`CompositorService.hasFocusedWindow`/`focusedWindowTitle`）。落点：`Bar._initModels`/`Dock.updateDockApps`/`Taskbar.updateCombinedModel`/`DockContent.segmentRows`/`NSectionEditor.widgetRows`/`Workspace.localWorkspaces`/`NotificationService.popupModel`/`NotificationHistoryList`。
+  服务函数同样受限：返回 `.get()` 代理的 helper（`getFocusedWindow`/`getActiveWorkspaces`）只能被函数体调用，绑定要的事实由服务以普通属性维护（`compositor.state` 的 `hasFocusedWindow`/`focusedWindowTitle`）。落点：`Bar._initModels`/`Dock.updateDockApps`/`Taskbar.updateCombinedModel`/`DockContent.segmentRows`/`NSectionEditor.widgetRows`/`Workspace.localWorkspaces`/`NotificationService.popupModel`/`NotificationHistoryList`。
 - 有意的偏离：DDE 的启动器开合和关机界面都是零动画瞬显，本实现为这两类全屏毛玻璃面保留 `motionEnter` 淡入、`motionExit` 淡出。layer-shell 全屏面瞬间出现时合成器上会闪一下，而且要等模糊壁纸的第一帧。
 - 关闭模糊时，`motionEnter`、`motionPanel` 改为 150 ms，`motionExit` 改为 120 ms（`framewidget.cpp:172`）：没有模糊时面板是更实的色块，大面积长时间的移动更显眼。
 - 通用时长 `Style.animationFast/Normal/...` 不再新增使用方，只留给尚未迁移的上游代码和拖拽跟手；上表列出的场景一律用表中的令牌。
@@ -812,7 +812,7 @@ Noctalia 卡片的对应关系：
 
 - 作用：探测当前 Wayland 合成器公布的全局接口，供 §1.2 判断合成器是否支持模糊。QML 拿不到 Wayland 注册表，Quickshell 在不支持时只打印一行警告。
 - 命令行：`nosd-helpers wl-probe`，向 stdout 输出一行 JSON：`{"compositor_blur": true|false, "globals": ["wl_compositor", ...]}`；`compositor_blur` 为真当且仅当存在 `ext_background_effect_manager_v1`。连不上 Wayland 时退出码非 0。
-- 调用方式：shell 启动时调用一次，结果存进 `CompositorService.blurSupported`。设置开启且 `blurSupported` 为真时，`Color.blurActive` 才为真。工具缺失或执行失败时按"支持"处理（与加入探测前的行为一致），并输出一次 `Logger.w`。
+- 调用方式：合成器域迁入 nosd-daemon 后由 `compositor.state.blurSupported` 发布（当前 niri/sway 后端默认 `true`），`Colors.blurActive` 读 `CompositorUi.blurSupported`。`nosd-helpers wl-probe` 仍保留为独立探测工具，后续阶段再接回守护进程。
 
 ### 4.2 合成器侧规则（niri）
 

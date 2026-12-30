@@ -953,7 +953,7 @@
     "subTab": 1,
     "subTabLabel": "panels.bar.title",
     "visibleWhen": [
-      "CompositorService.isNiri"
+      "CompositorUi.isNiri"
     ]
   },
   {
@@ -3268,7 +3268,7 @@
     "subTab": 0,
     "subTabLabel": "common.general",
     "visibleWhen": [
-      "CompositorService.isNiri && Settings.data.wallpaper.enabled"
+      "CompositorUi.isNiri && Settings.data.wallpaper.enabled"
     ]
   },
   {
@@ -3280,7 +3280,7 @@
     "subTab": 0,
     "subTabLabel": "common.general",
     "visibleWhen": [
-      "CompositorService.isNiri && Settings.data.wallpaper.enabled",
+      "CompositorUi.isNiri && Settings.data.wallpaper.enabled",
       "Settings.data.wallpaper.overviewEnabled"
     ]
   },
@@ -3293,7 +3293,7 @@
     "subTab": 0,
     "subTabLabel": "common.general",
     "visibleWhen": [
-      "CompositorService.isNiri && Settings.data.wallpaper.enabled",
+      "CompositorUi.isNiri && Settings.data.wallpaper.enabled",
       "Settings.data.wallpaper.overviewEnabled"
     ]
   },

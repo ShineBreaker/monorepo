@@ -733,7 +733,7 @@ Item {
           // Defer execution to next event loop iteration to ensure panel is fully closed
           Qt.callLater(() => {
             Logger.d("ApplicationsProvider", `Launching: ${app.name} (App ID: ${app.id || "unknown"})`);
-            CompositorService.launchDesktopEntry(app);
+            CompositorUi.launchDesktopEntry(app);
           });
         }
       };

@@ -289,6 +289,9 @@ impl DaemonProcess {
             .args(extra_args)
             .env_remove("NOSD_DAEMON_SOCKET")
             .env_remove("NOSD_DAEMON_DEBUG_RPC")
+            // 测试隔离：不连宿主真实合成器。
+            .env_remove("NIRI_SOCKET")
+            .env_remove("SWAYSOCK")
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         for (key, value) in envs {

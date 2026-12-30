@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -9,7 +10,6 @@ import Quickshell.Widgets
 import "../../../Commons/WorkspaceQuery.js" as WorkspaceQuery
 import qs.Commons
 import qs.Modules.Bar.Extras
-import qs.Services.Compositor
 import qs.Services.UI
 import qs.Widgets
 
@@ -118,9 +118,10 @@ Item {
   function getSelectedWindow() {
     if (!selectedWindowId)
       return null;
-    // Search directly in CompositorService to get the live window object
-    for (var i = 0; i < CompositorService.windows.count; i++) {
-      var win = CompositorService.windows.get(i);
+    // Search the compositor.windows list model for the live window row
+    const windowsModel = NosdCore.listModel("compositor.windows");
+    for (var i = 0; i < windowsModel.count; i++) {
+      var win = windowsModel.get(i);
       // Using loose equality on purpose (==)
       if (win && (win.id == selectedWindowId || win.address == selectedWindowId)) {
         return win;
@@ -142,7 +143,7 @@ Item {
   property var _workspaceRows: []
 
   property ListModel localWorkspaces: ListModel {}
-  // var, not int: backend workspace ids can be strings (LabwcService) or
+  // var, not int: backend workspace ids can be strings or
   // u64 (niri) — the delegate required props are var for the same reason.
   property var lastFocusedWorkspaceId: -1
   property real masterProgress: 0.0
@@ -254,7 +255,21 @@ Item {
       return;
     const ws = _workspaceRows[next];
     if (ws && ws.idx !== undefined)
-      CompositorService.switchToWorkspace(ws);
+      NosdCore.call("compositor.switch_workspace", root._workspaceSwitchArgs(ws));
+  }
+
+  function _workspaceSwitchArgs(ws) {
+    const id = (ws.wsId !== undefined && ws.wsId !== null && ws.wsId !== "") ? ws.wsId : ws.id;
+    const args = {};
+    if (id !== undefined && id !== null && id !== "")
+      args.id = id;
+    if (ws.idx !== undefined && ws.idx !== null)
+      args.idx = ws.idx;
+    if (ws.name)
+      args.name = ws.name;
+    if (ws.output)
+      args.output = ws.output;
+    return args;
   }
 
   // Helper functions forwarded to the shared AppIdMatcher singleton; the
@@ -293,18 +308,32 @@ Item {
     }
   }
 
+  property string _lastFocusedWindowId: ""
+
   Connections {
-    target: CompositorService
-    function onWorkspacesChanged() {
+    target: NosdCore.topic("compositor.workspaces")
+    function onRevChanged() {
       scheduleRefresh();
     }
-    function onWindowListChanged() {
+  }
+
+  Connections {
+    target: NosdCore.topic("compositor.windows")
+    function onRevChanged() {
       if (appVisible || showLabelsOnlyWhenOccupied) {
         root.windowRevision++;
         scheduleRefresh();
       }
     }
-    function onActiveWindowChanged() {
+  }
+
+  Connections {
+    target: NosdCore.topic("compositor.state")
+    function onRevChanged() {
+      const focusedId = String(NosdCore.topic("compositor.state").data.focusedWindowId || "");
+      if (focusedId === root._lastFocusedWindowId)
+        return;
+      root._lastFocusedWindowId = focusedId;
       if (appVisible) {
         root.windowRevision++;
         scheduleRefresh();
@@ -322,14 +351,15 @@ Item {
 
   function refreshWorkspaces() {
     var targetList = [];
+    const workspacesModel = NosdCore.listModel("compositor.workspaces");
 
     if (screen !== null) {
       // 屏幕归属筛选收敛在 Commons/WorkspaceQuery.js（与 Bar 滚轮切换共用）
-      const candidates = WorkspaceQuery.workspacesForScreen(CompositorService.workspaces, {
-                                                              globalWorkspaces: CompositorService.globalWorkspaces,
+      const candidates = WorkspaceQuery.workspacesForScreen(workspacesModel, {
+                                                              globalWorkspaces: false,
                                                               screenName: screen.name.toLowerCase(),
                                                               followFocusedScreen: followFocusedScreen,
-                                                              focusedOutput: followFocusedScreen ? WorkspaceQuery.focusedOutput(CompositorService.workspaces) : null
+                                                              focusedOutput: followFocusedScreen ? WorkspaceQuery.focusedOutput(workspacesModel) : null
                                                             });
 
       for (var i = 0; i < candidates.length; i++) {
@@ -339,8 +369,8 @@ Item {
 
         // Plain JS row: `id` rides as `wsId` because `id` cannot be declared
         // a required property in the delegates. Values are coerced at build
-        // time — backends omit fields (niri may lack is_urgent, LabwcService
-        // emits string ids) and a required prop receiving undefined fails
+        // time — backends omit fields (niri may lack is_urgent, workspace ids
+        // may be strings) and a required prop receiving undefined fails
         // delegate incubation, blanking the whole widget. Null/undefined
         // values must never reach the model either: a key that is always
         // null creates no role at all, and its required prop fails with
@@ -508,11 +538,15 @@ Item {
       const selectedWindow = root.getSelectedWindow();
 
       if (action === "focus" && selectedWindow) {
-        CompositorService.focusWindow(selectedWindow);
+        NosdCore.call("compositor.focus_window", {
+          id: selectedWindow.id
+        });
       } else if (action === "pin" && selectedAppId) {
         root.toggleAppPin(selectedAppId);
       } else if (action === "close" && selectedWindow) {
-        CompositorService.closeWindow(selectedWindow);
+        NosdCore.call("compositor.close_window", {
+          id: selectedWindow.id
+        });
       } else if (action === "widget-settings") {
         BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
       } else if (action.startsWith("desktop-action-") && item && item.desktopAction) {
@@ -774,7 +808,22 @@ Item {
       function updateWindows() {
         var wsId = workspaceModel?.id;
         if (wsId !== undefined && wsId !== null) {
-          liveWindows = CompositorService.getWindowsForWorkspace(wsId);
+          const windowsModel = NosdCore.listModel("compositor.windows");
+          const rows = [];
+          for (var i = 0; i < windowsModel.count; i++) {
+            const win = windowsModel.get(i);
+            if (win && String(win.workspaceId) === String(wsId)) {
+              rows.push({
+                           "id": win.id,
+                           "title": win.title || "",
+                           "appId": win.appId || "",
+                           "isFocused": win.isFocused === true,
+                           "workspaceId": win.workspaceId,
+                           "address": ""
+                         });
+            }
+          }
+          liveWindows = rows;
         } else {
           liveWindows = [];
         }
@@ -824,7 +873,7 @@ Item {
         preventStealing: true
         onPressed: mouse => {
           if (mouse.button === Qt.LeftButton) {
-            CompositorService.switchToWorkspace(groupedContainer.workspaceModel);
+            NosdCore.call("compositor.switch_workspace", root._workspaceSwitchArgs(groupedContainer.workspaceModel));
           }
         }
         onReleased: mouse => {
@@ -908,8 +957,10 @@ Item {
               preventStealing: true
 
               onPressed: mouse => {
-                if (mouse.button === Qt.LeftButton && modelData) {
-                  CompositorService.focusWindow(modelData);
+                if (mouse.button === Qt.LeftButton && modelData && modelData.id !== undefined) {
+                  NosdCore.call("compositor.focus_window", {
+                    id: modelData.id
+                  });
                 }
               }
 

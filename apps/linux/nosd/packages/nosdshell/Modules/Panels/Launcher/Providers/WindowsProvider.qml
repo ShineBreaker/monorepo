@@ -1,7 +1,7 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Compositor
 
 Item {
   id: root
@@ -61,9 +61,10 @@ Item {
 
     var items = [];
 
-    // Collect all windows from CompositorService
-    for (var i = 0; i < CompositorService.windows.count; i++) {
-      var win = CompositorService.windows.get(i);
+    // Collect all windows from compositor.windows
+    const windowsModel = NosdCore.listModel("compositor.windows");
+    for (var i = 0; i < windowsModel.count; i++) {
+      var win = windowsModel.get(i);
       items.push({
                    "id": win.id,
                    "title": win.title || "",
@@ -112,8 +113,9 @@ Item {
   function getAllWindows() {
     var launcherItems = [];
 
-    for (var i = 0; i < CompositorService.windows.count; i++) {
-      var win = CompositorService.windows.get(i);
+    const windowsModel = NosdCore.listModel("compositor.windows");
+    for (var i = 0; i < windowsModel.count; i++) {
+      var win = windowsModel.get(i);
 
       var iconName = win.appId;
       var appEntry = ThemeIcons.findAppEntry(win.appId);
@@ -145,14 +147,9 @@ Item {
         launcher.close();
 
       Qt.callLater(() => {
-                     // Find the actual window object to pass to focusWindow
-                     for (var i = 0; i < CompositorService.windows.count; i++) {
-                       var win = CompositorService.windows.get(i);
-                       if (win.id === windowEntry.id) {
-                         CompositorService.focusWindow(win);
-                         break;
-                       }
-                     }
+                     NosdCore.call("compositor.focus_window", {
+                       id: windowEntry.id
+                     });
                    });
     };
   }

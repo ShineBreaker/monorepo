@@ -113,5 +113,11 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
     // 不阻塞主线程和已绑定的 UDS。
     nosd_daemon::network::install(&hub, &runtime);
     let _bluetooth = nosd_daemon::bluetooth::spawn(hub.clone(), runtime.handle());
+    // 合成器域同样非阻塞：RPC 注册与状态发布都在后台线程里完成，
+    // 句柄随 run_daemon 返回而 Drop，干净停止工作线程。
+    let _compositor = nosd_daemon::compositor::start_with_paths(
+        hub.clone(),
+        nosd_daemon::compositor::CompositorPaths::from_env(),
+    );
     server.run().map_err(|err| format!("{err}"))
 }

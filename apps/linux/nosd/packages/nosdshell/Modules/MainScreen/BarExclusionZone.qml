@@ -28,8 +28,7 @@ PanelWindow {
   // Allow users to enable a 1-physical-pixel inset for the exclusion zone so window borders can bleed under the bar
   readonly property real bleedOffset: Settings.data.bar.enableExclusionZoneInset ? 1.0 : 0.0
   readonly property real bleedInset: {
-    const info = CompositorService.displayScales[screen?.name];
-    const scale = (info && info.scale) ? info.scale : 1.0;
+    const scale = CompositorUi.getDisplayScale(screen?.name);
     return bleedOffset / scale;
   }
 

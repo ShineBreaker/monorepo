@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -6,7 +7,6 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
 import qs.Commons
-import qs.Services.Compositor
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -63,7 +63,7 @@ Loader {
       // A fullscreen window on this output covers the dock regardless of
       // hideMode (DDE keeps the dock hidden under fullscreen apps): slides
       // fully off the edge with no hover sliver.
-      readonly property bool fullscreenCovered: liveScreen ? CompositorService.outputHasFullscreen(liveScreen.name) : false
+      readonly property bool fullscreenCovered: liveScreen ? ((NosdCore.topic("compositor.state").data.fullscreenOutputs || []).indexOf(liveScreen.name) !== -1) : false
 
       property bool _smartHideWarned: false
       Component.onCompleted: {
@@ -275,12 +275,16 @@ Loader {
 
       // Update dock apps when window list change
       Connections {
-        target: CompositorService
-        function onWindowListChanged() {
+        target: NosdCore.topic("compositor.windows")
+        function onRevChanged() {
           updateDockApps();
         }
-        // onlyActiveWorkspaces re-gates the strip on workspace switches.
-        function onWorkspaceChanged() {
+      }
+
+      // onlyActiveWorkspaces re-gates the strip on workspace switches.
+      Connections {
+        target: NosdCore.topic("compositor.workspaces")
+        function onRevChanged() {
           updateDockApps();
         }
       }
@@ -592,32 +596,31 @@ Loader {
 
         // Workspace gate — same rule the efficient Taskbar applies: unknown
         // workspace passes, known non-active is dropped. Toplevels carry no
-        // workspaceId, so map them through CompositorService.windows
-        // snapshots: by handle where the backend stores the Toplevel object
-        // itself (Sway), otherwise by appId+title — every backend snapshots
-        // both fields and SwayService's own workspace join uses the same key.
-        const wsByToplevel = new Map();
+        // workspaceId, so map them through compositor.windows snapshots by
+        // appId+title — every window row snapshots both fields.
         const wsIdsByAppTitle = new Map();
         const activeWsIds = [];
         if (onlyActiveWorkspaces) {
-          const wcount = CompositorService.windows ? CompositorService.windows.count : 0;
+          const windowsModel = NosdCore.listModel("compositor.windows");
+          const wcount = windowsModel ? windowsModel.count : 0;
           for (var wi = 0; wi < wcount; wi++) {
-            var wr = CompositorService.windows.get(wi);
+            var wr = windowsModel.get(wi);
             if (!wr)
               continue;
-            if (wr.handle)
-              wsByToplevel.set(wr.handle, wr.workspaceId);
             var atKey = (wr.appId || "") + "\u0000" + (wr.title || "");
             var atIds = wsIdsByAppTitle.get(atKey);
             if (!atIds) {
               atIds = new Set();
               wsIdsByAppTitle.set(atKey, atIds);
             }
-            atIds.add(wr.workspaceId);
+            atIds.add(String(wr.workspaceId));
           }
-          CompositorService.getActiveWorkspaces().forEach(function (ws) {
-            activeWsIds.push(ws.id);
-          });
+          const workspacesModel = NosdCore.listModel("compositor.workspaces");
+          for (var ai = 0; ai < workspacesModel.count; ai++) {
+            const ws = workspacesModel.get(ai);
+            if (ws && ws.isActive === true)
+              activeWsIds.push(ws.key !== undefined ? String(ws.key) : String(ws.id));
+          }
         }
 
         //push an app onto combined with the given appType
@@ -635,18 +638,14 @@ Loader {
             }
             if (onlyActiveWorkspaces) {
               var wsId;
-              if (wsByToplevel.has(toplevel)) {
-                wsId = wsByToplevel.get(toplevel);
-              } else {
-                // No handle on niri/Hyprland/Labwc: resolve through the
-                // appId+title join. Ambiguous (same app+title on several
-                // workspaces) stays unknown → passes, like the Taskbar's
-                // unknown-workspace rule.
-                var atIds = wsIdsByAppTitle.get((toplevel.appId || "") + "\u0000" + (toplevel.title || ""));
-                if (atIds && atIds.size === 1)
-                  wsId = atIds.values().next().value;
-              }
-              if (!(wsId === undefined || wsId < 0) && activeWsIds.indexOf(wsId) < 0) {
+              // Resolve through the appId+title join. Ambiguous (same app+title
+              // on several workspaces) stays unknown → passes, like the
+              // Taskbar's unknown-workspace rule.
+              var atIds = wsIdsByAppTitle.get((toplevel.appId || "") + "\u0000" + (toplevel.title || ""));
+              if (atIds && atIds.size === 1)
+                wsId = atIds.values().next().value;
+              const normalizedWsId = (wsId === undefined || wsId === null) ? "" : String(wsId);
+              if (normalizedWsId !== "" && Number(normalizedWsId) >= 0 && activeWsIds.indexOf(normalizedWsId) < 0) {
                 return; // Filtered out by onlyActiveWorkspaces (same gate as Taskbar.qml)
               }
             }

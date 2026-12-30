@@ -94,7 +94,7 @@ RE_SUBTAB_INST = re.compile(r"(\w+)\s*\{")
 # Prefixes that indicate externally-resolvable conditions (singleton services or globals).
 # Conditions referencing local variables (root., parent., model, index, etc.) are skipped.
 RESOLVABLE_PREFIXES = (
-    "CompositorService.",
+    "CompositorUi.",
     "Settings.",
     "Settings?.",
     "Quickshell.",

@@ -1,10 +1,10 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
-import qs.Services.Compositor
 import qs.Services.UI
 
 Singleton {
@@ -88,9 +88,21 @@ Singleton {
 
   Component.onCompleted: {
     Logger.i("KeyboardLayout", "Service started");
+    const layout = NosdCore.topic("compositor.state").data.keyboardLayout || "";
+    if (layout !== "")
+      root.setCurrentLayout(layout);
     // Mark as initialized after a delay to allow first layout update to complete
     // This prevents showing a toast on the initial load
     initializationTimer.start();
+  }
+
+  Connections {
+    target: NosdCore.topic("compositor.state")
+    function onRevChanged() {
+      const layout = NosdCore.topic("compositor.state").data.keyboardLayout || "";
+      if (layout !== "" && layout !== root.fullLayoutName)
+        root.setCurrentLayout(layout);
+    }
   }
 
   Timer {

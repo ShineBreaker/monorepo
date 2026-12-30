@@ -51,7 +51,7 @@ Item {
     // (DESIGN §1.8).
     resolvedWallpaperPath = originalPath;
 
-    const compositorScale = CompositorService.getDisplayScale(screen.name);
+    const compositorScale = CompositorUi.getDisplayScale(screen.name);
     const targetWidth = Math.round(width * compositorScale);
     const targetHeight = Math.round(height * compositorScale);
     if (targetWidth <= 0 || targetHeight <= 0)

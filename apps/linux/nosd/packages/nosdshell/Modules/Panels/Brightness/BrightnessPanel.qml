@@ -182,10 +182,7 @@ SmartPanel {
             spacing: 0
 
             property var brightnessMonitor: BrightnessService.getMonitorForScreen(modelData)
-            readonly property real compositorScale: {
-              const info = CompositorService.displayScales[modelData.name];
-              return (info && info.scale) ? info.scale : 1.0;
-            }
+            readonly property real compositorScale: CompositorUi.getDisplayScale(modelData.name)
 
             Item {
               Layout.fillWidth: true

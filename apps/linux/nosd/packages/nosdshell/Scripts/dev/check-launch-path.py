@@ -3,7 +3,7 @@
 
 Launching a DesktopEntry honours customLaunchPrefix / terminalCommand /
 runInTerminal. That logic lives in exactly one place —
-CompositorService.launchDesktopEntry (upstream #2435). It used to be
+CompositorUi.launchDesktopEntry (upstream #2435). It used to be
 copy-pasted into the launcher, dock and taskbar; the copies diverged
 (broken argv splits on repeated spaces, missing quoted-args branch).
 This check fails when any of the three keys is read outside the launch
@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 ALLOWED = {
-    Path("Services/Compositor/CompositorService.qml"),
+    Path("Services/Compositor/CompositorUi.qml"),
     Path("Commons/Settings.qml"),
 }
 ALLOWED_DIRS = (Path("Modules/Panels/Settings"),)
@@ -44,9 +44,9 @@ def main():
                 hits.append(f"{rel}:{n}")
     if hits:
         for h in hits:
-            print(f"launch path read: {h} — launch via CompositorService.launchDesktopEntry(app)")
+            print(f"launch path read: {h} — launch via CompositorUi.launchDesktopEntry(app)")
         return 1
-    print("launch path ok: launch keys only read in CompositorService.launchDesktopEntry")
+    print("launch path ok: launch keys only read in CompositorUi.launchDesktopEntry")
     return 0
 
 

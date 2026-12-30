@@ -278,10 +278,10 @@ ColumnLayout {
   // SettingsGroup gap: 15 px between two groups (DESIGN §3.5.4)
   NDccGap {
     Layout.fillWidth: true
-    visible: CompositorService.isNiri && Settings.data.wallpaper.enabled
+    visible: CompositorUi.isNiri && Settings.data.wallpaper.enabled
   }
   NSettingsGroup {
-    visible: CompositorService.isNiri && Settings.data.wallpaper.enabled
+    visible: CompositorUi.isNiri && Settings.data.wallpaper.enabled
     Layout.fillWidth: true
 
     NToggle {

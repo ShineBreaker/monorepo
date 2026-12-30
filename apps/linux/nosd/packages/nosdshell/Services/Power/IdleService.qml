@@ -1,9 +1,9 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Compositor
 import qs.Services.UI
 
 /**
@@ -105,7 +105,7 @@ Singleton {
       return;
     _screenOffActive = false;
     Logger.i("IdleService", "Restoring monitors (DPMS on)");
-    CompositorService.turnOnMonitors();
+    NosdCore.call("compositor.power_on_monitors", {});
 
     if (Settings.data.idle.resumeScreenOffCommand) {
       Logger.i("IdleService", "Executing screen-off resume command");
@@ -197,7 +197,7 @@ Singleton {
     if (stage === "screenOff") {
       if (Settings.data.idle.screenOffCommand)
         Quickshell.execDetached(["sh", "-c", Settings.data.idle.screenOffCommand]);
-      CompositorService.turnOffMonitors();
+      NosdCore.call("compositor.power_off_monitors", {});
       root._screenOffActive = true;
       root.screenOffRequested();
     } else if (stage === "lock") {
@@ -211,9 +211,9 @@ Singleton {
       if (Settings.data.idle.suspendCommand)
         Quickshell.execDetached(["sh", "-c", Settings.data.idle.suspendCommand]);
       if (Settings.data.general.lockOnSuspend) {
-        CompositorService.lockAndSuspend();
+        SessionActions.lockAndSuspend();
       } else {
-        CompositorService.suspend();
+        SessionActions.suspend();
       }
       root.suspendRequested();
     } else {

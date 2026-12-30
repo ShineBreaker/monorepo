@@ -319,7 +319,7 @@ Item {
       return;
     }
 
-    CompositorService.launchDesktopEntry(app);
+    CompositorUi.launchDesktopEntry(app);
   }
 
   // Volunteer this scene for DebugService dumps/destruction watches
@@ -695,7 +695,7 @@ Item {
               onCollapsingChanged: _dropIfDone()
               function _dropIfDone() {
                 if (collapsing && longLen_ <= 0)
-                  dockRoot._dropDockRow(rkey);
+                  Qt.callLater(() => dockRoot._dropDockRow(rkey));
               }
 
               // Lifecycle presentation (DESIGN §1.7 app-strip recipe, same as

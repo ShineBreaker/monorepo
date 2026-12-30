@@ -238,7 +238,7 @@ Singleton {
   // the quality layer, this bound is the memory guard, and it still applies
   // when useOriginalImages or a missing ImageMagick skips the disk cache.
   function wallpaperDecodeSize(screenName, logicalWidth, logicalHeight) {
-    const scale = CompositorService.getDisplayScale(screenName);
+    const scale = CompositorUi.getDisplayScale(screenName);
     return Qt.size(Math.max(1, Math.round(logicalWidth * scale)), Math.max(1, Math.round(logicalHeight * scale)));
   }
 

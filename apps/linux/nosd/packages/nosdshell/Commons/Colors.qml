@@ -488,8 +488,8 @@ Singleton {
 
   // True when the compositor-side blur path is enabled (controls mask alpha).
   // DESIGN §1.2: the setting alone is not enough, the compositor must also
-  // advertise ext-background-effect-v1 (probed once at startup, §4.1).
-  readonly property bool blurActive: Settings.data.general.enableBlurBehind && CompositorService.blurSupported && !PowerProfileService.performanceMode
+  // advertise ext-background-effect-v1 (published in compositor.state, §4.1).
+  readonly property bool blurActive: Settings.data.general.enableBlurBehind && CompositorUi.blurSupported && !PowerProfileService.performanceMode
   // Dark/light mode source of truth, same as the scheme system.
   readonly property bool shellIsDark: Settings.data.colorSchemes.darkMode
 
