@@ -1,6 +1,6 @@
 # User Guide
 
-> **拆分说明**：DSH WebKit6 主窗口、DSH 外观插件与 `[main_window]`/`[theme]` 配置已迁至独立项目 [`dsh-glance`](../dsh-glance/GUIDE.md)（`~/.config/dsh-glance`）。本文中涉及内置 WebKit 主窗口/插件的段落为历史说明；bot-glance 现在将 `--open-main` / `--open-session` 与 Quick Prompt/提醒条跳转统一转为 `dsh://open` / `dsh://session/<id>` 深链，交给 `[dsh].frontend` 配置的前端（当前仅 `dsh-glance`）。
+> **拆分说明**：DSH WebKit6 主窗口、DSH 外观插件与 `[main_window]`/`[theme]` 配置已迁至独立项目 [`dsh-glance`](../dsh-glance/GUIDE.md)（`~/.config/dsh-glance`）。本文中涉及内置 WebKit 主窗口/插件的段落为历史说明；bot-glance 默认唤起官方 DeepSeek Harness Desktop，需要按会话跳转时可在「通用」里选择 `dsh-glance`。
 
 
 This guide covers installation, first-run onboarding, multi-backend usage (DSH and Alma), DSH authentication, daily desktop companion controls, the native settings center, CLI commands, and Wayland compositor integration.
@@ -46,8 +46,8 @@ Packaged binaries run directly in a normal shell without `guix shell`. The packa
 `bot-glance` starts as a resident desktop companion and does not launch an onboarding wizard. It remains usable without an enabled backend. Use `bot-glance --open-settings` for backend setup, desktop-pet assets and interaction preferences.
 
 - Configure DSH service/authentication in the native **Backends & Plugins** page. The app accepts a pasted launch URL and stores it with private file permissions; it can also read the DSH frontend's shared launch URL when available.
-- Open the DSH workspace with `bot-glance --open-main`; the external `dsh-glance` application owns its WebKit window and connection UI. `--open-session <id>` dispatches a `dsh://session/<id>` link when the frontend is available.
-- The separate `dsh-glance` project owns DSH appearance settings and its plugins. `bot-glance` only ships the Alma bridge plugin.
+- **General → DSH frontend** selects which app `bot-glance --open-main` opens. By default, install DeepSeek Harness Desktop and make `deepseek-harness` available on `PATH`. Desktop 0.4.0-rc.1 opens its main window even for `--open-session <id>`; it does not support session links. Choose `dsh-glance` for direct session navigation. Existing explicit selections take precedence over the default.
+- The frontend runs separately from the `dsh web` bridge. Selecting Desktop does not change the bridge endpoint, enable DSH or install plugins. The optional `dsh-glance` project owns its WebKit appearance settings and plugins.
 - The separate `ui-state` file stores the desktop companion's one-time widget hint; it does not contain onboarding completion state.
 
 
@@ -91,7 +91,7 @@ Quick Prompt and Big Bang stay attached to the same pet when switching between t
 ### Session Notifications (Toasts)
 - **Needs input / Error**: Sticky native toast beside the companion until dismissed or clicked.
 - **Done**: Auto-dismisses after `widget.done_toast_secs` (default `6` seconds; `0` disables).
-- Clicking a DSH toast opens the main window and jumps straight to that session. Clicking an Alma toast opens the Alma desktop window on that thread through the registered `alma://thread/<id>` URL scheme (with no thread id it only brings Alma to the front). The URI is launched through the GDK app launch context, which obtains a standard Wayland `xdg-activation` token from the last input serial (or an X11 startup ID); `xdg-open` is kept as a fallback. Because Alma's asynchronous single-instance dispatch drops the token before focusing, bot-glance also activates the Alma window through the standard `zwlr_foreign_toplevel_manager_v1` Wayland protocol (supported by niri, sway, Hyprland/wlroots and other compositors), with no compositor-specific CLI. The Quick Prompt open button follows the selected target: an Alma Bot opens Alma's window/thread, while a DSH target opens the DSH main window when available.
+- Clicking a DSH toast opens the official main window or jumps to that session in `dsh-glance`, depending on the selected frontend. Clicking an Alma toast opens the Alma desktop window on that thread through the registered `alma://thread/<id>` URL scheme (with no thread id it only brings Alma to the front). The URI is launched through the GDK app launch context, which obtains a standard Wayland `xdg-activation` token from the last input serial (or an X11 startup ID); `xdg-open` is kept as a fallback. Because Alma's asynchronous single-instance dispatch drops the token before focusing, bot-glance also activates the Alma window through the standard `zwlr_foreign_toplevel_manager_v1` Wayland protocol (supported by niri, sway, Hyprland/wlroots and other compositors), with no compositor-specific CLI. The Quick Prompt open button follows the selected target: an Alma Bot opens Alma's window/thread, while a DSH target opens the DSH main window when available.
 
 ### Settings Center
 `bot-glance --open-settings` (or *Settings* in the tray/context menu) spawns `bot-glance-ui` with **four focused flat pages** (880×640 default, 680×500 minimum, `destroy()` on close and process exit 5 s later). It does not depend on WebKit and works without any enabled backend:
@@ -99,12 +99,12 @@ Quick Prompt and Big Bang stay attached to the same pet when switching between t
 - **Connections**: status cards for Alma and DSH with official brand marks, status pills, live toggle switches, endpoint/launch-URL configuration, plugin install/update/resync/uninstall actions, and the default Quick Prompt target.
 - **Companion**: desktop form cards (desktop pet / minimal badge / hidden), installed character thumbnails, native Rust `dsh-pet` v0.4.14 download/update, pet layer (`Above regular windows` / `Above fullscreen windows`), custom lines JSON picker with valid template export, badge size/opacity/custom icon, plus interaction thresholds (long-press drag, completion toast duration) and DSH session defaults.
 - **Quotas**: balance switch, source selection (Magpie / AI UsageBar; Magpie URL hidden when AI UsageBar is chosen), preloaded live reading bar with warning/error coloring, display target, threshold list, and any-empty / all-empty / refill switches.
-- **General**: instant live language switching (**简体中文** / **English** / **跟随系统**), DSH startup toggle, config/log paths, attribution, and one-click copy diagnostics. `UiConfig::default()` sets `ui.language = "zh-CN"`, and `BOT_GLANCE_LANG` overrides the configured value at runtime.
+- **General**: instant live language switching (**简体中文** / **English** / **跟随系统**), DSH frontend selector and startup toggle, config/log paths, attribution, and one-click copy diagnostics. `UiConfig::default()` sets `ui.language = "zh-CN"`, and `BOT_GLANCE_LANG` overrides the configured value at runtime.
 
 ### Main Window & System Tray
 - **DSH frontend (conditional)**: `--open-main`, `--open-session`, prompt navigation and toast clicks dispatch `dsh://` links to the configured frontend when DSH is enabled and that frontend is supported. The `dsh-glance` application owns the WebKit window and its shortcuts; `bot-glance` has no WebKit runtime dependency. Unavailable frontends fall back to the backend settings page.
 - **System tray**: Right-click **BOT Glance → Reset companion position** to restore all active pets to their initial positions or the badge to the bottom right. This does not open DSH, change hidden mode or clear inactive pets’ positions. The tray also offers Quick prompt, Big Bang, Settings, Reload configuration, Reconnect and Quit. Open DSH frontend is conditional.
-- **Colors & theme**: DSH workspace appearance is configured in dsh-glance. Native bot-glance surfaces use the system GTK theme.
+- **Colors & theme**: Each external DSH frontend controls its own appearance. Native bot-glance surfaces use the system GTK theme.
 
 ## Terminal UI (`dsh-tui`)
 
@@ -118,7 +118,7 @@ Repeated invocations route over the fast Unix socket (`control.sock`, `<2 ms`, z
 bot-glance                      # Start background daemon and show desktop companion
 bot-glance --open-settings      # Open the 4-page Settings Center (Connections / Companion / Quotas / General)
 bot-glance --open-main          # Launch the configured DSH frontend (falls back to backend settings when unavailable)
-bot-glance --open-session <ID>  # Launch the DSH frontend at a session (same fallback as --open-main)
+bot-glance --open-session <ID>  # Open the official window or jump to <ID> in dsh-glance
 bot-glance --toggle-prompt      # Toggle the Quick Prompt panel (great for keybindings)
 bot-glance --big-bang           # Open Big Bang word/sentence splitter from clipboard
 bot-glance --status             # Print connection, DSH frontend, and companion diagnostics

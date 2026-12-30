@@ -1,73 +1,119 @@
-//! 可配置的 DSH 前端启动器：所有交互统一生成 `dsh://` 深链并交给选定的前端。
-//!
-//! 目前只适配 `dsh-glance`：`dsh://open` 兼容上游，`dsh://session/<id>` 由 dsh-glance
-//! 的 DSH 插件扩展。前端选择保存在 `[dsh].frontend`，以后可以在这里扩展更多实现。
+//! DSH 前端启动器：官方桌面版只支持打开主窗口，dsh-glance 另支持会话深链。
 
-use crate::i18n;
+use crate::{dsh_link, i18n};
+pub use bot_glance_dsh_adapter::DESKTOP_FRONTEND as DESKTOP;
+use std::ffi::OsString;
 use std::process::{Command, Stdio};
 
-/// 当前支持的 DSH 前端 id 列表。
-pub const SUPPORTED: &[&str] = &["dsh-glance"];
+pub const GLANCE: &str = "dsh-glance";
+pub const SUPPORTED: &[&str] = &[DESKTOP, GLANCE];
 
 pub fn supports(frontend: &str) -> bool {
-    SUPPORTED.contains(&frontend.trim())
+    SUPPORTED.contains(&frontend)
 }
 
-fn command_for(frontend: &str) -> Option<std::ffi::OsString> {
-    match frontend.trim() {
-        "dsh-glance" => {
-            Some(std::env::var_os("DSH_GLANCE_BIN").unwrap_or_else(|| "dsh-glance".into()))
+fn command_for(
+    frontend: &str,
+    session_id: Option<&str>,
+    env_value: impl FnOnce(&str) -> Option<OsString>,
+) -> Option<Command> {
+    let (binary, key, uri) = match frontend {
+        DESKTOP => {
+            if session_id.is_some() {
+                log::warn!("DeepSeek Harness Desktop does not support session links; opening only the main window");
+            }
+            (
+                "deepseek-harness",
+                "DEEPSEEK_HARNESS_BIN",
+                dsh_link::open_uri(),
+            )
         }
-        _ => None,
-    }
+        GLANCE => (
+            GLANCE,
+            "DSH_GLANCE_BIN",
+            session_id.map_or_else(dsh_link::open_uri, dsh_link::session_uri),
+        ),
+        _ => return None,
+    };
+    let mut command = Command::new(env_value(key).unwrap_or_else(|| binary.into()));
+    command
+        .arg(uri)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    Some(command)
 }
 
-/// 用配置的 DSH 前端打开一个 `dsh://` URI；失败时返回本地化错误文本。
-pub fn launch(frontend: &str, uri: &str) -> Result<(), String> {
-    let Some(program) = command_for(frontend) else {
+/// 按前端能力打开主窗口或会话；失败时返回本地化错误文本。
+pub fn launch(frontend: &str, session_id: Option<&str>) -> Result<(), String> {
+    let Some(mut command) = command_for(frontend, session_id, |key| std::env::var_os(key)) else {
         return Err(i18n::t_args(
             "core.dsh_frontend.unsupported",
             &[("frontend", frontend)],
         ));
     };
-    let mut child = Command::new(&program)
-        .arg(uri)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| {
-            i18n::t_args(
-                "core.dsh_frontend.open_failed",
-                &[("frontend", frontend), ("reason", &error.to_string())],
-            )
-        })?;
+    let mut child = command.spawn().map_err(|error| {
+        i18n::t_args(
+            "core.dsh_frontend.open_failed",
+            &[("frontend", frontend), ("reason", &error.to_string())],
+        )
+    })?;
     std::thread::spawn(move || {
-        let _ = child.wait();
+        if let Err(error) = child.wait() {
+            log::warn!("cannot wait for DSH frontend: {error}");
+        }
     });
     Ok(())
 }
 
-pub fn open_uri(frontend: &str) -> Result<(), String> {
-    launch(frontend, &bot_glance_dsh_adapter::dsh_link::open_uri())
-}
-
-pub fn open_session(frontend: &str, session_id: &str) -> Result<(), String> {
-    launch(
-        frontend,
-        &bot_glance_dsh_adapter::dsh_link::session_uri(session_id),
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{command_for, supports};
+    use super::*;
+    use std::ffi::OsStr;
 
     #[test]
-    fn only_dsh_glance_is_supported_for_now() {
-        assert!(supports("dsh-glance"));
-        assert!(!supports("deepseek-harness-desktop"));
-        assert!(command_for("dsh-glance").is_some());
-        assert!(command_for("other").is_none());
+    fn desktop_only_opens_the_main_window() {
+        for session in [None, Some("private/session?x=1")] {
+            let command = command_for("deepseek-harness-desktop", session, |_| None).unwrap();
+            assert_eq!(command.get_program(), OsStr::new("deepseek-harness"));
+            assert!(command.get_args().eq([OsStr::new("dsh://open")]));
+        }
+    }
+
+    #[test]
+    fn glance_opens_the_main_window_or_an_encoded_session() {
+        for (session, uri) in [
+            (None, "dsh://open"),
+            (Some("a/b ?#"), "dsh://session/a%2Fb%20%3F%23"),
+        ] {
+            let command = command_for("dsh-glance", session, |_| None).unwrap();
+            assert_eq!(command.get_program(), OsStr::new("dsh-glance"));
+            assert!(command.get_args().eq([OsStr::new(uri)]));
+        }
+    }
+
+    #[test]
+    fn overrides_replace_only_the_selected_executable() {
+        for (frontend, key, uri) in [
+            (DESKTOP, "DEEPSEEK_HARNESS_BIN", "dsh://open"),
+            (GLANCE, "DSH_GLANCE_BIN", "dsh://session/abc"),
+        ] {
+            assert!(supports(frontend));
+            let command = command_for(frontend, Some("abc"), |name| {
+                assert_eq!(name, key);
+                Some("/custom path/desktop".into())
+            })
+            .unwrap();
+            assert_eq!(command.get_program(), OsStr::new("/custom path/desktop"));
+            assert!(command.get_args().eq([OsStr::new(uri)]));
+        }
+    }
+
+    #[test]
+    fn unknown_frontends_are_not_commands() {
+        for frontend in ["deepseek-harness", "other", "dsh-glance --flag"] {
+            assert!(!supports(frontend));
+            assert!(command_for(frontend, None, |_| None).is_none());
+        }
     }
 }

@@ -1,6 +1,6 @@
 # `bot-glance` 工程规格说明书（SPEC）
 
-> **实现现状（优先于历史章节）**：DSH WebKit6 前端已拆分为独立顶层项目 `apps/agents/dsh-glance/`（规格见 [`../dsh-glance/SPEC.md`](../dsh-glance/SPEC.md)），外观插件、`[main_window]`/`[theme]` 配置与 `~/.config/dsh-glance` 一并迁出。`bot-glance` 现在只保留桌宠/徽章、托盘、Quick Prompt、通知与多后端运行时，不再包含 WebKit6、`dsh-webview` feature 或主窗口代码；`--open-main` / `--open-session <id>` 与所有「打开 DSH 前端」入口统一生成 `dsh://open` / `dsh://session/<id>` 深链，交给 `[dsh].frontend` 配置的前端（目前仅适配 `dsh-glance`）。
+> **实现现状（优先于历史章节）**：DSH WebKit6 前端已拆分为独立顶层项目 `apps/agents/dsh-glance/`（规格见 [`../dsh-glance/SPEC.md`](../dsh-glance/SPEC.md)），外观插件、`[main_window]`/`[theme]` 配置与 `~/.config/dsh-glance` 一并迁出。`bot-glance` 现在只保留桌宠/徽章、托盘、Quick Prompt、通知与多后端运行时，不再包含 WebKit6、`dsh-webview` feature 或主窗口代码；`--open-main` / `--open-session <id>`、托盘、桌宠、快捷输入与提醒条由 `[dsh].frontend` 统一分流。默认 `deepseek-harness-desktop` 调用 `deepseek-harness dsh://open`，官方版 0.4.0-rc.1 只唤起窗口，不传会话 ID；可选 `dsh-glance` 另支持 `dsh://session/<id>`。
 >
 > 此外，Cargo Workspace 拆包、原生六页设置中心、多后端（DSH + Alma）与 Alma 桌宠桥接已落地；旧 `--tui` 形态拆分为独立顶层项目 [`apps/agents/dsh-tui/`](../../apps/agents/dsh-tui/README.md)，规格见 [`../dsh-tui/SPEC.md`](../dsh-tui/SPEC.md)。
 
@@ -10,7 +10,7 @@
 
 - **项目与可执行文件名称**：`bot-glance`
 - **工作目录**：当前目录（`.`），假设执行前已 `cd` 至项目根目录。
-- **核心定位**：连接本机已安装并运行的 DeepSeek Harness（DSH）`dsh web` 服务的**极轻量原生桌面伴侣与 WebView 壳**。DSH Desktop 的 Host 只接受其壳进程经父子 IPC 下发的私有凭据，第三方进程没有原生接入方式，不在支持范围内。
+- **核心定位**：连接本机已安装并运行的 DeepSeek Harness（DSH）`dsh web` 服务的**极轻量原生桌面伴侣与 WebView 壳**。DSH Desktop 的 Host 只接受其壳进程经父子 IPC 下发的私有凭据，第三方进程不连接该私有 Host；唤起官方前端与连接 `dsh web` 是独立操作。
 - **核心设计准则**：
   1. **原生悬浮窗零 WebView（极致轻量）**：常驻桌面的悬浮挂件（桌宠形态）完全用原生 GTK4 + `gtk4-layer-shell` 实现，**绝不加载 WebKit**。仅运行悬浮窗时目标常驻内存 ~20–40MB（徽章回退形态；原生桌宠循环播放动画时按 M9 验收的实测口径）。
   2. **主窗口按需加载 + 空闲销毁**：完整 DSH WebUI（含插件生态）由主窗口内的 `webkit6::WebView` 承载，绝不重绘 DSH 界面。WebView 仅在主窗口首次打开时延迟创建；主窗口关闭后**不立即销毁**，而是隐藏并启动空闲计时器（默认 **10 分钟 / 600 秒**，可通过配置开关控制），超时后彻底销毁 WebView 释放 ~423MB WebKit 进程内存。
@@ -614,7 +614,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
  启动只按 `dsh.open_on_startup`（默认 `false`）决定是否启动配置的 DSH 前端；不会因旧引导状态强制启动。DSH 的 WebKit 主窗口、快捷键和首次连接向导归独立 `dsh-glance` 所有；Alma 在 `bot-glance` 设置中心配置。
  Quick Prompt 顶部有 Bot 切换芯片：默认「跟随最近活跃 Bot」，也可固定某个 `backend · bot`；后端停用后固定目标自动退回“跟随最近活跃”；无启用后端时显示空态并可打开后端设置页。工作区目标由适配器声明；内置 DSH workspace 仍经 DSH bridge，其他目标经 `BackendManager` 通用分派。芯片旁的「打开对应窗口」按钮支持 Alma 深链与 DSH 前端；当前固定或最近目标没有可用 launcher 时隐藏入口，不打开其他后端；只有没有目标时才取首个可用窗口。
  托盘菜单：设置中心、快捷输入、立即重连、退出；“打开 DSH 前端”仅在 `dsh_main_available()` 时显示。桌宠/徽章右键菜单同样按条件显示该入口，并包含设置中心、大爆炸、快捷输入、重连、动作/显示、重载配置、关于、退出（桌宠另有睡觉/起来与重置位置）；DS-Bot 绑定（`pet.ds_bot_enabled` 且 `pet.ds_bot_id` 非空）时隐藏“新建对话”。
- DSH 前端窗口生命周期与 `dsh-glance` 的配置和实现一致；`bot-glance` 只保留 `dsh.open_on_startup` 启动偏好，默认值以 `config.rs` 为准。
+ 窗口生命周期由所选外部前端负责。`bot-glance` 在通用页管理 `dsh.frontend` 与 `dsh.open_on_startup`；已有配置中的显式前端选择保留，切换不主动打开窗口。
 
 ### 9.5 里程碑与文档状态
 

@@ -1,12 +1,11 @@
-//! 设置页 4：「通用」—— 即时生效语言切换、启动行为、路径目录、诊断信息复制与关于。
-//!
-//! 去掉了只有唯一选项 `dsh-glance` 的无意义下拉框；切换语言立即刷新界面无需重启。
+//! 设置页 4：「通用」—— 即时生效语言切换、DSH 前端与启动行为、路径目录、诊断信息复制与关于。
 
 use super::SettingsEditor;
 use super::{page_header, save_config_update, section_card, setting_row, wrap_scroll};
 use crate::icons::{self, Icon};
 use bot_glance_core::i18n;
 use bot_glance_shared::config;
+use bot_glance_shared::dsh_frontend;
 use bot_glance_shared::logging;
 use bot_glance_shared::pet::menu;
 use gtk4::gdk;
@@ -59,6 +58,39 @@ pub(super) fn build(client: &SettingsEditor, on_language_changed: Rc<dyn Fn()>) 
     let sep = Separator::new(Orientation::Horizontal);
     sep.add_css_class("bg-divider");
     prefs_card.append(&sep);
+
+    let frontend_seg = GtkBox::new(Orientation::Horizontal, 2);
+    frontend_seg.add_css_class("bg-segmented");
+    let desktop = gtk4::ToggleButton::with_label(&i18n::t("wt.settings.dsh_frontend_desktop"));
+    let glance = gtk4::ToggleButton::with_label(&i18n::t("wt.settings.dsh_frontend_glance"));
+    glance.set_group(Some(&desktop));
+    for (id, button) in [
+        (dsh_frontend::DESKTOP, desktop),
+        (dsh_frontend::GLANCE, glance),
+    ] {
+        if cfg.dsh.frontend == id {
+            button.set_active(true);
+            button.add_css_class("is-active");
+        }
+        let client = client.clone();
+        button.connect_toggled(move |button| {
+            if !button.is_active() {
+                button.remove_css_class("is-active");
+            } else if save_config_update(&client, |c| c.dsh.frontend = id.to_owned()).is_ok() {
+                button.add_css_class("is-active");
+            }
+        });
+        frontend_seg.append(&button);
+    }
+    prefs_card.append(&setting_row(
+        &i18n::t("wt.settings.dsh_frontend_title"),
+        &frontend_seg,
+    ));
+    let help = Label::new(Some(&i18n::t("wt.settings.dsh_frontend_help")));
+    help.add_css_class("bg-secondary");
+    help.set_wrap(true);
+    help.set_xalign(0.0);
+    prefs_card.append(&help);
 
     // 启动时打开 DSH 前端
     let startup_sw = Switch::new();

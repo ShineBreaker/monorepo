@@ -53,6 +53,9 @@ const DSH_PROFILE: &str = "web";
 /// 随包 DSH 插件目录名（开发检出）。
 const DSH_PLUGIN_DIR_NAME: &str = "bot-glance-dsh-plugin";
 
+/// 官方桌面前端的配置标识，不是可执行文件名。
+pub const DESKTOP_FRONTEND: &str = "deepseek-harness-desktop";
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct DshConfig {
@@ -61,7 +64,7 @@ pub struct DshConfig {
     pub home: PathBuf,
     pub retry_max_attempts: usize,
     pub retry_step_secs: u64,
-    /// 打开 DSH 前端时使用的实现 id；目前只支持 "dsh-glance"。
+    /// 打开 DSH 前端时使用的实现 id。
     pub frontend: String,
     /// 启动 bot-glance 时是否自动拉起配置的 DSH 前端。
     pub open_on_startup: bool,
@@ -77,7 +80,7 @@ impl Default for DshConfig {
                 .unwrap_or_else(|| PathBuf::from("~/.dsh")),
             retry_max_attempts: crate::retry::MAX_RETRIES,
             retry_step_secs: crate::retry::RETRY_STEP_SECS,
-            frontend: "dsh-glance".to_owned(),
+            frontend: DESKTOP_FRONTEND.to_owned(),
             open_on_startup: false,
         }
     }

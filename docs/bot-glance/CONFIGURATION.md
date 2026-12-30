@@ -1,17 +1,21 @@
 # Configuration & Plugin Reference
 
-`bot-glance` stores its configuration in `${XDG_CONFIG_HOME:-~/.config}/bot-glance/config.toml` (the desktop app auto-creates it with defaults on first launch; the standalone `dsh-tui` reads its own `~/.config/dsh-tui/config.toml`). You can edit it directly or use the native settings center (`bot-glance --open-settings`, four pages). DSH workspace appearance is configured in the separate `dsh-glance` project.
+`bot-glance` stores its configuration in `${XDG_CONFIG_HOME:-~/.config}/bot-glance/config.toml` (the desktop app auto-creates it with defaults on first launch; the standalone `dsh-tui` reads its own `~/.config/dsh-tui/config.toml`). You can edit it directly or use the native settings center (`bot-glance --open-settings`, four pages). Each DSH frontend owns its window appearance.
 
 ## `config.toml` Reference
 
-### `[dsh]` — DSH Service Connection
+### `[dsh]` — DSH Service Connection & Frontend
 
 | Key | Type & Default | Effective | Notes |
 | :--- | :--- | :--- | :--- |
 | `url` | string (`"http://127.0.0.1:3080/"`) | Immediate after reload | HTTP/HTTPS base URL (no userinfo or `#fragment`). Overridden by `DSH_URL`. |
 | `home` | string (`"~/.dsh"`) | Immediate after reload | DSH data directory (`~` expanded). Overridden by `DSH_HOME`. |
+| `frontend` | string (`"deepseek-harness-desktop"`) | Next open after reload | **General → DSH frontend**. The official `deepseek-harness` executable receives `dsh://open` only. Select `"dsh-glance"` for `dsh://session/<id>` navigation. Explicit settings survive upgrades. |
+| `open_on_startup` | bool (`false`) | Next start | Open the selected frontend when the daemon starts with the DSH backend enabled. |
 | `retry_max_attempts` | int (`5`) | Read-only | Fixed at 5 network retries. |
 | `retry_step_secs` | int (`5`) | Read-only | Linear backoff step (`5s`, `10s`, `15s`, `20s`, `25s`). |
+
+The daemon starts the selected executable directly, independently of the system `dsh://` handler. If it is not on `PATH`, set `DEEPSEEK_HARNESS_BIN` (Desktop) or `DSH_GLANCE_BIN` (dsh-glance) to the executable path in the daemon's environment. Do not include arguments. To follow the current default on upgrade, omit `frontend` from `[dsh]`.
 
 ### `[main_window]` / `[theme]` — moved to `dsh-glance`
 
@@ -81,7 +85,7 @@ Resolution precedence (highest to lowest):
 2. `[ui].language` in `config.toml` (missing/legacy configs default to `"zh-CN"`).
 3. Automatic detection (only when the active setting is `"auto"`):
    - **Native Rust UI**: checks `LC_ALL` → `LC_MESSAGES` → `LANG` → colon-separated `LANGUAGE`.
-   - DSH frontend locale selection is owned by dsh-glance and documented there.
+   - Each external DSH frontend manages its own locale.
 4. Fallback: `"zh-CN"`.
 
 Machine-readable diagnostic output (`bot-glance --status` and debug heartbeats) stays in English regardless of `ui.language` (embedded failure reasons follow the active locale and remain token-redacted).
