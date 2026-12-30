@@ -440,13 +440,22 @@ pub fn play_click_sound(enabled: bool, roots: &bot_glance_core::pet::PetRoots) {
         return;
     };
     // 允许短音效自然重叠，但音频服务卡住时也不能无限积累线程或子进程。
-    if ACTIVE_SOUNDS
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-            (n < 3).then_some(n + 1)
-        })
-        .is_err()
-    {
-        return;
+    // 用 compare_exchange 自旋而不是 `fetch_update`：后者在新版 Rust 已改名
+    // `try_update`，而本地 Guix Rust 1.98 还没有该名字，跨版本保持可用。
+    let mut active = ACTIVE_SOUNDS.load(Ordering::Relaxed);
+    loop {
+        if active >= 3 {
+            return;
+        }
+        match ACTIVE_SOUNDS.compare_exchange_weak(
+            active,
+            active + 1,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => break,
+            Err(actual) => active = actual,
+        }
     }
     let slot = SoundSlot;
     if let Err(err) = thread::Builder::new()
