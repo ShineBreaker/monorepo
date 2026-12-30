@@ -266,6 +266,7 @@ ColumnLayout {
     TemplateGrid {
       visible: root.searching || root.showOnlyActive
       items: root.filteredTemplates
+      bounded: true
     }
 
     NHeader {
@@ -348,6 +349,7 @@ ColumnLayout {
         objectName: "templatesNotInstalledGrid"
         items: root.notInstalledTemplates
         dimmed: true
+        bounded: true
       }
     }
 
@@ -359,70 +361,114 @@ ColumnLayout {
     }
   }
 
-  // 模板格：平铺时的单格。已安装/未安装两个区共用；未安装区降不透明度。
-  component TemplateGrid: GridLayout {
+  // 模板格：虚拟化网格。已安装/未安装两个区共用；未安装区降不透明度。
+  component TemplateGrid: GridView {
+    id: templateGrid
     property var items: []
     property bool dimmed: false
+    // 百项级清单启用受限视口 + 内部滚动虚拟化；常显小列表保持整页滚动零回归。
+    property bool bounded: false
+    readonly property int gap: Style.marginXS
+    readonly property int columns: Math.max(2, Math.floor(width / (170 * Style.uiScaleRatio)))
 
     Layout.fillWidth: true
-    columns: Math.max(2, Math.floor(width / (170 * Style.uiScaleRatio)))
-    rowSpacing: Style.marginXS
-    columnSpacing: Style.marginXS
+    Layout.preferredHeight: bounded ? Math.min(contentHeight, Style.settingsListHeight * 2) : contentHeight
+    clip: true
+    cellWidth: Math.max(1, width / columns)
+    cellHeight: Style.settingsRowHeight + gap
+    cacheBuffer: Math.round(320 * Style.uiScaleRatio)
+    boundsBehavior: Flickable.StopAtBounds
+    interactive: bounded && contentHeight > height
+    model: items
 
-    Repeater {
-      model: items
+    ScrollBar.vertical: ScrollBar {
+      id: templateScrollBar
+      parent: templateGrid
+      x: templateGrid.mirrored ? 0 : templateGrid.width - width
+      y: 0
+      height: templateGrid.height
+      policy: ScrollBar.AsNeeded
+      interactive: templateGrid.contentHeight > templateGrid.height
 
-      delegate: Rectangle {
-        id: templateCell
-        Layout.fillWidth: true
-        implicitHeight: Style.settingsRowHeight
-        opacity: dimmed ? 0.55 : 1.0 // nosd:raw-ok 未安装区的降档是固定的视觉语义，不是交互态
+      contentItem: Rectangle {
+        implicitWidth: Style.scrollbarHandleWidth
+        implicitHeight: Style.scrollbarHandleMinSize
+        radius: Style.radiusMicro
+        color: templateScrollBar.pressed ? Colors.overlay("press") : templateScrollBar.hovered ? Colors.overlay("checked") : Colors.overlay("indicator")
+        opacity: templateScrollBar.policy === ScrollBar.AlwaysOn ? 1.0 : templateGrid.contentHeight > templateGrid.height ? ((Settings.data.ui.scrollbarAlwaysVisible || templateScrollBar.active || templateScrollBar.hovered) ? 1.0 : 0.0) : 0.0
 
-        required property int index
-        required property var modelData
-        readonly property bool isActive: root.isTemplateActive(modelData.id)
-
-        radius: Style.radiusItem
-        color: cellHover.hovered ? Colors.overlay("checked") : Colors.overlay("strong")
-
-        RowLayout {
-          anchors.fill: parent
-          anchors.leftMargin: Style.settingsRowPaddingH
-          anchors.rightMargin: Style.settingsRowPaddingH
-          spacing: Style.marginS
-
-          NText {
-            text: templateCell.modelData.name
-            pointSize: Style.fontSizeS
-            color: Colors.onShell
-            elide: Text.ElideRight
-            Layout.fillWidth: true
-          }
-
-          NIcon {
-            icon: "check"
-            pointSize: Style.fontSizeL
-            color: Colors.accent
-            visible: templateCell.isActive
+        Behavior on opacity {
+          NAnim {
+            duration: Style.motionPointer
+            curve: "swift"
           }
         }
+      }
 
-        HoverHandler {
-          id: cellHover
-          onHoveredChanged: {
-            if (hovered && templateCell.modelData.tooltip) {
-              TooltipService.show(templateCell, templateCell.modelData.tooltip, "bottom");
-            } else {
-              TooltipService.hide();
-            }
+      background: Rectangle {
+        implicitWidth: Style.scrollbarHandleWidth
+        implicitHeight: Style.scrollbarHandleMinSize
+        color: "transparent"
+        opacity: templateScrollBar.policy === ScrollBar.AlwaysOn ? 0.3 : templateGrid.contentHeight > templateGrid.height ? ((Settings.data.ui.scrollbarAlwaysVisible || templateScrollBar.active || templateScrollBar.hovered) ? 0.3 : 0.0) : 0.0
+        radius: Style.radiusMicro / 2
+
+        Behavior on opacity {
+          NAnim {
+            duration: Style.motionPointer
+            curve: "swift"
           }
         }
+      }
+    }
 
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
-          onClicked: root.toggleTemplate(templateCell.modelData.id)
+    delegate: Rectangle {
+      id: templateCell
+      required property int index
+      required property var modelData
+      readonly property bool isActive: root.isTemplateActive(modelData.id)
+      width: templateGrid.cellWidth - templateGrid.gap
+      height: templateGrid.cellHeight - templateGrid.gap
+      opacity: templateGrid.dimmed ? 0.55 : 1.0 // nosd:raw-ok 未安装区的降档是固定的视觉语义，不是交互态
+      radius: Style.radiusItem
+      color: cellHover.hovered ? Colors.overlay("checked") : Colors.overlay("strong")
+
+      RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: Style.settingsRowPaddingH
+        anchors.rightMargin: Style.settingsRowPaddingH
+        spacing: Style.marginS
+
+        NText {
+          text: templateCell.modelData.name
+          pointSize: Style.fontSizeS
+          color: Colors.onShell
+          elide: Text.ElideRight
+          Layout.fillWidth: true
         }
+
+        NIcon {
+          icon: "check"
+          pointSize: Style.fontSizeL
+          color: Colors.accent
+          visible: templateCell.isActive
+        }
+      }
+
+      HoverHandler {
+        id: cellHover
+        onHoveredChanged: {
+          if (hovered && templateCell.modelData.tooltip) {
+            TooltipService.show(templateCell, templateCell.modelData.tooltip, "bottom");
+          } else {
+            TooltipService.hide();
+          }
+        }
+      }
+
+      MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.toggleTemplate(templateCell.modelData.id)
       }
     }
   }

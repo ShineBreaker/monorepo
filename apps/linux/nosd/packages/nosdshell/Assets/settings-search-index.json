@@ -340,7 +340,7 @@
   {
     "labelKey": "bluetooth.panel.connected-devices",
     "descriptionKey": null,
-    "widget": "NSettingsGroup",
+    "widget": "NDccHead",
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
@@ -349,7 +349,7 @@
   {
     "labelKey": "bluetooth.panel.paired-devices",
     "descriptionKey": null,
-    "widget": "NSettingsGroup",
+    "widget": "NDccHead",
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
@@ -358,7 +358,7 @@
   {
     "labelKey": "bluetooth.panel.available-devices",
     "descriptionKey": null,
-    "widget": "NSettingsGroup",
+    "widget": "NDccHead",
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,

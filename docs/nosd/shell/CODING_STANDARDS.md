@@ -80,6 +80,7 @@
 | `Modules/Bar/Extras/BarWidgetLoader.qml` | 加载挂件并经 `widgetProps` 向挂件注入属性（见「QML 规则」） |
 | `Modules/Bar/Extras/FashionTile.qml` | 时尚 dock 里放不下原内容的挂件共用的一格瓦片 |
 | `Commons/Settings.getWidgetSettings()` | 按屏幕、区段和序号解析挂件实例的设置 |
+| `Modules/Panels/Bluetooth/BluetoothDeviceListModel.qml` | `bluetooth.devices` 的按组过滤增量镜像 ListModel（按地址 `setProperty`/`insert`/`remove`/`move` 同步，保留委托） |
 | `Commons/AppIdMatcher.qml` | appId 归一化、驻留判定、desktop entry 解析 |
 | `Commons/SessionActions.qml` | 电源动作分发（锁定、关机、重启等） |
 | `Commons/WorkspaceQuery.js` | 筛选属于某块屏幕的工作区 |

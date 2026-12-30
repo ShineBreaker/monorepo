@@ -151,22 +151,43 @@ SmartPanel {
           wrapMode: Text.WordWrap
         }
 
-        Repeater {
-          model: panelContent.devices.map((_, i) => i)
+        ListView {
+          id: deviceList
+          visible: panelContent.totalDevices > 0
+          Layout.fillWidth: true
+          Layout.leftMargin: Style.marginM
+          Layout.rightMargin: Style.marginM
+          Layout.preferredHeight: contentHeight
+          clip: true
+          interactive: false
+          boundsBehavior: Flickable.StopAtBounds
+          spacing: Style.marginS
+          model: panelContent.storageModel
 
           delegate: Rectangle {
             id: deviceRow
-            required property int index
-            readonly property var device: panelContent.devices[index] || null
-            readonly property string label: {
-              if (!device)
-                return "";
-              return device.label || device.model || device.device || device.key || "";
-            }
-            Layout.fillWidth: true
-            Layout.leftMargin: Style.marginM
-            Layout.rightMargin: Style.marginM
-            implicitHeight: deviceContent.implicitHeight + Style.marginS * 2
+            required property string key
+            required property string path
+            required property string device
+            required property string label
+            required property string fsType
+            required property string connectionBus
+            required property string drivePath
+            required property string mountPoint
+            required property bool mounted
+            required property real sizeBytes
+            required property real usedBytes
+            required property real availableBytes
+            required property real usedPercent
+            readonly property string displayLabel: label || device || key || ""
+            readonly property var deviceInfo: ({
+                                                 "key": key,
+                                                 "path": path,
+                                                 "device": device,
+                                                 "drivePath": drivePath
+                                               })
+            width: deviceList.width
+            height: deviceContent.implicitHeight + Style.marginS * 2
             radius: Style.radiusRow
             color: deviceHover.hovered ? Colors.overlay("hover") : "transparent"
 
@@ -189,7 +210,7 @@ SmartPanel {
                 NIcon {
                   icon: "usb"
                   pointSize: Style.fontSizeL
-                  color: deviceRow.device?.mounted ? Colors.accent : Colors.onShellSecondary
+                  color: deviceRow.mounted ? Colors.accent : Colors.onShellSecondary
                 }
 
                 ColumnLayout {
@@ -198,7 +219,7 @@ SmartPanel {
 
                   NText {
                     Layout.fillWidth: true
-                    text: deviceRow.label
+                    text: deviceRow.displayLabel
                     pointSize: Style.fontSizeM
                     font.weight: Style.fontWeightMedium
                     color: Colors.onShell
@@ -208,16 +229,13 @@ SmartPanel {
                   NText {
                     Layout.fillWidth: true
                     text: {
-                      const device = deviceRow.device;
-                      if (!device)
-                        return "";
                       const parts = [];
-                      if (device.sizeBytes > 0)
-                        parts.push(HardwareUi.formatBytes(device.sizeBytes));
-                      if (device.fsType)
-                        parts.push(String(device.fsType).toUpperCase());
-                      if (device.connectionBus)
-                        parts.push(String(device.connectionBus).toUpperCase());
+                      if (deviceRow.sizeBytes > 0)
+                        parts.push(HardwareUi.formatBytes(deviceRow.sizeBytes));
+                      if (deviceRow.fsType)
+                        parts.push(String(deviceRow.fsType).toUpperCase());
+                      if (deviceRow.connectionBus)
+                        parts.push(String(deviceRow.connectionBus).toUpperCase());
                       return parts.join(" · ");
                     }
                     pointSize: Style.fontSizeXS
@@ -227,7 +245,7 @@ SmartPanel {
                 }
 
                 NIconButton {
-                  visible: deviceRow.device?.mounted === true
+                  visible: deviceRow.mounted === true
                   icon: "folder-open"
                   baseSize: Style.baseWidgetSize * 0.8
                   tooltipText: I18n.tr("common.open")
@@ -238,17 +256,17 @@ SmartPanel {
                   colorBorder: "transparent"
                   colorBorderHover: "transparent"
                   onClicked: {
-                    const mountPoint = deviceRow.device?.mountPoint || "";
+                    const mountPoint = deviceRow.mountPoint || "";
                     if (mountPoint !== "")
                       Quickshell.execDetached(["xdg-open", mountPoint]);
                   }
                 }
 
                 NIconButton {
-                  icon: deviceRow.device?.mounted === true ? "plug-connected-x" : "plug-connected"
+                  icon: deviceRow.mounted === true ? "plug-connected-x" : "plug-connected"
                   baseSize: Style.baseWidgetSize * 0.8
                   enabled: !panelContent.busy
-                  tooltipText: deviceRow.device?.mounted === true ? I18n.tr("usb-drive.unmount") : I18n.tr("usb-drive.mount")
+                  tooltipText: deviceRow.mounted === true ? I18n.tr("usb-drive.unmount") : I18n.tr("usb-drive.mount")
                   colorBg: "transparent"
                   colorFg: Colors.onShellSecondary
                   colorBgHover: Colors.overlay("hover")
@@ -256,13 +274,13 @@ SmartPanel {
                   colorBorder: "transparent"
                   colorBorderHover: "transparent"
                   onClicked: {
-                    const device = deviceRow.device;
-                    if (!device)
+                    const target = panelContent.deviceTarget(deviceRow.deviceInfo);
+                    if (!target)
                       return;
-                    const mounted = device.mounted === true;
+                    const mounted = deviceRow.mounted === true;
                     panelContent.runAction(mounted ? "storage.unmount" : "storage.mount", {
-                      "path": panelContent.deviceTarget(device)
-                    }, mounted ? "usb-drive.unmount-failed" : "usb-drive.mount-failed");
+                                             "path": target
+                                           }, mounted ? "usb-drive.unmount-failed" : "usb-drive.mount-failed");
                   }
                 }
 
@@ -278,37 +296,33 @@ SmartPanel {
                   colorBorder: "transparent"
                   colorBorderHover: "transparent"
                   onClicked: {
-                    const device = deviceRow.device;
-                    if (!device)
+                    const target = deviceRow.drivePath || panelContent.deviceTarget(deviceRow.deviceInfo);
+                    if (!target)
                       return;
-                    const target = device.drivePath || panelContent.deviceTarget(device);
                     panelContent.runAction("storage.eject", {
-                      "path": target
-                    }, "usb-drive.eject-failed");
+                                             "path": target
+                                           }, "usb-drive.eject-failed");
                   }
                 }
               }
 
               NLinearGauge {
-                visible: deviceRow.device?.mounted === true
+                visible: deviceRow.mounted === true
                 Layout.fillWidth: true
                 Layout.preferredHeight: Style.progressTrackHeight
                 orientation: Qt.Horizontal
-                ratio: Math.max(0, Math.min(1, Number(deviceRow.device?.usedPercent || 0) / 100))
+                ratio: Math.max(0, Math.min(1, Number(deviceRow.usedPercent || 0) / 100))
                 fillColor: Colors.accent
               }
 
               NText {
-                visible: deviceRow.device?.mounted === true
+                visible: deviceRow.mounted === true
                 Layout.fillWidth: true
                 text: {
-                  const device = deviceRow.device;
-                  if (!device)
-                    return "";
                   return I18n.tr("usb-drive.used", {
-                    "size": HardwareUi.formatBytes(device.usedBytes || 0)
-                  }) + " · " + I18n.tr("usb-drive.free", {
-                    "size": HardwareUi.formatBytes(device.availableBytes || 0)
+                                   "size": HardwareUi.formatBytes(deviceRow.usedBytes || 0)
+                                 }) + " · " + I18n.tr("usb-drive.free", {
+                                                        "size": HardwareUi.formatBytes(deviceRow.availableBytes || 0)
                   });
                 }
                 pointSize: Style.fontSizeXS

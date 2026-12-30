@@ -89,110 +89,158 @@ ColumnLayout {
     Layout.preferredHeight: Style.setupWallpaperStripHeight
     visible: filteredWallpapers.length > 0
 
-    NScrollView {
-      id: galleryScroll
+    GridView {
+      id: galleryGrid
+      readonly property int thumbWidth: 120
+      readonly property int thumbHeight: 80
+
       anchors.fill: parent
-      horizontalPolicy: ScrollBar.AsNeeded
-      verticalPolicy: ScrollBar.AlwaysOff
-      edgeFade: false
-      reserveScrollbarSpace: false
+      clip: true
+      flow: GridView.FlowTopToBottom
+      cellWidth: thumbWidth + Style.marginM
+      cellHeight: height
+      cacheBuffer: Math.round(640 * Style.uiScaleRatio)
+      boundsBehavior: Flickable.StopAtBounds
+      model: filteredWallpapers
 
-      RowLayout {
-        spacing: Style.marginM
-        height: parent.height
+      ScrollBar.horizontal: ScrollBar {
+        id: galleryScrollBar
+        parent: galleryGrid
+        x: 0
+        y: galleryGrid.height - height
+        width: galleryGrid.width
+        policy: ScrollBar.AsNeeded
+        interactive: galleryGrid.contentWidth > galleryGrid.width
 
-        Repeater {
-          model: filteredWallpapers
-          delegate: Item {
-            id: thumbDelegate
-            readonly property int baseWidth: 120
-            readonly property int baseHeight: 80
-            readonly property int thumbRadius: Style.radiusPopup
-            property string cachedPath: ""
+        contentItem: Rectangle {
+          implicitWidth: Style.scrollbarHandleMinSize
+          implicitHeight: Style.scrollbarHandleWidth
+          radius: Style.radiusMicro
+          color: galleryScrollBar.pressed ? Colors.overlay("press") : galleryScrollBar.hovered ? Colors.overlay("checked") : Colors.overlay("indicator")
+          opacity: galleryScrollBar.policy === ScrollBar.AlwaysOn ? 1.0 : galleryGrid.contentWidth > galleryGrid.width ? ((Settings.data.ui.scrollbarAlwaysVisible || galleryScrollBar.active || galleryScrollBar.hovered) ? 1.0 : 0.0) : 0.0
 
-            Layout.preferredWidth: baseWidth
-            Layout.preferredHeight: baseHeight
-
-            Component.onCompleted: {
-              if (ImagingUi.initialized) {
-                ImagingUi.getThumbnail(modelData, function (path, success) {
-                  if (thumbDelegate)
-                    thumbDelegate.cachedPath = success ? path : modelData;
-                });
-              } else {
-                cachedPath = modelData;
-              }
+          Behavior on opacity {
+            NAnim {
+              duration: Style.motionPointer
+              curve: "swift"
             }
+          }
+        }
 
-            // Rounded thumbnail using NImageRounded with caching
-            NImageRounded {
-              id: thumbImage
-              anchors.fill: parent
-              imagePath: thumbDelegate.cachedPath
-              radius: thumbDelegate.thumbRadius
-              borderColor: selectedWallpaper === modelData ? Colors.mPrimary : Colors.mOutline
-              borderWidth: selectedWallpaper === modelData ? 2 : 1
-              imageFillMode: Image.PreserveAspectCrop
+        background: Rectangle {
+          implicitHeight: Style.scrollbarHandleWidth
+          color: "transparent"
+          opacity: galleryScrollBar.policy === ScrollBar.AlwaysOn ? 0.3 : galleryGrid.contentWidth > galleryGrid.width ? ((Settings.data.ui.scrollbarAlwaysVisible || galleryScrollBar.active || galleryScrollBar.hovered) ? 0.3 : 0.0) : 0.0
+          radius: Style.radiusMicro / 2
+
+          Behavior on opacity {
+            NAnim {
+              duration: Style.motionPointer
+              curve: "swift"
             }
+          }
+        }
+      }
 
-            // Loading/error state background
-            Rectangle {
-              anchors.fill: parent
-              color: Colors.overlay("idle")
-              radius: thumbDelegate.thumbRadius
-              visible: thumbImage.status === Image.Loading || thumbImage.status === Image.Error || thumbDelegate.cachedPath === ""
+      delegate: Item {
+        id: thumbDelegate
+        required property string modelData
+        readonly property int baseWidth: galleryGrid.thumbWidth
+        readonly property int baseHeight: galleryGrid.thumbHeight
+        readonly property int thumbRadius: Style.radiusPopup
+        property string cachedPath: ""
+        readonly property size decodeSize: cachedPath !== "" && cachedPath !== modelData ? Qt.size(baseHeight, baseHeight) : Qt.size(0, 0)
 
-              NIcon {
-                icon: "image"
-                pointSize: Style.fontSizeL
-                color: Colors.mOnSurfaceVariant
-                anchors.centerIn: parent
-              }
-            }
+        width: baseWidth
+        height: galleryGrid.height
 
-            NBusyIndicator {
+        Component.onCompleted: {
+          if (ImagingUi.initialized) {
+            ImagingUi.getThumbnail(modelData, function (path, success) {
+              if (thumbDelegate)
+                thumbDelegate.cachedPath = success ? path : modelData;
+            });
+          } else {
+            cachedPath = modelData;
+          }
+        }
+
+        Item {
+          id: thumbBody
+          width: thumbDelegate.baseWidth
+          height: thumbDelegate.baseHeight
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+
+          // Rounded thumbnail using NImageRounded with caching
+          NImageRounded {
+            id: thumbImage
+            anchors.fill: parent
+            imagePath: thumbDelegate.cachedPath
+            sourceSize: thumbDelegate.decodeSize
+            radius: thumbDelegate.thumbRadius
+            borderColor: selectedWallpaper === thumbDelegate.modelData ? Colors.mPrimary : Colors.mOutline
+            borderWidth: selectedWallpaper === thumbDelegate.modelData ? 2 : 1
+            imageFillMode: Image.PreserveAspectCrop
+          }
+
+          // Loading/error state background
+          Rectangle {
+            anchors.fill: parent
+            color: Colors.overlay("idle")
+            radius: thumbDelegate.thumbRadius
+            visible: thumbImage.status === Image.Loading || thumbImage.status === Image.Error || thumbDelegate.cachedPath === ""
+
+            NIcon {
+              icon: "image"
+              pointSize: Style.fontSizeL
+              color: Colors.mOnSurfaceVariant
               anchors.centerIn: parent
-              visible: thumbImage.status === Image.Loading || thumbDelegate.cachedPath === ""
-              running: visible
-              size: 18
             }
+          }
 
-            // Hover overlay
-            Rectangle {
-              anchors.fill: parent
-              radius: thumbDelegate.thumbRadius
-              color: Colors.mPrimary
-              opacity: hoverHandler.hovered ? 0.1 : 0
+          NBusyIndicator {
+            anchors.centerIn: parent
+            visible: thumbImage.status === Image.Loading || thumbDelegate.cachedPath === ""
+            running: visible
+            size: 18
+          }
+
+          // Hover overlay
+          Rectangle {
+            anchors.fill: parent
+            radius: thumbDelegate.thumbRadius
+            color: Colors.mPrimary
+            opacity: hoverHandler.hovered ? 0.1 : 0
+          }
+
+          // Selection badge
+          Rectangle {
+            visible: selectedWallpaper === thumbDelegate.modelData
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: Style.marginS
+            width: Style.checkBadgeSize
+            height: Style.checkBadgeSize
+            radius: width / 2
+            color: Colors.mPrimary
+
+            NIcon {
+              icon: "check"
+              pointSize: Style.fontSizeS
+              color: Colors.mOnPrimary
+              anchors.centerIn: parent
             }
+          }
 
-            // Selection badge
-            Rectangle {
-              visible: selectedWallpaper === modelData
-              anchors.right: parent.right
-              anchors.bottom: parent.bottom
-              anchors.margins: Style.marginS
-              width: Style.checkBadgeSize
-              height: Style.checkBadgeSize
-              radius: width / 2
-              color: Colors.mPrimary
+          HoverHandler {
+            id: hoverHandler
+          }
 
-              NIcon {
-                icon: "check"
-                pointSize: Style.fontSizeS
-                color: Colors.mOnPrimary
-                anchors.centerIn: parent
-              }
-            }
-
-            HoverHandler {
-              id: hoverHandler
-            }
-
-            TapHandler {
-              onTapped: {
-                selectedWallpaper = modelData;
-                wallpaperChanged(modelData);
-              }
+          TapHandler {
+            onTapped: {
+              selectedWallpaper = thumbDelegate.modelData;
+              wallpaperChanged(thumbDelegate.modelData);
             }
           }
         }
@@ -202,13 +250,13 @@ ColumnLayout {
     // Vertical mouse wheel scrolls the horizontal strip via contentX.
     // Item-level wheelEvent, not WheelHandler: PointerHandler wheel delivery
     // is dead on the nosdshell-background layer surface under niri (see
-    // NListView). Declared after the scroll view so it is the topmost leaf;
+    // NListView). Declared after the grid so it is the topmost leaf;
     // NoButton keeps thumbnail clicks flowing through.
     MouseArea {
       anchors.fill: parent
       acceptedButtons: Qt.NoButton
       onWheel: event => {
-        const flick = galleryScroll.contentItem;
+        const flick = galleryGrid;
         if (!flick) {
           event.accepted = false;
           return;

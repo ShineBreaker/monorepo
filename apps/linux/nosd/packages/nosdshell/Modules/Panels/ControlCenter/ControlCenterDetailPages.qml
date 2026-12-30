@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import qs.Commons
+import qs.Modules.Panels.Bluetooth
 import qs.Services.Hardware
 import qs.Services.Networking
 import qs.Services.UI
@@ -33,25 +34,9 @@ Item {
   readonly property bool bluetoothAvailable: root.bluetoothState.available === true
   readonly property bool bluetoothEnabled: root.bluetoothState.enabled === true
   readonly property bool bluetoothBlocked: root.bluetoothState.blocked === true
-  readonly property int bluetoothDevicesRev: NosdCore.topic("bluetooth.devices").rev
 
-  NosdSubscription {
-    topics: root.page === "wifi" ? ["network.state", "network.wifi"] : root.page === "vpn" ? ["network.state", "network.vpn"] : ["network.state", "bluetooth.state", "bluetooth.devices"]
-    active: root.effectivelyVisible
-  }
-
-  readonly property var bluetoothRows: {
-    const rev = root.bluetoothDevicesRev;
-    if (rev < 0)
-      return [];
-    const model = NosdCore.listModel("bluetooth.devices");
-    const rows = [];
-    for (let i = 0; i < model.count; ++i) {
-      const row = model.get(i);
-      if (row && !row.blocked)
-        rows.push(row);
-    }
-    return rows;
+  BluetoothDeviceListModel {
+    id: bluetoothListModel
   }
 
   implicitHeight: body.implicitHeight
@@ -217,34 +202,38 @@ Item {
 
       ListView {
         id: bluetoothList
-        visible: root.bluetoothEnabled && root.bluetoothRows.length > 0
+        visible: root.bluetoothEnabled && bluetoothListModel.count > 0
         Layout.fillWidth: true
         Layout.preferredHeight: contentHeight
         interactive: false
         clip: false
-        model: root.bluetoothEnabled ? root.bluetoothRows : []
+        model: bluetoothListModel
 
         delegate: DetailRow {
-          required property var modelData
+          required property string address
+          required property string deviceIcon
+          required property string displayName
+          required property bool connected
+          required property bool busy
           width: bluetoothList.width
           height: implicitHeight
-          glyph: modelData?.deviceIcon || "bt-device-generic"
-          glyphColor: modelData?.connected ? Colors.accent : Colors.onShellSecondary
-          rowText: BluetoothUi.displayName(modelData)
-          secondary: modelData?.connected ? I18n.tr("common.connected") : (modelData?.busy ? I18n.tr("common.connecting") : "")
+          glyph: deviceIcon || "bt-device-generic"
+          glyphColor: connected ? Colors.accent : Colors.onShellSecondary
+          rowText: displayName
+          secondary: connected ? I18n.tr("common.connected") : (busy ? I18n.tr("common.connecting") : "")
           secondaryColor: Colors.onShellTertiary
-          check: modelData?.connected === true
+          check: connected
           onClicked: {
-            if (!modelData?.address)
+            if (!address)
               return;
-            if (modelData.connected) {
+            if (connected) {
               NosdCore.call("bluetooth.disconnect", {
-                address: modelData.address
-              });
+                              address: address
+                            });
             } else {
               NosdCore.call("bluetooth.connect", {
-                address: modelData.address
-              });
+                              address: address
+                            });
             }
           }
         }
@@ -255,7 +244,7 @@ Item {
         Layout.leftMargin: Style.marginS
         Layout.rightMargin: Style.marginS
         Layout.topMargin: Style.marginS
-        visible: root.bluetoothEnabled && root.bluetoothRows.length === 0
+        visible: root.bluetoothEnabled && bluetoothListModel.count === 0
         text: I18n.tr("bluetooth.panel.no-devices")
         pointSize: Style.fontSizeS
         color: Colors.onShellTertiary

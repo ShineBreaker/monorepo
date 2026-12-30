@@ -16,24 +16,35 @@ import qs.Widgets
 Rectangle {
   id: root
 
-  // The section's device list. Its Repeaters are modelled on index keys, and the
-  // delegate resolves the live JS entry itself.
-  required property var devices
-  required property int index
-
-  readonly property var entry: devices[index]
-
-  Layout.fillWidth: true
-  Layout.preferredHeight: Style.quickPanelRowHeight
-
-  readonly property bool connected: entry?.connected ?? false
+  // ListView 角色属性：委托随 ListModel 增量更新，不再按索引读取 JS 数组。
+  required property string key
+  required property string address
+  required property string displayName
+  required property string deviceIcon
+  required property bool connected
   // Pairing or (dis)connecting: the row shows an in-row spinner and stops
   // taking taps while the adapter works on the device.
-  readonly property bool busy: entry?.busy ?? false
-  readonly property bool pairing: entry?.pairing ?? false
-  readonly property bool disconnecting: entry?.disconnecting ?? false
+  required property bool busy
+  required property bool pairing
+  required property bool disconnecting
+  required property bool paired
+  required property bool trusted
+
+  readonly property var entry: ({
+                                  "key": root.key,
+                                  "address": root.address,
+                                  "displayName": root.displayName,
+                                  "deviceIcon": root.deviceIcon,
+                                  "connected": root.connected,
+                                  "busy": root.busy,
+                                  "pairing": root.pairing,
+                                  "disconnecting": root.disconnecting,
+                                  "paired": root.paired,
+                                  "trusted": root.trusted
+                                })
+
   // Only a device we already paired or trusted can be forgotten.
-  readonly property bool known: (entry?.paired ?? false) || (entry?.trusted ?? false)
+  readonly property bool known: root.paired || root.trusted
 
   radius: Style.radiusRow
   color: rowHover.hovered ? Colors.overlay("hover") : "transparent"

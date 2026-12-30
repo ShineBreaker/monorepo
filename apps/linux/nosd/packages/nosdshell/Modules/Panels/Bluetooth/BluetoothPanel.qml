@@ -20,34 +20,26 @@ SmartPanel {
   readonly property bool bluetoothEnabled: root.bluetoothState.enabled === true
   readonly property bool bluetoothBlocked: root.bluetoothState.blocked === true
   readonly property bool scanningActive: root.bluetoothState.scanningActive === true
-  readonly property int bluetoothDevicesRev: NosdCore.topic("bluetooth.devices").rev
-  readonly property var bluetoothDevicesModel: NosdCore.listModel("bluetooth.devices")
   readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
   readonly property string discoveryOwner: BluetoothUi.newOwner("bluetooth-panel")
-
-  readonly property var devices: {
-    const rev = root.bluetoothDevicesRev;
-    if (rev < 0)
-      return [];
-    const model = root.bluetoothDevicesModel;
-    const rows = [];
-    for (let i = 0; i < model.count; ++i) {
-      const row = model.get(i);
-      if (row)
-        rows.push(row);
-    }
-    return rows;
-  }
-  readonly property var connectedDevices: root.devices.filter(dev => dev && dev.group === "connected")
-  readonly property var pairedDevices: root.devices.filter(dev => dev && dev.group === "paired")
-  readonly property var availableDevices: {
-    var list = root.devices.filter(dev => dev && dev.group === "available");
-    if (Settings.data.network.bluetoothHideUnnamedDevices)
-      list = list.filter(dev => BluetoothUi.isNamedDevice(dev));
-    return list;
-  }
   readonly property bool scanWanted: root.effectivelyVisible && root.bluetoothAvailable && root.bluetoothEnabled
   property bool _discoveryHeld: false
+
+  BluetoothDeviceListModel {
+    id: connectedModel
+    group: "connected"
+  }
+
+  BluetoothDeviceListModel {
+    id: pairedModel
+    group: "paired"
+  }
+
+  BluetoothDeviceListModel {
+    id: availableModel
+    group: "available"
+    hideUnnamed: Settings.data.network.bluetoothHideUnnamedDevices === true
+  }
 
   NosdSubscription {
     topics: ["network.state", "bluetooth.state", "bluetooth.devices"]
@@ -177,14 +169,22 @@ SmartPanel {
         NPanelSection {
           text: I18n.tr("bluetooth.panel.connected-devices")
           Layout.fillWidth: true
-          visible: root.connectedDevices.length > 0
+          visible: connectedModel.count > 0
         }
 
-        Repeater {
-          // Index-key model: delegates resolve the live JS entry themselves.
-          model: root.connectedDevices.map((_, i) => i)
+        ListView {
+          id: connectedList
+          visible: connectedModel.count > 0
+          Layout.fillWidth: true
+          Layout.preferredHeight: contentHeight
+          clip: true
+          interactive: false
+          boundsBehavior: Flickable.StopAtBounds
+          spacing: Style.marginS
+          model: connectedModel
           delegate: BtDeviceRow {
-            devices: root.connectedDevices
+            width: connectedList.width
+            height: Style.quickPanelRowHeight
             onDisconnectRequested: device => panelContent.disconnectDevice(device)
             onDetailsRequested: device => SettingsPanelService.openToTab(SettingsPanel.Tab.Connections, 1, screen)
           }
@@ -194,13 +194,22 @@ SmartPanel {
         NPanelSection {
           text: I18n.tr("bluetooth.panel.paired-devices")
           Layout.fillWidth: true
-          visible: root.pairedDevices.length > 0
+          visible: pairedModel.count > 0
         }
 
-        Repeater {
-          model: root.pairedDevices.map((_, i) => i)
+        ListView {
+          id: pairedList
+          visible: pairedModel.count > 0
+          Layout.fillWidth: true
+          Layout.preferredHeight: contentHeight
+          clip: true
+          interactive: false
+          boundsBehavior: Flickable.StopAtBounds
+          spacing: Style.marginS
+          model: pairedModel
           delegate: BtDeviceRow {
-            devices: root.pairedDevices
+            width: pairedList.width
+            height: Style.quickPanelRowHeight
             onDisconnectRequested: device => panelContent.disconnectDevice(device)
             onDetailsRequested: device => SettingsPanelService.openToTab(SettingsPanel.Tab.Connections, 1, screen)
           }
@@ -217,16 +226,25 @@ SmartPanel {
           Layout.fillWidth: true
           Layout.leftMargin: Style.marginM
           Layout.rightMargin: Style.marginM
-          visible: root.bluetoothEnabled && root.availableDevices.length === 0 && !root.scanningActive
+          visible: root.bluetoothEnabled && availableModel.count === 0 && !root.scanningActive
           text: I18n.tr("bluetooth.panel.no-devices")
           pointSize: Style.fontSizeS
           color: Colors.onShellTertiary
         }
 
-        Repeater {
-          model: root.availableDevices.map((_, i) => i)
+        ListView {
+          id: availableList
+          visible: availableModel.count > 0
+          Layout.fillWidth: true
+          Layout.preferredHeight: contentHeight
+          clip: true
+          interactive: false
+          boundsBehavior: Flickable.StopAtBounds
+          spacing: Style.marginS
+          model: availableModel
           delegate: BtDeviceRow {
-            devices: root.availableDevices
+            width: availableList.width
+            height: Style.quickPanelRowHeight
             onDisconnectRequested: device => panelContent.disconnectDevice(device)
           }
         }

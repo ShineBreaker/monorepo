@@ -15,6 +15,8 @@ Item {
   property real borderWidth: 0
   property color borderColor: "transparent"
   property int imageFillMode: Image.PreserveAspectCrop
+  // 按目标显示尺寸解码；默认 (0, 0) 保持原图尺寸。
+  property size sourceSize: Qt.size(0, 0)
   // Ink for monochrome *-symbolic sources (freedesktop: symbolic assets are
   // meant to be tinted to the surface foreground — ThemeIcons.isSymbolicPath).
   // "transparent" disables, keeping colored artwork and photos untouched.
@@ -103,6 +105,7 @@ Item {
         asynchronous: true
         antialiasing: true
         fillMode: root.imageFillMode
+        sourceSize: root.sourceSize
         onStatusChanged: root.noteImageStatus(status)
       }
     }
@@ -117,6 +120,7 @@ Item {
         asynchronous: true
         antialiasing: true
         fillMode: root.imageFillMode
+        sourceSize: root.sourceSize
         playing: true
         onStatusChanged: root.noteImageStatus(status)
       }

@@ -6,6 +6,7 @@ import QtQuick.Window
 import Quickshell
 
 import qs.Commons
+import qs.Modules.Panels.Bluetooth
 import qs.Services.Hardware
 import qs.Services.Networking
 import qs.Services.System
@@ -27,8 +28,6 @@ Item {
   readonly property bool scanningActive: root.bluetoothState.scanningActive === true
   readonly property bool pinRequired: root.bluetoothState.pinRequired === true
   readonly property string pinDeviceAddress: root.bluetoothState.pinDeviceAddress || ""
-  readonly property int bluetoothDevicesRev: NosdCore.topic("bluetooth.devices").rev
-  readonly property var bluetoothDevicesModel: NosdCore.listModel("bluetooth.devices")
   // Combined visibility check: tab must be visible AND the window must be visible
   readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
   readonly property string discoveryOwner: BluetoothUi.newOwner("settings-bluetooth")
@@ -45,28 +44,18 @@ Item {
   // Configuration for shared use (e.g. by BluetoothPanel)
   property bool showOnlyLists: false
 
-  // Device lists with local filtering logic
-  readonly property var devices: {
-    const rev = root.bluetoothDevicesRev;
-    if (rev < 0)
-      return [];
-    const model = root.bluetoothDevicesModel;
-    const rows = [];
-    for (let i = 0; i < model.count; ++i) {
-      const row = model.get(i);
-      if (row)
-        rows.push(row);
-    }
-    return rows;
+  BluetoothDeviceListModel {
+    id: connectedModel
+    group: "connected"
   }
-  readonly property var connectedDevices: root.devices.filter(dev => dev && dev.group === "connected")
-  readonly property var pairedDevices: root.devices.filter(dev => dev && dev.group === "paired")
-  readonly property var unnamedAvailableDevices: root.devices.filter(dev => dev && dev.group === "available")
-  readonly property var availableDevices: {
-    var list = root.unnamedAvailableDevices;
-    if (Settings.data.network.bluetoothHideUnnamedDevices)
-      list = list.filter(dev => BluetoothUi.isNamedDevice(dev));
-    return list;
+  BluetoothDeviceListModel {
+    id: pairedModel
+    group: "paired"
+  }
+  BluetoothDeviceListModel {
+    id: availableModel
+    group: "available"
+    hideUnnamed: Settings.data.network.bluetoothHideUnnamedDevices === true
   }
 
   // For managing expanded device details
@@ -173,58 +162,68 @@ Item {
     }
 
     // Device List [1] (Connected)
-    NSettingsGroup {
-      visible: root.connectedDevices.length > 0 && root.bluetoothEnabled
+    ListView {
+      id: connectedList
+      visible: connectedModel.count > 0 && root.bluetoothEnabled
       Layout.fillWidth: true
-      title: I18n.tr("bluetooth.panel.connected-devices")
-
-      property var deviceList: root.connectedDevices
-
-      Repeater {
-        // Model is index keys, not the entries. The delegate resolves the live
-        // JS entry via this group's deviceList.
-        model: root.connectedDevices.map((_, i) => i)
-        delegate: nboxDelegate
+      Layout.preferredHeight: contentHeight
+      clip: true
+      interactive: false
+      boundsBehavior: Flickable.StopAtBounds
+      spacing: Style.settingsGroupGap
+      model: connectedModel
+      header: NDccHead {
+        label: I18n.tr("bluetooth.panel.connected-devices")
+        width: connectedList.width
       }
+      delegate: nboxDelegate
     }
 
     // Devices List [2] (Paired)
-    NSettingsGroup {
-      visible: root.pairedDevices.length > 0 && root.bluetoothEnabled
+    ListView {
+      id: pairedList
+      visible: pairedModel.count > 0 && root.bluetoothEnabled
       Layout.fillWidth: true
-      title: I18n.tr("bluetooth.panel.paired-devices")
-
-      property var deviceList: root.pairedDevices
-
-      Repeater {
-        model: root.pairedDevices.map((_, i) => i)
-        delegate: nboxDelegate
+      Layout.preferredHeight: contentHeight
+      clip: true
+      interactive: false
+      boundsBehavior: Flickable.StopAtBounds
+      spacing: Style.settingsGroupGap
+      model: pairedModel
+      header: NDccHead {
+        label: I18n.tr("bluetooth.panel.paired-devices")
+        width: pairedList.width
       }
+      delegate: nboxDelegate
     }
 
     // Device List [3] (Available)
     ColumnLayout {
-      visible: !root.showOnlyLists && root.unnamedAvailableDevices.length > 0 && root.bluetoothEnabled
+      visible: !root.showOnlyLists && availableModel.groupCount > 0 && root.bluetoothEnabled
       Layout.fillWidth: true
       spacing: Style.marginS
 
-      NSettingsGroup {
+      ListView {
+        id: availableList
         Layout.fillWidth: true
-        title: I18n.tr("bluetooth.panel.available-devices")
-        // The head's right-edge note is the scanning indicator — the dcc
-        // header puts a widget there (settingsheaderitem.cpp:52).
-        titleNote: root.scanningActive ? I18n.tr("bluetooth.panel.scanning") : ""
-
-        property var deviceList: root.availableDevices
-
-        Repeater {
-          model: root.availableDevices.map((_, i) => i)
-          delegate: nboxDelegate
+        Layout.preferredHeight: contentHeight
+        clip: true
+        interactive: false
+        boundsBehavior: Flickable.StopAtBounds
+        spacing: Style.settingsGroupGap
+        model: availableModel
+        header: NDccHead {
+          label: I18n.tr("bluetooth.panel.available-devices")
+          // The head's right-edge note is the scanning indicator — the dcc
+          // header puts a widget there (settingsheaderitem.cpp:52).
+          note: root.scanningActive ? I18n.tr("bluetooth.panel.scanning") : ""
+          width: availableList.width
         }
+        delegate: nboxDelegate
       }
 
       NText {
-        visible: root.availableDevices.length === 0 && root.unnamedAvailableDevices.length > 0
+        visible: availableModel.count === 0 && availableModel.groupCount > 0
         text: I18n.tr("panels.connections.bluetooth-devices-unnamed")
         pointSize: Style.fontSizeS
         color: Colors.onShellTertiary
@@ -259,21 +258,64 @@ Item {
     NDccRow {
       id: device
 
-      required property int index
+      required property string key
+      required property string address
+      required property string name
+      required property string alias
+      required property string displayName
+      required property string deviceIcon
+      required property string signalIcon
+      required property int signalPercent
+      required property bool hasRssi
+      required property int rssi
+      required property int battery
+      required property bool paired
+      required property bool trusted
+      required property bool connected
+      required property bool blocked
+      required property bool connecting
+      required property bool disconnecting
+      required property bool pairing
+      required property bool busy
+      required property bool autoConnect
+      required property bool canConnect
+      required property bool canDisconnect
+      required property bool canPair
+      required property string group
 
-      // The section's device list is injected through the repeater's parent
-      // column (deviceList). The model carries only index keys and the row
-      // resolves the live JS entry itself.
-      readonly property var entry: device.parent && device.parent.deviceList ? (device.parent.deviceList[device.index] ?? null) : null
+      readonly property var entry: ({
+                                      "key": key,
+                                      "address": address,
+                                      "name": name,
+                                      "alias": alias,
+                                      "displayName": displayName,
+                                      "deviceIcon": deviceIcon,
+                                      "signalIcon": signalIcon,
+                                      "signalPercent": signalPercent,
+                                      "rssi": hasRssi ? rssi : null,
+                                      "battery": battery,
+                                      "paired": paired,
+                                      "trusted": trusted,
+                                      "connected": connected,
+                                      "blocked": blocked,
+                                      "connecting": connecting,
+                                      "disconnecting": disconnecting,
+                                      "pairing": pairing,
+                                      "busy": busy,
+                                      "autoConnect": autoConnect,
+                                      "canConnect": canConnect,
+                                      "canDisconnect": canDisconnect,
+                                      "canPair": canPair,
+                                      "group": group
+                                    })
 
-      readonly property bool canConnect: entry?.canConnect ?? false
-      readonly property bool canPair: entry?.canPair ?? false
-      readonly property bool isBusy: entry?.busy ?? false
+      readonly property bool isBusy: busy
       readonly property bool isExpanded: root.expandedDeviceKey === (entry?.key || entry?.address || "")
       readonly property var batteryPercent: BluetoothUi.batteryPercent(entry)
 
       clip: true
-      Layout.fillWidth: true
+      width: ListView.view.width
+      height: implicitHeight
 
       ColumnLayout {
         id: deviceColumn

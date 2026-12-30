@@ -832,111 +832,105 @@ Popup {
     }
 
     // Schemes list - keep visible during refresh to prevent flicker
-    NScrollView {
-      id: schemesScrollView
+    NListView {
+      id: schemesListView
       Layout.fillWidth: true
       Layout.preferredHeight: Style.schemeDownloaderListHeight
       visible: hasInitialData && availableSchemes.length > 0
       verticalPolicy: ScrollBar.AsNeeded
-      horizontalPolicy: ScrollBar.AlwaysOff
+      spacing: Style.marginS
+      boundsBehavior: Flickable.StopAtBounds
+      model: availableSchemes
 
-      ColumnLayout {
-        width: schemesScrollView.availableWidth
-        spacing: Style.marginS
+      delegate: Rectangle {
+        id: schemeItem
+        required property var modelData
+        readonly property string schemeName: modelData.name
+        width: ListView.view.width
+        height: 50 * Style.uiScaleRatio
+        radius: Style.radiusItem
+        color: root.getSchemeColor(schemeName, "mSurface")
+        border.width: Style.borderL
+        border.color: hoverHandler.hovered ? root.getSchemeColor(schemeName, "mPrimary") : Colors.borderShell
 
-        Repeater {
-          model: availableSchemes
+        HoverHandler {
+          id: hoverHandler
+        }
 
-          Rectangle {
-            id: schemeItem
+        Behavior on color {
+          enabled: !Colors.isTransitioning
+          NColorAnim {
+            duration: Style.motionSwitch
+            curve: "swift"
+          }
+        }
+
+        Component.onCompleted: {
+          if (root.visible && !root.schemeColorsCache[schemeItem.schemeName]) {
+            root.fetchSchemeColors(schemeItem.modelData);
+          }
+        }
+
+        RowLayout {
+          id: schemeRow
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.leftMargin: Style.marginL
+          anchors.rightMargin: Style.marginL
+          spacing: Style.marginS
+
+          property string schemeName: schemeItem.schemeName
+          property int diameter: 16 * Style.uiScaleRatio
+          property var colorKeys: ["mPrimary", "mSecondary", "mTertiary", "mError"]
+
+          NText {
+            text: schemeRow.schemeName
+            pointSize: Style.fontSizeS
+            color: Colors.onShell
             Layout.fillWidth: true
-            Layout.preferredHeight: 50 * Style.uiScaleRatio
-            radius: Style.radiusItem
-            property string schemeName: modelData.name
-            color: root.getSchemeColor(schemeName, "mSurface")
-            border.width: Style.borderL
-            border.color: hoverHandler.hovered ? root.getSchemeColor(schemeName, "mPrimary") : Colors.borderShell
+            elide: Text.ElideRight
+            Layout.alignment: Qt.AlignVCenter
+          }
 
-            HoverHandler {
-              id: hoverHandler
-            }
+          // Color swatches
+          Repeater {
+            model: schemeRow.colorKeys
+            Rectangle {
+              width: schemeRow.diameter
+              height: schemeRow.diameter
+              radius: schemeRow.diameter * 0.5
+              color: root.getSchemeColor(schemeRow.schemeName, modelData)
+              Layout.alignment: Qt.AlignVCenter
 
-            Behavior on color {
-              enabled: !Colors.isTransitioning
-              NColorAnim {
-                duration: Style.motionSwitch
-                curve: "swift"
-              }
-            }
-
-            Component.onCompleted: {
-              if (root.visible && !root.schemeColorsCache[schemeName]) {
-                root.fetchSchemeColors(modelData);
-              }
-            }
-
-            RowLayout {
-              id: schemeRow
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: Style.marginL
-              anchors.rightMargin: Style.marginL
-              spacing: Style.marginS
-
-              property string schemeName: modelData.name
-              property int diameter: 16 * Style.uiScaleRatio
-              property var colorKeys: ["mPrimary", "mSecondary", "mTertiary", "mError"]
-
-              NText {
-                text: schemeRow.schemeName
-                pointSize: Style.fontSizeS
-                color: Colors.onShell
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                Layout.alignment: Qt.AlignVCenter
-              }
-
-              // Color swatches
-              Repeater {
-                model: schemeRow.colorKeys
-                Rectangle {
-                  width: schemeRow.diameter
-                  height: schemeRow.diameter
-                  radius: schemeRow.diameter * 0.5
-                  color: root.getSchemeColor(schemeRow.schemeName, modelData)
-                  Layout.alignment: Qt.AlignVCenter
-
-                  Behavior on color {
-                    enabled: !Colors.isTransitioning
-                    NColorAnim {
-                      duration: Style.motionSwitch
-                      curve: "swift"
-                    }
-                  }
+              Behavior on color {
+                enabled: !Colors.isTransitioning
+                NColorAnim {
+                  duration: Style.motionSwitch
+                  curve: "swift"
                 }
               }
+            }
+          }
 
-              // Download/Delete button
-              NIconButton {
-                property bool isDownloading: downloading && downloadingScheme === schemeRow.schemeName
-                property bool isInstalled: root.isSchemeInstalled(schemeRow.schemeName)
-                property bool isDownloaded: root.isSchemeDownloaded(schemeRow.schemeName)
+          // Download/Delete button
+          NIconButton {
+            property bool isDownloading: downloading && downloadingScheme === schemeRow.schemeName
+            property bool isInstalled: root.isSchemeInstalled(schemeRow.schemeName)
+            property bool isDownloaded: root.isSchemeDownloaded(schemeRow.schemeName)
 
-                icon: isDownloading ? "" : (isDownloaded ? "trash" : "download")
-                tooltipText: isDownloading ? I18n.tr("panels.color-scheme.download-downloading") : (isDownloaded ? I18n.tr("common.delete") : I18n.tr("common.download"))
-                enabled: !downloading
-                Layout.alignment: Qt.AlignVCenter
-                visible: !isInstalled || isDownloaded // Show button only if not installed (can download) or if downloaded (can delete)
-                onClicked: isDownloaded ? root.deleteScheme(schemeRow.schemeName) : root.downloadScheme(modelData)
+            icon: isDownloading ? "" : (isDownloaded ? "trash" : "download")
+            tooltipText: isDownloading ? I18n.tr("panels.color-scheme.download-downloading") : (isDownloaded ? I18n.tr("common.delete") : I18n.tr("common.download"))
+            enabled: !downloading
+            Layout.alignment: Qt.AlignVCenter
+            visible: !isInstalled || isDownloaded // Show button only if not installed (can download) or if downloaded (can delete)
+            onClicked: isDownloaded ? root.deleteScheme(schemeRow.schemeName) : root.downloadScheme(schemeItem.modelData)
 
-                NBusyIndicator {
-                  anchors.centerIn: parent
-                  width: 16 * Style.uiScaleRatio
-                  height: 16 * Style.uiScaleRatio
-                  visible: parent.isDownloading
-                }
-              }
+            NBusyIndicator {
+              anchors.centerIn: parent
+              width: 16 * Style.uiScaleRatio
+              height: 16 * Style.uiScaleRatio
+              visible: parent.isDownloading
             }
           }
         }

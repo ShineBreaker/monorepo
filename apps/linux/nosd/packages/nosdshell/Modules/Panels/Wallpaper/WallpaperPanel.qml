@@ -165,6 +165,44 @@ SmartPanel {
     // Model
     // ------------------------------------------------------------------
 
+    // 按路径增量同步条带模型：收藏重排与扫描新增只移动/插入受影响委托，
+    // 不再清空重建已缓存的缩略图。
+    function syncStripModel(rows) {
+      const byPath = ({});
+      for (var i = 0; i < rows.length; i++)
+        byPath[rows[i].path] = rows[i];
+      for (var i = stripModel.count - 1; i >= 0; --i) {
+        const cur = stripModel.get(i);
+        if (!cur || !byPath[cur.path])
+          stripModel.remove(i);
+      }
+      for (var target = 0; target < rows.length; ++target) {
+        const next = rows[target];
+        let at = -1;
+        for (var j = target; j < stripModel.count; ++j) {
+          const cur = stripModel.get(j);
+          if (cur && cur.path === next.path) {
+            at = j;
+            break;
+          }
+        }
+        if (at < 0) {
+          stripModel.insert(target, next);
+          continue;
+        }
+        if (at !== target)
+          stripModel.move(at, target, 1);
+        const current = stripModel.get(target);
+        if (!current)
+          continue;
+        for (const field in next) {
+          if (current[field] !== next[field])
+            stripModel.setProperty(target, field, next[field]);
+        }
+      }
+      stripView.currentIndex = stripModel.count > 0 ? 0 : -1;
+    }
+
     function rebuildItems(directories, files) {
       var items = [];
       for (var i = 0; i < directories.length; i++) {
@@ -202,28 +240,24 @@ SmartPanel {
         });
       }
 
-      stripModel.clear();
-      for (var i = 0; i < visible.length; i++) {
-        stripModel.append(visible[i]);
-      }
-      stripView.currentIndex = stripModel.count > 0 ? 0 : -1;
+      syncStripModel(visible);
     }
 
     function rebuildWallhaven() {
-      stripModel.clear();
+      var rows = [];
       var list = (typeof WallhavenService !== "undefined") ? WallhavenService.currentResults : [];
       for (var i = 0; i < list.length; i++) {
         const w = list[i];
         const url = WallhavenService.getThumbnailUrl(w, "large");
-        stripModel.append({
-                            "path": url,
-                            "wallhavenId": w.id,
-                            "name": w.resolution || w.id,
-                            "isDirectory": false,
-                            "thumbUrl": url
-                          });
+        rows.push({
+                    "path": url,
+                    "wallhavenId": w.id,
+                    "name": w.resolution || w.id,
+                    "isDirectory": false,
+                    "thumbUrl": url
+                  });
       }
-      stripView.currentIndex = stripModel.count > 0 ? 0 : -1;
+      syncStripModel(rows);
     }
 
     function refresh() {

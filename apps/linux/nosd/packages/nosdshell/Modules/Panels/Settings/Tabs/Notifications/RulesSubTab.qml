@@ -15,9 +15,41 @@ ColumnLayout {
 
   property var rules: []
 
+  ListModel {
+    id: rulesModel
+  }
+
   NosdSubscription {
     topics: ["notifications.state"]
     active: root.visible
+  }
+
+  function _syncRulesModel(next) {
+    const rows = next || [];
+    for (let i = rulesModel.count - 1; i >= rows.length; --i)
+      rulesModel.remove(i);
+    for (let i = 0; i < rows.length; ++i) {
+      const rule = rows[i] || {};
+      const pattern = String(rule.pattern || "");
+      const action = String(rule.action || "block");
+      if (i < rulesModel.count) {
+        const cur = rulesModel.get(i);
+        if (cur.pattern !== pattern)
+          rulesModel.setProperty(i, "pattern", pattern);
+        if (cur.action !== action)
+          rulesModel.setProperty(i, "action", action);
+      } else {
+        rulesModel.append({
+                            "pattern": pattern,
+                            "action": action
+                          });
+      }
+    }
+  }
+
+  function _setRules(next) {
+    root.rules = next;
+    root._syncRulesModel(next);
   }
 
   function _syncRules() {
@@ -27,10 +59,10 @@ ColumnLayout {
       for (let i = 0; i < raw.length; i++)
         next.push(raw[i]);
     }
-    root.rules = next;
+    root._setRules(next);
   }
 
-  Component.onCompleted: root._syncRules()
+  Component.onCompleted: Qt.callLater(() => root._syncRules())
 
   Connections {
     target: NosdCore.topic("notifications.state")
@@ -43,16 +75,16 @@ ColumnLayout {
   }
 
   function _saveToService() {
-    root.rules = (root.rules || []).filter(r => ((r.pattern || "").trim() !== ""));
+    root._setRules((root.rules || []).filter(r => ((r.pattern || "").trim() !== "")));
     NosdCore.call("notifications.set_rules", {
-      "rules": root.rules
-    });
+                    "rules": root.rules
+                  });
   }
 
   function _removeRule(index) {
     var arr = (root.rules || []).slice();
     arr.splice(index, 1);
-    root.rules = arr;
+    root._setRules(arr);
     _saveToService();
   }
 
@@ -88,7 +120,7 @@ ColumnLayout {
         } else {
           arr.push(rule);
         }
-        root.rules = arr;
+        root._setRules(arr);
         _saveToService();
       };
 
@@ -106,21 +138,28 @@ ColumnLayout {
   // 1 px seam of settingsgroup.cpp:46 (DESIGN §3.5.4)
   NSettingsGroup {
     Layout.fillWidth: true
-    Repeater {
-      model: root.rules || []
+    ListView {
+      id: rulesList
+      Layout.fillWidth: true
+      Layout.preferredHeight: contentHeight
+      clip: true
+      interactive: false
+      boundsBehavior: Flickable.StopAtBounds
+      spacing: Style.settingsGroupGap
+      model: rulesModel
 
       delegate: NDccRow {
         id: entryDelegate
         required property int index
-        required property var modelData
+        required property string pattern
+        required property string action
 
-        property string pattern: modelData.pattern || ""
-        property string action: modelData.action || "block"
-        property bool isRegex: pattern.length >= 3 && pattern.startsWith("/") && pattern.endsWith("/")
+        readonly property bool isRegex: pattern.length >= 3 && pattern.startsWith("/") && pattern.endsWith("/")
 
+        width: rulesList.width
+        height: implicitHeight
         clickable: true
         onClicked: root.openEdit(entryDelegate.index, entryDelegate.pattern, entryDelegate.action)
-        Layout.fillWidth: true
 
         NLabel {
           Layout.fillWidth: true
@@ -142,20 +181,19 @@ ColumnLayout {
           onClicked: root._removeRule(entryDelegate.index)
         }
       }
-    }
 
-    NDccRow {
-      Layout.fillWidth: true
-      clickable: true
-      visible: Settings.data.notifications.enabled
-      onClicked: root.openEdit(-1, "", "block")
-      NIcon {
-        icon: "add"
-        color: Colors.onShell
-      }
-      NText {
-        text: I18n.tr("panels.notifications.rules-add")
-        Layout.fillWidth: true
+      footer: NDccRow {
+        width: rulesList.width
+        clickable: true
+        onClicked: root.openEdit(-1, "", "block")
+        NIcon {
+          icon: "add"
+          color: Colors.onShell
+        }
+        NText {
+          text: I18n.tr("panels.notifications.rules-add")
+          Layout.fillWidth: true
+        }
       }
     }
   }
