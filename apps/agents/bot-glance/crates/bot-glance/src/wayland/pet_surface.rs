@@ -203,6 +203,7 @@ enum VisualBackend {
         frame: u32,
         deadline: Instant,
         once: bool,
+        physics_throw: bool,
         return_state: String,
         pixel_crisp: bool,
         current: bot_glance_shared::pet::image::DecodedImage,
@@ -243,7 +244,8 @@ impl VisualBackend {
     /// 只有显式允许物理抛掷的立绘才进入飞行；视频与 Codex 精灵沿用旧抛掷。
     fn allow_throw(&self) -> bool {
         match self {
-            Self::Video | Self::Codex { .. } => true,
+            Self::Video { .. } => true,
+            Self::Codex { physics_throw, .. } => *physics_throw,
             Self::Portrait { manifest, .. } => manifest.physics_throw,
         }
     }
@@ -325,11 +327,39 @@ impl NativePetInstance {
         geometry: PetFrameGeometry,
     ) -> Self {
         let areas = outputs.areas();
-        let saved = app_config
+        let restored = app_config
             .pet
             .positions
             .get(&pet_cfg.id)
             .and_then(|pos| geometry.restore(pos.monitor.as_deref(), (pos.x, pos.y), &areas));
+        let invalid_saved = app_config
+            .pet
+            .positions
+            .get(&pet_cfg.id)
+            .is_some_and(|pos| {
+                restored.is_none_or(|(index, _)| {
+                    let Some(area) = areas.get(index).map(|item| item.area) else {
+                        return true;
+                    };
+                    let original = if pos.monitor.is_some() {
+                        (area.x + f64::from(pos.x), area.y + f64::from(pos.y))
+                    } else {
+                        (f64::from(pos.x), f64::from(pos.y))
+                    };
+                    !geometry.reachable(area, original)
+                })
+            });
+        let saved = (!invalid_saved).then_some(restored).flatten();
+        if !outputs.outputs.is_empty() && invalid_saved {
+            if let Err(error) =
+                config::config_path().and_then(|path| config::clear_pet_position(path, &pet_cfg.id))
+            {
+                log::warn!(
+                    "pet[{}]: invalid startup position not cleared: {error}",
+                    pet_cfg.id
+                );
+            }
+        }
         let index = saved.map_or(0, |(index, _)| index);
         let out = outputs.outputs.get(index);
         let output_key = out
@@ -775,6 +805,7 @@ impl NativePetInstance {
             return_state,
             current,
             pixel_crisp,
+            ..
         } = &mut self.visual
         {
             if now >= *deadline {
@@ -883,6 +914,7 @@ impl NativePetInstance {
         }
         include(self.bubble_expires_at);
         include(self.work.next_deadline());
+        include(self.work_machine.next_deadline());
         deadline
     }
 
@@ -1575,7 +1607,10 @@ impl NativePetInstance {
         if self.cached_frame_argb.len() < (stride as usize) * (fh as usize) {
             return;
         }
-        let facing = self.facing;
+        let facing = match &self.visual {
+            VisualBackend::Portrait { manifest, .. } if !manifest.allow_flip => Facing::Right,
+            _ => self.facing,
+        };
         let tilt = self.tilt.deg;
         let now = Instant::now();
         let scale_y = self
@@ -1948,6 +1983,7 @@ impl NativePetWorld {
                         frame: 0,
                         deadline: Instant::now() + Duration::from_millis(duration),
                         once: false,
+                        physics_throw: config.pet.codex.physics_throw,
                         return_state: "idle".into(),
                         pixel_crisp: config.pet.codex.pixel_crisp,
                         current: image,
@@ -2293,6 +2329,15 @@ impl NativePetWorld {
         outputs: &OutputSet,
     ) -> Option<(f64, f64)> {
         let inst = self.instances.iter_mut().find(|i| i.id == pet_id)?;
+        if !outputs.outputs.is_empty()
+            && !outputs
+                .areas()
+                .iter()
+                .any(|area| inst.geometry.reachable(area.area, (x, y)))
+        {
+            inst.return_home(outputs);
+            return Some(inst.box_pos);
+        }
         inst.stop_motion();
         inst.move_body(outputs, (x, y));
         inst.save_position(outputs);

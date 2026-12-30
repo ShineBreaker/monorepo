@@ -102,7 +102,7 @@ async fn lost_pet_recovers_without_touching_unrelated_positions() {
     save_pet_position(&path, "other", 31, 41).unwrap();
     config.pet.positions = Config::load().unwrap().pet.positions;
     let mut rt = connect(&config);
-    let home = pet(&rt).body_anchor_rect();
+    pump(&mut rt);
     let positions = Config::load().unwrap().pet.positions;
     assert!(!positions.contains_key("main"));
     assert_eq!(positions["other"], config.pet.positions["other"]);
@@ -126,10 +126,11 @@ async fn lost_pet_recovers_without_touching_unrelated_positions() {
     assert!(!rt.sync_popup_anchors(&mut anchors));
     rt.reset_companion_position();
     assert!(rt.sync_popup_anchors(&mut anchors));
-    assert_eq!(anchors[0].body, home);
+    let reset_home = pet(&rt).body_anchor_rect();
+    assert_eq!(anchors[0].body, reset_home);
     assert!(!rt.sync_popup_anchors(&mut anchors));
     pump(&mut rt);
-    assert_eq!(pet(&rt).body_anchor_rect(), home);
+    assert_eq!(pet(&rt).body_anchor_rect(), reset_home);
 
     let outputs = &rt.state.outputs;
     let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
@@ -138,7 +139,7 @@ async fn lost_pet_recovers_without_touching_unrelated_positions() {
     world
         .place_pet_at("main", 30000.0, 30000.0, outputs)
         .unwrap();
-    assert_eq!(pet(&rt).body_anchor_rect(), home);
+    assert_eq!(pet(&rt).body_anchor_rect(), reset_home);
     let positions = Config::load().unwrap().pet.positions;
     assert!(!positions.contains_key("main"));
     assert_eq!(positions["other"], config.pet.positions["other"]);
