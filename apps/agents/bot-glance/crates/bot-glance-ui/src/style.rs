@@ -408,6 +408,17 @@ window.bg-settings-window dropdown > button:checked {{
     background-image: none;
     background-color: {surface_hover};
 }}
+window.bg-settings-window button.bg-pet-picker {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {ink};
+}}
+window.bg-settings-window button.bg-pet-picker:hover {{
+    background-image: none;
+    background-color: {surface_hover};
+}}
 window.bg-settings-window dropdown popover > contents {{
     background-color: {surface};
     color: {ink};
@@ -703,6 +714,14 @@ window.bg-settings-window spinbutton > button {
     border-radius: 7px;
 }
 window.bg-settings-window dropdown > button {
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 400;
+    transition: background-color 120ms ease;
+}
+window.bg-settings-window button.bg-pet-picker {
     min-height: 36px;
     padding: 4px 12px;
     border-radius: 9px;

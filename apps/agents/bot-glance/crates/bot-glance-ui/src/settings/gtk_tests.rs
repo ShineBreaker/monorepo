@@ -197,15 +197,8 @@ fn companion_dropdown_refreshes_after_new_pet_install() {
                 glib::timeout_future(Duration::from_millis(250)).await;
                 let has_pet = |want: &str| {
                     let window = host.window.borrow().clone().unwrap();
-                    find(window.upcast_ref(), &|dd: &gtk4::DropDown| {
-                        dd.model()
-                            .and_then(|model| model.downcast::<gtk4::StringList>().ok())
-                            .is_some_and(|list| {
-                                (0..list.n_items()).any(|index| {
-                                    list.string(index)
-                                        .is_some_and(|value| value.contains(want))
-                                })
-                            })
+                    find(window.upcast_ref(), &|label: &Label| {
+                        label.text().contains(want)
                     })
                     .is_some()
                 };

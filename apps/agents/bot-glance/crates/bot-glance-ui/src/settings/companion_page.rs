@@ -9,15 +9,17 @@
 use super::SettingsEditor;
 use super::{page_header, save_config_update, section_card, setting_row, wrap_scroll};
 use crate::download;
+use crate::icons::{self, Icon};
 use bot_glance_core::i18n;
 use bot_glance_core::pet_assets as assets;
 use bot_glance_shared::config::CompanionMode;
 use bot_glance_shared::ipc::UiRequestKind;
-use bot_glance_shared::pet::{lines, DSH_PET_VERSION};
+use bot_glance_shared::pet::{catalog, lines, DSH_PET_VERSION};
+use gtk4::gdk;
 use gtk4::prelude::*;
 use gtk4::{
-    Align, Box as GtkBox, Button, DropDown, Entry, FileDialog, FileFilter, Label, Orientation,
-    ProgressBar, Scale, ScrolledWindow, Separator, SpinButton, StringList, Switch, Window,
+    Align, Box as GtkBox, Button, Entry, FileDialog, FileFilter, Label, Orientation, ProgressBar,
+    Scale, ScrolledWindow, Separator, SpinButton, Switch, Window,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -34,6 +36,35 @@ const LINES_TEMPLATE_JSON: &str = r#"{
   }
 }
 "#;
+
+fn pet_group(entry: &catalog::Entry) -> usize {
+    match entry.source {
+        catalog::Source::Video(..) => 0,
+        catalog::Source::Sprite(_) => 1,
+        catalog::Source::Portrait(_) => 2,
+    }
+}
+
+/// 下拉行左侧的小缩略图：图片型宠物解码首帧，视频型降级为通用图标。
+fn entry_thumbnail(entry: &catalog::Entry, px: i32) -> gtk4::Widget {
+    let Ok(image) = entry.preview() else {
+        let icon = icons::widget(Icon::Companion, px - 4);
+        icon.set_valign(Align::Center);
+        return icon.upcast();
+    };
+    let bytes = glib::Bytes::from_owned(image.premul_bgra);
+    let texture = gdk::MemoryTexture::new(
+        image.width as i32,
+        image.height as i32,
+        gdk::MemoryFormat::B8g8r8a8Premultiplied,
+        &bytes,
+        image.width as usize * 4,
+    );
+    let image = gtk4::Image::from_paintable(Some(&texture));
+    image.set_pixel_size(px);
+    image.set_valign(Align::Center);
+    image.upcast()
+}
 
 pub(super) fn build(client: &SettingsEditor, window: &Window) -> ScrolledWindow {
     let page = GtkBox::new(Orientation::Vertical, 16);
@@ -299,70 +330,115 @@ fn build_pet_section(
     editor
         .connect_clicked(move |_| super::portrait_editor::open(&client_editor, &win_editor, None));
 
-    let ids = catalog_entries
-        .iter()
-        .map(|entry| entry.id.clone())
-        .collect::<Vec<_>>();
-    let labels = catalog_entries
-        .iter()
-        .map(|entry| format!("{} · {}", entry.name, entry.id))
-        .collect::<Vec<_>>();
     let delete_button = Button::with_label(&i18n::t("wt.pet.delete"));
     delete_button.add_css_class("bg-btn-ghost");
     delete_button.set_visible(false);
-    let dropdown = if ids.is_empty() {
-        None
-    } else {
-        let model = StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
-        let dd = DropDown::new(Some(model), gtk4::Expression::NONE);
-        let active_id = if cfg.pet.selected.trim().is_empty() {
-            catalog_entries
-                .first()
-                .map(|entry| entry.id.as_str())
-                .unwrap_or("")
-        } else {
-            cfg.pet.selected.trim()
-        };
-        dd.set_selected(ids.iter().position(|id| id == active_id).unwrap_or(0) as u32);
-        dd.connect_selected_notify({
-            let client = client.clone();
-            let fb = feedback.clone();
-            let ids = ids.clone();
-            let entries = catalog_entries.clone();
-            let delete = delete_button.clone();
-            move |dd| {
-                let index = dd.selected() as usize;
-                let chosen = ids.get(index).cloned().unwrap_or_default();
-                delete.set_visible(entries.get(index).is_some_and(|entry| entry.managed));
-                match save_config_update(&client, |c| c.pet.selected = chosen) {
-                    Ok(_) => fb.set_visible(false),
-                    Err(error) => {
-                        fb.set_label(&error);
-                        fb.set_visible(true)
-                    }
+    let active_entry = catalog_entries
+        .iter()
+        .find(|entry| !cfg.pet.selected.trim().is_empty() && entry.id == cfg.pet.selected.trim())
+        .or_else(|| catalog_entries.first())
+        .cloned();
+    let current_id = Rc::new(RefCell::new(
+        active_entry
+            .as_ref()
+            .map(|entry| entry.id.clone())
+            .unwrap_or_default(),
+    ));
+    delete_button.set_visible(active_entry.as_ref().is_some_and(|entry| entry.managed));
+    let dropdown = if let Some(active_entry) = active_entry.as_ref() {
+        let trigger = GtkBox::new(Orientation::Horizontal, 6);
+        trigger.append(&entry_thumbnail(active_entry, 20));
+        let trigger_name = Label::new(Some(&active_entry.name));
+        trigger_name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        trigger_name.set_single_line_mode(true);
+        trigger.append(&trigger_name);
+        trigger.append(&icons::widget(Icon::ChevronDown, 14));
+        let popover = gtk4::Popover::new();
+        popover.add_css_class("bg-popover");
+        let list = GtkBox::new(Orientation::Vertical, 6);
+        for (group_index, group_title) in [
+            i18n::t("wt.pet.group.dsh_pet"),
+            i18n::t("wt.pet.group.codex"),
+            i18n::t("wt.pet.group.portrait"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let rows = GtkBox::new(Orientation::Vertical, 2);
+            for entry in catalog_entries
+                .iter()
+                .filter(|entry| pet_group(entry) == group_index)
+            {
+                let row_button = Button::new();
+                row_button.add_css_class("bg-btn-ghost");
+                row_button.add_css_class("bg-menu-row");
+                let row = GtkBox::new(Orientation::Horizontal, 8);
+                row.append(&entry_thumbnail(entry, 20));
+                let name = Label::new(Some(&entry.name));
+                name.set_xalign(0.0);
+                name.set_hexpand(true);
+                name.set_single_line_mode(true);
+                name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                row.append(&name);
+                if entry.id == *current_id.borrow() {
+                    row.append(&icons::widget(Icon::Check, 14));
                 }
+                row_button.set_child(Some(&row));
+                let chosen = entry.id.clone();
+                let client = client.clone();
+                let fb = feedback.clone();
+                let popover = popover.clone();
+                row_button.connect_clicked(move |_| {
+                    match save_config_update(&client, |c| c.pet.selected = chosen.clone()) {
+                        Ok(_) => {
+                            fb.set_visible(false);
+                            popover.popdown();
+                            if let Some(host) = client.host.upgrade() {
+                                host.refresh_companion();
+                            }
+                        }
+                        Err(error) => {
+                            fb.set_label(&error);
+                            fb.set_visible(true);
+                        }
+                    }
+                });
+                rows.append(&row_button);
             }
-        });
-        let active_index = dd.selected() as usize;
-        delete_button.set_visible(
-            catalog_entries
-                .get(active_index)
-                .is_some_and(|entry| entry.managed),
-        );
-        appearance.append(&setting_row(&i18n::t("wt.pet.current"), &dd));
-        Some(dd)
+            if rows.first_child().is_none() {
+                continue;
+            }
+            let expander = gtk4::Expander::new(Some(&group_title));
+            expander.set_expanded(true);
+            expander.set_child(Some(&rows));
+            list.append(&expander);
+        }
+        popover.set_child(Some(&list));
+        let picker = Button::new();
+        picker.add_css_class("bg-pet-picker");
+        picker.set_child(Some(&trigger));
+        popover.set_parent(&picker);
+        let popover_click = popover.clone();
+        picker.connect_clicked(move |_| popover_click.popup());
+        appearance.append(&setting_row(&i18n::t("wt.pet.current"), &picker));
+        Some(picker)
+    } else {
+        None
     };
 
-    if let Some(dropdown) = dropdown.as_ref() {
-        let dropdown_for_delete = dropdown.clone();
+    if dropdown.is_some() {
         let entries = catalog_entries.clone();
         let client = client.clone();
         let fb = feedback.clone();
         let win = window.clone();
         let weak_host = client.host.clone();
+        let current_id_delete = current_id.clone();
         delete_button.connect_clicked(move |_| {
-            let index = dropdown_for_delete.selected() as usize;
-            let Some(entry) = entries.get(index).cloned() else {
+            let Some(entry) = entries
+                .iter()
+                .find(|entry| entry.id == *current_id_delete.borrow())
+                .cloned()
+            else {
                 return;
             };
             if !entry.managed {
@@ -386,7 +462,7 @@ fn build_pet_section(
                         Ok(()) => {
                             let _ = save_config_update(&client, |c| c.pet.selected.clear());
                             if let Some(host) = host.upgrade() {
-                                host.rebuild_window(super::SettingsPage::Companion);
+                                host.refresh_companion();
                             }
                         }
                         Err(error) => {
