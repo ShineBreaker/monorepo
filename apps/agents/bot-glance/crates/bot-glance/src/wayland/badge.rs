@@ -692,6 +692,11 @@ impl NativeBadge {
         self.dirty = true;
     }
 
+    /// 需要快速刷新时返回下一帧期限；锚定在上次 tick 上，避免事件循环重算期限拖慢节拍。
+    pub fn next_frame_deadline(&self, frame: std::time::Duration) -> Option<Instant> {
+        self.needs_fast_tick().then(|| self.last_tick + frame)
+    }
+
     pub fn needs_fast_tick(&self) -> bool {
         self.dragging
             || self.icon.pending.is_some()

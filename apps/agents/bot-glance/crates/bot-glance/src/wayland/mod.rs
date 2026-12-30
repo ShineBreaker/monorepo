@@ -441,11 +441,10 @@ impl WaylandRuntime {
     /// 只在播放器、状态期限或物理动画确实需要推进时唤醒事件循环。
     pub fn next_tick_deadline(&self) -> Option<std::time::Instant> {
         let now = std::time::Instant::now();
+        let frame = self.state.outputs.frame_interval();
         match &self.state.companion {
-            Some(NativeCompanion::Pet(world)) => world.next_tick_deadline(now),
-            Some(NativeCompanion::Badge(badge)) if badge.needs_fast_tick() => {
-                Some(now + std::time::Duration::from_millis(16))
-            }
+            Some(NativeCompanion::Pet(world)) => world.next_tick_deadline(now, frame),
+            Some(NativeCompanion::Badge(badge)) => badge.next_frame_deadline(frame),
             _ => None,
         }
     }
@@ -1079,12 +1078,15 @@ impl Dispatch<wl_output::WlOutput, u32> for WaylandState {
                 flags: WEnum::Value(f),
                 width,
                 height,
-                ..
+                refresh,
             } if f.contains(wl_output::Mode::Current) => {
                 state.outputs_dirty |=
                     !info.has_logical_size && (info.mode_w, info.mode_h) != (width, height);
                 info.mode_w = width;
                 info.mode_h = height;
+                if refresh > 0 {
+                    info.refresh_mhz = refresh;
+                }
             }
             wl_output::Event::Scale { factor } => {
                 state.outputs_dirty |= info.scale != factor.max(1);

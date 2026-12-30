@@ -867,7 +867,9 @@ impl NativePetInstance {
         }
     }
 
-    fn next_visual_deadline(&self, now: Instant) -> Option<Instant> {
+    fn next_visual_deadline(&self) -> Option<Instant> {
+        // 下一帧期限锚定在上次 tick 上：事件循环多次重算也不会把节拍越推越远。
+        let next_frame = self.last_tick + Duration::from_millis(16);
         match &self.visual {
             VisualBackend::Video => None,
             VisualBackend::Codex { deadline, .. } => Some(*deadline),
@@ -880,32 +882,39 @@ impl NativePetInstance {
                 state,
                 ..
             } => {
-                let fade = prior.as_ref().filter(|_| *fade_ms > 0).map(|_| {
-                    (*changed_at + Duration::from_millis(*fade_ms))
-                        .min(now + Duration::from_millis(16))
-                });
-                let breathing = (manifest.breathing && state == "idle")
-                    .then_some(now + Duration::from_millis(16));
+                let fade = prior
+                    .as_ref()
+                    .filter(|_| *fade_ms > 0)
+                    .map(|_| (*changed_at + Duration::from_millis(*fade_ms)).min(next_frame));
+                let breathing = (manifest.breathing && state == "idle").then_some(next_frame);
                 fade.into_iter().chain(*once_until).chain(breathing).min()
             }
         }
     }
 
-    fn next_tick_deadline(&self, now: Instant, long_press_ms: u64) -> Option<Instant> {
-        let mut deadline = self.next_visual_deadline(now);
+    fn next_tick_deadline(
+        &self,
+        now: Instant,
+        long_press_ms: u64,
+        frame: Duration,
+    ) -> Option<Instant> {
+        let mut deadline = self.next_visual_deadline();
         let mut include = |next: Option<Instant>| {
             deadline = match (deadline, next) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
             };
         };
-        if self.player.is_some()
-            || self.walk.is_active()
+        // 物理/位移动画按显示器刷新节拍推进（不再锁死在 16ms）；视频轮询保持 16ms。
+        let smooth = self.walk.is_active()
             || self.flight.is_flying()
             || self.squash.active_scale_y(now).is_some()
-            || self.tilt.deg.abs() > 0.05
-        {
-            include(Some(now + Duration::from_millis(16)));
+            || self.tilt.deg.abs() > 0.05;
+        if smooth {
+            include(Some(self.last_tick + frame));
+        }
+        if self.player.is_some() {
+            include(Some(self.last_tick + Duration::from_millis(16)));
         }
         if let Some(started) = self.press_started {
             if !self.dragging && !self.config.fixed_enabled && !self.visual.fixed() {
@@ -2870,7 +2879,7 @@ impl NativePetWorld {
         }
     }
 
-    pub fn next_tick_deadline(&self, now: Instant) -> Option<Instant> {
+    pub fn next_tick_deadline(&self, now: Instant, frame: Duration) -> Option<Instant> {
         let mut deadline: Option<Instant> = None;
         let mut include = |next: Option<Instant>| {
             deadline = match (deadline, next) {
@@ -2879,7 +2888,7 @@ impl NativePetWorld {
             };
         };
         for inst in &self.instances {
-            include(inst.next_tick_deadline(now, self.long_press_ms));
+            include(inst.next_tick_deadline(now, self.long_press_ms, frame));
         }
         if self.balance_enabled
             && self
