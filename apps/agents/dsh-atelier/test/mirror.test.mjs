@@ -97,6 +97,19 @@ test('mirror: session runs → backend terminal launched; proxy conn → OSC sta
   await tick(20)
   assert.match(inbox.filter(m => m.t === 'out').map(m => m.d).join(''), /state=done/)
 
+  // A pending approval turns the reported state blocked, then back to working.
+  const askHandler = ctx.handlers.get('approval/request')?.[0]
+  assert.equal(typeof askHandler, 'function')
+  let releaseAsk
+  const pending = askHandler({ agent, toolName: 'bash', reason: 'run a command' }, () => new Promise(r => { releaseAsk = () => r('allowed-once') }))
+  await tick(30)
+  const lastOut = () => inbox.filter(m => m.t === 'out').map(m => m.d).join('')
+  assert.match(lastOut().slice(-300), /state=blocked/)
+  releaseAsk()
+  await pending
+  await tick(30)
+  assert.match(lastOut().slice(-300), /state=working/)
+
   socket.end()
   dispose()
   rmSync(dir, { recursive: true, force: true })

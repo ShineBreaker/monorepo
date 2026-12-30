@@ -79,6 +79,12 @@ export class MirrorManager {
     this.disposers.push(this.ctx.on('session/event', (session, event) => this.onEvent(session, event)))
     this.disposers.push(this.ctx.on('agent/assistant-stream', payload => this.onStream(payload)))
     this.disposers.push(this.ctx.on('agent/disposed', payload => this.onDisposed(payload)))
+    // Observe pending approvals and questions (without answering them) so the
+    // mirrored terminal reports `blocked` until the user resolves them in DSH.
+    this.disposers.push(this.ctx.on('approval/request', (req, next) =>
+      this.observeAsk('permission', req, next, r => `${r?.toolName ?? 'tool'}${r?.reason ? `: ${r.reason}` : ''}`), { prepend: true }))
+    this.disposers.push(this.ctx.on('user-questions/request', (req, next) =>
+      this.observeAsk('question', req, next, r => (r?.questions ?? []).map(q => q?.question ?? q?.header ?? '').join(' / ') || 'question'), { prepend: true }))
 
     // After a reload, mirror sessions that are already running.
     const timer = setTimeout(() => {
@@ -136,6 +142,19 @@ export class MirrorManager {
   onDisposed({ agent } = {}) {
     if (isSubagent(agent)) return
     this.bridges.get(agent?.session?.id)?.dispose('the DSH session closed')
+  }
+
+  /** Pass a pending ask through the waterfall untouched, but mark the mirror blocked meanwhile. */
+  async observeAsk(kind, req, next, describe) {
+    const sessionId = req?.agent?.session?.id
+    const bridge = sessionId ? this.bridges.get(sessionId) : null
+    if (!bridge) return next()
+    bridge.set('blocked', { kind, msg: oneLine(describe(req), 500) })
+    try {
+      return await next()
+    } finally {
+      if (bridge.status.state === 'blocked') bridge.set('working')
+    }
   }
 
   /** A proxy connected: its hello binds the socket to a bridge. */
