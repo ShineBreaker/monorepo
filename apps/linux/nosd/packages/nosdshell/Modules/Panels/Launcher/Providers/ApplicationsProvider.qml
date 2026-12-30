@@ -1,9 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
-import "../../../../Helpers/sha256.js" as Checksum
 import qs.Commons
 import qs.Services.Compositor
-import qs.Services.System
 import qs.Services.UI
 
 Item {
@@ -13,10 +12,9 @@ Item {
   property string name: I18n.tr("launcher.providers.applications")
   property bool handleSearch: true
   property var entries: []
-  // All installed applications (unfiltered) — the DDE mini view's category list
-  // filters this by DDE bucket. LauncherProviderRegistry owns the single
-  // debounced DesktopEntries snapshot shared by every screen's model.
-  readonly property var allApps: LauncherProviderRegistry.applicationEntries || []
+  // 应用列表来自 daemon 的 search.apps topic（rows listModel）；
+  // DDE mini view 的分类列表也在同一份数据上过滤。
+  property var allApps: []
   property string supportedLayouts: "both"
   property bool isDefaultProvider: true // This provider handles empty search
   property bool ignoreDensity: false // Apps should scale with launcher density
@@ -31,6 +29,9 @@ Item {
   // DDE views select one of the 11 DDE buckets (ddeCategories); "all" is the
   // default every-apps view DDE opens on.
   property string ddeCategory: "all"
+  // 查询缓存：key = 模式 | 搜索词 | 语言，值为 daemon 返回条目的包装。
+  property var _searchCache: ({})
+  property var _searchPending: ({})
 
   property var categoryIcons: ({
                                  "all": "apps",
@@ -177,7 +178,6 @@ Item {
 
   function init() {
     loadApplications();
-    migrateLegacyUsageKeys();
   }
 
   function onOpened() {
@@ -191,16 +191,30 @@ Item {
     }
     // Set category mode initially (will be updated when getResults is called)
     showsCategories = true;
+    // 下次打开重新取 daemon 最新排序与 usageCount；旧结果先保留避免闪烁。
+    _invalidateSearchCache();
+    if (launcher)
+      launcher.updateResults();
   }
 
-  // LauncherProviderRegistry already coalesces DesktopEntries' per-file
-  // notifications into one shared snapshot, so reload immediately when that
-  // snapshot changes instead of adding another per-screen debounce delay.
   Connections {
-    target: LauncherProviderRegistry
-    function onApplicationEntriesChanged() {
-      Logger.d("ApplicationsProvider", "Desktop entries changed, reloading applications");
-      loadApplications();
+    target: NosdCore.topic("search.apps")
+    function onRevChanged() {
+      Logger.d("ApplicationsProvider", "search.apps changed, reloading applications");
+      Qt.callLater(() => root.loadApplications());
+    }
+  }
+
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (!NosdCore.connected)
+        return;
+      Qt.callLater(() => {
+        root.loadApplications();
+        if (root.launcher)
+          root.launcher.updateResults();
+      });
     }
   }
 
@@ -473,60 +487,28 @@ Item {
     return result;
   }
 
-  function loadApplications() {
-    if (typeof DesktopEntries === 'undefined') {
-      Logger.w("ApplicationsProvider", "DesktopEntries service not available");
-      return;
+  function _readTopicApps() {
+    const model = NosdCore.listModel("search.apps");
+    const rows = [];
+    for (let i = 0; i < model.count; i++) {
+      const row = model.get(i);
+      if (row && row.id)
+        rows.push(row);
     }
+    return rows;
+  }
 
-    const allApps = root.allApps;
-    const seen = new Map(); // Map of appId -> executable names
-    const appKeys = new WeakMap();
-    const pinKeys = new WeakMap();
-
-    entries = allApps.filter(app => {
-      if (!app || app.noDisplay || app.hidden)
-        return false;
-
-      const appId = app.id || app.name;
-      const execCmd = getExecutableName(app);
-
-      let executables = seen.get(appId);
-      if (!executables) {
-        executables = new Set();
-        seen.set(appId, executables);
-      }
-      if (executables.has(execCmd)) {
-        // Same appId AND same exec = true duplicate, skip it.
-        Logger.d("ApplicationsProvider", `Skipping duplicate: ${appId}`);
-        return false;
-      }
-
-      executables.add(execCmd);
-      const canonicalId = String(appId);
-      pinKeys.set(app, canonicalId);
-      if (executables.size > 1) {
-        // A different executable is a legitimate variant. Keep the shared
-        // DesktopEntry untouched and derive a collision-free provider-local
-        // key for usage tracking; pinning still uses the real desktop ID.
-        const variantKey = canonicalId + "@" + Checksum.sha256(canonicalId + "\u0000" + execCmd);
-        Logger.d("ApplicationsProvider", `Keeping variant of ${appId}: ${execCmd}`);
-        appKeys.set(app, variantKey);
-      } else {
-        appKeys.set(app, canonicalId);
-      }
-      return true;
-    });
-    _appKeys = appKeys;
-    _pinKeys = pinKeys;
-
+  function loadApplications() {
+    const rows = _readTopicApps();
+    allApps = rows;
+    entries = rows;
     Logger.d("ApplicationsProvider", `Loaded ${entries.length} applications`);
     // Entry objects were replaced — drop cached result entries so their
     // activation closures don't capture the stale app objects.
     _entryCache = null;
     updateAvailableCategories();
     // Entries can be (re)loaded after the launcher already rendered its last
-    // result set — refresh the view so a late XDG scan is not invisible.
+    // result set — refresh the view so a late topic snapshot is not invisible.
     if (launcher && launcher.updateResults)
       launcher.updateResults();
   }
@@ -585,120 +567,81 @@ Item {
     return "";
   }
 
-  function getResults(query) {
-    if (!entries || entries.length === 0)
-      return [];
+  function _invalidateSearchCache() {
+    for (let key in _searchCache) {
+      if (_searchCache[key])
+        _searchCache[key].stale = true;
+    }
+  }
 
+  function _requestApps(mode, text, key) {
+    if (_searchPending[key] || !NosdCore.connected)
+      return;
+    _searchPending[key] = true;
+    const method = mode === "search" ? "search.query" : "search.apps";
+    const args = mode === "search" ? {
+      "scope": "apps",
+      "query": text,
+      "locale": I18n.langCode,
+      "limit": 20
+    } : {
+      "query": "",
+      "locale": I18n.langCode,
+      "limit": 2000
+    };
+    NosdCore.call(method, args, function (ok, result, error) {
+      delete _searchPending[key];
+      if (!ok) {
+        Logger.w("ApplicationsProvider", method + " failed: " + (error || "unknown error"));
+        _searchCache[key] = {
+          "items": [],
+          "stale": true
+        };
+      } else {
+        _searchCache[key] = {
+          "items": (result && result.items) ? result.items : [],
+          "stale": false
+        };
+      }
+      if (launcher && launcher.updateResults)
+        launcher.updateResults();
+    });
+  }
+
+  function getResults(query) {
     // Set category mode based on whether there's a query
     const isSearching = !!(query && query.trim() !== "");
     showsCategories = !isSearching;
 
+    const text = isSearching ? query.trim() : "";
+    const mode = isSearching ? "search" : "browse";
+    const key = mode + "|" + text + "|" + I18n.langCode;
+    const cached = _searchCache[key];
+    if (!cached || cached.stale)
+      _requestApps(mode, text, key);
+    if (!cached || !cached.items || cached.items.length === 0)
+      return [];
+
     // DDE views filter the browse grid by the 11-bucket ddeCategory; with
     // showCategories off there is no category UI, so the filter pins to "all".
     const effectiveCategory = Settings.data.appLauncher.showCategories ? ddeCategory : "all";
+    let apps = cached.items.slice();
+    if (!isSearching && effectiveCategory !== "all")
+      apps = apps.filter(app => appMatchesDDECategory(app, effectiveCategory));
 
-    let filteredEntries = entries;
-    if (!isSearching && effectiveCategory !== "all") {
-      filteredEntries = entries.filter(app => appMatchesDDECategory(app, effectiveCategory));
+    // Pinned 以启动器设置（Settings.data.appLauncher.pinnedApps）为准；
+    // 其余顺序沿用 daemon 返回（搜索按相关度，浏览按频次/名称）。
+    const pinned = [];
+    const rest = [];
+    for (const app of apps) {
+      if (isAppPinned(app))
+        pinned.push(app);
+      else
+        rest.push(app);
     }
-
-    if (!query || query.trim() === "") {
-      // Return filtered apps, optionally sorted by usage.
-      // Decorate-sort-undecorate: pinned/usage/name are precomputed once per
-      // app instead of being recomputed inside the comparator on every
-      // comparison. Order semantics unchanged: pinned first → usage desc →
-      // name asc.
-      let sorted;
-      if (Settings.data.appLauncher.sortByMostUsed) {
-        sorted = filteredEntries.map(app => ({
-          "pinned": isAppPinned(app),
-          "usage": getUsageCount(app),
-          "name": (app.name || "").toLowerCase(),
-          "app": app
-        })).sort((a, b) => {
-          if (a.pinned !== b.pinned)
-            return a.pinned ? -1 : 1;
-          if (b.usage !== a.usage)
-            return b.usage - a.usage;
-          return a.name.localeCompare(b.name);
-        }).map(row => row.app);
-      } else {
-        sorted = filteredEntries.map(app => ({
-          "pinned": isAppPinned(app),
-          "name": (app.name || "").toLowerCase(),
-          "app": app
-        })).sort((a, b) => {
-          if (a.pinned !== b.pinned)
-            return a.pinned ? -1 : 1;
-          return a.name.localeCompare(b.name);
-        }).map(row => row.app);
-      }
-      return sorted.map(app => createResultEntry(app));
-    }
-
-    // Use fuzzy search if available, fallback to simple search
-    if (typeof FuzzySort !== 'undefined') {
-      // Search records are provider-local projections. Do not add dynamic
-      // properties to DesktopEntry QObjects: other services share those
-      // objects and expect their identity/schema to remain untouched.
-      const searchEntries = filteredEntries.map(app => ({
-        "app": app,
-        "name": app.name || "",
-        "comment": app.comment || "",
-        "genericName": app.genericName || "",
-        "executableName": getExecutableName(app)
-      }));
-      const fuzzyResults = FuzzySort.go(query, searchEntries, {
-                                          "keys": ["name", "comment", "genericName", "executableName"],
-                                          "limit": 20
-                                        });
-
-      // Sort pinned first within fuzzy results while preserving fuzzysort order otherwise
-      const pinned = [];
-      const nonPinned = [];
-      for (const r of fuzzyResults) {
-        const app = r.obj.app;
-        if (isAppPinned(app))
-          pinned.push(r);
-        else
-          nonPinned.push(r);
-      }
-      return pinned.concat(nonPinned).map(result => createResultEntry(result.obj.app, result.score));
-    } else {
-      // Fallback to simple search
-      const searchTerm = query.toLowerCase();
-      return filteredEntries.filter(app => {
-        const name = (app.name || "").toLowerCase();
-        const comment = (app.comment || "").toLowerCase();
-        const generic = (app.genericName || "").toLowerCase();
-        const executable = getExecutableName(app).toLowerCase();
-        return name.includes(searchTerm) || comment.includes(searchTerm) || generic.includes(searchTerm) || executable.includes(searchTerm);
-      }).sort((a, b) => {
-        // Prioritize name matches, then executable matches
-        const aName = a.name.toLowerCase();
-        const bName = b.name.toLowerCase();
-        const aExecutable = getExecutableName(a).toLowerCase();
-        const bExecutable = getExecutableName(b).toLowerCase();
-        const aStarts = aName.startsWith(searchTerm);
-        const bStarts = bName.startsWith(searchTerm);
-        const aExecStarts = aExecutable.startsWith(searchTerm);
-        const bExecStarts = bExecutable.startsWith(searchTerm);
-
-        // Prioritize name matches first
-        if (aStarts && !bStarts)
-          return -1;
-        if (!aStarts && bStarts)
-          return 1;
-
-        // Then prioritize executable matches
-        if (aExecStarts && !bExecStarts)
-          return -1;
-        if (!aExecStarts && bExecStarts)
-          return 1;
-
-        return aName.localeCompare(bName);
-      }).slice(0, 20).map(app => createResultEntry(app));
-    }
+    if (!isSearching && !Settings.data.appLauncher.sortByMostUsed)
+      rest.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    return pinned.concat(rest).map(app => createResultEntry(app, isSearching ? app.score : undefined));
   }
 
   // Result-entry cache keyed by the app object. Browse recomputes used to
@@ -719,6 +662,7 @@ Item {
         "appId": getPinKey(app),
         "usageKey": getAppKey(app),
         "variantKey": getAppKey(app),
+        "usageCount": app.usageCount || 0,
         "name": app.name || "Unknown",
         "description": app.genericName || app.comment || "",
         "icon": app.icon || "application-x-executable",
@@ -728,7 +672,8 @@ Item {
         "onActivate": function () {
           // Close the launcher/SmartPanel immediately without any animations.
           // Ensures we are not preventing the future focusing of the app
-          launcher.closeImmediately();
+          if (launcher)
+            launcher.closeImmediately();
 
           // Defer execution to next event loop iteration to ensure panel is fully closed
           Qt.callLater(() => {
@@ -739,8 +684,8 @@ Item {
       };
       _entryCache.set(app, entry);
     }
-    // _score differs per query (fuzzy scores) and browse resets it to 0.
-    entry._score = (score !== undefined ? score : 0);
+    // _score 为跨 provider 排序键：daemon 0..10000 分归一化到 0..1。
+    entry._score = (score !== undefined ? Number(score) / 10000 : 0);
     return entry;
   }
 
@@ -806,22 +751,4 @@ Item {
     return String(app.name || "unknown");
   }
 
-  function getUsageCount(app) {
-    return ShellState.getLauncherUsageCount(getAppKey(app));
-  }
-
-  // Migrate legacy command-based usage keys to canonical app-id keys at startup
-  function migrateLegacyUsageKeys() {
-    for (let i = 0; i < entries.length; i++) {
-      const app = entries[i];
-      if (app && app.id && app.command && app.command.join) {
-        const key = getAppKey(app);
-        const legacyKey = app.command.join(" ");
-        if (legacyKey !== key && ShellState.getLauncherUsageCount(legacyKey) > 0) {
-          ShellState.migrateLauncherUsage(legacyKey, key);
-          Logger.d("ApplicationsProvider", `Migrated usage: "${legacyKey}" → "${key}"`);
-        }
-      }
-    }
-  }
 }

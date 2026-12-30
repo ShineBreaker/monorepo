@@ -351,7 +351,7 @@ cp "$REPO/Assets/Wallpaper/deepin15-desktop.jpg" "$WORK/home/Pictures/Wallpapers
 # Phase 2.5: built-in UsbDrive replaces the bundled usb-drive-manager plugin's
 # capability; keep the legacy plugin files for 3.6 cleanup but disable it in
 # isolated runs so its udevadm/lsblk watchers are not spawned.
-PLUGIN_STATE_DISABLED='{"version":2,"states":{"usb-drive-manager":{"enabled":false,"sourceUrl":""}},"sources":[]}'
+PLUGIN_STATE_DISABLED='{"version":2,"states":{"usb-drive-manager":{"enabled":false,"sourceUrl":""},"niri-overview-launcher":{"enabled":false,"sourceUrl":""}},"sources":[]}'
 printf '%s\n' "$PLUGIN_STATE_DISABLED" > "$NOSD_CONFIG_DIR/plugins.json"
 
 # Plugin fixture for the settings-reset scene. PluginRegistry scans the plugin
@@ -382,7 +382,7 @@ PLUGINEOF
 {"accent":"blue","level":9,"notes":"user-changed","staleKey":"x"}
 PLUGINEOF
     cat > "$NOSD_CONFIG_DIR/plugins.json" <<'PLUGINEOF'
-{"version":2,"states":{"testreset":{"enabled":true,"sourceUrl":""},"usb-drive-manager":{"enabled":false,"sourceUrl":""}},"sources":[]}
+{"version":2,"states":{"testreset":{"enabled":true,"sourceUrl":""},"usb-drive-manager":{"enabled":false,"sourceUrl":""},"niri-overview-launcher":{"enabled":false,"sourceUrl":""}},"sources":[]}
 PLUGINEOF
     ;;
   # Bundled usb-drive-manager: force its dock widget visible with zero USB
@@ -394,7 +394,7 @@ PLUGINEOF
 {"hideWhenEmpty":false}
 PLUGINEOF
     cat > "$NOSD_CONFIG_DIR/plugins.json" <<'PLUGINEOF'
-{"version":2,"states":{"usb-drive-manager":{"enabled":true,"sourceUrl":""}},"sources":[]}
+{"version":2,"states":{"usb-drive-manager":{"enabled":true,"sourceUrl":""},"niri-overview-launcher":{"enabled":false,"sourceUrl":""}},"sources":[]}
 PLUGINEOF
     ;;
 esac
@@ -842,6 +842,7 @@ run_scene() {
                           call launcher setSearchText "fire" 1.2; shot launcher-search-app
                           call launcher setSearchText ">" 1.2;      shot launcher-search-cmd
                           call launcher setSearchText "2+2*8" 1.2;  shot launcher-search-calc
+                          call launcher setSearchText ">emoji smile" 1.2; shot launcher-search-emoji
                           call launcher setSearchText "" 0.5;      call launcher toggle 0.5 ;;
     # Category mode: nav column + filtered grid; a re-click on the active nav
     # row deselects back to "all" (vinput real click on the 网络 row).
@@ -1319,6 +1320,11 @@ PYEOF
                           qs -p "$REPO" ipc call debug set cc-HEADLESS-1 settingsSearchInput text 夜间 >> "$WORK/logs/search.log" 2>&1
                           sleep 0.5
                           shot settings-search-results
+                          qs -p "$REPO" ipc call debug set cc-HEADLESS-1 settingsSearchInput text night >> "$WORK/logs/search.log" 2>&1
+                          sleep 0.5
+                          shot settings-search-en
+                          qs -p "$REPO" ipc call debug set cc-HEADLESS-1 settingsSearchInput text 夜间 >> "$WORK/logs/search.log" 2>&1
+                          sleep 0.5
                           qs -p "$REPO" ipc call debug hit cc-HEADLESS-1 1700 115 >> "$WORK/logs/search.log" 2>&1 || true
                           qs -p "$REPO" ipc call debug hit cc-HEADLESS-1 1700 150 >> "$WORK/logs/search.log" 2>&1 || true
                           VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"

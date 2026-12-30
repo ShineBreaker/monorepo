@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -573,6 +574,46 @@ Item {
 
   // Search field state + result selection for the panel's Up/Down keys.
   readonly property alias searchText: searchInput.text
+  property var searchResultsModel: []
+  property int _searchRequestSeq: 0
+
+  function updateSearchResults() {
+    const text = searchInput.text.trim();
+    const seq = ++root._searchRequestSeq;
+    if (text === "" || !NosdCore.connected) {
+      root.searchResultsModel = [];
+      return;
+    }
+    NosdCore.call("search.settings", {
+      "query": text,
+      "locale": I18n.langCode,
+      "limit": 50
+    }, function (ok, result, error) {
+      if (seq !== root._searchRequestSeq)
+        return;
+      if (!ok) {
+        Logger.w("SettingsModule", "search.settings failed: " + (error || "unknown error"));
+        root.searchResultsModel = [];
+        return;
+      }
+      root.searchResultsModel = (result && result.items) ? result.items : [];
+    });
+  }
+
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (NosdCore.connected)
+        root.updateSearchResults();
+    }
+  }
+
+  Connections {
+    target: I18n
+    function onLanguageChanged(newLanguage) {
+      root.updateSearchResults();
+    }
+  }
 
   function searchSelectNext() {
     searchResults.incrementCurrentIndex();
@@ -817,6 +858,7 @@ Item {
           Layout.preferredHeight: Style.settingsFieldHeight
           // The search index only covers the base page — hide it on 二级页.
           visible: !root.subPageOpen
+          onTextChanged: root.updateSearchResults()
           onAccepted: {
             if (searchResults.count > 0)
               searchResults.selectFirst();
@@ -1139,8 +1181,8 @@ Item {
             z: -1
           }
           highlightMoveDuration: Style.animationFast
-          model: SettingsSearchService.searchIndex.filter(function (entry) {
-            return SettingsSearchService.isEntryVisible(entry) && searchInput.text.trim() !== "" && I18n.tr(entry.labelKey).toLowerCase().includes(searchInput.text.trim().toLowerCase());
+          model: root.searchResultsModel.filter(function (entry) {
+            return SettingsSearchUi.isEntryVisible(entry);
           })
 
           // Up/Down + Enter from the field: first result selected by default

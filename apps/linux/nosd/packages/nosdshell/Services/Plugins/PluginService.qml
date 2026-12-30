@@ -877,8 +877,6 @@ Singleton {
           root.loadedPlugins[pluginId].launcherProvider = launcherProviderComponent;
           pluginApi.launcherProvider = launcherProviderComponent;
 
-          // Register with LauncherProviderRegistry
-          LauncherProviderRegistry.registerPluginProvider(pluginId, launcherProviderComponent, manifest.metadata);
           Logger.i("PluginService", "Loaded launcher provider for plugin:", pluginId);
         } else if (launcherProviderComponent.status === Component.Error) {
           root.recordPluginError(pluginId, "launcherProvider", launcherProviderComponent.errorString());
@@ -942,10 +940,6 @@ Singleton {
       DesktopWidgetRegistry.unregisterPluginWidget(pluginId);
     }
 
-    // Unregister from LauncherProviderRegistry
-    if (plugin.manifest.entryPoints && plugin.manifest.entryPoints.launcherProvider) {
-      LauncherProviderRegistry.unregisterPluginProvider(pluginId);
-    }
 
     // Unregister from ControlCenterWidgetRegistry
     if (plugin.manifest.entryPoints && plugin.manifest.entryPoints.controlCenterWidget) {
@@ -1089,9 +1083,7 @@ Singleton {
 
     // Get the search prefix for this plugin's launcher provider
     var getSearchPrefix = function () {
-      var metadata = LauncherProviderRegistry.getProviderMetadata("plugin:" + pluginId);
-      var prefix = (metadata && metadata.commandPrefix) ? metadata.commandPrefix : pluginId;
-      return ">" + prefix + " ";
+      return ">" + pluginId + " ";
     };
 
     api.openLauncher = function (screen) {

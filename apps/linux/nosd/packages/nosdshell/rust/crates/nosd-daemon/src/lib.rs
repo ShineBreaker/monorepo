@@ -15,6 +15,7 @@ pub mod json;
 pub mod network;
 pub mod rpc;
 pub mod runtime;
+pub mod search;
 pub mod server;
 pub mod state;
 pub mod sysstat;

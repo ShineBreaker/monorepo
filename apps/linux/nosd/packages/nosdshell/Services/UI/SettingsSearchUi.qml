@@ -3,30 +3,15 @@ pragma Singleton
 import Nosd.Core 1.0
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.Commons
 import qs.Services.Compositor
 import qs.Services.Power
 import qs.Services.System
 
+// 设置搜索可见性条件求值（零文件读取、零索引解析）：命中与索引由
+// nosd-daemon 的 search.settings 提供，这里只保留 visibleWhen 求值。
 Singleton {
   id: root
-
-  property var searchIndex: []
-
-  FileView {
-    path: Quickshell.shellDir + "/Assets/settings-search-index.json"
-    watchChanges: false
-    printErrors: false
-
-    onLoaded: {
-      try {
-        root.searchIndex = JSON.parse(text());
-      } catch (e) {
-        root.searchIndex = [];
-      }
-    }
-  }
 
   readonly property var _roots: ({
                                    "CompositorUi": CompositorUi,
@@ -38,7 +23,7 @@ Singleton {
                                  })
 
   function isEntryVisible(entry) {
-    if (!entry.visibleWhen || entry.visibleWhen.length === 0)
+    if (!entry || !entry.visibleWhen || entry.visibleWhen.length === 0)
       return true;
     for (let i = 0; i < entry.visibleWhen.length; i++) {
       if (!_evalCondition(entry.visibleWhen[i]))

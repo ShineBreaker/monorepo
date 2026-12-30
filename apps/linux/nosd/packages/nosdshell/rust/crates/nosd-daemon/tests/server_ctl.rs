@@ -873,6 +873,7 @@ fn daemon_binary_respects_debug_flag_and_env_and_serves_live_sub() {
                         "network.state",
                         "network.vpn",
                         "network.wifi",
+                        "search.apps",
                     ]
                 {
                     cached_ok = true;

@@ -130,17 +130,13 @@ ColumnLayout {
           }
         }
 
-        // Then apply fuzzy search if there's search text
+        // Then apply a case-insensitive substring filter when searching
         var query = root.pluginSearchText.trim();
         if (query !== "") {
-          var results = FuzzySort.go(query, filtered, {
-                                       "keys": ["name", "description"],
-                                       "limit": 50
-                                     });
-          filtered = [];
-          for (var j = 0; j < results.length; j++) {
-            filtered.push(results[j].obj);
-          }
+          var needle = query.toLowerCase();
+          filtered = filtered.filter(function (plugin) {
+            return ((plugin.name || "") + " " + (plugin.description || "")).toLowerCase().includes(needle);
+          });
         } else {
           // Sort by lastUpdated (most recent first) when not searching
           filtered.sort(function (a, b) {

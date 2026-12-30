@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import "Helpers/LauncherNavigation.js" as LauncherNav
@@ -8,8 +9,8 @@ import qs.Services.Keyboard
 import qs.Services.UI
 import qs.Widgets
 
-// Non-visual launcher state: providers, search text, results, selection,
-// activation, plugin-provider sync, usage sorting. The fullscreen and mini DDE
+// Non-visual launcher state: built-in providers, search text, results,
+// selection, activation, usage sorting. The fullscreen and mini DDE
 // views consume one instance each and only build UI on top of it.
 // Root is an (invisible) Item so the provider Items can be children.
 Item {
@@ -43,8 +44,6 @@ Item {
   property var _results: []
   property var _providers: []
   property var _activeProvider: null
-  property var _pluginProviderInstances: ({})
-  property var _pluginProviderComponents: ({})
 
   // ---------------------------------------------------------------
   // Geometry helpers (DESIGN §3.4.1, gxde-launcher calculate_util.cpp)
@@ -90,7 +89,6 @@ Item {
   function onOpened() {
     // Results populate asynchronously as providers come up
     Qt.callLater(() => {
-      syncPluginProviders(false);
       for (let provider of _providers) {
         if (provider.onOpened)
           provider.onOpened();
@@ -194,16 +192,8 @@ Item {
           _results = allCommands;
         } else if (text.length > 1) {
           const query = text.substring(1);
-          if (typeof FuzzySort !== 'undefined') {
-            const fuzzyResults = FuzzySort.go(query, allCommands, {
-                                                "keys": ["name"],
-                                                "limit": 50
-                                              });
-            _results = fuzzyResults.map(result => result.obj);
-          } else {
-            const queryLower = query.toLowerCase();
-            _results = allCommands.filter(cmd => (cmd.name || "").toLowerCase().includes(queryLower));
-          }
+          const queryLower = query.toLowerCase();
+          _results = allCommands.filter(cmd => (cmd.name || "").toLowerCase().includes(queryLower));
         }
       }
     } else {
@@ -228,10 +218,10 @@ Item {
           // nudge rather than overwhelm.
           if (boostByUsage) {
             if (a.provider && a.provider.trackUsage && a.usageKey) {
-              sa += 0.1 * Math.log2(1 + ShellState.getLauncherUsageCount(a.usageKey));
+              sa += 0.1 * Math.log2(1 + (a.usageCount || 0));
             }
             if (b.provider && b.provider.trackUsage && b.usageKey) {
-              sb += 0.1 * Math.log2(1 + ShellState.getLauncherUsageCount(b.usageKey));
+              sb += 0.1 * Math.log2(1 + (b.usageCount || 0));
             }
           }
 
@@ -246,7 +236,7 @@ Item {
   }
 
   // ---------------------------------------------------------------
-  // Provider registration — API kept identical for plugin providers
+  // Provider registration
   // ---------------------------------------------------------------
   // Provider id -> instance, keyed by the explicit string passed here so the
   // views can look a provider up by a stable name (appsProvider etc.).
@@ -308,67 +298,6 @@ Item {
     updateResults();
   }
 
-  function syncPluginProviders(openNewProviders = true) {
-    const registeredIds = LauncherProviderRegistry.getPluginProviders();
-    let changed = false;
-
-    // Remove providers that are no longer registered or whose component was
-    // replaced by a plugin reload. Each model owns its instance because the
-    // provider's launcher reference is model-specific.
-    for (let existingId in _pluginProviderInstances) {
-      const currentComponent = LauncherProviderRegistry.getProviderComponent(existingId);
-      if (registeredIds.indexOf(existingId) === -1 || _pluginProviderComponents[existingId] !== currentComponent) {
-        const instance = _pluginProviderInstances[existingId];
-        const idx = _providers.indexOf(instance);
-        if (idx >= 0)
-          _providers.splice(idx, 1);
-        if (root.isOpen && instance && instance.onClosed)
-          instance.onClosed();
-        if (instance && instance.destroy)
-          instance.destroy();
-        delete _pluginProviderInstances[existingId];
-        delete _pluginProviderComponents[existingId];
-        if (_providersById[existingId]) {
-          delete _providersById[existingId];
-          _publishProvidersById();
-        }
-        Logger.d("Launcher", "Removed plugin provider:", existingId);
-        changed = true;
-      }
-    }
-
-    // Create a model-owned instance for each registered plugin provider.
-    for (let i = 0; i < registeredIds.length; i++) {
-      const providerId = registeredIds[i];
-      if (_pluginProviderInstances[providerId])
-        continue;
-
-      const component = LauncherProviderRegistry.getProviderComponent(providerId);
-      const instance = LauncherProviderRegistry.createProviderInstance(providerId, root);
-      if (instance) {
-        _pluginProviderInstances[providerId] = instance;
-        _pluginProviderComponents[providerId] = component;
-        _providers.push(instance);
-        _providersById[providerId] = instance;
-        _publishProvidersById();
-        if (openNewProviders && root.isOpen && instance.onOpened)
-          instance.onOpened();
-        Logger.d("Launcher", "Created plugin provider for launcher:", providerId);
-        changed = true;
-      }
-    }
-
-    if (changed) {
-      updateResults();
-    }
-  }
-
-  Connections {
-    target: LauncherProviderRegistry
-    function onPluginProviderRegistryUpdated() {
-      root.syncPluginProviders();
-    }
-  }
 
   // ---------------------------------------------------------------
   // Selection
@@ -452,7 +381,9 @@ Item {
 
     // Usage tracking for providers that opt in ("most used" sorting)
     if (Settings.data.appLauncher.sortByMostUsed && provider && provider.trackUsage && item.usageKey) {
-      ShellState.recordLauncherUsage(item.usageKey);
+      NosdCore.call("search.record_launch", {
+        "id": item.usageKey
+      });
       // Usage feeds the "most used" browse sort; the launcher closes right
       // after activation, so flag the recompute for the next open.
       _resultsDirty = true;

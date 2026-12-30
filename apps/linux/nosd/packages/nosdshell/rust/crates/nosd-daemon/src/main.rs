@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use nosd_daemon::hub::Hub;
+use nosd_daemon::search::{register_search_rpc, SearchEngine};
 use nosd_daemon::server::{
     env_debug_rpc_enabled, resolve_socket_path, Server, ServerConfig,
 };
@@ -107,6 +108,9 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
     // 先绑定 UDS（客户端立即可连），再启动运行时并在后台探测 System bus；
     // 网络域的 RPC 在 server.run() 之前注册完成。
     let server = Server::bind(config, hub.clone()).map_err(|err| format!("{err}"))?;
+    // 搜索引擎在 UDS 绑定之后挂载：初始应用扫描只在本地读 .desktop 文件，
+    // 不阻塞 socket 绑定；RPC 处理器与初始 search.apps 快照在此同步就位。
+    register_search_rpc(&hub, SearchEngine::from_env());
     // 成像域在 UDS 绑定之后挂载，随 daemon 生命周期持有。
     let _imaging = nosd_daemon::imaging::ImagingService::attach(&hub);
     // 系统监控域独立线程：首个 sysstat* 订阅到达前阻塞在 recv()，不做周期采样；

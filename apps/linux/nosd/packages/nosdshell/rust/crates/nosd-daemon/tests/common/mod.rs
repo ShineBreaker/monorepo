@@ -281,6 +281,12 @@ pub struct DaemonProcess {
 
 impl DaemonProcess {
     pub fn spawn(socket: &Path, extra_args: &[&str], envs: &[(&str, &str)]) -> Self {
+        let work_dir = socket
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(std::env::temp_dir);
+        let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../Assets");
         let mut command = Command::new(env!("CARGO_BIN_EXE_nosd-daemon"));
         command
             .arg("daemon")
@@ -292,6 +298,11 @@ impl DaemonProcess {
             // 测试隔离：不连宿主真实合成器。
             .env_remove("NIRI_SOCKET")
             .env_remove("SWAYSOCK")
+            // 搜索域隔离：测试不扫描宿主 applications、不写宿主缓存。
+            .env("XDG_DATA_DIRS", work_dir.join("xdg-data"))
+            .env("XDG_DATA_HOME", work_dir.join("xdg-home"))
+            .env("NOSD_ASSETS_DIR", assets)
+            .env("NOSD_CACHE_DIR", work_dir.join("cache"))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         for (key, value) in envs {

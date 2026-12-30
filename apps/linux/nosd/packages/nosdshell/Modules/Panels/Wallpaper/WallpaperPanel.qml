@@ -181,12 +181,10 @@ SmartPanel {
 
       var visible = items;
       if (filterText.trim() !== "") {
-        visible = FuzzySort.go(filterText.trim(), items, {
-                                 "key": "name",
-                                 "limit": 200
-                               }).map(function (r) {
-                                 return r.obj;
-                               });
+        const needle = filterText.trim().toLowerCase();
+        visible = items.filter(function (item) {
+          return String(item.name || "").toLowerCase().includes(needle);
+        });
       }
 
       stripModel.clear();

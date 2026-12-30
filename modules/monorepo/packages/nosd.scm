@@ -361,9 +361,11 @@ fi
 : \"${MALLOC_MMAP_THRESHOLD_:=131072}\"
 : \"${MALLOC_TRIM_THRESHOLD_:=131072}\"
 export MALLOC_ARENA_MAX MALLOC_MMAP_THRESHOLD_ MALLOC_TRIM_THRESHOLD_
+export NOSD_ASSETS_DIR=\"~a/etc/xdg/quickshell/nosdshell/Assets\"
 exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
                             (search-input-file inputs "bin/sh")
                             #$%nosdshell-version
+                            #$output
                             (search-input-file inputs "bin/quickshell")
                             #$output)))
                 (wrap-script script

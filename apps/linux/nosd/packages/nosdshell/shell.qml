@@ -113,6 +113,9 @@ ShellRoot {
     id: daemonProcess
     command: ["nosd-daemon", "daemon"]
     running: !shellRoot.externalDaemon
+    environment: ({
+      "NOSD_ASSETS_DIR": Quickshell.shellDir + "/Assets"
+    })
     stderr: StdioCollector {
       id: daemonStderr
     }
@@ -160,7 +163,7 @@ ShellRoot {
   // Exercises the bridge subscription lifecycle for the shell's lifetime;
   // NosdCore resends the sub after reconnects and releases it on exit.
   NosdSubscription {
-    topics: ["core.lifecycle", "compositor.state", "compositor.workspaces", "compositor.windows", "hardware.host", "hardware.battery", "hardware.brightness", "hardware.power_profile", "hardware.inhibit", "hardware.storage", "bluetooth.devices", "wallpaper.state", "wallpaper.list", "theme.state", "imaging"]
+    topics: ["core.lifecycle", "compositor.state", "compositor.workspaces", "compositor.windows", "hardware.host", "hardware.battery", "hardware.brightness", "hardware.power_profile", "hardware.inhibit", "hardware.storage", "bluetooth.devices", "wallpaper.state", "wallpaper.list", "theme.state", "imaging", "search.apps"]
     active: true
   }
 
@@ -354,6 +357,7 @@ ShellRoot {
       }
 
       Overview {}
+      OverviewTypeToSearch {}
       Background {}
       DesktopWidgets {}
       AllScreens {}
