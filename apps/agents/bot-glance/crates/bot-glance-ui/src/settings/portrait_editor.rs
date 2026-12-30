@@ -13,6 +13,11 @@ use gtk4::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+fn localized_state(key: &str) -> String {
+    let state = if STATES.contains(&key) { key } else { "idle" };
+    i18n::t(&format!("wt.portrait.state.{state}"))
+}
+
 fn set_preview(picture: &Picture, image: &DecodedImage) {
     let bytes = glib::Bytes::from_owned(image.premul_bgra.clone());
     let texture = gdk::MemoryTexture::new(
@@ -78,17 +83,23 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
     let preview = Picture::new();
     preview.set_can_shrink(true);
     preview.set_content_fit(gtk4::ContentFit::Contain);
-    preview.set_size_request(280, 440);
+    preview.set_size_request(280, 360);
+    preview.set_halign(Align::Start);
     preview.add_css_class("bg-card-subtle");
     if let Ok(image) = model.borrow().image("idle") {
         set_preview(&preview, &image);
     }
+    let bubble_preview = Label::new(Some(&localized_state("idle")));
+    bubble_preview.set_halign(Align::Center);
+    bubble_preview.add_css_class("bg-card-subtle");
     let stage = GtkBox::new(Orientation::Vertical, 8);
     stage.set_width_request(300);
+    stage.set_halign(Align::Start);
     let size = gtk4::SpinButton::with_range(120.0, 640.0, 10.0);
     size.set_value(model.borrow().size as f64);
     let fade = gtk4::SpinButton::with_range(0.0, 250.0, 25.0);
     fade.set_value(model.borrow().fade_ms as f64);
+    stage.append(&bubble_preview);
     stage.append(&preview);
     stage.append(&super::setting_row(&i18n::t("wt.portrait.size"), &size));
     stage.append(&super::setting_row(&i18n::t("wt.portrait.fade"), &fade));
@@ -98,15 +109,11 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
     physics.set_active(model.borrow().physics_throw);
     let breathing = gtk4::Switch::new();
     breathing.set_active(model.borrow().breathing);
-    stage.append(&super::setting_row(&i18n::t("wt.portrait.fixed"), &fixed));
-    stage.append(&super::setting_row(
-        &i18n::t("wt.portrait.physics"),
-        &physics,
-    ));
-    stage.append(&super::setting_row(
-        &i18n::t("wt.portrait.breathing"),
-        &breathing,
-    ));
+    let flip = gtk4::Switch::new();
+    flip.set_active(model.borrow().allow_flip);
+    let click_hold = gtk4::SpinButton::with_range(0.1, 10.0, 0.1);
+    click_hold.set_digits(1);
+    click_hold.set_value(model.borrow().click_hold_ms as f64 / 1000.0);
     let dirty = Rc::new(Cell::new(false));
     let md = model.clone();
     let d = dirty.clone();
@@ -141,14 +148,52 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
         d.set(true);
         glib::Propagation::Proceed
     });
+    let md = model.clone();
+    let d = dirty.clone();
+    flip.connect_state_set(move |_, value| {
+        md.borrow_mut().allow_flip = value;
+        d.set(true);
+        glib::Propagation::Proceed
+    });
+    let md = model.clone();
+    let d = dirty.clone();
+    click_hold.connect_value_changed(move |spin| {
+        md.borrow_mut().click_hold_ms =
+            (spin.value() * 1000.0).round().clamp(100.0, 10000.0) as u64;
+        d.set(true);
+    });
     content.append(&stage);
     let scroll = ScrolledWindow::new();
     scroll.set_vexpand(true);
     scroll.set_hexpand(true);
+    let state_work = GtkBox::new(Orientation::Vertical, 12);
     let grid = Grid::new();
     grid.set_row_spacing(8);
     grid.set_column_spacing(8);
-    scroll.set_child(Some(&grid));
+    let extra_grid = Grid::new();
+    extra_grid.set_row_spacing(8);
+    extra_grid.set_column_spacing(8);
+    let more_panel = GtkBox::new(Orientation::Vertical, 8);
+    more_panel.append(&extra_grid);
+    more_panel.append(&super::setting_row(&i18n::t("wt.portrait.fixed"), &fixed));
+    more_panel.append(&super::setting_row(
+        &i18n::t("wt.portrait.physics"),
+        &physics,
+    ));
+    more_panel.append(&super::setting_row(
+        &i18n::t("wt.portrait.breathing"),
+        &breathing,
+    ));
+    more_panel.append(&super::setting_row(&i18n::t("wt.portrait.flip"), &flip));
+    more_panel.append(&super::setting_row(
+        &i18n::t("wt.portrait.click_hold"),
+        &click_hold,
+    ));
+    let extra = gtk4::Expander::new(Some(&i18n::t("wt.portrait.more")));
+    extra.set_child(Some(&more_panel));
+    state_work.append(&grid);
+    state_work.append(&extra);
+    scroll.set_child(Some(&state_work));
     content.append(&scroll);
     root.append(&content);
     let mut rows = Vec::new();
@@ -200,7 +245,32 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
         card.append(&thumb);
         card.append(&path_label);
         card.append(&actions);
-        grid.attach(&card, (index % 2) as i32, (index / 2) as i32, 1, 1);
+        let model_preview = model.clone();
+        let preview_state = preview.clone();
+        let bubble_state = bubble_preview.clone();
+        let key_preview = (*key).to_owned();
+        let select_state = gtk4::GestureClick::new();
+        select_state.connect_pressed(move |_, _, _, _| {
+            bubble_state.set_label(&localized_state(&key_preview));
+            if let Ok(image) = model_preview.borrow().image(&key_preview) {
+                set_preview(&preview_state, &image);
+            } else {
+                preview_state.set_paintable(gtk4::gdk::Paintable::NONE);
+            }
+        });
+        thumb.add_controller(select_state);
+        let (target_grid, target_index) = if index < 6 {
+            (&grid, index)
+        } else {
+            (&extra_grid, index - 6)
+        };
+        target_grid.attach(
+            &card,
+            (target_index % 2) as i32,
+            (target_index / 2) as i32,
+            1,
+            1,
+        );
         rows.push(((*key).to_owned(), path_label, thumb, choose, clear, card));
     }
     for (key, path_label, thumb, choose, clear, card) in rows.clone() {
@@ -211,6 +281,8 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
         let label_for_choose = path_label.clone();
         let thumb_choose = thumb.clone();
         let preview_choose = preview.clone();
+        let bubble_choose = bubble_preview.clone();
+        let dirty_choose = dirty.clone();
         choose.connect_clicked(move |_| {
             let filter = FileFilter::new();
             for ext in ["png", "webp", "jpg", "jpeg"] {
@@ -227,6 +299,8 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
             let label = label_for_choose.clone();
             let thumb = thumb_choose.clone();
             let preview = preview_choose.clone();
+            let bubble = bubble_choose.clone();
+            let dirty = dirty_choose.clone();
             let status = status_choose.clone();
             dialog.open(
                 Some(&parent_choose),
@@ -234,12 +308,16 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
                 move |result| {
                     if let Ok(file) = result {
                         if let Some(path) = file.path() {
-                            model.borrow_mut().states.insert(key.clone(), path.clone());
+                            let Ok(image) = decode_image_path(&path) else {
+                                status.set_label(&i18n::t("wt.portrait.image_invalid"));
+                                return;
+                            };
+                            model.borrow_mut().states.insert(key.clone(), path);
+                            dirty.set(true);
                             label.set_label(&i18n::t("wt.portrait.set"));
-                            if let Ok(image) = decode_image_path(&path) {
-                                set_preview(&thumb, &image);
-                                set_preview(&preview, &image);
-                            }
+                            set_preview(&thumb, &image);
+                            set_preview(&preview, &image);
+                            bubble.set_label(&localized_state(&key));
                             status.set_label(&i18n::t("wt.portrait.draft"));
                         }
                     }
@@ -251,12 +329,18 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
         let label_clear = path_label.clone();
         let thumb_clear = thumb.clone();
         let preview_clear = preview.clone();
+        let bubble_clear = bubble_preview.clone();
+        let dirty_clear = dirty.clone();
         clear.connect_clicked(move |_| {
             model_clear.borrow_mut().states.remove(&key_clear);
+            dirty_clear.set(true);
             label_clear.set_label(&i18n::t("wt.portrait.unset"));
             thumb_clear.set_paintable(gtk4::gdk::Paintable::NONE);
-            if key_clear == "idle" {
-                preview_clear.set_paintable(gtk4::gdk::Paintable::NONE)
+            bubble_clear.set_label(&localized_state("idle"));
+            if let Ok(image) = model_clear.borrow().image("idle") {
+                set_preview(&preview_clear, &image);
+            } else {
+                preview_clear.set_paintable(gtk4::gdk::Paintable::NONE);
             }
         });
         let target = DropTarget::new(gio::File::static_type(), gdk::DragAction::COPY);
@@ -265,7 +349,9 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
         let label_drop = path_label.clone();
         let thumb_drop = thumb.clone();
         let preview_drop = preview.clone();
+        let bubble_drop = bubble_preview.clone();
         let status_drop = status.clone();
+        let dirty_drop = dirty.clone();
         target.connect_drop(move |_, value, _, _| {
             let Ok(file) = value.get::<gio::File>() else {
                 return false;
@@ -282,19 +368,20 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
             if !valid {
                 return false;
             }
+            let Ok(image) = decode_image_path(&path) else {
+                return false;
+            };
             model_drop
                 .borrow_mut()
                 .states
-                .insert(key_drop.clone(), path.clone());
+                .insert(key_drop.clone(), path);
             label_drop.set_label(&i18n::t("wt.portrait.set"));
-            if let Ok(image) = decode_image_path(&path) {
-                set_preview(&thumb_drop, &image);
-                set_preview(&preview_drop, &image);
-                status_drop.set_label(&i18n::t("wt.portrait.draft"));
-                true
-            } else {
-                false
-            }
+            set_preview(&thumb_drop, &image);
+            set_preview(&preview_drop, &image);
+            bubble_drop.set_label(&localized_state(&key_drop));
+            dirty_drop.set(true);
+            status_drop.set_label(&i18n::t("wt.portrait.draft"));
+            true
         });
         card.add_controller(target);
     }
@@ -308,13 +395,17 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
     let parent_match = window.clone();
     let status_match = status.clone();
     let preview_match = preview.clone();
+    let bubble_match = bubble_preview.clone();
+    let dirty_match = dirty.clone();
     match_button.connect_clicked(move |_| {
         let preview = preview_match.clone();
+        let bubble = bubble_match.clone();
         let dialog = FileDialog::builder()
             .title(i18n::t("wt.portrait.choose_folder"))
             .build();
         let model = Rc::clone(&model_match);
         let status = status_match.clone();
+        let dirty = dirty_match.clone();
         let rows = rows_match.clone();
         dialog.select_folder(
             Some(&parent_match),
@@ -324,19 +415,28 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
                     if let Some(dir) = file.path() {
                         match portrait::match_folder(&dir) {
                             Ok(matches) => {
+                                if !matches.is_empty() {
+                                    dirty.set(true);
+                                }
                                 for (key, path) in matches {
-                                    model.borrow_mut().states.insert(key.clone(), path.clone());
                                     if let Some((_, label, thumb)) =
                                         rows.iter().find(|(name, _, _)| name == &key)
                                     {
-                                        label.set_label(&i18n::t("wt.portrait.set"));
                                         if let Ok(image) = decode_image_path(&path) {
+                                            model.borrow_mut().states.insert(key.clone(), path);
+                                            label.set_label(&i18n::t("wt.portrait.set"));
                                             set_preview(thumb, &image);
                                             if key == "idle" {
                                                 set_preview(&preview, &image);
                                             }
                                         }
                                     }
+                                }
+                                bubble.set_label(&localized_state("idle"));
+                                if let Ok(image) = model.borrow().image("idle") {
+                                    set_preview(&preview, &image);
+                                } else {
+                                    preview.set_paintable(gtk4::gdk::Paintable::NONE);
                                 }
                                 status.set_label(&i18n::t("wt.portrait.matched"));
                             }
