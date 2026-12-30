@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import Quickshell
@@ -48,21 +49,9 @@ Item {
 
   readonly property bool shouldShow: (currentVisualizerType !== "" && currentVisualizerType !== "none") && (!hideWhenIdle || MediaService.isPlaying)
 
-  // Register/unregister with SpectrumService based on visibility (use screenName — screen can be null after DPMS/output changes)
-  readonly property string spectrumComponentId: "bar:audiovisualizer:" + screenName + ":" + root.section + ":" + root.sectionWidgetIndex
-
-  onShouldShowChanged: {
-    if (root.shouldShow) {
-      SpectrumService.registerComponent(root.spectrumComponentId);
-    } else {
-      SpectrumService.unregisterComponent(root.spectrumComponentId);
-    }
-  }
-
-  Component.onDestruction: {
-    if (root.shouldShow) {
-      SpectrumService.unregisterComponent(root.spectrumComponentId);
-    }
+  NosdSubscription {
+    topics: ["audio.spectrum"]
+    active: root.shouldShow && root.visible
   }
 
   // Content dimensions for implicit sizing
@@ -186,7 +175,7 @@ Item {
     id: linearComponent
     NLinearSpectrum {
       anchors.fill: parent
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: root.fillColor
       showMinimumSignal: true
       vertical: root.isVerticalBar
@@ -199,7 +188,7 @@ Item {
     id: mirroredComponent
     NMirroredSpectrum {
       anchors.fill: parent
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: root.fillColor
       showMinimumSignal: true
       vertical: root.isVerticalBar
@@ -211,7 +200,7 @@ Item {
     id: waveComponent
     NWaveSpectrum {
       anchors.fill: parent
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: root.fillColor
       showMinimumSignal: true
       vertical: root.isVerticalBar

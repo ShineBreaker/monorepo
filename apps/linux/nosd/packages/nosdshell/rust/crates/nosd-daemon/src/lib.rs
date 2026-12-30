@@ -6,20 +6,27 @@
 //! compositor 等）与旧 nosd-helpers 子命令在后续块接入，不在此处放业务逻辑。
 
 pub mod bluetooth;
+pub mod calendar;
 pub mod clipboard;
 pub mod compositor;
 pub mod ctl;
+pub mod fonts;
 pub mod hardware;
+pub mod helpers;
 pub mod hub;
 pub mod imaging;
 pub mod json;
 pub mod network;
+pub mod notifications;
 pub mod rpc;
 pub mod runtime;
 pub mod search;
 pub mod server;
+pub mod spectrum;
 pub mod state;
+pub(crate) mod support;
 pub mod sysstat;
+pub mod weather;
 
 pub use hub::{Hub, HubOutcome, SharedHub, SubscriptionChange, TopicEvent};
 pub use rpc::{RpcContext, RpcRouter};

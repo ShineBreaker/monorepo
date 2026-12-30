@@ -99,7 +99,7 @@
 #     qml_warn_count     窗口起止字节偏移之间 shell 日志里 QML 层发出的完整
 #                        WARN 行：`WARN scene:`、`WARN qml:`（我们的 Logger.w）、
 #                        `WARN: qs:@/qs/…` 和 `WARN: Process failed to start`
-#                        （QML Process 元素起不来的 helper，例如缺 cava）。qs
+#                        （QML Process 元素起不来的 helper，例如缺 wlsunset）。qs
 #                        的 stdout 和 stderr 都重定向到 $LOG，两路一起归一化；
 #                        Qt 会给标签上色，所以匹配前先去掉 ANSI SGR 序列（否则
 #                        `WARN scene:` 永远匹配不到，告警风暴会读成 0）。起始

@@ -101,7 +101,7 @@ RESOLVABLE_PREFIXES = (
     "IdleService.",
     "sysstat.",
     "SoundService.",
-    "LocationService.",
+    "WeatherUi.",
     "false",
 )
 

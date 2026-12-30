@@ -1051,7 +1051,6 @@ Singleton {
     }
     function set(name: string) {
       Settings.data.location.name = name;
-      LocationService.update();
     }
   }
 

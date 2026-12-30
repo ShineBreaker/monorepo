@@ -21,10 +21,7 @@ Singleton {
   // DDE shows one bubble at a time and queues the rest (DESIGN §3.6,
   // notifications.maxVisible default 1).
   readonly property int maxPopups: Math.max(1, Settings.data.notifications?.maxVisible)
-  property int maxHistory: 100
-  property string historyFile: Quickshell.env("NOSD_NOTIF_HISTORY_FILE") || (Settings.cacheDir + "notifications.json")
-
-  // State
+  // 历史与规则由 nosd-daemon notifications.* 域持久化；这里只保留弹窗模型。
   property real lastSeenTs: 0
   // Persisted via Settings (notifications.doNotDisturb); startup takes the setting value.
   property bool doNotDisturb: false
@@ -33,7 +30,16 @@ Singleton {
 
   // Models
   property ListModel popupModel: ListModel {}
-  property ListModel historyModel: ListModel {}
+  readonly property var historyModel: NosdCore.listModel("notifications.history")
+  readonly property var notificationsState: NosdCore.topic("notifications.state").data
+  property bool _historyPruneDone: false
+  // 通知入历史尚未落盘时到达的缓存图更新，等历史行出现后补写。
+  property var pendingHistoryImages: ({})
+
+  NosdSubscription {
+    topics: ["notifications.state", "notifications.history"]
+    active: true
+  }
 
   // Internal state
   property var popupState: ({}) // Maps internal ID to {notification, watcher, cachedActions, metadata}
@@ -146,6 +152,7 @@ Singleton {
       if (typeof ShellState !== 'undefined' && ShellState.isLoaded) {
         loadState();
       }
+      root._maybePruneHistory();
     });
   }
 
@@ -165,6 +172,7 @@ Singleton {
       root.doNotDisturb = Settings.data.notifications?.doNotDisturb;
       _syncingDnd = false;
       updateNotificationServer();
+      root._syncDndToDaemon();
     }
     function onSettingsSaved() {
       updateNotificationServer();
@@ -185,6 +193,132 @@ Singleton {
     }
   }
 
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (NosdCore.connected) {
+        root._syncDndToDaemon();
+        root._maybePruneHistory();
+      }
+    }
+  }
+
+  Connections {
+    target: NosdCore.topic("notifications.history")
+    function onReadyChanged() {
+      root._maybePruneHistory();
+    }
+    function onRevChanged() {
+      root._maybePruneHistory();
+      root.flushPendingHistoryImages();
+    }
+  }
+
+  Connections {
+    target: root.historyModel
+    function onCountChanged() {
+      root.flushPendingHistoryImages();
+    }
+    function onModelReset() {
+      root.flushPendingHistoryImages();
+    }
+  }
+
+  function _syncDndToDaemon() {
+    if (!NosdCore.connected)
+      return;
+    NosdCore.call("notifications.set_dnd", {
+      "dnd": root.doNotDisturb === true
+    });
+  }
+
+  function _maybePruneHistory() {
+    if (root._historyPruneDone || !NosdCore.connected)
+      return;
+    if (!NosdCore.topic("notifications.history").ready)
+      return;
+    root._historyPruneDone = true;
+    Qt.callLater(function () {
+      if (!root)
+        return;
+      const protectedPaths = [];
+      for (var i = 0; i < root.historyModel.count; i++) {
+        const cachedImage = root.historyModel.get(i).cachedImage || "";
+        if (!cachedImage || (!cachedImage.startsWith("file://") && !cachedImage.startsWith("/")))
+          continue;
+        if (!root.isCachedNotificationImage(cachedImage))
+          continue;
+        const cachedPath = root.cachedImageToPath(cachedImage);
+        if (protectedPaths.indexOf(cachedPath) < 0)
+          protectedPaths.push(cachedPath);
+      }
+      ImagingUi.pruneNotifications(protectedPaths, function (missingPaths) {
+        if (!missingPaths || missingPaths.length === 0)
+          return;
+        const missing = {};
+        for (const path of missingPaths)
+          missing[root.cachedImageToPath(path)] = true;
+        for (var j = 0; j < root.historyModel.count; j++) {
+          const row = root.historyModel.get(j);
+          const cached = row.cachedImage || "";
+          if (cached && root.isCachedNotificationImage(cached) && missing[root.cachedImageToPath(cached)]) {
+            NosdCore.call("notifications.replace_cached_image", {
+              "id": row.id,
+              "cachedImage": row.originalImage || ""
+            });
+          }
+        }
+      });
+    });
+  }
+
+  function currentRules() {
+    const raw = root.notificationsState.rules;
+    const rules = [];
+    if (!raw)
+      return rules;
+    for (let i = 0; i < raw.length; i++)
+      rules.push(raw[i]);
+    return rules;
+  }
+
+  function evaluateRule(appName, summary, body) {
+    const haystack = [appName || "", summary || "", body || ""].join(" ");
+    const rules = root.currentRules();
+    for (let i = 0; i < rules.length; i++) {
+      const r = rules[i];
+      const pattern = (r.pattern || "").trim();
+      if (pattern === "")
+        continue;
+      let matched = false;
+      if (pattern.length >= 3 && pattern.startsWith("/") && pattern.endsWith("/")) {
+        try {
+          matched = new RegExp(pattern.slice(1, -1)).test(haystack);
+        } catch (e) {
+          Logger.w("Notifications", "Invalid rule regex:", pattern, e);
+        }
+      } else if (pattern.includes("*")) {
+        try {
+          const reStr = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+          matched = new RegExp(reStr, "i").test(haystack);
+        } catch (e) {
+          matched = haystack.toLowerCase().includes(pattern.toLowerCase());
+        }
+      } else {
+        matched = haystack.toLowerCase().includes(pattern.toLowerCase());
+      }
+      if (matched) {
+        const a = (r.action || "block").toLowerCase();
+        if (a === "mute" || a === "hide")
+          return a;
+        if (a === "silence")
+          return "hide";
+        return "block";
+      }
+    }
+    return null;
+  }
+
   // Helper function to generate content-based ID for deduplication
   function getContentId(summary, body, appName) {
     return Checksum.sha256(JSON.stringify({
@@ -199,7 +333,7 @@ Singleton {
     const quickshellId = notification.id;
     const data = createData(notification);
 
-    const ruleAction = NotificationRulesService.evaluate(data.appName, data.summary, data.body);
+    const ruleAction = root.evaluateRule(data.appName, data.summary, data.body);
     if (ruleAction === "block")
       return;
     if (ruleAction === "hide") {
@@ -641,40 +775,68 @@ Singleton {
   }
 
     function updateImagePath(notificationId, path) {
-    replaceCachedImage(popupModel, notificationId, path);
-    replaceCachedImage(historyModel, notificationId, path);
-    saveHistory();
-  }
+      replaceCachedImage(popupModel, notificationId, path);
+      replaceHistoryCachedImage(notificationId, path);
+    }
 
     function replaceCachedImage(model, notificationId, path) {
-    for (var i = 0; i < model.count; i++) {
-    if (model.get(i).id === notificationId) {
-    replaceCachedImageAt(model, i, path);
-    return;
-  }
-  }
-  }
+      for (var i = 0; i < model.count; i++) {
+        if (model.get(i).id === notificationId) {
+          replaceCachedImageAt(model, i, path);
+          return;
+        }
+      }
+    }
+
+    function replaceHistoryCachedImage(notificationId, path) {
+      for (var i = 0; i < historyModel.count; i++) {
+        if (historyModel.get(i).id === notificationId) {
+          NosdCore.call("notifications.replace_cached_image", {
+            "id": notificationId,
+            "cachedImage": path
+          });
+          return;
+        }
+      }
+      root.pendingHistoryImages[notificationId] = path;
+    }
+
+    function flushPendingHistoryImages() {
+      for (const id in root.pendingHistoryImages) {
+        for (var i = 0; i < historyModel.count; i++) {
+          if (historyModel.get(i).id === id) {
+            const path = root.pendingHistoryImages[id];
+            delete root.pendingHistoryImages[id];
+            NosdCore.call("notifications.replace_cached_image", {
+              "id": id,
+              "cachedImage": path
+            });
+            break;
+          }
+        }
+      }
+    }
 
     // Assign a row's cachedImage and hand the previous file back to the cache.
     // The old path is released only after the row stopped pointing at it; a
     // row whose image is replaced (a replacement notification, a late cache
     // write) would otherwise leak the PNG it used to render.
     function replaceCachedImageAt(model, index, path) {
-    const previous = model.get(index).cachedImage || "";
-    if (previous === path)
-    return;
-    model.setProperty(index, "cachedImage", path);
-    releaseCachedImage(previous);
-  }
+      const previous = model.get(index).cachedImage || "";
+      if (previous === path)
+        return;
+      model.setProperty(index, "cachedImage", path);
+      releaseCachedImage(previous);
+    }
 
     function updateModel(model, notificationId, prop, value) {
-    for (var i = 0; i < model.count; i++) {
-    if (model.get(i).id === notificationId) {
-    model.setProperty(i, prop, value);
-    break;
-  }
-  }
-  }
+      for (var i = 0; i < model.count; i++) {
+        if (model.get(i).id === notificationId) {
+          model.setProperty(i, prop, value);
+          break;
+        }
+      }
+    }
 
     // Hand a cached notification image back to the cache, which owns the unlink.
     //
@@ -688,195 +850,88 @@ Singleton {
     // another history row, a live popup or an in-flight cache request needs it
     // and is the only code that unlinks one.
     function releaseCachedImage(cachedImage) {
-    const path = cachedImageToPath(cachedImage);
-    if (!path || !isCachedNotificationImage(cachedImage))
-    return;
-    if (isCachedImageInUse(path))
-    return;
-    ImagingUi.releaseNotificationImage(path);
-  }
+      const path = cachedImageToPath(cachedImage);
+      if (!path || !isCachedNotificationImage(cachedImage))
+        return;
+      if (isCachedImageInUse(path))
+        return;
+      ImagingUi.releaseNotificationImage(path);
+    }
 
     function cachedImageToPath(cachedImage) {
-    return ImagingUi.notificationPath(cachedImage);
-  }
+      return ImagingUi.notificationPath(cachedImage);
+    }
 
     // True while a history row or a live popup still renders this cached PNG.
     // Only the rows answer here: ImagingUi adds its own in-flight
     // requests and decides the unlink (releaseNotificationImage).
     function isCachedImageInUse(cachedPath) {
-    cachedPath = cachedImageToPath(cachedPath);
-    if (!cachedPath)
-    return false;
-    for (var i = 0; i < historyModel.count; i++) {
-    const row = historyModel.get(i);
-    if (cachedImageToPath(row.cachedImage) === cachedPath)
-    return true;
-  }
-    for (var j = 0; j < popupModel.count; j++) {
-    const row = popupModel.get(j);
-    if (cachedImageToPath(row.cachedImage) === cachedPath)
-    return true;
-  }
-    return false;
-  }
+      cachedPath = cachedImageToPath(cachedPath);
+      if (!cachedPath)
+        return false;
+      for (var i = 0; i < historyModel.count; i++) {
+        const row = historyModel.get(i);
+        if (cachedImageToPath(row.cachedImage) === cachedPath)
+          return true;
+      }
+      for (var j = 0; j < popupModel.count; j++) {
+        const row = popupModel.get(j);
+        if (cachedImageToPath(row.cachedImage) === cachedPath)
+          return true;
+      }
+      return false;
+    }
 
     // History management
     function trySaveToHistory(data, notification) {
-    if (notification.transient)
-    return;
-    const s = Settings.data.notifications?.saveToHistory;
-    if (s) {
-    let ok = true;
-    if (data.urgency === 0)
-    ok = s.low !== false;
-    else if (data.urgency === 1)
-    ok = s.normal !== false;
-    else if (data.urgency === 2)
-    ok = s.critical !== false;
-    if (ok)
-    addToHistory(data);
-  } else {
-    addToHistory(data);
-  }
-  }
+      if (notification.transient)
+        return;
+      const s = Settings.data.notifications?.saveToHistory;
+      if (s) {
+        let ok = true;
+        if (data.urgency === 0)
+          ok = s.low !== false;
+        else if (data.urgency === 1)
+          ok = s.normal !== false;
+        else if (data.urgency === 2)
+          ok = s.critical !== false;
+        if (ok)
+          addToHistory(data);
+      } else {
+        addToHistory(data);
+      }
+    }
 
     function addToHistory(data) {
-    // Defer list insertion to prevent re-entrant QML incubation crash.
-    // See addPopup for full explanation.
-    Qt.callLater(() => {
-    historyModel.insert(0, data);
-
-    while (historyModel.count > maxHistory) {
-    const old = historyModel.get(historyModel.count - 1);
-    const oldCachedImage = old.cachedImage || "";
-    historyModel.remove(historyModel.count - 1);
-    releaseCachedImage(oldCachedImage);
-  }
-    saveHistory();
-  });
-  }
-
-    // Persistence - History
-    FileView {
-    id: historyFileView
-    path: historyFile
-    printErrors: false
-    onLoaded: loadHistory()
-    onLoadFailed: error => {
-    if (error === 2)
-    writeAdapter();
-    ImagingUi.pruneNotifications([], null);
-  }
-
-    JsonAdapter {
-    id: adapter
-    property var notifications: []
-  }
-  }
-
-    Timer {
-    id: saveTimer
-    interval: 200
-    onTriggered: performSaveHistory()
-  }
-
-
-    function saveHistory() {
-    saveTimer.restart();
-  }
-
-    function performSaveHistory() {
-    try {
-    const items = [];
-    for (var i = 0; i < historyModel.count; i++) {
-    const n = historyModel.get(i);
-    const copy = Object.assign({}, n);
-    copy.timestamp = n.timestamp.getTime();
-    items.push(copy);
-  }
-    adapter.notifications = items;
-    historyFileView.writeAdapter();
-  } catch (e) {
-    Logger.e("Notifications", "Save history failed:", e);
-  }
-  }
-
-    function loadHistory() {
-    // Cached notification images are persisted across sessions, so a row can
-    // outlive its PNG. Parse rows locally, let daemon prune stale orphans and
-    // verify protected paths first, then publish rows with dead paths already
-    // replaced by the original image (no delegate ever loads a missing file).
-    const parsed = [];
-    const protectedPaths = [];
-    try {
-    for (const item of adapter.notifications || []) {
-    const time = new Date(item.timestamp);
-    let cachedImage = item.cachedImage || "";
-    if (!cachedImage || (!cachedImage.startsWith("file://") && !cachedImage.startsWith("/"))) {
-    cachedImage = item.originalImage || "";
-    } else if (isCachedNotificationImage(cachedImage)) {
-    const cachedPath = cachedImageToPath(cachedImage);
-    if (protectedPaths.indexOf(cachedPath) < 0)
-    protectedPaths.push(cachedPath);
-  }
-    parsed.push({
-    "id": item.id || "",
-    "summary": item.summary || "",
-    "summaryMarkdown": processNotificationMarkdown(item.summary || ""),
-    "body": item.body || "",
-    "bodyMarkdown": processNotificationMarkdown(item.body || ""),
-    "appName": item.appName || "",
-    "urgency": item.urgency < 0 || item.urgency > 2 ? 1 : item.urgency,
-    "timestamp": time,
-    "originalImage": item.originalImage || "",
-    "cachedImage": cachedImage,
-    "actionsJson": item.actionsJson || "[]",
-    "originalId": item.originalId || 0
-  });
-  }
-  } catch (e) {
-    Logger.e("Notifications", "Load failed:", e);
-  }
-    ImagingUi.pruneNotifications(protectedPaths, function (missingPaths) {
-    const missing = {};
-    for (const path of missingPaths || [])
-    missing[cachedImageToPath(path)] = true;
-    root.populateHistory(parsed, missing);
-  });
-  }
+      Qt.callLater(() => {
+        if (!NosdCore.connected)
+          return;
+        const pendingImage = root.pendingHistoryImages[data.id];
+        if (pendingImage)
+          delete root.pendingHistoryImages[data.id];
+        NosdCore.call("notifications.record", {
+          "notification": {
+            "id": data.id,
+            "summary": data.summary,
+            "summaryMarkdown": data.summaryMarkdown,
+            "body": data.body,
+            "bodyMarkdown": data.bodyMarkdown,
+            "appName": data.appName,
+            "urgency": data.urgency,
+            "timestamp": data.timestamp instanceof Date ? data.timestamp.getTime() : data.timestamp,
+            "originalImage": data.originalImage,
+            "cachedImage": pendingImage || data.cachedImage,
+            "actionsJson": data.actionsJson,
+            "originalId": data.originalId
+          }
+        });
+      });
+    }
 
     function isCachedNotificationImage(cachedImage) {
-    const path = cachedImageToPath(cachedImage);
-    return path.startsWith(cachedImageToPath(ImagingUi.notificationsDir));
-  }
-
-    function populateHistory(parsed, missing) {
-    historyModel.clear();
-    let changed = false;
-    for (const row of parsed) {
-    let cachedImage = row.cachedImage;
-    if (cachedImage && isCachedNotificationImage(cachedImage) && missing[cachedImageToPath(cachedImage)]) {
-    cachedImage = row.originalImage || "";
-    changed = true;
-  }
-    historyModel.append({
-    "id": row.id,
-    "summary": row.summary,
-    "summaryMarkdown": row.summaryMarkdown,
-    "body": row.body,
-    "bodyMarkdown": row.bodyMarkdown,
-    "appName": row.appName,
-    "urgency": row.urgency,
-    "timestamp": row.timestamp,
-    "originalImage": row.originalImage,
-    "cachedImage": cachedImage,
-    "actionsJson": row.actionsJson,
-    "originalId": row.originalId
-  });
-  }
-    if (changed)
-    saveHistory();
-  }
+      const path = cachedImageToPath(cachedImage);
+      return path.startsWith(cachedImageToPath(ImagingUi.notificationsDir));
+    }
 
     function loadState() {
     try {
@@ -1211,8 +1266,9 @@ Singleton {
 
     // Clear actions after use
     updateModel(popupModel, id, "actionsJson", "[]");
-    updateModel(historyModel, id, "actionsJson", "[]");
-    saveHistory();
+    NosdCore.call("notifications.clear_actions", {
+      "id": id
+    });
 
     return true;
   }
@@ -1262,49 +1318,52 @@ Singleton {
   }
 
     function removeFromHistory(notificationId) {
-    for (var i = 0; i < historyModel.count; i++) {
-    const notif = historyModel.get(i);
-    if (notif.id === notificationId) {
-    const notifCachedImage = notif.cachedImage || "";
-    historyModel.remove(i);
-    releaseCachedImage(notifCachedImage);
-    saveHistory();
-    return true;
-  }
-  }
-    return false;
-  }
+      for (var i = 0; i < historyModel.count; i++) {
+        const notif = historyModel.get(i);
+        if (notif.id === notificationId) {
+          const notifCachedImage = notif.cachedImage || "";
+          NosdCore.call("notifications.remove", {
+            "id": notificationId,
+            "keepImages": true
+          }, function () {
+            root.releaseCachedImage(notifCachedImage);
+          });
+          return true;
+        }
+      }
+      return false;
+    }
 
     function removeOldestHistory() {
-    if (historyModel.count > 0) {
-    const oldest = historyModel.get(historyModel.count - 1);
-    const oldestCachedImage = oldest.cachedImage || "";
-    historyModel.remove(historyModel.count - 1);
-    releaseCachedImage(oldestCachedImage);
-    saveHistory();
-    return true;
-  }
-    return false;
-  }
+      if (historyModel.count === 0)
+        return false;
+      const oldest = historyModel.get(historyModel.count - 1);
+      const oldestCachedImage = oldest.cachedImage || "";
+      NosdCore.call("notifications.remove", {
+        "id": oldest.id,
+        "keepImages": true
+      }, function () {
+        root.releaseCachedImage(oldestCachedImage);
+      });
+      return true;
+    }
 
     function clearHistory() {
-    // Release exactly what the cleared rows owned. Blanking the whole cache
-    // directory also unlinked PNGs that a live popup still renders (the clear
-    // runs while the bubble is on screen) and the temp files of cache writes in
-    // flight, whose commit then failed. Rows, popups and in-flight requests now
-    // keep their file through releaseCachedImage.
-    const release = {};
-    for (var i = 0; i < historyModel.count; i++) {
-    const cachedImage = historyModel.get(i).cachedImage || "";
-    if (cachedImage)
-    release[cachedImage] = true;
-  }
-    historyModel.clear();
-    for (const cachedImage in release) {
-    releaseCachedImage(cachedImage);
-  }
-    saveHistory();
-  }
+      // 延后释放由 QML 的引用门控决定：daemon 清空行不删文件，
+      // 正在显示的弹窗与在途缓存请求仍持有对应 PNG。
+      const release = [];
+      for (var i = 0; i < historyModel.count; i++) {
+        const cachedImage = historyModel.get(i).cachedImage || "";
+        if (cachedImage && release.indexOf(cachedImage) < 0)
+          release.push(cachedImage);
+      }
+      NosdCore.call("notifications.clear", {
+        "keepImages": true
+      }, function () {
+        for (const cachedImage of release)
+          root.releaseCachedImage(cachedImage);
+      });
+    }
 
     function getHistorySnapshot() {
     const items = [];
@@ -1328,12 +1387,13 @@ Singleton {
     signal animateAndRemove(string notificationId)
 
     onDoNotDisturbChanged: {
-    if (_syncingDnd)
-    return;
-    if (Settings.data.notifications.doNotDisturb !== doNotDisturb)
-    Settings.data.notifications.doNotDisturb = doNotDisturb;
-    ToastService.showNotice(doNotDisturb ? I18n.tr("toast.do-not-disturb.enabled") : I18n.tr("toast.do-not-disturb.disabled"), doNotDisturb ? I18n.tr("toast.do-not-disturb.enabled-desc") : I18n.tr("toast.do-not-disturb.disabled-desc"), doNotDisturb ? "bell-off" : "bell");
-  }
+      root._syncDndToDaemon();
+      if (_syncingDnd)
+        return;
+      if (Settings.data.notifications.doNotDisturb !== doNotDisturb)
+        Settings.data.notifications.doNotDisturb = doNotDisturb;
+      ToastService.showNotice(doNotDisturb ? I18n.tr("toast.do-not-disturb.enabled") : I18n.tr("toast.do-not-disturb.disabled"), doNotDisturb ? I18n.tr("toast.do-not-disturb.enabled-desc") : I18n.tr("toast.do-not-disturb.disabled-desc"), doNotDisturb ? "bell-off" : "bell");
+    }
 
     // Media toast functionality
     property string previousMediaTitle: ""

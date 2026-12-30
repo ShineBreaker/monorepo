@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -6,37 +7,49 @@ import qs.Modules.DesktopWidgets
 import qs.Services.Location
 import qs.Widgets
 
+
 DraggableDesktopWidget {
   id: root
 
-  readonly property bool weatherReady: Settings.data.location.weatherEnabled && (LocationService.data.weather !== null)
-  readonly property int currentWeatherCode: weatherReady ? LocationService.data.weather.current_weather.weathercode : 0
+  readonly property var weatherState: NosdCore.topic("weather.state").data
+  readonly property var weatherData: {
+    const w = root.weatherState.weather;
+    return (w !== undefined && w !== null) ? w : null;
+  }
+  readonly property bool locationConfigured: Settings.data.location.name !== "" || Settings.data.location.autoLocate
+  readonly property bool weatherReady: Settings.data.location.weatherEnabled && root.weatherData !== null
+  readonly property int currentWeatherCode: weatherReady ? root.weatherData.current_weather.weathercode : 0
   readonly property real currentTemp: {
     if (!weatherReady)
       return 0;
-    var temp = LocationService.data.weather.current_weather.temperature;
+    var temp = root.weatherData.current_weather.temperature;
     if (Settings.data.location.useFahrenheit) {
-      temp = LocationService.celsiusToFahrenheit(temp);
+      temp = WeatherUi.celsiusToFahrenheit(temp);
     }
     return Math.round(temp);
   }
   readonly property real todayMax: {
-    if (!weatherReady || !LocationService.data.weather.daily || LocationService.data.weather.daily.temperature_2m_max.length === 0)
+    if (!weatherReady || !root.weatherData.daily || root.weatherData.daily.temperature_2m_max.length === 0)
       return 0;
-    var temp = LocationService.data.weather.daily.temperature_2m_max[0];
+    var temp = root.weatherData.daily.temperature_2m_max[0];
     if (Settings.data.location.useFahrenheit) {
-      temp = LocationService.celsiusToFahrenheit(temp);
+      temp = WeatherUi.celsiusToFahrenheit(temp);
     }
     return Math.round(temp);
   }
   readonly property real todayMin: {
-    if (!weatherReady || !LocationService.data.weather.daily || LocationService.data.weather.daily.temperature_2m_min.length === 0)
+    if (!weatherReady || !root.weatherData.daily || root.weatherData.daily.temperature_2m_min.length === 0)
       return 0;
-    var temp = LocationService.data.weather.daily.temperature_2m_min[0];
+    var temp = root.weatherData.daily.temperature_2m_min[0];
     if (Settings.data.location.useFahrenheit) {
-      temp = LocationService.celsiusToFahrenheit(temp);
+      temp = WeatherUi.celsiusToFahrenheit(temp);
     }
     return Math.round(temp);
+  }
+
+  NosdSubscription {
+    topics: ["weather.state"]
+    active: root.visible
   }
   readonly property string tempUnit: Settings.data.location.useFahrenheit ? "F" : "C"
   readonly property string locationName: {
@@ -70,7 +83,7 @@ DraggableDesktopWidget {
 
         NIcon {
           anchors.centerIn: parent
-          icon: weatherReady ? LocationService.weatherSymbolFromCode(currentWeatherCode) : (LocationService.locationConfigured ? "weather-cloud-off" : "map-pin-off")
+          icon: weatherReady ? WeatherUi.weatherSymbolFromCode(currentWeatherCode, weatherData.current_weather.is_day) : (root.locationConfigured ? "weather-cloud-off" : "map-pin-off")
           pointSize: Math.round(Style.fontSizeXXXL * 2 * widgetScale)
           color: weatherReady ? Colors.mPrimary : Colors.mOnSurfaceVariant
         }

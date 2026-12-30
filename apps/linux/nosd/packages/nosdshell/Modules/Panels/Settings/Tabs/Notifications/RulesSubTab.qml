@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -12,14 +13,46 @@ ColumnLayout {
   Layout.fillWidth: true
   visible: Settings.data.notifications.enabled
 
+  property var rules: []
+
+  NosdSubscription {
+    topics: ["notifications.state"]
+    active: root.visible
+  }
+
+  function _syncRules() {
+    const raw = NosdCore.topic("notifications.state").data.rules;
+    const next = [];
+    if (raw) {
+      for (let i = 0; i < raw.length; i++)
+        next.push(raw[i]);
+    }
+    root.rules = next;
+  }
+
+  Component.onCompleted: root._syncRules()
+
+  Connections {
+    target: NosdCore.topic("notifications.state")
+    function onRevChanged() {
+      Qt.callLater(() => root._syncRules());
+    }
+    function onReadyChanged() {
+      Qt.callLater(() => root._syncRules());
+    }
+  }
+
   function _saveToService() {
-    NotificationRulesService.save();
+    root.rules = (root.rules || []).filter(r => ((r.pattern || "").trim() !== ""));
+    NosdCore.call("notifications.set_rules", {
+      "rules": root.rules
+    });
   }
 
   function _removeRule(index) {
-    var arr = (NotificationRulesService.rules || []).slice();
+    var arr = (root.rules || []).slice();
     arr.splice(index, 1);
-    NotificationRulesService.rules = arr;
+    root.rules = arr;
     _saveToService();
   }
 
@@ -45,7 +78,7 @@ ColumnLayout {
         const trimmed = (pattern || "").trim();
         if (trimmed === "")
           return;
-        var arr = (NotificationRulesService.rules || []).slice();
+        var arr = (root.rules || []).slice();
         var rule = {
           "pattern": trimmed,
           "action": action
@@ -55,7 +88,7 @@ ColumnLayout {
         } else {
           arr.push(rule);
         }
-        NotificationRulesService.rules = arr;
+        root.rules = arr;
         _saveToService();
       };
 
@@ -74,7 +107,7 @@ ColumnLayout {
   NSettingsGroup {
     Layout.fillWidth: true
     Repeater {
-      model: NotificationRulesService.rules || []
+      model: root.rules || []
 
       delegate: NDccRow {
         id: entryDelegate

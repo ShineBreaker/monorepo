@@ -6,9 +6,8 @@ import Quickshell.Io
 import qs.Commons
 
 /**
- * 临时兼容单例：仍被 DarkModeService / Calendar / ProgramCheckerService /
- * ColorSchemeService 使用的 nosd-helpers 路径与客户端元数据。
- * 待对应域迁入 daemon 后连同调用方一起删除。
+ * 兼容单例：helpers 子命令入口现统一由 nosd-daemon 提供（原独立
+ * helper 二进制已移除），另保留主题/程序检查用的客户端元数据。
  */
 Singleton {
   id: root
@@ -19,15 +18,15 @@ Singleton {
 
   Process {
     id: helpersDetectProcess
-    command: ["sh", "-c", "command -v nosd-helpers || { for b in release debug; do p=\"" + Quickshell.shellDir + "/tools/nosd-helpers/target/\"$b\"/nosd-helpers\"; [ -x \"$p\" ] && printf '%s' \"$p\" && exit 0; done; }"]
+    command: ["sh", "-c", "command -v nosd-daemon || { for b in release debug; do p=\"" + Quickshell.shellDir + "/rust/target/\"$b\"/nosd-daemon\"; [ -x \"$p\" ] && printf '%s' \"$p\" && exit 0; done; }"]
     running: true
     stdout: StdioCollector {}
     onExited: {
       root.helpersBin = stdout.text.trim();
       if (root.helpersBin !== "")
-        Logger.i("NosdHelpers", "nosd-helpers available:", root.helpersBin);
+        Logger.i("NosdHelpers", "nosd-daemon available:", root.helpersBin);
       else
-        Logger.w("NosdHelpers", "nosd-helpers not found; legacy helpers are unavailable");
+        Logger.w("NosdHelpers", "nosd-daemon not found; helper subcommands are unavailable");
       codeResolverProcess.running = root.helpersBin !== "";
       codiumResolverProcess.running = root.helpersBin !== "";
     }

@@ -14,11 +14,14 @@ name = "nosd-daemon"
 path = "src/main.rs"
 
 [dependencies]
+chrono = "=0.4.45"
+chrono-tz = "=0.10.4"
 image = { version = "=0.25.8", default-features = false, features = ["png", "jpeg", "webp"] }
 indexmap = "=2.14.2"
 nosd-protocol = { path = "../nosd-protocol" }
 toml = { version = "=1.1.6", features = ["preserve_order"] }
 tokio = { version = "=1.53.2", features = ["rt-multi-thread", "macros", "sync", "time"] }
+ureq = "=3.4.2"
 zbus = "=5.19.0"
 serde_json = { version = "=1.0.151", features = ["preserve_order"] }
 rustix = { version = "=1.1.5", features = ["fs"] }

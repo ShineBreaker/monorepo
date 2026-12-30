@@ -20,35 +20,14 @@ Loader {
   // Track if the visualizer should be shown (lockscreen active + media playing + non-compact mode)
   readonly property bool needsSpectrum: root.active && Settings.data.audio.visualizerType !== "" && Settings.data.audio.visualizerType !== "none"
 
-  onActiveChanged: {
-    if (root.active && root.needsSpectrum) {
-      SpectrumService.registerComponent("lockscreen");
-    } else {
-      SpectrumService.unregisterComponent("lockscreen");
-    }
-
-  }
-
-  onNeedsSpectrumChanged: {
-    if (root.needsSpectrum) {
-      SpectrumService.registerComponent("lockscreen");
-    } else {
-      SpectrumService.unregisterComponent("lockscreen");
-    }
+  NosdSubscription {
+    topics: ["audio.spectrum"]
+    active: root.needsSpectrum
   }
 
   Component.onCompleted: {
     // Register with panel service
     PanelService.lockScreen = this;
-  }
-
-  NosdSubscription {
-    topics: ["hardware.lockkeys"]
-    active: root.active
-  }
-
-  Component.onDestruction: {
-    SpectrumService.unregisterComponent("lockscreen");
   }
 
   Timer {

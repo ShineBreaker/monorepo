@@ -36,6 +36,7 @@ import qs.Services.Control
 import qs.Services.Hardware
 import qs.Services.Keyring
 import qs.Services.Location
+import qs.Services.Media
 import qs.Services.Networking
 import qs.Services.Plugins
 import qs.Services.Polkit
@@ -303,6 +304,76 @@ ShellRoot {
         "ddc": true
       });
     }
+    shellRoot._configureWeather();
+    shellRoot._configureSpectrum();
+  }
+
+  function _configureWeather() {
+    if (!NosdCore.connected)
+      return;
+    NosdCore.call("weather.configure", {
+      "name": Settings.data.location.name || "",
+      "weatherEnabled": Settings.data.location.weatherEnabled === true,
+      "autoLocate": Settings.data.location.autoLocate === true,
+      "schedulingMode": Settings.data.colorSchemes.schedulingMode || "off"
+    });
+  }
+
+  function _configureSpectrum() {
+    if (!NosdCore.connected)
+      return;
+    let fps = parseInt(Settings.data.audio.spectrumFrameRate, 10);
+    if (!isFinite(fps))
+      fps = 30;
+    fps = Math.max(1, Math.min(120, fps));
+    NosdCore.call("spectrum.configure", {
+      "barCount": Settings.data.audio.spectrumMirrored ? 32 : 64,
+      "fps": fps
+    });
+    NosdCore.call("spectrum.set_playback_active", {
+      "active": MediaService.isPlaying === true
+    });
+  }
+
+  Connections {
+    target: Settings ? Settings.data.location : null
+    function onNameChanged() {
+      shellRoot._configureWeather();
+    }
+    function onWeatherEnabledChanged() {
+      shellRoot._configureWeather();
+    }
+    function onAutoLocateChanged() {
+      shellRoot._configureWeather();
+    }
+  }
+
+  Connections {
+    target: Settings ? Settings.data.colorSchemes : null
+    function onSchedulingModeChanged() {
+      shellRoot._configureWeather();
+    }
+  }
+
+  Connections {
+    target: Settings ? Settings.data.audio : null
+    function onSpectrumMirroredChanged() {
+      shellRoot._configureSpectrum();
+    }
+    function onSpectrumFrameRateChanged() {
+      shellRoot._configureSpectrum();
+    }
+  }
+
+  Connections {
+    target: MediaService
+    function onIsPlayingChanged() {
+      if (!NosdCore.connected)
+        return;
+      NosdCore.call("spectrum.set_playback_active", {
+        "active": MediaService.isPlaying === true
+      });
+    }
   }
 
   // V4's GC only fires under allocation pressure, but a shell idles at low
@@ -336,12 +407,10 @@ ShellRoot {
 
         // Defer non-critical services to unblock first frame
         Qt.callLater(function () {
-          LocationService.init();
           NightLightService.apply();
           PolkitService.init();
           KeyringPrompterService.init();
           IdleService.init();
-          NotificationRulesService.init();
           CustomButtonIPCService.init();
           IPCService.init(screenDetector);
 
@@ -415,7 +484,6 @@ ShellRoot {
     interval: 1500
     onTriggered: {
       HooksService.init();
-      FontService.init();
       showSetupWizard();
     }
   }

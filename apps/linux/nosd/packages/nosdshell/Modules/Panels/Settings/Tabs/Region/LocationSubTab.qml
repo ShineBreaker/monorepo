@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -9,6 +10,26 @@ ColumnLayout {
   id: root
   spacing: 0
   Layout.fillWidth: true
+
+  readonly property var weatherState: NosdCore.topic("weather.state").data
+  readonly property bool locationConfigured: Settings.data.location.name !== "" || Settings.data.location.autoLocate
+  readonly property bool coordinatesReady: weatherState.coordinatesReady === true
+  readonly property bool isFetchingWeather: weatherState.isFetching === true
+  readonly property string stableName: weatherState.stableName || ""
+  readonly property string displayCoordinates: {
+    if (!root.coordinatesReady)
+      return "";
+    const lat = parseFloat(weatherState.latitude || "");
+    const lon = parseFloat(weatherState.longitude || "");
+    if (isNaN(lat) || isNaN(lon))
+      return "";
+    return `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+  }
+
+  NosdSubscription {
+    topics: ["weather.state"]
+    active: root.visible
+  }
 
   // Language
 
@@ -71,8 +92,8 @@ ColumnLayout {
       NButton {
         text: I18n.tr("panels.location.geolocate-now-button")
         icon: "current-location"
-        enabled: !LocationService.isFetchingWeather
-        onClicked: LocationService.geolocateAndApply()
+        enabled: !root.isFetchingWeather
+        onClicked: NosdCore.call("weather.geolocate", {})
         Layout.alignment: Qt.AlignVCenter
       }
 
@@ -95,7 +116,7 @@ ColumnLayout {
         var newLocation = text.trim();
         if (newLocation != Settings.data.location.name) {
           Settings.data.location.name = newLocation;
-          LocationService.resetWeather();
+          NosdCore.call("weather.reset", {});
         }
       }
     }
@@ -103,12 +124,12 @@ ColumnLayout {
     NDccRow {
       Layout.fillWidth: true
       interactive: false
-      visible: LocationService.coordinatesReady
+      visible: root.coordinatesReady
 
       NText {
         text: I18n.tr("system.location-display", {
-                        "name": LocationService.stableName,
-                        "coordinates": LocationService.displayCoordinates
+                        "name": root.stableName,
+                        "coordinates": root.displayCoordinates
                       })
         pointSize: Style.fontSizeS
         color: Colors.onShellTertiary

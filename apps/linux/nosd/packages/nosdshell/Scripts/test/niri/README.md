@@ -78,7 +78,7 @@ d=json.load(open(p)); d["dock"]["enabled"]=False; json.dump(d,open(p,"w"))'
 
 ## 输入注入
 
-wlroots 的 `zwlr_virtual_pointer_v1`（`wlrctl`、`nosd-helpers vinput` 用的协议）在 niri 上不存在。点击类操作按以下优先级选择：
+wlroots 的 `zwlr_virtual_pointer_v1`（`wlrctl`、`nosd-daemon vinput` 用的协议）在 niri 上不存在。点击类操作按以下优先级选择：
 
 1. `qs ipc call ...`。面板开关、页面跳转、服务开关都有 IPC handler。
 2. 直接改 `$ISO` 下的 `settings.json` 再重启 shell。这样得到的初始状态最干净。

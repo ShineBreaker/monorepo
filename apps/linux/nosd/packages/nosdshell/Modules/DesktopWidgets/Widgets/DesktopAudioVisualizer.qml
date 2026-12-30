@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Effects
 import Quickshell
@@ -25,29 +26,13 @@ DraggableDesktopWidget {
 
   readonly property bool shouldShow: visualizerType !== "" && visualizerType !== "none" && (!hideWhenIdle || MediaService.isPlaying)
   readonly property bool isHidden: !shouldShow
-  readonly property bool shouldRegisterSpectrum: shouldShow
 
   // Keep widget visible in edit mode so users can move/configure it
   visible: !root.isHidden || DesktopWidgetRegistry.editMode
 
-  readonly property string spectrumComponentId: "desktop:audiovisualizer:" + (root.screen ? root.screen.name : "unknown") + ":" + root.widgetIndex
-
-  onShouldRegisterSpectrumChanged: {
-    if (root.shouldRegisterSpectrum) {
-      SpectrumService.registerComponent(root.spectrumComponentId);
-    } else {
-      SpectrumService.unregisterComponent(root.spectrumComponentId);
-    }
-  }
-
-  Component.onCompleted: {
-    if (root.shouldRegisterSpectrum) {
-      SpectrumService.registerComponent(root.spectrumComponentId);
-    }
-  }
-
-  Component.onDestruction: {
-    SpectrumService.unregisterComponent(root.spectrumComponentId);
+  NosdSubscription {
+    topics: ["audio.spectrum"]
+    active: root.shouldShow && root.visible
   }
 
   implicitWidth: Math.round(visualizerWidth * widgetScale)
@@ -88,7 +73,7 @@ DraggableDesktopWidget {
     id: linearComponent
     NLinearSpectrum {
       anchors.fill: parent
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: root.fillColor
       showMinimumSignal: true
       mirrored: Settings.data.audio.spectrumMirrored
@@ -99,7 +84,7 @@ DraggableDesktopWidget {
     id: mirroredComponent
     NMirroredSpectrum {
       anchors.fill: parent
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: root.fillColor
       showMinimumSignal: true
       mirrored: Settings.data.audio.spectrumMirrored
@@ -110,7 +95,7 @@ DraggableDesktopWidget {
     id: waveComponent
     NWaveSpectrum {
       anchors.fill: parent
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: root.fillColor
       showMinimumSignal: true
       mirrored: Settings.data.audio.spectrumMirrored

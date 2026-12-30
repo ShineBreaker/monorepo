@@ -857,6 +857,7 @@ fn daemon_binary_respects_debug_flag_and_env_and_serves_live_sub() {
                     .collect();
                 if names
                     == [
+                        "audio.spectrum",
                         "bin",
                         "bluetooth.devices",
                         "bluetooth.state",
@@ -875,6 +876,8 @@ fn daemon_binary_respects_debug_flag_and_env_and_serves_live_sub() {
                         "network.state",
                         "network.vpn",
                         "network.wifi",
+                        "notifications.history",
+                        "notifications.state",
                         "search.apps",
                     ]
                 {

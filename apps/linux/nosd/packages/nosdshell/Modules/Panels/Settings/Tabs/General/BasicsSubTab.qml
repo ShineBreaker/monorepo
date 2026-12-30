@@ -14,6 +14,71 @@ ColumnLayout {
   id: root
   spacing: 0
 
+  readonly property var fontsState: NosdCore.topic("fonts.state").data
+
+  ListModel {
+    id: availableFontsModel
+  }
+  ListModel {
+    id: monospaceFontsModel
+  }
+
+  function fontOptions(items, monospace) {
+    const result = [{
+      "key": monospace ? "monospace" : Qt.application.font.family,
+      "name": I18n.tr("panels.indicator.system-default")
+    }];
+    for (let i = 0; i < (items ? items.length : 0); i++) {
+      result.push({
+        "key": items[i].key,
+        "name": items[i].name
+      });
+    }
+    return result;
+  }
+
+  function syncFonts() {
+    const available = root.fontOptions(root.fontsState.available, false);
+    const monospace = root.fontOptions(root.fontsState.monospace, true);
+    availableFontsModel.clear();
+    for (let i = 0; i < available.length; i++)
+      availableFontsModel.append(available[i]);
+    monospaceFontsModel.clear();
+    for (let i = 0; i < monospace.length; i++)
+      monospaceFontsModel.append(monospace[i]);
+  }
+
+  Timer {
+    id: fontsSyncTimer
+    interval: 0
+    repeat: false
+    onTriggered: root.syncFonts()
+  }
+
+  Connections {
+    target: I18n
+    function onTranslationsLoaded() {
+      fontsSyncTimer.restart();
+    }
+  }
+
+  Component.onCompleted: fontsSyncTimer.restart()
+
+  Connections {
+    target: NosdCore.topic("fonts.state")
+    function onRevChanged() {
+      fontsSyncTimer.restart();
+    }
+    function onReadyChanged() {
+      fontsSyncTimer.restart();
+    }
+  }
+
+  NosdSubscription {
+    topics: ["fonts.state"]
+    active: root.visible
+  }
+
   // Profile section
   // The section head is the NTabBar strip in GeneralTab.qml (groupMode), which
   // heads this sub-tab; a second NHeader here would just repeat it.
@@ -95,7 +160,7 @@ ColumnLayout {
 
     NSearchableComboBox {
       label: I18n.tr("panels.general.fonts-default-label")
-      model: FontService.availableFonts
+      model: availableFontsModel
       currentKey: Settings.data.ui.fontDefault
       placeholder: I18n.tr("panels.general.fonts-default-placeholder")
       searchPlaceholder: I18n.tr("panels.general.fonts-default-search-placeholder")
@@ -107,7 +172,7 @@ ColumnLayout {
 
     NSearchableComboBox {
       label: I18n.tr("panels.general.fonts-monospace-label")
-      model: FontService.monospaceFonts
+      model: monospaceFontsModel
       currentKey: Settings.data.ui.fontFixed
       placeholder: I18n.tr("panels.general.fonts-monospace-placeholder")
       searchPlaceholder: I18n.tr("panels.general.fonts-monospace-search-placeholder")

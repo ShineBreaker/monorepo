@@ -82,7 +82,7 @@ Wayland 平铺与滚动合成器（Niri、Hyprland、Sway 等）轻快高效，�
 - **Wayland 合成器**：Niri、Hyprland、Sway、Scroll、Labwc 或 MangoWC
 - **[quickshell-nosd fork](https://github.com/ShineBreaker/quickshell-nosd)**：0.3.x，运行时必须使用带 `Quickshell.Services.Keyring` 的 fork；上游 `quickshell` 仅用于显式兼容性检查
 - **图标主题**：推荐 Papirus 或 deepin
-- **可选命令行工具**（缺失时仅对应功能不可用）：`brightnessctl`、`ddcutil`、`wlsunset`、`cava`、`power-profiles-daemon`、`udisksctl`，各工具用途见 [`CREDITS.md`](../../../../../docs/nosd/shell/CREDITS.md)
+- **可选命令行工具**（缺失时仅对应功能不可用）：`brightnessctl`、`ddcutil`、`wlsunset`、`power-profiles-daemon`、`udisksctl`，各工具用途见 [`CREDITS.md`](../../../../../docs/nosd/shell/CREDITS.md)
 
 ### 安装与运行
 

@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -15,36 +16,20 @@ NBox {
   // Track whether we have an active media player
   readonly property bool hasActivePlayer: MediaService.currentPlayer && MediaService.canPlay
 
-  // SpectrumService registration for visualizer.
-  //
-  // Registration is what starts cava (SpectrumService runs the process while
-  // any component is registered), so it must follow what can actually be seen:
-  // the card lives in the control centre, which is instantiated at startup and
-  // kept alive while hidden, so registering on Component.onCompleted pinned a
-  // cava subprocess to a card nobody had opened. `visible` is the effective
-  // visibility (own and ancestors'), which is the state the card is painted in.
+  // 频谱订阅跟随实际可见性：控制中心启动时常驻隐藏，只有卡片真正显示
+  // 且启用了可视化类型时才订阅 audio.spectrum，避免隐藏面板挂住频谱采集。
   // The gate is visibility only, never "a player is playing": a browser or any
   // other non-MPRIS audio source must still get a live visualizer.
   readonly property bool needsSpectrum: Settings.data.audio.visualizerType !== "" && Settings.data.audio.visualizerType !== "none"
   readonly property bool spectrumActive: root.visible && root.needsSpectrum
 
-  onSpectrumActiveChanged: {
-    if (root.spectrumActive) {
-      SpectrumService.registerComponent("mediacard");
-    } else {
-      SpectrumService.unregisterComponent("mediacard");
-    }
+  NosdSubscription {
+    topics: ["audio.spectrum"]
+    active: root.spectrumActive
   }
 
   Component.onCompleted: {
-    if (root.spectrumActive) {
-      SpectrumService.registerComponent("mediacard");
-    }
     updateCachedWallpaper();
-  }
-
-  Component.onDestruction: {
-    SpectrumService.unregisterComponent("mediacard");
   }
 
   property string wallpaper: WallpaperUi.getWallpaper(screen.name)
@@ -169,7 +154,7 @@ NBox {
         id: linearComponent
         NLinearSpectrum {
           anchors.fill: parent
-          values: SpectrumService.values
+          values: NosdCore.topic("audio.spectrum").spectrum.bars
           fillColor: Colors.mPrimary
           opacity: 0.8
           mirrored: Settings.data.audio.spectrumMirrored
@@ -180,7 +165,7 @@ NBox {
         id: mirroredComponent
         NMirroredSpectrum {
           anchors.fill: parent
-          values: SpectrumService.values
+          values: NosdCore.topic("audio.spectrum").spectrum.bars
           fillColor: Colors.mPrimary
           opacity: 0.8
           mirrored: Settings.data.audio.spectrumMirrored
@@ -191,7 +176,7 @@ NBox {
         id: waveComponent
         NWaveSpectrum {
           anchors.fill: parent
-          values: SpectrumService.values
+          values: NosdCore.topic("audio.spectrum").spectrum.bars
           fillColor: Colors.mPrimary
           opacity: 0.8
           mirrored: Settings.data.audio.spectrumMirrored
@@ -286,7 +271,7 @@ NBox {
     Column {
       anchors.centerIn: parent
       spacing: Style.marginS
-      visible: !root.hasActivePlayer && SpectrumService.isIdle
+      visible: !root.hasActivePlayer
 
       NIcon {
         anchors.horizontalCenter: parent.horizontalCenter

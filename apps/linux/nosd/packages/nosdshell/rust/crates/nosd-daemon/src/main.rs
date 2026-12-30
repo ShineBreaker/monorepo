@@ -16,8 +16,13 @@ nosd-daemon — nosDshell 统一 UDS 核心服务与 ctl
 用法:
   nosd-daemon daemon [--socket PATH] [--debug-rpc]
   nosd-daemon ctl [--socket PATH] [--trace] <command>
+  nosd-daemon <helper-subcommand> [ARGS...]
   nosd-daemon --version | --help
   nosdctl [--socket PATH] [--trace] <command>
+
+helper 子命令（原 nosd-helpers）:
+  portal | vinput | wl-probe | apply | gtk-refresh | kde-apply |
+  kde-apply-scheme | vscode-themes | eds | khal-events
 
 ctl 命令:
   ping
@@ -39,6 +44,11 @@ fn main() -> ExitCode {
         .file_name()
         .and_then(|name| name.to_str())
         == Some("nosdctl");
+    if !invoked_as_ctl {
+        if let Some(code) = nosd_daemon::helpers::try_run_helper_subcommand(&rest) {
+            return code;
+        }
+    }
     let result = if invoked_as_ctl {
         nosd_daemon::ctl::run(&rest)
     } else {
@@ -108,6 +118,30 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
     // 先绑定 UDS（客户端立即可连），再启动运行时并在后台探测 System bus；
     // 网络域的 RPC 在 server.run() 之前注册完成。
     let server = Server::bind(config, hub.clone()).map_err(|err| format!("{err}"))?;
+    // 频谱/日历/天气/字体/通知域在 UDS 绑定之后挂载：全部按需订阅驱动，
+    // 无外部服务或未订阅时静默降级，不阻塞绑定；句柄随 daemon 生命周期持有。
+    let _spectrum = nosd_daemon::spectrum::SpectrumController::spawn(
+        hub.clone(),
+        nosd_daemon::spectrum::SpectrumConfig::default(),
+    );
+    let mut calendar_config = nosd_daemon::calendar::CalendarConfig::default();
+    calendar_config.cache_file = Some(nosd_daemon::calendar::shell_cache_file());
+    let _calendar = nosd_daemon::calendar::CalendarController::spawn(
+        hub.clone(),
+        calendar_config,
+    );
+    let _weather = nosd_daemon::weather::WeatherController::spawn(
+        hub.clone(),
+        nosd_daemon::weather::WeatherConfig::default(),
+    );
+    let _fonts = nosd_daemon::fonts::FontsController::spawn(
+        hub.clone(),
+        nosd_daemon::fonts::FontsConfig::default(),
+    );
+    let _notifications = nosd_daemon::notifications::NotificationController::spawn(
+        hub.clone(),
+        nosd_daemon::notifications::NotificationConfig::default(),
+    );
     // 原生剪贴板域在 UDS 绑定之后挂载：无 WAYLAND_DISPLAY 或合成器不支持
     // data-control 时优雅降级为 available=false；句柄随 daemon 生命周期持有。
     let _clipboard = nosd_daemon::clipboard::start(

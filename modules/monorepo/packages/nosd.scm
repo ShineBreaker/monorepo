@@ -130,61 +130,6 @@ exact screen size, so nosDshell surfaces (lock screen, launcher, session
 menu) can skip a live blur pass and just draw the cached image.")
     (license mitnc-1.0)))
 
-(define-public nosd-helpers
-  (package
-    (name "nosd-helpers")
-    (version %nosdshell-version)
-    (source %nosdshell-source)
-    (build-system cargo-build-system)
-    (arguments
-     (list #:install-source? #f
-           #:phases
-           #~(modify-phases %standard-phases
-               (add-after 'unpack 'chdir
-                 (lambda _ (chdir "packages/nosdshell/tools/nosd-helpers")))
-               ;; `portal run` is a darkman-compatible portal Settings
-               ;; backend; shipping the activatable name plus the portal
-               ;; descriptor makes `Settings=nosdshell` work out of the box
-               ;; for any consumer that installs this package.
-               (add-after 'install 'install-portal-files
-                 (lambda _
-                   (let ((services (in-vicinity
-                                    #$output "share/dbus-1/services"))
-                         (portals (in-vicinity
-                                   #$output
-                                   "share/xdg-desktop-portal/portals"))
-                         (dbus-name
-                          "org.freedesktop.impl.portal.desktop.nosdshell"))
-                     (mkdir-p services)
-                     (call-with-output-file
-                         (in-vicinity services
-                                      (string-append dbus-name ".service"))
-                       (lambda (p)
-                         (format p "[D-BUS Service]~%\
-Name=org.freedesktop.impl.portal.desktop.nosdshell~%\
-Exec=~a/bin/nosd-helpers portal run~%"
-                                 #$output)))
-                     (mkdir-p portals)
-                     (call-with-output-file
-                         (in-vicinity portals "nosdshell.portal")
-                       (lambda (p)
-                         (format p "[portal]~%\
-DBusName=org.freedesktop.impl.portal.desktop.nosdshell~%\
-Interfaces=org.freedesktop.impl.portal.Settings~%\
-UseIn=niri;sway;Hyprland;labwc;scroll;mangowc;~%")))))))))
-    (inputs nosd-helpers-cargo-inputs)
-    (home-page "https://github.com/nosDshell/nosd")
-    (synopsis "Small helper tools for nosDshell")
-    (description
-     "nosd-helpers is the single Rust binary behind nosDshell's helper
-subcommands (vscode-themes, kde-apply-scheme, gtk-refresh, khal-events,
-bluetooth-pair, eds-check, eds-calendars, eds-events, apply, wl-probe,
-vinput, portal).  QML callers require it; the Scripts/python and
-Scripts/bash helpers were removed after the ports reached parity.  The
-portal subcommand additionally ships a darkman-compatible
-xdg-desktop-portal Settings backend.")
-    (license license:gpl3+)))
-
 (define-public nosd-theme
   (package
     (name "nosd-theme")
@@ -235,7 +180,38 @@ template rendering.")
                  (lambda* (#:key outputs #:allow-other-keys)
                    (let ((out (assoc-ref outputs "out")))
                      (symlink "nosd-daemon"
-                              (string-append out "/bin/nosdctl"))))))))
+                              (string-append out "/bin/nosdctl")))))
+               ;; `portal run` is a darkman-compatible portal Settings backend;
+               ;; shipping the activatable name plus the portal descriptor makes
+               ;; `Settings=nosdshell` work out of the box for any consumer that
+               ;; installs this package.
+               (add-after 'install 'install-portal-files
+                 (lambda* (#:key outputs #:allow-other-keys)
+                   (let* ((out (assoc-ref outputs "out"))
+                          (services (in-vicinity
+                                     out "share/dbus-1/services"))
+                          (portals (in-vicinity
+                                    out
+                                    "share/xdg-desktop-portal/portals"))
+                          (dbus-name
+                           "org.freedesktop.impl.portal.desktop.nosdshell"))
+                     (mkdir-p services)
+                     (call-with-output-file
+                         (in-vicinity services
+                                      (string-append dbus-name ".service"))
+                       (lambda (p)
+                         (format p "[D-BUS Service]~%\
+Name=org.freedesktop.impl.portal.desktop.nosdshell~%\
+Exec=~a/bin/nosd-daemon portal run~%"
+                                 out)))
+                     (mkdir-p portals)
+                     (call-with-output-file
+                         (in-vicinity portals "nosdshell.portal")
+                       (lambda (p)
+                         (format p "[portal]~%\
+DBusName=org.freedesktop.impl.portal.desktop.nosdshell~%\
+Interfaces=org.freedesktop.impl.portal.Settings~%\
+UseIn=niri;sway;Hyprland;labwc;scroll;mangowc;~%")))))))))
     ;; 成像/主题域需要 image + indexmap + toml 等已登记输入，
     ;; 合并 helpers/blur/theme 三组并去掉重复包项。
     (inputs nosd-daemon-cargo-inputs)
@@ -375,7 +351,6 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
                                    (cut search-input-file inputs <>))
                           '("bin/bluetoothctl"
                             "bin/brightnessctl"
-                            "bin/cava"
                             "bin/convert"
                             "bin/ddcutil"
                             "bin/dbus-send"
@@ -391,7 +366,6 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
                             "bin/nmcli"
                             "bin/nosd-blur"
                             "bin/nosd-daemon"
-                            "bin/nosd-helpers"
                             "bin/nosd-theme"
                             "bin/nosdctl"
                             "bin/pgrep"
@@ -411,7 +385,6 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
      (list bash-minimal
            bluez
            brightnessctl
-           cava
            coreutils-minimal
            ddcutil
            dbus
@@ -428,7 +401,6 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
            network-manager
            nosd-blur
            nosd-daemon
-           nosd-helpers
            nosd-qml-bridge
            nosd-theme
            procps

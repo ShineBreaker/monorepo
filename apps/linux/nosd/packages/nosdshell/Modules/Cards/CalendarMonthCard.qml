@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -13,6 +14,26 @@ NBox {
   id: root
   Layout.fillWidth: true
   implicitHeight: calendarContent.implicitHeight + Style.margin2M
+
+  readonly property var calendarState: NosdCore.topic("calendar.state").data
+  readonly property bool calendarAvailable: root.calendarState.available === true
+  readonly property var calendarEvents: root.calendarState.events || []
+
+  function loadEvents(daysAhead, daysBehind) {
+    if (Settings.data.location.showCalendarEvents !== true)
+      return;
+    const args = {};
+    if (daysAhead !== undefined)
+      args.daysAhead = daysAhead;
+    if (daysBehind !== undefined)
+      args.daysBehind = daysBehind;
+    NosdCore.call("calendar.refresh", args);
+  }
+
+  NosdSubscription {
+    topics: ["calendar.state"]
+    active: root.visible && Settings.data.location.showCalendarEvents === true
+  }
 
   // Internal state - independent from header
   readonly property var now: Time.now
@@ -50,7 +71,7 @@ NBox {
     const monthEnd = new Date(root.calendarYear, root.calendarMonth + 1, 0);
     const daysBehind = Math.max(0, Math.ceil((now - monthStart) / (24 * 60 * 60 * 1000)));
     const daysAhead = Math.max(0, Math.ceil((monthEnd - now) / (24 * 60 * 60 * 1000)));
-    CalendarService.loadEvents(daysAhead + 30, daysBehind + 30);
+    root.loadEvents(daysAhead + 30, daysBehind + 30);
   }
 
   function navigateToNextMonth() {
@@ -62,7 +83,7 @@ NBox {
     const monthEnd = new Date(root.calendarYear, root.calendarMonth + 1, 0);
     const daysBehind = Math.max(0, Math.ceil((now - monthStart) / (24 * 60 * 60 * 1000)));
     const daysAhead = Math.max(0, Math.ceil((monthEnd - now) / (24 * 60 * 60 * 1000)));
-    CalendarService.loadEvents(daysAhead + 30, daysBehind + 30);
+    root.loadEvents(daysAhead + 30, daysBehind + 30);
   }
 
   ColumnLayout {
@@ -101,7 +122,7 @@ NBox {
         onClicked: {
           root.calendarMonth = root.now.getMonth();
           root.calendarYear = root.now.getFullYear();
-          CalendarService.loadEvents();
+          root.loadEvents();
         }
       }
 
@@ -157,23 +178,23 @@ NBox {
 
       // Helper functions
       function hasEventsOnDate(year, month, day) {
-        if (!CalendarService.available || CalendarService.events.length === 0)
+        if (!root.calendarAvailable || root.calendarEvents.length === 0)
           return false;
         const targetDate = new Date(year, month, day);
         const targetStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()).getTime() / 1000;
         const targetEnd = targetStart + 86400;
-        return CalendarService.events.some(event => {
+        return root.calendarEvents.some(event => {
           return (event.start >= targetStart && event.start < targetEnd) || (event.end > targetStart && event.end <= targetEnd) || (event.start < targetStart && event.end > targetEnd);
         });
       }
 
       function getEventsForDate(year, month, day) {
-        if (!CalendarService.available || CalendarService.events.length === 0)
+        if (!root.calendarAvailable || root.calendarEvents.length === 0)
           return [];
         const targetDate = new Date(year, month, day);
         const targetStart = Math.floor(new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()).getTime() / 1000);
         const targetEnd = targetStart + 86400;
-        return CalendarService.events.filter(event => {
+        return root.calendarEvents.filter(event => {
           return (event.start >= targetStart && event.start < targetEnd) || (event.end > targetStart && event.end <= targetEnd) || (event.start < targetStart && event.end > targetEnd);
         });
       }

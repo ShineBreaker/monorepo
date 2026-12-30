@@ -67,6 +67,9 @@ NIconButton {
     function onDataChanged() {
       root.computeUnreadCount();
     }
+    function onModelReset() {
+      root.computeUnreadCount();
+    }
   }
   Connections {
     target: NotificationService

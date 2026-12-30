@@ -32,7 +32,7 @@ Singleton {
     if (cmd)
       Quickshell.execDetached(cmd.concat([mode]));
     else
-      Logger.w("ColorScheme", "nosd-helpers unavailable; skipping GTK refresh");
+      Logger.w("ColorScheme", "nosd-daemon helper unavailable; skipping GTK refresh");
   }
 
   Connections {

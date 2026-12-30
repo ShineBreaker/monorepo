@@ -305,7 +305,14 @@ impl DaemonProcess {
             .env("XDG_DATA_DIRS", work_dir.join("xdg-data"))
             .env("XDG_DATA_HOME", work_dir.join("xdg-home"))
             .env("NOSD_ASSETS_DIR", assets)
+            // 频谱/日历/天气/字体/通知域隔离：不连宿主 Pulse，不读写宿主缓存与配置。
+            .env_remove("PULSE_SERVER")
+            .env_remove("PULSE_RUNTIME_PATH")
+            .env("XDG_RUNTIME_DIR", work_dir.join("runtime"))
+            .env("XDG_CACHE_HOME", work_dir.join("cache"))
+            .env("XDG_CONFIG_HOME", work_dir.join("config"))
             .env("NOSD_CACHE_DIR", work_dir.join("cache"))
+            .env("NOSD_WEATHER_FILE", work_dir.join("cache").join("nosdshell").join("location.json"))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         for (key, value) in envs {

@@ -136,15 +136,15 @@ export NOSD_CONFIG_DIR="$WORK/config/nosdshell/"
 export NOSD_CACHE_DIR="$WORK/cache/nosdshell/"
 mkdir -p "$NOSD_CONFIG_DIR" "$NOSD_CACHE_DIR"
 
-# Prefer this checkout's helpers over whatever is installed: the shell
-# resolves `nosd-helpers` via PATH first, and verify must exercise the
-# working tree's daemon — an installed binary may predate CLI additions
-# (e.g. `portal scheduler`), which would silently no-op the flag writes
-# dark-mode-flag asserts. Same release-then-debug order as the vinput
+# Prefer this checkout's nosd-daemon over whatever is installed: the shell
+# resolves helper subcommands through `nosd-daemon` on PATH first, and verify
+# must exercise the working tree's daemon — an installed binary may predate CLI
+# additions (e.g. `portal scheduler`), which would silently no-op the flag
+# writes dark-mode-flag asserts. Same release-then-debug order as the vinput
 # scenes below.
 for _b in release debug; do
-  if [ -x "$REPO/tools/nosd-helpers/target/$_b/nosd-helpers" ]; then
-    export PATH="$REPO/tools/nosd-helpers/target/$_b:$PATH"
+  if [ -x "$REPO/rust/target/$_b/nosd-daemon" ]; then
+    export PATH="$REPO/rust/target/$_b:$PATH"
     break
   fi
 done
@@ -450,7 +450,7 @@ done
 # wl_pointer, and the next click races the shell's get_pointer: a shell busy
 # rendering (a panel just opened) binds the new pointer after the press went
 # out and sees only the release, i.e. the click is lost.
-VINPUT_BIN="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
+VINPUT_BIN="$REPO/rust/target/release/nosd-daemon"
 if [ -x "$VINPUT_BIN" ]; then
   "$VINPUT_BIN" vinput hold 2>>"$WORK/logs/vinput.log" &
   VHOLD_PID=$!
@@ -716,8 +716,8 @@ PYEOF
 motion_dismiss() { $VIN click 300 300 > /dev/null 2>&1; }
 # Pointer injector for the motion and margin-click checks. Named apart from
 # VINPUT, which many scenes reassign to the bare binary path.
-VIN="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-[ -x "$VIN" ] || VIN="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+VIN="$REPO/rust/target/release/nosd-daemon"
+[ -x "$VIN" ] || VIN="$REPO/rust/target/debug/nosd-daemon"
 VIN="$VIN vinput"
 
 # --- real windows so the dock shows running/active apps --------------------
@@ -849,8 +849,8 @@ run_scene() {
     launcher-category)    call launcher toggle 1.5; shot launcher-category-free
                           call launcher switchDisplayMode 0.6; shot launcher-category-open
                           call launcher selectCategory "Internet" 1.2; shot launcher-category-internet
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           "$VINPUT" vinput click 80 100 2>>"$WORK/logs/vinput.log" || true
                           sleep 1.0; shot launcher-category-deselect
                           call launcher switchDisplayMode 0.6
@@ -863,8 +863,8 @@ run_scene() {
                           call launcher toggle 1.5; shot launcher-mini-open
                           call launcher setSearchText "chr" 1.2; shot launcher-mini-search
                           call launcher setSearchText "" 0.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           "$VINPUT" vinput click 750 990 2>>"$WORK/logs/vinput.log" || true
                           sleep 1.0; shot launcher-mini-categories
                           "$VINPUT" vinput click 750 620 2>>"$WORK/logs/vinput.log" || true
@@ -882,8 +882,8 @@ run_scene() {
     # field must be empty on reopen when clearSearchOnClose is on (default).
     launcher-dismiss)     call launcher switchMode mini 1
                           call launcher toggle 1.5; shot launcher-dismiss-open
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # first app row (~y620 in the 1920x1080 mini window)
                           "$VINPUT" vinput click 800 620 2>>"$WORK/logs/vinput.log" || true
                           sleep 1.2; shot launcher-dismiss-appclick
@@ -909,8 +909,8 @@ run_scene() {
     # power buttons must close the launcher BEFORE their target panel opens,
     # otherwise the new controls sit under an exclusive keyboard grab.
     launcher-handoff)     call launcher toggle 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # settings gear, top-right (1920x1080: ~1827,33)
                           "$VINPUT" vinput click 1827 33 2>>"$WORK/logs/vinput.log" || true
                           sleep 1.5; shot launcher-handoff-settings
@@ -937,7 +937,7 @@ run_scene() {
     # turned on, then click again to restore. Performance mode is in-memory
     # state with no hardware behind it, so the click is the only variable.
     cc-switch)            call controlCenter quickPage basic 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
                           SW=quickSwitch-PerformanceMode
                           swhot() { qs -p "$REPO" ipc call debug get cc-HEADLESS-1 "$SW" hot 2>&1; }
                           read -r SWX SWY < <(item_centre cc-HEADLESS-1 "$SW")
@@ -965,8 +965,8 @@ run_scene() {
     # NIconButtonHot positions instead of hardcoding x. On 1920x1080 the
     # indicator row sits at y≈1058, centred on the panel at x≈1716.
     cc-page)              call controlCenter toggle 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           shot cc-page-0
                           NEXT_X="" PREV_X=""
                           for x in $(seq 1730 4 1900); do
@@ -992,8 +992,8 @@ run_scene() {
     # Volume + brightness slider drags. 1920x1080: volume groove y≈895 (knob
     # starts ~0.4 → x≈1682), brightness groove y≈942 (knob ~1.0 → x≈1885).
     cc-slider)            call controlCenter toggle 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           qs -p "$REPO" ipc call debug hit opened 1685 895 > "$WORK/logs/cc-slider-hit.txt" 2>&1 || true
                           qs -p "$REPO" ipc call debug hit opened 1885 942 >> "$WORK/logs/cc-slider-hit.txt" 2>&1 || true
                           shot cc-slider-0
@@ -1036,8 +1036,8 @@ run_scene() {
     # (notifCard / notifMore / notifClearAll); debug findAll prints global
     # coords, so their centres are direct click points.
     cc-notif-groups)      call controlCenter notifications 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           notif_pos() {
                             python3 - "$WORK/logs/cc-notif-tree.txt" "$1" "${2:-centre}" <<'PYEOF'
 import re,sys
@@ -1143,8 +1143,8 @@ PYEOF
     # corner for the plain NIconButton (the page chevrons are
     # NIconButtonHot) like cc-page does; on 1920x1080 it lands ~x1900,y1058.
     cc-collapse)          call controlCenter open 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           COLLAPSE_X=""
                           for x in $(seq 1900 -4 1840); do
                             qs -p "$REPO" ipc call debug hit opened "$x" 1058 2>/dev/null \
@@ -1164,7 +1164,7 @@ PYEOF
     settings)             call settings open 2; shot settings; call settings toggle 0.5 ;;
     # Forensics: open the all-settings page in the frame, dump the paint-order
     # scene tree, then inject REAL pointer events (zwlr_virtual_pointer via
-    # tools/nosd-helpers vinput) at the rail column: hit-test probe -> click ->
+    # nosd-daemon vinput) at the rail column: hit-test probe -> click ->
     # jitter-click -> screenshot. If a click lands, the scrolled module header
     # in settings-click.png differs from settings-tree.png.
     settings-tree)        call settings openTab general 5
@@ -1173,7 +1173,7 @@ PYEOF
                           qs -p "$REPO" ipc call debug list > "$WORK/logs/cc-roots.txt" 2>&1
                           qs -p "$REPO" ipc call debug opened 16 > "$WORK/logs/cc-tree.txt" 2>&1
                           echo "tree → $WORK/logs/cc-tree.txt"
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
                           if [ -x "$VINPUT" ]; then
                             for y in 105 159 213 267 321; do
                               qs -p "$REPO" ipc call debug hit opened 1540 "$y" >> "$WORK/logs/cc-hit.txt" 2>&1 || true
@@ -1246,15 +1246,15 @@ PYEOF
                             shot settings-outside-click
                             qs -p "$REPO" ipc call debug opened 1 > "$WORK/logs/cc-after-outside.txt" 2>&1 || true
                           else
-                            echo "vinput binary missing: cargo build --release --manifest-path tools/nosd-helpers/Cargo.toml"
+                            echo "vinput binary missing: just daemon"
                           fi
                           call settings toggle 0.5 ;;
     # settings-scroll-<tab>: page-long tabs don't fit the ~980 px viewport —
     # inject real wheel scrolls through the module view and shot each step.
     settings-scroll-*)    local tab="${1#settings-scroll-}"
                           call settings openTab "$tab" 5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           shot "settings-scroll-${tab}-0"
                           # Wheel over row padding (x 1600), not at x 1750 —
                           # that lands on combo/spin fields which eat the axis.
@@ -1327,7 +1327,7 @@ PYEOF
                           sleep 0.5
                           qs -p "$REPO" ipc call debug hit cc-HEADLESS-1 1700 115 >> "$WORK/logs/search.log" 2>&1 || true
                           qs -p "$REPO" ipc call debug hit cc-HEADLESS-1 1700 150 >> "$WORK/logs/search.log" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
                           if [ -x "$VINPUT" ]; then
                             "$VINPUT" vinput click 1700 115 2>>"$WORK/logs/vinput.log" || true
                             sleep 1.2
@@ -1344,8 +1344,8 @@ PYEOF
     # shoot the popup — the menu surface must stay opaque over page text and
     # rows must not clip.
     settings-combo)       call settings openTab colorscheme 3
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           shot settings-combo-page
                           COMBO_Y=$(python3 - "$OUT/settings-combo-page.png" 2>>"$WORK/logs/caret-scan.log" <<'PYEOF'
 from PIL import Image
@@ -1372,8 +1372,8 @@ PYEOF
     # (调色板生成方法) — a combo near the bottom of a scrolled module view is
     # where popup placement/width bugs show up.
     settings-combo-scheme) call settings openTab colorscheme 8
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # No manual scrolls here: the module view stacks ALL
                           # modules in one column and openTab already scrolls to
                           # the colorscheme section — extra scrolls overshoot
@@ -1495,8 +1495,8 @@ PYEOF
     # it shift with the host's installed apps, so shots are for eyeballing,
     # assertions only check structure.
     settings-templates)  call settings openTab colorscheme 3
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           SROOT=cc-HEADLESS-1
                           tfind() { qs -p "$REPO" ipc call debug find "$SROOT" "$1" 2>/dev/null; }
                           # tready <objectName>: prints describe() when the item
@@ -1618,8 +1618,8 @@ PYEOF
                           qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 4 > "$WORK/logs/dock-fs-tree.txt" 2>&1 || true
                           qs -p "$REPO" ipc call debug hit dock-HEADLESS-1 960 1050 >> "$WORK/logs/dock-fs-hit.txt" 2>&1 || true
                           qs -p "$REPO" ipc call debug hit main-HEADLESS-1 960 1050 >> "$WORK/logs/dock-fs-hit.txt" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           if [ -x "$VINPUT" ]; then
                             "$VINPUT" vinput click 960 1050 2>>"$WORK/logs/vinput.log" || true
                             sleep 1.0
@@ -1633,8 +1633,8 @@ PYEOF
     settings-launcher)    call settings openTab launcher 5
                           shot settings-launcher ;;
     settings-cc-pages)    call settings openTab controlcenter 5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           for i in 1 2 3 4; do
                             "$VINPUT" vinput scroll 1700 540 60 2>>"$WORK/logs/vinput.log" || true
                             sleep 0.6
@@ -1652,8 +1652,8 @@ PYEOF
     #   ./verify.sh <run> --settings <seed>.json --scenes settings-subpage
     settings-subpage)    call settings openTab dock/1 5
                          shot settings-subpage-row
-                         VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                         [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                         VINPUT="$REPO/rust/target/release/nosd-daemon"
+                         [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                          SROOT=cc-HEADLESS-1
                          # `debug find` walks the whole subtree by objectName
                          # (no depth cap, no coordinate probing) and returns
@@ -1732,8 +1732,8 @@ PYEOF
     #                  "clockStyle":"analog","clockColor":"primary",
     #                  "staleKey":"x"}]}]}}
     #   ./verify.sh <run> --settings <seed>.json --scenes settings-reset
-    settings-reset)      VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                         [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+    settings-reset)      VINPUT="$REPO/rust/target/release/nosd-daemon"
+                         [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                          SROOT=cc-HEADLESS-1
                          SF="$(echo "$NOSD_CONFIG_DIR" | sed 's:/$::')/settings.json"
                          fxy() { # <objectName> → "cx cy" screen centre, or ""
@@ -1999,9 +1999,9 @@ PYEOF
     # panel's opt-in sections never appeared. Round-trip the two opt-in
     # toggles through the real settings UI and assert the panel follows.
     battery-panel-toggles)
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
-                          if [ ! -x "$VINPUT" ]; then echo "battery-panel-toggles: nosd-helpers missing"; SCENE_FAIL=1
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
+                          if [ ! -x "$VINPUT" ]; then echo "battery-panel-toggles: nosd-daemon missing"; SCENE_FAIL=1
                           else
                           SF="$(echo "$NOSD_CONFIG_DIR" | sed 's:/$::')/settings.json"
                           # Widget host root: fashion dock carries plugins under
@@ -2258,8 +2258,8 @@ PYEOF
                           shot wallpaper ;;
     wallpaper-panel)      call wallpaper toggle 2
                           shot wallpaper-panel
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # Wheel down on the strip scrolls right — the left
                           # chevron should appear and thumbs should shift.
                           # The thumbnail band sits ~y890-970 on 1080p; aim at
@@ -2329,8 +2329,8 @@ PYEOF2
     # real pointer event, then verify the menu rows render — the trailing
     # "widget-settings" entry must be there (DESIGN §3.3, cua P2).
     dock-widget-menu)     qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 12 > "$WORK/logs/dock-tree.txt" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # Tree coords are window-local; the dock window is a
                           # strip flush to the docked edge, so the cross axis
                           # maps via DOCK_POSITION (bottom/top here).
@@ -2385,8 +2385,8 @@ PYEOF
     # to open the panel on the empty state, then assert the panel is a
     # bounded popup (viewport never follows content past popupListMaxHeight).
     usb-panel)            qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 14 > "$WORK/logs/usb-dock-tree.txt" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           USB_POS=$(DOCK_POSITION="$DOCK_POSITION" python3 - "$WORK/logs/usb-dock-tree.txt" <<'PYEOF'
 import json,os,re,subprocess,sys
 pos = os.environ.get("DOCK_POSITION","bottom")
@@ -2451,8 +2451,8 @@ PYEOF
                             echo "bar-widget-menu: skipped (no bar window in this config)"
                             return 0
                           fi
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # Tree coords are window-local; the bar window is a
                           # strip flush to BAR_POSITION (see getBarPositionForScreen).
                           CLOCK_POS=$(BAR_POSITION="$BAR_POSITION" python3 - "$WORK/logs/bar-tree.txt" <<'PYEOF'
@@ -2633,8 +2633,8 @@ print(f"FAIL efficient-taskbar: workspace switch snapped — no in-flight size i
 sys.exit(1)
 PYEOF
                           swaymsg "workspace 1" >/dev/null 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # Window-local tree coords → screen coords: the
                           # efficient taskbar is a full-width strip on
                           # DOCK_POSITION (default bottom).
@@ -2974,8 +2974,8 @@ PYEOF
     # drive the OSD. Scene name is passed through like dock-fullscreen:
     #   ./verify.sh <run> --settings <seed>.json --scenes dock-battery-wheel
     dock-battery-wheel)   qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 12 > "$WORK/logs/battery-dock-tree.txt" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           BAT_POS=$(DOCK_POSITION="$DOCK_POSITION" python3 - "$WORK/logs/battery-dock-tree.txt" <<'PYEOF'
 import json,os,re,subprocess,sys
 pos = os.environ.get("DOCK_POSITION","bottom")
@@ -3022,8 +3022,8 @@ PYEOF
     # must size to its longest label — short CJK labels used to elide because
     # calculateWidth never counted the 2x20px row padding.
     dock-context-menu)    qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 12 > "$WORK/logs/menu-dock-tree.txt" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           BELL_POS=$(DOCK_POSITION="$DOCK_POSITION" python3 - "$WORK/logs/menu-dock-tree.txt" <<'PYEOF'
 import json,os,re,subprocess,sys
 pos = os.environ.get("DOCK_POSITION","bottom")
@@ -3067,9 +3067,9 @@ PYEOF
     # Needs a seed with a Workspace entry in dock.plugins (defaults carry
     # none): {"dock":{"plugins":[{"id":"Tray"},{"id":"Workspace"},{"id":"Clock"}]}}
     dock-widget-settings)
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
-                          if [ ! -x "$VINPUT" ]; then echo "dock-widget-settings: nosd-helpers missing"; SCENE_FAIL=1
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
+                          if [ ! -x "$VINPUT" ]; then echo "dock-widget-settings: nosd-daemon missing"; SCENE_FAIL=1
                           else
                           # Fashion mode puts Workspace under dock-*; in
                           # efficient mode the taskbar is the bar root. Layer
@@ -3148,9 +3148,9 @@ PYEOF
                             echo "taskbar-settings-write: skipped (dock.mode=$DOCK_MODE, needs --settings dock.mode=fashion)"
                             return 0
                           fi
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
-                          if [ ! -x "$VINPUT" ]; then echo "taskbar-settings-write: nosd-helpers missing"; SCENE_FAIL=1
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
+                          if [ ! -x "$VINPUT" ]; then echo "taskbar-settings-write: nosd-daemon missing"; SCENE_FAIL=1
                           else
                           SF="$(echo "$NOSD_CONFIG_DIR" | sed 's:/$::')/settings.json"
                           call settings openTab dock/3 5
@@ -3293,10 +3293,10 @@ PYEOF
     #   ./verify.sh <run> --scenes dark-mode-flag                 # expect 0
     #   ./verify.sh <run> --settings seed.json --scenes dark-mode-flag
     # with seed {"colorSchemes":{"schedulingMode":"system"}}      # expect 1
-    # Skips when nosd-helpers is not resolvable (flag never written).
-    dark-mode-flag)       if command -v nosd-helpers >/dev/null 2>&1 \
-                            || [ -x "$REPO/tools/nosd-helpers/target/release/nosd-helpers" ] \
-                            || [ -x "$REPO/tools/nosd-helpers/target/debug/nosd-helpers" ]; then
+    # Skips when nosd-daemon is not resolvable (flag never written).
+    dark-mode-flag)       if command -v nosd-daemon >/dev/null 2>&1 \
+                            || [ -x "$REPO/rust/target/release/nosd-daemon" ] \
+                            || [ -x "$REPO/rust/target/debug/nosd-daemon" ]; then
                             read DM_MODE < <(python3 - "$USER_SETTINGS" <<'PYEOF'
 import json,os,sys
 base=json.load(open(os.environ["REPO"]+"/Assets/settings-default.json"))
@@ -3326,7 +3326,7 @@ PYEOF
                               echo "dark-mode-flag: flag=$EXPECT ok (schedulingMode=$DM_MODE)"
                             fi
                           else
-                            echo "dark-mode-flag: nosd-helpers not built — SKIP (just tools)"
+                            echo "dark-mode-flag: nosd-daemon not built — SKIP (just daemon)"
                           fi
                           shot dark-mode-flag ;;
     # Keep Awake vs the shell's own idle actions (upstream #2418): while
@@ -3366,8 +3366,8 @@ PYEOF
                          fi
                          qs -p "$REPO" ipc call idleInhibitor disable || true
                          MARK=$(wc -l < "$LOG")
-                         VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                         [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                         VINPUT="$REPO/rust/target/release/nosd-daemon"
+                         [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                          "$VINPUT" vinput move 960 540 2>>"$WORK/logs/vinput.log" || true
                          "$VINPUT" vinput move 970 545 2>>"$WORK/logs/vinput.log" || true
                          sleep $(( IDLE_TO + IDLE_FADE + 6 ))

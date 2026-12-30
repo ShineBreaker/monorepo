@@ -1,5 +1,6 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -8,6 +9,14 @@ import qs.Services.UI
 
 Singleton {
   id: root
+
+  readonly property var weatherState: NosdCore.topic("weather.state").data
+  property bool _hadCoordinates: false
+
+  NosdSubscription {
+    topics: ["weather.state"]
+    active: Settings.data.nightLight.enabled === true || Settings.data.colorSchemes.schedulingMode === "location"
+  }
 
   // Night Light properties - directly bound to settings
   readonly property var params: Settings.data.nightLight
@@ -138,8 +147,8 @@ Singleton {
   }
 
   function apply(force = false) {
-    // If using LocationService, wait for it to be ready
-    if (!params.forced && params.autoSchedule && !LocationService.coordinatesReady) {
+    // 等待天气域定位就绪（坐标就绪后订阅回调会重新触发 apply）。
+    if (!params.forced && params.autoSchedule && root.weatherState.coordinatesReady !== true) {
       return;
     }
 
@@ -180,7 +189,7 @@ Singleton {
       cmd.push("-d", 1);
     } else if (params.autoSchedule) {
       cmd.push("-t", `${params.nightTemp}`, "-T", `${params.dayTemp}`);
-      cmd.push("-l", `${LocationService.stableLatitude}`, "-L", `${LocationService.stableLongitude}`);
+      cmd.push("-l", `${root.weatherState.latitude}`, "-L", `${root.weatherState.longitude}`);
       cmd.push("-d", 60 * 15); // 15min progressive fade at sunset/sunrise
     }
     return cmd;
@@ -219,11 +228,17 @@ Singleton {
   }
 
   Connections {
-    target: LocationService
-    function onCoordinatesReadyChanged() {
-      if (LocationService.coordinatesReady) {
-        root.apply();
-      }
+    target: NosdCore.topic("weather.state")
+    function onRevChanged() {
+      Qt.callLater(() => {
+        const ready = root.weatherState.coordinatesReady === true;
+        if (ready && !root._hadCoordinates) {
+          root._hadCoordinates = true;
+          root.apply();
+        } else if (!ready) {
+          root._hadCoordinates = false;
+        }
+      });
     }
   }
 

@@ -1,5 +1,6 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -12,8 +13,18 @@ Singleton {
 
   property bool initComplete: false
   property bool nextDarkModeState: false
+  readonly property var weatherState: NosdCore.topic("weather.state").data
+  readonly property var weatherData: {
+    const w = root.weatherState.weather;
+    return (w !== undefined && w !== null) ? w : null;
+  }
 
-  // nosd-helpers portal daemon is the external authority surface for the
+  NosdSubscription {
+    topics: ["weather.state"]
+    active: Settings.data.colorSchemes.schedulingMode === "location" || Settings.data.location.weatherEnabled === true
+  }
+
+  // nosd-daemon portal backend is the external authority surface for the
   // color scheme (org.freedesktop.impl.portal.Settings + the darkman
   // nl.whynothugo.darkman compat API). Every darkMode flip — scheduling,
   // IPC, settings UI — is pushed down so portal subscribers and compat
@@ -80,7 +91,7 @@ Singleton {
     if (cmd === null) {
       if (!root._hooksWarned) {
         root._hooksWarned = true;
-        Logger.w("DarkModeService", "nosd-helpers unavailable; darkman hook flag not written");
+        Logger.w("DarkModeService", "nosd-daemon helper unavailable; darkman hook flag not written");
       }
       return;
     }
@@ -101,7 +112,7 @@ Singleton {
     if (cmd === null) {
       if (!root._portalWarned) {
         root._portalWarned = true;
-        Logger.w("DarkModeService", "nosd-helpers unavailable; portal clients will not see darkMode changes");
+        Logger.w("DarkModeService", "nosd-daemon helper unavailable; portal clients will not see darkMode changes");
       }
       return;
     }
@@ -110,17 +121,21 @@ Singleton {
   property bool _portalWarned: false
 
   Connections {
-    target: LocationService.data
+    target: NosdCore.topic("weather.state")
     enabled: Settings.data.colorSchemes.schedulingMode == "location"
-    function onWeatherChanged() {
-      if (LocationService.data.weather !== null) {
-        const changes = root.collectWeatherChanges(LocationService.data.weather);
+    function onRevChanged() {
+      Qt.callLater(() => {
+        const w = root.weatherState.weather;
+        const weather = (w !== undefined && w !== null) ? w : null;
+        if (weather === null)
+          return;
+        const changes = root.collectWeatherChanges(weather);
         if (!root.initComplete) {
           root.initComplete = true;
           root.applyCurrentMode(changes);
         }
         root.scheduleNextMode(changes);
-      }
+      });
     }
   }
 
@@ -183,7 +198,7 @@ Singleton {
       // of the dark/light oscillation at schedule boundaries. The
       // scheduled value survives only as the fallback when the weather
       // needed to re-derive is unavailable.
-      if (Settings.data.colorSchemes.schedulingMode == "location" && !LocationService.data.weather) {
+      if (Settings.data.colorSchemes.schedulingMode == "location" && !root.weatherData) {
         Settings.data.colorSchemes.darkMode = root.nextDarkModeState;
         return;
       }
@@ -212,8 +227,8 @@ Singleton {
       initComplete = true;
       applyCurrentMode(changes);
       scheduleNextMode(changes);
-    } else if (Settings.data.colorSchemes.schedulingMode == "location" && LocationService.data.weather) {
-      const changes = collectWeatherChanges(LocationService.data.weather);
+    } else if (Settings.data.colorSchemes.schedulingMode == "location" && root.weatherData) {
+      const changes = collectWeatherChanges(root.weatherData);
       initComplete = true;
       applyCurrentMode(changes);
       scheduleNextMode(changes);

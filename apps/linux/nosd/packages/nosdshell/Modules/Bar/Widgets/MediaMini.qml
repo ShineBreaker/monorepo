@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -76,32 +77,17 @@ Item {
     return showArtistFirst ? (artist ? `${artist} - ${track}` : track) : (artist ? `${track} - ${artist}` : track);
   }
 
-  // SpectrumService registration for visualizer
-  readonly property string spectrumComponentId: "bar:mediamini:" + root.screen?.name + ":" + root.section + ":" + root.sectionWidgetIndex
   readonly property bool needsSpectrum: root.visible && root.showVisualizer && root.visualizerType !== "" && root.visualizerType !== "none" && !root.isHidden
+
+  NosdSubscription {
+    topics: ["audio.spectrum"]
+    active: root.needsSpectrum
+  }
 
   Layout.preferredHeight: isVertical ? -1 : Style.getBarHeightForScreen(screenName)
   Layout.preferredWidth: isVertical ? Style.getBarHeightForScreen(screenName) : -1
   Layout.fillHeight: false
   Layout.fillWidth: false
-
-  onNeedsSpectrumChanged: {
-    if (root.needsSpectrum) {
-      SpectrumService.registerComponent(root.spectrumComponentId);
-    } else {
-      SpectrumService.unregisterComponent(root.spectrumComponentId);
-    }
-  }
-
-  Component.onCompleted: {
-    if (root.needsSpectrum) {
-      SpectrumService.registerComponent(root.spectrumComponentId);
-    }
-  }
-
-  Component.onDestruction: {
-    SpectrumService.unregisterComponent(root.spectrumComponentId);
-  }
 
   // Layout
   // For horizontal bars, height is always capsuleHeight (no animation needed to prevent jitter)
@@ -433,7 +419,7 @@ Item {
     NLinearSpectrum {
       width: parent.width - Style.marginS
       height: Style.spectrumStripHeight
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: Colors.mPrimary
       opacity: 0.4
       barPosition: root.barPosition
@@ -446,7 +432,7 @@ Item {
     NMirroredSpectrum {
       width: parent.width - Style.marginS
       height: parent.height - Style.marginS
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: Colors.mPrimary
       opacity: 0.4
       mirrored: Settings.data.audio.spectrumMirrored
@@ -458,7 +444,7 @@ Item {
     NWaveSpectrum {
       width: parent.width - Style.marginS
       height: parent.height - Style.marginS
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: Colors.mPrimary
       opacity: 0.4
       mirrored: Settings.data.audio.spectrumMirrored

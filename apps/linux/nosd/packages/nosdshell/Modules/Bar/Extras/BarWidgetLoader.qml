@@ -84,8 +84,8 @@ Item {
   // screen.name, section, or sectionWidgetIndex.
   // All standard bar widget props are passed for both core and plugin widgets.
   // Plugins that don't define some of these properties will get harmless warnings
-  // but still load correctly — and plugins that DO define them (e.g. for unique
-  // SpectrumService keys with multiple instances) get correct values from the start.
+  // but still load correctly — and plugins that DO define them get correct
+  // values from the start.
   function _initialProps() {
     // dockPresentation deliberately stays OUT of the initial props: setSource
     // applies them unfiltered, so any widget (or third-party plugin) that does
