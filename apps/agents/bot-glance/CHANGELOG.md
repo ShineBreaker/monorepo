@@ -25,6 +25,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ### Changed
 
+- Redesign the Settings Center into five flat pages (Connections, Appearance, Interaction & lines, Quotas, General) with embedded Petdex Community and Portrait Editor subviews, visual companion mode cards, a grouped thumbnail pet gallery, live badge preview stage, clickable speech-bubble lines preview, custom Cairo quota meter with interactive threshold chips, blur-save inputs, and DSH session defaults scoped to the DSH backend card.
 - Exchange two reusable ARGB buffers instead of copying each frame. Limit concurrent sound helpers. Add an isolated Wayland measurement recipe and distinguish the resident executable from the full GTK installation.
 
 ## [0.8.0] - 2026-12-29

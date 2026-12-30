@@ -87,7 +87,33 @@ pub(crate) fn update_status_pill(
     label.set_label(text);
 }
 
+fn has_opaque_corners(image: &DecodedImage) -> bool {
+    let w = image.width as usize;
+    let h = image.height as usize;
+    if w < 4 || h < 4 {
+        return false;
+    }
+    let alpha_at = |x: usize, y: usize| image.premul_bgra[(y * w + x) * 4 + 3];
+    alpha_at(0, 0) >= 240
+        && alpha_at(w - 1, 0) >= 240
+        && alpha_at(0, h - 1) >= 240
+        && alpha_at(w - 1, h - 1) >= 240
+}
+
+fn clip_rounded_rect(cr: &Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    let r = r.min(w * 0.5).min(h * 0.5);
+    let pi = std::f64::consts::PI;
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -pi * 0.5, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, pi * 0.5);
+    cr.arc(x + r, y + h - r, r, pi * 0.5, pi);
+    cr.arc(x + r, y + r, r, pi, pi * 1.5);
+    cr.close_path();
+    cr.clip();
+}
+
 /// 在给定逻辑盒子里按比例绘制已解码图像：`crisp = true` 用邻近缩放（像素宠锐利），否则双线性。
+/// 四角全不透明的方形头像/徽标自动施加圆角裁剪，避免深色模式下出现生硬白方块。
 pub(crate) fn paint_decoded_fit(
     cr: &Context,
     image: &DecodedImage,
@@ -116,6 +142,16 @@ pub(crate) fn paint_decoded_fit(
     let dx = x + (box_w - draw_w) * 0.5;
     let dy = y + (box_h - draw_h) * 0.5;
     let _ = cr.save();
+    if !crisp && has_opaque_corners(image) {
+        clip_rounded_rect(
+            cr,
+            dx,
+            dy,
+            draw_w,
+            draw_h,
+            (draw_w.min(draw_h) * 0.18).max(4.0),
+        );
+    }
     cr.translate(dx, dy);
     cr.scale(scale, scale);
     let _ = cr.set_source_surface(&surface, 0.0, 0.0);
@@ -205,7 +241,10 @@ pub(crate) fn bind_blur_save_entry(
 }
 
 /// 带实时等宽数值和 120ms 防抖保存的平滑滑块行。
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "slider row helper accepts explicit range, format, preview and commit callbacks"
+)]
 pub(crate) fn slider_row(
     title: &str,
     min: f64,

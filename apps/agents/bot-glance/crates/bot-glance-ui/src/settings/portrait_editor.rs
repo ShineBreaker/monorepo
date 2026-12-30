@@ -188,6 +188,7 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
     let status = Label::new(None);
     status.add_css_class("bg-secondary");
     status.set_halign(Align::End);
+    status.set_visible(false);
     name_row.append(&name_entry);
     name_row.append(&status);
     body.append(&name_row);
@@ -675,11 +676,15 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
                                 }
                                 set_preview("idle");
                                 status.set_label(&i18n::t("wt.portrait.matched"));
+                                status.set_visible(true);
                             }
-                            Err(error) => status.set_label(&i18n::t_args(
-                                "wt.portrait.match_failed",
-                                &[("error", &error.to_string())],
-                            )),
+                            Err(error) => {
+                                status.set_label(&i18n::t_args(
+                                    "wt.portrait.match_failed",
+                                    &[("error", &error.to_string())],
+                                ));
+                                status.set_visible(true);
+                            }
                         }
                     }
                 }
@@ -706,10 +711,12 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
                         save_config_update(&editor, |config| config.pet.selected = id.clone())
                     {
                         status.set_label(&error);
+                        status.set_visible(true);
                         return;
                     }
                     dirty.set(false);
                     status.set_label(&i18n::t("wt.portrait.saved"));
+                    status.set_visible(true);
                     editor
                         .ipc
                         .fire(bot_glance_shared::ipc::UiRequestKind::PromotePet);
@@ -717,10 +724,13 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
                         host.refresh_companion();
                     }
                 }
-                Err(error) => status.set_label(&i18n::t_args(
-                    "wt.portrait.save_failed",
-                    &[("error", &error.to_string())],
-                )),
+                Err(error) => {
+                    status.set_label(&i18n::t_args(
+                        "wt.portrait.save_failed",
+                        &[("error", &error.to_string())],
+                    ));
+                    status.set_visible(true);
+                }
             }
         }
     });

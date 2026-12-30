@@ -21,6 +21,8 @@ use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
 use std::rc::Rc;
 
+type DeferredCallback = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+
 const THRESHOLD_PRESETS: [u8; 5] = [50, 30, 20, 10, 5];
 
 fn rounded_rect(cr: &Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
@@ -355,16 +357,14 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
     thresh_head.append(&add_thresh_btn);
     rules_card.append(&thresh_head);
 
-    let thresh_flow = FlowBox::new();
-    thresh_flow.set_selection_mode(SelectionMode::None);
-    thresh_flow.set_column_spacing(6);
-    thresh_flow.set_row_spacing(6);
+    let thresh_flow = GtkBox::new(Orientation::Horizontal, 8);
+    thresh_flow.set_halign(Align::Start);
     rules_card.append(&thresh_flow);
 
     // 稍后与读数渲染绑定，先建一个引用占位，阈值变化时同步重绘仪表条与迷你条
-    let refresh_readings_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let refresh_readings_slot: DeferredCallback = Rc::new(RefCell::new(None));
 
-    let rebuild_threshold_chips: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let rebuild_threshold_chips: DeferredCallback = Rc::new(RefCell::new(None));
     {
         let client = client.clone();
         let thresh_flow = thresh_flow.clone();
@@ -382,12 +382,13 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
                 let off = Label::new(Some(&i18n::t("wt.settings.quota_threshold_off")));
                 off.add_css_class("bg-secondary");
                 off.set_halign(Align::Start);
-                thresh_flow.insert(&off, -1);
+                thresh_flow.append(&off);
                 return;
             }
             for pct in current {
                 let chip = GtkBox::new(Orientation::Horizontal, 4);
                 chip.add_css_class("bg-threshold-chip");
+                chip.set_halign(Align::Start);
                 chip.set_valign(Align::Center);
                 let lbl = Label::new(Some(&i18n::t_args(
                     "wt.settings.quota_threshold_chip",
@@ -434,7 +435,7 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
                 });
                 chip.append(&lbl);
                 chip.append(&rm);
-                thresh_flow.insert(&chip, -1);
+                thresh_flow.append(&chip);
             }
         });
         *rebuild_threshold_chips.borrow_mut() = Some(Rc::clone(&func));
@@ -657,7 +658,7 @@ pub(super) fn build(client: &SettingsEditor) -> (ScrolledWindow, super::StateRef
     page.append(&rules_card);
 
     // 读数渲染闭包：更新顶部仪表、直点显示目标行与自选无边框胶囊
-    let render_readings: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let render_readings: DeferredCallback = Rc::new(RefCell::new(None));
     {
         let client = client.clone();
         let latest_readings = Rc::clone(&latest_readings);

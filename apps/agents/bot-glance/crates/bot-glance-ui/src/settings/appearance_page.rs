@@ -57,7 +57,7 @@ fn mode_graphic(
 ) -> DrawingArea {
     let area = DrawingArea::new();
     area.set_content_width(148);
-    area.set_content_height(66);
+    area.set_content_height(56);
     area.set_halign(Align::Center);
     area.set_can_target(false);
     area.set_draw_func(move |_, cr, w, h| {
@@ -95,11 +95,11 @@ fn mode_graphic(
                 let _ = cr.stroke();
 
                 if let Some((img, crisp)) = active_preview.as_ref() {
-                    paint_decoded_fit(cr, img, w - 48.0, 21.0, 36.0, 34.0, *crisp);
+                    paint_decoded_fit(cr, img, w - 44.0, 17.0, 30.0, 29.0, *crisp);
                 } else {
                     // 无本地素材时的紧凑伴侣剪影
                     let cx = w - 28.0;
-                    let cy = 39.0;
+                    let cy = 33.0;
                     rounded_rect(cr, cx - 12.0, cy - 10.0, 24.0, 20.0, 7.0);
                     cr.set_source_rgb(p.accent.0, p.accent.1, p.accent.2);
                     let _ = cr.fill();
@@ -468,22 +468,22 @@ fn build_pet_section(
             if is_selected {
                 tile.add_css_class("is-selected");
             }
-            tile.set_size_request(116, 114);
+            tile.set_size_request(106, 98);
 
             let overlay = Overlay::new();
-            let body = GtkBox::new(Orientation::Vertical, 6);
+            let body = GtkBox::new(Orientation::Vertical, 5);
             body.set_halign(Align::Center);
             body.set_valign(Align::Center);
 
             let crisp = matches!(entry.source, catalog::Source::Sprite(_));
             if let Ok(decoded) = entry.preview() {
-                body.append(&image_preview_area(decoded, 68, 68, crisp));
+                body.append(&image_preview_area(decoded, 58, 58, crisp));
             } else {
                 let fallback = GtkBox::new(Orientation::Horizontal, 0);
-                fallback.set_size_request(68, 68);
+                fallback.set_size_request(58, 58);
                 fallback.set_halign(Align::Center);
                 fallback.set_valign(Align::Center);
-                fallback.append(&icons::widget(Icon::Companion, 34));
+                fallback.append(&icons::widget(Icon::Companion, 30));
                 body.append(&fallback);
             }
 

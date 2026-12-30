@@ -1,6 +1,6 @@
 # Configuration & Plugin Reference
 
-`bot-glance` stores its configuration in `${XDG_CONFIG_HOME:-~/.config}/bot-glance/config.toml` (the desktop app auto-creates it with defaults on first launch; the standalone `dsh-tui` reads its own `~/.config/dsh-tui/config.toml`). You can edit it directly or use the native settings center (`bot-glance --open-settings`, four pages). Each DSH frontend owns its window appearance.
+`bot-glance` stores its configuration in `${XDG_CONFIG_HOME:-~/.config}/bot-glance/config.toml` (the desktop app auto-creates it with defaults on first launch; the standalone `dsh-tui` reads its own `~/.config/dsh-tui/config.toml`). You can edit it directly or use the native settings center (`bot-glance --open-settings`, five pages plus embedded Petdex and Portrait subviews). Each DSH frontend owns its window appearance.
 
 ## `config.toml` Reference
 

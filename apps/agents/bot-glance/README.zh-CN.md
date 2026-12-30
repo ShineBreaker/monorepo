@@ -6,7 +6,7 @@
 
 **为本机 [DeepSeek Harness](https://github.com/deepseek-ai)（`dsh web`）与 Alma 打造的双进程极轻量原生 Wayland 桌面伴侣与多后端工作区。**
 
-桌面常驻进程（`bot-glance`）不加载 GTK；按需 GTK4 窗口进程（`bot-glance-ui`）提供四页设置中心、快捷输入与大爆炸，空闲 5 秒后退出；DSH 工作区默认使用官方 DeepSeek Harness Desktop。
+桌面常驻进程（`bot-glance`）不加载 GTK；按需 GTK4 窗口进程（`bot-glance-ui`）提供五页设置中心、快捷输入与大爆炸，空闲 5 秒后退出；DSH 工作区默认使用官方 DeepSeek Harness Desktop。
 
 <p>
   <a href="README.md">English</a> ·
@@ -68,9 +68,9 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🎛️ 按需四页设置中心与随包插件</h3>
+      <h3>🎛️ 按需五页设置中心与随包插件</h3>
       <p>
-        <code>bot-glance --open-settings</code> 按需拉起 <code>bot-glance-ui</code>（空闲 5 秒后自动退出），提供无冗余分组头的四页原生设置中心：<strong>连接</strong>（Alma / DSH 探测、热开关、端点与插件维护）、<strong>桌宠与交互</strong>（桌宠/徽章/隐藏形态、形象与素材下载、自定义台词与模板导出、拖拽与会话默认值）、<strong>额度提醒</strong>（预加载 Magpie / AI UsageBar 实时读数、显示目标、提醒阈值与开关）、<strong>通用</strong>（即时生效的语言切换、DSH 启动开关、配置/日志路径与一键复制诊断）。随包 Alma/DSH 插件共用统一 <code>bot-glance.sock</code> 驱动协议。
+        <code>bot-glance --open-settings</code> 按需拉起 <code>bot-glance-ui</code>（空闲 5 秒后自动退出），提供无冗余分组头的五页原生设置中心：<strong>连接</strong>（Alma / DSH 探测、热开关、在线 Bot 胶囊、DSH 会话默认项与插件维护）、<strong>外观</strong>（可视化形态缩略卡、图形化宠物卡片画廊、徽章实时预览舞台，以及内嵌 Petdex 社区与立绘编辑器子视图）、<strong>交互与台词</strong>（长按拖动与完成提醒滑块、位置复位、可点击试看的台词气泡与模板导出）、<strong>额度提醒</strong>（带阈值刻度的实时 Cairo 仪表盘、交互式阈值胶囊、直点切换显示目标与提醒开关）、<strong>通用</strong>（即时生效语言切换、均衡双选 DSH 前端卡片、一键打开/复制目录与诊断信息）。随包 Alma/DSH 插件共用统一 <code>bot-glance.sock</code> 驱动协议。
       </p>
     </td>
     <td width="50%" valign="top">
@@ -107,7 +107,7 @@ bot-glance
 
 启动后先以悬浮徽章或原生桌宠常驻，不会自动打开主窗口（`dsh.open_on_startup` 默认 `false`）。按需配置：
 
-1. 执行 `bot-glance --open-settings` 打开**四页原生设置中心**：在**连接**页管理 Alma / DSH 后端与插件，在**桌宠与交互**页选择形态、下载素材（`dsh-pet` v0.4.14）、配置台词与交互参数，在**额度提醒**页配置 Magpie / AI UsageBar 提醒，在**通用**页即时切换界面语言与 DSH 启动偏好。
+1. 执行 `bot-glance --open-settings` 打开**五页原生设置中心**：在**连接**页管理 Alma / DSH 后端、插件与 DSH 会话默认项，在**外观**页选形态、逛宠物画廊/内嵌 Petdex 与立绘编辑器或实时调徽章，在**交互与台词**页调交互滑块与试看台词包，在**额度提醒**页用可视仪表与阈值胶囊配额，在**通用**页即时切换语言与 DSH 前端。
 2. 确认 `PATH` 中有官方的 `deepseek-harness` 命令，执行 `bot-glance --open-main` 打开工作区。已有配置若指定了 `dsh-glance`，可在「通用」中切换到官方版。
 3. DSH 后端未开启或所选前端不受支持时，`--open-main` / `--open-session` 会打开设置中心的后端页。
 
@@ -126,7 +126,7 @@ binds {
 
 ```sh
 bot-glance                      # 启动常驻进程并显示桌面伴侣
-bot-glance --open-settings      # 打开四页原生设置中心（连接 / 桌宠与交互 / 额度提醒 / 通用）
+bot-glance --open-settings      # 打开五页原生设置中心（连接 / 外观 / 交互与台词 / 额度提醒 / 通用）
 bot-glance --open-main          # 通过 dsh:// 唤起 DSH 前端（不可用时打开后端设置页）
 bot-glance --open-session <ID>  # 官方版打开主窗口；dsh-glance 直达指定会话
 bot-glance --toggle-prompt      # 展开或收起快捷输入面板

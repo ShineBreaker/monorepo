@@ -46,7 +46,7 @@ The settings gallery searches `GET /api/pets/search` with `q`, `sort` (`popular|
 
 ### Portrait editor
 
-Portrait packs are simple state-to-image maps, designed for galgame-style static立绘 rather than frame animation. The editor is a separate focused GTK4 window (not a fifth settings page) and provides:
+Portrait packs are simple state-to-image maps, designed for galgame-style static立绘 rather than frame animation. The editor opens as an embedded subview inside the Settings window (with a back bar and unsaved-draft leave guard) and provides:
 
 - Eleven state slots: `idle`, `thinking`, `working`, `waiting`, `success`, `error`, `result`, `click`, `drag`, `sleep`, `whisper`. Only `idle` is required; missing states fall back to `idle`, and `working` may fall back to `thinking`.
 - A live preview stage, per-slot thumbnails, file pickers, and drag-and-drop of PNG/WebP/JPEG images.

@@ -368,7 +368,7 @@ button.bg-mode-card.is-active {{
     background-image: none;
     background-color: {accent_soft};
     color: {accent_ink};
-    box-shadow: inset 0 0 0 2px {accent_ring};
+    box-shadow: {pill_shadow};
 }}
 button.bg-pet-tile {{
     background-image: none;
@@ -385,7 +385,7 @@ button.bg-pet-tile.is-selected {{
     background-image: none;
     background-color: {accent_soft};
     color: {ink};
-    box-shadow: inset 0 0 0 2px {accent_ring};
+    box-shadow: {pill_shadow};
 }}
 .bg-pet-check {{
     background-color: {accent};
@@ -410,7 +410,7 @@ button.bg-option-card.is-active {{
     background-image: none;
     background-color: {accent_soft};
     color: {ink};
-    box-shadow: inset 0 0 0 2px {accent_ring};
+    box-shadow: {pill_shadow};
 }}
 button.bg-toggle-chip {{
     background-image: none;
@@ -428,7 +428,7 @@ button.bg-toggle-chip.is-active {{
     background-image: none;
     background-color: {accent_soft};
     color: {accent_ink};
-    box-shadow: inset 0 0 0 1px {accent_ring};
+    box-shadow: none;
 }}
 .bg-threshold-chip {{
     background-color: {surface_subtle};
@@ -454,19 +454,19 @@ button.bg-toggle-chip.is-active {{
     border: none;
 }}
 .bg-bubble-preview {{
-    background-color: {surface};
+    background-color: {surface_subtle};
     color: {ink};
-    box-shadow: {pill_shadow};
 }}
 button.bg-bubble-preview {{
     background-image: none;
     border: none;
-    background-color: {surface_subtle};
+    background-color: {surface};
     color: {ink};
+    box-shadow: {pill_shadow};
 }}
 button.bg-bubble-preview:hover {{
     background-image: none;
-    background-color: {surface_hover};
+    background-color: {nav_active};
 }}
 .bg-portrait-slot {{
     background-color: {surface_subtle};
@@ -478,11 +478,11 @@ button.bg-bubble-preview:hover {{
 }}
 .bg-portrait-slot.is-previewing {{
     background-color: {accent_soft};
-    box-shadow: inset 0 0 0 2px {accent_ring};
+    box-shadow: {pill_shadow};
 }}
 .bg-portrait-slot.drag-over {{
     background-color: {surface_focus};
-    box-shadow: inset 0 0 0 2px {accent};
+    box-shadow: {pill_shadow};
 }}
 .bg-subview-bar {{
     background-color: {canvas};
@@ -502,7 +502,7 @@ button.bg-quota-row:hover {{
 button.bg-quota-row.is-active {{
     background-image: none;
     background-color: {accent_soft};
-    box-shadow: inset 0 0 0 2px {accent_ring};
+    box-shadow: {pill_shadow};
 }}
 .bg-bot-pill {{
     background-color: {surface_subtle};

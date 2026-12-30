@@ -91,31 +91,32 @@ fn isolated_settings_and_window_lifecycle() {
                 assert!(!settings.is_open());
                 settings.open(SettingsPage::Quota);
                 assert!(shell.idle_timer.borrow().is_none());
-                let thresholds = || {
+                let magpie_entry = || {
                     let window = settings.window.borrow().clone().unwrap();
                     find(window.upcast_ref(), &|e: &gtk4::Entry| {
-                        e.placeholder_text().as_deref() == Some("20, 5")
+                        e.placeholder_text().as_deref()
+                            == Some(i18n::t("wt.settings.balance_magpie_url_placeholder").as_str())
                     })
                     .unwrap()
                 };
-                let entry = thresholds();
-                entry.set_text("20, bad");
+                let entry = magpie_entry();
+                entry.set_text("https://example.com");
                 entry.emit_activate();
                 assert!(!path.exists());
-                entry.set_text("15, 5");
+                entry.set_text("http://127.0.0.1:4321");
                 entry.emit_activate();
                 glib::timeout_future(Duration::from_millis(300)).await;
                 assert_eq!(
-                    read_config(&path).unwrap().pet.quota.thresholds,
-                    vec![15, 5]
+                    read_config(&path).unwrap().pet.magpie_url,
+                    "http://127.0.0.1:4321"
                 );
                 assert_eq!(settings.banner.text(), i18n::t("wt.settings.reload_failed"));
                 std::fs::write(&path, "[ui").unwrap();
-                entry.set_text("42");
+                entry.set_text("http://127.0.0.1:9999");
                 entry.emit_activate();
                 glib::timeout_future(Duration::from_millis(300)).await;
                 assert_eq!(std::fs::read_to_string(&path).unwrap(), "[ui");
-                assert_eq!(thresholds().text(), "15, 5");
+                assert_eq!(magpie_entry().text(), "http://127.0.0.1:4321");
                 assert_eq!(
                     settings.banner.text(),
                     i18n::t("wt.settings.config_read_failed")

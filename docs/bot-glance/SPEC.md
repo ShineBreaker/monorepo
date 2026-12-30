@@ -2,7 +2,7 @@
 
 > **实现现状（优先于历史章节）**：DSH WebKit6 前端已拆分为独立顶层项目 `apps/agents/dsh-glance/`（规格见 [`../dsh-glance/SPEC.md`](../dsh-glance/SPEC.md)），外观插件、`[main_window]`/`[theme]` 配置与 `~/.config/dsh-glance` 一并迁出。`bot-glance` 现在只保留桌宠/徽章、托盘、Quick Prompt、通知与多后端运行时，不再包含 WebKit6、`dsh-webview` feature 或主窗口代码；`--open-main` / `--open-session <id>`、托盘、桌宠、快捷输入与提醒条由 `[dsh].frontend` 统一分流。默认 `deepseek-harness-desktop` 调用 `deepseek-harness dsh://open`，官方版 0.4.0-rc.1 只唤起窗口，不传会话 ID；可选 `dsh-glance` 另支持 `dsh://session/<id>`。
 >
-> 此外，Cargo Workspace 拆包、原生六页设置中心、多后端（DSH + Alma）与 Alma 桌宠桥接已落地；旧 `--tui` 形态拆分为独立顶层项目 [`apps/agents/dsh-tui/`](../../apps/agents/dsh-tui/README.md)，规格见 [`../dsh-tui/SPEC.md`](../dsh-tui/SPEC.md)。
+> 此外，Cargo Workspace 拆包、原生五页设置中心（含内嵌 Petdex 与立绘编辑器子视图）、多后端（DSH + Alma）与 Alma 桌宠桥接已落地；旧 `--tui` 形态拆分为独立顶层项目 [`apps/agents/dsh-tui/`](../../apps/agents/dsh-tui/README.md)，规格见 [`../dsh-tui/SPEC.md`](../dsh-tui/SPEC.md)。
 
 本文档保留原始 M0–M9 规格与后续实现基线。**§1–§8 的 WebKit 主窗口与 DSH 插件段落属于历史设计，不是当前 bot-glance 行为契约；当前行为以 §9 与代码为准。**持续演进中的多后端边界和门禁见 [BOT_GLANCE_ARCHITECTURE.md](engineering/BOT_GLANCE_ARCHITECTURE.md)，现状地图见 [ARCHITECTURE.md](engineering/ARCHITECTURE.md)，无需为历史规格补回已拆出的功能。
 

@@ -22,7 +22,7 @@ flowchart TD
     RUNTIME --> MANAGER["BackendManager<br/>core: backend/manager.rs · BackendPort only"]
     DAEMON -. create_backend_registry .-> DSHB["DshBackend<br/>crates/bot-glance-dsh-adapter"]
     DAEMON -. create_backend_registry .-> ALMA["AlmaBackend<br/>crates/bot-glance-alma-adapter"]
-    UI --> SETTINGS["四页原生设置中心<br/>ui: settings/"]
+    UI --> SETTINGS["五页原生设置中心 + 子视图<br/>ui: settings/"]
     UI --> POPUPS["Quick Prompt / Big Bang / Toast / 菜单<br/>ui: prompt_panel, big_bang, toast, pet_popups"]
     UI --> PETDL["桌宠素材原生下载<br/>ui: download.rs"]
     DSHB --> CORE["bot-glance-core"]
@@ -52,7 +52,7 @@ Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类�
 | DSH 插件 TOML 文档读写 | `apps/agents/dsh-glance/plugins/dsh-glance-plugin/lib/toml.js` | 保留未知键，不保留注释与排版；不属于 bot-glance workspace |
 | 桌面伴侣一次性提示状态 | `crates/bot-glance-core/src/ui_state.rs` | 独立 `ui-state` 文件，不写入 `config.toml`；只保留 `widget_hint_shown` |
 | 桌宠素材来源与直接下载 | `crates/bot-glance-core/src/pet_assets.rs`、`crates/bot-glance/src/pet/download.rs`、`crates/bot-glance/src/settings/pet_page.rs` | 原生 Rust 下载 `dsh-pet` v0.4.14（npm/jsDelivr）到 `${XDG_DATA_HOME:-~/.local/share}/bot-glance/pet-assets`；向导与设置中心共用 |
-| 原生设置中心六页 | `crates/bot-glance/src/settings/` | 分组侧栏：后端与插件、外观、额度与提醒、台词包、助手与交互、通用与关于；不依赖 WebKit |
+| 原生设置中心五页 | `crates/bot-glance-ui/src/settings/` | 平铺侧栏：连接、外观（含内嵌 Petdex/立绘编辑器子视图）、交互与台词、额度提醒、通用；不依赖 WebKit |
 | DS-Bot 本地 API 与运行模型 | `crates/bot-glance-dsh-adapter/src/ds_bot.rs` | 端点/token 发现、`DsBotEndpoint` 脱敏 Debug、health/bots、历史分页、增量 `SseDecoder`、只读 run 事件与 `PendingAction`、流式发送/续流/查询/respond/cancel |
 | 核心模块边界 | `scripts/check-module-boundaries.mjs` | 强制 core 零 GTK/WebKit/GStreamer/UI/TUI 依赖与引用、桌面领域模块不反向依赖 UI、工作区零 `tui/` 残留 |
 | 桌面模块边界 | `scripts/check-module-boundaries.mjs` | 桌面领域模块（`pet/{config,flow,geometry,physics,watch}.rs`）不得引用 GTK/WebKit/GLib/GIO/`gtk4-layer-shell`/widget/main_window/tray |

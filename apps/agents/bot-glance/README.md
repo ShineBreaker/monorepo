@@ -68,9 +68,9 @@ Keeping a full browser window open all day just to check on your local `dsh web`
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🎛️ On-Demand 4-Page Settings Center &amp; Bundled Plugins</h3>
+      <h3>🎛️ On-Demand 5-Page Settings Center &amp; Bundled Plugins</h3>
       <p>
-        <code>bot-glance --open-settings</code> spawns <code>bot-glance-ui</code> (which exits after 5 s of inactivity) with a crisp 4-page flat sidebar: <strong>Connections</strong> (DSH / Alma detection, hot switches, endpoints, plugin repair), <strong>Companion</strong> (pet/badge/hidden form, character grid, native asset download, badge &amp; lines file with template export, interaction thresholds), <strong>Quotas</strong> (live Magpie / AI UsageBar readings, display target, alert rules &amp; thresholds), and <strong>General</strong> (instant live language switch, DSH startup toggle, config/log paths &amp; diagnostics). Bundled plugins share the unified <code>bot-glance.sock</code> driver protocol.
+        <code>bot-glance --open-settings</code> spawns <code>bot-glance-ui</code> (which exits after 5 s of inactivity) with a crisp 5-page flat sidebar: <strong>Connections</strong> (Alma / DSH detection, hot switches, online bot chips, endpoints, DSH session defaults, plugin management), <strong>Appearance</strong> (visual companion mode cards, thumbnail pet gallery, live badge preview stage, plus embedded Petdex Community &amp; Portrait Editor subviews), <strong>Interaction &amp; lines</strong> (hold-to-drag &amp; toast sliders, position reset, clickable speech-bubble lines preview), <strong>Quotas</strong> (live Cairo quota meter with threshold tick marks, interactive threshold chips, direct-click target list &amp; alert switches), and <strong>General</strong> (instant live language switch, DSH frontend cards, quick open/copy paths &amp; diagnostics). Bundled plugins share the unified <code>bot-glance.sock</code> driver protocol.
       </p>
     </td>
     <td width="50%" valign="top">
@@ -107,7 +107,7 @@ bot-glance
 
 The companion starts as a floating badge or native desktop pet without opening the DSH frontend (<code>dsh.open_on_startup</code> defaults to <code>false</code>). Configure what you need:
 
-1. Run `bot-glance --open-settings` to open the **on-demand 4-page Settings Center**: enable DSH or Alma on **Connections**, pick desktop pet / minimal badge / hidden, download `dsh-pet` v0.4.14 assets, configure lines and interaction thresholds on **Companion**, configure Magpie / AI UsageBar alerts on **Quotas**, and switch language live or toggle DSH startup on **General**.
+1. Run `bot-glance --open-settings` to open the **on-demand 5-page Settings Center**: enable Alma or DSH and configure DSH session defaults on **Connections**, pick your companion form, browse pets, preview the badge or open embedded Petdex / Portrait subviews on **Appearance**, tune interaction sliders and preview custom lines on **Interaction & lines**, configure live visual quota meters and threshold chips on **Quotas**, and switch language live or choose the DSH frontend on **General**.
 2. Run `bot-glance --open-main` to launch the configured DSH frontend via `dsh://open`. Install the official `deepseek-harness` executable on your PATH. Existing configurations that select `dsh-glance` keep that choice until changed.
 3. With the DSH backend disabled or an unsupported frontend, `--open-main` / `--open-session` open the backend page of the settings center instead.
 
@@ -126,7 +126,7 @@ binds {
 
 ```sh
 bot-glance                      # Start background daemon & desktop companion
-bot-glance --open-settings      # Open the 4-page Settings Center (Connections / Companion / Quotas / General)
+bot-glance --open-settings      # Open the 5-page Settings Center (Connections / Appearance / Interaction / Quotas / General)
 bot-glance --open-main          # Open dsh://open via the configured DSH frontend (falls back to backend settings when unavailable)
 bot-glance --open-session <ID>  # Open Desktop’s main window or jump to <ID> in dsh-glance
 bot-glance --toggle-prompt      # Toggle the Quick Prompt panel

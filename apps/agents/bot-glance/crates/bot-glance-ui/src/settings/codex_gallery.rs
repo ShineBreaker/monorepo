@@ -13,6 +13,8 @@ use gtk4::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+type CardButtonEntry = (String, Button, Rc<Cell<bool>>);
+
 pub(super) fn open(editor: &SettingsEditor, _parent: &Window) {
     let Some(host) = editor.host.upgrade() else {
         return;
@@ -113,8 +115,7 @@ pub(super) fn open(editor: &SettingsEditor, _parent: &Window) {
     root.append(&body);
 
     let cursor = Rc::new(Cell::new(0u64));
-    let card_buttons: Rc<RefCell<Vec<(String, Button, Rc<Cell<bool>>)>>> =
-        Rc::new(RefCell::new(Vec::new()));
+    let card_buttons: Rc<RefCell<Vec<CardButtonEntry>>> = Rc::new(RefCell::new(Vec::new()));
 
     let sync_active_buttons = Rc::new({
         let card_buttons = Rc::clone(&card_buttons);

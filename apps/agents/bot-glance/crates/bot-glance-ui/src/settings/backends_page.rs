@@ -23,6 +23,9 @@ use gtk4::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+type BotOption = (BackendId, String, String, String);
+type PresetButtonList = Rc<RefCell<Vec<(Option<u64>, Button)>>>;
+
 struct BackendCardHandles {
     id: BackendId,
     title: String,
@@ -119,8 +122,7 @@ pub(super) fn build(
     fixed_row.append(&bot_picker_btn);
     target_card.append(&fixed_row);
 
-    let available_bots: Rc<RefCell<Vec<(BackendId, String, String, String)>>> =
-        Rc::new(RefCell::new(Vec::new()));
+    let available_bots: Rc<RefCell<Vec<BotOption>>> = Rc::new(RefCell::new(Vec::new()));
     let fixed_mode = Rc::new(Cell::new(
         !client.config().backends.default_backend.is_empty(),
     ));
@@ -612,8 +614,7 @@ fn build_backend_card(
             .any(|(s, _)| *s == cfg.pet.auto_new_session_secs);
         let preset_seg = GtkBox::new(Orientation::Horizontal, 2);
         preset_seg.add_css_class("bg-segmented");
-        let preset_btns: Rc<RefCell<Vec<(Option<u64>, Button)>>> =
-            Rc::new(RefCell::new(Vec::new()));
+        let preset_btns: PresetButtonList = Rc::new(RefCell::new(Vec::new()));
         let syncing_secs = Rc::new(Cell::new(false));
 
         let custom_spin = SpinButton::with_range(1.0, 86400.0, 60.0);
