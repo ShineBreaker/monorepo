@@ -57,7 +57,8 @@ QtObject {
                                        82: migration82Component,
                                        83: migration83Component,
                                        84: migration84Component,
-                                       85: migration85Component
+                                       85: migration85Component,
+                                       86: migration86Component
                                      })
 
   // Migration components
@@ -112,4 +113,5 @@ QtObject {
   property Component migration83Component: Migration83 {}
   property Component migration84Component: Migration84 {}
   property Component migration85Component: Migration85 {}
+  property Component migration86Component: Migration86 {}
 }

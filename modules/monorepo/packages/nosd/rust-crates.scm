@@ -264,6 +264,9 @@
 (define rust-cc-1.6.0
   (crate-source "cc" "1.6.0"
                 "0c3n82hdi355xa6z9x4zgnpjwsh1szkkcs0zl8q8nl5ggk874j7p"))
+(define rust-cc-1.16.0
+  (crate-source "cc" "1.16.0"
+                "1r1v1f8344b1w93fhmdx8mlckyg0g8r46yxad8i8vfk4imrf8fbp"))
 (define rust-cfg-aliases-0.1.1
   (crate-source "cfg_aliases" "0.1.1"
                 "17p821nc6jm830vzl2lmwz60g3a30hcm33nk6l257i1rjdqw85px"))
@@ -313,6 +316,9 @@
 (define rust-find-msvc-tools-0.1.14
   (crate-source "find-msvc-tools" "0.1.14"
                 "112ljldlv150fpl8xr2jl5czg51k3kdfn6cy5fqdsvkl14sgpp5f"))
+(define rust-find-msvc-tools-0.1.18
+  (crate-source "find-msvc-tools" "0.1.18"
+                "1hb0246jmyc8dd4baa85cg7mm9l7fq6xlv320jhsfjcbpjjqbpsb"))
 (define rust-futures-core-0.3.34
   (crate-source "futures-core" "0.3.34"
                 "0pjgv4fx0np6hrs5sz5a2phabwv0z70yr51v03injbi44bjrkmlj"))
@@ -623,6 +629,9 @@
 (define rust-smallvec-1.16.2
   (crate-source "smallvec" "1.16.2"
                 "13iai5hhwyp8z0pbn8r11q4j5956jaxhcbvvf2drm17f1q7myfgr"))
+(define rust-smallvec-1.16.7
+  (crate-source "smallvec" "1.16.7"
+                "0sxmdj8yx0p82jh2zyfdq3g4c37vj6pykghrdmyszqjkycvrnp54"))
 
 (define rust-wayland-backend-0.3.17
   (crate-source "wayland-backend" "0.3.17"
@@ -699,6 +708,7 @@
         rust-bumpalo-3.20.3
         rust-bytes-1.12.1
         rust-cc-1.6.0
+        rust-cc-1.16.0
         rust-cfg-if-1.0.5
         rust-cfg-aliases-0.1.1
         rust-chrono-0.4.45
@@ -718,6 +728,7 @@
         rust-fastrand-2.5.0
         rust-filedescriptor-0.8.3
         rust-find-msvc-tools-0.1.14
+        rust-find-msvc-tools-0.1.18
         rust-flate2-1.1.10
         rust-futures-core-0.3.34
         rust-futures-io-0.3.34
@@ -781,6 +792,7 @@
         rust-siphasher-1.0.4
         rust-slab-0.4.12
         rust-smallvec-1.16.2
+        rust-smallvec-1.16.7
         rust-subtle-2.6.1
         rust-syn-2.0.119
         rust-syn-3.0.6

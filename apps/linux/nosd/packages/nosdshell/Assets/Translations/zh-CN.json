@@ -500,7 +500,7 @@
       "clipboard-clear-history": "清空剪贴板历史",
       "clipboard-delete": "删除此条记录",
       "clipboard-history-disabled": "剪贴板历史未开启",
-      "clipboard-history-disabled-description": "在设置中开启剪贴板历史，或确认已安装 cliphist",
+      "clipboard-history-disabled-description": "在设置中开启剪贴板历史",
       "clipboard-loading": "正在加载剪贴板历史...",
       "clipboard-search-description": "搜索剪贴板历史",
       "command-description": "运行命令",
@@ -999,8 +999,6 @@
       "settings-clip-smart-icons-label": "按内容类型显示图标",
       "settings-clip-wrap-text-label": "长文本自动换行",
       "settings-clipboard-history-label": "剪贴板历史",
-      "settings-clipboard-watch-image-label": "图像监视命令",
-      "settings-clipboard-watch-text-label": "文本监视命令",
       "settings-custom-launch-prefix-enabled-label": "自定义启动前缀",
       "settings-custom-launch-prefix-label": "自定义启动前缀",
       "settings-density-label": "密度",
@@ -1384,9 +1382,7 @@
       "low-desc": "电量还剩 {percent}%，请连接电源"
     },
     "clipboard": {
-      "long-text": "长文本",
-      "unavailable": "剪贴板历史不可用",
-      "unavailable-desc": "未安装 cliphist，安装后即可使用剪贴板历史"
+      "long-text": "长文本"
     },
     "custom-command-failed": {
       "description": "命令失败: {command}\\n退出代码: {code}",

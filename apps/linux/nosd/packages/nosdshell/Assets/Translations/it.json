@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Cancella cronologia appunti",
       "clipboard-delete": "Elimina voce appunti",
       "clipboard-history-disabled": "Cronologia appunti disattivata",
-      "clipboard-history-disabled-description": "Attiva la cronologia appunti nelle impostazioni o installa cliphist",
       "clipboard-loading": "Caricamento cronologia appunti...",
       "clipboard-search-description": "Cerca nella cronologia appunti",
       "command-description": "Esegui comandi shell",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Abilita icone intelligenti",
       "settings-clip-wrap-text-label": "Testo appunti a capo",
       "settings-clipboard-history-label": "Abilita cronologia appunti",
-      "settings-clipboard-watch-image-label": "Comando monitoraggio immagini",
-      "settings-clipboard-watch-text-label": "Comando monitoraggio testo",
       "settings-custom-launch-prefix-enabled-label": "Abilita prefisso avvio personalizzato",
       "settings-custom-launch-prefix-label": "Prefisso avvio personalizzato",
       "settings-density-label": "Densità",
@@ -1200,9 +1197,7 @@
       "low-desc": "Batteria al {percent}% — collega il caricatore"
     },
     "clipboard": {
-      "long-text": "Long text",
-      "unavailable": "Clipboard history unavailable",
-      "unavailable-desc": "The 'cliphist' application is not installed. Please install it to use clipboard history features"
+      "long-text": "Long text"
     },
     "custom-command-failed": {
       "description": "Comando fallito: {command}\\nCodice di uscita: {code}",

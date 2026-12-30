@@ -400,7 +400,6 @@
       "clipboard-clear-history": "Dîroka clipboardê paqij bike",
       "clipboard-delete": "Jêbirina navnîşa clipboardê",
       "clipboard-history-disabled": "Dîroka clipboardê neçalak e",
-      "clipboard-history-disabled-description": "Dîroka clipboardê di mîhengan de çalak bike an cliphist saz bike",
       "clipboard-loading": "Dîroka clipboardê tê barkirin...",
       "clipboard-search-description": "Dîroka jêgirtindankê bigere",
       "command-description": "Fermanên shell bixebitîne",
@@ -702,8 +701,6 @@
       "settings-clip-preview-label": "Pêşdîtina klîpê çalak bike",
       "settings-clip-wrap-text-label": "Pêça nivîsa clipboardê",
       "settings-clipboard-history-label": "Dîroka clipboardê çalak bike",
-      "settings-clipboard-watch-image-label": "Fermana temaşekirina wêneyê",
-      "settings-clipboard-watch-text-label": "Fermana çavdêriya nivîsê",
       "settings-custom-launch-prefix-enabled-label": "Pêşgira destpêkirinê ya xwerû çalak bike",
       "settings-custom-launch-prefix-label": "Pêşgira destpêkirinê ya kesane",
       "settings-enable-settings-search-label": "Lêgerîna mîhengan çalak bike",
@@ -1002,9 +999,7 @@
       "low-desc": "Betarî li ser %{percent} e. Tijîkarê girê bide"
     },
     "clipboard": {
-      "long-text": "Teksta dirêj",
-      "unavailable": "Dîroka clipboardê tune ye",
-      "unavailable-desc": "Serlêdana 'cliphist' nehatiye sazkirin. Ji bo bikaranîna taybetmendiyên dîroka clipboardê, ji kerema xwe wê saz bikin"
+      "long-text": "Teksta dirêj"
     },
     "do-not-disturb": {
       "disabled": "Dengê dernexîne neçalak e",

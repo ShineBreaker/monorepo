@@ -440,7 +440,6 @@
       "clipboard-clear-history": "Tøm utklippsboka",
       "clipboard-delete": "Slett oppføring på utklippstavla",
       "clipboard-history-disabled": "Utklippsboka avslegen",
-      "clipboard-history-disabled-description": "Slå på utklippsboka i innstillingane eller installer cliphist",
       "clipboard-loading": "Lastar inn utklippsbok...",
       "clipboard-search-description": "Leita i utklippsboka",
       "command-description": "Køyr skalkommandoar",
@@ -776,8 +775,6 @@
       "settings-clip-preview-label": "Slå på klippførebilete",
       "settings-clip-wrap-text-label": "Tekstbryting i utklipp",
       "settings-clipboard-history-label": "Slå på utklippsboka",
-      "settings-clipboard-watch-image-label": "Biletvaktskommando",
-      "settings-clipboard-watch-text-label": "Tekstvaktskommando",
       "settings-custom-launch-prefix-enabled-label": "Slå på eigendefinert startførefeste",
       "settings-custom-launch-prefix-label": "Eigendefinert startførefeste",
       "settings-density-label": "Tettleik",
@@ -1097,9 +1094,7 @@
       "low-desc": "Batterinivået er {percent} %. Du bør kopla til ladaren."
     },
     "clipboard": {
-      "long-text": "Lang tekst",
-      "unavailable": "Utklippsboka ikkje tilgjengeleg",
-      "unavailable-desc": "'cliphist' er ikkje installert. Du må installera han for å kunne bruka utklippsboka."
+      "long-text": "Lang tekst"
     },
     "do-not-disturb": {
       "disabled": "\"Ikkje forstyrr\" av",

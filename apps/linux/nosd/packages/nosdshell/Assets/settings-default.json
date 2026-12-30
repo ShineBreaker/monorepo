@@ -1,5 +1,5 @@
 {
-  "settingsVersion": 85,
+  "settingsVersion": 86,
   "bar": {
     "enabled": false,
     "barType": "simple",
@@ -243,8 +243,6 @@
     "clipboardWrapText": true,
     "enableClipboardSmartIcons": true,
     "enableClipboardChips": true,
-    "clipboardWatchTextCommand": "wl-paste --type text --watch cliphist store",
-    "clipboardWatchImageCommand": "wl-paste --type image --watch cliphist store",
     "mode": "fullscreen",
     "displayMode": "free",
     "iconRatio": 0.5,

@@ -76,7 +76,7 @@
 ;;     volume/peak readers (08e6406).  Both crash the shell when a
 ;;     pipewire node (USB audio, headphones) disappears.
 ;;   - PR_SET_PDEATHSIG for managed child processes (5ff26dc): the
-;;     long-lived helpers (wl-paste watchers, niri event-stream, nmcli
+;;     long-lived helpers (niri event-stream, nmcli
 ;;     monitor, udevadm monitor) must not outlive the shell.
 ;;   - allocator bounds for a long-lived shell (92a7978): mallopt caps
 ;;     glibc arenas and pins mmap/trim thresholds at startup, and a
@@ -376,7 +376,6 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
                           '("bin/bluetoothctl"
                             "bin/brightnessctl"
                             "bin/cava"
-                            "bin/cliphist"
                             "bin/convert"
                             "bin/ddcutil"
                             "bin/dbus-send"
@@ -400,7 +399,6 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
                             "bin/python3"
                             "bin/sh"
                             "bin/which"
-                            "bin/wl-paste"
                             "bin/wlsunset"
                             "bin/wtype"))))
                 (chmod script #o555))))
@@ -414,7 +412,6 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
            bluez
            brightnessctl
            cava
-           cliphist
            coreutils-minimal
            ddcutil
            dbus
@@ -442,7 +439,6 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
            qtwayland
            quickshell-nosd-git
            which
-           wl-clipboard
            wlsunset
            wtype))
     (home-page "https://github.com/nosDshell/nosd")

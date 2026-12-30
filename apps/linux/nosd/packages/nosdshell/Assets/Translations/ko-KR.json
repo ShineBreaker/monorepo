@@ -456,7 +456,6 @@
       "clipboard-clear-history": "클립보드 기록 지우기",
       "clipboard-delete": "클립보드 항목 삭제",
       "clipboard-history-disabled": "클립보드 기록이 비활성화됨",
-      "clipboard-history-disabled-description": "설정에서 클립보드 기록을 활성화하거나 cliphist를 설치하세요",
       "clipboard-loading": "클립보드 기록 로딩 중...",
       "clipboard-search-description": "클립보드 기록 검색",
       "command-description": "셸 명령 실행",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "스마트 아이콘 활성화",
       "settings-clip-wrap-text-label": "클립보드 텍스트 줄바꿈",
       "settings-clipboard-history-label": "클립보드 기록 활성화",
-      "settings-clipboard-watch-image-label": "이미지 감시 명령",
-      "settings-clipboard-watch-text-label": "텍스트 감시 명령",
       "settings-custom-launch-prefix-enabled-label": "사용자 지정 실행 접두사 활성화",
       "settings-custom-launch-prefix-label": "사용자 지정 실행 접두사",
       "settings-density-label": "밀도",
@@ -1200,9 +1197,7 @@
       "low-desc": "배터리가 {percent}%입니다 — 충전기를 연결해주세요"
     },
     "clipboard": {
-      "long-text": "긴 텍스트",
-      "unavailable": "클립보드 기록 사용 불가",
-      "unavailable-desc": "'cliphist' 애플리케이션이 설치되어 있지 않습니다. 클립보드 기록 기능을 사용하려면 설치하세요"
+      "long-text": "긴 텍스트"
     },
     "custom-command-failed": {
       "description": "명령 실패: {command}\\n종료 코드: {code}",

@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Limpar histórico da área de transferência",
       "clipboard-delete": "Apagar entrada da área de transferência",
       "clipboard-history-disabled": "Histórico da área de transferência desativado",
-      "clipboard-history-disabled-description": "Ative o histórico da área de transferência nas configurações ou instale o cliphist",
       "clipboard-loading": "Carregando histórico da área de transferência...",
       "clipboard-search-description": "Pesquisar no histórico da área de transferência",
       "command-description": "Executar comandos shell",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Ativar ícones inteligentes",
       "settings-clip-wrap-text-label": "Quebrar texto da área de transferência",
       "settings-clipboard-history-label": "Ativar histórico da área de transferência",
-      "settings-clipboard-watch-image-label": "Comando de Vigilância de Imagens",
-      "settings-clipboard-watch-text-label": "Comando de observação de texto",
       "settings-custom-launch-prefix-enabled-label": "Habilitar prefixo de inicialização personalizado",
       "settings-custom-launch-prefix-label": "Prefixo de inicialização personalizado",
       "settings-density-label": "Densidade",
@@ -1200,9 +1197,7 @@
       "low-desc": "Bateria está em {percent}% — por favor, conecte o carregador"
     },
     "clipboard": {
-      "long-text": "Texto longo",
-      "unavailable": "Histórico da área de transferência indisponível",
-      "unavailable-desc": "O aplicativo 'cliphist' não está instalado. Por favor, instale-o para usar os recursos do histórico da área de transferência"
+      "long-text": "Texto longo"
     },
     "custom-command-failed": {
       "description": "Comando falhou: {command}\\nCódigo de saída: {code}",

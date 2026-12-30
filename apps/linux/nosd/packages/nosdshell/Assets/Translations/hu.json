@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Vágólapelőzmények törlése",
       "clipboard-delete": "Vágólap bejegyzés törlése",
       "clipboard-history-disabled": "Vágólapelőzmények letiltva",
-      "clipboard-history-disabled-description": "Engedélyezd a vágólapelőzményeket a beállításokban, vagy telepítsd a cliphist csomagot",
       "clipboard-loading": "Vágólapelőzmények betöltése…",
       "clipboard-search-description": "Keresés a vágólapelőzményekben",
       "command-description": "Shell parancsok futtatása",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Intelligens ikonok engedélyezése",
       "settings-clip-wrap-text-label": "Vágólapszöveg becsomagolása",
       "settings-clipboard-history-label": "Vágólapelőzmények engedélyezése",
-      "settings-clipboard-watch-image-label": "Képfigyelő Parancs",
-      "settings-clipboard-watch-text-label": "Szövegfigyelő parancs",
       "settings-custom-launch-prefix-enabled-label": "Egyéni indítási előtag engedélyezése",
       "settings-custom-launch-prefix-label": "Egyéni indítási előtag",
       "settings-density-label": "Sűrűség",
@@ -1200,9 +1197,7 @@
       "low-desc": "Az akkumulátor {percent}%-on van — csatlakoztasd a töltőt"
     },
     "clipboard": {
-      "long-text": "Hosszú szöveg",
-      "unavailable": "A vágólapelőzmények nem elérhetők",
-      "unavailable-desc": "A „cliphist” alkalmazás nincs telepítve. Telepítsd a vágólapelőzmények funkcióinak használatához"
+      "long-text": "Hosszú szöveg"
     },
     "custom-command-failed": {
       "description": "A parancs sikertelen: {command}\\nKilépési kód: {code}",

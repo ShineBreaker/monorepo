@@ -919,6 +919,7 @@ Noctalia 卡片的对应关系：
 | `Modules/Panels/Dock/StaticDockPanel.qml`（上游的 dock 样式面板） | 没有任何打开路径（无 open()/toggle()/PanelService 入口），随 `d3f2097f2` 与其专属键一起移除 |
 | 通知历史的 Tab 键时间筛选（`currentRange`：全部/今天/昨天/更早） | 可见的日期分段标题取代了它（§3.5.2）。筛选页签在 DDE 化时已删，Tab 键仍切换隐形筛选状态，界面上看不出当前筛的是哪一段，也不能再切回全部；分段标题给出同样的时间上下文且不藏内容 |
 | 启动器的 SmartPanel/overlay 前端（`Modules/Launcher/LauncherOverlayWindow.qml` 等，`appLauncher.position`、`appLauncher.overviewLayer`） | §3.4 的 DDE 视图是唯一激活前端，overlay 前端没有任何显示路径，`390d8de79` 移除 |
+| 剪贴板历史的自定义监听命令（`appLauncher.clipboardWatchTextCommand`、`appLauncher.clipboardWatchImageCommand`）及设置页对应输入框 | 剪贴板历史改由 `nosd-daemon` 原生 Wayland data-control 监听，不再需要用户配置外部监听命令；v86 迁移删除持久化键 |
 | 把旧配置目录 `~/.config/noctalia` 自动搬到 `~/.config/nosdshell` | 不做。nosDshell 是独立的 shell，不是 noctalia 的就地升级；`MigrationNN` 只负责 nosDshell 自身配置的逐键演进 |
 
 本表只登记被移除的**上游能力**。清理已无读取方的死键不算移除：v55/v65 的键改名、`dock.windowPreviews`（v68，分叉点即无读取方）、v80 的 25 个 Noctalia 旧键（清单见 `Commons/Migrations/Migration80.qml`）均不进本表。

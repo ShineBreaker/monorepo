@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Effacer l'historique du presse-papiers",
       "clipboard-delete": "Supprimer l'entrée du presse-papiers",
       "clipboard-history-disabled": "Historique du presse-papiers désactivé",
-      "clipboard-history-disabled-description": "Activez l'historique du presse-papiers dans les paramètres ou installez cliphist",
       "clipboard-loading": "Chargement de l'historique du presse-papiers...",
       "clipboard-search-description": "Rechercher dans l'historique du presse-papiers",
       "command-description": "Exécuter des commandes shell",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Activer les icônes intelligentes",
       "settings-clip-wrap-text-label": "Envelopper le texte du presse-papiers",
       "settings-clipboard-history-label": "Activer l'historique du presse-papiers",
-      "settings-clipboard-watch-image-label": "Commande de Surveillance d'Images",
-      "settings-clipboard-watch-text-label": "Commande de surveillance de texte",
       "settings-custom-launch-prefix-enabled-label": "Activer le préfixe de lancement personnalisé",
       "settings-custom-launch-prefix-label": "Préfixe de lancement personnalisé",
       "settings-density-label": "Densité",
@@ -1200,9 +1197,7 @@
       "low-desc": "Batterie à {percent}% — veuillez connecter le chargeur"
     },
     "clipboard": {
-      "long-text": "Texte long",
-      "unavailable": "Historique du presse-papiers indisponible",
-      "unavailable-desc": "L'application 'cliphist' n'est pas installée. Veuillez l'installer pour utiliser les fonctionnalités d'historique du presse-papiers"
+      "long-text": "Texte long"
     },
     "custom-command-failed": {
       "description": "La commande a échoué : {command}\\nCode de sortie : {code}",

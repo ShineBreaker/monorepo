@@ -33,7 +33,7 @@ Singleton {
   - Default cache directory: ~/.cache/nosdshell
   */
   readonly property alias data: adapter  // Used to access via Settings.data.xxx.yyy
-  readonly property int settingsVersion: 85
+  readonly property int settingsVersion: 86
   // Effective debug flag: NOSD_DEBUG=1 forces it on before the settings file
   // is readable (boot forensics); the persisted toggle is the runtime switch.
   readonly property bool envDebug: Quickshell.env("NOSD_DEBUG") === "1"
@@ -549,8 +549,6 @@ Singleton {
       property bool clipboardWrapText: true
       property bool enableClipboardSmartIcons: true
       property bool enableClipboardChips: true
-      property string clipboardWatchTextCommand: "wl-paste --type text --watch cliphist store"
-      property string clipboardWatchImageCommand: "wl-paste --type image --watch cliphist store"
       // DDE launcher view: "fullscreen" | "mini" (DESIGN §3.4)
       property string mode: "fullscreen"
       // DDE launcher layout: "free" | "category"

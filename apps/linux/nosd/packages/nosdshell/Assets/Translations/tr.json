@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Panoya geçmişini temizle",
       "clipboard-delete": "Panodaki öğeyi sil",
       "clipboard-history-disabled": "Panoya geçmişi devre dışı",
-      "clipboard-history-disabled-description": "Panoya geçmişini ayarlarda etkinleştir veya cliphist kur",
       "clipboard-loading": "Panoya geçmişi yükleniyor...",
       "clipboard-search-description": "Panoya geçmişini ara",
       "command-description": "Kabuk komutlarını çalıştır",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Akıllı Simgeleri Etkinleştir",
       "settings-clip-wrap-text-label": "Panoyu metni kaydır",
       "settings-clipboard-history-label": "Pano geçmişini etkinleştir",
-      "settings-clipboard-watch-image-label": "Görüntü İzleme Komutu",
-      "settings-clipboard-watch-text-label": "Metin izleme komutu",
       "settings-custom-launch-prefix-enabled-label": "Özel başlatma ön ekini etkinleştir",
       "settings-custom-launch-prefix-label": "Özel başlatma ön eki",
       "settings-density-label": "Yoğunluk",
@@ -1200,9 +1197,7 @@
       "low-desc": "Pil {percent}% seviyesinde — lütfen şarj cihazını bağlayın"
     },
     "clipboard": {
-      "long-text": "Uzun metin",
-      "unavailable": "Panoya geçmişi kullanılamıyor",
-      "unavailable-desc": "'cliphist' uygulaması kurulu değil. Lütfen panoya geçmişi özelliklerini kullanmak için kurun"
+      "long-text": "Uzun metin"
     },
     "custom-command-failed": {
       "description": "Komut başarısız oldu: {command}\\nÇıkış kodu: {code}",

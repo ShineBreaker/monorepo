@@ -5,7 +5,6 @@ import "Helpers/LauncherNavigation.js" as LauncherNav
 import "Providers"
 
 import qs.Commons
-import qs.Services.Keyboard
 import qs.Services.UI
 import qs.Widgets
 
@@ -298,6 +297,38 @@ Item {
     updateResults();
   }
 
+  function syncClipboardConfig() {
+    NosdCore.call("clipboard.configure", {
+      "enabled": Settings.data.appLauncher.enableClipboardHistory
+    });
+  }
+
+  function pasteClipboardText(text) {
+    if (!text)
+      return;
+    NosdCore.call("clipboard.copy_text", {
+      "text": text
+    }, function (ok, _result, error) {
+      if (!ok) {
+        Logger.w("Launcher", "clipboard.copy_text failed: " + (error || "unknown"));
+        return;
+      }
+      Quickshell.execDetached(["wtype", "-M", "ctrl", "-M", "shift", "v"]);
+    });
+  }
+
+  Component.onCompleted: {
+    root.syncClipboardConfig();
+  }
+
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (NosdCore.connected)
+        root.syncClipboardConfig();
+    }
+  }
+
 
   // ---------------------------------------------------------------
   // Selection
@@ -395,7 +426,7 @@ Item {
         item.onAutoPaste();
       closeImmediately();
       Qt.callLater(() => {
-        ClipboardService.pasteText(item.autoPasteText);
+        root.pasteClipboardText(item.autoPasteText);
       });
       return;
     }
@@ -438,6 +469,7 @@ Item {
   Connections {
     target: Settings.data.appLauncher
     function onEnableClipboardHistoryChanged() {
+      root.syncClipboardConfig();
       root.syncClipboardProvider();
     }
     // These settings feed getResults()/_updateResultsNow() directly and used

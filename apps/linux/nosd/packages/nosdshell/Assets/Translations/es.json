@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Limpiar historial del portapapeles",
       "clipboard-delete": "Borrar entrada del portapapeles",
       "clipboard-history-disabled": "Historial del portapapeles desactivado",
-      "clipboard-history-disabled-description": "Activa el historial del portapapeles en la configuración o instala cliphist",
       "clipboard-loading": "Cargando historial del portapapeles...",
       "clipboard-search-description": "Buscar en el historial del portapapeles",
       "command-description": "Ejecutar comandos de shell",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Habilitar iconos inteligentes",
       "settings-clip-wrap-text-label": "Ajustar texto del portapapeles",
       "settings-clipboard-history-label": "Activar historial del portapapeles",
-      "settings-clipboard-watch-image-label": "Comando de vigilancia de imágenes",
-      "settings-clipboard-watch-text-label": "Comando de vigilancia de texto",
       "settings-custom-launch-prefix-enabled-label": "Habilitar prefijo de lanzamiento personalizado",
       "settings-custom-launch-prefix-label": "Prefijo de lanzamiento personalizado",
       "settings-density-label": "Densidad",
@@ -1200,9 +1197,7 @@
       "low-desc": "Batería al {percent}% — por favor, conecta el cargador"
     },
     "clipboard": {
-      "long-text": "Texto largo",
-      "unavailable": "Historial del portapapeles no disponible",
-      "unavailable-desc": "La aplicación 'cliphist' no está instalada. Por favor, instálala para usar las funciones de historial del portapapeles"
+      "long-text": "Texto largo"
     },
     "custom-command-failed": {
       "description": "El comando falló: {command}\\nCódigo de salida: {code}",

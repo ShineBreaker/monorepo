@@ -755,8 +755,6 @@ The complete settings reference, generated from nosDshell's `Assets/settings-def
     clipboardWrapText = true;
     enableClipboardSmartIcons = true;
     enableClipboardChips = true;
-    clipboardWatchTextCommand = "wl-paste --type text --watch cliphist store";
-    clipboardWatchImageCommand = "wl-paste --type image --watch cliphist store";
     mode = "fullscreen";
     displayMode = "free";
     iconRatio = 0.5;

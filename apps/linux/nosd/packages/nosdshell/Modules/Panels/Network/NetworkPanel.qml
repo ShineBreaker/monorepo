@@ -720,7 +720,9 @@ SmartPanel {
                                   onClicked: {
                                     const value = (root.activeEthernetDetails.ifname && root.activeEthernetDetails.ifname.length > 0) ? root.activeEthernetDetails.ifname : (root.activeEthernetIf || "");
                                     if (value.length > 0) {
-                                      Quickshell.execDetached(["wl-copy", value]);
+                                      NosdCore.call("clipboard.copy_text", {
+                                        "text": value
+                                      });
                                       ToastService.showNotice(I18n.tr("common.ethernet"), I18n.tr("common.copied-to-clipboard"), "ethernet");
                                     }
                                   }
@@ -766,7 +768,9 @@ SmartPanel {
                                   onClicked: {
                                     const value = root.activeEthernetDetails.hwAddr || "";
                                     if (value.length > 0) {
-                                      Quickshell.execDetached(["wl-copy", value]);
+                                      NosdCore.call("clipboard.copy_text", {
+                                        "text": value
+                                      });
                                       ToastService.showNotice(I18n.tr("common.ethernet"), I18n.tr("common.copied-to-clipboard"), "ethernet");
                                     }
                                   }
@@ -847,7 +851,9 @@ SmartPanel {
                                   onClicked: {
                                     const value = root.ipVersion === 4 ? (root.activeEthernetDetails.ipv4 || "") : ((root.activeEthernetDetails.ipv6 || []).join(", ") || "");
                                     if (value.length > 0) {
-                                      Quickshell.execDetached(["wl-copy", value]);
+                                      NosdCore.call("clipboard.copy_text", {
+                                        "text": value
+                                      });
                                       ToastService.showNotice(I18n.tr("common.ethernet"), I18n.tr("common.copied-to-clipboard"), "ethernet");
                                     }
                                   }
@@ -898,7 +904,9 @@ SmartPanel {
                                   onClicked: {
                                     const value = root.ipVersion === 4 ? ((root.activeEthernetDetails.dns4 || []).join(", ") || "") : ((root.activeEthernetDetails.dns6 || []).join(", ") || "");
                                     if (value.length > 0) {
-                                      Quickshell.execDetached(["wl-copy", value]);
+                                      NosdCore.call("clipboard.copy_text", {
+                                        "text": value
+                                      });
                                       ToastService.showNotice(I18n.tr("common.ethernet"), I18n.tr("common.copied-to-clipboard"), "ethernet");
                                     }
                                   }
@@ -949,7 +957,9 @@ SmartPanel {
                                   onClicked: {
                                     const value = root.ipVersion === 4 ? (root.activeEthernetDetails.gateway4 || "") : ((root.activeEthernetDetails.gateway6 || []).join(", ") || "");
                                     if (value.length > 0) {
-                                      Quickshell.execDetached(["wl-copy", value]);
+                                      NosdCore.call("clipboard.copy_text", {
+                                        "text": value
+                                      });
                                       ToastService.showNotice(I18n.tr("common.ethernet"), I18n.tr("common.copied-to-clipboard"), "ethernet");
                                     }
                                   }

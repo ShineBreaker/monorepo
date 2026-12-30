@@ -297,6 +297,9 @@ impl DaemonProcess {
             .env_remove("NOSD_DAEMON_DEBUG_RPC")
             // 测试隔离：不连宿主真实合成器。
             .env_remove("NIRI_SOCKET")
+            // 剪贴板域隔离：不连宿主真实 Wayland 合成器。
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
             .env_remove("SWAYSOCK")
             // 搜索域隔离：测试不扫描宿主 applications、不写宿主缓存。
             .env("XDG_DATA_DIRS", work_dir.join("xdg-data"))

@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Очистити історію буфера обміну",
       "clipboard-delete": "Видалити запис з буфера обміну",
       "clipboard-history-disabled": "Історія буфера обміну вимкнена",
-      "clipboard-history-disabled-description": "Увімкніть історію буфера обміну в налаштуваннях або встановіть cliphist",
       "clipboard-loading": "Завантаження історії буфера обміну...",
       "clipboard-search-description": "Пошук в історії буфера обміну",
       "command-description": "Виконати команди оболонки",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Увімкнути розумні іконки",
       "settings-clip-wrap-text-label": "Загорнути текст з буфера обміну",
       "settings-clipboard-history-label": "Увімкнути історію буфера обміну",
-      "settings-clipboard-watch-image-label": "Команда Спостереження за Зображеннями",
-      "settings-clipboard-watch-text-label": "Команда спостереження за текстом",
       "settings-custom-launch-prefix-enabled-label": "Увімкнути користувацький префікс запуску",
       "settings-custom-launch-prefix-label": "Користувацький префікс запуску",
       "settings-density-label": "Щільність",
@@ -1200,9 +1197,7 @@
       "low-desc": "Батарея заряджена на {percent}% — будь ласка, підключіть зарядний пристрій"
     },
     "clipboard": {
-      "long-text": "Довгий текст",
-      "unavailable": "Історія буфера обміну недоступна",
-      "unavailable-desc": "Застосунок 'cliphist' не встановлений. Будь ласка, встановіть його для використання функцій історії буфера обміну"
+      "long-text": "Довгий текст"
     },
     "custom-command-failed": {
       "description": "Команда не виконана: {command}\\nКод виходу: {code}",

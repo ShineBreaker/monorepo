@@ -123,7 +123,9 @@ ColumnLayout {
     info += "UI Scale: " + Settings.data.general.scaleRatio + "\n";
     info += "Default Font: " + (Settings.data.ui.fontDefault || "default") + " @ " + Settings.data.ui.fontDefaultScale + "x\n";
     info += "Fixed Font: " + (Settings.data.ui.fontFixed || "default") + " @ " + Settings.data.ui.fontFixedScale + "x\n";
-    Quickshell.execDetached(["wl-copy", info]);
+    NosdCore.call("clipboard.copy_text", {
+      "text": info
+    });
     ToastService.showNotice(I18n.tr("panels.about.title"), I18n.tr("panels.about.info-copied"));
   }
 

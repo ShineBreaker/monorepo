@@ -235,7 +235,9 @@ ColumnLayout {
       onClicked: {
         var plainData = QtObj2JS.qtObjectToPlainObject(Settings.data);
         var json = JSON.stringify(plainData, null, 2);
-        Quickshell.execDetached(["wl-copy", json]);
+        NosdCore.call("clipboard.copy_text", {
+          "text": json
+        });
         ToastService.showNotice(I18n.tr("panels.general.settings-copied"));
       }
       NIcon {

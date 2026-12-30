@@ -108,6 +108,12 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
     // 先绑定 UDS（客户端立即可连），再启动运行时并在后台探测 System bus；
     // 网络域的 RPC 在 server.run() 之前注册完成。
     let server = Server::bind(config, hub.clone()).map_err(|err| format!("{err}"))?;
+    // 原生剪贴板域在 UDS 绑定之后挂载：无 WAYLAND_DISPLAY 或合成器不支持
+    // data-control 时优雅降级为 available=false；句柄随 daemon 生命周期持有。
+    let _clipboard = nosd_daemon::clipboard::start(
+        &hub,
+        nosd_daemon::clipboard::ClipboardOptions::default(),
+    );
     // 搜索引擎在 UDS 绑定之后挂载：初始应用扫描只在本地读 .desktop 文件，
     // 不阻塞 socket 绑定；RPC 处理器与初始 search.apps 快照在此同步就位。
     register_search_rpc(&hub, SearchEngine::from_env());

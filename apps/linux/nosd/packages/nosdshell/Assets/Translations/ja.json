@@ -456,7 +456,6 @@
       "clipboard-clear-history": "クリップボード履歴を消去",
       "clipboard-delete": "クリップボードの項目を削除",
       "clipboard-history-disabled": "クリップボード履歴は無効です",
-      "clipboard-history-disabled-description": "設定で履歴を有効にするか、cliphist をインストールしてください",
       "clipboard-loading": "クリップボード履歴を読み込み中...",
       "clipboard-search-description": "クリップボード履歴を検索",
       "command-description": "シェルコマンドを実行する",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "スマートアイコンを有効にする",
       "settings-clip-wrap-text-label": "クリップボードのテキストを折り返す",
       "settings-clipboard-history-label": "クリップボード履歴を有効化",
-      "settings-clipboard-watch-image-label": "画像監視コマンド",
-      "settings-clipboard-watch-text-label": "テキスト監視コマンド",
       "settings-custom-launch-prefix-enabled-label": "カスタム起動プレフィックスを有効化",
       "settings-custom-launch-prefix-label": "カスタム起動プレフィックス",
       "settings-density-label": "密度",
@@ -1200,9 +1197,7 @@
       "low-desc": "バッテリー残量 {percent}% — 充電器を接続してください"
     },
     "clipboard": {
-      "long-text": "長いテキスト",
-      "unavailable": "クリップボード履歴を利用できません",
-      "unavailable-desc": "cliphist がインストールされていません。クリップボード履歴機能を使用するにはインストールしてください"
+      "long-text": "長いテキスト"
     },
     "custom-command-failed": {
       "description": "コマンドが失敗しました: {command}\\n終了コード: {code}",

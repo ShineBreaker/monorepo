@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Vymazat historii schránky",
       "clipboard-delete": "Smazat položku schránky",
       "clipboard-history-disabled": "Historie schránky je vypnuta",
-      "clipboard-history-disabled-description": "Povolte historii schránky v nastavení nebo nainstalujte cliphist",
       "clipboard-loading": "Načítání historie schránky...",
       "clipboard-search-description": "Prohledat historii schránky",
       "command-description": "Spouštět příkazy shellu",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Povolit chytré ikony",
       "settings-clip-wrap-text-label": "Zalamovat text schránky",
       "settings-clipboard-history-label": "Povolit historii schránky",
-      "settings-clipboard-watch-image-label": "Příkaz sledování obrázků",
-      "settings-clipboard-watch-text-label": "Příkaz sledování textu",
       "settings-custom-launch-prefix-enabled-label": "Povolit vlastní prefix spouštění",
       "settings-custom-launch-prefix-label": "Vlastní prefix spouštění",
       "settings-density-label": "Hustota",
@@ -1200,9 +1197,7 @@
       "low-desc": "Baterie je na {percent}% – připojte nabíječku"
     },
     "clipboard": {
-      "long-text": "Dlouhý text",
-      "unavailable": "Historie schránky není dostupná",
-      "unavailable-desc": "Aplikace 'cliphist' není nainstalována. Nainstalujte ji pro použití funkcí historie schránky"
+      "long-text": "Dlouhý text"
     },
     "custom-command-failed": {
       "description": "Příkaz selhal: {command}\nKód ukončení: {code}",

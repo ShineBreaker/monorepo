@@ -6,6 +6,7 @@
 //! compositor 等）与旧 nosd-helpers 子命令在后续块接入，不在此处放业务逻辑。
 
 pub mod bluetooth;
+pub mod clipboard;
 pub mod compositor;
 pub mod ctl;
 pub mod hardware;

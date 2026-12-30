@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Klembordgeschiedenis wissen",
       "clipboard-delete": "Klemborditem verwijderen",
       "clipboard-history-disabled": "Klembordgeschiedenis uitgeschakeld",
-      "clipboard-history-disabled-description": "Schakel klembordgeschiedenis in de instellingen in of installeer cliphist",
       "clipboard-loading": "Klembordgeschiedenis laden...",
       "clipboard-search-description": "Zoek in klembordgeschiedenis",
       "command-description": "Shell-opdrachten uitvoeren",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Slimme pictogrammen inschakelen",
       "settings-clip-wrap-text-label": "Klembordtekst omwikkelen",
       "settings-clipboard-history-label": "Klembordgeschiedenis inschakelen",
-      "settings-clipboard-watch-image-label": "Afbeelding Bewakingscommando",
-      "settings-clipboard-watch-text-label": "Tekst volgcommando",
       "settings-custom-launch-prefix-enabled-label": "Aangepaste startprefix inschakelen",
       "settings-custom-launch-prefix-label": "Aangepaste startprefix",
       "settings-density-label": "Dichtheid",
@@ -1200,9 +1197,7 @@
       "low-desc": "Accu is op {percent}% — sluit de oplader aan"
     },
     "clipboard": {
-      "long-text": "Lange tekst",
-      "unavailable": "Klembordgeschiedenis niet beschikbaar",
-      "unavailable-desc": "De toepassing 'cliphist' is niet geïnstalleerd. Installeer deze om functies voor klembordgeschiedenis te gebruiken"
+      "long-text": "Lange tekst"
     },
     "custom-command-failed": {
       "description": "Commando mislukt: {command}\\nExitcode: {code}",

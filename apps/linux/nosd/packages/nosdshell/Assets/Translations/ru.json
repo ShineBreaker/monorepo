@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Очистить историю буфера обмена",
       "clipboard-delete": "Удалить запись из буфера обмена",
       "clipboard-history-disabled": "История буфера обмена отключена",
-      "clipboard-history-disabled-description": "Включите историю буфера обмена в настройках или установите cliphist",
       "clipboard-loading": "Загрузка истории буфера обмена...",
       "clipboard-search-description": "Поиск в истории буфера обмена",
       "command-description": "Выполнять команды оболочки",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Включить умные значки",
       "settings-clip-wrap-text-label": "Обернуть текст из буфера обмена",
       "settings-clipboard-history-label": "Включить историю буфера обмена",
-      "settings-clipboard-watch-image-label": "Команда Отслеживания Изображений",
-      "settings-clipboard-watch-text-label": "Команда наблюдения за текстом",
       "settings-custom-launch-prefix-enabled-label": "Включить пользовательский префикс запуска",
       "settings-custom-launch-prefix-label": "Пользовательский префикс запуска",
       "settings-density-label": "Плотность",
@@ -1200,9 +1197,7 @@
       "low-desc": "Батарея заряжена на {percent}% — пожалуйста, подключите зарядное устройство"
     },
     "clipboard": {
-      "long-text": "Длинный текст",
-      "unavailable": "История буфера обмена недоступна",
-      "unavailable-desc": "Приложение 'cliphist' не установлено. Пожалуйста, установите его, чтобы использовать функции истории буфера обмена"
+      "long-text": "Длинный текст"
     },
     "custom-command-failed": {
       "description": "Команда не выполнена: {command}\\nКод выхода: {code}",

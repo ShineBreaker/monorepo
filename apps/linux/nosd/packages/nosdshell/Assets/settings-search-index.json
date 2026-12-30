@@ -1803,30 +1803,6 @@
     ]
   },
   {
-    "labelKey": "panels.launcher.settings-clipboard-watch-text-label",
-    "descriptionKey": null,
-    "widget": "NTextInput",
-    "tab": 14,
-    "tabLabel": "panels.launcher.title",
-    "subTab": 1,
-    "subTabLabel": "common.clipboard",
-    "visibleWhen": [
-      "Settings.data.appLauncher.enableClipboardHistory"
-    ]
-  },
-  {
-    "labelKey": "panels.launcher.settings-clipboard-watch-image-label",
-    "descriptionKey": null,
-    "widget": "NTextInput",
-    "tab": 14,
-    "tabLabel": "panels.launcher.title",
-    "subTab": 1,
-    "subTabLabel": "common.clipboard",
-    "visibleWhen": [
-      "Settings.data.appLauncher.enableClipboardHistory"
-    ]
-  },
-  {
     "labelKey": "panels.launcher.settings-terminal-command-label",
     "descriptionKey": null,
     "widget": "NTextInput",

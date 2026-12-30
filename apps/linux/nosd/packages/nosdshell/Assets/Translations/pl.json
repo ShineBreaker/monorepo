@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Wyczyść historię schowka",
       "clipboard-delete": "Usuń wpis ze schowka",
       "clipboard-history-disabled": "Historia schowka wyłączona",
-      "clipboard-history-disabled-description": "Włącz historię schowka w ustawieniach lub zainstaluj cliphist",
       "clipboard-loading": "Ładowanie historii schowka...",
       "clipboard-search-description": "Szukaj w historii schowka",
       "command-description": "Uruchamiaj polecenia powłoki",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Włącz inteligentne ikony",
       "settings-clip-wrap-text-label": "Zawijaj tekst ze schowka",
       "settings-clipboard-history-label": "Włącz historię schowka",
-      "settings-clipboard-watch-image-label": "Polecenie Monitorowania Obrazów",
-      "settings-clipboard-watch-text-label": "Polecenie monitorowania tekstu",
       "settings-custom-launch-prefix-enabled-label": "Włącz własny prefiks",
       "settings-custom-launch-prefix-label": "Własny prefiks uruchamiania",
       "settings-density-label": "Gęstość",
@@ -1200,9 +1197,7 @@
       "low-desc": "Bateria naładowana w {percent}% — proszę podłączyć ładowarkę"
     },
     "clipboard": {
-      "long-text": "Długi tekst",
-      "unavailable": "Historia schowka niedostępna",
-      "unavailable-desc": "Aplikacja 'cliphist' nie jest zainstalowana. Zainstaluj ją, aby korzystać z historii schowka"
+      "long-text": "Długi tekst"
     },
     "custom-command-failed": {
       "description": "Polecenie nie powiodło się: {command}\\nKod wyjścia: {code}",

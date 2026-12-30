@@ -913,7 +913,9 @@ Item {
                   onClicked: {
                     const value = root.activeWifiIf || "";
                     if (value.length > 0) {
-                      Quickshell.execDetached(["wl-copy", value]);
+                      NosdCore.call("clipboard.copy_text", {
+                        "text": value
+                      });
                       ToastService.showNotice(I18n.tr("common.wifi"), I18n.tr("common.copied-to-clipboard"), "wifi");
                     }
                   }
@@ -1001,7 +1003,9 @@ Item {
                   onClicked: {
                     const value = root.ipVersion === 4 ? (root.activeWifiDetails.ipv4 || "") : ((root.activeWifiDetails.ipv6 || []).join(", ") || "");
                     if (value.length > 0) {
-                      Quickshell.execDetached(["wl-copy", value]);
+                      NosdCore.call("clipboard.copy_text", {
+                        "text": value
+                      });
                       ToastService.showNotice(I18n.tr("common.wifi"), I18n.tr("common.copied-to-clipboard"), "wifi");
                     }
                   }
@@ -1044,7 +1048,9 @@ Item {
                   onClicked: {
                     const value = root.ipVersion === 4 ? ((root.activeWifiDetails.dns4 || []).join(", ") || "") : ((root.activeWifiDetails.dns6 || []).join(", ") || "");
                     if (value.length > 0) {
-                      Quickshell.execDetached(["wl-copy", value]);
+                      NosdCore.call("clipboard.copy_text", {
+                        "text": value
+                      });
                       ToastService.showNotice(I18n.tr("common.wifi"), I18n.tr("common.copied-to-clipboard"), "wifi");
                     }
                   }
@@ -1087,7 +1093,9 @@ Item {
                   onClicked: {
                     const value = root.ipVersion === 4 ? (root.activeWifiDetails.gateway4 || "") : ((root.activeWifiDetails.gateway6 || []).join(", ") || "");
                     if (value.length > 0) {
-                      Quickshell.execDetached(["wl-copy", value]);
+                      NosdCore.call("clipboard.copy_text", {
+                        "text": value
+                      });
                       ToastService.showNotice(I18n.tr("common.wifi"), I18n.tr("common.copied-to-clipboard"), "wifi");
                     }
                   }

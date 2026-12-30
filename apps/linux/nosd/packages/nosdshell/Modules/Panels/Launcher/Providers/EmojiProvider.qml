@@ -197,7 +197,9 @@ Item {
       },
       "onActivate": function () {
         root._recordUsage(emojiChar);
-        Quickshell.execDetached(["wl-copy", emojiChar]);
+        NosdCore.call("clipboard.copy_text", {
+          "text": emojiChar
+        });
         if (launcher)
           launcher.close();
       }

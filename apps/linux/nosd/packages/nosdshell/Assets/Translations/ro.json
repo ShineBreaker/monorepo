@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Șterge istoricul clipboard-ului",
       "clipboard-delete": "Șterge intrarea din clipboard",
       "clipboard-history-disabled": "Istoric clipboard dezactivat",
-      "clipboard-history-disabled-description": "Activează istoricul clipboard-ului în setări sau instalează cliphist",
       "clipboard-loading": "Se încarcă istoricul clipboard-ului...",
       "clipboard-search-description": "Caută istoric clipboard",
       "command-description": "Rulează comenzi shell",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Activează pictogramele inteligente",
       "settings-clip-wrap-text-label": "Încadrează textul din clipboard",
       "settings-clipboard-history-label": "Activează istoricul clipboard",
-      "settings-clipboard-watch-image-label": "Comandă de Monitorizare Imagine",
-      "settings-clipboard-watch-text-label": "Comandă de monitorizare text",
       "settings-custom-launch-prefix-enabled-label": "Activează prefixul de lansare personalizat",
       "settings-custom-launch-prefix-label": "Prefix de lansare personalizat",
       "settings-density-label": "Densitate",
@@ -1200,9 +1197,7 @@
       "low-desc": "Bateria este la {percent}% — conectează încărcătorul"
     },
     "clipboard": {
-      "long-text": "Text lung",
-      "unavailable": "Istoric clipboard indisponibil",
-      "unavailable-desc": "Aplicația 'cliphist' nu este instalată. Instalați-o pentru a folosi funcțiile de istoric al clipboard-ului."
+      "long-text": "Text lung"
     },
     "custom-command-failed": {
       "description": "Comanda a eșuat: {command}\nCod de ieșire: {code}",

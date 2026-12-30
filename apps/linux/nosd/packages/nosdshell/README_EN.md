@@ -82,7 +82,7 @@ Wayland compositors like Niri, Hyprland, and Sway handle windows fast, but turni
 - **Wayland compositor**: Niri, Hyprland, Sway, Scroll, Labwc, or MangoWC
 - **[quickshell-nosd fork](https://github.com/ShineBreaker/quickshell-nosd)**: 0.3.x; the shipped runtime must use the fork's `Quickshell.Services.Keyring` module. Upstream `quickshell` is only for an explicit compatibility check.
 - **Icon theme**: Papirus or deepin recommended
-- **Optional CLI tools** (a missing tool only disables its feature): `brightnessctl`, `ddcutil`, `wlsunset`, `wl-clipboard`, `cliphist`, `cava`, `power-profiles-daemon`, `udisksctl`. See [`CREDITS.md`](../../../../../docs/nosd/shell/CREDITS.md) for what each tool provides.
+- **Optional CLI tools** (a missing tool only disables its feature): `brightnessctl`, `ddcutil`, `wlsunset`, `cava`, `power-profiles-daemon`, `udisksctl`. See [`CREDITS.md`](../../../../../docs/nosd/shell/CREDITS.md) for what each tool provides.
 
 ### Installation
 

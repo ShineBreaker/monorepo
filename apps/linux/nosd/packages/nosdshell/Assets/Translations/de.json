@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Zwischenablageverlauf löschen",
       "clipboard-delete": "Zwischenablageeintrag löschen",
       "clipboard-history-disabled": "Zwischenablageverlauf deaktiviert",
-      "clipboard-history-disabled-description": "Zwischenablageverlauf in den Einstellungen aktivieren oder cliphist installieren",
       "clipboard-loading": "Lade Zwischenablageverlauf...",
       "clipboard-search-description": "Zwischenablageverlauf durchsuchen",
       "command-description": "Shell-Befehle ausführen",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Intelligente Symbole aktivieren",
       "settings-clip-wrap-text-label": "Zwischenablage-Text umbrechen",
       "settings-clipboard-history-label": "Zwischenablageverlauf aktivieren",
-      "settings-clipboard-watch-image-label": "Bildüberwachungsbefehl",
-      "settings-clipboard-watch-text-label": "Textüberwachungsbefehl",
       "settings-custom-launch-prefix-enabled-label": "Benutzerdefiniertes Start-Präfix aktivieren",
       "settings-custom-launch-prefix-label": "Benutzerdefiniertes Start-Präfix",
       "settings-density-label": "Dichte",
@@ -1200,9 +1197,7 @@
       "low-desc": "Akku ist bei {percent}% — bitte das Ladegerät anschließen"
     },
     "clipboard": {
-      "long-text": "Langer Text",
-      "unavailable": "Zwischenablageverlauf nicht verfügbar",
-      "unavailable-desc": "Die 'cliphist' Anwendung ist nicht installiert. Bitte installieren Sie sie, um Zwischenablageverlauf-Features zu nutzen"
+      "long-text": "Langer Text"
     },
     "custom-command-failed": {
       "description": "Befehl fehlgeschlagen: {command}\\nExit-Code: {code}",

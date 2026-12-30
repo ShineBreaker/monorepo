@@ -860,6 +860,8 @@ fn daemon_binary_respects_debug_flag_and_env_and_serves_live_sub() {
                         "bin",
                         "bluetooth.devices",
                         "bluetooth.state",
+                        "clipboard.items",
+                        "clipboard.state",
                         "compositor.state",
                         "compositor.windows",
                         "compositor.workspaces",

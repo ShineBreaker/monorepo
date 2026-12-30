@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Töm urklippshistoriken",
       "clipboard-delete": "Ta bort urklippspost",
       "clipboard-history-disabled": "Urklippshistorik inaktiverad",
-      "clipboard-history-disabled-description": "Aktivera urklippshistorik i inställningarna eller installera cliphist",
       "clipboard-loading": "Läser in urklippshistorik...",
       "clipboard-search-description": "Sök i urklippshistorik",
       "command-description": "Kör skalkommandon",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Aktivera smarta ikoner",
       "settings-clip-wrap-text-label": "Vik in text i urklipp",
       "settings-clipboard-history-label": "Aktivera klippbordshistorik",
-      "settings-clipboard-watch-image-label": "Bildövervakningskommando",
-      "settings-clipboard-watch-text-label": "Textbevakningskommando",
       "settings-custom-launch-prefix-enabled-label": "Aktivera anpassat startprefix",
       "settings-custom-launch-prefix-label": "Anpassat startprefix",
       "settings-density-label": "Densitet",
@@ -1200,9 +1197,7 @@
       "low-desc": "Batteriet är på {percent}% — anslut laddaren"
     },
     "clipboard": {
-      "long-text": "Lång text",
-      "unavailable": "Urklippshistorik otillgänglig",
-      "unavailable-desc": "Applikationen 'cliphist' är inte installerad. Installera den för att kunna använda klippbordshistorikfunktionerna"
+      "long-text": "Lång text"
     },
     "custom-command-failed": {
       "description": "Kommando misslyckades: {command}\\nAvslutningskod: {code}",

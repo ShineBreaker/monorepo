@@ -456,7 +456,7 @@
       "clipboard-clear-history": "Clear clipboard history",
       "clipboard-delete": "Delete clipboard entry",
       "clipboard-history-disabled": "Clipboard history disabled",
-      "clipboard-history-disabled-description": "Enable clipboard history in settings or install cliphist",
+      "clipboard-history-disabled-description": "Enable clipboard history in settings",
       "clipboard-loading": "Loading clipboard history...",
       "clipboard-search-description": "Search clipboard history",
       "command-description": "Run shell commands",
@@ -849,8 +849,6 @@
       "settings-clip-smart-icons-label": "Enable Smart Icons",
       "settings-clip-wrap-text-label": "Wrap clipboard text",
       "settings-clipboard-history-label": "Enable clipboard history",
-      "settings-clipboard-watch-image-label": "Image watch command",
-      "settings-clipboard-watch-text-label": "Text watch command",
       "settings-custom-launch-prefix-enabled-label": "Enable custom launch prefix",
       "settings-custom-launch-prefix-label": "Custom launch prefix",
       "settings-density-label": "Density",
@@ -1201,9 +1199,7 @@
       "low-desc": "Battery is at {percent}% — please connect the charger"
     },
     "clipboard": {
-      "long-text": "Long text",
-      "unavailable": "Clipboard history unavailable",
-      "unavailable-desc": "The 'cliphist' application is not installed. Please install it to use clipboard history features"
+      "long-text": "Long text"
     },
     "custom-command-failed": {
       "description": "Command failed: {command}\nExit code: {code}",

@@ -456,7 +456,7 @@
       "clipboard-clear-history": "清除剪貼簿歷史",
       "clipboard-delete": "刪除剪貼簿項目",
       "clipboard-history-disabled": "停用剪貼簿歷史",
-      "clipboard-history-disabled-description": "在設定裡啟用剪貼簿歷史或者安裝 clipphist 套件",
+      "clipboard-history-disabled-description": "在設定中開啟剪貼簿歷史",
       "clipboard-loading": "剪貼簿歷史載入中...",
       "clipboard-search-description": "搜尋剪貼簿歷史",
       "command-description": "執行 shell 指令",
@@ -854,8 +854,6 @@
       "settings-clip-smart-icons-label": "啟用智慧圖示",
       "settings-clip-wrap-text-label": "剪貼簿文字換行",
       "settings-clipboard-history-label": "啟用剪貼簿歷史",
-      "settings-clipboard-watch-image-label": "圖像監控命令",
-      "settings-clipboard-watch-text-label": "文字監看指令",
       "settings-custom-launch-prefix-enabled-label": "啟用自訂的程式啟動前綴",
       "settings-custom-launch-prefix-label": "自訂啟動前綴",
       "settings-density-label": "密度",
@@ -1207,9 +1205,7 @@
       "low-desc": "電量剩餘 {percent}% — 請連接充電器"
     },
     "clipboard": {
-      "long-text": "長串文字",
-      "unavailable": "無法使用剪貼簿歷史",
-      "unavailable-desc": "尚未安裝 cliphist 套件, 要使用剪貼簿歷史請安裝套件"
+      "long-text": "長串文字"
     },
     "custom-command-failed": {
       "description": "指令失敗: {command}\\n結束代碼: {code}",

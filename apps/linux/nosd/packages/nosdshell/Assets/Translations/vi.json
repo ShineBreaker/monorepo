@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Xóa lịch sử bảng nhớ tạm",
       "clipboard-delete": "Xóa mục khỏi bảng nhớ tạm",
       "clipboard-history-disabled": "Lịch sử bảng nhớ tạm đã tắt",
-      "clipboard-history-disabled-description": "Bật bảng nhớ tạm trong phần cài đặt hoặc tải cliphist",
       "clipboard-loading": "Đang tải lịch sử bảng nhớ tạm...",
       "clipboard-search-description": "Tìm kiếm lịch sử bảng nhớ tạm",
       "command-description": "Chạy lệnh shell",
@@ -848,8 +847,6 @@
       "settings-clip-smart-icons-label": "Bật Biểu tượng thông minh",
       "settings-clip-wrap-text-label": "Bọc văn bản đã sao chép",
       "settings-clipboard-history-label": "Bật lịch sử khay nhớ tạm",
-      "settings-clipboard-watch-image-label": "Lệnh theo dõi hình ảnh",
-      "settings-clipboard-watch-text-label": "Lệnh theo dõi văn bản",
       "settings-custom-launch-prefix-enabled-label": "Bật tiền tố khởi chạy tùy chỉnh",
       "settings-custom-launch-prefix-label": "Tiền Tố Khởi Chạy Tùy Chỉnh",
       "settings-density-label": "Mật độ",
@@ -1200,9 +1197,7 @@
       "low-desc": "Pin còn {percent}% — vui lòng kết nối bộ sạc"
     },
     "clipboard": {
-      "long-text": "Văn bản dài",
-      "unavailable": "Lịch sử khay nhớ tạm không khả dụng",
-      "unavailable-desc": "Ứng dụng 'cliphist' chưa được cài đặt. Vui lòng cài đặt nó để sử dụng tính năng lịch sử khay nhớ tạm."
+      "long-text": "Văn bản dài"
     },
     "custom-command-failed": {
       "description": "Lệnh thất bại: {command}\nMã thoát: {code}",

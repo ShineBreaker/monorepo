@@ -34,7 +34,6 @@ import qs.Modules.Polkit
 import qs.Modules.Toast
 import qs.Services.Control
 import qs.Services.Hardware
-import qs.Services.Keyboard
 import qs.Services.Keyring
 import qs.Services.Location
 import qs.Services.Networking
@@ -346,11 +345,6 @@ ShellRoot {
           CustomButtonIPCService.init();
           IPCService.init(screenDetector);
 
-          // Force ClipboardService initialization so clipboard watchers
-          // start immediately instead of waiting for first launcher open
-          if (Settings.data.appLauncher.enableClipboardHistory) {
-            ClipboardService.checkCliphistAvailability();
-          }
         });
 
         delayedInitTimer.restart();
