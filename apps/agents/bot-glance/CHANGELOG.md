@@ -8,6 +8,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-30
+
 ### Added
 
 - Default to DeepSeek Harness Desktop for DSH windows. Select `dsh-glance` in General for direct session navigation; existing explicit choices are preserved.
@@ -548,7 +550,7 @@ is identical to 1.0.0.
 
 - `justfile`: detecting Guix no longer spawns an interactive shell.
 
-## [1.0.0] - 2026-12-18
+## [1.0.0] - 2026-12-18 (dsh-glance pre-split)
 
 ### Added
 
