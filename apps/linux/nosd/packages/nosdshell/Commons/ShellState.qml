@@ -223,7 +223,7 @@ Singleton {
           barVisible: BarService.isVisible,
           openedPanel: PanelService.openedPanel?.objectName || "",
           lockScreenActive: PanelService.lockScreen?.active || false,
-          wallpapers: WallpaperService.getWallpapersEffectiveMap(),
+          wallpapers: WallpaperUi.getWallpapersEffectiveMap(),
           desktopWidgetsEditMode: DesktopWidgetRegistry.editMode || false,
           // Live NStateMachine phases (panel lifecycles, countdowns) — the
           // machine-readable counterpart of the flag projections above.

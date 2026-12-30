@@ -22,8 +22,8 @@ ColumnLayout {
       previewCachedPath = "";
       return;
     }
-    if (ImageCacheService.initialized) {
-      ImageCacheService.getLarge(selectedWallpaper, Screen.width, Screen.height, function (path, success) {
+    if (ImagingUi.initialized) {
+      ImagingUi.getLarge(selectedWallpaper, Screen.width, Screen.height, function (path, success) {
         if (root)
           root.previewCachedPath = success ? path : selectedWallpaper;
       });
@@ -114,8 +114,8 @@ ColumnLayout {
             Layout.preferredHeight: baseHeight
 
             Component.onCompleted: {
-              if (ImageCacheService.initialized) {
-                ImageCacheService.getThumbnail(modelData, function (path, success) {
+              if (ImagingUi.initialized) {
+                ImagingUi.getThumbnail(modelData, function (path, success) {
                   if (thumbDelegate)
                     thumbDelegate.cachedPath = success ? path : modelData;
                 });
@@ -306,8 +306,8 @@ ColumnLayout {
       filteredWallpapers = [];
       return;
     }
-    if (typeof WallpaperService !== "undefined" && WallpaperService.getWallpapersList) {
-      var wallpapers = WallpaperService.getWallpapersList(Screen.name);
+    if (typeof WallpaperUi !== "undefined" && WallpaperUi.getWallpapersList) {
+      var wallpapers = WallpaperUi.getWallpapersList(Screen.name);
       wallpapersList = wallpapers;
       updateFilteredWallpapers();
       if (wallpapersList.length > 0 && selectedWallpaper === "") {
@@ -319,8 +319,8 @@ ColumnLayout {
   }
 
   function readDirectoryImages(directoryPath) {
-    // Build find command args dynamically from ImageCacheService filters
-    var filters = ImageCacheService.imageFilters;
+    // Build find command args dynamically from ImagingUi filters
+    var filters = ImagingUi.imageFilters;
     var findArgs = ["find", directoryPath, "-type", "f", "("];
     for (var i = 0; i < filters.length; i++) {
       if (i > 0) {
@@ -339,15 +339,15 @@ ColumnLayout {
     if (typeof Settings !== "undefined" && Settings.data && Settings.data.wallpaper) {
       Settings.data.wallpaper.directory = selectedDirectory;
     }
-    if (typeof WallpaperService !== "undefined" && WallpaperService.refreshWallpapersList) {
-      WallpaperService.refreshWallpapersList();
+    if (typeof WallpaperUi !== "undefined" && WallpaperUi.refreshWallpapersList) {
+      WallpaperUi.refreshWallpapersList();
     }
     Qt.callLater(refreshWallpapers);
   }
 
   Connections {
-    target: WallpaperService
-    enabled: typeof WallpaperService !== "undefined"
+    target: WallpaperUi
+    enabled: typeof WallpaperUi !== "undefined"
     function onWallpaperListChanged(screenName, count) {
       if (screenName === Screen.name) {
         Qt.callLater(refreshWallpapers);
@@ -369,8 +369,8 @@ ColumnLayout {
     } else {
       selectedDirectory = Quickshell.env("HOME") + "/Pictures/Wallpapers";
     }
-    if (typeof WallpaperService !== "undefined" && WallpaperService.currentWallpaper) {
-      selectedWallpaper = WallpaperService.currentWallpaper;
+    if (typeof WallpaperUi !== "undefined" && WallpaperUi.currentWallpaper) {
+      selectedWallpaper = WallpaperUi.currentWallpaper;
     }
     initialRefreshTimer.start();
   }

@@ -10,6 +10,7 @@ pub mod compositor;
 pub mod ctl;
 pub mod hardware;
 pub mod hub;
+pub mod imaging;
 pub mod json;
 pub mod network;
 pub mod rpc;

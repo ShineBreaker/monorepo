@@ -138,11 +138,8 @@ Singleton {
       updateNotificationServer();
     }
 
-    // Publish the row-side reference test to ImageCacheService, which owns every
-    // unlink in the notification cache directory (releaseNotificationImage): it
-    // keeps a PNG while a history row or a live popup renders it, and adds its
-    // own in-flight requests to that answer.
-    ImageCacheService.notificationCacheInUse = path => root.isCachedImageInUse(path);
+    // 缓存文件释放前的行引用门控由本单例的 releaseCachedImage /
+    // isCachedImageInUse 负责，daemon 仅执行 release RPC。
 
     // Load state from ShellState
     Qt.callLater(() => {
@@ -636,7 +633,7 @@ Singleton {
     if (!isImageUri && !isTempFile)
     return;
 
-    ImageCacheService.getNotificationIcon(path, appName, summary, function (cachedPath, success) {
+    ImagingUi.getNotificationIcon(path, appName, summary, function (cachedPath, success) {
     if (success && cachedPath) {
     updateImagePath(notificationId, "file://" + cachedPath);
   }
@@ -687,19 +684,24 @@ Singleton {
     // that happened to introduce it leaves the history blanked the image of
     // every other row still referencing it: the delegate then loaded a missing
     // file and Qt logged "QML QQuickImage: Cannot open" again on each of its
-    // rebuilds. ImageCacheService.releaseNotificationImage keeps the file while
+    // rebuilds. ImagingUi.releaseNotificationImage keeps the file while
     // another history row, a live popup or an in-flight cache request needs it
     // and is the only code that unlinks one.
     function releaseCachedImage(cachedImage) {
-    ImageCacheService.releaseNotificationImage(cachedImageToPath(cachedImage));
+    const path = cachedImageToPath(cachedImage);
+    if (!path || !isCachedNotificationImage(cachedImage))
+    return;
+    if (isCachedImageInUse(path))
+    return;
+    ImagingUi.releaseNotificationImage(path);
   }
 
     function cachedImageToPath(cachedImage) {
-    return ImageCacheService.notificationPath(cachedImage);
+    return ImagingUi.notificationPath(cachedImage);
   }
 
     // True while a history row or a live popup still renders this cached PNG.
-    // Only the rows answer here: ImageCacheService adds its own in-flight
+    // Only the rows answer here: ImagingUi adds its own in-flight
     // requests and decides the unlink (releaseNotificationImage).
     function isCachedImageInUse(cachedPath) {
     cachedPath = cachedImageToPath(cachedPath);
@@ -763,7 +765,7 @@ Singleton {
     onLoadFailed: error => {
     if (error === 2)
     writeAdapter();
-    staleCacheSweep.running = true;
+    ImagingUi.pruneNotifications([], null);
   }
 
     JsonAdapter {
@@ -778,29 +780,6 @@ Singleton {
     onTriggered: performSaveHistory()
   }
 
-    // Age-based cache sweep for the notification cache directory. It lives here,
-    // not in ImageCacheService's generic prune, because the rows below are what
-    // decide whether a PNG is still needed: a history entry persists across
-    // sessions and keeps rendering its cached image, so a PNG older than the
-    // cache age limit with a row behind it must survive, while a stale file no
-    // row references (dropped write, crash, trimmed row) is still swept. Runs
-    // after the history is loaded so the references are known.
-    Process {
-    id: staleCacheSweep
-    command: ["find", ImageCacheService.notificationsDir, "-type", "f", "-mtime", "+15", "-print"]
-    stdout: StdioCollector {
-    id: staleCacheOutput
-    waitForEnd: true
-  }
-    onExited: function (exitCode) {
-    if (exitCode !== 0)
-    return;
-    const stale = staleCacheOutput.text.split("\n");
-    for (const path of stale) {
-    releaseCachedImage(path);
-  }
-  }
-  }
 
     function saveHistory() {
     saveTimer.restart();
@@ -824,30 +803,23 @@ Singleton {
 
     function loadHistory() {
     // Cached notification images are persisted across sessions, so a row can
-    // outlive its PNG (cache cleared, image rewritten, last consumer released).
-    // Such a path must not stay on the row: the delegate would load a dead file
-    // and Qt would log "Cannot open" on every rebuild. The files are verified
-    // asynchronously right after the model is rebuilt.
-    const unverified = {};
-    const unverifiedPaths = [];
+    // outlive its PNG. Parse rows locally, let daemon prune stale orphans and
+    // verify protected paths first, then publish rows with dead paths already
+    // replaced by the original image (no delegate ever loads a missing file).
+    const parsed = [];
+    const protectedPaths = [];
     try {
-    historyModel.clear();
     for (const item of adapter.notifications || []) {
     const time = new Date(item.timestamp);
-
-    // Use the cached image if it exists and starts with file://, otherwise use originalImage
     let cachedImage = item.cachedImage || "";
     if (!cachedImage || (!cachedImage.startsWith("file://") && !cachedImage.startsWith("/"))) {
     cachedImage = item.originalImage || "";
-  } else if (isCachedNotificationImage(cachedImage)) {
+    } else if (isCachedNotificationImage(cachedImage)) {
     const cachedPath = cachedImageToPath(cachedImage);
-    if (!unverified[cachedPath]) {
-    unverified[cachedPath] = true;
-    unverifiedPaths.push(cachedPath);
+    if (protectedPaths.indexOf(cachedPath) < 0)
+    protectedPaths.push(cachedPath);
   }
-  }
-
-    historyModel.append({
+    parsed.push({
     "id": item.id || "",
     "summary": item.summary || "",
     "summaryMarkdown": processNotificationMarkdown(item.summary || ""),
@@ -865,57 +837,42 @@ Singleton {
   } catch (e) {
     Logger.e("Notifications", "Load failed:", e);
   }
-    if (unverifiedPaths.length > 0)
-    verifyHistoryCachedImages(unverifiedPaths);
-    staleCacheSweep.running = true;
+    ImagingUi.pruneNotifications(protectedPaths, function (missingPaths) {
+    const missing = {};
+    for (const path of missingPaths || [])
+    missing[cachedImageToPath(path)] = true;
+    root.populateHistory(parsed, missing);
+  });
   }
 
     function isCachedNotificationImage(cachedImage) {
     const path = cachedImageToPath(cachedImage);
-    return path.startsWith(cachedImageToPath(ImageCacheService.notificationsDir));
+    return path.startsWith(cachedImageToPath(ImagingUi.notificationsDir));
   }
 
-    // One `sh` process answers for every row: a full history holds maxHistory
-    // entries, and one helper process per file would flood the utility queue at
-    // boot. Paths travel as arguments, so no shell quoting is involved.
-    function verifyHistoryCachedImages(paths) {
-    const args = ["sh", "-c", "for p in \"$@\"; do [ -f \"$p\" ] || printf '%s\\n' \"$p\"; done", "sh"];
-    for (const path of paths)
-    args.push(path);
-    const processString = `
-      import QtQuick
-      import Quickshell.Io
-      Process {
-        command: ${JSON.stringify(args)}
-        stdout: StdioCollector { waitForEnd: true }
-        stderr: StdioCollector { waitForEnd: true }
-      }
-    `;
-
-    const processObject = Qt.createQmlObject(processString, root, "VerifyHistoryCachedImages");
-    processObject.exited.connect(function (exitCode) {
-    if (exitCode === 0)
-    root.dropMissingCachedImages(processObject.stdout.text.split("\n"));
-    processObject.destroy();
-  });
-    processObject.running = true;
-  }
-
-    // A cached image whose file is gone falls back to what the notification
-    // originally carried (or to no image), and the corrected row is persisted so
-    // the dead path does not come back on the next start.
-    function dropMissingCachedImages(missingPaths) {
+    function populateHistory(parsed, missing) {
+    historyModel.clear();
     let changed = false;
-    for (const path of missingPaths) {
-    if (!path)
-    continue;
-    for (var i = 0; i < historyModel.count; i++) {
-    const row = historyModel.get(i);
-    if (cachedImageToPath(row.cachedImage) !== path)
-    continue;
-    historyModel.setProperty(i, "cachedImage", row.originalImage || "");
+    for (const row of parsed) {
+    let cachedImage = row.cachedImage;
+    if (cachedImage && isCachedNotificationImage(cachedImage) && missing[cachedImageToPath(cachedImage)]) {
+    cachedImage = row.originalImage || "";
     changed = true;
   }
+    historyModel.append({
+    "id": row.id,
+    "summary": row.summary,
+    "summaryMarkdown": row.summaryMarkdown,
+    "body": row.body,
+    "bodyMarkdown": row.bodyMarkdown,
+    "appName": row.appName,
+    "urgency": row.urgency,
+    "timestamp": row.timestamp,
+    "originalImage": row.originalImage,
+    "cachedImage": cachedImage,
+    "actionsJson": row.actionsJson,
+    "originalId": row.originalId
+  });
   }
     if (changed)
     saveHistory();

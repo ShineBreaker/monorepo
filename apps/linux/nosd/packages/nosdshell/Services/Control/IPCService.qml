@@ -612,8 +612,8 @@ Singleton {
     }
     function setGenerationMethod(method: string) {
       var valid = false;
-      for (var i = 0; i < TemplateProcessor.schemeTypes.length; i++) {
-        if (TemplateProcessor.schemeTypes[i].key === method) {
+      for (var i = 0; i < ThemeUi.schemeTypes.length; i++) {
+        if (ThemeUi.schemeTypes[i].key === method) {
           valid = true;
           break;
         }
@@ -770,23 +770,23 @@ Singleton {
         if (!screen || screen === "all" || screen.trim().length === 0) {
           screen = undefined;
         }
-        WallpaperService.setRandomWallpaper(screen);
+        WallpaperUi.setRandomWallpaper(screen);
       }
     }
 
     function get(screen: string): string {
       if (screen === "all" || screen === "") {
         if (Quickshell.screens.length > 1) {
-          return JSON.stringify(WallpaperService.getWallpapersEffectiveMap());
+          return JSON.stringify(WallpaperUi.getWallpapersEffectiveMap());
         }
-        return WallpaperService.getWallpaper(Quickshell.screens[0].name) ?? "";
+        return WallpaperUi.getWallpaper(Quickshell.screens[0].name) ?? "";
       } else {
         var found = Quickshell.screens.find(s => s.name === screen);
         if (!found) {
           Logger.w("IPC", "wallpaper get: unknown screen: " + screen);
           return "";
         }
-        return WallpaperService.getWallpaper(screen) ?? "";
+        return WallpaperUi.getWallpaper(screen) ?? "";
       }
     }
 
@@ -794,11 +794,11 @@ Singleton {
       if (screen === "all" || screen === "") {
         screen = undefined;
       }
-      WallpaperService.changeWallpaper(path, screen);
+      WallpaperUi.changeWallpaper(path, screen);
     }
 
     function refresh() {
-      WallpaperService.refreshWallpapersList();
+      WallpaperUi.refreshWallpapersList();
     }
 
     function toggleAutomation() {

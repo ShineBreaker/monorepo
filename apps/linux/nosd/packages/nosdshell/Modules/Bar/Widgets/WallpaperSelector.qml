@@ -76,7 +76,7 @@ NIconButton {
       PanelService.closeContextMenu(screen);
 
       if (action === "random-wallpaper") {
-        WallpaperService.setRandomWallpaper();
+        WallpaperUi.setRandomWallpaper();
       } else if (action === "widget-settings") {
         BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
       }

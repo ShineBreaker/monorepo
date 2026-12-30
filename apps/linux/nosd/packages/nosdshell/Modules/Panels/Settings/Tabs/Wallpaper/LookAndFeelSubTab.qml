@@ -20,7 +20,7 @@ ColumnLayout {
     Layout.fillWidth: true
     NComboBox {
       label: I18n.tr("panels.wallpaper.look-feel-fill-mode-label")
-      model: WallpaperService.fillModeModel
+      model: WallpaperUi.fillModeModel
       currentKey: Settings.data.wallpaper.fillMode
       onSelected: key => Settings.data.wallpaper.fillMode = key
       defaultValue: Settings.getDefaultValue("wallpaper.fillMode")
@@ -59,7 +59,7 @@ ColumnLayout {
     Layout.fillWidth: true
 
     Repeater {
-      model: WallpaperService.allTransitions
+      model: WallpaperUi.allTransitions
 
       NCheckbox {
         required property string modelData

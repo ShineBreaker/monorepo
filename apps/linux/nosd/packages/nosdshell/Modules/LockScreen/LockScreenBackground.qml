@@ -13,7 +13,7 @@ Item {
 
   // Cached wallpaper path - exposed for parent components
   property string resolvedWallpaperPath: ""
-  // Pre-blurred variant produced by nosd-blur (empty until ready/unavailable)
+  // Pre-blurred variant produced by the daemon pre-blur cache (empty until ready/unavailable)
   property string resolvedBlurredPath: ""
   readonly property bool usePreBlurred: resolvedBlurredPath !== "" && Settings.data.general.lockScreenBlur > 0 && !PerformanceModeState.performanceMode
   property color tintColor: Colors.veilWallpaper
@@ -41,7 +41,7 @@ Item {
 
   // Listen for wallpaper changes
   Connections {
-    target: WallpaperService
+    target: WallpaperUi
     function onWallpaperChanged(screenName, path) {
       if (screen && screenName === screen.name) {
         Qt.callLater(requestCachedWallpaper);
@@ -68,19 +68,19 @@ Item {
       return;
     }
 
-    const originalPath = WallpaperService.getWallpaper(screen.name) || "";
+    const originalPath = WallpaperUi.getWallpaper(screen.name) || "";
     if (originalPath === "") {
       resolvedWallpaperPath = "";
       return;
     }
 
     // Handle solid color paths
-    if (WallpaperService.isSolidColorPath(originalPath)) {
+    if (WallpaperUi.isSolidColorPath(originalPath)) {
       resolvedWallpaperPath = "";
       return;
     }
 
-    if (!ImageCacheService || !ImageCacheService.initialized) {
+    if (!ImagingUi || !ImagingUi.initialized) {
       // Fallback to original if services not ready
       resolvedWallpaperPath = originalPath;
       return;
@@ -99,7 +99,7 @@ Item {
     // on unlock). Capture root: after destruction the reference reads null, so stale
     // callbacks bail out instead of writing to the read-only global object.
     const self = root;
-    ImageCacheService.getLarge(originalPath, targetWidth, targetHeight, function (cachedPath, success) {
+    ImagingUi.getLarge(originalPath, targetWidth, targetHeight, function (cachedPath, success) {
       if (!self) {
         return;
       }
@@ -112,8 +112,8 @@ Item {
     });
 
     // Pre-blurred variant replaces the live MultiEffect blur when available
-    if (ImageCacheService.blurToolAvailable && Settings.data.general.lockScreenBlur > 0 && !PerformanceModeState.performanceMode) {
-      ImageCacheService.getBlurred(originalPath, targetWidth, targetHeight, function (cachedPath, success) {
+    if (ImagingUi.blurToolAvailable && Settings.data.general.lockScreenBlur > 0 && !PerformanceModeState.performanceMode) {
+      ImagingUi.getBlurred(originalPath, targetWidth, targetHeight, function (cachedPath, success) {
         if (!self || !success) {
           return;
         }
@@ -137,7 +137,7 @@ Item {
     anchors.fill: parent
     fillMode: Image.PreserveAspectCrop
     source: resolvedWallpaperPath
-    sourceSize: screen ? ImageCacheService.wallpaperDecodeSize(screen.name, width, height) : Qt.size(0, 0)
+    sourceSize: screen ? ImagingUi.wallpaperDecodeSize(screen.name, width, height) : Qt.size(0, 0)
     cache: false
     smooth: true
     mipmap: false
@@ -159,7 +159,7 @@ Item {
     }
   }
 
-  // Pre-blurred wallpaper (nosd-blur output, exact screen size) - no live blur needed
+  // Pre-blurred wallpaper (daemon pre-blur output, exact screen size) - no live blur needed
   Image {
     id: blurredBgImage
     visible: root.usePreBlurred && status === Image.Ready && Settings.data.wallpaper.enabled && !Settings.data.wallpaper.useSolidColor

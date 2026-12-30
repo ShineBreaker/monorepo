@@ -760,10 +760,10 @@ Noctalia 卡片的对应关系：
 - 缩略图 16:9、宽 160，间距 10，横向滚动。
   - 滚动有三条路：纵向滚轮与触摸板横滚都映射到 `contentX`（`motionProgramScroll` 过渡）；条两端各叠一枚圆形翻页按钮（`chevron-left/right`，`overlay("field")` 底 + `borderShell` 描边，悬停 `hover` 洗色），只在对应方向还有内容时出现，点击滚动近一屏宽并留下首尾缩略图作参照；直接拖动仍然可用。
   - 当前壁纸：外圈 2 px `accent` 描边。
-  - 悬停的缩略图：底缘内叠出"浅色""深色""两者"三个按钮（胶囊形与尺寸同 §3.5.4，但配色走 §1.5 的壁纸令牌：`veilWallpaper`×0.6 底（悬停 0.8）+ `onWallpaper` 字，因为照片是任意底色，随主题的 `overlay`/`onShell` 在亮色壁纸上会洗没），分别写入亮、暗、两个外观槽位。按钮按固定槽位标注而不是"当前/另一外观"，免得读者先回忆当前是哪种模式；悬停才出现的行不占条带高度（放进缩略图下方会被 `clip` 截断）。原版的三个按钮是"仅桌面""仅锁屏""都设置"。本 shell 没有单独的锁屏壁纸：`LockScreenBackground` 复用桌面壁纸的预模糊缓存，`WallpaperService.changeWallpaper` 只区分 `"light"` 和 `"dark"` 两个外观（`WallpaperService.qml:422-424`），所以三个按钮对应亮、暗两个外观，结构与原版一致。以后加入单独的锁屏壁纸时，再改回原版的三个按钮。
+  - 悬停的缩略图：底缘内叠出"浅色""深色""两者"三个按钮（胶囊形与尺寸同 §3.5.4，但配色走 §1.5 的壁纸令牌：`veilWallpaper`×0.6 底（悬停 0.8）+ `onWallpaper` 字，因为照片是任意底色，随主题的 `overlay`/`onShell` 在亮色壁纸上会洗没），分别写入亮、暗、两个外观槽位。按钮按固定槽位标注而不是"当前/另一外观"，免得读者先回忆当前是哪种模式；悬停才出现的行不占条带高度（放进缩略图下方会被 `clip` 截断）。原版的三个按钮是"仅桌面""仅锁屏""都设置"。本 shell 没有单独的锁屏壁纸：`LockScreenBackground` 复用桌面壁纸的预模糊缓存，`WallpaperUi.changeWallpaper` 只区分 `"light"` 和 `"dark"` 两个外观（`WallpaperUi.qml:422-424`），所以三个按钮对应亮、暗两个外观，结构与原版一致。以后加入单独的锁屏壁纸时，再改回原版的三个按钮。
 - 顶部一行（目录、Wallhaven 来源、搜索）按 §3.5.4 的控件样式绘制。
-  - 右侧的调色盘按钮打开取色器，选色后走 `WallpaperService.setSolidColor` 切换到纯色壁纸（`wallpaper.solidColor` + `useSolidColor`）；纯色生效时按钮按选中态着色。
-- 本地缩略图左上角有收藏星标：悬停或已收藏时可见，点击走 `WallpaperService.toggleFavorite`；收藏项排在列表最前（上游 `a08ff3619` 的同名行为）。Wallhaven 项不显示星标，其 path 是远程缩略图 URL，不是本地壁纸。
+  - 右侧的调色盘按钮打开取色器，选色后走 `WallpaperUi.setSolidColor` 切换到纯色壁纸（`wallpaper.solidColor` + `useSolidColor`）；纯色生效时按钮按选中态着色。
+- 本地缩略图左上角有收藏星标：悬停或已收藏时可见，点击走 `WallpaperUi.toggleFavorite`；收藏项排在列表最前（上游 `a08ff3619` 的同名行为）。Wallhaven 项不显示星标，其 path 是远程缩略图 URL，不是本地壁纸。
 
 ### 3.11 对话框（DDialog）
 
@@ -803,7 +803,7 @@ Noctalia 卡片的对应关系：
 - 命令行：`nosd-blur <src> <dst> --width W --height H [--sigma S]`。
   - 处理流程：先按 cover 方式缩放并居中裁切，再做三次 box blur 近似高斯模糊，最后写出 PNG 或 JPEG。
   - 进程退出码 0 表示成功。
-- 调用方式：由 `ImageCacheService` 调用。
+- 调用方式：由 `ImagingUi` 调用。
   - 缓存键是源路径、修改时间、尺寸和 sigma 的哈希；缓存目录为 `Settings.cacheDir + "blur/"`。
   - 找不到 `nosd-blur` 时，退回 `MultiEffect` 实时模糊，并输出一次警告日志。
 - sigma：默认取屏幕短边的 3%（1080p 约为 32）〔派生〕。`wallpaper.blurSigma`（默认 0，表示自动）为正数时改用这个固定值〔演进〕。deepin 原版 `image-blur-helper` 的参数不在参考仓库里。
@@ -840,7 +840,7 @@ Noctalia 卡片的对应关系：
   - 浅色：强调色相同；`mSurface #F8F8F8`、`mOnSurface #303030`、`mSurfaceVariant #EBEBEB`、`mOnSurfaceVariant #6B6B6B`、`mOutline #D5D5D5`、`mShadow #000000`。
   - 方案中的颜色一律不透明，因为 GTK、终端等模板要直接使用这些颜色，尚未改造的组件也会把 `mSurfaceVariant` 当作实色来画。DDE 的半透明表面只从 §1.2 和 §1.3 的令牌获得。
 - **表面令牌读取配色方案的表面角色**〔演进：原来只看明暗模式〕：蒙版取 `mSurface`，弹出层取 `mSurfaceVariant`，描边取 `mOutline`，外壳前景和叠加阶梯取 `mOnSurface`，`alert` 取 `mError`，禁用文字按 MD3 规则取 `onSurface` × 0.38。切换方案或用壁纸取色时，表面色调、文字色相、状态层和错误色都随方案变化。Deepin 方案的这些角色特意设成 DDE 15 的值（`#181818`、`#2A2A2A`、`#3A3A3A`、`#FFFFFF`、`#F9704F`），所以默认观感不变。以下颜色固定，不随方案变化：壁纸面的恒白阶梯、强制使用相反形态时瞬时面的经典值、浅色菜单的固定浅色调色板（`popupLight*`）、分隔槽的一对刻线，以及下一条的强调色覆盖。
-- **`ui.accentOverride`**（默认空）〔演进〕：值为合法颜色时，`Color.mPrimary`、`mSecondary`、`mTertiary`、`mHover` 四个强调色角色都取这个颜色，对应的 `mOn*` 按它的亮度取白色或 `#303030`。`accent`、`accentAlt`、`accentAction`、`onPrimary` 是这些 `m*` 角色的别名，所以直接读 `mPrimary` 的组件（进度环、滑块、勾选态）也会跟着变。`mError` 和表面类令牌不受影响。`TemplateProcessor` 同时把该覆盖色通过 `--accent-override` 透传给 `nosd-theme`，使 GTK3/GTK4/Kvantum 等模板输出同步跟随。设置页"当前方案"的预览条显示生效的颜色（即覆盖色），各方案的候选色板仍显示方案自带的颜色。
+- **`ui.accentOverride`**（默认空）〔演进〕：值为合法颜色时，`Color.mPrimary`、`mSecondary`、`mTertiary`、`mHover` 四个强调色角色都取这个颜色，对应的 `mOn*` 按它的亮度取白色或 `#303030`。`accent`、`accentAlt`、`accentAction`、`onPrimary` 是这些 `m*` 角色的别名，所以直接读 `mPrimary` 的组件（进度环、滑块、勾选态）也会跟着变。`mError` 和表面类令牌不受影响。`ThemeUi` 同时把该覆盖色通过 `--accent-override` 透传给 `nosd-theme`，使 GTK3/GTK4/Kvantum 等模板输出同步跟随。设置页"当前方案"的预览条显示生效的颜色（即覆盖色），各方案的候选色板仍显示方案自带的颜色。
 - 模板功能（GTK、终端等配色文件的生成）照常使用当前方案的完整颜色。
 
 ---

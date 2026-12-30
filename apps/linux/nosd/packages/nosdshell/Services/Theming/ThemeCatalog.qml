@@ -1,5 +1,6 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -82,9 +83,7 @@ Singleton {
     return null;
   }
 
-  // 收集全部需要探测的 (id, bins, paths)，生成一个 sh 脚本一次跑完：
-  // 每个 id 打印一行 "id=1" 或 "id=0"。探测结果变化时（用户新装了
-  // 应用）界面与渲染管线随 installedMap 的赋值一起刷新。
+  // 收集全部需要探测的 (id, bins, paths)，交给 daemon 一次完成 PATH/home 探测。
   function detectInstalledTemplates() {
     var probes = [];
     var i;
@@ -92,7 +91,7 @@ Singleton {
       if (!entry || entry.systemTarget)
         return;
       if (["discord", "code"].indexOf(entry.id) >= 0)
-        return; // 客户端制探测，ProgramCheckerService 负责
+        return;
       var d = detectOf(entry);
       if (!d)
         return;
@@ -110,39 +109,31 @@ Singleton {
       collect(applications[i]);
     for (i = 0; i < communityApps.length; i++)
       collect(communityApps[i]);
-
-    var parts = [];
-    for (i = 0; i < probes.length; i++) {
-      var p = probes[i];
-      var checks = [];
-      for (var b = 0; b < p.bins.length; b++) {
-        checks.push("command -v " + p.bins[b] + " >/dev/null 2>&1");
-      }
-      for (var q = 0; q < p.paths.length; q++) {
-        checks.push("[ -e \"$HOME/" + p.paths[q] + "\" ]");
-      }
-      if (checks.length === 0)
-        continue;
-      parts.push("if " + checks.join(" || ") + "; then echo '" + p.id + "=1'; else echo '" + p.id + "=0'; fi");
+    if (!NosdCore.connected) {
+      root.installedMap = {};
+      return;
     }
-    installProbeProcess.command = ["sh", "-c", parts.join("; ")];
-    installProbeProcess.running = true;
+    NosdCore.call("theme.detect_installed", {
+      "probes": probes
+    }, function (ok, result, error) {
+      if (!ok || !result) {
+        if (error)
+          Logger.w("ThemeCatalog", "install detection failed: " + error);
+        return;
+      }
+      root.installedMap = result;
+      Logger.d("ThemeCatalog", "install detection done:", Object.keys(result).length, "entries probed");
+    });
   }
 
-  Process {
-    id: installProbeProcess
-    running: false
-    stdout: StdioCollector {}
-    onExited: {
-      var map = {};
-      var lines = stdout.text.trim().split("\n");
-      for (var i = 0; i < lines.length; i++) {
-        var kv = lines[i].split("=");
-        if (kv.length === 2)
-          map[kv[0]] = (kv[1].trim() === "1");
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (NosdCore.connected) {
+        root.detectInstalledTemplates();
+        if (Settings.data.templates.enableUserTheming)
+          root.writeUserTemplatesToml();
       }
-      root.installedMap = map;
-      Logger.d("TemplateRegistry", "install detection done:", Object.keys(map).length, "entries probed");
     }
   }
 
@@ -168,125 +159,22 @@ Singleton {
       try {
         var doc = JSON.parse(text());
         root.communityApps = doc.apps || [];
-        Logger.i("TemplateRegistry", "community catalog loaded:", root.communityApps.length, "apps");
+        Logger.i("ThemeCatalog", "community catalog loaded:", root.communityApps.length, "apps");
         // catalog 到位后重跑一次探测，把社区应用纳入 installedMap
         root.detectInstalledTemplates();
       } catch (e) {
-        Logger.e("TemplateRegistry", "failed to parse community catalog:", e);
+        Logger.e("ThemeCatalog", "failed to parse community catalog:", e);
       }
     }
     onLoadFailed: function (error) {
-      Logger.w("TemplateRegistry", "community catalog not found:", error);
+      Logger.w("ThemeCatalog", "community catalog not found:", error);
     }
     Component.onCompleted: reload()
   }
 
-  // Rust helpers (tools/nosd-helpers): PATH install, else the in-tree
-  // release binary. Empty until the detector below finishes; the *Cmd
-  // builders below return null until then, and callers must tolerate it.
-  // There is no script fallback: the python helpers were removed once the
-  // Rust ports reached parity.
-  property string helpersBin: ""
-
-  function helperCmd(sub, args) {
-    if (root.helpersBin !== "")
-      return [root.helpersBin, sub].concat(args);
-    return null;
+  function resolvedCodeClientPaths(clientName) {
+    return NosdHelpers.resolvedCodeClientPaths(clientName);
   }
-  function gtkRefreshCmd(mode) {
-    return root.helperCmd("gtk-refresh", [mode]);
-  }
-  function kdeApplyCmd(scheme) {
-    return root.helperCmd("kde-apply-scheme", [scheme]);
-  }
-  function vscodeCmd(extensionsDir) {
-    return root.helperCmd("vscode-themes", [extensionsDir]);
-  }
-  function khalEventsCmd(startDate, duration) {
-    return root.helperCmd("khal-events", [startDate, duration]);
-  }
-  function edsCheckCmd() {
-    return root.helperCmd("eds-check", []);
-  }
-  function edsCalendarsCmd() {
-    return root.helperCmd("eds-calendars", []);
-  }
-  function edsEventsCmd(startTime, endTime) {
-    return root.helperCmd("eds-events", [startTime, endTime]);
-  }
-  // nosd-theme binary (tools/nosd-theme): PATH install, else the in-tree
-  // release binary. Empty until the detector below finishes.
-  property string themeBin: ""
-  // Command prefix for template-processor invocations: the Rust binary.
-  // Same CLI the python implementation had.
-  function themeProcessorCmd() {
-    return root.themeBin;
-  }
-  // Shell one-liners for template post_hook entries (evaluated at apply time).
-  function gtkRefreshHook(mode) {
-    return `${root.helpersBin} gtk-refresh ${mode}`;
-  }
-  // QML color -> "#rrggbb"，供 shell accent 生成器使用。
-  function colorToHex(c) {
-    const f = v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0");
-    return `#${f(c.r)}${f(c.g)}${f(c.b)}`;
-  }
-  // St（Cinnamon / GNOME Shell）取色注入：扫描已安装主题的 css，把含 accent
-  // 字面值的规则重声明到同目录的 nosd-accent.css，主题 css 末尾 @import 它。
-  // 只在用户目录安装下有意义（系统级 /usr 不可写），写不进去就保持静态。
-  function shellAccentHook(component) {
-    if (!root.themeBin)
-      return "true";
-    const home = Quickshell.env("HOME");
-    const accent = root.colorToHex(Colors.mPrimary);
-    return ["nosd", "nosd-dark"].map(theme => {
-      const dir = `${home}/.local/share/themes/${theme}/${component}`;
-      return `${root.themeBin} --shell-accent-out ${dir}/nosd-accent.css --theme-css ${dir}/${component}.css --accent ${accent}`;
-    }).join(" && ");
-  }
-  function kdeApplyHook(scheme) {
-    return `${root.helpersBin} kde-apply-scheme ${scheme}`;
-  }
-  // Shell one-liner for template-apply post_hook entries (evaluated at
-  // apply time): `nosd-helpers apply`.
-  function applyHook(app, mode) {
-    const tail = (mode !== undefined && mode !== "") ? ` ${mode}` : "";
-    return `${root.helpersBin} apply ${app}${tail}`;
-  }
-
-  Process {
-    id: helpersDetectProcess
-    command: ["sh", "-c", "command -v nosd-helpers || { for b in release debug; do p=\"" + Quickshell.shellDir + "/tools/nosd-helpers/target/\"$b\"/nosd-helpers\"; [ -x \"$p\" ] && printf '%s' \"$p\" && exit 0; done; }"]
-    running: true
-    stdout: StdioCollector {}
-    onExited: {
-      root.helpersBin = stdout.text.trim();
-      if (root.helpersBin !== "")
-        Logger.i("Theming", "nosd-helpers available:", root.helpersBin);
-      else
-        Logger.w("Theming", "nosd-helpers not found; theming helpers are unavailable");
-      codeResolverProcess.running = root.helpersBin !== "";
-      codiumResolverProcess.running = root.helpersBin !== "";
-    }
-  }
-
-  Process {
-    id: themeDetectProcess
-    command: ["sh", "-c", "command -v nosd-theme || { for b in release debug; do p=\"" + Quickshell.shellDir + "/tools/nosd-theme/target/\"$b\"/nosd-theme\"; [ -x \"$p\" ] && printf '%s' \"$p\" && exit 0; done; }"]
-    running: true
-    stdout: StdioCollector {}
-    onExited: {
-      root.themeBin = stdout.text.trim();
-      if (root.themeBin !== "")
-        Logger.i("Theming", "nosd-theme available:", root.themeBin);
-      else
-        Logger.w("Theming", "nosd-theme not found; template processing is unavailable");
-    }
-  }
-
-  // Dynamically resolved VSCode extension theme paths (all matching nosd extensions)
-  property var resolvedCodePaths: []
-  property var resolvedCodiumPaths: []
 
   // Terminal configurations (for wallpaper-based templates)
   // Each terminal must define a postHook that sets up config includes and triggers reload
@@ -297,7 +185,7 @@ Singleton {
       "templatePath": "terminal/foot",
       "predefinedTemplatePath": "terminal/foot-predefined",
       "outputPath": "~/.config/foot/themes/nosdshell",
-      "postHook": `${applyHook("foot")}`
+      "postHook": `${NosdHelpers.applyHook("foot")}`
     },
     {
       "id": "ghostty",
@@ -305,7 +193,7 @@ Singleton {
       "templatePath": "terminal/ghostty",
       "predefinedTemplatePath": "terminal/ghostty-predefined",
       "outputPath": "~/.config/ghostty/themes/nosdshell",
-      "postHook": `${applyHook("ghostty")}`
+      "postHook": `${NosdHelpers.applyHook("ghostty")}`
     },
     {
       "id": "kitty",
@@ -313,7 +201,7 @@ Singleton {
       "templatePath": "terminal/kitty.conf",
       "predefinedTemplatePath": "terminal/kitty-predefined.conf",
       "outputPath": "~/.config/kitty/themes/nosdshell.conf",
-      "postHook": `${applyHook("kitty")}`
+      "postHook": `${NosdHelpers.applyHook("kitty")}`
     },
     {
       "id": "alacritty",
@@ -321,7 +209,7 @@ Singleton {
       "templatePath": "terminal/alacritty.toml",
       "predefinedTemplatePath": "terminal/alacritty-predefined.toml",
       "outputPath": "~/.config/alacritty/themes/nosdshell.toml",
-      "postHook": `${applyHook("alacritty")}`
+      "postHook": `${NosdHelpers.applyHook("alacritty")}`
     },
     {
       "id": "wezterm",
@@ -329,7 +217,7 @@ Singleton {
       "templatePath": "terminal/wezterm.toml",
       "predefinedTemplatePath": "terminal/wezterm-predefined.toml",
       "outputPath": "~/.config/wezterm/colors/nosDshell.toml",
-      "postHook": `${applyHook("wezterm")}`
+      "postHook": `${NosdHelpers.applyHook("wezterm")}`
     },
     {
       "id": "starship",
@@ -337,7 +225,7 @@ Singleton {
       "templatePath": "terminal/starship.toml",
       "predefinedTemplatePath": "terminal/starship-predefined.toml",
       "outputPath": "~/.cache/nosdshell/starship-palette.toml",
-      "postHook": `${applyHook("starship")}`
+      "postHook": `${NosdHelpers.applyHook("starship")}`
     }
   ]
 
@@ -359,7 +247,7 @@ Singleton {
           "input": "gtk4.css"
         }
       ],
-      "postProcess": mode => root.gtkRefreshHook(mode)
+      "postProcess": mode => NosdHelpers.gtkRefreshHook(mode)
     },
     {
       "id": "qt",
@@ -505,7 +393,7 @@ Singleton {
           "postProcess": false
         }
       ],
-      "postProcess": () => root.shellAccentHook("cinnamon")
+      "postProcess": () => "@nosd-shell-accent cinnamon"
     },
     {
       "id": "shell-gnome",
@@ -522,7 +410,7 @@ Singleton {
           "postProcess": false
         }
       ],
-      "postProcess": () => root.shellAccentHook("gnome-shell")
+      "postProcess": () => "@nosd-shell-accent gnome-shell"
     },
     {
       "id": "kvantum-config",
@@ -551,7 +439,7 @@ Singleton {
           "path": "~/.local/share/color-schemes/nosd.colors"
         }
       ],
-      "postProcess": () => root.kdeApplyHook("nosd")
+      "postProcess": () => NosdHelpers.kdeApplyHook("nosd")
     },
     {
       "id": "fuzzel",
@@ -567,7 +455,7 @@ Singleton {
           "path": "~/.config/fuzzel/themes/nosdshell"
         }
       ],
-      "postProcess": () => `${applyHook("fuzzel")}`
+      "postProcess": () => `${NosdHelpers.applyHook("fuzzel")}`
     },
     {
       "id": "vicinae",
@@ -583,7 +471,7 @@ Singleton {
           "path": "~/.local/share/vicinae/themes/nosdshell.toml"
         }
       ],
-      "postProcess": () => `cp --update=none ${Quickshell.shellDir}/Assets/nosdshell.svg ~/.local/share/vicinae/themes/nosdshell.svg && ${applyHook("vicinae")}`
+      "postProcess": () => `cp --update=none ${Quickshell.shellDir}/Assets/nosdshell.svg ~/.local/share/vicinae/themes/nosdshell.svg && ${NosdHelpers.applyHook("vicinae")}`
     },
     {
       "id": "walker",
@@ -599,7 +487,7 @@ Singleton {
           "path": "~/.config/walker/themes/nosdshell/style.css"
         }
       ],
-      "postProcess": () => `${applyHook("walker")}`
+      "postProcess": () => `${NosdHelpers.applyHook("walker")}`
     },
     {
       "id": "pywalfox",
@@ -615,7 +503,7 @@ Singleton {
           "path": "~/.cache/wal/colors.json"
         }
       ],
-      "postProcess": mode => `${applyHook("pywalfox", mode)}`
+      "postProcess": mode => `${NosdHelpers.applyHook("pywalfox", mode)}`
     } // CONSOLIDATED DISCORD CLIENTS
     ,
     {
@@ -829,7 +717,7 @@ Singleton {
           "path": "~/.config/cava/themes/nosdshell"
         }
       ],
-      "postProcess": () => `${applyHook("cava")}`
+      "postProcess": () => `${NosdHelpers.applyHook("cava")}`
     },
     {
       "id": "yazi",
@@ -845,7 +733,7 @@ Singleton {
           "path": "~/.config/yazi/flavors/nosdshell.yazi/flavor.toml"
         }
       ],
-      "postProcess": () => `${applyHook("yazi")}`
+      "postProcess": () => `${NosdHelpers.applyHook("yazi")}`
     },
     {
       "id": "emacs",
@@ -880,7 +768,7 @@ Singleton {
           "path": "~/.config/labwc/themerc-override"
         }
       ],
-      "postProcess": () => `${applyHook("labwc")}`
+      "postProcess": () => `${NosdHelpers.applyHook("labwc")}`
     },
     {
       "id": "niri",
@@ -896,7 +784,7 @@ Singleton {
           "path": "~/.config/niri/nosdshell.kdl"
         }
       ],
-      "postProcess": () => `${applyHook("niri")}`
+      "postProcess": () => `${NosdHelpers.applyHook("niri")}`
     },
     {
       "id": "sway",
@@ -912,7 +800,7 @@ Singleton {
           "path": "~/.config/sway/nosdshell"
         }
       ],
-      "postProcess": () => `${applyHook("sway")}`
+      "postProcess": () => `${NosdHelpers.applyHook("sway")}`
     },
     {
       "id": "scroll",
@@ -928,7 +816,7 @@ Singleton {
           "path": "~/.config/scroll/nosdshell"
         }
       ],
-      "postProcess": () => `${applyHook("scroll")}`
+      "postProcess": () => `${NosdHelpers.applyHook("scroll")}`
     },
     {
       "id": "hyprland",
@@ -949,7 +837,7 @@ Singleton {
           "input": "hyprland.lua"
         },
       ],
-      "postProcess": () => `${applyHook("hyprland")}`
+      "postProcess": () => `${NosdHelpers.applyHook("hyprland")}`
     },
     {
       "id": "hyprtoolkit",
@@ -980,7 +868,7 @@ Singleton {
           "path": "~/.config/mango/nosdshell.conf"
         }
       ],
-      "postProcess": () => `${applyHook("mango")}`
+      "postProcess": () => `${NosdHelpers.applyHook("mango")}`
     },
     {
       "id": "btop",
@@ -996,7 +884,7 @@ Singleton {
           "path": "~/.config/btop/themes/nosdshell.theme"
         }
       ],
-      "postProcess": () => `${applyHook("btop")}`
+      "postProcess": () => `${NosdHelpers.applyHook("btop")}`
     },
     {
       "id": "zathura",
@@ -1012,7 +900,7 @@ Singleton {
           "path": "~/.config/zathura/nosdshellrc"
         }
       ],
-      "postProcess": () => `${applyHook("zathura")}`
+      "postProcess": () => `${NosdHelpers.applyHook("zathura")}`
     },
     {
       "id": "steam",
@@ -1030,94 +918,6 @@ Singleton {
       ]
     }
   ]
-
-  // Extract Discord clients for ProgramCheckerService compatibility
-  readonly property var discordClients: {
-    var clients = [];
-    var discordApp = applications.find(app => app.id === "discord");
-    if (discordApp && discordApp.clients) {
-      discordApp.clients.forEach(client => {
-        clients.push({
-                       "name": client.name,
-                       "configPath": client.path,
-                       "themePath": `${client.path}/themes/nosdshell.theme.css`
-                     });
-      });
-    }
-    return clients;
-  }
-
-  // Get resolved theme paths for a code client (returns array of all matching paths)
-  function resolvedCodeClientPaths(clientName) {
-    if (clientName === "code")
-      return resolvedCodePaths;
-    if (clientName === "codium")
-      return resolvedCodiumPaths;
-    return [];
-  }
-
-  // Extract Code clients for ProgramCheckerService compatibility
-  readonly property var codeClients: {
-    var clients = [];
-    var codeApp = applications.find(app => app.id === "code");
-    if (codeApp && codeApp.clients) {
-      codeApp.clients.forEach(client => {
-        // Extract base config directory from theme path
-        var themePath = client.path;
-        var baseConfigDir = "";
-        if (client.name === "code") {
-          // For VSCode: ~/.vscode/extensions/... -> ~/.vscode
-          baseConfigDir = "~/.vscode";
-        } else if (client.name === "codium") {
-          // For VSCodium: ~/.vscode-oss/extensions/... -> ~/.vscode-oss
-          baseConfigDir = "~/.vscode-oss";
-        }
-        clients.push({
-                       "name": client.name,
-                       "configPath": baseConfigDir,
-                       "themePath": "" // resolved dynamically via resolvedCodeClientPaths()
-                     });
-      });
-    }
-    return clients;
-  }
-
-  // Resolve VSCode extension paths dynamically (after helpers detection,
-  // so resolution is skipped when the Rust binary is unavailable)
-  Process {
-    id: codeResolverProcess
-    command: root.vscodeCmd("~/.vscode/extensions")
-    running: false
-    property var paths: []
-    stdout: SplitParser {
-      onRead: data => {
-        var line = data.trim();
-        if (line)
-          codeResolverProcess.paths.push(line);
-      }
-    }
-    onExited: {
-      root.resolvedCodePaths = paths;
-    }
-  }
-
-  Process {
-    id: codiumResolverProcess
-    command: root.vscodeCmd("~/.vscode-oss/extensions")
-    running: false
-    property var paths: []
-    stdout: SplitParser {
-      onRead: data => {
-        var line = data.trim();
-        if (line)
-          codiumResolverProcess.paths.push(line);
-      }
-    }
-    onExited: {
-      root.resolvedCodiumPaths = paths;
-    }
-  }
-  // Build user templates TOML content
   function buildUserTemplatesToml() {
     var lines = [];
     lines.push("[config]");
@@ -1141,56 +941,20 @@ Singleton {
     return lines.join("\n") + "\n";
   }
 
-  // Write user templates TOML file (moved from Theming)
+
   function writeUserTemplatesToml() {
-    var userConfigPath = Settings.configDir + "user-templates.toml";
-
-    // Check if file already exists
-    fileCheckProcess.command = ["test", "-s", userConfigPath];
-    fileCheckProcess.running = true;
-  }
-
-  function doWriteUserTemplatesToml() {
-    var userConfigPath = Settings.configDir + "user-templates.toml";
-    var configContent = buildUserTemplatesToml();
-    var userConfigPathEsc = userConfigPath.replace(/'/g, "'\\''");
-    var configDirEsc = Settings.configDir.replace(/'/g, "'\\''");
-
-    // Combine mkdir and write in a single script to avoid race condition
-    var script = `mkdir -p '${configDirEsc}' && cat > '${userConfigPathEsc}' << 'EOF'\n`;
-    script += configContent;
-    script += "EOF\n";
-    fileWriteProcess.command = ["sh", "-c", script];
-    fileWriteProcess.running = true;
-  }
-
-  // Process for checking if user templates file exists and is non-empty
-  Process {
-    id: fileCheckProcess
-    running: false
-
-    onExited: function (exitCode) {
-      if (exitCode === 0) {
-        // File exists and is non-empty, skip creation
-        Logger.d("TemplateRegistry", "User templates config already exists, skipping creation");
-      } else {
-        // File doesn't exist or is empty, create it
-        doWriteUserTemplatesToml();
+    if (!NosdCore.connected)
+      return;
+    NosdCore.call("theme.ensure_user_templates", {
+      "path": Settings.configDir + "user-templates.toml",
+      "content": buildUserTemplatesToml()
+    }, function (ok, result, error) {
+      if (!ok) {
+        Logger.e("ThemeCatalog", "Failed to write user templates config: " + (error || "unknown"));
+        return;
       }
-    }
-  }
-
-  // Process for writing user templates file with error reporting
-  Process {
-    id: fileWriteProcess
-    running: false
-
-    onExited: function (exitCode) {
-      if (exitCode === 0) {
-        Logger.d("TemplateRegistry", "User templates config written to:", Settings.configDir + "user-templates.toml");
-      } else {
-        Logger.e("TemplateRegistry", "Failed to write user templates config (exit code:", exitCode + ")");
-      }
-    }
+      if (result && result.written)
+        Logger.d("ThemeCatalog", "User templates config written to:", result.path);
+    });
   }
 }

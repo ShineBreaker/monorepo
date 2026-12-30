@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Services.Location
+import qs.Services.System
 import qs.Services.Theming
 
 Singleton {
@@ -93,7 +94,7 @@ Singleton {
     property string startTime: ""
     property string duration: ""
 
-    command: TemplateRegistry.khalEventsCmd(startTime, duration)
+    command: NosdHelpers.khalEventsCmd(startTime, duration)
 
     stdout: StdioCollector {
       onStreamFinished: {

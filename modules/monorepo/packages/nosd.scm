@@ -17,6 +17,7 @@
   #:use-module (guix build-system cargo)
   #:use-module (guix build-system cmake)
   #:use-module (guix build-system copy)
+  #:use-module (srfi srfi-1)
   #:use-module (gnu packages admin)
   #:use-module (gnu packages audio)
   #:use-module (gnu packages base)
@@ -205,6 +206,14 @@ wallpaper color extraction, Material tonal schemes and Matugen-compatible
 template rendering.")
     (license license:gpl3+)))
 
+(define nosd-daemon-cargo-inputs
+  (delete-duplicates
+   (append nosd-helpers-cargo-inputs
+           nosd-blur-cargo-inputs
+           nosd-theme-cargo-inputs)
+   eq?))
+
+
 (define-public nosd-daemon
   (package
     (name "nosd-daemon")
@@ -227,7 +236,9 @@ template rendering.")
                    (let ((out (assoc-ref outputs "out")))
                      (symlink "nosd-daemon"
                               (string-append out "/bin/nosdctl"))))))))
-    (inputs nosd-helpers-cargo-inputs)
+    ;; 成像/主题域需要 image + indexmap + toml 等已登记输入，
+    ;; 合并 helpers/blur/theme 三组并去掉重复包项。
+    (inputs nosd-daemon-cargo-inputs)
     (home-page "https://github.com/nosDshell/nosd")
     (synopsis "Core daemon and control CLI for nosDshell")
     (description

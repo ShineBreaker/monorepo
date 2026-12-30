@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Services.System
 import qs.Services.Theming
 import qs.Services.UI
 
@@ -24,10 +25,10 @@ Singleton {
   function pushSystemColorScheme() {
     if (!Settings.data.colorSchemes.syncGsettings)
       return;
-    if (TemplateProcessor.isTemplateEnabled("gtk"))
+    if (ThemeUi.isTemplateEnabled("gtk"))
       return;
     const mode = Settings.data.colorSchemes.darkMode ? "dark" : "light";
-    const cmd = TemplateRegistry.gtkRefreshCmd("--appearance-only");
+    const cmd = NosdHelpers.gtkRefreshCmd("--appearance-only");
     if (cmd)
       Quickshell.execDetached(cmd.concat([mode]));
     else

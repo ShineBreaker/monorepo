@@ -101,7 +101,7 @@ layer-rule {
 // (nosdshell:*) are invisible input-capture planes by convention.
 layer-rule {
   match namespace="^nosdshell:"
-  match namespace="^nosdshell-(wallpaper|overview|bar-content|bar-exclusion|bar-trigger|screen-detector|image-cache-renderer|fade-overlay|session-menu|setup-wizard)(-.*)?$"
+  match namespace="^nosdshell-(wallpaper|overview|bar-content|bar-exclusion|bar-trigger|screen-detector|fade-overlay|session-menu|setup-wizard)(-.*)?$"
   background-effect {
     blur false
   }

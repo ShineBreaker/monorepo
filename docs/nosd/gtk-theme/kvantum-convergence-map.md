@@ -182,7 +182,7 @@ GTK 实测值取自 `nosd/gtk-3.0/gtk.css`（浅色；深色同值）。
 ## 四、三条结构性前置（不做则改色不生效）
 
 1. **tpl 占位符要从 2 个扩到 ~15 个**。当前只有 `primary`（×41）与 `primary_container`（×8）。按 §2.2 至少需要新增：`surface`、`surface_container_low`、`surface_container`、`surface_container_high`、`on_surface`、`on_surface_variant`、`outline`、`outline_variant`、`on_primary`、`error`、`shadow`、`tertiary`、`secondary`。
-2. **kvconfig 不在模板管线**。`TemplateRegistry.qml` 的 `kvantum` 条目只渲染 `kvantum-nosd.svg` → `~/.config/Kvantum/nosd/nosd.svg`；`nosd.kvconfig` 由 `make install-kvantum` 装到 `$PREFIX/share/Kvantum/nosd/`，**5 处 `text.focus.color=#0c458e` 永远停在旧 accent**。两条路：
+2. **kvconfig 不在模板管线**。`ThemeCatalog.qml` 的 `kvantum` 条目只渲染 `kvantum-nosd.svg` → `~/.config/Kvantum/nosd/nosd.svg`；`nosd.kvconfig` 由 `make install-kvantum` 装到 `$PREFIX/share/Kvantum/nosd/`，**5 处 `text.focus.color=#0c458e` 永远停在旧 accent**。两条路：
    - **推荐**：给 kvconfig 也加一条模板输出（`~/.config/Kvantum/nosd/nosd.kvconfig`）。用户目录优先于系统目录——SVG 走同一目录已验证生效。
    - 最小改动：删掉这 5 处 accent 字面值，让 Kvantum 回落到 QPalette 的 `Highlight`。
 3. **单一 SVG 兼两模式**。`default` 占位符按当前模式解析，所以一份 SVG 就能同时服务浅深——但前提是 §2.2 的 `#222d32`（深色 titlebar）也换成 `surface`，否则深色模式下会出现「浅色按钮 + 深色标题栏」的割裂。

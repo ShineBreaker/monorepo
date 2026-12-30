@@ -12,7 +12,7 @@ import qs.Widgets
 // 未安装但支持的收进一个默认折叠的展开组（DESIGN §3.5.4 的"不折叠"
 // 规则在这里被覆盖：这不是藏配置项，而是把一张 100+ 项的清单按
 // 可用性分层，否则清单本身不可用）。安装判定走 PATH 里的可执行文件，
-// 无二进制的对象回落到 home 相对路径（TemplateRegistry 的探测）。
+// 无二进制的对象回落到 home 相对路径（ThemeCatalog 的探测）。
 ColumnLayout {
   id: root
   spacing: 0
@@ -35,13 +35,13 @@ ColumnLayout {
     return getDesc(paths.join("\n"));
   }
 
-  // Build a combined list of all available templates from TemplateRegistry, sorted alphabetically
+  // Build a combined list of all available templates from ThemeCatalog, sorted alphabetically
   readonly property var allTemplates: {
     var templates = [];
 
     // Add terminals with category "terminal"
-    for (var i = 0; i < TemplateRegistry.terminals.length; i++) {
-      var t = TemplateRegistry.terminals[i];
+    for (var i = 0; i < ThemeCatalog.terminals.length; i++) {
+      var t = ThemeCatalog.terminals[i];
       templates.push({
                        "id": t.id,
                        "name": t.name,
@@ -51,8 +51,8 @@ ColumnLayout {
     }
 
     // Add applications
-    for (var j = 0; j < TemplateRegistry.applications.length; j++) {
-      var app = TemplateRegistry.applications[j];
+    for (var j = 0; j < ThemeCatalog.applications.length; j++) {
+      var app = ThemeCatalog.applications[j];
       var path = "";
 
       // Determine path to show
@@ -69,11 +69,11 @@ ColumnLayout {
           var include = true;
 
           if (app.id === "discord") {
-            include = TemplateProcessor.isDiscordClientEnabled(client.name);
+            include = ThemeUi.isDiscordClientEnabled(client.name);
           } else if (app.id === "code") {
             // For code clients, resolve all theme paths dynamically (version-independent)
-            if (TemplateProcessor.isCodeClientEnabled(client.name)) {
-              var resolvedPaths = TemplateRegistry.resolvedCodeClientPaths(client.name);
+            if (ThemeUi.isCodeClientEnabled(client.name)) {
+              var resolvedPaths = ThemeCatalog.resolvedCodeClientPaths(client.name);
               for (var p = 0; p < resolvedPaths.length; p++) {
                 validClients.push(resolvedPaths[p]);
               }
@@ -103,8 +103,8 @@ ColumnLayout {
     }
 
     // Community templates (vendored upstream catalog)
-    for (var c = 0; c < TemplateRegistry.communityApps.length; c++) {
-      var capp = TemplateRegistry.communityApps[c];
+    for (var c = 0; c < ThemeCatalog.communityApps.length; c++) {
+      var capp = ThemeCatalog.communityApps[c];
       templates.push({
                        "id": capp.id,
                        "name": capp.name,
@@ -164,8 +164,8 @@ ColumnLayout {
 
   readonly property bool searching: searchText.trim() !== ""
 
-  readonly property var installedTemplates: filteredTemplates.filter(t => TemplateRegistry.isInstalled(t.id))
-  readonly property var notInstalledTemplates: filteredTemplates.filter(t => !TemplateRegistry.isInstalled(t.id))
+  readonly property var installedTemplates: filteredTemplates.filter(t => ThemeCatalog.isInstalled(t.id))
+  readonly property var notInstalledTemplates: filteredTemplates.filter(t => !ThemeCatalog.isInstalled(t.id))
 
   // Check if a template is active
   function isTemplateActive(templateId) {
@@ -258,7 +258,7 @@ ColumnLayout {
         tooltipText: I18n.tr("panels.color-scheme.templates-refresh-detect")
         colorBg: Colors.overlay("strong")
         colorFg: Colors.onShell
-        onClicked: TemplateRegistry.refreshInstalled()
+        onClicked: ThemeCatalog.refreshInstalled()
       }
     }
 
@@ -443,7 +443,7 @@ ColumnLayout {
       onToggled: checked => {
         Settings.data.templates.enableUserTheming = checked;
         if (checked) {
-          TemplateRegistry.writeUserTemplatesToml();
+          ThemeCatalog.writeUserTemplatesToml();
         }
         AppThemeService.generate();
       }

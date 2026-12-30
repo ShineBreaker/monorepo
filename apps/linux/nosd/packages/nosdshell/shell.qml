@@ -160,7 +160,7 @@ ShellRoot {
   // Exercises the bridge subscription lifecycle for the shell's lifetime;
   // NosdCore resends the sub after reconnects and releases it on exit.
   NosdSubscription {
-    topics: ["core.lifecycle", "compositor.state", "compositor.workspaces", "compositor.windows", "hardware.host", "hardware.battery", "hardware.brightness", "hardware.power_profile", "hardware.inhibit", "hardware.storage", "bluetooth.devices"]
+    topics: ["core.lifecycle", "compositor.state", "compositor.workspaces", "compositor.windows", "hardware.host", "hardware.battery", "hardware.brightness", "hardware.power_profile", "hardware.inhibit", "hardware.storage", "bluetooth.devices", "wallpaper.state", "wallpaper.list", "theme.state", "imaging"]
     active: true
   }
 
@@ -326,8 +326,8 @@ ShellRoot {
         Logger.i("Shell", "---------------------------");
 
         // Critical services needed for initial UI rendering
-        WallpaperService.init();
-        ImageCacheService.init();
+        WallpaperUi.init();
+        ImagingUi.init();
         AppThemeService.init();
         ColorSchemeService.init();
         DarkModeService.init();

@@ -1,5 +1,7 @@
 pragma Singleton
 
+import Nosd.Core 1.0
+
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -25,18 +27,8 @@ Singleton {
 
   property var wallpaperLists: ({})
   property int scanningCount: 0
-  // One active list scan per screen; browse requests use separate contexts.
-  property var recursiveProcesses: ({})
-  property var browseScanContexts: ({})
-
-  // Coalesce settings changes and wait for ImageCacheService without re-queuing
-  // an unbounded callback on every event-loop turn.
-  Timer {
-    id: wallpaperRefreshTimer
-    interval: 0
-    repeat: false
-    onTriggered: root._refreshWallpapersListNow()
-  }
+  // 每次扫描递增，于回调丢弃旧屏幕/旧请求的过期结果。
+  property var scanSequence: ({})
 
   // Cache for current wallpapers - can be updated directly since we use signals for notifications
   property var currentWallpapers: ({})
@@ -80,32 +72,12 @@ Singleton {
   // Signal emitted when browse path changes for a screen
   signal browsePathChanged(string screenName, string path)
 
-  Timer {
-    id: favoriteSchemeDebounceTimer
-    interval: 450
-    repeat: false
-    property string pendingPath: ""
-    property string pendingSlot: ""
-    onTriggered: {
-      var p = pendingPath;
-      var s = pendingSlot;
-      pendingPath = "";
-      pendingSlot = "";
-      if (p && root.isFavorite(p)) {
-        root.updateFavoriteColorScheme(p, s);
-      }
-    }
-  }
-
   function scheduleFavoriteSchemeSnapshot(path, slot) {
     Qt.callLater(function () {
       if (root.isFavorite(path)) {
         root.updateFavoriteColorScheme(path, slot);
       }
     });
-    favoriteSchemeDebounceTimer.pendingPath = path;
-    favoriteSchemeDebounceTimer.pendingSlot = slot;
-    favoriteSchemeDebounceTimer.restart();
     if (Colors.isTransitioning) {
       root.pendingFavoriteSchemeRefresh = {
         "path": path,
@@ -220,10 +192,27 @@ Singleton {
   }
 
   Connections {
-    target: ImageCacheService
-    function onInitializedChanged() {
-      if (ImageCacheService.initialized)
+    target: NosdCore
+    function onConnectedChanged() {
+      if (NosdCore.connected) {
         root.refreshWallpapersList();
+        root.syncAutomation();
+      }
+    }
+  }
+
+  Connections {
+    target: NosdCore.topic("imaging")
+    function onEventReceived(name, payload) {
+      if (name === "wallpaper_tick")
+        root.setNextWallpaper();
+    }
+  }
+
+  Connections {
+    target: PerformanceModeState
+    function onPerformanceModeChanged() {
+      root.syncAutomation();
     }
   }
 
@@ -254,6 +243,7 @@ Singleton {
     // Note: isInitialized will be set to true in wallpaperCacheView.onLoaded
     Logger.d("Wallpaper", "Triggering initial wallpaper scan");
     refreshWallpapersList();
+    syncAutomation();
   }
 
   // Cache restore updates currentWallpapers without _setWallpaper, so wallpaperChanged does not fire.
@@ -528,7 +518,7 @@ Singleton {
         }
       }
     });
-    saveTimer.restart();
+    root._saveWallpaperCache();
   }
 
   function _notifyAllWallpapersChanged() {
@@ -732,11 +722,10 @@ Singleton {
         return _entryToEffectivePath(cloned);
       }
       currentWallpapers[screenName] = cloned;
-      saveTimer.restart();
+      root._saveWallpaperCache();
       root.wallpaperChanged(screenName, _entryToEffectivePath(cloned));
-      if (randomWallpaperTimer.running) {
-        randomWallpaperTimer.restart();
-      }
+      if (Settings.data.wallpaper.automationEnabled)
+        root.syncAutomation();
       return _entryToEffectivePath(cloned);
     }
     return "";
@@ -764,12 +753,11 @@ Singleton {
         return;
       }
       currentWallpapers[name] = merged;
-      saveTimer.restart();
+      root._saveWallpaperCache();
       root.wallpaperChanged(name, eff);
     });
-    if (randomWallpaperTimer.running) {
-      randomWallpaperTimer.restart();
-    }
+    if (Settings.data.wallpaper.automationEnabled)
+      root.syncAutomation();
   }
 
   function _setWallpaper(screenName, path, appearanceSlot) {
@@ -808,12 +796,11 @@ Singleton {
     }
 
     currentWallpapers[screenName] = newEntry;
-    saveTimer.restart();
+    root._saveWallpaperCache();
     root.wallpaperChanged(screenName, _entryToEffectivePath(newEntry));
 
-    if (randomWallpaperTimer.running) {
-      randomWallpaperTimer.restart();
-    }
+    if (Settings.data.wallpaper.automationEnabled)
+      root.syncAutomation();
   }
 
   // -------------------------------------------------------------------
@@ -892,7 +879,7 @@ Singleton {
     usedRandomWallpapers[key] = used;
 
     // Persist
-    saveTimer.restart();
+    root._saveWallpaperCache();
 
     return picked;
   }
@@ -952,10 +939,9 @@ Singleton {
   // -------------------------------------------------------------------
   function toggleRandomWallpaper() {
     Logger.d("Wallpaper", "toggleRandomWallpaper");
-    if (Settings.data.wallpaper.automationEnabled) {
-      restartRandomWallpaperTimer();
+    syncAutomation();
+    if (Settings.data.wallpaper.automationEnabled)
       setNextWallpaper();
-    }
   }
 
   // -------------------------------------------------------------------
@@ -970,9 +956,18 @@ Singleton {
 
   // -------------------------------------------------------------------
   function restartRandomWallpaperTimer() {
-    if (Settings.data.wallpaper.automationEnabled) {
-      randomWallpaperTimer.restart();
-    }
+    syncAutomation();
+  }
+
+  // 将换壁纸开关/间隔交给 daemon 计时，由 imaging topic 的
+  // wallpaper_tick 事件触发 setNextWallpaper()。
+  function syncAutomation() {
+    if (!NosdCore.connected)
+      return;
+    NosdCore.call("wallpaper.configure_automation", {
+      "enabled": Settings.data.wallpaper.automationEnabled === true && !PerformanceModeState.performanceMode,
+      "intervalSec": Settings.data.wallpaper.randomIntervalSec || 300
+    });
   }
 
   // -------------------------------------------------------------------
@@ -1036,197 +1031,98 @@ Singleton {
     setBrowsePath(screenName, rootPath);
   }
 
+  function shuffleArray(items) {
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const temp = items[i];
+      items[i] = items[j];
+      items[j] = temp;
+    }
+  }
+
   // Scan directory with optional directory listing (for browse mode)
   // callback receives { files: [], directories: [] }
   function scanDirectoryWithDirs(screenName, directory, callback) {
-    _cancelBrowseScan(screenName);
-
     if (!directory || directory === "") {
       callback({
-                 files: [],
-                 directories: []
-               });
+        "files": [],
+        "directories": []
+      });
       return;
     }
-
-    var context = {
-      cancelled: false,
-      processes: [],
-      pendingScans: 2,
-      result: {
-        files: [],
-        directories: []
-      }
-    };
-    browseScanContexts[screenName] = context;
-
-    function checkComplete() {
-      if (context.cancelled)
-        return;
-      context.pendingScans--;
-      if (context.pendingScans === 0) {
-        context.result.directories.sort();
-        if (browseScanContexts[screenName] === context)
-          delete browseScanContexts[screenName];
-        callback(context.result);
-      }
-    }
-
-    // Both processes belong to one cancellable browse request. A newer path
-    // cancels this context, so an old directory cannot overwrite the new view.
-    _scanDirectoryInternal(screenName, directory, false, false, function (files) {
-      if (context.cancelled)
-        return;
-      context.result.files = files;
-      checkComplete();
-    }, context);
-
-    _scanForDirectories(directory, function (dirs) {
-      if (context.cancelled)
-        return;
-      context.result.directories = dirs;
-      checkComplete();
-    }, context);
-  }
-
-  function _cancelBrowseScan(screenName) {
-    var context = browseScanContexts[screenName];
-    if (!context)
+    if (!NosdCore.connected) {
+      callback({
+        "files": [],
+        "directories": []
+      });
       return;
-
-    context.cancelled = true;
-    var processes = context.processes.slice();
-    context.processes = [];
-    processes.forEach(function (processObject) {
-      processObject.running = false;
-      processObject.destroy();
-    });
-    delete browseScanContexts[screenName];
-  }
-
-  function _cancelAllBrowseScans() {
-    var screenNames = Object.keys(browseScanContexts);
-    screenNames.forEach(function (screenName) {
-      _cancelBrowseScan(screenName);
-    });
-  }
-
-  function _cancelRecursiveScan(screenName) {
-    var processObject = recursiveProcesses[screenName];
-    if (!processObject)
-      return;
-
-    delete recursiveProcesses[screenName];
-    scanningCount = Math.max(0, scanningCount - 1);
-    processObject.running = false;
-    processObject.destroy();
-  }
-
-  function _cancelAllRecursiveScans() {
-    var screenNames = Object.keys(recursiveProcesses);
-    screenNames.forEach(function (screenName) {
-      _cancelRecursiveScan(screenName);
-    });
-  }
-
-  function _scanForDirectories(directory, callback, context) {
-    var findArgs = ["find", "-L", directory, "-maxdepth", "1", "-mindepth", "1", "-type", "d"];
-
-    var processString = `
-    import QtQuick
-    import Quickshell.Io
-    Process {
-      id: process
-      command: ${JSON.stringify(findArgs)}
-      stdout: StdioCollector {}
-      stderr: StdioCollector {}
     }
-    `;
-
-    var processObject = Qt.createQmlObject(processString, root, "DirScan");
-    if (context)
-      context.processes.push(processObject);
-
-    processObject.exited.connect(function (exitCode) {
-      if (context && context.cancelled) {
-        processObject.destroy();
+    const tokenKey = "browse:" + screenName;
+    const token = (root.scanSequence[tokenKey] || 0) + 1;
+    root.scanSequence[tokenKey] = token;
+    NosdCore.call("wallpaper.scan", {
+      "directory": directory,
+      "recursive": false,
+      "showHidden": Settings.data.wallpaper.showHiddenFiles === true,
+      "sortOrder": Settings.data.wallpaper.sortOrder || "name",
+      "withDirs": true
+    }, function (ok, result, error) {
+      if (root.scanSequence[tokenKey] !== token)
+        return;
+      if (!ok || !result) {
+        if (error)
+          Logger.w("Wallpaper", "Browse scan failed for " + screenName + ": " + error);
+        callback({
+          "files": [],
+          "directories": []
+        });
         return;
       }
-
-      var dirs = [];
-      if (exitCode === 0) {
-        var lines = processObject.stdout.text.split('\n');
-        for (var i = 0; i < lines.length; i++) {
-          var line = lines[i].trim();
-          if (line !== '') {
-            var showHidden = Settings.data.wallpaper.showHiddenFiles;
-            var name = line.split('/').pop();
-            if (showHidden || !name.startsWith('.')) {
-              dirs.push(line);
-            }
-          }
-        }
-      }
-      if (context) {
-        var index = context.processes.indexOf(processObject);
-        if (index >= 0)
-          context.processes.splice(index, 1);
-      }
-      callback(dirs);
-      processObject.destroy();
+      var files = (result.rows || []).map(row => row.path);
+      if (Settings.data.wallpaper.sortOrder === "random")
+        shuffleArray(files);
+      callback({
+        "files": files,
+        "directories": result.directories || []
+      });
     });
-
-    processObject.running = true;
   }
 
   // -------------------------------------------------------------------
   function refreshWallpapersList() {
-    wallpaperRefreshTimer.restart();
+    if (!NosdCore.connected)
+      return;
+    _refreshWallpapersListNow();
   }
 
   function _refreshWallpapersListNow() {
-    // ImageCacheService emits initializedChanged after its format probe. Do
-    // not spin the event loop while that asynchronous probe is pending.
-    if (!ImageCacheService.initialized)
+    if (!NosdCore.connected)
       return;
-
     var mode = Settings.data.wallpaper.viewMode;
     Logger.d("Wallpaper", "refreshWallpapersList", "viewMode:", mode);
-    _cancelAllRecursiveScans();
-    _cancelAllBrowseScans();
     scanningCount = 0;
-
     if (mode === "recursive") {
-      // Use Process-based recursive search for all screens
       for (var i = 0; i < Quickshell.screens.length; i++) {
         var screenName = Quickshell.screens[i].name;
         var directory = getMonitorDirectory(screenName);
         scanDirectoryRecursive(screenName, directory);
       }
     } else if (mode === "browse") {
-      // Browse mode: scan current browse path (non-recursive)
-      // Note: The actual directory+subdirectory scanning happens in WallpaperPanel
-      // Here we just scan the current browse path for files
-      for (var i = 0; i < Quickshell.screens.length; i++) {
-        var screenName = Quickshell.screens[i].name;
-        var directory = getCurrentBrowsePath(screenName);
-        _scanDirectoryInternal(screenName, directory, false, true, null);
+      for (var j = 0; j < Quickshell.screens.length; j++) {
+        var browseScreen = Quickshell.screens[j].name;
+        var browseDir = getCurrentBrowsePath(browseScreen);
+        _scanDirectoryInternal(browseScreen, browseDir, false, true, null);
       }
     } else {
-      // Single directory mode (non-recursive)
-      for (var i = 0; i < Quickshell.screens.length; i++) {
-        var screenName = Quickshell.screens[i].name;
-        var directory = getMonitorDirectory(screenName);
-        _scanDirectoryInternal(screenName, directory, false, true, null);
+      for (var k = 0; k < Quickshell.screens.length; k++) {
+        var singleScreen = Quickshell.screens[k].name;
+        var singleDir = getMonitorDirectory(singleScreen);
+        _scanDirectoryInternal(singleScreen, singleDir, false, true, null);
       }
     }
   }
 
-  // Internal scan function
-  // recursive: whether to scan subdirectories
-  // updateList: whether to update wallpaperLists and emit signal
-  // callback: optional callback with files array
-  // context: optional cancellable browse-scan context
+  // Internal native scan; daemon returns sorted rows and updates wallpaper.list.
   function _scanDirectoryInternal(screenName, directory, recursive, updateList, callback, context) {
     if (!directory || directory === "") {
       Logger.w("Wallpaper", "Empty directory for", screenName);
@@ -1238,184 +1134,53 @@ Singleton {
         callback([]);
       return;
     }
-
-    // A list refresh owns one cancellable scan per screen. Browse requests
-    // pass their own context and are cancelled separately below.
-    if (updateList) {
-      if (recursiveProcesses[screenName]) {
-        Logger.d("Wallpaper", "Cancelling existing scan for", screenName);
-        _cancelRecursiveScan(screenName);
+    if (!NosdCore.connected) {
+      if (updateList) {
+        wallpaperLists[screenName] = [];
+        wallpaperListChanged(screenName, 0);
       }
-      scanningCount++;
+      if (callback)
+        callback([]);
+      return;
     }
-    Logger.i("Wallpaper", "Starting scan for", screenName, "in", directory, "recursive:", recursive);
-
-    // Build find command args dynamically from ImageCacheService filters
-    var filters = ImageCacheService.imageFilters;
-    var findArgs = ["find", "-L", directory];
-
-    // Add depth limit for non-recursive
-    if (!recursive) {
-      findArgs.push("-maxdepth", "1", "-mindepth", "1");
-    }
-
-    findArgs.push("-type", "f", "(");
-    for (var i = 0; i < filters.length; i++) {
-      if (i > 0) {
-        findArgs.push("-o");
-      }
-      findArgs.push("-iname");
-      findArgs.push(filters[i]);
-    }
-    findArgs.push(")");
-    // Add printf to get modification time
-    findArgs.push("-printf", "%T@|%p\\n");
-
-    // Create Process component inline
-    var processString = `
-    import QtQuick
-    import Quickshell.Io
-    Process {
-      id: process
-      command: ${JSON.stringify(findArgs)}
-      stdout: StdioCollector {}
-      stderr: StdioCollector {}
-    }
-    `;
-
-    var processObject = Qt.createQmlObject(processString, root, "Scan_" + screenName);
-    if (context)
-      context.processes.push(processObject);
-
-    // Store reference to avoid garbage collection
     if (updateList)
-      recursiveProcesses[screenName] = processObject;
-
-    var handler = function (exitCode) {
-      if (context && context.cancelled) {
-        processObject.destroy();
-        return;
-      }
-
-      if (updateList && recursiveProcesses[screenName] !== processObject) {
-        processObject.destroy();
-        return;
-      }
-
-      if (context) {
-        var contextIndex = context.processes.indexOf(processObject);
-        if (contextIndex >= 0)
-          context.processes.splice(contextIndex, 1);
-      }
+      scanningCount++;
+    const tokenKey = (updateList ? "list:" : "browse:") + screenName;
+    const token = (root.scanSequence[tokenKey] || 0) + 1;
+    root.scanSequence[tokenKey] = token;
+    Logger.i("Wallpaper", "Starting scan for", screenName, "in", directory, "recursive:", recursive);
+    NosdCore.call("wallpaper.scan", {
+      "directory": directory,
+      "recursive": recursive,
+      "showHidden": Settings.data.wallpaper.showHiddenFiles === true,
+      "sortOrder": Settings.data.wallpaper.sortOrder || "name",
+      "withDirs": false
+    }, function (ok, result, error) {
       if (updateList)
         scanningCount = Math.max(0, scanningCount - 1);
-      Logger.d("Wallpaper", "Process exited with code", exitCode, "for", screenName);
-
+      if (root.scanSequence[tokenKey] !== token)
+        return;
       var files = [];
-      if (exitCode === 0) {
-        var lines = processObject.stdout.text.split('\n');
-        var parsedFiles = [];
-
-        for (var i = 0; i < lines.length; i++) {
-          var line = lines[i].trim();
-          if (line !== '') {
-            var parts = line.split('|');
-            if (parts.length >= 2) {
-              // Handle potential extra pipes in filename by joining rest
-              var timestamp = parseFloat(parts[0]);
-              var path = parts.slice(1).join('|');
-
-              var showHidden = Settings.data.wallpaper.showHiddenFiles;
-              var name = path.split('/').pop();
-              if (showHidden || !name.startsWith('.')) {
-                parsedFiles.push({
-                                   path: path,
-                                   time: timestamp,
-                                   name: name
-                                 });
-              }
-            } else if (line.indexOf('|') === -1) {
-              // Fallback for unexpected output format or old find versions (unlikely but safe)
-              var fallbackPath = line;
-              var showHidden = Settings.data.wallpaper.showHiddenFiles;
-              var fallbackName = fallbackPath.split('/').pop();
-              if (showHidden || !fallbackName.startsWith('.')) {
-                parsedFiles.push({
-                                   path: fallbackPath,
-                                   time: 0,
-                                   name: fallbackName
-                                 });
-              }
-            }
-          }
-        }
-        // Sort files based on settings
-        var sortOrder = Settings.data.wallpaper.sortOrder || "name";
-
-        // Fischer-Yates shuffle
-        if (sortOrder === "random") {
-          for (let i = parsedFiles.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            const temp = parsedFiles[i];
-            parsedFiles[i] = parsedFiles[j];
-            parsedFiles[j] = temp;
-          }
-        } else {
-          parsedFiles.sort(function (a, b) {
-            if (sortOrder === "date_desc") {
-              // Newest first
-              return b.time - a.time;
-            } else if (sortOrder === "date_asc") {
-              // Oldest first
-              return a.time - b.time;
-            } else if (sortOrder === "name_desc") {
-              return b.name.localeCompare(a.name);
-            } else {
-              // name (asc)
-              return a.name.localeCompare(b.name);
-            }
-          });
-        }
-
-        // Map back to string array
-        files = parsedFiles.map(f => f.path);
-
-        if (updateList) {
-          wallpaperLists[screenName] = files;
-
-          // Reset alphabetical indices when list changes
-          if (alphabeticalIndices[screenName] !== undefined) {
-            var currentWallpaper = getWallpaper(screenName) || "";
-            var foundIndex = files.indexOf(currentWallpaper);
-            alphabeticalIndices[screenName] = (foundIndex >= 0) ? foundIndex : 0;
-          }
-
-          Logger.i("Wallpaper", "Scan completed for", screenName, "found", files.length, "files");
-          wallpaperListChanged(screenName, files.length);
-        }
+      if (ok && result && result.rows) {
+        files = result.rows.map(row => row.path);
+        if (Settings.data.wallpaper.sortOrder === "random")
+          shuffleArray(files);
       } else {
-        Logger.w("Wallpaper", "Scan failed for", screenName, "exit code:", exitCode, "(directory might not exist)");
-        if (updateList) {
-          wallpaperLists[screenName] = [];
-          if (alphabeticalIndices[screenName] !== undefined) {
-            alphabeticalIndices[screenName] = 0;
-          }
-          wallpaperListChanged(screenName, 0);
-        }
+        Logger.w("Wallpaper", "Scan failed for", screenName, error || "unknown error");
       }
-
-      // Clean up
-      if (updateList && recursiveProcesses[screenName] === processObject)
-        delete recursiveProcesses[screenName];
-
+      if (updateList) {
+        wallpaperLists[screenName] = files;
+        if (alphabeticalIndices[screenName] !== undefined) {
+          var currentWallpaper = getWallpaper(screenName) || "";
+          var foundIndex = files.indexOf(currentWallpaper);
+          alphabeticalIndices[screenName] = (foundIndex >= 0) ? foundIndex : 0;
+        }
+        Logger.i("Wallpaper", "Scan completed for", screenName, "found", files.length, "files");
+        wallpaperListChanged(screenName, files.length);
+      }
       if (callback)
         callback(files);
-      processObject.destroy();
-    };
-
-    processObject.exited.connect(handler);
-    Logger.d("Wallpaper", "Starting process for", screenName);
-    processObject.running = true;
+    });
   }
 
   // -------------------------------------------------------------------
@@ -1535,11 +1300,6 @@ Singleton {
       if (existingSlot === slot) {
         favorites.splice(anyIdx, 1);
         Logger.d("Wallpaper", "Removed favorite:", path, slot);
-        if (favoriteSchemeDebounceTimer.pendingPath === path && favoriteSchemeDebounceTimer.pendingSlot === slot) {
-          favoriteSchemeDebounceTimer.stop();
-          favoriteSchemeDebounceTimer.pendingPath = "";
-          favoriteSchemeDebounceTimer.pendingSlot = "";
-        }
         if (root.pendingFavoriteSchemeRefresh && root.pendingFavoriteSchemeRefresh.path === path && root.pendingFavoriteSchemeRefresh.slot === slot) {
           root.pendingFavoriteSchemeRefresh = null;
         }
@@ -1558,11 +1318,6 @@ Singleton {
         // Separate light/dark wallpapers: star is remove-only (no sun/moon hint for "move" vs unfavorite).
         favorites.splice(anyIdx, 1);
         Logger.d("Wallpaper", "Removed favorite (star on other appearance tab, separate wallpapers):", path);
-        if (favoriteSchemeDebounceTimer.pendingPath === path) {
-          favoriteSchemeDebounceTimer.stop();
-          favoriteSchemeDebounceTimer.pendingPath = "";
-          favoriteSchemeDebounceTimer.pendingSlot = "";
-        }
         if (root.pendingFavoriteSchemeRefresh && root.pendingFavoriteSchemeRefresh.path === path) {
           root.pendingFavoriteSchemeRefresh = null;
         }
@@ -1718,17 +1473,7 @@ Singleton {
     updateFavoriteColorScheme(wp, app);
   }
 
-  // -------------------------------------------------------------------
-  // -------------------------------------------------------------------
-  // -------------------------------------------------------------------
-  Timer {
-    id: randomWallpaperTimer
-    interval: Settings.data.wallpaper.randomIntervalSec * 1000
-    running: Settings.data.wallpaper.automationEnabled && !PerformanceModeState.performanceMode
-    repeat: true
-    onTriggered: setNextWallpaper()
-    triggeredOnStart: false
-  }
+  // 换壁纸计时已下沉到 nosd-daemon（wallpaper.configure_automation / wallpaper_tick）。
 
   // -------------------------------------------------------------------
   // Cache file persistence
@@ -1780,16 +1525,20 @@ Singleton {
     }
   }
 
-  Timer {
-    id: saveTimer
-    interval: 500
-    repeat: false
-    onTriggered: {
+  property bool _saveCacheScheduled: false
+
+  function _saveWallpaperCache() {
+    if (root._saveCacheScheduled)
+      return;
+    root._saveCacheScheduled = true;
+    Qt.callLater(function () {
+      root._saveCacheScheduled = false;
+      if (!root.wallpaperCacheFile)
+        return;
       wallpaperCacheAdapter.wallpapers = root.currentWallpapers;
       wallpaperCacheAdapter.defaultWallpaper = root.defaultWallpaper;
       wallpaperCacheAdapter.usedRandomWallpapers = root.usedRandomWallpapers;
       wallpaperCacheView.writeAdapter();
-      Logger.d("Wallpaper", "Saved wallpapers to cache file");
-    }
+    });
   }
 }

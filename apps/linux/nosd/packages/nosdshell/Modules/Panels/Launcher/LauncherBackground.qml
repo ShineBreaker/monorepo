@@ -8,7 +8,7 @@ import qs.Services.UI
 
 // Full-screen launcher background (DESIGN §1.8 / §3.4.1): pre-blurred current
 // wallpaper scaled cover with a solid black layer underneath, falling back to a
-// live MultiEffect blur while the cached image is not ready (or nosd-blur is
+// live MultiEffect blur while the cached image is not ready (or the pre-blur cache is
 // missing). Same approach as Modules/LockScreen/LockScreenBackground.qml.
 Item {
   id: root
@@ -18,7 +18,7 @@ Item {
 
   required property var screen
 
-  readonly property bool preBlurAvailable: ImageCacheService.blurToolAvailable
+  readonly property bool preBlurAvailable: ImagingUi.blurToolAvailable
 
   Component.onCompleted: Qt.callLater(requestWallpaper)
 
@@ -28,7 +28,7 @@ Item {
                      Qt.callLater(requestWallpaper)
 
   Connections {
-    target: WallpaperService
+    target: WallpaperUi
     function onWallpaperChanged(screenName, path) {
       if (screen && screenName === screen.name)
         Qt.callLater(requestWallpaper);
@@ -39,15 +39,15 @@ Item {
     if (!screen || width <= 0 || height <= 0)
       return;
 
-    const originalPath = WallpaperService.getWallpaper(screen.name) || "";
-    if (originalPath === "" || WallpaperService.isSolidColorPath(originalPath)) {
+    const originalPath = WallpaperUi.getWallpaper(screen.name) || "";
+    if (originalPath === "" || WallpaperUi.isSolidColorPath(originalPath)) {
       resolvedWallpaperPath = "";
       resolvedBlurredPath = "";
       return;
     }
 
     // Sharp source for the live-blur fallback: without it the launcher surface
-    // stays translucent until nosd-blur has produced the cached variant
+    // stays translucent until the daemon pre-blur has produced the cached variant
     // (DESIGN §1.8).
     resolvedWallpaperPath = originalPath;
 
@@ -57,7 +57,7 @@ Item {
     if (targetWidth <= 0 || targetHeight <= 0)
       return;
 
-    ImageCacheService.getBlurred(originalPath, targetWidth, targetHeight, function (cachedPath, success) {
+    ImagingUi.getBlurred(originalPath, targetWidth, targetHeight, function (cachedPath, success) {
       if (success)
         resolvedBlurredPath = cachedPath;
     });
@@ -69,7 +69,7 @@ Item {
     anchors.fill: parent
     fillMode: Image.PreserveAspectCrop
     source: root.resolvedBlurredPath !== "" ? "" : root.resolvedWallpaperPath
-    sourceSize: ImageCacheService.wallpaperDecodeSize(screen.name, width, height)
+    sourceSize: ImagingUi.wallpaperDecodeSize(screen.name, width, height)
     cache: false
     asynchronous: true
     smooth: true
@@ -88,7 +88,7 @@ Item {
     }
   }
 
-  // Pre-blurred variant (nosd-blur output, exact screen size)
+  // Pre-blurred variant (daemon pre-blur output, exact screen size)
   Image {
     id: blurredImage
     anchors.fill: parent

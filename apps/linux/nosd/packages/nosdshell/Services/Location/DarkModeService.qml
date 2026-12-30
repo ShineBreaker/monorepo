@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Services.System
 import qs.Services.Theming
 
 Singleton {
@@ -31,11 +32,11 @@ Singleton {
   // would silently go unanswered.
   property bool _portalStarted: false
   function startPortal() {
-    if (root._portalStarted || TemplateRegistry.helpersBin === "") {
+    if (root._portalStarted || NosdHelpers.helpersBin === "") {
       return;
     }
     root._portalStarted = true;
-    Quickshell.execDetached([TemplateRegistry.helpersBin, "portal", "run"]);
+    Quickshell.execDetached([NosdHelpers.helpersBin, "portal", "run"]);
     root.pushPortal();
   }
 
@@ -50,20 +51,20 @@ Singleton {
   // Flag must land before the daemon's first scheduler tick, so this runs
   // ahead of startPortal() on both entry points.
   function pushSchedulerFlag() {
-    const cmd = TemplateRegistry.helperCmd("portal", ["scheduler", Settings.data.colorSchemes.schedulingMode === "system" ? "on" : "off"]);
+    const cmd = NosdHelpers.helperCmd("portal", ["scheduler", Settings.data.colorSchemes.schedulingMode === "system" ? "on" : "off"]);
     if (cmd !== null)
       Quickshell.execDetached(cmd);
   }
 
   Connections {
-    target: TemplateRegistry
+    target: NosdHelpers
     function onHelpersBinChanged() {
       root.pushSchedulerFlag();
       root.startPortal();
       root.pushHooksFlag();
     }
   }
-  // TemplateRegistry may resolve helpers before this singleton is
+  // NosdHelpers may resolve helpers before this singleton is
   // instantiated, in which case no change signal fires.
   Component.onCompleted: {
     root.pushSchedulerFlag();
@@ -75,7 +76,7 @@ Singleton {
   // writes it locally, so it lands even before the daemon starts; the daemon
   // re-reads it per transition (portal.rs hooks_flag_file).
   function pushHooksFlag() {
-    const cmd = TemplateRegistry.helperCmd("portal", ["hooks", Settings.data.colorSchemes.runDarkmanHooks ? "on" : "off"]);
+    const cmd = NosdHelpers.helperCmd("portal", ["hooks", Settings.data.colorSchemes.runDarkmanHooks ? "on" : "off"]);
     if (cmd === null) {
       if (!root._hooksWarned) {
         root._hooksWarned = true;
@@ -96,7 +97,7 @@ Singleton {
 
   function pushPortal() {
     const mode = Settings.data.colorSchemes.darkMode ? "dark" : "light";
-    const cmd = TemplateRegistry.helperCmd("portal", ["set", mode]);
+    const cmd = NosdHelpers.helperCmd("portal", ["set", mode]);
     if (cmd === null) {
       if (!root._portalWarned) {
         root._portalWarned = true;

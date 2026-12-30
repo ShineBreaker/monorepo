@@ -109,7 +109,7 @@
 - 不经 `SmartPanel`、自己管理显隐的 `PanelWindow`（全屏启动器、会话菜单这类 overlay 表面），关闭时要在淡出结束后把窗口的 `visible` 置为 false。只把内容淡成透明而窗口仍映射时，这块表面看不见，却继续接收整屏的点击，独占键盘焦点时连按键也一起拿走。做法统一为：用 `NStateMachine` 建一个 closed → open → closing → closed 的生命周期，closing 态挂一个时长为淡出时长加 30 ms 的 timeout，窗口在 closing 期间保持映射，进 closed 才取消映射。例子见 `SessionMenu` 的 `lifecycle`。
 - 一组互相制约的旗标/计时器/相位字符串构成隐式状态机时，不要再往里面加第三个 bool：收敛成 `Commons/NStateMachine.qml`。规则是"一个相位、单一真源、派生投影"——`state` 是唯一可写的相位，外部要的老旗标写成 `readonly property bool foo: fsm.is("bar")` 投影，写方一律走 `transition()`。状态集只列真实相位，不列事件；`transitions` 声明合法边，非法边被拒绝并记日志而不是悄悄到达；按相位的计时（淡出后取消映射、倒计时、watchdog）写进 `timeouts`，离开相位自动撤防，取代手写的 `.stop()` 对子。`force` 自跃迁表示"重来一次"（重启计时、closeImmediately）。需要时给机器起稳定的名字（含屏幕名，`panel:xxx@eDP-1`），`state all` 快照就能读到活相位。反例同样明确：孤立的悬停/选中这类纯视觉 bool 不构成状态机，不要为它建机器。例子见 `SmartPanel` 的 `lifecycle`、`SessionMenu` 的 `lifecycle` 与 `countdown`、`OSD` 的 `lifecycle`。
 - 交给 Quickshell 组件（`IconImage` 等）的图片地址要写成 `file://` 开头的 URL。裸路径会按组件自己所在的 `qrc:` 位置解析，加载失败。仓库里的 QML 文件自己的 `Image` 不受影响，因为它们按 `file:` 位置解析。
-- 壁纸级尺寸的 `Image` 一律 `cache: false`（`Background`、`Overview`、`LockScreenBackground`、`LauncherBackground`）。`cache: true` 的语义是"无人引用后仍驻留纹理缓存"：壁纸自动化下每张显示过的壁纸都留在 QQuickPixmapCache 里不再释放，长期运行内存无界增长。多个表面共享同一张壁纸靠的是 pixmap cache 对同一 URL 的引用计数，与 cache 标志无关；重显示的代价只是一次异步重解码，持久层是 `ImageCacheService` 的磁盘缓存。小图标不受此规则约束（尺寸小、复用频繁，`cache: true` 合理）。
+- 壁纸级尺寸的 `Image` 一律 `cache: false`（`Background`、`Overview`、`LockScreenBackground`、`LauncherBackground`）。`cache: true` 的语义是"无人引用后仍驻留纹理缓存"：壁纸自动化下每张显示过的壁纸都留在 QQuickPixmapCache 里不再释放，长期运行内存无界增长。多个表面共享同一张壁纸靠的是 pixmap cache 对同一 URL 的引用计数，与 cache 标志无关；重显示的代价只是一次异步重解码，持久层是 `ImagingUi` 的磁盘缓存。小图标不受此规则约束（尺寸小、复用频繁，`cache: true` 合理）。
 
 ## 界面文字
 

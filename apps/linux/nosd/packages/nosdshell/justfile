@@ -116,7 +116,7 @@ build:
 # resolves `(inherit quickshell)` against the user's current guix
 # channel, which carries Qt 6.9.2 — that Qt release has a known
 # QQmlDelegateModel::_q_itemsChanged UAF that makes the shell SIGSEGV
-# during startup when WallpaperService fills its model while delegates
+# during startup when WallpaperUi fills its model while delegates
 # are being instantiated.
 run:
     #!/usr/bin/env bash

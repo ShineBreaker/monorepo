@@ -188,7 +188,7 @@ Kvantum 主题改用上游形状，本仓只负责把调色板注入模板。
 
 - Kvantum 模板换成由上游 KvLibadwaita 草稿版生成的
   `kvantum-kvlibadwaita.{svg,kvconfig}`；主题名与上游一致，
-  `TemplateRegistry` 输出改为 `~/.config/Kvantum/<上游主题名>/`。
+  `ThemeCatalog` 输出改为 `~/.config/Kvantum/<上游主题名>/`。
 - 分发包 `nosd-kvantum-theme` 同步为上游 src 原样（GPL-3.0-only）。
 - `check-tokens` 不再校验 Kvantum 控件几何（形状不由本仓控制），
   保留 `[GeneralColors]` 与 SVG 良构检查。

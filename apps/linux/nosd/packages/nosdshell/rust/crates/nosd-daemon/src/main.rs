@@ -107,6 +107,8 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
     // 先绑定 UDS（客户端立即可连），再启动运行时并在后台探测 System bus；
     // 网络域的 RPC 在 server.run() 之前注册完成。
     let server = Server::bind(config, hub.clone()).map_err(|err| format!("{err}"))?;
+    // 成像域在 UDS 绑定之后挂载，随 daemon 生命周期持有。
+    let _imaging = nosd_daemon::imaging::ImagingService::attach(&hub);
     // 系统监控域独立线程：首个 sysstat* 订阅到达前阻塞在 recv()，不做周期采样；
     // 句柄随 run_daemon 返回而 Drop，通知线程退出。
     let _sysstat = nosd_daemon::sysstat::start(

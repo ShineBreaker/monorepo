@@ -335,7 +335,7 @@ open(os.environ["NOSD_CACHE_DIR"].rstrip("/")+"/shell-state.json","w").write(
               "notificationsState":{"lastSeenTs":0}}))
 PYEOF
 
-# Seed the wallpaper directory before the shell starts — WallpaperService
+# Seed the wallpaper directory before the shell starts — WallpaperUi
 # scans once at startup, so files added mid-run are invisible to the strip.
 # Unique hues per index so a strip scroll is visible as a positional change.
 mkdir -p "$WORK/home/Pictures/Wallpapers"
@@ -542,7 +542,7 @@ PYEOF
 fi
 
 # notification-cache: notification images are keyed by sha256 of their source
-# (ImageCacheService.generateNotificationKey), so several notifications really
+# (daemon keys sha256 of the source URI), so several notifications really
 # do share ONE <hash>.png in the notifications cache directory. Seed two
 # history rows that point at the same cached PNG and age it past the 15-day
 # cache prune, so the eviction path runs deterministically at boot; a second,
@@ -553,10 +553,10 @@ fi
 if [ "$NOTIF_CACHE_SCENES" = 1 ]; then
   export NOSD_NOTIF_HISTORY_FILE="$WORK/notification-history-cache.json"
   # Canonical single-slash path: Settings.cacheDir already ends with "/", so
-  # ImageCacheService.notificationsDir is "$WORK/cache/nosdshell/images/notifications/".
+  # ImagingUi.notificationsDir is "$WORK/cache/nosdshell/images/notifications/".
   NOTIF_CACHE_DIR="$WORK/cache/nosdshell/images/notifications"
   mkdir -p "$NOTIF_CACHE_DIR"
-  # The notification source images must live under /tmp: ImageCacheService only
+  # The notification source images must live under /tmp: ImagingUi only
   # caches temporary paths (isTemporaryPath), so a source inside a custom
   # NOSD_VERIFY_DIR outside /tmp would be served as-is and never cached. Removed
   # by the cleanup trap.

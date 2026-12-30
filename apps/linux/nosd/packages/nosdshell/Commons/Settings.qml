@@ -519,7 +519,7 @@ Singleton {
       property bool useOriginalImages: false
       property real overviewBlur: 0.4
       property real overviewTint: 0.6
-      // nosd-blur sigma for pre-blurred wallpaper; 0 = auto (3% of the
+      // daemon pre-blur sigma for pre-blurred wallpaper; 0 = auto (3% of the
       // screen's short edge, DESIGN §4)
       property real blurSigma: 0
       // Wallhaven settings

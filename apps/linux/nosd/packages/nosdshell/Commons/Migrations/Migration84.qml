@@ -9,7 +9,7 @@ QtObject {
     // older upstream key) and is unrelated to the global shell light/dark
     // mode. Convert any straggler entries still keyed on the old boolean,
     // then drop the field: after this migration the favorite lookup reads
-    // appearance only (the WallpaperService TODO this closes).
+    // appearance only (the WallpaperUi TODO this closes).
 
     function convert(list) {
       if (!list) {

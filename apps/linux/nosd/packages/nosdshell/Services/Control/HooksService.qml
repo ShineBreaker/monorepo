@@ -23,7 +23,7 @@ Singleton {
   property var pendingWallpaperHook: null
 
   Connections {
-    target: WallpaperService
+    target: WallpaperUi
     function onWallpaperChanged(screenName, path) {
       // Check if we need to wait for color generation
       if (Settings.data.colorSchemes.useWallpaperColors) {
@@ -47,7 +47,7 @@ Singleton {
   }
 
   Connections {
-    target: TemplateProcessor
+    target: ThemeUi
     function onColorsGenerated() {
       // Execute pending wallpaper hook after colors are ready
       if (root.pendingWallpaperHook) {

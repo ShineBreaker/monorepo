@@ -47,12 +47,12 @@ NBox {
     SpectrumService.unregisterComponent("mediacard");
   }
 
-  property string wallpaper: WallpaperService.getWallpaper(screen.name)
+  property string wallpaper: WallpaperUi.getWallpaper(screen.name)
   property string cachedWallpaper: ""
 
   // External state management
   Connections {
-    target: WallpaperService
+    target: WallpaperUi
     function onWallpaperChanged(screenName, path) {
       if (screenName === screen.name) {
         wallpaper = path;
@@ -63,7 +63,7 @@ NBox {
 
   function updateCachedWallpaper() {
     // Handle solid color mode - no wallpaper to cache
-    if (Settings.data.wallpaper.useSolidColor || WallpaperService.isSolidColorPath(wallpaper)) {
+    if (Settings.data.wallpaper.useSolidColor || WallpaperUi.isSolidColorPath(wallpaper)) {
       cachedWallpaper = "";
       return;
     }
@@ -73,12 +73,12 @@ NBox {
       return;
     }
 
-    if (!ImageCacheService.initialized) {
+    if (!ImagingUi.initialized) {
       cachedWallpaper = wallpaper;
       return;
     }
 
-    ImageCacheService.getThumbnail(wallpaper, function (cachedPath, success) {
+    ImagingUi.getThumbnail(wallpaper, function (cachedPath, success) {
       if (!root)
         return;
       cachedWallpaper = success ? cachedPath : wallpaper;

@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Services.Location
+import qs.Services.System
 import qs.Services.Theming
 
 Singleton {
@@ -38,8 +39,8 @@ Singleton {
   // Process to check for evolution-data-server libraries
   Process {
     id: availabilityCheckProcess
-    running: root._wantAvailabilityCheck && TemplateRegistry.helpersBin !== ""
-    command: TemplateRegistry.edsCheckCmd()
+    running: root._wantAvailabilityCheck && NosdHelpers.helpersBin !== ""
+    command: NosdHelpers.edsCheckCmd()
 
     stdout: StdioCollector {
       onStreamFinished: {
@@ -73,7 +74,7 @@ Singleton {
   Process {
     id: listCalendarsProcess
     running: false
-    command: TemplateRegistry.edsCalendarsCmd()
+    command: NosdHelpers.edsCalendarsCmd()
 
     stdout: StdioCollector {
       onStreamFinished: {
@@ -110,7 +111,7 @@ Singleton {
     property int startTime: 0
     property int endTime: 0
 
-    command: TemplateRegistry.edsEventsCmd(startTime.toString(), endTime.toString())
+    command: NosdHelpers.edsEventsCmd(startTime.toString(), endTime.toString())
 
     stdout: StdioCollector {
       onStreamFinished: {

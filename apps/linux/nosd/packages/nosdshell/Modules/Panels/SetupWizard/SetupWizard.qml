@@ -174,14 +174,14 @@ PanelWindow {
         Logger.i("SetupWizard", "Completing setup with selected options");
         isCompleting = true;
 
-        if (typeof WallpaperService !== "undefined" && WallpaperService.refreshWallpapersList) {
+        if (typeof WallpaperUi !== "undefined" && WallpaperUi.refreshWallpapersList) {
           if (selectedWallpaperDirectory !== Settings.data.wallpaper.directory) {
             Settings.data.wallpaper.directory = selectedWallpaperDirectory;
-            WallpaperService.refreshWallpapersList();
+            WallpaperUi.refreshWallpapersList();
           }
 
           if (selectedWallpaper !== "") {
-            WallpaperService.changeWallpaper(selectedWallpaper, undefined);
+            WallpaperUi.changeWallpaper(selectedWallpaper, undefined);
           }
         }
 
@@ -201,14 +201,14 @@ PanelWindow {
     }
 
     function applyWallpaperSettings() {
-      if (typeof WallpaperService !== "undefined" && WallpaperService.refreshWallpapersList) {
+      if (typeof WallpaperUi !== "undefined" && WallpaperUi.refreshWallpapersList) {
         if (selectedWallpaperDirectory !== Settings.data.wallpaper.directory) {
           Settings.data.wallpaper.directory = selectedWallpaperDirectory;
-          WallpaperService.refreshWallpapersList();
+          WallpaperUi.refreshWallpapersList();
         }
 
         if (selectedWallpaper !== "") {
-          WallpaperService.changeWallpaper(selectedWallpaper, undefined);
+          WallpaperUi.changeWallpaper(selectedWallpaper, undefined);
         }
       }
     }
@@ -219,7 +219,7 @@ PanelWindow {
     }
 
     // Blurred wallpaper (DESIGN §1.8). LockScreenBackground already owns
-    // wallpaper resolution plus the nosd-blur / MultiEffect fallback, so the
+    // wallpaper resolution plus the daemon pre-blur / MultiEffect fallback, so the
     // wizard reuses it instead of duplicating that; SessionMenu does the same.
     LockScreenBackground {
       anchors.fill: parent

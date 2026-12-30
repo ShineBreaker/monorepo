@@ -34,7 +34,7 @@ Variants {
       visible: wallpaperReady
 
       readonly property real edgeSmoothness: Settings.data.wallpaper.transitionEdgeSmoothness
-      readonly property var allTransitions: WallpaperService.allTransitions
+      readonly property var allTransitions: WallpaperUi.allTransitions
       readonly property bool transitioning: transitionAnimation.running
 
       // Wipe direction: 0=left, 1=right, 2=up, 3=down
@@ -62,7 +62,7 @@ Variants {
       property string transitioningToOriginalPath: ""
 
       // Fillmode default is "crop"
-      property real fillMode: WallpaperService.getFillModeUniform()
+      property real fillMode: WallpaperUi.getFillModeUniform()
       property vector4d fillColor: Qt.vector4d(Settings.data.wallpaper.fillColor.r, Settings.data.wallpaper.fillColor.g, Settings.data.wallpaper.fillColor.b, 1.0)
 
       // Solid color mode - track whether current/next are solid colors
@@ -89,13 +89,13 @@ Variants {
       Connections {
         target: Settings.data.wallpaper
         function onFillModeChanged() {
-          fillMode = WallpaperService.getFillModeUniform();
+          fillMode = WallpaperUi.getFillModeUniform();
         }
       }
 
       // External state management
       Connections {
-        target: WallpaperService
+        target: WallpaperUi
         function onWallpaperChanged(screenName, path) {
           if (screenName === modelData.name) {
             requestPreprocessedWallpaper(path);
@@ -104,12 +104,12 @@ Variants {
       }
 
       onCompositorDisplayScalesChanged: {
-        if (!WallpaperService.isInitialized) {
+        if (!WallpaperUi.isInitialized) {
           return;
         }
 
-        const currentPath = WallpaperService.getWallpaper(modelData.name);
-        if (!currentPath || WallpaperService.isSolidColorPath(currentPath)) {
+        const currentPath = WallpaperUi.getWallpaper(modelData.name);
+        if (!currentPath || WallpaperUi.isSolidColorPath(currentPath)) {
           return;
         }
 
@@ -118,8 +118,8 @@ Variants {
           const compositorScale = CompositorUi.getDisplayScale(modelData.name);
           const targetWidth = Math.round(bgLoader.liveScreen.width * compositorScale);
           const targetHeight = Math.round(bgLoader.liveScreen.height * compositorScale);
-          ImageCacheService.getLarge(currentPath, targetWidth, targetHeight, function (cachedPath, success) {
-            WallpaperService.wallpaperProcessingComplete(modelData.name, currentPath, success ? cachedPath : "");
+          ImagingUi.getLarge(currentPath, targetWidth, targetHeight, function (cachedPath, success) {
+            WallpaperUi.wallpaperProcessingComplete(modelData.name, currentPath, success ? cachedPath : "");
           });
           return;
         }
@@ -161,7 +161,7 @@ Variants {
         id: currentWallpaper
 
         source: ""
-        sourceSize: ImageCacheService.wallpaperDecodeSize(modelData.name, bgLoader.liveScreen.width, bgLoader.liveScreen.height)
+        sourceSize: ImagingUi.wallpaperDecodeSize(modelData.name, bgLoader.liveScreen.width, bgLoader.liveScreen.height)
         smooth: true
         mipmap: false
         visible: false
@@ -169,7 +169,7 @@ Variants {
         // Overview works through the pixmap cache's refcounting on the same
         // URL; cache:true would additionally retain every wallpaper ever
         // shown (unbounded growth under wallpaper automation). The disk
-        // cache (ImageCacheService) is the retention layer — same rule as
+        // cache (ImagingUi) is the retention layer — same rule as
         // LockScreenBackground/LauncherBackground.
         cache: false
         asynchronous: true
@@ -188,7 +188,7 @@ Variants {
         property bool pendingTransition: false
 
         source: ""
-        sourceSize: ImageCacheService.wallpaperDecodeSize(modelData.name, bgLoader.liveScreen.width, bgLoader.liveScreen.height)
+        sourceSize: ImagingUi.wallpaperDecodeSize(modelData.name, bgLoader.liveScreen.width, bgLoader.liveScreen.height)
         smooth: true
         mipmap: false
         visible: false
@@ -488,31 +488,31 @@ Variants {
       // ------------------------------------------------------
       function setWallpaperInitial() {
         // On startup, defer assigning wallpaper until the services are ready
-        if (!WallpaperService || !WallpaperService.isInitialized) {
+        if (!WallpaperUi || !WallpaperUi.isInitialized) {
           Qt.callLater(setWallpaperInitial);
           return;
         }
-        if (!ImageCacheService || !ImageCacheService.initialized) {
+        if (!ImagingUi || !ImagingUi.initialized) {
           Qt.callLater(setWallpaperInitial);
           return;
         }
 
         // Check if we're in solid color mode
         if (Settings.data.wallpaper.useSolidColor) {
-          var solidPath = WallpaperService.createSolidColorPath(Settings.data.wallpaper.solidColor.toString());
+          var solidPath = WallpaperUi.createSolidColorPath(Settings.data.wallpaper.solidColor.toString());
           futureWallpaper = solidPath;
           performStartupTransition();
-          WallpaperService.wallpaperProcessingComplete(modelData.name, solidPath, "");
+          WallpaperUi.wallpaperProcessingComplete(modelData.name, solidPath, "");
           return;
         }
 
-        const wallpaperPath = WallpaperService.getWallpaper(modelData.name);
+        const wallpaperPath = WallpaperUi.getWallpaper(modelData.name);
 
         // Check if the path is a solid color
-        if (WallpaperService.isSolidColorPath(wallpaperPath)) {
+        if (WallpaperUi.isSolidColorPath(wallpaperPath)) {
           futureWallpaper = wallpaperPath;
           performStartupTransition();
-          WallpaperService.wallpaperProcessingComplete(modelData.name, wallpaperPath, "");
+          WallpaperUi.wallpaperProcessingComplete(modelData.name, wallpaperPath, "");
           return;
         }
 
@@ -520,7 +520,7 @@ Variants {
         const targetWidth = Math.round(bgLoader.liveScreen.width * compositorScale);
         const targetHeight = Math.round(bgLoader.liveScreen.height * compositorScale);
 
-        ImageCacheService.getLarge(wallpaperPath, targetWidth, targetHeight, function (cachedPath, success) {
+        ImagingUi.getLarge(wallpaperPath, targetWidth, targetHeight, function (cachedPath, success) {
           if (success) {
             futureWallpaper = cachedPath;
           } else {
@@ -529,7 +529,7 @@ Variants {
           }
           performStartupTransition();
           // Pass cached path for blur optimization (already resized)
-          WallpaperService.wallpaperProcessingComplete(modelData.name, wallpaperPath, success ? cachedPath : "");
+          WallpaperUi.wallpaperProcessingComplete(modelData.name, wallpaperPath, success ? cachedPath : "");
         });
       }
 
@@ -544,10 +544,10 @@ Variants {
         transitioningToOriginalPath = originalPath;
 
         // Handle solid color paths - no preprocessing needed
-        if (WallpaperService.isSolidColorPath(originalPath)) {
+        if (WallpaperUi.isSolidColorPath(originalPath)) {
           futureWallpaper = originalPath;
           debounceTimer.restart();
-          WallpaperService.wallpaperProcessingComplete(modelData.name, originalPath, "");
+          WallpaperUi.wallpaperProcessingComplete(modelData.name, originalPath, "");
           return;
         }
 
@@ -555,7 +555,7 @@ Variants {
         const targetWidth = Math.round(bgLoader.liveScreen.width * compositorScale);
         const targetHeight = Math.round(bgLoader.liveScreen.height * compositorScale);
 
-        ImageCacheService.getLarge(originalPath, targetWidth, targetHeight, function (cachedPath, success) {
+        ImagingUi.getLarge(originalPath, targetWidth, targetHeight, function (cachedPath, success) {
           // Ignore stale callback if we've moved on to a different wallpaper
           if (originalPath !== transitioningToOriginalPath) {
             return;
@@ -569,13 +569,13 @@ Variants {
           // Skip transition if the resolved path matches what's already displayed
           if (_pathStr(futureWallpaper) === _pathStr(currentWallpaper.source)) {
             transitioningToOriginalPath = "";
-            WallpaperService.wallpaperProcessingComplete(modelData.name, originalPath, success ? cachedPath : "");
+            WallpaperUi.wallpaperProcessingComplete(modelData.name, originalPath, success ? cachedPath : "");
             return;
           }
 
           debounceTimer.restart();
           // Pass cached path for blur optimization (already resized)
-          WallpaperService.wallpaperProcessingComplete(modelData.name, originalPath, success ? cachedPath : "");
+          WallpaperUi.wallpaperProcessingComplete(modelData.name, originalPath, success ? cachedPath : "");
         });
       }
 
@@ -585,12 +585,12 @@ Variants {
         transitionProgress = 0.0;
 
         // Check if this is a solid color
-        var isSolidSource = WallpaperService.isSolidColorPath(source);
+        var isSolidSource = WallpaperUi.isSolidColorPath(source);
         isSolid1 = isSolidSource;
         isSolid2 = false;
 
         if (isSolidSource) {
-          var colorStr = WallpaperService.getSolidColor(source);
+          var colorStr = WallpaperUi.getSolidColor(source);
           _solidColor1 = colorStr;
           // Clear image sources for memory efficiency
           currentWallpaper.source = "";
@@ -614,11 +614,11 @@ Variants {
       // ------------------------------------------------------
       function setWallpaperWithTransition(source) {
         // Check if this is a solid color transition
-        var isSolidSource = WallpaperService.isSolidColorPath(source);
+        var isSolidSource = WallpaperUi.isSolidColorPath(source);
 
         // For solid colors, check if we're already showing the same color
         if (isSolidSource && isSolid1) {
-          var newColor = WallpaperService.getSolidColor(source);
+          var newColor = WallpaperUi.getSolidColor(source);
           if (newColor === _solidColor1.toString()) {
             return;
           }
@@ -666,7 +666,7 @@ Variants {
         isSolid2 = isSolidSource;
 
         if (isSolidSource) {
-          var colorStr = WallpaperService.getSolidColor(source);
+          var colorStr = WallpaperUi.getSolidColor(source);
           _solidColor2 = colorStr;
           // No image to load, start transition immediately
           nextWallpaper.source = "";

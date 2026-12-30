@@ -11,7 +11,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-// Palette file written by the `gtk` color template (TemplateRegistry.qml,
+// Palette file written by the `gtk` color template (ThemeCatalog.qml,
 // outputs ~/.config/gtk-{3,4}.0/nosd.css). The two sides live in different
 // languages, so this name is a cross-file contract: change it here and there
 // must be changed together, or the import is never wired up.

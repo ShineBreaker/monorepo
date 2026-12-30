@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
-import qs.Services.Theming
+import qs.Services.System
 
 // Service to check if various programs are available on the system
 Singleton {
@@ -51,8 +51,8 @@ Singleton {
     // Build shell script to check each client
     var scriptParts = ["available_clients=\"\";"];
 
-    for (var i = 0; i < TemplateRegistry.discordClients.length; i++) {
-      var client = TemplateRegistry.discordClients[i];
+    for (var i = 0; i < NosdHelpers.discordClients.length; i++) {
+      var client = NosdHelpers.discordClients[i];
       var clientName = client.name;
       var configPath = client.configPath;
 
@@ -86,8 +86,8 @@ Singleton {
           // Build list of available clients
           for (var i = 0; i < detectedClients.length; i++) {
             var clientName = detectedClients[i];
-            for (var j = 0; j < TemplateRegistry.discordClients.length; j++) {
-              var client = TemplateRegistry.discordClients[j];
+            for (var j = 0; j < NosdHelpers.discordClients.length; j++) {
+              var client = NosdHelpers.discordClients[j];
               if (client.name === clientName) {
                 availableDiscordClients.push(client);
                 break;
@@ -113,8 +113,8 @@ Singleton {
     // Build shell script to check each client
     var scriptParts = ["available_clients=\"\";"];
 
-    for (var i = 0; i < TemplateRegistry.codeClients.length; i++) {
-      var client = TemplateRegistry.codeClients[i];
+    for (var i = 0; i < NosdHelpers.codeClients.length; i++) {
+      var client = NosdHelpers.codeClients[i];
       var clientName = client.name;
       var configPath = client.configPath;
 
@@ -146,8 +146,8 @@ Singleton {
           // Build list of available clients
           for (var i = 0; i < detectedClients.length; i++) {
             var clientName = detectedClients[i];
-            for (var j = 0; j < TemplateRegistry.codeClients.length; j++) {
-              var client = TemplateRegistry.codeClients[j];
+            for (var j = 0; j < NosdHelpers.codeClients.length; j++) {
+              var client = NosdHelpers.codeClients[j];
               if (client.name === clientName) {
                 availableCodeClients.push(client);
                 break;
@@ -253,8 +253,8 @@ Singleton {
     Logger.d("ProgramChecker", "HOME:", Quickshell.env("HOME"));
 
     // Test each client directory
-    for (var i = 0; i < TemplateRegistry.discordClients.length; i++) {
-      var client = TemplateRegistry.discordClients[i];
+    for (var i = 0; i < NosdHelpers.discordClients.length; i++) {
+      var client = NosdHelpers.discordClients[i];
       var configDir = client.configPath.replace("~", Quickshell.env("HOME"));
       Logger.d("ProgramChecker", "Checking:", configDir);
     }
