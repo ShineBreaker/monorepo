@@ -77,9 +77,9 @@ Item {
     antialiasing: true
     visible: source !== "" && !usePreBlurred
 
-    readonly property bool usePreBlurred: preBlurAvailable && Settings.data.general.enableBlurBehind && !PowerProfileService.performanceMode
+    readonly property bool usePreBlurred: preBlurAvailable && Settings.data.general.enableBlurBehind && !PerformanceModeState.performanceMode
 
-    layer.enabled: visible && Settings.data.general.enableBlurBehind && !PowerProfileService.performanceMode
+    layer.enabled: visible && Settings.data.general.enableBlurBehind && !PerformanceModeState.performanceMode
     layer.smooth: false
     layer.effect: MultiEffect {
       blurEnabled: true

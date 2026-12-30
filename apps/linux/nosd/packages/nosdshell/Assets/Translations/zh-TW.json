@@ -1369,6 +1369,7 @@
     "thunderstorm": "閃電暴雨"
   },
   "widgets": {
+    "label-usb-drive": "USB 磁碟",
     "color-picker": {
       "palette-description": "從各種預先設定的顏色中挑選",
       "palette-label": "調色盤",
@@ -1466,5 +1467,20 @@
       "poor": "差",
       "weak": "弱"
     }
+  },
+  "usb-drive": {
+    "empty": "未偵測到可移動儲存裝置",
+    "unavailable": "儲存服務不可用",
+    "mount": "掛載",
+    "unmount": "卸載",
+    "eject": "安全彈出",
+    "unmount-all": "全部卸載",
+    "eject-all": "全部彈出",
+    "mounted-count": "{mounted} / {total} 已掛載",
+    "used": "已用 {size}",
+    "free": "剩餘 {size}",
+    "mount-failed": "掛載失敗",
+    "unmount-failed": "卸載失敗",
+    "eject-failed": "彈出失敗"
   }
 }

@@ -1,8 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import qs.Commons
 import qs.Modules.MainScreen
 import qs.Services.Compositor
@@ -40,60 +40,51 @@ SmartPanel {
       }
     }
 
+    readonly property var brightnessState: NosdCore.topic("hardware.brightness").data
+    readonly property int brightnessRev: NosdCore.topic("hardware.brightness").rev
+    readonly property var brightnessTargets: {
+      const rev = panelContent.brightnessRev;
+      if (rev < 0)
+        return [];
+      return HardwareUi.brightnessTargets(NosdCore.listModel("hardware.brightness"), panelContent.brightnessState, Settings.data.brightness.enableDdcSupport);
+    }
+
     property real globalBrightness: 0
     property bool globalBrightnessChanging: false
     property int globalBrightnessCapableMonitors: 0
 
-    function getIcon(brightness) {
-      return brightness <= 0.5 ? "brightness-low" : "brightness-high";
-    }
-
-    function getControllableMonitors() {
-      var monitors = BrightnessService.monitors || [];
-      return monitors.filter(m => m && m.brightnessControlAvailable);
-    }
-
     function updateGlobalBrightness() {
-      var monitors = getControllableMonitors();
-      panelContent.globalBrightnessCapableMonitors = monitors.length;
-
+      const targets = panelContent.brightnessTargets;
+      panelContent.globalBrightnessCapableMonitors = targets.length;
       if (panelContent.globalBrightnessChanging)
         return;
-
-      if (monitors.length === 0) {
+      if (targets.length === 0) {
         panelContent.globalBrightness = 0;
         return;
       }
-
-      var total = 0;
-      monitors.forEach(m => {
-                         var brightnessValue = isNaN(m.brightness) ? 0 : m.brightness;
-                         total += brightnessValue;
-                       });
-      panelContent.globalBrightness = total / monitors.length;
+      let total = 0;
+      for (let i = 0; i < targets.length; i++)
+        total += isNaN(targets[i].brightness) ? 0 : Number(targets[i].brightness);
+      panelContent.globalBrightness = total / targets.length;
     }
 
     function applyGlobalBrightness(value) {
-      var monitors = BrightnessService.monitors || [];
-      monitors.forEach(m => {
-                         if (m && m.brightnessControlAvailable) {
-                           m.setBrightness(value);
-                         }
-                       });
+      const targets = panelContent.brightnessTargets;
+      for (let i = 0; i < targets.length; i++) {
+        NosdCore.call("hardware.set_brightness", {
+          "value": value,
+          "device": targets[i].device
+        });
+      }
     }
 
-    Component.onCompleted: updateGlobalBrightness()
+    onBrightnessTargetsChanged: panelContent.updateGlobalBrightness()
+    Component.onCompleted: panelContent.updateGlobalBrightness()
 
     Connections {
-      target: BrightnessService
-      function onMonitorBrightnessChanged(monitor, newBrightness) {
-        panelContent.updateGlobalBrightness();
-      }
-      function onMonitorsChanged() {
-        panelContent.updateGlobalBrightness();
-      }
-      function onDdcMonitorsChanged() {
-        panelContent.updateGlobalBrightness();
+      target: NosdCore.topic("hardware.brightness")
+      function onRevChanged() {
+        Qt.callLater(() => panelContent.updateGlobalBrightness());
       }
     }
 
@@ -129,7 +120,7 @@ SmartPanel {
             spacing: Style.marginS
 
             NIcon {
-              icon: panelContent.getIcon(panelContent.globalBrightness)
+              icon: HardwareUi.brightnessIcon(panelContent.globalBrightness)
               pointSize: Style.fontSizeXL
               color: Colors.onShell
             }
@@ -178,11 +169,57 @@ SmartPanel {
         Repeater {
           model: Quickshell.screens || []
           delegate: ColumnLayout {
+            id: monitorDelegate
             Layout.fillWidth: true
             spacing: 0
 
-            property var brightnessMonitor: BrightnessService.getMonitorForScreen(modelData)
+            readonly property var brightnessState: NosdCore.topic("hardware.brightness").data
+            readonly property int brightnessRev: NosdCore.topic("hardware.brightness").rev
+            readonly property string outputName: modelData ? modelData.name : ""
+            readonly property var brightnessDevice: {
+              const rev = monitorDelegate.brightnessRev;
+              if (rev < 0 || monitorDelegate.outputName === "")
+                return null;
+              return HardwareUi.brightnessDeviceForScreen(NosdCore.listModel("hardware.brightness"), monitorDelegate.brightnessState, monitorDelegate.outputName, Settings.data.brightness.backlightDeviceMappings, Settings.data.brightness.enableDdcSupport);
+            }
+            property real localBrightness: brightnessDevice ? brightnessDevice.brightness : 0.5
+            property bool localBrightnessChanging: false
             readonly property real compositorScale: CompositorUi.getDisplayScale(modelData.name)
+
+            onBrightnessDeviceChanged: {
+              if (monitorDelegate.brightnessDevice && !monitorDelegate.localBrightnessChanging)
+                monitorDelegate.localBrightness = monitorDelegate.brightnessDevice.brightness || 0;
+            }
+            Component.onCompleted: {
+              if (monitorDelegate.brightnessDevice)
+                monitorDelegate.localBrightness = monitorDelegate.brightnessDevice.brightness || 0;
+            }
+            Connections {
+              target: NosdCore.topic("hardware.brightness")
+              function onRevChanged() {
+                Qt.callLater(() => {
+                  if (monitorDelegate.brightnessDevice && !monitorDelegate.localBrightnessChanging)
+                    monitorDelegate.localBrightness = monitorDelegate.brightnessDevice.brightness || 0;
+                });
+              }
+            }
+            Timer {
+              id: screenBrightnessDebounce
+              interval: 33
+              repeat: false
+              onTriggered: {
+                if (monitorDelegate.brightnessDevice) {
+                  NosdCore.call("hardware.set_brightness", {
+                    "value": monitorDelegate.localBrightness,
+                    "device": monitorDelegate.brightnessDevice.device
+                  });
+                }
+              }
+            }
+            function applyBrightness(value) {
+              monitorDelegate.localBrightness = value;
+              screenBrightnessDebounce.restart();
+            }
 
             Item {
               Layout.fillWidth: true
@@ -220,7 +257,7 @@ SmartPanel {
                 spacing: Style.marginS
 
                 NIcon {
-                  icon: getIcon(brightnessMonitor ? brightnessMonitor.brightness : 0)
+                  icon: HardwareUi.brightnessIcon(monitorDelegate.brightnessDevice ? monitorDelegate.brightnessDevice.brightness : 0)
                   pointSize: Style.fontSizeXL
                   color: Colors.onShell
                 }
@@ -229,22 +266,21 @@ SmartPanel {
                   id: brightnessSlider
                   from: 0
                   to: 1
-                  value: brightnessMonitor ? brightnessMonitor.brightness : 0.5
+                  value: monitorDelegate.localBrightness
                   stepSize: 0.01
-                  enabled: brightnessMonitor ? brightnessMonitor.brightnessControlAvailable : false
+                  enabled: monitorDelegate.brightnessDevice !== null
                   onMoved: value => {
-                             if (brightnessMonitor && brightnessMonitor.brightnessControlAvailable) {
-                               brightnessMonitor.setBrightness(value);
-                             }
+                             if (monitorDelegate.brightnessDevice)
+                               monitorDelegate.applyBrightness(value);
                            }
                   onPressedChanged: (pressed, value) => {
-                                      if (brightnessMonitor && brightnessMonitor.brightnessControlAvailable) {
-                                        brightnessMonitor.setBrightness(value);
-                                      }
+                                      monitorDelegate.localBrightnessChanging = pressed;
+                                      if (monitorDelegate.brightnessDevice)
+                                        monitorDelegate.applyBrightness(value);
                                     }
                   Layout.fillWidth: true
                   Layout.preferredHeight: Style.quickPanelSliderHeight
-                  text: brightnessMonitor ? Math.round(brightnessSlider.value * 100) + "%" : "N/A"
+                  text: monitorDelegate.brightnessDevice ? Math.round(monitorDelegate.localBrightness * 100) + "%" : "N/A"
                 }
               }
             }

@@ -348,6 +348,12 @@ for i in range(1, 15):
 PYEOF
 cp "$REPO/Assets/Wallpaper/deepin15-desktop.jpg" "$WORK/home/Pictures/Wallpapers/deepin15-desktop.jpg" 2>/dev/null || true
 
+# Phase 2.5: built-in UsbDrive replaces the bundled usb-drive-manager plugin's
+# capability; keep the legacy plugin files for 3.6 cleanup but disable it in
+# isolated runs so its udevadm/lsblk watchers are not spawned.
+PLUGIN_STATE_DISABLED='{"version":2,"states":{"usb-drive-manager":{"enabled":false,"sourceUrl":""}},"sources":[]}'
+printf '%s\n' "$PLUGIN_STATE_DISABLED" > "$NOSD_CONFIG_DIR/plugins.json"
+
 # Plugin fixture for the settings-reset scene. PluginRegistry scans the plugin
 # dir once at startup, so the manifest/settings must exist before qs launches.
 # The seeded settings.json carries non-default values plus a stale key — the
@@ -376,7 +382,7 @@ PLUGINEOF
 {"accent":"blue","level":9,"notes":"user-changed","staleKey":"x"}
 PLUGINEOF
     cat > "$NOSD_CONFIG_DIR/plugins.json" <<'PLUGINEOF'
-{"version":2,"states":{"testreset":{"enabled":true,"sourceUrl":""}},"sources":[]}
+{"version":2,"states":{"testreset":{"enabled":true,"sourceUrl":""},"usb-drive-manager":{"enabled":false,"sourceUrl":""}},"sources":[]}
 PLUGINEOF
     ;;
   # Bundled usb-drive-manager: force its dock widget visible with zero USB
@@ -386,6 +392,9 @@ PLUGINEOF
     mkdir -p "$NOSD_CONFIG_DIR/plugins/usb-drive-manager"
     cat > "$NOSD_CONFIG_DIR/plugins/usb-drive-manager/settings.json" <<'PLUGINEOF'
 {"hideWhenEmpty":false}
+PLUGINEOF
+    cat > "$NOSD_CONFIG_DIR/plugins.json" <<'PLUGINEOF'
+{"version":2,"states":{"usb-drive-manager":{"enabled":true,"sourceUrl":""}},"sources":[]}
 PLUGINEOF
     ;;
 esac
@@ -1876,7 +1885,23 @@ PYEOF
                           sleep 0.8; shot notification-icon-art ;;
     osd-volume)           call volume increase 0.4; call volume increase 0.4
                           call volume increase 0.4; shot osd-volume ;;
-    osd-brightness)       call brightness increase 0.4; shot osd-brightness ;;
+    osd-brightness)
+                          # 先把背光置于中段再增加，避免上一轮测试把真实背光留在 100%
+                          # 导致数值不变、无 patch/OSD；截图后恢复原始亮度。
+                          BL_DIR=""
+                          for _d in /sys/class/backlight/*; do
+                            if [ -r "$_d/brightness" ] && [ -r "$_d/max_brightness" ]; then BL_DIR="$_d"; break; fi
+                          done
+                          BL_FRAC=""
+                          if [ -n "$BL_DIR" ]; then
+                            BL_RAW=$(cat "$BL_DIR/brightness" 2>/dev/null || echo 0)
+                            BL_MAX=$(cat "$BL_DIR/max_brightness" 2>/dev/null || echo 0)
+                            BL_FRAC=$(python3 -c "m=float('$BL_MAX' or 0); r=float('$BL_RAW' or 0); print(max(0.0,min(1.0,r/m)) if m>0 else 0.0)")
+                          fi
+                          call brightness set 0.4 0.3
+                          call brightness increase 0.4
+                          shot osd-brightness
+                          if [ -n "$BL_FRAC" ]; then call brightness set "$BL_FRAC" 0.4; fi ;;
     osd-overdrive)        call volume increase 0.4
                           call volume increase 0.4; call volume increase 0.4
                           call volume increase 0.4; shot osd-overdrive ;;
@@ -2044,7 +2069,7 @@ PYEOF
                           # the live Battery widget instance, so its
                           # showPowerProfiles/showPerformanceMode projections are
                           # the resolved flags. The profile slider also gates on
-                          # PowerProfileService (no power-profiles-daemon in the
+                          # hardware.power_profile (no power-profiles-daemon in the
                           # sandbox): enabled=availability, so visible must equal
                           # enabled once the switch is on.
                           call battery togglePanel 1.5

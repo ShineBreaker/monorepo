@@ -26,6 +26,7 @@ import qs.Modules.Panels.Settings
 import qs.Modules.Panels.SetupWizard
 import qs.Modules.Panels.SystemStats
 import qs.Modules.Panels.Tray
+import qs.Modules.Panels.UsbDrive
 import qs.Modules.Panels.Wallpaper
 import qs.Services.Debug
 import qs.Services.Power
@@ -421,6 +422,12 @@ PanelWindow {
       screen: root.screen
     }
 
+    UsbDrivePanel {
+      id: usbDrivePanel
+      objectName: "usbDrivePanel-" + (root.screen?.name || "unknown")
+      screen: root.screen
+    }
+
     // ----------------------------------------------
     // Plugin panel slots
     // ----------------------------------------------
@@ -644,12 +651,7 @@ PanelWindow {
     // having one per screen is more robust than picking a "primary" screen.
     IdleInhibitor {
       window: root
-      enabled: IdleInhibitorService.isInhibited
-
-      Component.onCompleted: {
-        IdleInhibitorService.nativeInhibitorAvailable = true;
-        Logger.d("IdleInhibitor", "Native IdleInhibitor active on screen:", root.screen?.name);
-      }
+      enabled: NosdCore.topic("hardware.inhibit").data.inhibited === true
     }
   }
 

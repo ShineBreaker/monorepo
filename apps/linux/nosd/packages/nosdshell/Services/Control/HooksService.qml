@@ -91,9 +91,9 @@ Singleton {
   property bool wasPerformanceModeEnabled: false
 
   Connections {
-    target: PowerProfileService
+    target: PerformanceModeState
     function onPerformanceModeChanged() {
-      const isEnabled = PowerProfileService.performanceMode;
+      const isEnabled = PerformanceModeState.performanceMode;
 
       // Detect enabled: was disabled, now enabled
       if (!wasPerformanceModeEnabled && isEnabled) {
@@ -318,7 +318,7 @@ Singleton {
                      lockScreenActiveConnection.target = PanelService.lockScreen;
                    }
                    // Initialize performance mode state tracking
-                   wasPerformanceModeEnabled = PowerProfileService.performanceMode;
+                   wasPerformanceModeEnabled = PerformanceModeState.performanceMode;
                    // Execute startup hook
                    executeStartupHook();
                  });

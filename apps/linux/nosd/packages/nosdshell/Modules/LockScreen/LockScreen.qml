@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -26,11 +27,6 @@ Loader {
       SpectrumService.unregisterComponent("lockscreen");
     }
 
-    if (root.active) {
-      LockKeysService.registerComponent("lockscreen");
-    } else {
-      LockKeysService.unregisterComponent("lockscreen");
-    }
   }
 
   onNeedsSpectrumChanged: {
@@ -46,9 +42,13 @@ Loader {
     PanelService.lockScreen = this;
   }
 
+  NosdSubscription {
+    topics: ["hardware.lockkeys"]
+    active: root.active
+  }
+
   Component.onDestruction: {
     SpectrumService.unregisterComponent("lockscreen");
-    LockKeysService.unregisterComponent("lockscreen");
   }
 
   Timer {
@@ -106,12 +106,24 @@ Loader {
               Item {
                 id: batteryIndicator
 
-                property bool isReady: BatteryService.batteryReady
-                property real percent: BatteryService.batteryPercentage
-                property bool charging: BatteryService.batteryCharging
-                property bool pluggedIn: BatteryService.batteryPluggedIn
+                readonly property var batteryData: NosdCore.topic("hardware.battery").data
+                readonly property var batteryModel: NosdCore.listModel("hardware.battery")
+                readonly property var bluetoothModel: NosdCore.listModel("bluetooth.devices")
+                readonly property int batteryRev: NosdCore.topic("hardware.battery").rev
+                readonly property int bluetoothRev: NosdCore.topic("bluetooth.devices").rev
+                readonly property var batteryDevice: {
+                  const br = batteryIndicator.batteryRev;
+                  const tr = batteryIndicator.bluetoothRev;
+                  if (br < 0 || tr < 0)
+                    return null;
+                  return HardwareUi.primaryAnyBattery(batteryIndicator.batteryModel, batteryIndicator.batteryData, batteryIndicator.bluetoothModel, tr);
+                }
+                property bool isReady: HardwareUi.isBatteryReady(batteryDevice)
+                property real percent: HardwareUi.batteryPercentage(batteryDevice)
+                property bool charging: HardwareUi.isBatteryCharging(batteryDevice)
+                property bool pluggedIn: HardwareUi.isBatteryPluggedIn(batteryDevice)
                 property bool batteryVisible: isReady
-                property string icon: BatteryService.batteryIcon
+                property string icon: HardwareUi.batteryIcon(percent, charging, pluggedIn, isReady)
               }
 
               // Background with wallpaper, gradient, and screen corners

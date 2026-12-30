@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -143,7 +144,7 @@ ColumnLayout {
     // Only fetch commit info for -git versions
     if (root.isGitVersion) {
       // On NixOS, extract commit hash from the store path first
-      if (HostService.isNixOS) {
+      if (NosdCore.topic("hardware.host").data.isNixOS === true) {
         var shellDir = Quickshell.shellDir || "";
         Logger.d("VersionSubTab", "Component.onCompleted - NixOS detected, shellDir:", shellDir);
         if (shellDir) {
@@ -647,9 +648,18 @@ ColumnLayout {
             const rootDisk = disk.result.find(d => d.mountpoint === "/");
             if (!rootDisk?.bytes)
               return "N/A";
-            const used = (rootDisk.bytes.used / root.gigaD).toFixed(1);
-            const total = (rootDisk.bytes.total / root.gigaD).toFixed(1);
-            return used + " GB / " + total + " GB" + " (" + rootDisk.filesystem + ")";
+            const totalBytes = Number(rootDisk.bytes.total);
+            let usedBytes = Number(rootDisk.bytes.used);
+            if (!Number.isFinite(usedBytes)) {
+              const freeBytes = Number(rootDisk.bytes.free);
+              if (Number.isFinite(freeBytes) && Number.isFinite(totalBytes))
+                usedBytes = totalBytes - freeBytes;
+            }
+            if (!Number.isFinite(usedBytes) || !Number.isFinite(totalBytes) || totalBytes <= 0)
+              return "N/A";
+            const used = (Math.max(0, usedBytes) / root.gigaD).toFixed(1);
+            const total = (totalBytes / root.gigaD).toFixed(1);
+            return used + " GB / " + total + " GB" + " (" + (rootDisk.filesystem || "unknown") + ")";
           }
           color: Colors.onShell
           pointSize: sysInfo.textSize

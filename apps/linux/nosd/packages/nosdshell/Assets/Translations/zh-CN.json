@@ -1571,6 +1571,7 @@
     }
   },
   "widgets": {
+    "label-usb-drive": "U 盘",
     "color-picker": {
       "palette-description": "从各种预定义颜色中选择。",
       "palette-label": "调色板",
@@ -1751,5 +1752,20 @@
       "bar-behavior": "状态栏行为",
       "bar-autohide": "自动隐藏"
     }
+  },
+  "usb-drive": {
+    "empty": "未检测到可移动存储设备",
+    "unavailable": "存储服务不可用",
+    "mount": "挂载",
+    "unmount": "卸载",
+    "eject": "安全弹出",
+    "unmount-all": "全部卸载",
+    "eject-all": "全部弹出",
+    "mounted-count": "{mounted} / {total} 已挂载",
+    "used": "已用 {size}",
+    "free": "剩余 {size}",
+    "mount-failed": "挂载失败",
+    "unmount-failed": "卸载失败",
+    "eject-failed": "弹出失败"
   }
 }

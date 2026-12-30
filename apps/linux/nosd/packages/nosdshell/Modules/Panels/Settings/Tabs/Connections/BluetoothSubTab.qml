@@ -162,7 +162,7 @@ Item {
       Layout.fillWidth: true
       label: I18n.tr("common.bluetooth")
       description: (root.bluetoothEnabled && root.isDiscoverable) ? I18n.tr("panels.connections.bluetooth-discoverable", {
-                                                                               hostName: HostService.hostName
+                                                                               hostName: (NosdCore.topic("hardware.host").data.hostName || "")
                                                                              }) : ""
       icon: root.bluetoothEnabled ? "bluetooth" : "bluetooth-off"
       checked: root.bluetoothEnabled
@@ -331,7 +331,7 @@ Item {
               visible: device.batteryPercent !== null
               spacing: Style.marginS
               NIcon {
-                icon: BatteryService.getIcon(device.batteryPercent !== null ? device.batteryPercent : 0, false, false, device.batteryPercent !== null)
+                icon: HardwareUi.batteryIcon(device.batteryPercent !== null ? device.batteryPercent : 0, false, false, device.batteryPercent !== null)
                 pointSize: Style.fontSizeXS
                 color: Colors.onShellTertiary
               }
@@ -484,7 +484,7 @@ Item {
               Layout.preferredWidth: 1
               spacing: Style.marginXS
               NIcon {
-                icon: BatteryService.getIcon(device.batteryPercent !== null ? device.batteryPercent : 0, false, false, device.batteryPercent !== null)
+                icon: HardwareUi.batteryIcon(device.batteryPercent !== null ? device.batteryPercent : 0, false, false, device.batteryPercent !== null)
                 pointSize: Style.fontSizeXS
                 color: Colors.onShell
               }

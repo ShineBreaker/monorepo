@@ -20,7 +20,7 @@ Variants {
     // modelData can hold a stale ShellScreen (PanelService.liveScreen)
     readonly property ShellScreen liveScreen: PanelService.liveScreen(modelData)
 
-    active: modelData && Settings.data.wallpaper.enabled && (!PowerProfileService.performanceMode || !Settings.data.performance.disableWallpaper)
+    active: modelData && Settings.data.wallpaper.enabled && (!PerformanceModeState.performanceMode || !Settings.data.performance.disableWallpaper)
 
     sourceComponent: PanelWindow {
       id: root

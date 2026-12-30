@@ -94,8 +94,8 @@ Singleton {
   readonly property real opacityAlmost: 0.95
   readonly property real opacityFull: 1.0
 
-  readonly property real effectivePanelOpacity: PowerProfileService.performanceMode ? 1.0 : Colors.adaptiveOpacity(Settings.data.ui.panelBackgroundOpacity)
-  readonly property real effectiveBarOpacity: PowerProfileService.performanceMode ? 1.0 : Settings.data.bar.backgroundOpacity
+  readonly property real effectivePanelOpacity: PerformanceModeState.performanceMode ? 1.0 : Colors.adaptiveOpacity(Settings.data.ui.panelBackgroundOpacity)
+  readonly property real effectiveBarOpacity: PerformanceModeState.performanceMode ? 1.0 : Settings.data.bar.backgroundOpacity
 
   // Shadows
   // general.shadowStrength (0-2, DESIGN §1.6) scales shadow opacity globally
@@ -406,7 +406,7 @@ Singleton {
   // Motion — DESIGN §1.7 (CDS). Every duration goes through _motion(): 0 when
   // reduceMotion, divided by general.animationSpeed otherwise; panel-class
   // motions take the shorter noBlurMs when blur is off (framewidget.cpp:172).
-  readonly property bool reduceMotion: Settings.data.general.animationDisabled || PowerProfileService.performanceMode
+  readonly property bool reduceMotion: Settings.data.general.animationDisabled || PerformanceModeState.performanceMode
   function _motion(baseMs, noBlurMs) {
     if (reduceMotion)
       return 0;

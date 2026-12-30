@@ -8,7 +8,7 @@ import qs.Services.Power
 import qs.Services.UI
 
 Loader {
-  active: CompositorUi.isNiri && Settings.data.wallpaper.enabled && Settings.data.wallpaper.overviewEnabled && (!PowerProfileService.performanceMode || !Settings.data.performance.disableWallpaper)
+  active: CompositorUi.isNiri && Settings.data.wallpaper.enabled && Settings.data.wallpaper.overviewEnabled && (!PerformanceModeState.performanceMode || !Settings.data.performance.disableWallpaper)
 
   sourceComponent: Variants {
     model: Quickshell.screens
@@ -105,7 +105,7 @@ Loader {
         cache: false
         asynchronous: true
 
-        layer.enabled: Settings.data.wallpaper.overviewBlur > 0 && !PowerProfileService.performanceMode
+        layer.enabled: Settings.data.wallpaper.overviewBlur > 0 && !PerformanceModeState.performanceMode
         layer.smooth: false
         layer.effect: MultiEffect {
           blurEnabled: true

@@ -78,7 +78,7 @@ Item {
 
   // Gate on the internals, not on `visible`: callers bind visible
   // themselves (e.g. DesktopMediaPlayer hides it while scaling).
-  readonly property bool _active: Settings.data.general.enableShadows && !PowerProfileService.performanceMode && !_insideSource && !!source
+  readonly property bool _active: Settings.data.general.enableShadows && !PerformanceModeState.performanceMode && !_insideSource && !!source
 
   ShaderEffectSource {
     id: padded

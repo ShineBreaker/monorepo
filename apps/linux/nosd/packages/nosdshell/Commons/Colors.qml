@@ -395,13 +395,13 @@ Singleton {
 
   // Adaptive opacity calculation: automatically makes light mode more transparent
   function adaptiveOpacity(baseOpacity) {
-    if (PowerProfileService.performanceMode)
+    if (PerformanceModeState.performanceMode)
       return 1.0;
     return Settings.data.colorSchemes.darkMode ? baseOpacity : Math.pow(baseOpacity, 1.5);
   }
 
   function smartAlpha(baseColor, minAlpha = 0.4) {
-    if (PowerProfileService.performanceMode)
+    if (PerformanceModeState.performanceMode)
       return baseColor;
 
     if (!Settings.data.ui.translucentWidgets)
@@ -489,7 +489,7 @@ Singleton {
   // True when the compositor-side blur path is enabled (controls mask alpha).
   // DESIGN §1.2: the setting alone is not enough, the compositor must also
   // advertise ext-background-effect-v1 (published in compositor.state, §4.1).
-  readonly property bool blurActive: Settings.data.general.enableBlurBehind && CompositorUi.blurSupported && !PowerProfileService.performanceMode
+  readonly property bool blurActive: Settings.data.general.enableBlurBehind && CompositorUi.blurSupported && !PerformanceModeState.performanceMode
   // Dark/light mode source of truth, same as the scheme system.
   readonly property bool shellIsDark: Settings.data.colorSchemes.darkMode
 

@@ -8,6 +8,7 @@
 pub mod bluetooth;
 pub mod compositor;
 pub mod ctl;
+pub mod hardware;
 pub mod hub;
 pub mod json;
 pub mod network;

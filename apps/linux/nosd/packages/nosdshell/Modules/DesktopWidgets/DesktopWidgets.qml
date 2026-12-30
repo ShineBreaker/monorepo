@@ -54,7 +54,7 @@ Variants {
 
     // Only create PanelWindow if enabled AND (screen has widgets OR in edit mode)
     // During compositor overview, show widgets only when overviewEnabled is true.
-    active: modelData && Settings.data.desktopWidgets.enabled && (screenWidgets.length > 0 || DesktopWidgetRegistry.editMode) && (!(NosdCore.topic("compositor.state").data.overviewActive === true) || Settings.data.desktopWidgets.overviewEnabled) && (!PowerProfileService.performanceMode || !Settings.data.performance.disableDesktopWidgets) && !PanelService.lockScreen?.active
+    active: modelData && Settings.data.desktopWidgets.enabled && (screenWidgets.length > 0 || DesktopWidgetRegistry.editMode) && (!(NosdCore.topic("compositor.state").data.overviewActive === true) || Settings.data.desktopWidgets.overviewEnabled) && (!PerformanceModeState.performanceMode || !Settings.data.performance.disableDesktopWidgets) && !PanelService.lockScreen?.active
 
     sourceComponent: PanelWindow {
       id: window

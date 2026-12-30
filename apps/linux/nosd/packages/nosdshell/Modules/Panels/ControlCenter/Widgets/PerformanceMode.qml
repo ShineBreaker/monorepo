@@ -7,8 +7,8 @@ import qs.Widgets
 NIconButtonHot {
   property ShellScreen screen
 
-  icon: PowerProfileService.performanceMode ? "rocket" : "rocket-off"
+  icon: PerformanceModeState.performanceMode ? "rocket" : "rocket-off"
   tooltipText: I18n.tr("tooltips.performance-mode-enabled")
-  hot: PowerProfileService.performanceMode
-  onClicked: PowerProfileService.togglePerformanceMode()
+  hot: PerformanceModeState.performanceMode
+  onClicked: PerformanceModeState.togglePerformanceMode()
 }

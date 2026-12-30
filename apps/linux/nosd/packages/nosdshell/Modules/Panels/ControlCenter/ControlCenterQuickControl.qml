@@ -35,7 +35,7 @@ Item {
   readonly property bool hasVpnProfiles: root.vpnData.hasVpnProfiles === true
 
   NosdSubscription {
-    topics: ["network.state", "network.vpn", "bluetooth.state"]
+    topics: ["network.state", "network.vpn", "bluetooth.state", "hardware.brightness"]
     active: true
   }
 
@@ -76,8 +76,16 @@ Item {
 
   // Hoisted so both the row and the page-availability check see the same
   // monitor lookup.
-  readonly property var brightnessMonitor: BrightnessService.getMonitorForScreen(root.screen ?? (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)) ?? null
-  readonly property bool brightnessUsable: root.cardEnabled("brightness-card") && root.brightnessMonitor !== null && root.brightnessMonitor.brightnessControlAvailable
+  readonly property var brightnessState: NosdCore.topic("hardware.brightness").data
+  readonly property int brightnessRev: NosdCore.topic("hardware.brightness").rev
+  readonly property string brightnessScreenName: (root.screen ?? (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null))?.name || ""
+  readonly property var brightnessDevice: {
+    const rev = root.brightnessRev;
+    if (rev < 0 || root.brightnessScreenName === "")
+      return null;
+    return HardwareUi.brightnessDeviceForScreen(NosdCore.listModel("hardware.brightness"), root.brightnessState, root.brightnessScreenName, Settings.data.brightness.backlightDeviceMappings, Settings.data.brightness.enableDdcSupport);
+  }
+  readonly property bool brightnessUsable: root.cardEnabled("brightness-card") && root.brightnessDevice !== null && root.brightnessDevice.brightnessControlAvailable
 
   function pageAvailable(id) {
     switch (id) {
@@ -344,18 +352,23 @@ Item {
           Layout.topMargin: Style.marginS
           spacing: Style.marginS
           visible: root.brightnessUsable
+          readonly property var brightnessDevice: root.brightnessDevice
 
           Connections {
-            target: root.brightnessMonitor
-            ignoreUnknownSignals: true
-            function onBrightnessUpdated() {
-              const bm = root.brightnessMonitor;
-              if (bm && !brightnessSlider.pressed)
-                brightnessRow.localBrightness = bm.brightness || 0;
+            target: NosdCore.topic("hardware.brightness")
+            function onRevChanged() {
+              Qt.callLater(() => {
+                if (brightnessRow.brightnessDevice && !brightnessSlider.pressed)
+                  brightnessRow.localBrightness = brightnessRow.brightnessDevice.brightness || 0;
+              });
             }
           }
 
-          property real localBrightness: root.brightnessMonitor ? (root.brightnessMonitor.brightness || 0) : 0
+          property real localBrightness: brightnessRow.brightnessDevice ? (brightnessRow.brightnessDevice.brightness || 0) : 0
+          onBrightnessDeviceChanged: {
+            if (brightnessRow.brightnessDevice && !brightnessSlider.pressed)
+              localBrightness = brightnessRow.brightnessDevice.brightness || 0;
+          }
 
           NIcon {
             icon: "brightness-low"
@@ -372,7 +385,12 @@ Item {
             stepSize: 0.01
             onMoved: {
               brightnessRow.localBrightness = value;
-              root.brightnessMonitor?.setBrightness(value);
+              if (brightnessRow.brightnessDevice) {
+                NosdCore.call("hardware.set_brightness", {
+                  "value": value,
+                  "device": brightnessRow.brightnessDevice.device
+                });
+              }
             }
             tooltipText: `${Math.round(value * 100)}%`
           }

@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -6,7 +7,6 @@ import Quickshell.Io
 import qs.Commons
 import qs.Modules.Bar.Extras
 import qs.Modules.Panels.Settings
-import qs.Services.Keyboard
 import qs.Services.UI
 import qs.Widgets
 
@@ -54,10 +54,18 @@ Item {
   readonly property bool showNum: (widgetSettings.showNumLock !== undefined) ? widgetSettings.showNumLock : widgetMetadata.showNumLock
   readonly property bool showScroll: (widgetSettings.showScrollLock !== undefined) ? widgetSettings.showScrollLock : widgetMetadata.showScrollLock
 
-  visible: !root.hideWhenOff || (root.showCaps && LockKeysService.capsLockOn) || (root.showNum && LockKeysService.numLockOn) || (root.showScroll && LockKeysService.scrollLockOn)
+  readonly property var lockKeys: NosdCore.topic("hardware.lockkeys").data
+  readonly property bool capsLockOn: root.lockKeys.capsLock === true
+  readonly property bool numLockOn: root.lockKeys.numLock === true
+  readonly property bool scrollLockOn: root.lockKeys.scrollLock === true
 
-  Component.onCompleted: LockKeysService.registerComponent("bar-lockkeys:" + (screen?.name || "unknown"))
-  Component.onDestruction: LockKeysService.unregisterComponent("bar-lockkeys:" + (screen?.name || "unknown"))
+  NosdSubscription {
+    topics: ["hardware.lockkeys"]
+    active: true
+  }
+
+  visible: !root.hideWhenOff || (root.showCaps && root.capsLockOn) || (root.showNum && root.numLockOn) || (root.showScroll && root.scrollLockOn)
+
 
   implicitHeight: fashionMode ? Style.dockPluginCellSize : contentHeight
   implicitWidth: fashionMode ? Style.dockPluginCellSize : contentWidth
@@ -110,21 +118,21 @@ Item {
         visible: !root.isVertical
 
         NIcon {
-          color: LockKeysService.capsLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
+          color: root.capsLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
           icon: root.capsIcon
-          visible: root.showCaps && (!root.hideWhenOff || LockKeysService.capsLockOn)
+          visible: root.showCaps && (!root.hideWhenOff || root.capsLockOn)
         }
 
         NIcon {
-          color: LockKeysService.numLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
+          color: root.numLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
           icon: root.numIcon
-          visible: root.showNum && (!root.hideWhenOff || LockKeysService.numLockOn)
+          visible: root.showNum && (!root.hideWhenOff || root.numLockOn)
         }
 
         NIcon {
-          color: LockKeysService.scrollLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
+          color: root.scrollLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
           icon: root.scrollIcon
-          visible: root.showScroll && (!root.hideWhenOff || LockKeysService.scrollLockOn)
+          visible: root.showScroll && (!root.hideWhenOff || root.scrollLockOn)
         }
       }
 
@@ -135,21 +143,21 @@ Item {
         visible: root.isVertical
 
         NIcon {
-          color: LockKeysService.capsLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
+          color: root.capsLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
           icon: root.capsIcon
-          visible: root.showCaps && (!root.hideWhenOff || LockKeysService.capsLockOn)
+          visible: root.showCaps && (!root.hideWhenOff || root.capsLockOn)
         }
 
         NIcon {
-          color: LockKeysService.numLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
+          color: root.numLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
           icon: root.numIcon
-          visible: root.showNum && (!root.hideWhenOff || LockKeysService.numLockOn)
+          visible: root.showNum && (!root.hideWhenOff || root.numLockOn)
         }
 
         NIcon {
-          color: LockKeysService.scrollLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
+          color: root.scrollLockOn ? Colors.mTertiary : Qt.alpha(Colors.mOnSurfaceVariant, 0.3)
           icon: root.scrollIcon
-          visible: root.showScroll && (!root.hideWhenOff || LockKeysService.scrollLockOn)
+          visible: root.showScroll && (!root.hideWhenOff || root.scrollLockOn)
         }
       }
     }
@@ -174,7 +182,7 @@ Item {
     anchors.centerIn: parent
     visible: root.fashionMode
     icon: root.capsIcon
-    colorFg: LockKeysService.capsLockOn ? Colors.mTertiary : Colors.onShell
+    colorFg: root.capsLockOn ? Colors.mTertiary : Colors.onShell
     tooltipText: I18n.tr("widgets.label-lock-keys")
     tooltipDirection: BarService.getTooltipDirection(root.screen?.name, root.section === "dock")
     onRightClicked: PanelService.showContextMenu(contextMenu, root, root.screen)

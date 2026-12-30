@@ -46,6 +46,7 @@ Singleton {
                            "Taskbar": taskbarComponent,
                            "Trash": trashComponent,
                            "Tray": trayComponent,
+                           "UsbDrive": usbDriveComponent,
                            "Volume": volumeComponent,
                            "VPN": vpnComponent,
                            "WallpaperSelector": wallpaperSelectorComponent,
@@ -78,6 +79,7 @@ Singleton {
                                      "Spacer": "WidgetSettings/SpacerSettings.qml",
                                      "SystemMonitor": "WidgetSettings/SystemMonitorSettings.qml",
                                      "Taskbar": "WidgetSettings/TaskbarSettings.qml",
+                                     "UsbDrive": "WidgetSettings/IconColorSettings.qml",
                                      "Tray": "WidgetSettings/TraySettings.qml",
                                      "Volume": "WidgetSettings/VolumeSettings.qml",
                                      "VPN": "WidgetSettings/VPNSettings.qml",
@@ -278,6 +280,9 @@ Singleton {
                                     "drawerEnabled": true,
                                     "hidePassive": false
                                   },
+                                  "UsbDrive": {
+                                    "iconColor": "none"
+                                  },
                                   "VPN": {
                                     "displayMode": "onhover",
                                     "iconColor": "none",
@@ -406,6 +411,9 @@ Singleton {
   }
   property Component trayComponent: Component {
     Tray {}
+  }
+  property Component usbDriveComponent: Component {
+    UsbDrive {}
   }
   property Component volumeComponent: Component {
     Volume {}

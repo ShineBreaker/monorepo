@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -148,7 +149,7 @@ Item {
         NText {
           Layout.alignment: Qt.AlignHCenter
           Layout.bottomMargin: Style.lockPasswordGap
-          text: HostService.displayName
+          text: HardwareUi.hostDisplayName(NosdCore.topic("hardware.host").data)
           pointSize: Style.fontSizeLockLabel
           color: Colors.onWallpaper
           horizontalAlignment: Text.AlignHCenter
@@ -254,7 +255,7 @@ Item {
               icon: "arrow-bar-up"
               pointSize: Style.fontSizeL
               color: Colors.mPrimary
-              visible: LockKeysService.capsLockOn
+              visible: NosdCore.topic("hardware.lockkeys").data.capsLock === true
             }
 
             Row {

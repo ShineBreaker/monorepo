@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -22,6 +23,14 @@ ColumnLayout {
     widgetMetadata: root.widgetMetadata
   }
 
+  readonly property int batteryRev: NosdCore.topic("hardware.battery").rev
+  readonly property var batteryDevices: {
+    const rev = root.batteryRev;
+    if (rev < 0)
+      return [];
+    return HardwareUi.batteryDeviceModel(NosdCore.listModel("hardware.battery"));
+  }
+
   // Local state
   property string valueDisplayMode: settingsHelper.value("displayMode")
   property string valueDeviceNativePath: settingsHelper.value("deviceNativePath")
@@ -44,7 +53,7 @@ ColumnLayout {
     Layout.fillWidth: true
     label: I18n.tr("bar.battery.device-label")
     minimumWidth: Style.settingsPopupFieldWidth
-    model: BatteryService.deviceModel
+    model: root.batteryDevices
     currentKey: root.valueDeviceNativePath
     onSelected: key => {
       settingsHelper.set("deviceNativePath", key);

@@ -42,15 +42,15 @@ NIconButton {
   applyUiScale: false
   customRadius: fashionMode ? Style.radiusPopup : Style.radiusWindow
   iconRatio: fashionMode ? 0.45 : 0.48
-  colorBg: fashionMode ? (Settings.data.dock.fusedPlugins ? "transparent" : Colors.overlay("subtle")) : (PowerProfileService.performanceMode ? Colors.mPrimary : Style.capsuleColor)
-  colorFg: fashionMode ? Colors.onShell : (PowerProfileService.performanceMode ? Colors.mOnPrimary : Colors.resolveColorKey(iconColorKey))
+  colorBg: fashionMode ? (Settings.data.dock.fusedPlugins ? "transparent" : Colors.overlay("subtle")) : (PerformanceModeState.performanceMode ? Colors.mPrimary : Style.capsuleColor)
+  colorFg: fashionMode ? Colors.onShell : (PerformanceModeState.performanceMode ? Colors.mOnPrimary : Colors.resolveColorKey(iconColorKey))
   border.color: Style.capsuleBorderColor
   border.width: fashionMode ? 0 : Style.capsuleBorderWidth
 
-  icon: PowerProfileService.performanceMode ? "rocket" : "rocket-off"
-  tooltipText: PowerProfileService.performanceMode ? I18n.tr("tooltips.performance-mode-enabled") : I18n.tr("tooltips.performance-mode-disabled")
+  icon: PerformanceModeState.performanceMode ? "rocket" : "rocket-off"
+  tooltipText: PerformanceModeState.performanceMode ? I18n.tr("tooltips.performance-mode-enabled") : I18n.tr("tooltips.performance-mode-disabled")
   tooltipDirection: BarService.getTooltipDirection(screen?.name, root.section === "dock")
-  onClicked: PowerProfileService.togglePerformanceMode()
+  onClicked: PerformanceModeState.togglePerformanceMode()
 
   NPopupContextMenu {
     id: contextMenu

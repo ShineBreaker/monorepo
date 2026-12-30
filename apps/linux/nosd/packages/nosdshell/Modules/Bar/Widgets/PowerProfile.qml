@@ -1,8 +1,9 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Services.UPower
 import qs.Commons
+import qs.Services.Hardware
 import qs.Services.Power
 import qs.Services.UI
 import qs.Widgets
@@ -34,23 +35,38 @@ NIconButton {
   }
 
   readonly property string iconColorKey: widgetSettings.iconColor !== undefined ? widgetSettings.iconColor : widgetMetadata.iconColor
+  readonly property var profileData: NosdCore.topic("hardware.power_profile").data
+  readonly property int profileRev: NosdCore.topic("hardware.power_profile").rev
+  readonly property bool profilesAvailable: root.profileRev >= 0 && root.profileData.available === true
+  readonly property string activeProfile: root.profilesAvailable ? (root.profileData.activeProfile || "balanced") : ""
+
+  function cycleProfile() {
+    if (!root.profilesAvailable)
+      return;
+    const next = HardwareUi.nextPowerProfile(root.activeProfile, false);
+    if (next !== root.activeProfile) {
+      NosdCore.call("hardware.set_power_profile", {
+        "profile": next
+      });
+    }
+  }
 
   baseSize: fashionMode ? Style.dockPluginCellSize : Style.getCapsuleHeightForScreen(screen?.name)
   bgSize: fashionMode ? Style.dockPluginTileSize : -1
   applyUiScale: false
   customRadius: fashionMode ? Style.radiusPopup : Style.radiusWindow
   iconRatio: fashionMode ? 0.45 : 0.48
-  visible: PowerProfileService.available
-  icon: PowerProfileService.getIcon()
+  visible: root.profilesAvailable
+  icon: HardwareUi.powerProfileIcon(root.activeProfile, root.profilesAvailable)
   tooltipText: I18n.tr("tooltips.power-profile", {
-                         "profile": PowerProfileService.getName()
+                         "profile": HardwareUi.powerProfileName(root.activeProfile, root.profilesAvailable)
                        })
   tooltipDirection: BarService.getTooltipDirection(screen?.name, root.section === "dock")
-  colorBg: fashionMode ? (Settings.data.dock.fusedPlugins ? "transparent" : Colors.overlay("subtle")) : ((PowerProfileService.profile === PowerProfile.Balanced) ? Style.capsuleColor : Colors.mPrimary)
-  colorFg: fashionMode ? Colors.onShell : ((PowerProfileService.profile === PowerProfile.Balanced) ? Colors.resolveColorKey(iconColorKey) : Colors.mOnPrimary)
+  colorBg: fashionMode ? (Settings.data.dock.fusedPlugins ? "transparent" : Colors.overlay("subtle")) : ((root.activeProfile === "balanced") ? Style.capsuleColor : Colors.mPrimary)
+  colorFg: fashionMode ? Colors.onShell : ((root.activeProfile === "balanced") ? Colors.resolveColorKey(iconColorKey) : Colors.mOnPrimary)
   border.color: Style.capsuleBorderColor
   border.width: fashionMode ? 0 : Style.capsuleBorderWidth
-  onClicked: PowerProfileService.cycleProfile()
+  onClicked: root.cycleProfile()
 
   NPopupContextMenu {
     id: contextMenu

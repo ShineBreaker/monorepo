@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -9,6 +10,7 @@ import qs.Commons
 import qs.Modules.Bar.Extras
 import qs.Services.Compositor
 import qs.Services.Debug
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -548,7 +550,7 @@ Item {
 
           IconImage {
             anchors.fill: parent
-            source: launcherItem.launcherUseDistroLogo ? HostService.osLogo : ""
+            source: launcherItem.launcherUseDistroLogo ? HardwareUi.hostLogoSource(NosdCore.topic("hardware.host").data) : ""
             visible: source !== "" && launcherItem.launcherUseDistroLogo
             smooth: true
             asynchronous: true

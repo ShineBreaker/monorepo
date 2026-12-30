@@ -126,5 +126,12 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
         hub.clone(),
         nosd_daemon::compositor::CompositorPaths::from_env(),
     );
+    // 硬件域复用同一个 tokio Runtime；初始扫描仅读 sysfs/文件，
+    // 系统总线访问都进后台任务，不阻塞已绑定的 UDS。
+    let _hardware = nosd_daemon::hardware::start_with_runtime(
+        hub.clone(),
+        runtime.handle(),
+        nosd_daemon::hardware::HardwareOptions::default(),
+    );
     server.run().map_err(|err| format!("{err}"))
 }

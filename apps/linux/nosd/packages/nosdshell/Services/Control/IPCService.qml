@@ -348,13 +348,13 @@ Singleton {
   IpcHandler {
     target: "idleInhibitor"
     function toggle() {
-      IdleInhibitorService.manualToggle();
+      KeepAwakeTimer.manualToggle();
     }
     function enable() {
-      IdleInhibitorService.addManualInhibitor(null);
+      KeepAwakeTimer.addManualInhibitor(null);
     }
     function disable() {
-      IdleInhibitorService.removeManualInhibitor();
+      KeepAwakeTimer.removeManualInhibitor();
     }
     function enableFor(seconds: string) {
       var secs = parseInt(seconds);
@@ -362,7 +362,7 @@ Singleton {
         Logger.w("IPC", "Argument to 'idleInhibitor enableFor' must be a positive number");
         return;
       }
-      IdleInhibitorService.addManualInhibitor(secs);
+      KeepAwakeTimer.addManualInhibitor(secs);
     }
   }
 
@@ -500,13 +500,44 @@ Singleton {
     }
   }
 
+  function _brightnessTargets() {
+    return HardwareUi.brightnessTargets(NosdCore.listModel("hardware.brightness"), NosdCore.topic("hardware.brightness").data, Settings.data.brightness.enableDdcSupport);
+  }
+
+  function _cycleProfile(reverse) {
+    const data = NosdCore.topic("hardware.power_profile").data;
+    if (data.available !== true)
+      return;
+    const current = data.activeProfile || "";
+    const next = HardwareUi.nextPowerProfile(current, reverse);
+    if (next !== current) {
+      NosdCore.call("hardware.set_power_profile", {
+        "profile": next
+      });
+    }
+  }
+
   IpcHandler {
     target: "brightness"
     function increase() {
-      BrightnessService.increaseBrightness();
+      const step = Settings.data.brightness.brightnessStep / 100.0;
+      const targets = _brightnessTargets();
+      for (let i = 0; i < targets.length; i++) {
+        NosdCore.call("hardware.increase_brightness", {
+          "step": step,
+          "device": targets[i].device
+        });
+      }
     }
     function decrease() {
-      BrightnessService.decreaseBrightness();
+      const step = Settings.data.brightness.brightnessStep / 100.0;
+      const targets = _brightnessTargets();
+      for (let i = 0; i < targets.length; i++) {
+        NosdCore.call("hardware.decrease_brightness", {
+          "step": step,
+          "device": targets[i].device
+        });
+      }
     }
     function set(value: string) {
       var val = parseFloat(value);
@@ -520,7 +551,13 @@ Singleton {
       // Clamp
       val = Math.max(0.0, Math.min(1.0, val));
 
-      BrightnessService.setBrightness(val);
+      const targets = _brightnessTargets();
+      for (let i = 0; i < targets.length; i++) {
+        NosdCore.call("hardware.set_brightness", {
+          "value": val,
+          "device": targets[i].device
+        });
+      }
     }
   }
 
@@ -878,37 +915,43 @@ Singleton {
   IpcHandler {
     target: "powerProfile"
     function cycle() {
-      PowerProfileService.cycleProfile();
+      _cycleProfile(false);
     }
 
     function cycleReverse() {
-      PowerProfileService.cycleProfileReverse();
+      _cycleProfile(true);
     }
 
     function set(mode: string) {
+      let profile = "";
       switch (mode) {
       case "performance":
-        PowerProfileService.setProfile(2);
+        profile = "performance";
         break;
       case "balanced":
-        PowerProfileService.setProfile(1);
+        profile = "balanced";
         break;
       case "powersaver":
-        PowerProfileService.setProfile(0);
+        profile = "power-saver";
         break;
+      }
+      if (profile !== "") {
+        NosdCore.call("hardware.set_power_profile", {
+          "profile": profile
+        });
       }
     }
 
     function togglePerformanceMode() {
-      PowerProfileService.togglePerformanceMode();
+      PerformanceModeState.togglePerformanceMode();
     }
 
     function enablePerformanceMode() {
-      PowerProfileService.setPerformanceMode(true);
+      PerformanceModeState.setPerformanceMode(true);
     }
 
     function disablePerformanceMode() {
-      PowerProfileService.setPerformanceMode(false);
+      PerformanceModeState.setPerformanceMode(false);
     }
   }
 

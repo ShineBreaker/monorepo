@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
@@ -5,7 +6,6 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import qs.Services.Hardware
-import qs.Services.Keyboard
 import qs.Services.Media
 import qs.Services.UI
 import qs.Widgets
@@ -131,12 +131,80 @@ Variants {
       return Colors.onTransient;
     }
 
+    property var brightnessMap: ({})
+    property bool _brightnessPrimed: false
+    property var _lockKeysBaseline: ({
+      "caps": false,
+      "num": false,
+      "scroll": false
+    })
+    property bool _lockKeysSyncOnly: true
+
+    function _currentBrightnessMap() {
+      return HardwareUi.brightnessDeviceMap(NosdCore.listModel("hardware.brightness"), NosdCore.topic("hardware.brightness").data, Settings.data.brightness.enableDdcSupport);
+    }
+
+    // 若 OSD 创建时 daemon 已就绪，先把当前亮度记为基线，否则首次变化会被吞掉。
+    function syncBrightnessBaseline() {
+      const topic = NosdCore.topic("hardware.brightness");
+      const model = NosdCore.listModel("hardware.brightness");
+      if (topic.ready === true || model.count > 0 || topic.data.available === true) {
+        root.brightnessMap = root._currentBrightnessMap();
+        root._brightnessPrimed = true;
+      }
+    }
+
     // Brightness Handling
-    function connectBrightnessMonitors() {
-      for (var i = 0; i < BrightnessService.monitors.length; i++) {
-        const monitor = BrightnessService.monitors[i];
-        monitor.brightnessUpdated.disconnect(onBrightnessChanged);
-        monitor.brightnessUpdated.connect(onBrightnessChanged);
+    function handleBrightnessTopicChange() {
+      const nextMap = root._currentBrightnessMap();
+      if (!root._brightnessPrimed) {
+        root.brightnessMap = nextMap;
+        root._brightnessPrimed = true;
+        return;
+      }
+      const changed = HardwareUi.changedBrightness(root.brightnessMap, nextMap);
+      root.brightnessMap = nextMap;
+      if (changed !== null)
+        root.onBrightnessChanged(changed);
+    }
+
+    function _lockKeyState() {
+      const data = NosdCore.topic("hardware.lockkeys").data;
+      return {
+        "caps": data.capsLock === true,
+        "num": data.numLock === true,
+        "scroll": data.scrollLock === true
+      };
+    }
+
+    function syncLockKeyBaseline() {
+      const topic = NosdCore.topic("hardware.lockkeys");
+      root._lockKeysBaseline = root._lockKeyState();
+      root._lockKeysSyncOnly = root.lockKeyOSDEnabled && !topic.ready;
+    }
+
+    function handleLockKeyTopicChange() {
+      const state = root._lockKeyState();
+      if (!root.lockKeyOSDEnabled) {
+        root._lockKeysBaseline = state;
+        return;
+      }
+      if (root._lockKeysSyncOnly) {
+        root._lockKeysBaseline = state;
+        root._lockKeysSyncOnly = false;
+        return;
+      }
+      const prev = root._lockKeysBaseline;
+      root._lockKeysBaseline = state;
+      if (prev.caps !== state.caps) {
+        root.lastLockKeyChanged = state.caps ? "CAPS ON" : "CAPS OFF";
+        root.showOSD(OSD.Type.LockKey);
+      } else if (prev.num !== state.num) {
+        root.lastLockKeyChanged = state.num ? "NUM ON" : "NUM OFF";
+        root.showOSD(OSD.Type.LockKey);
+      } else if (prev.scroll !== state.scroll) {
+        root.lastLockKeyChanged = state.scroll ? "SCROLL ON" : "SCROLL OFF";
+        root.showOSD(OSD.Type.LockKey);
       }
     }
 
@@ -276,56 +344,37 @@ Variants {
       }
     }
 
-    // Brightness monitoring
+    NosdSubscription {
+      topics: ["hardware.lockkeys"]
+      active: root.lockKeyOSDEnabled
+    }
+
     Connections {
-      target: BrightnessService
-      function onMonitorsChanged() {
-        connectBrightnessMonitors();
+      target: NosdCore.topic("hardware.brightness")
+      function onRevChanged() {
+        Qt.callLater(() => root.handleBrightnessTopicChange());
       }
     }
 
-    // Register/unregister LockKeysService polling based on whether LockKey OSD is enabled
-    onLockKeyOSDEnabledChanged: {
-      if (lockKeyOSDEnabled) {
-        LockKeysService.registerComponent("osd:" + (modelData?.name || "unknown"));
-      } else {
-        LockKeysService.unregisterComponent("osd:" + (modelData?.name || "unknown"));
+    Connections {
+      target: NosdCore.topic("hardware.lockkeys")
+      function onRevChanged() {
+        Qt.callLater(() => root.handleLockKeyTopicChange());
       }
     }
+
+    onLockKeyOSDEnabledChanged: root.syncLockKeyBaseline()
     Component.onCompleted: {
-      if (lockKeyOSDEnabled) {
-        LockKeysService.registerComponent("osd:" + (modelData?.name || "unknown"));
-      }
+      root.syncLockKeyBaseline();
+      root.syncBrightnessBaseline();
     }
 
-    // LockKeys monitoring with a cleaner approach
-    // Only connect when LockKey OSD is enabled to avoid starting the service unnecessarily
-    Connections {
-      target: root.lockKeyOSDEnabled ? LockKeysService : null
-
-      function onCapsLockChanged(active) {
-        root.lastLockKeyChanged = active ? "CAPS ON" : "CAPS OFF";
-        root.showOSD(OSD.Type.LockKey);
-      }
-
-      function onNumLockChanged(active) {
-        root.lastLockKeyChanged = active ? "NUM ON" : "NUM OFF";
-        root.showOSD(OSD.Type.LockKey);
-      }
-
-      function onScrollLockChanged(active) {
-        root.lastLockKeyChanged = active ? "SCROLL ON" : "SCROLL OFF";
-        root.showOSD(OSD.Type.LockKey);
-      }
-    }
-
-    // Startup timer - connect brightness monitors and enable OSD after 2 seconds
+    // Startup timer - enable OSD after 2 seconds
     Timer {
       id: startupTimer
       interval: 2000
       running: true
       onTriggered: {
-        connectBrightnessMonitors();
         root.startupComplete = true;
       }
     }
@@ -336,19 +385,6 @@ Variants {
       interval: 300
       repeat: false
       onTriggered: root.suppressInputOSD = false
-    }
-
-    Component.onDestruction: {
-      LockKeysService.unregisterComponent("osd:" + (modelData?.name || "unknown"));
-      if (typeof BrightnessService !== "undefined" && BrightnessService.monitors) {
-        for (var i = 0; i < BrightnessService.monitors.length; i++) {
-          try {
-            BrightnessService.monitors[i].brightnessUpdated.disconnect(onBrightnessChanged);
-          } catch (e)
-            // Ignore errors if already disconnected or not connected
-          {}
-        }
-      }
     }
 
     // Visual Component

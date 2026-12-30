@@ -59,6 +59,9 @@ ShellRoot {
   property bool _daemonExitWarned: false
   property int _coreConnectErrors: 0
   property bool _coreConnectErrorWarned: false
+  property bool _powerProfilePrimed: false
+  property string _lastPowerProfileName: ""
+  property var _batteryNotified: ({})
 
   Component.onCompleted: {
     Logger.i("Shell", "---------------------------");
@@ -157,8 +160,96 @@ ShellRoot {
   // Exercises the bridge subscription lifecycle for the shell's lifetime;
   // NosdCore resends the sub after reconnects and releases it on exit.
   NosdSubscription {
-    topics: ["core.lifecycle", "compositor.state", "compositor.workspaces", "compositor.windows"]
+    topics: ["core.lifecycle", "compositor.state", "compositor.workspaces", "compositor.windows", "hardware.host", "hardware.battery", "hardware.brightness", "hardware.power_profile", "hardware.inhibit", "hardware.storage", "bluetooth.devices"]
     active: true
+  }
+
+  Connections {
+    target: NosdCore.topic("hardware.power_profile")
+    function onRevChanged() {
+      Qt.callLater(() => {
+        const data = NosdCore.topic("hardware.power_profile").data;
+        const name = HardwareUi.powerProfileName(data.activeProfile, data.available);
+        if (!shellRoot._powerProfilePrimed) {
+          shellRoot._powerProfilePrimed = true;
+          shellRoot._lastPowerProfileName = name;
+          return;
+        }
+        if (name === shellRoot._lastPowerProfileName)
+          return;
+        shellRoot._lastPowerProfileName = name;
+        if (name !== "Unknown") {
+          ToastService.showNotice(I18n.tr("toast.power-profile.profile-name", {
+            "profile": name
+          }), I18n.tr("toast.power-profile.changed"), name.toLowerCase().replace(" ", ""));
+        }
+      });
+    }
+  }
+
+  Connections {
+    target: NosdCore.topic("hardware.battery")
+    function onRevChanged() {
+      Qt.callLater(() => shellRoot._checkBatteryNotifications());
+    }
+  }
+
+  Connections {
+    target: Settings ? Settings.data.brightness : null
+    function onEnableDdcSupportChanged() {
+      if (NosdCore.connected) {
+        NosdCore.call("hardware.refresh_brightness", {
+          "ddc": Settings.data.brightness.enableDdcSupport === true
+        });
+      }
+    }
+  }
+
+  function _checkBatteryNotifications() {
+    if (Settings.data.notifications.enableBatteryToast !== true)
+      return;
+    const data = NosdCore.topic("hardware.battery").data;
+    if (data.available !== true)
+      return;
+    const devices = HardwareUi.batteryLaptopDevices(NosdCore.listModel("hardware.battery"));
+    const warning = Settings.data.systemMonitor.batteryWarningThreshold;
+    const critical = Settings.data.systemMonitor.batteryCriticalThreshold;
+    for (let i = 0; i < devices.length; i++) {
+      const device = devices[i];
+      if (!HardwareUi.isBatteryReady(device))
+        continue;
+      const key = device.nativePath || device.key || String(i);
+      const pct = HardwareUi.batteryPercentage(device);
+      const charging = HardwareUi.isBatteryCharging(device);
+      const plugged = HardwareUi.isBatteryPluggedIn(device);
+      let flags = shellRoot._batteryNotified[key];
+      if (!flags) {
+        flags = {
+          "low": false,
+          "critical": false
+        };
+        shellRoot._batteryNotified[key] = flags;
+        // 首个快照只建立基线，与旧服务首次加载不弹通知一致。
+        continue;
+      }
+      if (charging || plugged || pct > warning) {
+        flags.low = false;
+        flags.critical = false;
+        continue;
+      }
+      if (pct > critical)
+        flags.critical = false;
+      const level = HardwareUi.isBatteryCritical(device, critical) ? "critical" : (HardwareUi.isBatteryLow(device, warning, critical) ? "low" : "");
+      if (!level || flags[level])
+        continue;
+      flags[level] = true;
+      const title = I18n.tr(level === "critical" ? "toast.battery.critical" : "toast.battery.low");
+      const desc = I18n.tr(level === "critical" ? "toast.battery.critical-desc" : "toast.battery.low-desc", {
+        "percent": pct
+      });
+      const icon = level === "critical" ? "battery-exclamation" : "battery-charging-2";
+      ToastService.showNotice(title, desc, icon, 6000);
+    }
   }
 
   Connections {
@@ -205,6 +296,11 @@ ShellRoot {
       const info = result || {};
       Logger.i("NosdCore", "core.ping ok: pid=" + info.pid + " version=" + info.version + " proto=" + info.proto);
     });
+    if (Settings.data.brightness.enableDdcSupport === true) {
+      NosdCore.call("hardware.refresh_brightness", {
+        "ddc": true
+      });
+    }
   }
 
   // V4's GC only fires under allocation pressure, but a shell idles at low
@@ -242,10 +338,7 @@ ShellRoot {
           NightLightService.apply();
           PolkitService.init();
           KeyringPrompterService.init();
-          IdleInhibitorService.init();
           IdleService.init();
-          PowerProfileService.init();
-          HostService.init();
           NotificationRulesService.init();
           CustomButtonIPCService.init();
           IPCService.init(screenDetector);

@@ -15,7 +15,7 @@ Item {
   property string resolvedWallpaperPath: ""
   // Pre-blurred variant produced by nosd-blur (empty until ready/unavailable)
   property string resolvedBlurredPath: ""
-  readonly property bool usePreBlurred: resolvedBlurredPath !== "" && Settings.data.general.lockScreenBlur > 0 && !PowerProfileService.performanceMode
+  readonly property bool usePreBlurred: resolvedBlurredPath !== "" && Settings.data.general.lockScreenBlur > 0 && !PerformanceModeState.performanceMode
   property color tintColor: Colors.veilWallpaper
 
   required property var screen
@@ -112,7 +112,7 @@ Item {
     });
 
     // Pre-blurred variant replaces the live MultiEffect blur when available
-    if (ImageCacheService.blurToolAvailable && Settings.data.general.lockScreenBlur > 0 && !PowerProfileService.performanceMode) {
+    if (ImageCacheService.blurToolAvailable && Settings.data.general.lockScreenBlur > 0 && !PerformanceModeState.performanceMode) {
       ImageCacheService.getBlurred(originalPath, targetWidth, targetHeight, function (cachedPath, success) {
         if (!self || !success) {
           return;
@@ -133,17 +133,17 @@ Item {
 
   Image {
     id: lockBgImage
-    visible: source !== "" && Settings.data.wallpaper.enabled && !Settings.data.wallpaper.useSolidColor && (!PowerProfileService.performanceMode || !Settings.data.performance.disableWallpaper) && !root.usePreBlurred
+    visible: source !== "" && Settings.data.wallpaper.enabled && !Settings.data.wallpaper.useSolidColor && (!PerformanceModeState.performanceMode || !Settings.data.performance.disableWallpaper) && !root.usePreBlurred
     anchors.fill: parent
     fillMode: Image.PreserveAspectCrop
     source: resolvedWallpaperPath
-    sourceSize: ImageCacheService.wallpaperDecodeSize(screen.name, width, height)
+    sourceSize: screen ? ImageCacheService.wallpaperDecodeSize(screen.name, width, height) : Qt.size(0, 0)
     cache: false
     smooth: true
     mipmap: false
     antialiasing: true
 
-    layer.enabled: Settings.data.general.lockScreenBlur > 0 && !PowerProfileService.performanceMode
+    layer.enabled: Settings.data.general.lockScreenBlur > 0 && !PerformanceModeState.performanceMode
     layer.smooth: false
     layer.effect: MultiEffect {
       blurEnabled: true

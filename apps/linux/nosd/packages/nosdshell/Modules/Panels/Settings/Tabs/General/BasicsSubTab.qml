@@ -1,9 +1,11 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import "../../../../../Helpers/QtObj2JS.js" as QtObj2JS
 import qs.Commons
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -39,7 +41,7 @@ ColumnLayout {
       }
 
       NText {
-        text: HostService.displayName
+        text: HardwareUi.hostDisplayName(NosdCore.topic("hardware.host").data)
         pointSize: Style.fontSizeM
         color: Colors.accent
         Layout.fillWidth: true
