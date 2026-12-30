@@ -1,5 +1,6 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -23,6 +24,15 @@ import qs.Services.UI
 
 Singleton {
   id: root
+
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool wifiEnabled: root.networkState.wifiEnabled === true
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+
+  NosdSubscription {
+    topics: ["network.state"]
+    active: true
+  }
 
   // Screen detector, set via init()
   property var screenDetector: null
@@ -766,13 +776,19 @@ Singleton {
   IpcHandler {
     target: "wifi"
     function toggle() {
-      NetworkService.setWifiEnabled(!NetworkService.wifiEnabled);
+      NosdCore.call("network.set_wifi_enabled", {
+        enabled: !root.wifiEnabled
+      });
     }
     function enable() {
-      NetworkService.setWifiEnabled(true);
+      NosdCore.call("network.set_wifi_enabled", {
+        enabled: true
+      });
     }
     function disable() {
-      NetworkService.setWifiEnabled(false);
+      NosdCore.call("network.set_wifi_enabled", {
+        enabled: false
+      });
     }
   }
 
@@ -817,13 +833,19 @@ Singleton {
   IpcHandler {
     target: "airplaneMode"
     function toggle() {
-      NetworkService.setAirplaneMode(!NetworkService.airplaneModeEnabled);
+      NosdCore.call("network.set_airplane_mode", {
+        enabled: !root.airplaneModeEnabled
+      });
     }
     function enable() {
-      NetworkService.setAirplaneMode(true);
+      NosdCore.call("network.set_airplane_mode", {
+        enabled: true
+      });
     }
     function disable() {
-      NetworkService.setAirplaneMode(false);
+      NosdCore.call("network.set_airplane_mode", {
+        enabled: false
+      });
     }
   }
 

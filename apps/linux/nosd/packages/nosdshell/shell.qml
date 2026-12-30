@@ -53,6 +53,7 @@ ShellRoot {
   property bool shellStateLoaded: false
 
   readonly property bool externalDaemon: Quickshell.env("NOSD_DAEMON_EXTERNAL") === "1"
+  readonly property var networkNotifier: NetworkNotifier
   property bool _daemonHandshakeLogged: false
   property int _daemonRestartAttempts: 0
   property bool _daemonExitWarned: false

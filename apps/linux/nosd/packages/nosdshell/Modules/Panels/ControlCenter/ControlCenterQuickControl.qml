@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -27,6 +28,15 @@ import qs.Widgets
 */
 Item {
   id: root
+
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property var vpnData: NosdCore.topic("network.vpn").data
+  readonly property bool hasVpnProfiles: root.vpnData.hasVpnProfiles === true
+
+  NosdSubscription {
+    topics: ["network.state", "network.vpn"]
+    active: true
+  }
 
   property var screen: null
   // Collapses the strip down to the indicator band so the notification
@@ -79,7 +89,7 @@ Item {
     case "bluetooth":
       return BluetoothService.bluetoothAvailable;
     case "vpn":
-      return VPNService.connections && Object.keys(VPNService.connections).length > 0;
+      return root.hasVpnProfiles;
     }
     return false;
   }
@@ -160,9 +170,10 @@ Item {
   Component.onCompleted: {
     if (!currentPageId)
       currentPageId = orderedPages.length > 0 ? orderedPages[0] : "";
-    if (NetworkService.wifiEnabled && !NetworkService.scanningActive)
-      NetworkService.scan();
-    VPNService.refresh();
+    const state = root.networkState;
+    if (state && state.wifiEnabled === true && state.scanning !== true)
+      NosdCore.call("network.scan", {});
+    NosdCore.call("vpn.refresh", {});
   }
 
   // Slide-in transition for the incoming page: a directional settle matching

@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -22,13 +23,16 @@ Item {
   property var screen: null
   property string page: "wifi"
 
-  // Wi-Fi rows: connected first, then saved, then the rest, strongest signal first
-  readonly property var wifiRows: {
-    const nets = Object.values(NetworkService.networks ?? {});
-    const connected = nets.filter(n => n.connected);
-    const saved = nets.filter(n => !n.connected && n.existing);
-    const rest = nets.filter(n => !n.connected && !n.existing);
-    return connected.concat(saved, rest);
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool wifiEnabled: root.networkState.wifiEnabled === true
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property string connectivity: root.networkState.connectivity || "unknown"
+  readonly property var wifiModel: NosdCore.listModel("network.wifi")
+  readonly property var vpnModel: NosdCore.listModel("network.vpn")
+
+  NosdSubscription {
+    topics: root.page === "wifi" ? ["network.state", "network.wifi"] : root.page === "vpn" ? ["network.state", "network.vpn"] : ["network.state"]
+    active: root.effectivelyVisible
   }
 
   readonly property var bluetoothRows: {
@@ -36,8 +40,6 @@ Item {
       return [];
     return BluetoothService.sortDevices(BluetoothService.dedupeDevices(BluetoothService.adapter.devices.values.filter(dev => dev && !dev.blocked)));
   }
-
-  readonly property var vpnRows: Object.values(VPNService.connections ?? {})
 
   implicitHeight: body.implicitHeight
 
@@ -60,11 +62,12 @@ Item {
   onBtScanWantedChanged: _syncBtScan()
 
   Component.onCompleted: {
-    if (page === "wifi" && NetworkService.wifiEnabled) {
-      NetworkService.scan();
-      NetworkService.refreshActiveWifiDetails();
+    if (page === "wifi" && root.wifiEnabled) {
+      NosdCore.call("network.refresh_details", {
+        kind: "wifi"
+      });
     } else if (page === "vpn") {
-      VPNService.refresh();
+      NosdCore.call("vpn.refresh", {});
     }
     _syncBtScan();
   }
@@ -85,11 +88,12 @@ Item {
   Connections {
     target: root
     function onPageChanged() {
-      if (page === "wifi" && NetworkService.wifiEnabled) {
-        NetworkService.scan();
-        NetworkService.refreshActiveWifiDetails();
+      if (page === "wifi" && root.wifiEnabled) {
+        NosdCore.call("network.refresh_details", {
+          kind: "wifi"
+        });
       } else if (page === "vpn") {
-        VPNService.refresh();
+        NosdCore.call("vpn.refresh", {});
       }
       // Bluetooth is driven solely by btScanWanted (page is one of its
       // inputs), so page switches go through onBtScanWantedChanged.
@@ -111,33 +115,53 @@ Item {
 
       NToggle {
         label: I18n.tr("common.wifi")
-        icon: NetworkService.wifiEnabled ? "wifi" : "wifi-off"
-        checked: NetworkService.wifiEnabled
-        enabled: !NetworkService.airplaneModeEnabled
-        onToggled: checked => NetworkService.setWifiEnabled(checked)
+        icon: root.wifiEnabled ? "wifi" : "wifi-off"
+        checked: root.wifiEnabled
+        enabled: !root.airplaneModeEnabled
+        onToggled: checked => NosdCore.call("network.set_wifi_enabled", {
+                                                        enabled: checked
+                                                      })
       }
 
       NHeader {
         label: I18n.tr("common.available")
       }
 
-      Repeater {
-        model: NetworkService.wifiEnabled ? root.wifiRows : []
+      ListView {
+        id: wifiList
+        visible: root.wifiEnabled && root.wifiModel.count > 0
+        Layout.fillWidth: true
+        Layout.preferredHeight: Math.min(contentHeight, Style.quickControlPanelHeight)
+        clip: true
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.wifiModel
 
         delegate: DetailRow {
-          required property var modelData
-          glyph: NetworkService.getSignalInfo(modelData.signal, modelData.connected).icon
-          glyphColor: modelData.connected ? Colors.accent : Colors.onShellSecondary
-          rowText: modelData.ssid
-          secondary: modelData.connected ? I18n.tr("common.connected") : (NetworkService.isSecured(modelData.security) ? modelData.security : I18n.tr("wifi.panel.security-open"))
+          required property string ssid
+          required property int signal
+          required property bool connected
+          required property string security
+          width: wifiList.width
+          height: implicitHeight
+          glyph: NetworkUi.getSignalInfo(signal, connected, root.connectivity).icon
+          glyphColor: connected ? Colors.accent : Colors.onShellSecondary
+          rowText: ssid
+          secondary: connected ? I18n.tr("common.connected") : (NetworkUi.isSecured(security) ? security : I18n.tr("wifi.panel.security-open"))
           secondaryColor: Colors.onShellTertiary
-          check: modelData.connected
+          check: connected
           onClicked: {
-            if (modelData.connected) {
-              NetworkService.disconnect(modelData.ssid);
+            if (connected) {
+              NosdCore.call("network.disconnect", {
+                ssid: ssid
+              });
             } else {
-              NetworkService.scan();
-              NetworkService.connect(modelData.ssid, "");
+              NosdCore.call("network.scan", {});
+              NosdCore.call("network.connect", {
+                ssid: ssid,
+                password: "",
+                security: security
+              });
             }
           }
         }
@@ -148,7 +172,7 @@ Item {
         Layout.leftMargin: Style.marginS
         Layout.rightMargin: Style.marginS
         Layout.topMargin: Style.marginS
-        visible: NetworkService.wifiEnabled && root.wifiRows.length === 0
+        visible: root.wifiEnabled && root.wifiModel.count === 0
         text: I18n.tr("wifi.panel.no-networks")
         pointSize: Style.fontSizeS
         color: Colors.onShellTertiary
@@ -165,7 +189,7 @@ Item {
         label: I18n.tr("common.bluetooth")
         icon: BluetoothService.enabled ? "bluetooth" : "bluetooth-off"
         checked: BluetoothService.enabled
-        enabled: !NetworkService.airplaneModeEnabled
+        enabled: !root.airplaneModeEnabled
         onToggled: checked => BluetoothService.setBluetoothEnabled(checked)
       }
 
@@ -213,18 +237,31 @@ Item {
       visible: root.page === "vpn"
       spacing: Style.settingsGroupGap
 
-      Repeater {
-        model: root.vpnRows
+      ListView {
+        id: vpnList
+        visible: root.vpnModel.count > 0
+        Layout.fillWidth: true
+        Layout.preferredHeight: Math.min(contentHeight, Style.quickControlPanelHeight)
+        clip: true
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.vpnModel
 
         delegate: DetailRow {
-          required property var modelData
-          glyph: modelData.active ? "shield-lock" : "shield-off"
-          glyphColor: modelData.active ? Colors.accent : Colors.onShellSecondary
-          rowText: modelData.name
-          secondary: modelData.active ? I18n.tr("common.connected") : ""
+          required property string uuid
+          required property string name
+          required property bool active
+          width: vpnList.width
+          height: implicitHeight
+          glyph: active ? "shield-lock" : "shield-off"
+          glyphColor: active ? Colors.accent : Colors.onShellSecondary
+          rowText: name
+          secondary: active ? I18n.tr("common.connected") : ""
           secondaryColor: Colors.onShellTertiary
-          check: modelData.active
-          onClicked: VPNService.toggle(modelData.uuid)
+          check: active
+          onClicked: NosdCore.call("vpn.toggle", {
+                                     uuid: uuid
+                                   })
         }
       }
     }

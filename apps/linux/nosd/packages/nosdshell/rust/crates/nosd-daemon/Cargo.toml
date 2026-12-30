@@ -15,3 +15,5 @@ path = "src/main.rs"
 
 [dependencies]
 nosd-protocol = { path = "../nosd-protocol" }
+tokio = { version = "=1.53.2", features = ["rt-multi-thread", "macros", "sync", "time"] }
+zbus = "=5.19.0"

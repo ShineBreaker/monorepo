@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -12,6 +13,14 @@ import qs.Widgets
 
 SmartPanel {
   id: root
+
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+
+  NosdSubscription {
+    topics: ["network.state"]
+    active: true
+  }
 
   dimsBackground: false
 
@@ -119,7 +128,7 @@ SmartPanel {
               Layout.fillWidth: false
               label: ""
               checked: BluetoothService.enabled
-              enabled: !NetworkService.airplaneModeEnabled && BluetoothService.bluetoothAvailable
+              enabled: !root.airplaneModeEnabled && BluetoothService.bluetoothAvailable
               onToggled: checked => BluetoothService.setBluetoothEnabled(checked)
             }
           }

@@ -444,33 +444,6 @@
     "subTabLabel": "common.wifi"
   },
   {
-    "labelKey": "common.connected",
-    "descriptionKey": null,
-    "widget": "NLabel",
-    "tab": 16,
-    "tabLabel": "panels.connections.title",
-    "subTab": 0,
-    "subTabLabel": "common.wifi"
-  },
-  {
-    "labelKey": "wifi.panel.known-networks",
-    "descriptionKey": null,
-    "widget": "NLabel",
-    "tab": 16,
-    "tabLabel": "panels.connections.title",
-    "subTab": 0,
-    "subTabLabel": "common.wifi"
-  },
-  {
-    "labelKey": "wifi.panel.available-networks",
-    "descriptionKey": null,
-    "widget": "NLabel",
-    "tab": 16,
-    "tabLabel": "panels.connections.title",
-    "subTab": 0,
-    "subTabLabel": "common.wifi"
-  },
-  {
     "labelKey": "toast.airplane-mode.title",
     "descriptionKey": null,
     "widget": "NToggle",

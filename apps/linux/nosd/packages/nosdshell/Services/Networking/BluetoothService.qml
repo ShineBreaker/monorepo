@@ -1,5 +1,6 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
@@ -12,6 +13,13 @@ import qs.Services.UI
 
 Singleton {
   id: root
+
+  readonly property var networkState: NosdCore.topic("network.state").data
+
+  NosdSubscription {
+    topics: ["network.state"]
+    active: true
+  }
 
   readonly property BluetoothAdapter adapter: Bluetooth.defaultAdapter
 
@@ -215,15 +223,21 @@ Singleton {
 
   // Check if airplane mode has been toggled
   function checkAirplaneMode() {
-    var isAirplaneModeActive = !NetworkService.wifiEnabled && adapter.state === BluetoothAdapter.Blocked;
-    if (isAirplaneModeActive && !NetworkService.airplaneModeEnabled) {
-      NetworkService.airplaneModeToggled = true;
-      NetworkService.airplaneModeEnabled = true;
+    const state = root.networkState;
+    const known = state && state.available === true;
+    const wifiEnabled = state && state.wifiEnabled === true;
+    const airplaneModeEnabled = state && state.airplaneModeEnabled === true;
+    var isAirplaneModeActive = known && !wifiEnabled && adapter.state === BluetoothAdapter.Blocked;
+    if (isAirplaneModeActive && !airplaneModeEnabled) {
+      NosdCore.call("network.set_airplane_mode", {
+        enabled: true
+      });
       ToastService.showNotice(I18n.tr("toast.airplane-mode.title"), I18n.tr("common.enabled"), "plane");
       Logger.i("AirplaneMode", "Enabled");
-    } else if (!isAirplaneModeActive && NetworkService.airplaneModeEnabled) {
-      NetworkService.airplaneModeToggled = true;
-      NetworkService.airplaneModeEnabled = false;
+    } else if (!isAirplaneModeActive && airplaneModeEnabled) {
+      NosdCore.call("network.set_airplane_mode", {
+        enabled: false
+      });
       ToastService.showNotice(I18n.tr("toast.airplane-mode.title"), I18n.tr("common.disabled"), "plane-off");
       Logger.i("AirplaneMode", "Disabled");
     } else if (adapter.enabled) {
@@ -521,7 +535,7 @@ Singleton {
   }
 
   function attemptAutoConnect() {
-    if (NetworkService.airplaneModeEnabled || !adapter || !adapter.enabled || !Settings.data.network.bluetoothAutoConnect) {
+    if (root.networkState.airplaneModeEnabled === true || !adapter || !adapter.enabled || !Settings.data.network.bluetoothAutoConnect) {
       return;
     }
 

@@ -836,14 +836,41 @@ fn daemon_binary_respects_debug_flag_and_env_and_serves_live_sub() {
         &[],
     ));
     assert_eq!(result.get("published"), Some(&Value::Bool(true)));
-    let result = parse_stdout_json(&run_cli(
-        &["ctl", "--socket", flag_socket_str, "topics"],
-        &[],
-    ));
-    assert_eq!(
-        result.get("cached"),
-        Some(&Value::Array(vec![Value::Text("bin".to_owned())]))
-    );
+    // network.* 初始快照由后台探测任务发布，轮询等待它落进 Hub 缓存。
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut cached_ok = false;
+    let mut last_cached = Value::Null;
+    while Instant::now() < deadline {
+        let result = parse_stdout_json(&run_cli(
+            &["ctl", "--socket", flag_socket_str, "topics"],
+            &[],
+        ));
+        if let Some(cached) = result.get("cached") {
+            last_cached = cached.clone();
+            if let Value::Array(items) = cached {
+                let names: Vec<&str> = items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::Text(name) => Some(name.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                if names
+                    == [
+                        "bin",
+                        "network.state",
+                        "network.vpn",
+                        "network.wifi",
+                    ]
+                {
+                    cached_ok = true;
+                    break;
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(cached_ok, "unexpected cached topics: {last_cached:?}");
 
     let env_socket = dir.path().join("env.sock");
     let _env_daemon = DaemonProcess::spawn(

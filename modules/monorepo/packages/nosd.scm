@@ -227,7 +227,7 @@ template rendering.")
                    (let ((out (assoc-ref outputs "out")))
                      (symlink "nosd-daemon"
                               (string-append out "/bin/nosdctl"))))))))
-    (inputs '())
+    (inputs nosd-helpers-cargo-inputs)
     (home-page "https://github.com/nosDshell/nosd")
     (synopsis "Core daemon and control CLI for nosDshell")
     (description

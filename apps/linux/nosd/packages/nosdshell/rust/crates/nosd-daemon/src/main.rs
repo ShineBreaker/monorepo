@@ -104,6 +104,11 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
         env!("CARGO_PKG_VERSION").to_owned(),
         vec!["core".to_owned()],
     ));
-    let server = Server::bind(config, hub).map_err(|err| format!("{err}"))?;
+    // 先绑定 UDS（客户端立即可连），再启动运行时并在后台探测 System bus；
+    // 网络域的 RPC 在 server.run() 之前注册完成。
+    let server = Server::bind(config, hub.clone()).map_err(|err| format!("{err}"))?;
+    let runtime = nosd_daemon::runtime::Runtime::new()
+        .map_err(|err| format!("failed to create runtime: {err}"))?;
+    nosd_daemon::network::install(&hub, &runtime);
     server.run().map_err(|err| format!("{err}"))
 }

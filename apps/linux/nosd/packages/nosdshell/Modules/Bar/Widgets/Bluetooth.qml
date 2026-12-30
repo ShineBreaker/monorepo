@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import Quickshell
@@ -10,6 +11,14 @@ import qs.Widgets
 
 Item {
   id: root
+
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+
+  NosdSubscription {
+    topics: ["network.state"]
+    active: true
+  }
 
   property ShellScreen screen
 
@@ -53,7 +62,7 @@ Item {
         "label": BluetoothService.enabled ? I18n.tr("actions.disable-bluetooth") : I18n.tr("actions.enable-bluetooth"),
         "action": "toggle-bluetooth",
         "icon": BluetoothService.enabled ? "bluetooth-off" : "bluetooth",
-        "enabled": !NetworkService.airplaneModeEnabled && BluetoothService.bluetoothAvailable
+        "enabled": !root.airplaneModeEnabled && BluetoothService.bluetoothAvailable
       },
       {
         "label": I18n.tr("common.bluetooth") + " " + I18n.tr("tooltips.open-settings"),

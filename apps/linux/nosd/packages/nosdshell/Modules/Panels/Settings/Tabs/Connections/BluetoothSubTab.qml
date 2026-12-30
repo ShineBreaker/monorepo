@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -16,6 +17,14 @@ Item {
   id: root
   Layout.fillWidth: true
   implicitHeight: mainLayout.implicitHeight
+
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+
+  NosdSubscription {
+    topics: ["network.state"]
+    active: true
+  }
 
   // Configuration for shared use (e.g. by BluetoothPanel)
   property bool showOnlyLists: false
@@ -163,7 +172,7 @@ Item {
                                                                           }) : ""
       icon: BluetoothService.enabled ? "bluetooth" : "bluetooth-off"
       checked: BluetoothService.enabled
-      enabled: !NetworkService.airplaneModeEnabled && BluetoothService.bluetoothAvailable && !BluetoothService.blocked
+      enabled: !root.airplaneModeEnabled && BluetoothService.bluetoothAvailable && !BluetoothService.blocked
       onToggled: checked => BluetoothService.setBluetoothEnabled(checked)
     }
 
