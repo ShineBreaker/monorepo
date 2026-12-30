@@ -1,0 +1,17 @@
+[package]
+name = "nosd-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "nosDshell unified Safe Rust core daemon and ctl"
+
+[lib]
+name = "nosd_daemon"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nosd-daemon"
+path = "src/main.rs"
+
+[dependencies]
+nosd-protocol = { path = "../nosd-protocol" }

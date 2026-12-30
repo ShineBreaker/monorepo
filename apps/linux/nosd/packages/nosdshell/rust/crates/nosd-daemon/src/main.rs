@@ -1,0 +1,109 @@
+#![forbid(unsafe_code)]
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use nosd_daemon::hub::Hub;
+use nosd_daemon::server::{
+    env_debug_rpc_enabled, resolve_socket_path, Server, ServerConfig,
+};
+
+const USAGE: &str = "\
+nosd-daemon — nosDshell 统一 UDS 核心服务与 ctl
+
+用法:
+  nosd-daemon daemon [--socket PATH] [--debug-rpc]
+  nosd-daemon ctl [--socket PATH] [--trace] <command>
+  nosd-daemon --version | --help
+  nosdctl [--socket PATH] [--trace] <command>
+
+ctl 命令:
+  ping
+  status
+  topics
+  call <method> [json_args]
+  sub <topic>... [--count N]
+
+环境变量:
+  NOSD_DAEMON_SOCKET        默认 socket 路径（--socket 优先）
+  NOSD_DAEMON_DEBUG_RPC=1   启用 debug.* 集成测试 RPC
+  XDG_RUNTIME_DIR           默认 socket 根目录（$XDG_RUNTIME_DIR/nosdshell/daemon.sock）";
+
+fn main() -> ExitCode {
+    let mut args = std::env::args();
+    let argv0 = args.next().unwrap_or_else(|| "nosd-daemon".to_owned());
+    let rest: Vec<String> = args.collect();
+    let invoked_as_ctl = Path::new(&argv0)
+        .file_name()
+        .and_then(|name| name.to_str())
+        == Some("nosdctl");
+    let result = if invoked_as_ctl {
+        nosd_daemon::ctl::run(&rest)
+    } else {
+        dispatch(&rest)
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("nosd-daemon: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn dispatch(args: &[String]) -> Result<(), String> {
+    match args.first().map(String::as_str) {
+        Some("-h") | Some("--help") => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        Some("-V") | Some("--version") => {
+            println!("nosd-daemon {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        Some("daemon") => run_daemon(&args[1..]),
+        Some("ctl") => nosd_daemon::ctl::run(&args[1..]),
+        Some(other) => Err(format!("unknown command: {other}\n\n{USAGE}")),
+        None => Err(format!("missing command\n\n{USAGE}")),
+    }
+}
+
+fn run_daemon(args: &[String]) -> Result<(), String> {
+    let mut socket: Option<PathBuf> = None;
+    let mut debug_rpc = env_debug_rpc_enabled();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--socket" => {
+                index += 1;
+                let value = args
+                    .get(index)
+                    .ok_or_else(|| "--socket requires a path".to_owned())?;
+                socket = Some(PathBuf::from(value));
+            }
+            value if value.starts_with("--socket=") => {
+                socket = Some(PathBuf::from(&value["--socket=".len()..]));
+            }
+            "--debug-rpc" => debug_rpc = true,
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            "-V" | "--version" => {
+                println!("nosd-daemon {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            other => return Err(format!("unknown daemon option: {other}")),
+        }
+        index += 1;
+    }
+    let mut config = ServerConfig::new(resolve_socket_path(socket));
+    config.allow_debug_rpc = debug_rpc;
+    let hub = Arc::new(Hub::new(
+        env!("CARGO_PKG_VERSION").to_owned(),
+        vec!["core".to_owned()],
+    ));
+    let server = Server::bind(config, hub).map_err(|err| format!("{err}"))?;
+    server.run().map_err(|err| format!("{err}"))
+}

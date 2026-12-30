@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/nosd-protocol",
+    "crates/nosd-daemon",
 ]
 resolver = "2"
 
