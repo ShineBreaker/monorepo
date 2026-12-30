@@ -480,5 +480,17 @@
   "wt.petdex.popular": "热门",
   "wt.petdex.installs": "安装最多",
   "wt.petdex.recent": "最新",
-  "wt.petdex.alpha": "名称"
+  "wt.petdex.alpha": "名称",
+  "wt.pet.import_local": "本地导入",
+  "wt.pet.import_sheet_file": "导入精灵表图片…",
+  "wt.pet.group.video": "动画桌宠",
+  "wt.pet.group.sprite": "像素精灵",
+  "wt.pet.group.portrait_visual": "自定义立绘",
+  "wt.pet.states_configured": "已配 {done}/{total} 个状态",
+  "wt.pet.px_value": "{px} px",
+  "wt.pet.version_tag": "dsh-pet {version}",
+  "wt.settings.widget_icon_choose": "选择图标…",
+  "wt.settings.widget_icon_reset": "恢复默认",
+  "wt.settings.widget_preview_caption": "{size} px · {opacity}%",
+  "wt.settings.back_to_appearance": "返回外观"
 }

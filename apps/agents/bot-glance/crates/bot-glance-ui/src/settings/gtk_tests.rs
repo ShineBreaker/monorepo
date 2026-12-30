@@ -145,7 +145,7 @@ fn isolated_settings_and_window_lifecycle() {
                 assert!(!shell.has_open_window());
                 assert!(shell.idle_timer.borrow().is_some());
                 settings.open(SettingsPage::Appearance);
-                companion_page::start_download(settings.clone(), |progress| {
+                appearance_page::start_download(settings.clone(), |progress| {
                     progress(1, 2);
                     std::thread::sleep(Duration::from_millis(5300));
                     Ok(2)

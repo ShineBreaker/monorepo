@@ -6,9 +6,9 @@
 //! - 窗口关闭直接 `destroy()`，所有窗口和在途操作结束后，前端空闲 5 秒自动退出；
 //! - 语言切换即时刷新界面无需重启。
 
+pub mod appearance_page;
 pub mod backends_page;
 pub mod codex_gallery;
-pub mod companion_page;
 pub mod general_page;
 pub mod interaction_page;
 pub mod portrait_editor;
@@ -234,7 +234,7 @@ pub struct SettingsHost {
     current_page: Cell<SettingsPage>,
     saved: Rc<RefCell<Config>>,
     banner: Label,
-    download: companion_page::DownloadState,
+    download: appearance_page::DownloadState,
     backends_refresh: RefCell<Option<StateRefreshFn>>,
     quota_refresh: RefCell<Option<StateRefreshFn>>,
     on_activity_changed: Rc<dyn Fn()>,
@@ -253,7 +253,7 @@ impl SettingsHost {
         let host = Rc::new(Self {
             saved: Rc::new(RefCell::new(Config::default())),
             banner,
-            download: companion_page::DownloadState::default(),
+            download: appearance_page::DownloadState::default(),
             app: app.clone(),
             client,
             window: RefCell::new(None),
@@ -440,7 +440,7 @@ impl SettingsHost {
             host: Rc::downgrade(self),
             saved: self.saved.clone(),
         };
-        let page = companion_page::build(&editor, &window);
+        let page = appearance_page::build(&editor, &window);
         if let Some(old) = stack.child_by_name(SettingsPage::Appearance.name()) {
             stack.remove(&old);
         }
@@ -517,7 +517,7 @@ impl SettingsHost {
 
         let (backends_widget, backends_cb) = backends_page::build(&editor);
         *self.backends_refresh.borrow_mut() = Some(backends_cb);
-        let appearance_widget = companion_page::build(&editor, &window);
+        let appearance_widget = appearance_page::build(&editor, &window);
         let interaction_widget = interaction_page::build(&editor, &window);
         let (quota_widget, quota_cb) = quota_page::build(&editor);
         *self.quota_refresh.borrow_mut() = Some(quota_cb);

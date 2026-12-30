@@ -420,17 +420,6 @@
       "reason": "后端专有品牌名 Alma / DSH，不翻译"
     },
     {
-      "file": "crates/bot-glance-ui/src/settings/companion_page.rs",
-      "item": "LINES_TEMPLATE_JSON",
-      "reason": "导出到本地的 JSON 台词模板示例文件内容，非界面控件文案"
-    },
-    {
-      "file": "crates/bot-glance-ui/src/settings/companion_page.rs",
-      "item": "build_badge_section",
-      "rule": "rust.sink",
-      "reason": "配置文件路径示例占位符 ~/.config/bot-glance/icon.png，不翻译"
-    },
-    {
       "file": "crates/bot-glance-ui/src/settings/general_page.rs",
       "item": "build",
       "rule": "rust.english",

@@ -480,5 +480,17 @@
   "wt.petdex.popular": "Popular",
   "wt.petdex.installs": "Most installed",
   "wt.petdex.recent": "Recent",
-  "wt.petdex.alpha": "Name"
+  "wt.petdex.alpha": "Name",
+  "wt.pet.import_local": "Import local",
+  "wt.pet.import_sheet_file": "Import spritesheet image…",
+  "wt.pet.group.video": "Animated pets",
+  "wt.pet.group.sprite": "Pixel sprites",
+  "wt.pet.group.portrait_visual": "Portraits",
+  "wt.pet.states_configured": "{done}/{total} states set",
+  "wt.pet.px_value": "{px} px",
+  "wt.pet.version_tag": "dsh-pet {version}",
+  "wt.settings.widget_icon_choose": "Choose icon…",
+  "wt.settings.widget_icon_reset": "Reset default",
+  "wt.settings.widget_preview_caption": "{size} px · {opacity}%",
+  "wt.settings.back_to_appearance": "Back to appearance"
 }
