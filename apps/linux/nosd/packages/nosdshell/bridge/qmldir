@@ -1,0 +1,3 @@
+module Nosd.Core
+plugin nosd_core_plugin
+classname NosdCorePlugin
