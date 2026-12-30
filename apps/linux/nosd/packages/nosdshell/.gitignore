@@ -1,2 +1,3 @@
 references/
 tools/*/target/
+rust/target/

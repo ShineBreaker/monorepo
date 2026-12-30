@@ -1,0 +1,11 @@
+[package]
+name = "nosd-protocol"
+version.workspace = true
+edition.workspace = true
+description = "Zero-dependency length-prefixed RFC 8949 CBOR protocol for nosDshell"
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
