@@ -1,0 +1,91 @@
+# dsh-atelier — 设计
+
+## 定位
+
+`dsh-atelier` 是 DSH 插件，负责 DSH 与外部终端运行时（herdr-core / nex）的**双向沟通**：
+
+- **正向**：`peer_*` 工具 + `subagent_atelier` provider —— 后端无关的 `AgentBackend` 接口。
+- **反向**：DSH 会话 → 后端终端（会话镜像，OSC 7501 + steer 输入）；以及可选的宿主级
+  OSC 7501 上报器。
+
+设计借鉴了社区实现（MIT）：`Hariketsu/dsh-herdr-bridge`（控制 socket + 每会话 proxy +
+OSC 7501 映射 + 输入解析）、`btspoony/dsh-supervision`（root/child OSC 记录）、
+`accoutmissing/dsh-herdr` / `4staying/dsh-herdr-workbench`（`hc connect` 行 JSON-RPC）、
+`dsh-plugin-agent-teams`（detached 子进程 + 进程组回收）、`dsh-tmuxctl`（安全三原则）。
+
+## 模块
+
+```
+src/index.js            apply(ctx)：注册后端、工具、systemPrompt 段、skill、subagent provider、
+                        /atelier 命令、pre-execute 审批门、镜像与 OSC 上报
+src/registry.js         BackendRegistry：register / preferred / resolve(peer) / list / start / call
+src/tools.js            8 个 peer_* 工具（defineTool）
+src/state.js            后端记录 → PeerInfo；状态词映射
+src/errors.js           AtelierError（PEER_NOT_FOUND / PEER_BLOCKED / …）+ 后端错误映射
+src/subagent.js         AtelierSubagentProvider（providerName = atelier）
+src/render.js           Renderer（会话事件 → 终端文本）、OSC 7501、inputParser
+src/backends/herdr.js   HcClient（hc connect 子进程，JSON-RPC 行协议）+ HerdrBackend
+src/backends/nex.js     runRex（execFile 包装）+ NexBackend
+src/reverse/osc.js      第 1 层：OSC 7501 上报器（宿主在终端里时）
+src/reverse/mirror.js   第 2 层：控制 socket + 每会话 bridge
+src/reverse/proxy.js    跑在后端终端里的 thin proxy
+```
+
+## HerdrBackend：hc connect
+
+- `spawn(hc, ['connect'])`，一行一条 JSON-RPC 2.0，复用同一个子进程；`hello` 校验
+  `generation === 1` 与必需方法；子进程退出 → 所有 pending reject `unavailable`，下次调用重新启动。
+- 方法映射：`terminal.run/list/get/read/send/wait/keys/interrupt/kill/rm/label/templates.list`。
+- `terminal.send` 永远「粘贴+回车」（`submit:false` 不支持）；`blocked` 错误 kind → `PEER_BLOCKED`。
+- `terminal.wait` 的 `timeout` 是 check-in 语义：`{ended:false, timedOut:true}` 不是错误。
+- **不要**读 `hc` CLI 的文本输出；也**不要**发 `hc server stop/restart`（没有暴露）。
+- 路径解析：配置 `hcPath` → `HC_BIN` → `HERDR_BIN_PATH` → `~/.local/bin` → `PATH`。
+
+## NexBackend：rex CLI
+
+- `whoami --json` 判可用；`block ls -A --json` 列 block（`block_id` / `label` / `program` / `cwd`）。
+- `run --json --focus=false [--label L] [-c DIR] [--env K=V] [--split D] -- <cmd…>` → `block_ids[0]`。
+- `send [-b ID] [--submit] -- <text>`；`capture -b ID --trim --format text`；
+  `wait --json --for Ns <block-id>`（内部轮询 `nex.block_status`）；
+  `send-key -b ID <keys…>`；`interrupt` = `send-key escape`；`close` = `send-key ctrl+c ctrl+d`。
+- 限制：rex CLI 没有实时状态词（`state: unknown`）与 `block.close`；`wait` 只等程序退出。
+- 每个调用一个子进程（`detached:true`，超时按进程组 kill——DSH 沙箱会在 shell 退出时回收直接子进程）。
+
+## 状态映射（OSC 7501）
+
+`agent/status=running` → `working`；`turn/end{completed|max-tokens}` → `done`；
+`turn/end{aborted|interrupted}` → `idle`；`turn/end{error|blocked}` → `error`（msg=原因）；
+审批/提问挂起 → `blocked`（kind=permission|question）。报错保持 `error` 到下一回合。
+
+## 反向第 2 层：镜像协议（`$DSH_HOME/atelier/control.sock`）
+
+每行一条 JSON：
+
+| 方向 | 消息 | 含义 |
+| --- | --- | --- |
+| proxy→host | `{"t":"hello","v":1,"session":"<id>","term":"<可选>","cols":100}` | 绑定到会话 bridge |
+| host→proxy | `{"t":"welcome","v":1,"session":"…","grace":30}` | 握手确认 |
+| host→proxy | `{"t":"out","d":"…"}` | 终端文本（含 OSC 7501 / OSC 2） |
+| proxy→host | `{"t":"in","d":"…"}` | 终端的原始输入字节 |
+| host→proxy | `{"t":"bye","reason":"…"}` | 退出 |
+
+- proxy 留在 cooked/raw：已是 TTY 时设 raw 模式，把按键原样转发给 host 的 `inputParser`
+  （Enter 提交，Esc/Ctrl+C 取消，反引号粘贴标记剥离，host 负责回显）。
+- host 在 `agent/status=running` 时 `launch()`：`backend.start({command:[node, proxy], env:{ATELIER_CONTROL,…},
+  name:'dsh-<short>', labels:{atelier.session,atelier.title}})`；重载后重新扫描运行中的会话（3s 后）。
+- 监听 `agent/status`、`session/event`、`agent/assistant-stream`、`agent/disposed`；跳过 subagent 会话。
+- 输入 → `sessionController.prompt({requestId, sessionId, mode:'steer', content:[{type:'text',text}]})`；
+  Esc → `sessionController.cancel({sessionId})`。
+- 归档/关闭会话？当前只处理 `agent/disposed`；归档不关终端（后续可接 `domain/changed`）。
+
+## 审批门
+
+`tools/pre-execute` waterfall：`peer_start`、`peer_send(force)`、`peer_close(kill)` → 
+`{kind:'ask', reason, displayReason}`，由 DSH 的 approval 管线按会话策略与应答者决定；
+没有审批通道时 fail closed（`APPROVAL_UNAVAILABLE`）。插件不自设 `ask/allow/deny` 配置。
+
+## 测试
+
+- 单位：`node --test test/*.test.mjs`（fake `hc connect`、fake `rex`、tools、render、proxy、mirror、subagent）。
+- 集成：`ATELIER_IT=1 node --test test/herdr-integration.test.mjs` —— 隔离 `HC_SESSION` + scratch XDG，
+  真实 herdr-core；agent 用 `pi --model magpie/group/cheap-first`。不触碰用户的默认 herdr 会话。
