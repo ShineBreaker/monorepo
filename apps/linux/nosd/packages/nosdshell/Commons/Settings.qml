@@ -1,11 +1,11 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../Helpers/QtObj2JS.js" as QtObj2JS
 import qs.Commons
-import qs.Commons.Migrations
 import qs.Modules.OSD
 import qs.Services.Plugins
 import qs.Services.UI
@@ -26,6 +26,10 @@ Singleton {
   // file changes landing inside the window are the watcher echo of our own
   // writeAdapter and must not trigger a full external reload.
   property real suppressExternalReloadUntil: 0
+  // 启动迁移状态机：等待 Rust daemon 完成 settings.json 迁移（config.migrate），
+  // 期间忽略外部热重载；完成后 reload FileView 走正常加载收尾。
+  property bool _migrationPending: false
+  property var _pendingMigrationJson: null
 
   /*
   Shell directories.
@@ -86,6 +90,53 @@ Singleton {
       return;
     }
     externalReloadTimer.restart();
+  }
+
+  NosdSubscription {
+    topics: ["config.state"]
+    active: true
+  }
+
+  // 等待 daemon 就绪再发起启动迁移的兜底轮询：最多等 5 秒，超时按现有文件加载。
+  Timer {
+    id: migrationWaitTimer
+    interval: 100
+    repeat: true
+    property int elapsedMs: 0
+    onTriggered: {
+      if (!root._migrationPending) {
+        stop();
+        return;
+      }
+      if (NosdCore.connected) {
+        stop();
+        root._runDaemonMigration();
+        return;
+      }
+      elapsedMs += interval;
+      if (elapsedMs >= 5000) {
+        stop();
+        Logger.w("Settings", "Timed out waiting for nosd-daemon to migrate settings; loading existing file without migration");
+        root._migrationPending = false;
+        root._pendingMigrationJson = null;
+        root._completeSettingsLoad();
+      }
+    }
+  }
+
+  // daemon 的 config.state 变化驱动外部热重载（自写由抑制窗口过滤）。
+  Connections {
+    target: NosdCore.topic("config.state")
+    function onRevChanged() {
+      if (!root.isLoaded || root._migrationPending) {
+        return;
+      }
+      if (Date.now() < root.suppressExternalReloadUntil) {
+        Logger.d("Settings", "Skipping reload, config.state change is the echo of our own write");
+        return;
+      }
+      root.scheduleExternalReload();
+    }
   }
 
   // Ensure directories exist before FileView tries to read files.
@@ -167,39 +218,40 @@ Singleton {
       }
     }
     onLoaded: function () {
-      if (!isLoaded) {
-        // Load raw JSON for migrations (adapter doesn't expose removed properties)
-        var rawJson = null;
-        try {
-          rawJson = JSON.parse(settingsFileView.text());
-        } catch (e) {
-          // quickshell reports a readable file as loaded regardless of its
-          // content: on invalid JSON the adapter silently keeps all defaults
-          // and the settingsVersion write below would overwrite the user's
-          // file with them 500 ms later via saveTimer. Treat unparseable
-          // content as corrupt: back the file up first, then restart the
-          // load as a fresh install. Upstream has no such guard.
-          handleCorruptSettings(e);
-          return;
-        }
-
-        Logger.i("Settings", "Settings loaded");
-
-        // Run versioned migrations immediately, don't move it in upgradeSettings
-        runVersionedMigrations(rawJson);
-
-        // Finally, update our local settings version
-        adapter.settingsVersion = settingsVersion;
-
-        // Emit the signal
-        root.isLoaded = true;
-        root.settingsLoaded();
-
-        upgradeSettings();
-      } else {
+      if (root.isLoaded) {
         Logger.d("Settings", "Settings reloaded from external file change");
         root.settingsReloaded();
+        return;
       }
+      if (root._migrationPending) {
+        return;
+      }
+      // Load raw JSON for migrations (adapter doesn't expose removed properties)
+      var rawJson = null;
+      try {
+        rawJson = JSON.parse(settingsFileView.text());
+      } catch (e) {
+        // quickshell reports a readable file as loaded regardless of its
+        // content: on invalid JSON the adapter silently keeps all defaults
+        // and the settingsVersion write below would overwrite the user's
+        // file with them 500 ms later via saveTimer. Treat unparseable
+        // content as corrupt: back the file up first, then restart the
+        // load as a fresh install. Upstream has no such guard.
+        handleCorruptSettings(e);
+        return;
+      }
+
+      Logger.i("Settings", "Settings loaded");
+
+      // Versioned migrations run in the Rust daemon (atomic persist). A normal
+      // boot whose file is already at settingsVersion completes without waiting.
+      const loadedVersion = (rawJson && typeof rawJson.settingsVersion === "number") ? rawJson.settingsVersion : 0;
+      if (!root.isFreshInstall && rawJson && loadedVersion < settingsVersion) {
+        root._startMigrationInDaemon(rawJson);
+        return;
+      }
+
+      root._completeSettingsLoad();
     }
     onLoadFailed: function (error) {
       if (reloadSettings) {
@@ -1368,12 +1420,21 @@ Singleton {
   // Public function to trigger immediate settings saving
   function saveImmediate() {
     // Open the self-write suppression window: our own write triggers the
-    // file watchers, and the debounced reload of that echo would re-read
-    // and re-parse the exact content the adapter already holds (plus one
-    // settingsReloaded broadcast). 500 ms covers the 200 ms reload debounce
-    // with margin; see externalReloadTimer for the fail-open semantics.
+    // file watchers / config.state rev updates, and the debounced reload of
+    // that echo would re-read and re-parse the exact content the adapter
+    // already holds (plus one settingsReloaded broadcast). 500 ms covers the
+    // 200 ms reload debounce with margin; see externalReloadTimer for the
+    // fail-open semantics.
     suppressExternalReloadUntil = Date.now() + 500;
-    settingsFileView.writeAdapter();
+    if (NosdCore.connected) {
+      // Atomic write in the daemon (same-dir temp file + fsync + rename).
+      NosdCore.call("config.save", {
+        "data": QtObj2JS.qtObjectToPlainObject(adapter)
+      });
+    } else {
+      // Fallback while the daemon is not connected yet: direct FileView write.
+      settingsFileView.writeAdapter();
+    }
     root.settingsSaved(); // Emit signal after saving
   }
 
@@ -1441,47 +1502,55 @@ Singleton {
   }
 
   // -----------------------------------------------------
-  // Run versioned migrations using MigrationRegistry
-  // rawJson is the parsed JSON file content (before adapter filtering)
-  function runVersionedMigrations(rawJson) {
-    // Skip migrations on fresh installs (no prior settings file)
-    if (!rawJson || root.isFreshInstall) {
-      Logger.i("Settings", "Fresh install detected, skipping migrations");
-      return;
+  // 启动迁移：把原始 JSON 交给 Rust daemon 跑完整 v27..v86 迁移链并原子落盘，
+  // 迁移完成后 reload FileView 让 adapter 读到迁移后的值。daemon 尚未连接时
+  // 轮询等待（最多 5 秒），超时则按现有文件直接加载。
+  function _startMigrationInDaemon(rawJson) {
+    Logger.i("Settings", "Migrating settings from v" + (rawJson.settingsVersion || 0) + " to v" + settingsVersion + " via nosd-daemon");
+    root._migrationPending = true;
+    root._pendingMigrationJson = rawJson;
+    if (NosdCore.connected) {
+      _runDaemonMigration();
+    } else {
+      migrationWaitTimer.elapsedMs = 0;
+      migrationWaitTimer.restart();
     }
+  }
 
-    const currentVersion = adapter.settingsVersion;
-    const migrations = MigrationRegistry.migrations;
-
-    Logger.i("Settings", "adapter.settingsVersion:", adapter.settingsVersion);
-
-    // Get all migration versions and sort them
-    const versions = Object.keys(migrations).map(v => parseInt(v)).sort((a, b) => a - b);
-
-    // Run migrations in order for versions newer than current
-    for (var i = 0; i < versions.length; i++) {
-      const version = versions[i];
-
-      if (currentVersion < version) {
-        // Create migration instance and run it
-        const migrationComponent = migrations[version];
-        const migration = migrationComponent.createObject(root);
-
-        if (migration && typeof migration.migrate === "function") {
-          const success = migration.migrate(adapter, Logger, rawJson);
-          if (!success) {
-            Logger.e("Settings", "Migration to v" + version + " failed");
-          }
-        } else {
-          Logger.e("Settings", "Invalid migration for v" + version);
-        }
-
-        // Clean up migration instance
-        if (migration) {
-          migration.destroy();
-        }
+  function _runDaemonMigration() {
+    migrationWaitTimer.stop();
+    const rawJson = root._pendingMigrationJson;
+    NosdCore.call("config.migrate", {
+      "data": rawJson,
+      "persist": true
+    }, function (ok, result, error) {
+      if (!root._migrationPending) {
+        return;
       }
-    }
+      root._migrationPending = false;
+      root._pendingMigrationJson = null;
+      if (!ok) {
+        Logger.e("Settings", "Settings migration in nosd-daemon failed (" + error + "), loading file as-is");
+        root._completeSettingsLoad();
+        return;
+      }
+      Logger.i("Settings", "Settings migrated and saved by nosd-daemon");
+      // Reload through FileView so the adapter picks up the migrated JSON;
+      // the next onLoaded pass completes isLoaded/settingsLoaded.
+      root.reloadSettings = true;
+      settingsFileView.reload();
+    });
+  }
+
+  function _completeSettingsLoad() {
+    // Finally, update our local settings version
+    adapter.settingsVersion = settingsVersion;
+
+    // Emit the signal
+    root.isLoaded = true;
+    root.settingsLoaded();
+
+    upgradeSettings();
   }
 
   // -----------------------------------------------------

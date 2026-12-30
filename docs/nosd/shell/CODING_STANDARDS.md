@@ -34,7 +34,7 @@
 
 1. `Assets/settings-default.json`
 2. `Commons/Settings.qml`
-3. 新建 `Commons/Migrations/MigrationNN.qml`，登记到 `Commons/Migrations/MigrationRegistry.qml`，并把 `Commons/Settings.qml` 的 `settingsVersion` 加一
+3. 在 `rust/crates/nosd-daemon/src/config/migrations.rs` 的 `MIGRATION_VERSIONS` 与 `apply_migration` 登记新版本迁移，并把 `LATEST_VERSION` 与 `Commons/Settings.qml` 的 `settingsVersion` 一起加一
 4. 重建设置搜索索引：`python3 Scripts/test/build-settings-search-index.py`（或 `just search-index`）
 
 用户能看到的新文字同时加翻译（见「界面文字」）。第 4 步和格式化在本机没有 hook 代劳，原因见 `AGENTS.md`「运行与校验」。
@@ -43,11 +43,11 @@
 
 设置键的三种合法状态（活跃、兼容、删除）定义在 `AGENTS.md`「业务保真」。迁移按变更类型写：
 
-- 新增键：用户配置里缺这个键时写入默认值。判断缺键读 `rawJson`，参考 `Migration75.qml`。
-- 改名或搬迁：把旧值搬到新键，再从 `rawJson` 删除旧键，参考 `Migration65.qml`。
-- 改默认值：只改仍等于旧默认值的配置，用户自己设过的值保留，参考 `Migration76.qml`。
-- 删除功能：从 `rawJson` 删除对应键，并在 `DESIGN.md` §6.1 登记移除项，参考 `Migration67.qml` 与 §6.1 的对应行。
-- 兼容数据：把值钉在 DDE 形态要求的取值上，并在 `Commons/Settings.qml` 的声明处注释原因，参考 `Migration72.qml`。
+- 新增键：用户配置里缺这个键时写入默认值。判断缺键读 `rawJson`，参考 `migrations.rs` 的 `migrate_75`。
+- 改名或搬迁：把旧值搬到新键，再从 `rawJson` 删除旧键，参考 `migrations.rs` 的 `migrate_65`。
+- 改默认值：只改仍等于旧默认值的配置，用户自己设过的值保留，参考 `migrations.rs` 的 `migrate_76`。
+- 删除功能：从 `rawJson` 删除对应键，并在 `DESIGN.md` §6.1 登记移除项，参考 `migrations.rs` 的 `migrate_67` 与 §6.1 的对应行（v86 的 `migrate_86` 同）。
+- 兼容数据：把值钉在 DDE 形态要求的取值上，并在 `Commons/Settings.qml` 的声明处注释原因，参考 `migrations.rs` 的 `migrate_72`。
 
 `Scripts/dev/check-settings-keys.py` 把这套规则固化成检查：默认值与声明必须同步，每个键必须代码里有读者（注释、迁移和生成的搜索索引不算），挂在 `lint.sh` 和 CI 里。注释里提到键名不算读者，迁移删掉的 `controlCenter.position` 就是被这条抓出来的。
 

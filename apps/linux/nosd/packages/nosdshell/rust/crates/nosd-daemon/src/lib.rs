@@ -9,6 +9,7 @@ pub mod bluetooth;
 pub mod calendar;
 pub mod clipboard;
 pub mod compositor;
+pub mod config;
 pub mod ctl;
 pub mod fonts;
 pub mod hardware;

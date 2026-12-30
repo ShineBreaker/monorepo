@@ -114,7 +114,8 @@ ShellRoot {
     command: ["nosd-daemon", "daemon"]
     running: !shellRoot.externalDaemon
     environment: ({
-      "NOSD_ASSETS_DIR": Quickshell.shellDir + "/Assets"
+      "NOSD_ASSETS_DIR": Quickshell.shellDir + "/Assets",
+      "NOSD_SHELL_DIR": Quickshell.shellDir
     })
     stderr: StdioCollector {
       id: daemonStderr

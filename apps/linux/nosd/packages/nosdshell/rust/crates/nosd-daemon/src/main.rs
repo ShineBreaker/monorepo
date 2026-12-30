@@ -118,6 +118,24 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
     // 先绑定 UDS（客户端立即可连），再启动运行时并在后台探测 System bus；
     // 网络域的 RPC 在 server.run() 之前注册完成。
     let server = Server::bind(config, hub.clone()).map_err(|err| format!("{err}"))?;
+    // 配置存储与 i18n 域在 UDS 绑定之后挂载：ConfigStore 加载 settings.json
+    // （必要时执行 v27..=v86 迁移并原子落盘）并启动 inotify 热重载；i18n 按
+    // 配置中的 general.language 或系统 locale 加载翻译包并发布 i18n.state。
+    let config_store = nosd_daemon::config::store::ConfigStore::attach(
+        &hub,
+        nosd_daemon::config::store::resolve_settings_path(),
+    );
+    let user_language = config_store
+        .get(Some("general.language"))
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .filter(|lang| !lang.is_empty());
+    let _i18n = nosd_daemon::config::i18n::I18nStore::attach_with_user_language(
+        &hub,
+        nosd_daemon::config::i18n::default_translations_dir(),
+        user_language.as_deref(),
+    );
+    let _config = config_store;
     // 频谱/日历/天气/字体/通知域在 UDS 绑定之后挂载：全部按需订阅驱动，
     // 无外部服务或未订阅时静默降级，不阻塞绑定；句柄随 daemon 生命周期持有。
     let _spectrum = nosd_daemon::spectrum::SpectrumController::spawn(

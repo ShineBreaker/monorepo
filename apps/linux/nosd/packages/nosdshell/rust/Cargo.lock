@@ -629,6 +629,7 @@ dependencies = [
  "nosd-protocol",
  "rustix",
  "serde_json",
+ "tempfile",
  "tokio",
  "toml",
  "ureq",

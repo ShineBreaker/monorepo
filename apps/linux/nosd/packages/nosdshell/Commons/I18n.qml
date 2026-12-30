@@ -1,8 +1,8 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.Commons
 
 Singleton {
@@ -15,9 +15,9 @@ Singleton {
   property string fullLocaleCode: "" // Preserves regional locale variants
   property var translations: ({})
   property var fallbackTranslations: ({})
-  property string _lastLoadPath: ""
 
-  // Static list of available translations — update when adding/removing translation files
+  // Static list of available translations — keep in sync with
+  // AVAILABLE_LANGUAGES in rust/crates/nosd-daemon/src/config/i18n.rs.
   property var availableLanguages: ["en", "en-GB", "cs", "de", "es", "fr", "hu", "it", "ja", "ko-KR", "ku", "nl", "nn-HN", "nn-NO", "pl", "pt", "ru", "sv", "tr", "uk-UA", "vi", "zh-CN", "zh-TW"]
 
   // Default date format per language (used by lock screen, etc.)
@@ -35,13 +35,13 @@ Singleton {
                                         "nl": "dddd d MMMM",
                                         "nn": "dddd d. MMMM",
                                         "pl": "dddd, d MMMM",
-                                        "pt": "dddd, d 'de' MMMM",
+                                        "pt": "dddd d 'de' MMMM",
                                         "ro": "dddd, d MMMM",
                                         "ru": "dddd, d MMMM",
                                         "sv": "dddd d MMMM",
                                         "tr": "dddd, d MMMM",
                                         "uk": "dddd, d MMMM",
-                                        "vi": "dddd, d 'tháng' M",
+                                        "vi": "dddd d 'tháng' M",
                                         "zh": "yyyy年M月d日 dddd"
                                       })
 
@@ -49,80 +49,17 @@ Singleton {
   signal languageChanged(string newLanguage)
   signal translationsLoaded
 
-  // FileView to load translation files
-  property FileView translationFile: FileView {
-    id: fileView
-    printErrors: false
-    watchChanges: true
-    onFileChanged: reload()
-    onLoaded: {
-      try {
-        var data = JSON.parse(text());
-        root.translations = data;
-        Logger.i("I18n", `Loaded translations for "${root.langCode}"`);
-
-        root.isLoaded = true;
-        root.translationsLoaded();
-
-        // Load English fallback for non-English languages (only after main file succeeds)
-        if (root.langCode !== "en") {
-          fallbackFileView.path = `file://${Quickshell.shellDir}/Assets/Translations/en.json`;
-        }
-      } catch (e) {
-        Logger.e("I18n", `Failed to parse translation file: ${e}`);
-        setLanguage("en");
-      }
-    }
-    onLoadFailed: function (error) {
-      if (root.langCode === "en") {
-        Logger.e("I18n", `Failed to load English translation file: ${error}`);
-        // English also failed - still emit signal to unblock startup
-        root.isLoaded = true;
-        root.translationsLoaded();
-        return;
-      }
-
-      // Qt.callLater is needed because FileView doesn't re-trigger when path
-      // is changed inside its own onLoadFailed handler
-      var strippedCode = stripScript(root.langCode);
-      if (strippedCode !== root.langCode) {
-        Logger.d("I18n", `Translation file for "${root.langCode}" not found, trying "${strippedCode}"`);
-        root.langCode = strippedCode;
-        Qt.callLater(loadTranslations);
-      } else {
-        // Try language-only code (e.g. "zh-CN" → "zh")
-        var shortCode = root.langCode.substring(0, 2);
-        if (shortCode !== root.langCode) {
-          Logger.d("I18n", `Translation file for "${root.langCode}" not found, trying "${shortCode}"`);
-          root.langCode = shortCode;
-          Qt.callLater(loadTranslations);
-        } else {
-          Logger.w("I18n", `Translation file for "${root.langCode}" not found, falling back to English`);
-          root.langCode = "en";
-          root.fullLocaleCode = "en";
-          root.locale = Qt.locale("en");
-          Qt.callLater(loadTranslations);
-        }
-      }
-    }
+  NosdSubscription {
+    topics: ["i18n.state"]
+    active: true
   }
 
-  // FileView to load fallback translation files
-  property FileView fallbackTranslationFile: FileView {
-    id: fallbackFileView
-    watchChanges: true
-    onFileChanged: reload()
-    onLoaded: {
-      try {
-        var data = JSON.parse(text());
-        root.fallbackTranslations = data;
-        Logger.d("I18n", `Loaded english fallback translations`);
-      } catch (e) {
-        Logger.e("I18n", `Failed to parse fallback translation file: ${e}`);
-      }
-    }
-    onLoadFailed: function (error) {
-      Logger.e("I18n", `Failed to load fallback translation file: ${error}`);
+  Connections {
+    target: NosdCore.topic("i18n.state")
+    function onRevChanged() {
+      // revChanged fires before applySnapshot fills `data`; defer to the next
+      // event-loop turn so `loaded`/`translations` are populated.
+      Qt.callLater(root._applyDaemonState);
     }
   }
 
@@ -145,12 +82,39 @@ Singleton {
     Logger.i("I18n", "Service started");
 
     var lang = determineFastLanguage();
-    langCode = lang.code;
-    fullLocaleCode = lang.fullLocale;
-    locale = Qt.locale(lang.fullLocale);
     systemDetectedLangCode = lang.code;
-    Logger.i("I18n", `Loading "${lang.code}" (locale: "${lang.fullLocale}")`);
-    loadTranslations();
+    Logger.i("I18n", `Waiting for nosd-daemon i18n state (system language: "${lang.code}")`);
+    // The snapshot may already be cached in the daemon when the bridge connects.
+    _applyDaemonState();
+  }
+
+  // Sync language and dictionaries from the daemon's i18n.state topic.
+  function _applyDaemonState() {
+    const state = NosdCore.topic("i18n.state").data;
+    if (!state || state.loaded !== true) {
+      return;
+    }
+
+    const nextLang = state.langCode || "";
+    const nextFull = state.fullLocaleCode || nextLang;
+    translations = state.translations || ({});
+    fallbackTranslations = state.fallbackTranslations || ({});
+    langCode = nextLang;
+    fullLocaleCode = nextFull;
+    locale = Qt.locale(nextFull);
+
+    if (!isLoaded) {
+      isLoaded = true;
+      Logger.i("I18n", `Loaded translations for "${langCode}" from nosd-daemon`);
+      translationsLoaded();
+
+      // 用户语言偏好若已从配置加载且与 daemon 当前语言不同，立刻同步。
+      const userLang = Settings.data.general.language;
+      if (userLang !== "" && userLang !== langCode && availableLanguages.includes(userLang)) {
+        Logger.i("I18n", `Applying user language preference: "${userLang}"`);
+        setLanguage(userLang);
+      }
+    }
   }
 
   // Strip 4-letter script subtag from a BCP 47 tag (e.g. "fr-Latn-FR" → "fr-FR")
@@ -231,30 +195,15 @@ Singleton {
       locale = Qt.locale(fullLocale);
       Logger.i("I18n", `Language set to "${langCode}" with locale "${fullLocale}"`);
       languageChanged(langCode);
-      loadTranslations();
+      NosdCore.call("i18n.set_language", {
+        "language": newLangCode,
+        "fullLocale": fullLocale
+      });
     } else if (!availableLanguages.includes(newLangCode)) {
       Logger.w("I18n", `Language "${newLangCode}" is not available`);
     }
   }
 
-  // -------------------------------------------
-  function loadTranslations() {
-    if (langCode === "")
-      return;
-    const filePath = `file://${Quickshell.shellDir}/Assets/Translations/${langCode}.json`;
-    isLoaded = false;
-    if (filePath === _lastLoadPath) {
-      // Re-assigning the same path is a no-op (FileView.setPath short-circuits
-      // on equal paths), so reload explicitly or nothing would ever set
-      // isLoaded back to true.
-      fileView.reload();
-    } else {
-      _lastLoadPath = filePath;
-      fileView.path = filePath;
-    }
-  }
-
-  // -------------------------------------------
   // Check if a translation exists
   function hasTranslation(key) {
     if (!isLoaded)
@@ -298,8 +247,8 @@ Singleton {
   // -------------------------------------------
   // Reload translations (useful for development)
   function reload() {
-    Logger.d("I18n", "Reloading translations");
-    loadTranslations();
+    Logger.d("I18n", "Reloading translations via nosd-daemon");
+    NosdCore.call("i18n.reload", {});
   }
 
   // -------------------------------------------
@@ -354,7 +303,7 @@ Singleton {
     // Handle interpolations (e.g., "Hello {name}!")
     var result = value;
     for (var placeholder in interpolations) {
-      const regex = new RegExp(`\\{${placeholder}\\}`, 'g');
+      const regex = new RegExp(`\\{${placeholder}\\}`, "g");
       result = result.replace(regex, interpolations[placeholder]);
     }
 

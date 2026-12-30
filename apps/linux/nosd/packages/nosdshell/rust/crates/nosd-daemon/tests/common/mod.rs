@@ -304,7 +304,13 @@ impl DaemonProcess {
             // 搜索域隔离：测试不扫描宿主 applications、不写宿主缓存。
             .env("XDG_DATA_DIRS", work_dir.join("xdg-data"))
             .env("XDG_DATA_HOME", work_dir.join("xdg-home"))
-            .env("NOSD_ASSETS_DIR", assets)
+            .env("NOSD_ASSETS_DIR", &assets)
+            // 配置/i18n 隔离：设置文件与翻译目录都留在临时目录内，不触碰宿主。
+            .env(
+                "NOSD_SETTINGS_FILE",
+                work_dir.join("config").join("nosdshell").join("settings.json"),
+            )
+            .env("NOSD_TRANSLATIONS_DIR", assets.join("Translations"))
             // 频谱/日历/天气/字体/通知域隔离：不连宿主 Pulse，不读写宿主缓存与配置。
             .env_remove("PULSE_SERVER")
             .env_remove("PULSE_RUNTIME_PATH")
