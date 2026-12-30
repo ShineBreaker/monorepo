@@ -1,0 +1,73 @@
+# dsh-atelier
+
+A DeepSeek Harness (DSH) plugin that puts DSH agents and the agents/terminals in
+**herdr-core** (`hc`) and **nex** (`rex`) in the same room.
+
+- **Forward — DSH → peers.** Eight backend-neutral `peer_*` tools
+  (`peer_list`, `peer_start`, `peer_send`, `peer_read`, `peer_wait`, `peer_keys`,
+  `peer_interrupt`, `peer_close`) talk to terminals in herdr-core and nex
+  through one `AgentBackend` interface. A `subagent_atelier` subagent provider
+  hands one self-contained task to an external coding agent and returns its
+  answer.
+- **Reverse — peers → DSH.** Every DSH session can be mirrored into a backend
+  terminal (named `dsh-<short id>`, running `src/reverse/proxy.js`): it shows
+  the conversation as text, reports OSC 7501 status, and text typed there
+  (via `hc send` / `rex send`) arrives in the DSH session as a steer prompt.
+  An optional OSC reporter exposes the host's own state when `dsh web` runs
+  inside a herdr terminal or nex block (`expose: osc`).
+
+## Install
+
+```sh
+dsh plugin --profile web add ./apps/agents/dsh-atelier
+```
+
+The bundle layer inserts the plugin and the `subagent_atelier` tool
+(`@deepseek-ai/dsh-tool-subagent` with `provider: atelier`).
+
+## Configuration (cordis.patch.yml)
+
+```yaml
+- id: atelier
+  config:
+    defaultBackend: herdr          # herdr | nex
+    backends:
+      herdr: { enabled: true }     # hcPath optional (HC_BIN → HERDR_BIN_PATH → ~/.local/bin → PATH)
+      nex:   { enabled: true }     # rexPath optional (REX_BIN → ~/.local/bin → PATH); inert without rex
+    mirror:
+      auto: true                   # mirror each DSH session into a backend terminal
+      backend: herdr               # which backend the mirror uses
+    expose: off                    # off | osc — Layer 1: report the host's own state via OSC 7501
+    subagent:
+      command: ['pi']              # or template: <herdr template name>
+      timeoutSec: 1800
+    maxResultBytes: 49152
+    defaultWaitSec: 60
+```
+
+Approval follows the **current DSH session's** permission policy: `peer_start`,
+`peer_close (kill)` and `peer_send (force)` return `ask` from
+`tools/pre-execute`, so DSH's own approval flow decides (the session's
+`ask` / `never` policy and its UI answerer; no answerer fails closed).
+
+## Layout
+
+```
+src/
+  index.js            plugin entry: backends, tools, systemPrompt, skill, commands, gate, mirror, osc
+  registry.js         backend registry + peer resolution (backend:id, bare ids)
+  tools.js            the eight peer_* tools
+  state.js            herdr Terminal / nex block → PeerInfo, state words
+  errors.js           AtelierError + backend error mapping (PEER_BLOCKED, …)
+  subagent.js         the atelier SubagentProvider
+  render.js           session events → terminal text, OSC 7501, input parser
+  skill.js            runtime skill text
+  backends/herdr.js   hc connect JSON-RPC client + HerdrBackend
+  backends/nex.js     rex CLI NexBackend
+  reverse/osc.js      Layer 1 OSC 7501 reporter
+  reverse/mirror.js   Layer 2 mirror manager (control socket + bridges)
+  reverse/proxy.js    the program running in the mirrored terminal
+test/                 node:test unit tests + herdr integration (ATELIER_IT=1)
+```
+
+See `docs/dsh-atelier/` in the repository root for the design and usage guide.

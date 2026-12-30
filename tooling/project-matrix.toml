@@ -72,6 +72,14 @@ release_profile = "pi-ui"
 release_prefixes = ["pi-ui-v"]
 
 [[project]]
+name = "dsh-atelier"
+path = "apps/agents/dsh-atelier"
+docs = "docs/dsh-atelier"
+taskfile = "apps/agents/dsh-atelier/justfile"
+kind = "typescript"
+ci_profile = "bun"
+
+[[project]]
 name = "crossinbox"
 path = "apps/android/crossinbox"
 docs = "docs/crossinbox"

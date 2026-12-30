@@ -1,0 +1,21 @@
+# dsh-atelier — a DeepSeek Harness plugin (plain ESM JS, no build step).
+
+default:
+    @just --list
+
+build:
+    for f in src/*.js src/backends/*.js src/reverse/*.js test/fixtures/*.mjs; do node --check "$f"; done
+
+run:
+    @echo "dsh-atelier is a DSH plugin: install with 'dsh plugin --profile web add $PWD'"
+
+test:
+    node --test test/*.test.mjs
+
+# Real herdr-core integration (isolated HC_SESSION + scratch XDG; pi cheap-first for agent tests).
+test-herdr:
+    ATELIER_IT=1 node --test test/herdr-integration.test.mjs
+
+ci:
+    just build
+    just test

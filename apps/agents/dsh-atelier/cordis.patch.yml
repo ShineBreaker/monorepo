@@ -1,0 +1,10 @@
+# dsh-atelier bundle layer: the atelier plugin plus the model-facing subagent tool.
+- insert:
+    - id: atelier
+      name: dsh-atelier
+    - id: atelier-tool-subagent
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: atelier
+        toolName: subagent_atelier
+        maxDepth: provider-managed
