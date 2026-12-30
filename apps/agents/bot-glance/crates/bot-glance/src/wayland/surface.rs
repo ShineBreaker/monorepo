@@ -23,6 +23,16 @@ fn parse_wl_layer(layer: &str) -> zwlr_layer_shell_v1::Layer {
     }
 }
 
+/// 由请求尺寸与合成器 `configure` 尺寸得到实际表面缓冲尺寸（0 表示由客户端自选，沿用请求值）。
+/// 贴边时 smithay/niri 会把 configure 尺寸夹小到屏幕内剩余空间；它只决定缓冲分配与裁剪，
+/// 绝不能覆盖客户端请求的规范尺寸（绘制坐标系与变换枢轴都以规范尺寸为准）。
+fn configured_size(logical_w: i32, logical_h: i32, width: u32, height: u32) -> (i32, i32) {
+    (
+        if width > 0 { width as i32 } else { logical_w },
+        if height > 0 { height as i32 } else { logical_h },
+    )
+}
+
 /// 单个原生层窗口表面。
 pub struct LayerSurface {
     pub surface: wl_surface::WlSurface,
@@ -30,6 +40,10 @@ pub struct LayerSurface {
     pub buffers: DoubleShmBuffer,
     pub logical_w: i32,
     pub logical_h: i32,
+    /// 合成器最近一次 `configure` 实际给的表面尺寸：贴边时 smithay/wlroots 的 arrange 会把它
+    /// 夹小到剩余可用空间，只影响缓冲分配与裁剪，不能覆盖 `logical_*`（绘制坐标系以请求尺寸为准）。
+    pub configured_w: i32,
+    pub configured_h: i32,
     pub margin_left: i32,
     pub margin_top: i32,
     pub scale: i32,
@@ -156,6 +170,8 @@ impl LayerSurface {
             buffers: DoubleShmBuffer::new(),
             logical_w: w,
             logical_h: h,
+            configured_w: w,
+            configured_h: h,
             margin_left: 0,
             margin_top: 0,
             scale: scale.max(1),
@@ -240,12 +256,12 @@ impl LayerSurface {
 
     pub fn on_configure(&mut self, serial: u32, width: u32, height: u32) {
         self.layer_surface.ack_configure(serial);
-        if width > 0 {
-            self.logical_w = width as i32;
-        }
-        if height > 0 {
-            self.logical_h = height as i32;
-        }
+        // 只记录合成器给的实际表面尺寸（用于分配匹配的缓冲并裁剪）；
+        // logical_* 始终代表客户端请求的规范尺寸，不能被贴边时收到的夹小 configure 覆盖，
+        // 否则绘制会按被夹小的表面拉伸整帧（角色变扁且变换枢轴错位）。
+        let (cw, ch) = configured_size(self.logical_w, self.logical_h, width, height);
+        self.configured_w = cw;
+        self.configured_h = ch;
         self.configured = true;
         self.awaiting_configure = false;
     }
@@ -384,8 +400,10 @@ impl LayerSurface {
         F: FnOnce(&cairo::Context, f64, f64),
     {
         let scale = self.scale.max(1);
-        let phys_w = (self.logical_w * scale).max(1);
-        let phys_h = (self.logical_h * scale).max(1);
+        // 缓冲按合成器实际 configure 的尺寸分配；绘制回调始终拿到规范逻辑尺寸，
+        // 被贴边夹小的表面只会裁剪内容，不会把整帧压进更小的缓冲里造成变形。
+        let phys_w = (self.configured_w * scale).max(1);
+        let phys_h = (self.configured_h * scale).max(1);
         let logical_w = f64::from(self.logical_w);
         let logical_h = f64::from(self.logical_h);
         if self.surface.version() >= 3 {
@@ -455,5 +473,21 @@ impl LayerSurfaceEvent {
             zwlr_layer_surface_v1::Event::Closed => Self::Closed,
             _ => Self::Closed,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::configured_size;
+
+    #[test]
+    fn clamped_configure_only_shrinks_buffer_extent_not_requested_size() {
+        // niri(smithay) 在贴边时把 configure 尺寸夹小到屏幕内剩余空间：
+        // 只更新实际缓冲尺寸，不能改写客户端请求的规范尺寸。
+        assert_eq!(configured_size(462, 260, 168, 260), (168, 260));
+        assert_eq!(configured_size(462, 260, 462, 40), (462, 40));
+        // 0 表示由客户端自选尺寸：沿用请求值，与旧行为一致。
+        assert_eq!(configured_size(462, 260, 0, 0), (462, 260));
+        assert_eq!(configured_size(120, 120, 0, 80), (120, 80));
     }
 }

@@ -335,3 +335,39 @@ async fn badge_drag_menu_and_layer_close() {
     let saved = Config::load().unwrap().widget;
     assert_eq!((saved.monitor, saved.pos_x, saved.pos_y), (None, -1, -1));
 }
+
+#[tokio::test]
+#[ignore = "需要私有双输出 Sway、隔离的 HOME 和运行目录"]
+async fn pet_at_screen_edge_keeps_requested_surface_geometry() {
+    let config = pet_config();
+    let mut rt = connect(&config);
+    pump(&mut rt);
+    let outputs = &rt.state.outputs;
+    let area = outputs.outputs[0].rect();
+    let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+        unreachable!()
+    };
+    // 推到右下角贴边：允许部分越出屏幕（只保留最小可达命中区），
+    // 此时合成器 arrange 会把 configure 的表面尺寸夹小到屏幕内剩余空间。
+    let placed = world
+        .place_pet_at(
+            "main",
+            area.x + area.width - 160.0,
+            area.y + area.height - 100.0,
+            outputs,
+        )
+        .unwrap();
+    assert!(
+        placed.0 + 200.0 > area.x + area.width || placed.1 + 100.0 > area.y + area.height,
+        "测试位置应让桌宠越出屏幕边缘：{placed:?}"
+    );
+    pump(&mut rt);
+    let inst = pet(&rt);
+    // 规范尺寸（绘制坐标系）不能被贴边时夹小的 configure 覆盖。
+    assert_eq!(inst.body_surface.logical_w, 240);
+    assert_eq!(inst.body_surface.logical_h, 135);
+    // 实际缓冲尺寸按合成器 configure 记录，且不得大于请求尺寸；
+    // wlroots/Sway 不夹小贴边层表面，smithay/niri 会（由 surface::configured_size 单测覆盖）。
+    assert!(inst.body_surface.configured_w <= inst.body_surface.logical_w);
+    assert!(inst.body_surface.configured_h <= inst.body_surface.logical_h);
+}
