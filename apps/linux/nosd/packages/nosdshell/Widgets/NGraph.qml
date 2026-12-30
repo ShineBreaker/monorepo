@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
@@ -6,12 +7,16 @@ Item {
   id: root
   clip: true
 
-  // Primary line
+  // Primary line (plain JS array or a daemon-backed ring series)
   property var values: []
+  property NosdRingSeries series: null
+  readonly property var effectiveValues: root.series ? root.series.values : (root.values || [])
   property color color: Colors.accent
 
   // Optional secondary line
   property var values2: []
+  property NosdRingSeries series2: null
+  readonly property var effectiveValues2: root.series2 ? root.series2.values : (root.values2 || [])
   property color color2: Colors.alert
 
   // Range settings for primary line
@@ -37,8 +42,8 @@ Item {
   // Vertical padding (percentage of range) to keep values from touching edges
   readonly property real curvePadding: 0.12
 
-  readonly property bool hasData: values.length >= 4
-  readonly property bool hasData2: values2.length >= 4
+  readonly property bool hasData: effectiveValues.length >= 4
+  readonly property bool hasData2: effectiveValues2.length >= 4
 
   // Scale animation state
   property real _targetMax1: maxValue
@@ -98,7 +103,8 @@ Item {
     curve: "linear"
   }
 
-  onValuesChanged: {
+  onEffectiveValuesChanged: {
+    const values = root.effectiveValues;
     if (values.length < 4)
       return;
 
@@ -111,12 +117,13 @@ Item {
     _scrollAnim1.restart();
   }
 
-  onValues2Changed: {
-    if (values2.length < 4)
+  onEffectiveValues2Changed: {
+    const values = root.effectiveValues2;
+    if (values.length < 4)
       return;
 
-    const last = values2[values2.length - 1];
-    const prev = values2[values2.length - 2];
+    const last = values[values.length - 1];
+    const prev = values[values.length - 2];
     _pred2 = Math.max(minValue2, last + (last - prev) * 0.5);
 
     if (!_ready2)
@@ -170,7 +177,7 @@ Item {
   // R channel = primary, G channel = secondary.
   Item {
     id: _dataRow
-    width: Math.max(root.values.length + 1, root.values2.length + 1, 4)
+    width: Math.max(root.effectiveValues.length + 1, root.effectiveValues2.length + 1, 4)
     height: 1
 
     Repeater {
@@ -183,18 +190,18 @@ Item {
         height: 1
         color: {
           let r = 0, g = 0;
-          let n1 = root.values.length;
-          let n2 = root.values2.length;
+          let n1 = root.effectiveValues.length;
+          let n2 = root.effectiveValues2.length;
           let eMax1 = root._effectiveMax1;
           let eMax2 = root._effectiveMax2;
 
           if (index < n1)
-            r = root._normalize(root.values[index], root.minValue, eMax1);
+            r = root._normalize(root.effectiveValues[index], root.minValue, eMax1);
           else if (n1 > 0)
             r = root._normalize(root._pred1, root.minValue, eMax1);
 
           if (index < n2)
-            g = root._normalize(root.values2[index], root.minValue2, eMax2);
+            g = root._normalize(root.effectiveValues2[index], root.minValue2, eMax2);
           else if (n2 > 0)
             g = root._normalize(root._pred2, root.minValue2, eMax2);
 
@@ -220,8 +227,8 @@ Item {
     property variant dataSource: _dataTex
     property color lineColor1: root.color
     property color lineColor2: root.color2
-    property real count1: root.values.length
-    property real count2: root.values2.length
+    property real count1: root.effectiveValues.length
+    property real count2: root.effectiveValues2.length
     property real scroll1: root._t1
     property real scroll2: root._t2
     property real lineWidth: root.strokeWidth

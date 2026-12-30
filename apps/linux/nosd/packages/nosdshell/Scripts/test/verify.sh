@@ -1945,15 +1945,17 @@ if content_h is not None and content_h > 320 and sv_h >= content_h:
 print(f"network-panel geometry ok: viewport {sv_h}px (flickable {fl_h}, content {content_h})")
 PYEOF
                           call network togglePanel 0.3
+                          # Depth 8 still reaches the list NScrollView/Flickable while
+                          # keeping the tree dump below the IPC socket message cap.
                           for _ in $(seq 1 15); do
-                            qs -p "$REPO" ipc call debug opened 24 > "$WORK/logs/network-panel-early.txt" 2>/dev/null || true
+                            qs -p "$REPO" ipc call debug opened 8 > "$WORK/logs/network-panel-early.txt" 2>/dev/null || true
                             grep -q "NScrollView" "$WORK/logs/network-panel-early.txt" && break
                             sleep 0.4
                           done
                           python3 "$WORK/netgeom.py" "$WORK/logs/network-panel-early.txt" || SCENE_FAIL=1
                           sleep 1.2
                           shot network-panel
-                          qs -p "$REPO" ipc call debug opened 24 > "$WORK/logs/network-panel-settled.txt" 2>&1 || true
+                          qs -p "$REPO" ipc call debug opened 8 > "$WORK/logs/network-panel-settled.txt" 2>&1 || true
                           python3 "$WORK/netgeom.py" "$WORK/logs/network-panel-settled.txt" || SCENE_FAIL=1
                           call network togglePanel 0.5 ;;
     bluetooth-panel)      toggle bluetooth togglePanel 1.5 bluetooth-panel ;;

@@ -64,8 +64,12 @@ Item {
     return count;
   }
 
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property real rxSpeed: root.sysstat.rxSpeed || 0
+  readonly property real txSpeed: root.sysstat.txSpeed || 0
+
   NosdSubscription {
-    topics: ["network.state", "network.wifi", "bluetooth.state"]
+    topics: ["network.state", "network.wifi", "bluetooth.state", "sysstat"]
     active: root.effectivelyVisible
   }
 
@@ -78,20 +82,11 @@ Item {
   readonly property int listHeadSpacing: root.flat ? Style.marginM : 0
 
   onEffectivelyVisibleChanged: {
-    if (effectivelyVisible) {
-      SystemStatService.registerComponent("wifi-subtab");
-      if (root.wifiEnabled && !showOnlyLists) {
-        NosdCore.call("network.refresh_details", {
-          kind: "wifi"
-        });
-      }
-    } else {
-      SystemStatService.unregisterComponent("wifi-subtab");
+    if (effectivelyVisible && root.wifiEnabled && !showOnlyLists) {
+      NosdCore.call("network.refresh_details", {
+        kind: "wifi"
+      });
     }
-  }
-
-  Component.onDestruction: {
-    SystemStatService.unregisterComponent("wifi-subtab");
   }
 
   // Actions
@@ -700,42 +695,42 @@ Item {
 
               // Network speed indicators (visible when connected and speed > 0)
               RowLayout {
-                visible: (connected && root.connectivity === "full") && (SystemStatService.rxSpeed > 0 || SystemStatService.txSpeed > 0)
+                visible: (connected && root.connectivity === "full") && (root.rxSpeed > 0 || root.txSpeed > 0)
                 spacing: Style.marginXXS
                 Layout.leftMargin: Style.marginXS
                 Layout.fillWidth: false
 
                 NIcon {
-                  visible: SystemStatService.rxSpeed > 0
+                  visible: root.rxSpeed > 0
                   icon: "arrow-down"
                   pointSize: Style.fontSizeXXS
                   color: Colors.onShellTertiary
                 }
 
                 NText {
-                  visible: SystemStatService.rxSpeed > 0
-                  text: SystemStatService.formatSpeed(SystemStatService.rxSpeed)
+                  visible: root.rxSpeed > 0
+                  text: SysStatUi.formatSpeed(root.rxSpeed)
                   pointSize: Style.fontSizeXXS
                   color: Colors.onShellTertiary
                   elide: Text.ElideNone
                 }
 
                 Item {
-                  visible: SystemStatService.rxSpeed > 0 && SystemStatService.txSpeed > 0
+                  visible: root.rxSpeed > 0 && root.txSpeed > 0
                   width: Style.marginXS
                   height: 1
                 }
 
                 NIcon {
-                  visible: SystemStatService.txSpeed > 0
+                  visible: root.txSpeed > 0
                   icon: "arrow-up"
                   pointSize: Style.fontSizeXXS
                   color: Colors.onShellTertiary
                 }
 
                 NText {
-                  visible: SystemStatService.txSpeed > 0
-                  text: SystemStatService.formatSpeed(SystemStatService.txSpeed)
+                  visible: root.txSpeed > 0
+                  text: SysStatUi.formatSpeed(root.txSpeed)
                   pointSize: Style.fontSizeXXS
                   color: Colors.onShellTertiary
                   elide: Text.ElideNone

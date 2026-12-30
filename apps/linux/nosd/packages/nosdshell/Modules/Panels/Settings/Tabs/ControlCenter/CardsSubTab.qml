@@ -1,6 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import qs.Commons
 import qs.Services.System
@@ -12,6 +14,14 @@ ColumnLayout {
   spacing: Style.marginL
   Layout.fillWidth: true
   Layout.fillHeight: true
+
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
+
+  NosdSubscription {
+    topics: ["sysstat"]
+    active: root.effectivelyVisible
+  }
 
   required property var cardsModel
   required property list<var> cardsDefault
@@ -160,7 +170,7 @@ ColumnLayout {
       visible: root._metricOn("disk")
       label: I18n.tr("panels.control-center.system-monitor-disk-path-label")
       model: {
-        const paths = Object.keys(SystemStatService.diskPercents).sort();
+        const paths = Object.keys(root.sysstat.diskPercents || ({})).sort();
         return paths.map(path => ({
           key: path,
           name: path

@@ -1,5 +1,7 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import qs.Commons
 import qs.Modules.DesktopWidgets
@@ -16,29 +18,55 @@ DraggableDesktopWidget {
   readonly property string diskPath: (widgetData && widgetData.diskPath !== undefined) ? widgetData.diskPath : "/"
   readonly property string layout: (widgetData && widgetData.layout !== undefined) ? widgetData.layout : (widgetMetadata.layout !== undefined ? widgetMetadata.layout : "side")
 
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
+
+  readonly property var statTopics: {
+    switch (root.statType) {
+    case "CPU":
+      return ["sysstat", "sysstat.cpu_history", "sysstat.cpu_temp_history"];
+    case "GPU":
+      return ["sysstat", "sysstat.gpu_history"];
+    case "Memory":
+      return ["sysstat", "sysstat.mem_history"];
+    case "Disk":
+      return ["sysstat", "sysstat.disk_history:" + root.diskPath];
+    case "Network":
+      return ["sysstat", "sysstat.net_rx_history", "sysstat.net_tx_history"];
+    default:
+      return ["sysstat"];
+    }
+  }
+
+  NosdSubscription {
+    topics: root.statTopics
+    active: root.effectivelyVisible
+  }
+
   // Fixed colors
   readonly property color color: Colors.mPrimary
   readonly property color color2: Colors.mSecondary
 
   // Legend items model - each item has: text, color, icon (optional), bold (optional), opacity (optional), elide (optional)
   readonly property var legendItems: {
+    const data = root.sysstat;
     switch (root.statType) {
     case "CPU":
       return [
             {
               icon: "cpu-usage",
-              text: Math.round(SystemStatService.cpuUsage) + "%",
+              text: Math.round(data.cpuUsage || 0) + "%",
               color: root.color
             },
             {
-              text: "cpu-usage",
-              text: SystemStatService.cpuFreq,
+              icon: "cpu-usage",
+              text: data.cpuFreq || "0.0GHz",
               color: root.color,
               opacity: 0.8
             },
             {
               icon: "cpu-temperature",
-              text: SystemStatService.cpuTemp + "°C",
+              text: (data.cpuTemp || 0) + "°C",
               color: root.color2
             }
           ];
@@ -46,7 +74,7 @@ DraggableDesktopWidget {
       return [
             {
               icon: "gpu-temperature",
-              text: Math.round(SystemStatService.gpuTemp) + "°C",
+              text: Math.round(data.gpuTemp || 0) + "°C",
               color: root.color
             }
           ];
@@ -54,15 +82,16 @@ DraggableDesktopWidget {
       return [
             {
               icon: "memory",
-              text: Math.round(SystemStatService.memPercent) + "%",
+              text: Math.round(data.memPercent || 0) + "%",
               color: root.color
             }
           ];
     case "Disk":
+      var percents = data.diskPercents || ({});
       var items = [
             {
               icon: "storage",
-              text: Math.round(SystemStatService.diskPercents[root.diskPath] || 0) + "%",
+              text: Math.round(percents[root.diskPath] || 0) + "%",
               color: root.color
             }
           ];
@@ -79,12 +108,12 @@ DraggableDesktopWidget {
       return [
             {
               icon: "download-speed",
-              text: SystemStatService.formatSpeed(SystemStatService.rxSpeed),
+              text: SysStatUi.formatSpeed(data.rxSpeed || 0),
               color: root.color
             },
             {
               icon: "upload-speed",
-              text: SystemStatService.formatSpeed(SystemStatService.txSpeed),
+              text: SysStatUi.formatSpeed(data.txSpeed || 0),
               color: root.color2
             }
           ];
@@ -93,48 +122,54 @@ DraggableDesktopWidget {
     }
   }
 
-  // History from service
-  readonly property var history: {
+  // 历史曲线直接消费 daemon 的 sysstat.*_history ring series
+  readonly property NosdRingSeries series: {
     switch (root.statType) {
     case "CPU":
-      return SystemStatService.cpuHistory;
+      return NosdCore.ringSeries("sysstat.cpu_history");
     case "GPU":
-      return SystemStatService.gpuTempHistory;
+      return NosdCore.ringSeries("sysstat.gpu_history");
     case "Memory":
-      return SystemStatService.memHistory;
+      return NosdCore.ringSeries("sysstat.mem_history");
     case "Disk":
-      return SystemStatService.diskHistories[root.diskPath] || [];
+      return NosdCore.ringSeries("sysstat.disk_history:" + root.diskPath);
     case "Network":
-      return SystemStatService.rxSpeedHistory;
+      return NosdCore.ringSeries("sysstat.net_rx_history");
     default:
-      return [];
+      return null;
     }
   }
-
-  // Secondary history (CPU temp for CPU, Tx for Network)
-  readonly property var history2: {
+  readonly property NosdRingSeries series2: {
     switch (root.statType) {
     case "CPU":
-      return SystemStatService.cpuTempHistory;
+      return NosdCore.ringSeries("sysstat.cpu_temp_history");
     case "Network":
-      return SystemStatService.txSpeedHistory;
+      return NosdCore.ringSeries("sysstat.net_tx_history");
     default:
-      return [];
+      return null;
     }
   }
+  readonly property NosdRingSeries gpuSeries: NosdCore.ringSeries("sysstat.gpu_history")
+  readonly property NosdRingSeries cpuTempSeries: NosdCore.ringSeries("sysstat.cpu_temp_history")
+  readonly property NosdRingSeries rxSeries: NosdCore.ringSeries("sysstat.net_rx_history")
+  readonly property NosdRingSeries txSeries: NosdCore.ringSeries("sysstat.net_tx_history")
+
+  // 与旧 service 一致的自适应上限：空历史时保留最小量程
+  readonly property real rxMaxSpeed: Math.max(root.rxSeries.count > 0 ? root.rxSeries.max : 0, 1000000)
+  readonly property real txMaxSpeed: Math.max(root.txSeries.count > 0 ? root.txSeries.max : 0, 512000)
 
   // Graph min/max values
-  readonly property real graphMinValue: root.statType === "GPU" ? Math.max(SystemStatService.gpuTempHistoryMin - 5, 0) : 0
+  readonly property real graphMinValue: root.statType === "GPU" ? Math.max((root.gpuSeries.count > 0 ? Math.min(30, root.gpuSeries.min) : 30) - 5, 0) : 0
   readonly property real graphMaxValue: {
     switch (root.statType) {
     case "CPU":
     case "Memory":
     case "Disk":
-      return 100;  // Percentage-based stats use fixed 0-100 range
+      return 100;
     case "GPU":
-      return Math.max(SystemStatService.gpuTempHistoryMax + 5, 1);
+      return Math.max((root.gpuSeries.count > 0 ? Math.max(80, root.gpuSeries.max) : 80) + 5, 1);
     case "Network":
-      return SystemStatService.rxMaxSpeed;
+      return root.rxMaxSpeed;
     default:
       return 100;
     }
@@ -142,7 +177,7 @@ DraggableDesktopWidget {
   readonly property real graphMinValue2: {
     switch (root.statType) {
     case "CPU":
-      return Math.max(SystemStatService.cpuTempHistoryMin - 5, 0);
+      return Math.max((root.cpuTempSeries.count > 0 ? Math.min(30, root.cpuTempSeries.min) : 30) - 5, 0);
     default:
       return graphMinValue;
     }
@@ -150,16 +185,13 @@ DraggableDesktopWidget {
   readonly property real graphMaxValue2: {
     switch (root.statType) {
     case "CPU":
-      return Math.max(SystemStatService.cpuTempHistoryMax + 5, 1);
+      return Math.max((root.cpuTempSeries.count > 0 ? Math.max(80, root.cpuTempSeries.max) : 80) + 5, 1);
     case "Network":
-      return SystemStatService.txMaxSpeed;
+      return root.txMaxSpeed;
     default:
       return graphMaxValue;
     }
   }
-
-  Component.onCompleted: SystemStatService.registerComponent("desktop-sysstat:" + root.statType)
-  Component.onDestruction: SystemStatService.unregisterComponent("desktop-sysstat:" + root.statType)
 
   implicitWidth: Math.round(240 * widgetScale)
   implicitHeight: Math.round(120 * widgetScale)
@@ -170,15 +202,15 @@ DraggableDesktopWidget {
   readonly property int graphUpdateInterval: {
     switch (root.statType) {
     case "CPU":
-      return SystemStatService.cpuUsageIntervalMs;
+      return SysStatUi.cpuUsageIntervalMs;
     case "GPU":
-      return SystemStatService.gpuIntervalMs;
+      return SysStatUi.gpuIntervalMs;
     case "Memory":
-      return SystemStatService.memIntervalMs;
+      return SysStatUi.memIntervalMs;
     case "Disk":
-      return SystemStatService.diskIntervalMs;
+      return SysStatUi.diskIntervalMs;
     case "Network":
-      return SystemStatService.networkIntervalMs;
+      return SysStatUi.networkIntervalMs;
     default:
       return 1000;
     }
@@ -188,8 +220,8 @@ DraggableDesktopWidget {
   Component {
     id: graphComponent
     NGraph {
-      values: root.history
-      values2: root.history2
+      series: root.series
+      series2: root.series2
       minValue: root.graphMinValue
       maxValue: root.graphMaxValue
       minValue2: root.graphMinValue2

@@ -12,6 +12,7 @@
 
 class NosdTopicState;
 class NosdListModel;
+class NosdRingSeries;
 class QQmlPropertyMap;
 class NosdTransport;
 
@@ -41,6 +42,7 @@ public:
     Q_INVOKABLE NosdTopicState *topic(const QString &name);
     Q_INVOKABLE NosdListModel *listModel(const QString &topicName);
     Q_INVOKABLE QQmlPropertyMap *stateMap(const QString &topicName);
+    Q_INVOKABLE NosdRingSeries *ringSeries(const QString &topicName);
     Q_INVOKABLE void acquireTopics(const QStringList &topics);
     Q_INVOKABLE void releaseTopics(const QStringList &topics);
     Q_INVOKABLE quint64 call(const QString &method, const QVariantMap &args = QVariantMap(),

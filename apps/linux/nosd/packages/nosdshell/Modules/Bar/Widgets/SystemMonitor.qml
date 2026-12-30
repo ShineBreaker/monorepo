@@ -1,6 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -14,6 +16,9 @@ Item {
   id: root
 
   property ShellScreen screen
+
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
 
   // Widget properties passed from Bar.qml for per-instance settings
   property string widgetId: ""
@@ -55,6 +60,43 @@ Item {
   readonly property bool showDiskAvailable: (widgetSettings.showDiskAvailable !== undefined) ? widgetSettings.showDiskAvailable : widgetMetadata.showDiskAvailable
   readonly property bool showLoadAverage: (widgetSettings.showLoadAverage !== undefined) ? widgetSettings.showLoadAverage : widgetMetadata.showLoadAverage
   readonly property string diskPath: (widgetSettings.diskPath !== undefined) ? widgetSettings.diskPath : widgetMetadata.diskPath
+
+  readonly property real cpuUsage: root.sysstat.cpuUsage || 0
+  readonly property var coresUsage: root.sysstat.coresUsage || []
+  readonly property string cpuFreq: root.sysstat.cpuFreq || "0.0GHz"
+  readonly property real cpuFreqRatio: root.sysstat.cpuFreqRatio || 0
+  readonly property real cpuTemp: root.sysstat.cpuTemp || 0
+  readonly property bool gpuAvailable: root.sysstat.gpuAvailable === true
+  readonly property real gpuTemp: root.sysstat.gpuTemp || 0
+  readonly property real memPercent: root.sysstat.memPercent || 0
+  readonly property real memGb: root.sysstat.memGb || 0
+  readonly property real swapPercent: root.sysstat.swapPercent || 0
+  readonly property real swapGb: root.sysstat.swapGb || 0
+  readonly property real swapTotalGb: root.sysstat.swapTotalGb || 0
+  readonly property var diskPercents: root.sysstat.diskPercents || ({})
+  readonly property var diskAvailPercents: root.sysstat.diskAvailPercents || ({})
+  readonly property var diskUsedGb: root.sysstat.diskUsedGb || ({})
+  readonly property var diskAvailableGb: root.sysstat.diskAvailableGb || ({})
+  readonly property var diskSizeGb: root.sysstat.diskSizeGb || ({})
+  readonly property real rxSpeed: root.sysstat.rxSpeed || 0
+  readonly property real txSpeed: root.sysstat.txSpeed || 0
+  readonly property real loadAvg1: root.sysstat.loadAvg1 || 0
+  readonly property real loadAvg5: root.sysstat.loadAvg5 || 0
+  readonly property real loadAvg15: root.sysstat.loadAvg15 || 0
+  readonly property int nproc: root.sysstat.nproc || 0
+
+  readonly property NosdRingSeries rxSeries: NosdCore.ringSeries("sysstat.net_rx_history")
+  readonly property NosdRingSeries txSeries: NosdCore.ringSeries("sysstat.net_tx_history")
+  readonly property real rxMaxSpeed: Math.max(root.rxSeries.count > 0 ? root.rxSeries.max : 0, 1000000)
+  readonly property real txMaxSpeed: Math.max(root.txSeries.count > 0 ? root.txSeries.max : 0, 512000)
+  readonly property real rxRatio: root.rxMaxSpeed > 0 ? Math.min(1, root.rxSpeed / root.rxMaxSpeed) : 0
+  readonly property real txRatio: root.txMaxSpeed > 0 ? Math.min(1, root.txSpeed / root.txMaxSpeed) : 0
+
+  readonly property color cpuColor: SysStatUi.cpuColor(root.sysstat)
+  readonly property color tempColor: SysStatUi.tempColor(root.sysstat)
+  readonly property color gpuColor: SysStatUi.gpuColor(root.sysstat)
+  readonly property color memColor: SysStatUi.memColor(root.sysstat)
+  readonly property color swapColor: SysStatUi.swapColor(root.sysstat)
   readonly property string fontFamily: useMonospaceFont ? Settings.data.ui.fontFixed : Settings.data.ui.fontDefault
 
   readonly property int paddingPercent: usePadding ? String("100%").length : 0
@@ -77,8 +119,10 @@ Item {
   implicitWidth: fashionMode ? Style.dockPluginCellSize : contentWidth
   implicitHeight: fashionMode ? Style.dockPluginCellSize : contentHeight
 
-  Component.onCompleted: SystemStatService.registerComponent("bar-sysmon:" + (screen?.name || "unknown"))
-  Component.onDestruction: SystemStatService.unregisterComponent("bar-sysmon:" + (screen?.name || "unknown"))
+  NosdSubscription {
+    topics: ["sysstat", "sysstat.net_rx_history", "sysstat.net_tx_history"]
+    active: root.effectivelyVisible && !(PanelService.lockScreen?.active ?? false)
+  }
 
   function openExternalMonitor() {
     Quickshell.execDetached(["sh", "-c", Settings.data.systemMonitor.externalMonitor]);
@@ -89,45 +133,45 @@ Item {
     let rows = [];
 
     // CPU
-    rows.push([I18n.tr("system-monitor.cpu-usage"), `${Math.round(SystemStatService.cpuUsage)}% (${SystemStatService.cpuFreq.replace(/[^0-9.]/g, "")} GHz)`]);
+    rows.push([I18n.tr("system-monitor.cpu-usage"), `${Math.round(root.cpuUsage)}% (${root.cpuFreq.replace(/[^0-9.]/g, "")} GHz)`]);
     if (showCpuCores) {
-      SystemStatService.coresUsage.forEach((usage, core) => rows.push(["  " + I18n.tr("system-monitor.core-usage", {
-                                                                                        "id": core
-                                                                                      }), `${Math.round(usage)}%`]));
+      root.coresUsage.forEach((usage, core) => rows.push(["  " + I18n.tr("system-monitor.core-usage", {
+                                                                                         "id": core
+                                                                                       }), `${Math.round(usage)}%`]));
     }
 
-    if (SystemStatService.cpuTemp > 0) {
-      rows.push([I18n.tr("system-monitor.cpu-temp"), `${Math.round(SystemStatService.cpuTemp)}°C`]);
+    if (root.cpuTemp > 0) {
+      rows.push([I18n.tr("system-monitor.cpu-temp"), `${Math.round(root.cpuTemp)}°C`]);
     }
 
     // GPU (if available)
-    if (SystemStatService.gpuAvailable) {
-      rows.push([I18n.tr("system-monitor.gpu-temp"), `${Math.round(SystemStatService.gpuTemp)}°C`]);
+    if (root.gpuAvailable) {
+      rows.push([I18n.tr("system-monitor.gpu-temp"), `${Math.round(root.gpuTemp)}°C`]);
     }
 
     // Load Average
-    if (SystemStatService.loadAvg1 >= 0) {
-      rows.push([I18n.tr("system-monitor.load-average"), `${SystemStatService.loadAvg1.toFixed(2)} · ${SystemStatService.loadAvg5.toFixed(2)} · ${SystemStatService.loadAvg15.toFixed(2)}`]);
+    if (root.loadAvg1 >= 0) {
+      rows.push([I18n.tr("system-monitor.load-average"), `${root.loadAvg1.toFixed(2)} · ${root.loadAvg5.toFixed(2)} · ${root.loadAvg15.toFixed(2)}`]);
     }
 
     // Memory
-    rows.push([I18n.tr("common.memory"), `${Math.round(SystemStatService.memPercent)}% (${(SystemStatService.memGb).toFixed(1)} GiB)`]);
+    rows.push([I18n.tr("common.memory"), `${Math.round(root.memPercent)}% (${root.memGb.toFixed(1)} GiB)`]);
 
     // Swap (if available)
-    if (SystemStatService.swapTotalGb > 0) {
-      rows.push([I18n.tr("bar.system-monitor.swap-usage-label"), `${Math.round(SystemStatService.swapPercent)}% (${(SystemStatService.swapGb).toFixed(1)} GiB)`]);
+    if (root.swapTotalGb > 0) {
+      rows.push([I18n.tr("bar.system-monitor.swap-usage-label"), `${Math.round(root.swapPercent)}% (${root.swapGb.toFixed(1)} GiB)`]);
     }
 
     // Network
-    rows.push([I18n.tr("system-monitor.download-speed"), `${SystemStatService.formatSpeed(SystemStatService.rxSpeed).replace(/([0-9.]+)([A-Za-z]+)/, "$1 $2")}` + "/s"]);
-    rows.push([I18n.tr("system-monitor.upload-speed"), `${SystemStatService.formatSpeed(SystemStatService.txSpeed).replace(/([0-9.]+)([A-Za-z]+)/, "$1 $2")}` + "/s"]);
+    rows.push([I18n.tr("system-monitor.download-speed"), `${SysStatUi.formatSpeed(root.rxSpeed).replace(/([0-9.]+)([A-Za-z]+)/, "$1 $2")}` + "/s"]);
+    rows.push([I18n.tr("system-monitor.upload-speed"), `${SysStatUi.formatSpeed(root.txSpeed).replace(/([0-9.]+)([A-Za-z]+)/, "$1 $2")}` + "/s"]);
 
     // Disk
-    const diskPercent = SystemStatService.diskPercents[diskPath];
+    const diskPercent = root.diskPercents[diskPath];
     if (diskPercent !== undefined) {
-      const usedGb = SystemStatService.diskUsedGb[diskPath] || 0;
-      const sizeGb = SystemStatService.diskSizeGb[diskPath] || 0;
-      const availGb = SystemStatService.diskAvailableGb[diskPath] || 0;
+      const usedGb = root.diskUsedGb[diskPath] || 0;
+      const sizeGb = root.diskSizeGb[diskPath] || 0;
+      const availGb = root.diskAvailableGb[diskPath] || 0;
       rows.push([I18n.tr("system-monitor.disk"), `${diskPercent}% (${usedGb.toFixed(1)} / ${sizeGb.toFixed(1)} GB)`]);
       rows.push([I18n.tr("common.available"), `${availGb.toFixed(1)} GB`]);
     }
@@ -136,18 +180,18 @@ Item {
   }
 
   // Visibility-aware warning/critical states (delegates to service)
-  readonly property bool cpuWarning: showCpuUsage && SystemStatService.cpuWarning
-  readonly property bool cpuCritical: showCpuUsage && SystemStatService.cpuCritical
-  readonly property bool tempWarning: showCpuTemp && SystemStatService.tempWarning
-  readonly property bool tempCritical: showCpuTemp && SystemStatService.tempCritical
-  readonly property bool gpuWarning: showGpuTemp && SystemStatService.gpuWarning
-  readonly property bool gpuCritical: showGpuTemp && SystemStatService.gpuCritical
-  readonly property bool memWarning: showMemoryUsage && SystemStatService.memWarning
-  readonly property bool memCritical: showMemoryUsage && SystemStatService.memCritical
-  readonly property bool swapWarning: showSwapUsage && SystemStatService.swapWarning
-  readonly property bool swapCritical: showSwapUsage && SystemStatService.swapCritical
-  readonly property bool diskWarning: showDiskUsage && SystemStatService.isDiskWarning(diskPath)
-  readonly property bool diskCritical: showDiskUsage && SystemStatService.isDiskCritical(diskPath)
+  readonly property bool cpuWarning: showCpuUsage && SysStatUi.cpuWarning(root.sysstat)
+  readonly property bool cpuCritical: showCpuUsage && SysStatUi.cpuCritical(root.sysstat)
+  readonly property bool tempWarning: showCpuTemp && SysStatUi.tempWarning(root.sysstat)
+  readonly property bool tempCritical: showCpuTemp && SysStatUi.tempCritical(root.sysstat)
+  readonly property bool gpuWarning: showGpuTemp && SysStatUi.gpuWarning(root.sysstat)
+  readonly property bool gpuCritical: showGpuTemp && SysStatUi.gpuCritical(root.sysstat)
+  readonly property bool memWarning: showMemoryUsage && SysStatUi.memWarning(root.sysstat)
+  readonly property bool memCritical: showMemoryUsage && SysStatUi.memCritical(root.sysstat)
+  readonly property bool swapWarning: showSwapUsage && SysStatUi.swapWarning(root.sysstat)
+  readonly property bool swapCritical: showSwapUsage && SysStatUi.swapCritical(root.sysstat)
+  readonly property bool diskWarning: showDiskUsage && SysStatUi.diskWarning(root.sysstat, diskPath)
+  readonly property bool diskCritical: showDiskUsage && SysStatUi.diskCritical(root.sysstat, diskPath)
 
   BarWidgetSettingsMenu {
     id: contextMenu
@@ -242,21 +286,21 @@ Item {
               applyUiScale: false
               x: Style.pixelAlignCenter(parent.width, width)
               y: Style.pixelAlignCenter(parent.height, contentHeight)
-              color: (cpuWarning || cpuCritical) ? SystemStatService.cpuColor : root.iconColor
+              color: (cpuWarning || cpuCritical) ? root.cpuColor : root.iconColor
             }
           }
 
           // Text mode
           NText {
             visible: !compactMode
-            text: `${Math.round(SystemStatService.cpuUsage)}%`.padStart(paddingPercent, " ")
+            text: `${Math.round(root.cpuUsage)}%`.padStart(paddingPercent, " ")
             family: fontFamily
             pointSize: barFontSize
             applyUiScale: false
             Layout.alignment: Qt.AlignCenter
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: (cpuWarning || cpuCritical) ? SystemStatService.cpuColor : root.textColor
+            color: (cpuWarning || cpuCritical) ? root.cpuColor : root.textColor
             Layout.row: isVertical ? 0 : 0
             Layout.column: isVertical ? 0 : 1
           }
@@ -271,14 +315,14 @@ Item {
             Layout.column: 1
 
             onLoaded: {
-              item.ratio = Qt.binding(() => SystemStatService.cpuUsage / 100);
-              item.fillColor = Qt.binding(() => SystemStatService.cpuColor);
+              item.ratio = Qt.binding(() => root.cpuUsage / 100);
+              item.fillColor = Qt.binding(() => root.cpuColor);
             }
           }
 
           // Compact mode for cores
           Repeater {
-            model: (compactMode && showCpuCores) ? SystemStatService.coresUsage : []
+            model: (compactMode && showCpuCores) ? root.coresUsage : []
 
             delegate: NLinearGauge {
               required property var modelData
@@ -286,7 +330,7 @@ Item {
               height: isVertical ? miniGaugeWidth : iconSize
               orientation: isVertical ? Qt.Horizontal : Qt.Vertical
               ratio: modelData / 100
-              fillColor: SystemStatService.getCoreUsageColor(modelData)
+              fillColor: SysStatUi.coreUsageColor(modelData)
             }
           }
         }
@@ -331,7 +375,7 @@ Item {
           // Text mode
           NText {
             visible: !compactMode
-            text: SystemStatService.cpuFreq.replace("Hz", "").replace(" ", "").padStart(paddingCpuFreq, " ")
+            text: root.cpuFreq.replace("Hz", "").replace(" ", "").padStart(paddingCpuFreq, " ")
             family: fontFamily
             pointSize: barFontSize
             applyUiScale: false
@@ -353,7 +397,7 @@ Item {
             Layout.column: 1
 
             onLoaded: {
-              item.ratio = Qt.binding(() => SystemStatService.cpuFreqRatio);
+              item.ratio = Qt.binding(() => root.cpuFreqRatio);
             }
           }
         }
@@ -391,21 +435,21 @@ Item {
               applyUiScale: false
               x: Style.pixelAlignCenter(parent.width, width)
               y: Style.pixelAlignCenter(parent.height, contentHeight)
-              color: (tempWarning || tempCritical) ? SystemStatService.tempColor : root.iconColor
+              color: (tempWarning || tempCritical) ? root.tempColor : root.iconColor
             }
           }
 
           // Text mode
           NText {
             visible: !compactMode
-            text: `${Math.round(SystemStatService.cpuTemp)}°`.padStart(paddingTemp, " ")
+            text: `${Math.round(root.cpuTemp)}°`.padStart(paddingTemp, " ")
             family: fontFamily
             pointSize: barFontSize
             applyUiScale: false
             Layout.alignment: Qt.AlignCenter
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: (tempWarning || tempCritical) ? SystemStatService.tempColor : root.textColor
+            color: (tempWarning || tempCritical) ? root.tempColor : root.textColor
             Layout.row: isVertical ? 0 : 0
             Layout.column: isVertical ? 0 : 1
           }
@@ -420,8 +464,8 @@ Item {
             Layout.column: 1
 
             onLoaded: {
-              item.ratio = Qt.binding(() => SystemStatService.cpuTemp / 100);
-              item.fillColor = Qt.binding(() => SystemStatService.tempColor);
+              item.ratio = Qt.binding(() => root.cpuTemp / 100);
+              item.fillColor = Qt.binding(() => root.tempColor);
             }
           }
         }
@@ -435,7 +479,7 @@ Item {
         Layout.preferredWidth: isVertical ? root.width : implicitWidth
         Layout.preferredHeight: compactMode ? implicitHeight : capsuleHeight
         Layout.alignment: isVertical ? Qt.AlignHCenter : Qt.AlignVCenter
-        visible: showGpuTemp && SystemStatService.gpuAvailable
+        visible: showGpuTemp && root.gpuAvailable
 
         GridLayout {
           id: gpuTempContent
@@ -459,21 +503,21 @@ Item {
               applyUiScale: false
               x: Style.pixelAlignCenter(parent.width, width)
               y: Style.pixelAlignCenter(parent.height, contentHeight)
-              color: (gpuWarning || gpuCritical) ? SystemStatService.gpuColor : root.iconColor
+              color: (gpuWarning || gpuCritical) ? root.gpuColor : root.iconColor
             }
           }
 
           // Text mode
           NText {
             visible: !compactMode
-            text: `${Math.round(SystemStatService.gpuTemp)}°`.padStart(paddingTemp, " ")
+            text: `${Math.round(root.gpuTemp)}°`.padStart(paddingTemp, " ")
             family: fontFamily
             pointSize: barFontSize
             applyUiScale: false
             Layout.alignment: Qt.AlignCenter
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: (gpuWarning || gpuCritical) ? SystemStatService.gpuColor : root.textColor
+            color: (gpuWarning || gpuCritical) ? root.gpuColor : root.textColor
             Layout.row: isVertical ? 0 : 0
             Layout.column: isVertical ? 0 : 1
           }
@@ -488,8 +532,8 @@ Item {
             Layout.column: 1
 
             onLoaded: {
-              item.ratio = Qt.binding(() => SystemStatService.gpuTemp / 100);
-              item.fillColor = Qt.binding(() => SystemStatService.gpuColor);
+              item.ratio = Qt.binding(() => root.gpuTemp / 100);
+              item.fillColor = Qt.binding(() => root.gpuColor);
             }
           }
         }
@@ -503,7 +547,7 @@ Item {
         Layout.preferredWidth: isVertical ? root.width : implicitWidth
         Layout.preferredHeight: compactMode ? implicitHeight : capsuleHeight
         Layout.alignment: isVertical ? Qt.AlignHCenter : Qt.AlignVCenter
-        visible: showLoadAverage && SystemStatService.nproc > 0 && SystemStatService.loadAvg1 > 0
+        visible: showLoadAverage && root.nproc > 0 && root.loadAvg1 > 0
 
         GridLayout {
           id: loadAvgContent
@@ -535,7 +579,7 @@ Item {
           NText {
             visible: !compactMode
             numeric: true
-            text: `${SystemStatService.loadAvg1.toFixed(1)}`.padStart(usePadding ? `${SystemStatService.nproc.toFixed(1)}`.length : 0, " ")
+            text: `${root.loadAvg1.toFixed(1)}`.padStart(usePadding ? `${root.nproc.toFixed(1)}`.length : 0, " ")
             family: fontFamily
             pointSize: barFontSize
             applyUiScale: false
@@ -557,7 +601,7 @@ Item {
             Layout.column: 1
 
             onLoaded: {
-              item.ratio = Qt.binding(() => Math.min(1, SystemStatService.loadAvg1 / SystemStatService.nproc));
+              item.ratio = Qt.binding(() => Math.min(1, root.loadAvg1 / root.nproc));
             }
           }
         }
@@ -595,14 +639,14 @@ Item {
               applyUiScale: false
               x: Style.pixelAlignCenter(parent.width, width)
               y: Style.pixelAlignCenter(parent.height, contentHeight)
-              color: (memWarning || memCritical) ? SystemStatService.memColor : root.iconColor
+              color: (memWarning || memCritical) ? root.memColor : root.iconColor
             }
           }
 
           // Text mode
           NText {
             visible: !compactMode
-            text: SystemStatService.formatRamDisplay({
+            text: SysStatUi.formatRamDisplay(root.sysstat, {
                                                        percent: showMemoryAsPercent,
                                                        padding: usePadding
                                                      })
@@ -612,7 +656,7 @@ Item {
             Layout.alignment: Qt.AlignCenter
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: (memWarning || memCritical) ? SystemStatService.memColor : root.textColor
+            color: (memWarning || memCritical) ? root.memColor : root.textColor
             Layout.row: isVertical ? 0 : 0
             Layout.column: isVertical ? 0 : 1
           }
@@ -627,8 +671,8 @@ Item {
             Layout.column: 1
 
             onLoaded: {
-              item.ratio = Qt.binding(() => SystemStatService.memPercent / 100);
-              item.fillColor = Qt.binding(() => SystemStatService.memColor);
+              item.ratio = Qt.binding(() => root.memPercent / 100);
+              item.fillColor = Qt.binding(() => root.memColor);
             }
           }
         }
@@ -642,7 +686,7 @@ Item {
         Layout.preferredWidth: isVertical ? root.width : implicitWidth
         Layout.preferredHeight: compactMode ? implicitHeight : capsuleHeight
         Layout.alignment: isVertical ? Qt.AlignHCenter : Qt.AlignVCenter
-        visible: showSwapUsage && SystemStatService.swapTotalGb > 0
+        visible: showSwapUsage && root.swapTotalGb > 0
 
         GridLayout {
           id: swapContent
@@ -666,14 +710,14 @@ Item {
               applyUiScale: false
               x: Style.pixelAlignCenter(parent.width, width)
               y: Style.pixelAlignCenter(parent.height, contentHeight)
-              color: (swapWarning || swapCritical) ? SystemStatService.swapColor : root.iconColor
+              color: (swapWarning || swapCritical) ? root.swapColor : root.iconColor
             }
           }
 
           // Text mode
           NText {
             visible: !compactMode
-            text: SystemStatService.formatRamDisplay({
+            text: SysStatUi.formatRamDisplay(root.sysstat, {
                                                        swap: true,
                                                        percent: true,
                                                        padding: usePadding
@@ -684,7 +728,7 @@ Item {
             Layout.alignment: Qt.AlignCenter
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: (swapWarning || swapCritical) ? SystemStatService.swapColor : root.textColor
+            color: (swapWarning || swapCritical) ? root.swapColor : root.textColor
             Layout.row: isVertical ? 0 : 0
             Layout.column: isVertical ? 0 : 1
           }
@@ -699,8 +743,8 @@ Item {
             Layout.column: 1
 
             onLoaded: {
-              item.ratio = Qt.binding(() => SystemStatService.swapPercent / 100);
-              item.fillColor = Qt.binding(() => SystemStatService.swapColor);
+              item.ratio = Qt.binding(() => root.swapPercent / 100);
+              item.fillColor = Qt.binding(() => root.swapColor);
             }
           }
         }
@@ -744,7 +788,7 @@ Item {
           // Text mode
           NText {
             visible: !compactMode
-            text: isVertical ? SystemStatService.formatCompactSpeed(SystemStatService.rxSpeed) : SystemStatService.formatSpeed(SystemStatService.rxSpeed).padStart(paddingSpeed, " ")
+            text: isVertical ? SysStatUi.formatCompactSpeed(root.rxSpeed) : SysStatUi.formatSpeed(root.rxSpeed).padStart(paddingSpeed, " ")
             family: fontFamily
             pointSize: barFontSize
             applyUiScale: false
@@ -766,7 +810,7 @@ Item {
             Layout.column: 1
 
             onLoaded: {
-              item.ratio = Qt.binding(() => SystemStatService.rxRatio);
+              item.ratio = Qt.binding(() => root.rxRatio);
             }
           }
         }
@@ -810,7 +854,7 @@ Item {
           // Text mode
           NText {
             visible: !compactMode
-            text: isVertical ? SystemStatService.formatCompactSpeed(SystemStatService.txSpeed) : SystemStatService.formatSpeed(SystemStatService.txSpeed).padStart(paddingSpeed, " ")
+            text: isVertical ? SysStatUi.formatCompactSpeed(root.txSpeed) : SysStatUi.formatSpeed(root.txSpeed).padStart(paddingSpeed, " ")
             family: fontFamily
             pointSize: barFontSize
             applyUiScale: false
@@ -832,7 +876,7 @@ Item {
             Layout.column: 1
 
             onLoaded: {
-              item.ratio = Qt.binding(() => SystemStatService.txRatio);
+              item.ratio = Qt.binding(() => root.txRatio);
             }
           }
         }
@@ -870,14 +914,14 @@ Item {
               applyUiScale: false
               x: Style.pixelAlignCenter(parent.width, width)
               y: Style.pixelAlignCenter(parent.height, contentHeight)
-              color: (diskWarning || diskCritical) ? SystemStatService.getDiskColor(diskPath) : root.iconColor
+              color: (diskWarning || diskCritical) ? SysStatUi.diskColor(root.sysstat, diskPath) : root.iconColor
             }
           }
 
           // Text mode
           NText {
             visible: !compactMode
-            text: SystemStatService.formatDiskDisplay(diskPath, {
+            text: SysStatUi.formatDiskDisplay(root.sysstat, diskPath, {
                                                         percent: showDiskUsageAsPercent,
                                                         available: showDiskAvailable,
                                                         padding: usePadding
@@ -888,7 +932,7 @@ Item {
             Layout.alignment: Qt.AlignCenter
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: (diskWarning || diskCritical) ? SystemStatService.getDiskColor(diskPath) : root.textColor
+            color: (diskWarning || diskCritical) ? SysStatUi.diskColor(root.sysstat, diskPath) : root.textColor
             Layout.row: isVertical ? 0 : 0
             Layout.column: isVertical ? 0 : 1
           }
@@ -903,8 +947,8 @@ Item {
             Layout.column: 1
 
             onLoaded: {
-              item.ratio = Qt.binding(() => (showDiskAvailable ? SystemStatService.diskAvailPercents[diskPath] : SystemStatService.diskPercents[diskPath] ?? 0) / 100);
-              item.fillColor = Qt.binding(() => SystemStatService.getDiskColor(diskPath, showDiskAvailable));
+              item.ratio = Qt.binding(() => (showDiskAvailable ? root.diskAvailPercents[diskPath] : root.diskPercents[diskPath] ?? 0) / 100);
+              item.fillColor = Qt.binding(() => SysStatUi.diskColor(root.sysstat, diskPath, showDiskAvailable));
             }
           }
         }

@@ -99,7 +99,7 @@ RESOLVABLE_PREFIXES = (
     "Settings?.",
     "Quickshell.",
     "IdleService.",
-    "SystemStatService.",
+    "sysstat.",
     "SoundService.",
     "LocationService.",
     "false",

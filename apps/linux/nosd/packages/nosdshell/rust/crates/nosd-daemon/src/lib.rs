@@ -15,6 +15,7 @@ pub mod rpc;
 pub mod runtime;
 pub mod server;
 pub mod state;
+pub mod sysstat;
 
 pub use hub::{Hub, HubOutcome, SharedHub, SubscriptionChange, TopicEvent};
 pub use rpc::{RpcContext, RpcRouter};

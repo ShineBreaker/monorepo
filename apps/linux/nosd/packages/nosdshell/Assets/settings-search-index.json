@@ -2816,7 +2816,7 @@
     "subTab": 1,
     "subTabLabel": "common.thresholds",
     "visibleWhen": [
-      "SystemStatService.gpuAvailable"
+      "sysstat.gpuAvailable === true"
     ]
   },
   {

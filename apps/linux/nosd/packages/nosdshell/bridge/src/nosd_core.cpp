@@ -113,6 +113,11 @@ QQmlPropertyMap *NosdCore::stateMap(const QString &topicName)
     return topic(topicName)->data();
 }
 
+NosdRingSeries *NosdCore::ringSeries(const QString &topicName)
+{
+    return topic(topicName)->series();
+}
+
 void NosdCore::acquireTopics(const QStringList &topics)
 {
     const QStringList before = m_topicRefs.keys();

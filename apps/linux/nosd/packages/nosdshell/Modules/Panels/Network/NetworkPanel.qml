@@ -30,9 +30,12 @@ SmartPanel {
   readonly property var activeEthernetDetails: root.networkState.activeEthernetDetails ?? ({})
   readonly property string activeEthernetIf: root.networkState.activeEthernetIf || ""
   readonly property var ethernetInterfaces: root.networkState.ethernetInterfaces ?? []
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property real rxSpeed: root.sysstat.rxSpeed || 0
+  readonly property real txSpeed: root.sysstat.txSpeed || 0
 
   NosdSubscription {
-    topics: ["network.state", "network.wifi"]
+    topics: ["network.state", "network.wifi", "sysstat"]
     active: root.effectivelyVisible
   }
 
@@ -94,7 +97,6 @@ SmartPanel {
 
   onEffectivelyVisibleChanged: {
     if (effectivelyVisible) {
-      SystemStatService.registerComponent("network-panel");
       if (root.wifiEnabled && !root.scanning) {
         NosdCore.call("network.refresh_details", {
           kind: "wifi"
@@ -105,8 +107,6 @@ SmartPanel {
           kind: "ethernet"
         });
       }
-    } else {
-      SystemStatService.unregisterComponent("network-panel");
     }
   }
 
@@ -570,42 +570,42 @@ SmartPanel {
 
                               // Network speed indicators (visible when connected and speed > 0)
                               RowLayout {
-                                visible: (modelData.connected && root.connectivity === "full") && (SystemStatService.rxSpeed > 0 || SystemStatService.txSpeed > 0)
+                                visible: (modelData.connected && root.connectivity === "full") && (root.rxSpeed > 0 || root.txSpeed > 0)
                                 spacing: Style.marginXXS
                                 Layout.leftMargin: Style.marginXS
                                 Layout.fillWidth: false
 
                                 NIcon {
-                                  visible: SystemStatService.rxSpeed > 0
+                                  visible: root.rxSpeed > 0
                                   icon: "arrow-down"
                                   pointSize: Style.fontSizeXXS
                                   color: Qt.alpha(ethItem.getContentColors()[1], Style.opacityHeavy)
                                 }
 
                                 NText {
-                                  visible: SystemStatService.rxSpeed > 0
-                                  text: SystemStatService.formatSpeed(SystemStatService.rxSpeed)
+                                  visible: root.rxSpeed > 0
+                                  text: SysStatUi.formatSpeed(root.rxSpeed)
                                   pointSize: Style.fontSizeXXS
                                   color: Qt.alpha(ethItem.getContentColors()[1], Style.opacityHeavy)
                                   elide: Text.ElideNone
                                 }
 
                                 Item {
-                                  visible: SystemStatService.rxSpeed > 0 && SystemStatService.txSpeed > 0
+                                  visible: root.rxSpeed > 0 && root.txSpeed > 0
                                   width: Style.marginXS
                                   height: 1
                                 }
 
                                 NIcon {
-                                  visible: SystemStatService.txSpeed > 0
+                                  visible: root.txSpeed > 0
                                   icon: "arrow-up"
                                   pointSize: Style.fontSizeXXS
                                   color: Qt.alpha(ethItem.getContentColors()[1], Style.opacityHeavy)
                                 }
 
                                 NText {
-                                  visible: SystemStatService.txSpeed > 0
-                                  text: SystemStatService.formatSpeed(SystemStatService.txSpeed)
+                                  visible: root.txSpeed > 0
+                                  text: SysStatUi.formatSpeed(root.txSpeed)
                                   pointSize: Style.fontSizeXXS
                                   color: Qt.alpha(ethItem.getContentColors()[1], Style.opacityHeavy)
                                   elide: Text.ElideNone

@@ -1,5 +1,7 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import qs.Commons
 import qs.Services.System
@@ -10,24 +12,14 @@ import qs.Widgets
 NBox {
   id: root
 
-  // The card sits in the control centre, which MainScreen instantiates at
-  // startup and keeps alive while hidden; registering on Component.onCompleted
-  // therefore started SystemStatService's polling for a card nobody could see,
-  // and the fixed key made two screens' cards unregister each other. Register
-  // while this instance is effectively visible, keyed by screen.
+  // 卡片在控制中心启动时常驻实例化，只在真正可见时订阅 sysstat。
   property var screen: null
-  readonly property string statComponentId: "card-sysmonitor:" + (screen?.name || "unknown")
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
 
-  onVisibleChanged: _syncStatRegistration()
-  onScreenChanged: _syncStatRegistration()
-  Component.onCompleted: _syncStatRegistration()
-  Component.onDestruction: SystemStatService.unregisterComponent(root.statComponentId)
-
-  function _syncStatRegistration() {
-    if (root.visible)
-      SystemStatService.registerComponent(root.statComponentId);
-    else
-      SystemStatService.unregisterComponent(root.statComponentId);
+  NosdSubscription {
+    topics: ["sysstat"]
+    active: root.effectivelyVisible
   }
 
   readonly property string diskPath: Settings.data.controlCenter.diskPath || "/"
@@ -46,13 +38,13 @@ NBox {
   function _ratio(m) {
     switch (m) {
     case "cpu":
-      return SystemStatService.cpuUsage / 100;
+      return (root.sysstat.cpuUsage || 0) / 100;
     case "temp":
-      return SystemStatService.cpuTemp / 100;
+      return (root.sysstat.cpuTemp || 0) / 100;
     case "mem":
-      return SystemStatService.memPercent / 100;
+      return (root.sysstat.memPercent || 0) / 100;
     case "disk":
-      return (SystemStatService.diskPercents[root.diskPath] ?? 0) / 100;
+      return ((root.sysstat.diskPercents || ({}))[root.diskPath] ?? 0) / 100;
     }
     return 0;
   }
@@ -74,13 +66,13 @@ NBox {
   function _color(m) {
     switch (m) {
     case "cpu":
-      return SystemStatService.cpuColor;
+      return SysStatUi.cpuColor(root.sysstat);
     case "temp":
-      return SystemStatService.tempColor;
+      return SysStatUi.tempColor(root.sysstat);
     case "mem":
-      return SystemStatService.memColor;
+      return SysStatUi.memColor(root.sysstat);
     case "disk":
-      return SystemStatService.getDiskColor(root.diskPath);
+      return SysStatUi.diskColor(root.sysstat, root.diskPath);
     }
     return Colors.accent;
   }
@@ -88,13 +80,13 @@ NBox {
   function _tooltip(m) {
     switch (m) {
     case "cpu":
-      return I18n.tr("system-monitor.cpu-usage") + `: ${Math.round(SystemStatService.cpuUsage)}%`;
+      return I18n.tr("system-monitor.cpu-usage") + `: ${Math.round(root.sysstat.cpuUsage || 0)}%`;
     case "temp":
-      return I18n.tr("system-monitor.cpu-temp") + `: ${Math.round(SystemStatService.cpuTemp)}°C`;
+      return I18n.tr("system-monitor.cpu-temp") + `: ${Math.round(root.sysstat.cpuTemp || 0)}°C`;
     case "mem":
-      return I18n.tr("common.memory") + `: ${Math.round(SystemStatService.memPercent)}%`;
+      return I18n.tr("common.memory") + `: ${Math.round(root.sysstat.memPercent || 0)}%`;
     case "disk":
-      return I18n.tr("system-monitor.disk") + `: ${SystemStatService.diskPercents[root.diskPath] || 0}%\n${root.diskPath}`;
+      return I18n.tr("system-monitor.disk") + `: ${((root.sysstat.diskPercents || ({}))[root.diskPath] || 0)}%\n${root.diskPath}`;
     }
     return "";
   }
@@ -136,22 +128,9 @@ NBox {
           }
 
           Connections {
-            target: SystemStatService
-            function onCpuUsageChanged() {
-              if (metricCell.modelData === "cpu")
-                root._refreshTooltip(gauge);
-            }
-            function onCpuTempChanged() {
-              if (metricCell.modelData === "temp")
-                root._refreshTooltip(gauge);
-            }
-            function onMemPercentChanged() {
-              if (metricCell.modelData === "mem")
-                root._refreshTooltip(gauge);
-            }
-            function onDiskPercentsChanged() {
-              if (metricCell.modelData === "disk")
-                root._refreshTooltip(gauge);
+            target: NosdCore.topic("sysstat")
+            function onRevChanged() {
+              root._refreshTooltip(gauge);
             }
           }
         }

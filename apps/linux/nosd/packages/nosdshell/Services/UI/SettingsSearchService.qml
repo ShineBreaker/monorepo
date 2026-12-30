@@ -1,5 +1,6 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -32,7 +33,7 @@ Singleton {
                                    "Settings": Settings,
                                    "Quickshell": Quickshell,
                                    "IdleService": IdleService,
-                                   "SystemStatService": SystemStatService,
+                                   "sysstat": NosdCore.topic("sysstat").data,
                                    "SoundService": SoundService
                                  })
 
@@ -132,8 +133,18 @@ Singleton {
     if (nullishMatch)
       return _evalCondition(nullishMatch[1]);
 
+    // === boolean comparison
+    let m = expr.match(/^(.+?)\s*===\s*(true|false)\s*$/);
+    if (m)
+      return _resolveValue(m[1].trim()) === (m[2] === "true");
+
+    // !== boolean comparison
+    m = expr.match(/^(.+?)\s*!==\s*(true|false)\s*$/);
+    if (m)
+      return _resolveValue(m[1].trim()) !== (m[2] === "true");
+
     // === comparison
-    let m = expr.match(/^(.+?)\s*===\s*"([^"]*)"\s*$/);
+    m = expr.match(/^(.+?)\s*===\s*"([^"]*)"\s*$/);
     if (m)
       return _resolveValue(m[1].trim()) === m[2];
 

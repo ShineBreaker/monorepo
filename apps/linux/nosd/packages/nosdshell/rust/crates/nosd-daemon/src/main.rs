@@ -107,6 +107,13 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
     // 先绑定 UDS（客户端立即可连），再启动运行时并在后台探测 System bus；
     // 网络域的 RPC 在 server.run() 之前注册完成。
     let server = Server::bind(config, hub.clone()).map_err(|err| format!("{err}"))?;
+    // 系统监控域独立线程：首个 sysstat* 订阅到达前阻塞在 recv()，不做周期采样；
+    // 句柄随 run_daemon 返回而 Drop，通知线程退出。
+    let _sysstat = nosd_daemon::sysstat::start(
+        hub.clone(),
+        nosd_daemon::sysstat::SysRoot::host(),
+    )
+    .map_err(|err| format!("failed to start sysstat: {err}"))?;
     let runtime = nosd_daemon::runtime::Runtime::new()
         .map_err(|err| format!("failed to create runtime: {err}"))?;
     // 网络域与蓝牙域共用同一个 tokio Runtime；D-Bus 探测与订阅都在后台任务里，

@@ -1,6 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import qs.Commons
 import qs.Services.System
 import qs.Widgets
@@ -9,6 +11,14 @@ ColumnLayout {
   id: root
   spacing: Style.marginM
   width: Style.settingsWidgetContentWidth
+
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
+
+  NosdSubscription {
+    topics: ["sysstat"]
+    active: root.effectivelyVisible
+  }
 
   property var widgetData: null
   property var widgetMetadata: null
@@ -76,7 +86,7 @@ ColumnLayout {
     visible: valueStatType === "Disk"
     label: I18n.tr("bar.system-monitor.disk-path-label")
     model: {
-      const paths = Object.keys(SystemStatService.diskPercents).sort();
+      const paths = Object.keys(root.sysstat.diskPercents || ({})).sort();
       return paths.map(path => ({
         key: path,
         name: path

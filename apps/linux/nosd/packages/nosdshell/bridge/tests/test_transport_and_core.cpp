@@ -532,6 +532,7 @@ void TestTransportAndCore::coreProtocolFlow()
     QVERIFY(wifi->spectrum());
     QCOMPARE(core.stateMap(QStringLiteral("net.wifi")), wifi->data());
     QCOMPARE(core.listModel(QStringLiteral("net.wifi")), wifi->list());
+    QCOMPARE(core.ringSeries(QStringLiteral("net.wifi")), wifi->series());
 
     QSignalSpy readySpy(wifi, &NosdTopicState::readyChanged);
     QSignalSpy revSpy(wifi, &NosdTopicState::revChanged);

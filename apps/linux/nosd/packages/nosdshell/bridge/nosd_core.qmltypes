@@ -87,6 +87,12 @@ Module {
             Parameter { name: "topicName"; type: "QString" }
         }
         Method {
+            name: "ringSeries"
+            type: "NosdRingSeries"
+            isPointer: true
+            Parameter { name: "topicName"; type: "QString" }
+        }
+        Method {
             name: "acquireTopics"
             Parameter { name: "topics"; type: "QStringList" }
         }
