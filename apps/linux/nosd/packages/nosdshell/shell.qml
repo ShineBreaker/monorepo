@@ -9,8 +9,10 @@
 //@ pragma Env QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=vaapi,vdpau
 
 // Qt & Quickshell Core
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 // Commons & Services
 import qs.Commons
@@ -49,6 +51,13 @@ ShellRoot {
   property bool i18nLoaded: false
   property bool settingsLoaded: false
   property bool shellStateLoaded: false
+
+  readonly property bool externalDaemon: Quickshell.env("NOSD_DAEMON_EXTERNAL") === "1"
+  property bool _daemonHandshakeLogged: false
+  property int _daemonRestartAttempts: 0
+  property bool _daemonExitWarned: false
+  property int _coreConnectErrors: 0
+  property bool _coreConnectErrorWarned: false
 
   Component.onCompleted: {
     Logger.i("Shell", "---------------------------");
@@ -91,6 +100,110 @@ ShellRoot {
         shellStateLoaded = true;
       }
     }
+  }
+
+  // Own nosd-daemon for the shell lifetime unless the host asks for an
+  // external instance. quickshell-nosd sets PR_SET_PDEATHSIG, so reloads and
+  // exits reap the child instead of leaving an orphan behind.
+  Process {
+    id: daemonProcess
+    command: ["nosd-daemon", "daemon"]
+    running: !shellRoot.externalDaemon
+    stderr: StdioCollector {
+      id: daemonStderr
+    }
+    onExited: function (exitCode, exitStatus) {
+      // An external daemon already owns the socket: AddrInUse is expected and
+      // NosdCore connects to that daemon instead.
+      if (shellRoot.externalDaemon || NosdCore.connected) {
+        return;
+      }
+      if ((exitCode !== 0 || exitStatus !== 0) && !shellRoot._daemonExitWarned) {
+        shellRoot._daemonExitWarned = true;
+        const detail = String(daemonStderr.text || "").trim();
+        Logger.w("NosdCore", "nosd-daemon exited abnormally (code " + exitCode + ", status " + exitStatus + ")" + (detail.length > 0 ? ": " + detail : ""));
+      }
+      shellRoot._scheduleDaemonRestart();
+    }
+  }
+
+  Timer {
+    id: daemonRestartTimer
+    interval: 1000
+    repeat: false
+    onTriggered: {
+      if (shellRoot.externalDaemon || NosdCore.connected) {
+        return;
+      }
+      if (shellRoot._daemonRestartAttempts >= 5) {
+        return;
+      }
+      shellRoot._daemonRestartAttempts++;
+      daemonProcess.running = true;
+    }
+  }
+
+  function _scheduleDaemonRestart() {
+    if (shellRoot.externalDaemon || NosdCore.connected) {
+      return;
+    }
+    if (shellRoot._daemonRestartAttempts >= 5) {
+      return;
+    }
+    daemonRestartTimer.restart();
+  }
+
+  // Exercises the bridge subscription lifecycle for the shell's lifetime;
+  // NosdCore resends the sub after reconnects and releases it on exit.
+  NosdSubscription {
+    topics: ["core.lifecycle"]
+    active: true
+  }
+
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (NosdCore.connected) {
+        Qt.callLater(shellRoot._handleCoreConnected);
+      } else {
+        shellRoot._daemonHandshakeLogged = false;
+      }
+    }
+    function onLastErrorChanged() {
+      if (NosdCore.connected || NosdCore.lastError === "") {
+        return;
+      }
+      shellRoot._coreConnectErrors++;
+      if (shellRoot._coreConnectErrorWarned) {
+        return;
+      }
+      // The transport's early attempts race daemon socket creation; keep
+      // startup quiet until the daemon has genuinely failed to come up.
+      if (shellRoot._coreConnectErrors >= 5) {
+        shellRoot._coreConnectErrorWarned = true;
+        Logger.w("NosdCore", "Cannot connect to nosd-daemon: " + NosdCore.lastError);
+      }
+    }
+  }
+
+  function _handleCoreConnected() {
+    if (!NosdCore.connected || NosdCore.daemonVersion === "" || shellRoot._daemonHandshakeLogged) {
+      return;
+    }
+    shellRoot._daemonHandshakeLogged = true;
+    shellRoot._daemonRestartAttempts = 0;
+    shellRoot._daemonExitWarned = false;
+    shellRoot._coreConnectErrors = 0;
+    shellRoot._coreConnectErrorWarned = false;
+    Logger.i("NosdCore", "Connected to nosd-daemon " + NosdCore.daemonVersion + " (" + NosdCore.socketPath + ")");
+    NosdCore.call("core.ping", {}, function (ok, result, error) {
+      if (!ok) {
+        Logger.w("NosdCore", "core.ping failed: " + (error || "unknown error"));
+        return;
+      }
+      const info = result || {};
+      Logger.i("NosdCore", "core.ping ok: pid=" + info.pid + " version=" + info.version + " proto=" + info.proto);
+    });
   }
 
   // V4's GC only fires under allocation pressure, but a shell idles at low
