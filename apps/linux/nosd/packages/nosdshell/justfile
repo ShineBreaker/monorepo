@@ -37,8 +37,50 @@ bench:
 
 # ---- rust tools --------------------------------------------------------------
 
-# Release-build all three Rust helpers (verify.sh prefers target/release).
-tools:
+# Release-build nosd-daemon (and its nosdctl symlink), preferring the Guix rustc.
+daemon:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "${RUSTC:-}" ]; then
+      if [ -x "$HOME/.guix-home/profile/bin/rustc" ]; then
+        export RUSTC="$HOME/.guix-home/profile/bin/rustc"
+        export RUSTDOC="$HOME/.guix-home/profile/bin/rustdoc"
+      elif command -v rustc > /dev/null; then
+        export RUSTC="$(command -v rustc)"
+        command -v rustdoc > /dev/null && export RUSTDOC="$(command -v rustdoc)"
+      fi
+    fi
+    cargo build --release --manifest-path rust/Cargo.toml -p nosd-daemon
+
+# Build the Qt6 QML bridge plugin into bridge/build; uses a Guix gcc-toolchain@14 shell when cmake is absent.
+bridge:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v cmake > /dev/null; then
+      cmake -S bridge -B bridge/build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF
+      cmake --build bridge/build
+    else
+      guix shell gcc-toolchain@14 cmake-minimal ninja qtbase qtdeclarative -- bash -c '
+        set -euo pipefail
+        cmake -S bridge -B bridge/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          -DBUILD_TESTING=OFF -DCMAKE_CXX_COMPILER=g++
+        cmake --build bridge/build
+      '
+    fi
+
+# Release-build all Rust helpers, the core daemon and the QML bridge.
+tools: daemon bridge
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "${RUSTC:-}" ]; then
+      if [ -x "$HOME/.guix-home/profile/bin/rustc" ]; then
+        export RUSTC="$HOME/.guix-home/profile/bin/rustc"
+        export RUSTDOC="$HOME/.guix-home/profile/bin/rustdoc"
+      elif command -v rustc > /dev/null; then
+        export RUSTC="$(command -v rustc)"
+        command -v rustdoc > /dev/null && export RUSTDOC="$(command -v rustdoc)"
+      fi
+    fi
     cargo build --release --manifest-path tools/nosd-helpers/Cargo.toml
     cargo build --release --manifest-path tools/nosd-theme/Cargo.toml
     cargo build --release --manifest-path tools/nosd-blur/Cargo.toml

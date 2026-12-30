@@ -36,11 +36,13 @@ set_target_properties(nosd_core_plugin PROPERTIES
 )
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/qml/Nosd/Core")
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/qmldir "${CMAKE_BINARY_DIR}/qml/Nosd/Core/qmldir" COPYONLY)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/nosd_core.qmltypes "${CMAKE_BINARY_DIR}/qml/Nosd/Core/nosd_core.qmltypes" COPYONLY)
 
 install(TARGETS nosd_core_plugin
     LIBRARY DESTINATION ${NOSD_QML_INSTALL_DIR}
 )
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/qmldir
+    ${CMAKE_CURRENT_SOURCE_DIR}/nosd_core.qmltypes
     DESTINATION ${NOSD_QML_INSTALL_DIR}
 )
 

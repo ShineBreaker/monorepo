@@ -93,7 +93,12 @@ if [ -z "$QSQML" ]; then
   qspkg="${QS_PKG:-quickshell-nosd-git}"
   case "$(nosd_pkg_backend)" in
     guix)
-      d=$(guix build "$qspkg" 2>/dev/null | tail -1)/lib/qt6/qml
+      guix_load=()
+      modules="$(cd "$REPO/../../../../../modules" 2>/dev/null && pwd)" || modules=""
+      if [ -n "$modules" ] && [ -d "$modules/monorepo" ]; then
+        guix_load=(-L "$modules")
+      fi
+      d=$(guix build "${guix_load[@]}" "$qspkg" 2>/dev/null | tail -1)/lib/qt6/qml
       [ -d "$d" ] && QSQML="$d"
       ;;
     nix)
@@ -108,7 +113,9 @@ fi
 echo "qmllint=$QMLLINT  qsqml=${QSQML:-none}"
 
 # --- build mirror tree ---------------------------------------------------
-rm -rf "$MIRROR"; mkdir -p "$MIRROR/qs"
+rm -rf "$MIRROR"; mkdir -p "$MIRROR/qs" "$MIRROR/Nosd/Core"
+ln -sf "$REPO/bridge/qmldir" "$MIRROR/Nosd/Core/qmldir"
+ln -sf "$REPO/bridge/nosd_core.qmltypes" "$MIRROR/Nosd/Core/nosd_core.qmltypes"
 cd "$REPO"
 find . \( -name "*.qml" -o -name "*.js" -o -name "*.mjs" \) -not -path "./references/*" | while read -r f; do
   rel="${f#./}"; d=$(dirname "$rel")

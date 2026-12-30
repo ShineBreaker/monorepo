@@ -1,0 +1,403 @@
+import QtQuick.tooling 1.2
+
+// QML type information for the Nosd.Core 1.0 bridge plugin.
+// Hand-maintained; keep in sync with bridge/src/*.hpp and bridge/src/plugin.cpp.
+
+Module {
+    Component {
+        name: "NosdCore"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Nosd.Core/NosdCore 1.0"]
+        isCreatable: false
+        isSingleton: true
+        exportMetaObjectRevisions: [256]
+        Property {
+            name: "connected"
+            type: "bool"
+            read: "connected"
+            notify: "connectedChanged"
+            index: 0
+            isReadonly: true
+        }
+        Property {
+            name: "connecting"
+            type: "bool"
+            read: "connecting"
+            notify: "connectingChanged"
+            index: 1
+            isReadonly: true
+        }
+        Property {
+            name: "socketPath"
+            type: "QString"
+            read: "socketPath"
+            write: "setSocketPath"
+            notify: "socketPathChanged"
+            index: 2
+        }
+        Property {
+            name: "daemonVersion"
+            type: "QString"
+            read: "daemonVersion"
+            notify: "daemonVersionChanged"
+            index: 3
+            isReadonly: true
+        }
+        Property {
+            name: "capabilities"
+            type: "QVariantList"
+            read: "capabilities"
+            notify: "capabilitiesChanged"
+            index: 4
+            isReadonly: true
+        }
+        Property {
+            name: "lastError"
+            type: "QString"
+            read: "lastError"
+            notify: "lastErrorChanged"
+            index: 5
+            isReadonly: true
+        }
+        Property {
+            name: "activeTopics"
+            type: "QStringList"
+            read: "activeTopics"
+            notify: "activeTopicsChanged"
+            index: 6
+            isReadonly: true
+        }
+        Method {
+            name: "topic"
+            type: "NosdTopicState"
+            isPointer: true
+            Parameter { name: "name"; type: "QString" }
+        }
+        Method {
+            name: "listModel"
+            type: "NosdListModel"
+            isPointer: true
+            Parameter { name: "topicName"; type: "QString" }
+        }
+        Method {
+            name: "stateMap"
+            type: "QQmlPropertyMap"
+            isPointer: true
+            Parameter { name: "topicName"; type: "QString" }
+        }
+        Method {
+            name: "acquireTopics"
+            Parameter { name: "topics"; type: "QStringList" }
+        }
+        Method {
+            name: "releaseTopics"
+            Parameter { name: "topics"; type: "QStringList" }
+        }
+        Method {
+            name: "call"
+            type: "quint64"
+            Parameter { name: "method"; type: "QString" }
+            Parameter { name: "args"; type: "QVariantMap" }
+            Parameter { name: "callback"; type: "QJSValue" }
+        }
+        Method {
+            name: "call"
+            type: "quint64"
+            isCloned: true
+            Parameter { name: "method"; type: "QString" }
+            Parameter { name: "args"; type: "QVariantMap" }
+        }
+        Method {
+            name: "call"
+            type: "quint64"
+            isCloned: true
+            Parameter { name: "method"; type: "QString" }
+        }
+        Method {
+            name: "reconnect"
+        }
+        Signal { name: "connectedChanged" }
+        Signal { name: "connectingChanged" }
+        Signal { name: "socketPathChanged" }
+        Signal { name: "daemonVersionChanged" }
+        Signal { name: "capabilitiesChanged" }
+        Signal { name: "lastErrorChanged" }
+        Signal { name: "activeTopicsChanged" }
+        Signal {
+            name: "eventReceived"
+            Parameter { name: "topic"; type: "QString" }
+            Parameter { name: "name"; type: "QString" }
+            Parameter { name: "payload"; type: "QVariant" }
+        }
+        Signal {
+            name: "callReplied"
+            Parameter { name: "id"; type: "quint64" }
+            Parameter { name: "ok"; type: "bool" }
+            Parameter { name: "result"; type: "QVariant" }
+            Parameter { name: "error"; type: "QString" }
+        }
+    }
+    Component {
+        name: "NosdSubscription"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Nosd.Core/NosdSubscription 1.0"]
+        interfaces: ["QQmlParserStatus"]
+        exportMetaObjectRevisions: [256]
+        Property {
+            name: "topics"
+            type: "QStringList"
+            read: "topics"
+            write: "setTopics"
+            notify: "topicsChanged"
+            index: 0
+        }
+        Property {
+            name: "active"
+            type: "bool"
+            read: "active"
+            write: "setActive"
+            notify: "activeChanged"
+            index: 1
+        }
+        Signal { name: "topicsChanged" }
+        Signal { name: "activeChanged" }
+    }
+    Component {
+        name: "NosdTopicState"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Nosd.Core/NosdTopicState 1.0"]
+        isCreatable: false
+        exportMetaObjectRevisions: [256]
+        Property {
+            name: "topic"
+            type: "QString"
+            read: "topic"
+            index: 0
+            isReadonly: true
+            isPropertyConstant: true
+        }
+        Property {
+            name: "rev"
+            type: "quint64"
+            read: "rev"
+            notify: "revChanged"
+            index: 1
+            isReadonly: true
+        }
+        Property {
+            name: "ready"
+            type: "bool"
+            read: "ready"
+            notify: "readyChanged"
+            index: 2
+            isReadonly: true
+        }
+        Property {
+            name: "data"
+            type: "QQmlPropertyMap"
+            isPointer: true
+            read: "data"
+            index: 3
+            isReadonly: true
+            isPropertyConstant: true
+        }
+        Property {
+            name: "list"
+            type: "NosdListModel"
+            isPointer: true
+            read: "list"
+            index: 4
+            isReadonly: true
+            isPropertyConstant: true
+        }
+        Property {
+            name: "series"
+            type: "NosdRingSeries"
+            isPointer: true
+            read: "series"
+            index: 5
+            isReadonly: true
+            isPropertyConstant: true
+        }
+        Property {
+            name: "spectrum"
+            type: "NosdSpectrum"
+            isPointer: true
+            read: "spectrum"
+            index: 6
+            isReadonly: true
+            isPropertyConstant: true
+        }
+        Signal { name: "revChanged" }
+        Signal { name: "readyChanged" }
+        Signal {
+            name: "eventReceived"
+            Parameter { name: "name"; type: "QString" }
+            Parameter { name: "payload"; type: "QVariant" }
+        }
+    }
+    Component {
+        name: "NosdListModel"
+        accessSemantics: "reference"
+        prototype: "QAbstractListModel"
+        exports: ["Nosd.Core/NosdListModel 1.0"]
+        isCreatable: false
+        exportMetaObjectRevisions: [256]
+        Property {
+            name: "count"
+            type: "int"
+            read: "rowCount"
+            notify: "countChanged"
+            index: 0
+            isReadonly: true
+        }
+        Method {
+            name: "get"
+            type: "QVariantMap"
+            Parameter { name: "index"; type: "int" }
+        }
+        Method {
+            name: "getByKey"
+            type: "QVariantMap"
+            Parameter { name: "key"; type: "QString" }
+        }
+        Method {
+            name: "indexOfKey"
+            type: "int"
+            Parameter { name: "key"; type: "QString" }
+        }
+        Signal { name: "countChanged" }
+    }
+    Component {
+        name: "NosdRingSeries"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Nosd.Core/NosdRingSeries 1.0"]
+        isCreatable: false
+        exportMetaObjectRevisions: [256]
+        Property {
+            name: "capacity"
+            type: "int"
+            read: "capacity"
+            write: "setCapacity"
+            notify: "capacityChanged"
+            index: 0
+        }
+        Property {
+            name: "count"
+            type: "int"
+            read: "count"
+            notify: "countChanged"
+            index: 1
+            isReadonly: true
+        }
+        Property {
+            name: "latest"
+            type: "double"
+            read: "latest"
+            notify: "latestChanged"
+            index: 2
+            isReadonly: true
+        }
+        Property {
+            name: "min"
+            type: "double"
+            read: "min"
+            notify: "minChanged"
+            index: 3
+            isReadonly: true
+        }
+        Property {
+            name: "max"
+            type: "double"
+            read: "max"
+            notify: "maxChanged"
+            index: 4
+            isReadonly: true
+        }
+        Property {
+            name: "values"
+            type: "QVariantList"
+            read: "values"
+            notify: "valuesChanged"
+            index: 5
+            isReadonly: true
+        }
+        Property {
+            name: "revision"
+            type: "quint64"
+            read: "revision"
+            notify: "revisionChanged"
+            index: 6
+            isReadonly: true
+        }
+        Method {
+            name: "push"
+            Parameter { name: "value"; type: "double" }
+        }
+        Method {
+            name: "setValues"
+            Parameter { name: "values"; type: "QVariantList" }
+        }
+        Method {
+            name: "clear"
+        }
+        Signal { name: "capacityChanged" }
+        Signal { name: "countChanged" }
+        Signal { name: "latestChanged" }
+        Signal { name: "minChanged" }
+        Signal { name: "maxChanged" }
+        Signal { name: "valuesChanged" }
+        Signal { name: "revisionChanged" }
+    }
+    Component {
+        name: "NosdSpectrum"
+        accessSemantics: "reference"
+        prototype: "QObject"
+        exports: ["Nosd.Core/NosdSpectrum 1.0"]
+        isCreatable: false
+        exportMetaObjectRevisions: [256]
+        Property {
+            name: "bars"
+            type: "QVariantList"
+            read: "bars"
+            notify: "barsChanged"
+            index: 0
+            isReadonly: true
+        }
+        Property {
+            name: "barCount"
+            type: "int"
+            read: "barCount"
+            notify: "barCountChanged"
+            index: 1
+            isReadonly: true
+        }
+        Property {
+            name: "active"
+            type: "bool"
+            read: "active"
+            notify: "activeChanged"
+            index: 2
+            isReadonly: true
+        }
+        Property {
+            name: "revision"
+            type: "quint64"
+            read: "revision"
+            notify: "revisionChanged"
+            index: 3
+            isReadonly: true
+        }
+        Method {
+            name: "clear"
+        }
+        Signal { name: "barsChanged" }
+        Signal { name: "barCountChanged" }
+        Signal { name: "activeChanged" }
+        Signal { name: "revisionChanged" }
+    }
+}

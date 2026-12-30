@@ -188,7 +188,7 @@ output * resolution 1920x1080 position 0 0
 output * bg #1d2430 solid_color
 EOF
 
-PKGS="${QS_PKG:-quickshell-nosd-git} sway grim dbus imagemagick libnotify pipewire wireplumber
+PKGS="${QS_PKG:-quickshell-nosd-git} nosd-daemon nosd-qml-bridge sway grim dbus imagemagick libnotify pipewire wireplumber
 font-google-noto font-google-noto-sans-cjk papirus-icon-theme adwaita-icon-theme
 qtwayland qtmultimedia qt5compat qtimageformats python python-dbus python-pygobject python-pillow foot
 coreutils findutils grep gawk procps"
@@ -199,6 +199,18 @@ cat > "$INNER" <<'INNEREOF'
 #!/usr/bin/env bash
 set -uo pipefail
 cd "$WORK"
+
+# 在 guix shell 内部（它会重排 PATH/QML_IMPORT_PATH）优先使用本检出的
+# nosd-daemon 和 bridge 插件，避免测到旧构建的 Guix 包。
+for _b in release debug; do
+  if [ -x "$REPO/rust/target/$_b/nosd-daemon" ]; then
+    export PATH="$REPO/rust/target/$_b:$PATH"
+    break
+  fi
+done
+if [ -f "$REPO/bridge/build/qml/Nosd/Core/libnosd_core_plugin.so" ]; then
+  export QML_IMPORT_PATH="$REPO/bridge/build/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+fi
 
 SCENES_ORDER="idle taskbar launcher launcher-search launcher-category launcher-mini launcher-dismiss launcher-modeswap launcher-handoff
 control-center cc-switch cc-page cc-slider cc-notifications cc-notif-focus cc-notif-groups cc-quick-wifi

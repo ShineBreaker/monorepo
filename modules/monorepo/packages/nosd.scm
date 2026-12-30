@@ -15,6 +15,7 @@
   #:use-module (guix packages)
   #:use-module (guix git-download)
   #:use-module (guix build-system cargo)
+  #:use-module (guix build-system cmake)
   #:use-module (guix build-system copy)
   #:use-module (gnu packages admin)
   #:use-module (gnu packages audio)
@@ -204,6 +205,65 @@ wallpaper color extraction, Material tonal schemes and Matugen-compatible
 template rendering.")
     (license license:gpl3+)))
 
+(define-public nosd-daemon
+  (package
+    (name "nosd-daemon")
+    (version %nosdshell-version)
+    (source %nosdshell-source)
+    (build-system cargo-build-system)
+    (arguments
+     (list #:install-source? #f
+           #:cargo-install-paths ''("crates/nosd-daemon")
+           #:phases
+           #~(modify-phases %standard-phases
+               (add-after 'unpack 'chdir
+                 (lambda _ (chdir "packages/nosdshell/rust")))
+               ;; Guix 构建的 TMPDIR 前缀很长，测试 UDS 路径会超过 SUN_LEN。
+               (add-before 'check 'shorten-tmpdir
+                 (lambda _
+                   (setenv "TMPDIR" "/tmp")))
+               (add-after 'install 'install-nosdctl-symlink
+                 (lambda* (#:key outputs #:allow-other-keys)
+                   (let ((out (assoc-ref outputs "out")))
+                     (symlink "nosd-daemon"
+                              (string-append out "/bin/nosdctl"))))))))
+    (inputs '())
+    (home-page "https://github.com/nosDshell/nosd")
+    (synopsis "Core daemon and control CLI for nosDshell")
+    (description
+     "nosd-daemon is the unified Safe Rust core daemon for nosDshell.  It
+owns the session topic hub, serves length-prefixed CBOR snapshots and patches
+over a Unix socket, and ships @command{nosdctl} for command-line inspection.")
+    (license license:gpl3+)))
+
+(define-public nosd-qml-bridge
+  (package
+    (name "nosd-qml-bridge")
+    (version %nosdshell-version)
+    (source %nosdshell-source)
+    (build-system cmake-build-system)
+    (arguments
+     (list #:configure-flags
+           #~(list "-DBUILD_TESTING=ON"
+                   "-DNOSD_QML_INSTALL_DIR=lib/qt6/qml/Nosd/Core")
+           #:phases
+           #~(modify-phases %standard-phases
+               (add-after 'unpack 'chdir
+                 (lambda _ (chdir "packages/nosdshell/bridge")))
+               (add-before 'check 'set-nosd-daemon-bin
+                 (lambda* (#:key inputs #:allow-other-keys)
+                   (setenv "NOSD_DAEMON_BIN"
+                           (search-input-file inputs "bin/nosd-daemon")))))))
+    (inputs (list qtbase qtdeclarative))
+    (native-inputs (list nosd-daemon))
+    (home-page "https://github.com/nosDshell/nosd")
+    (synopsis "Qt6 QML bridge plugin for nosDshell")
+    (description
+     "nosd-qml-bridge provides the Nosd.Core 1.0 QML module that connects
+Qt/QML clients to nosd-daemon.  It exposes the NosdCore singleton, topic
+subscriptions, incremental list models, ring series and spectrum data.")
+    (license license:gpl3+)))
+
 (define-public nosdshell
   (package
     (name "nosdshell")
@@ -329,8 +389,10 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
                             "bin/ls"
                             "bin/nmcli"
                             "bin/nosd-blur"
+                            "bin/nosd-daemon"
                             "bin/nosd-helpers"
                             "bin/nosd-theme"
+                            "bin/nosdctl"
                             "bin/pgrep"
                             "bin/pkill"
                             "bin/python3"
@@ -366,7 +428,9 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
            khal
            network-manager
            nosd-blur
+           nosd-daemon
            nosd-helpers
+           nosd-qml-bridge
            nosd-theme
            procps
            python-minimal
