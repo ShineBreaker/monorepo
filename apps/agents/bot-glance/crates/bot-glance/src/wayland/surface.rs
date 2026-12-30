@@ -327,6 +327,9 @@ impl LayerSurface {
             if !self.awaiting_configure || size_changed || pos_changed {
                 self.configured = false;
                 self.awaiting_configure = true;
+                // smithay（niri）在 null commit 取消映射后会丢弃 layer 表面状态（锚点归零）；
+                // 重新映射前必须重发锚点，否则重显的气泡会被合成器居中摆到屏幕上。
+                self.layer_surface.set_anchor(Anchor::Top | Anchor::Left);
                 self.surface.commit();
             }
             return false;
