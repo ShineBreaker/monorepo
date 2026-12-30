@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "페어링된 기기 자동 연결",
       "bluetooth-devices-unnamed": "이름 없는 장치는 표시되지 않습니다.",
       "bluetooth-discoverable": "이 장치는 이 설정 탭이 열려 있는 동안 <b>{hostName}</b>으로 검색될 수 있습니다.",
-      "bluetooth-rssi-polling-interval-label": "폴링 간격",
-      "bluetooth-rssi-polling-label": "블루투스 신호 폴링",
       "hide-unnamed-devices-label": "이름 없는 장치 숨기기",
       "pin-instructions": "기기에 표시된 PIN 코드를 입력해주세요.",
       "title": "연결"
@@ -1200,14 +1198,6 @@
       "critical-desc": "배터리 {percent}% — 즉시 충전기를 연결해주세요",
       "low": "배터리 부족",
       "low-desc": "배터리가 {percent}%입니다 — 충전기를 연결해주세요"
-    },
-    "bluetooth": {
-      "connect-failed": "장치 연결 실패",
-      "disconnect-failed": "장치 연결 해제 실패",
-      "discoverable-change-failed": "검색 가능 상태 변경 실패",
-      "forget-failed": "장치 지우기 실패",
-      "pair-failed": "장치 페어링 실패",
-      "state-change-failed": "블루투스 상태 변경 실패"
     },
     "clipboard": {
       "long-text": "긴 텍스트",

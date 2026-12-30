@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "ペアリング済みデバイスを自動接続",
       "bluetooth-devices-unnamed": "名前のないデバイスは表示されません。",
       "bluetooth-discoverable": "このデバイスは、この設定タブが開いている間、<b>{hostName}</b> として検出可能です。",
-      "bluetooth-rssi-polling-interval-label": "ポーリング間隔",
-      "bluetooth-rssi-polling-label": "Bluetooth信号ポーリング",
       "hide-unnamed-devices-label": "名前のないデバイスを非表示にする",
       "pin-instructions": "デバイスに表示されているPINコードを入力してください。",
       "title": "接続"
@@ -1200,14 +1198,6 @@
       "critical-desc": "バッテリー残量 {percent}% — すぐに充電器を接続してください",
       "low": "バッテリー残量低下",
       "low-desc": "バッテリー残量 {percent}% — 充電器を接続してください"
-    },
-    "bluetooth": {
-      "connect-failed": "デバイスに接続できませんでした",
-      "disconnect-failed": "デバイスから切断できませんでした",
-      "discoverable-change-failed": "検出可能な状態の変更に失敗しました",
-      "forget-failed": "デバイスの削除に失敗しました",
-      "pair-failed": "デバイスのペアリングに失敗しました",
-      "state-change-failed": "Bluetoothの状態変更に失敗しました"
     },
     "clipboard": {
       "long-text": "長いテキスト",

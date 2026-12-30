@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Gekoppelte Geräte automatisch verbinden",
       "bluetooth-devices-unnamed": "Unbenannte Geräte werden nicht angezeigt.",
       "bluetooth-discoverable": "Dieses Gerät ist auffindbar als <b>{hostName}</b>, solange dieser Einstellungs-Tab geöffnet ist.",
-      "bluetooth-rssi-polling-interval-label": "Abfrageintervall",
-      "bluetooth-rssi-polling-label": "Bluetooth-Signalabfrage",
       "hide-unnamed-devices-label": "Unbenannte Geräte ausblenden",
       "pin-instructions": "Bitte geben Sie den auf Ihrem Gerät angezeigten PIN-Code ein.",
       "title": "Verbindungen"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Akku ist bei {percent}% — bitte sofort das Ladegerät anschließen",
       "low": "Niedriger Akkustand",
       "low-desc": "Akku ist bei {percent}% — bitte das Ladegerät anschließen"
-    },
-    "bluetooth": {
-      "connect-failed": "Verbindung mit dem Gerät fehlgeschlagen",
-      "disconnect-failed": "Trennen vom Gerät fehlgeschlagen",
-      "discoverable-change-failed": "Ändern des Sichtbarkeitsstatus fehlgeschlagen",
-      "forget-failed": "Entfernen des Geräts fehlgeschlagen",
-      "pair-failed": "Koppeln des Geräts fehlgeschlagen",
-      "state-change-failed": "Ändern des Bluetooth-Status fehlgeschlagen"
     },
     "clipboard": {
       "long-text": "Langer Text",

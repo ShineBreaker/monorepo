@@ -802,8 +802,6 @@
       "bluetooth-auto-connect-label": "自动连接已配对设备",
       "bluetooth-devices-unnamed": "未命名设备不显示。",
       "bluetooth-discoverable": "此页面打开期间，本机可被发现为 <b>{hostName}</b>。",
-      "bluetooth-rssi-polling-interval-label": "轮询间隔",
-      "bluetooth-rssi-polling-label": "蓝牙信号轮询",
       "ethernet-details-view-label": "以太网详情布局",
       "hide-unnamed-devices-label": "隐藏未命名设备",
       "pin-instructions": "请输入设备上显示的配对码（PIN）。",
@@ -1384,14 +1382,6 @@
       "critical-desc": "电量仅剩 {percent}%，请立即连接电源",
       "low": "电池电量低",
       "low-desc": "电量还剩 {percent}%，请连接电源"
-    },
-    "bluetooth": {
-      "connect-failed": "无法连接到设备",
-      "disconnect-failed": "无法断开与设备的连接",
-      "discoverable-change-failed": "无法更改可发现状态",
-      "forget-failed": "无法忘记设备",
-      "pair-failed": "配对设备失败",
-      "state-change-failed": "无法更改蓝牙状态"
     },
     "clipboard": {
       "long-text": "长文本",

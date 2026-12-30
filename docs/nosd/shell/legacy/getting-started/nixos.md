@@ -905,8 +905,6 @@ The complete settings reference, generated from nosDshell's `Assets/settings-def
     };
   };
   network = {
-    bluetoothRssiPollingEnabled = false;
-    bluetoothRssiPollIntervalMs = 60000;
     networkPanelView = "wifi";
     wifiDetailsViewMode = "grid";
     ethernetDetailsViewMode = "grid";

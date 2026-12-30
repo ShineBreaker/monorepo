@@ -672,8 +672,6 @@
       "bluetooth-auto-connect-label": "Auto-connect paired devices",
       "bluetooth-devices-unnamed": "Unnamed devices are not shown.",
       "bluetooth-discoverable": "This device is discoverable as <b>{hostName}</b> while this settings tab is open.",
-      "bluetooth-rssi-polling-interval-label": "Polling interval",
-      "bluetooth-rssi-polling-label": "Bluetooth signal polling",
       "hide-unnamed-devices-label": "Hide unnamed devices",
       "pin-instructions": "Please enter the PIN code displayed on your device.",
       "title": "Connections"
@@ -1201,14 +1199,6 @@
       "critical-desc": "Battery is at {percent}% — please connect the charger immediately",
       "low": "Low battery",
       "low-desc": "Battery is at {percent}% — please connect the charger"
-    },
-    "bluetooth": {
-      "connect-failed": "Failed to connect to device",
-      "disconnect-failed": "Failed to disconnect from device",
-      "discoverable-change-failed": "Failed to change discoverable state",
-      "forget-failed": "Failed to forget device",
-      "pair-failed": "Failed to pair device",
-      "state-change-failed": "Failed to change Bluetooth state"
     },
     "clipboard": {
       "long-text": "Long text",

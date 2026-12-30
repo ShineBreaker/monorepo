@@ -858,6 +858,8 @@ fn daemon_binary_respects_debug_flag_and_env_and_serves_live_sub() {
                 if names
                     == [
                         "bin",
+                        "bluetooth.devices",
+                        "bluetooth.state",
                         "network.state",
                         "network.vpn",
                         "network.wifi",

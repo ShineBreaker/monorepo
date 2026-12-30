@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Párosított eszközök automatikus csatlakoztatása",
       "bluetooth-devices-unnamed": "A névtelen eszközök nem jelennek meg.",
       "bluetooth-discoverable": "Ez az eszköz <b>{hostName}</b> néven fedezhető fel, amíg ez a beállítási fül nyitva van.",
-      "bluetooth-rssi-polling-interval-label": "Lekérdezési intervallum",
-      "bluetooth-rssi-polling-label": "Bluetooth jelszint lekérdezés",
       "hide-unnamed-devices-label": "Névtelen eszközök elrejtése",
       "pin-instructions": "Írd be az eszközön megjelenő PIN-kódot.",
       "title": "Kapcsolatok"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Az akkumulátor {percent}%-on van — azonnal csatlakoztasd a töltőt",
       "low": "Alacsony akkumulátor",
       "low-desc": "Az akkumulátor {percent}%-on van — csatlakoztasd a töltőt"
-    },
-    "bluetooth": {
-      "connect-failed": "Nem sikerült csatlakozni az eszközhöz",
-      "disconnect-failed": "Nem sikerült leválasztani az eszközről",
-      "discoverable-change-failed": "Nem sikerült megváltoztatni a felfedezhetőság állapotát",
-      "forget-failed": "Nem sikerült elfelejteni az eszközt",
-      "pair-failed": "Nem sikerült párosítani az eszközt",
-      "state-change-failed": "Nem sikerült megváltoztatni a Bluetooth állapotát"
     },
     "clipboard": {
       "long-text": "Hosszú szöveg",

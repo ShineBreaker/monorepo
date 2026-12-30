@@ -28,9 +28,12 @@ Singleton {
   readonly property var networkState: NosdCore.topic("network.state").data
   readonly property bool wifiEnabled: root.networkState.wifiEnabled === true
   readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
+  readonly property bool bluetoothEnabled: root.bluetoothState.enabled === true
 
   NosdSubscription {
-    topics: ["network.state"]
+    topics: ["network.state", "bluetooth.state"]
     active: true
   }
 
@@ -805,13 +808,27 @@ Singleton {
   IpcHandler {
     target: "bluetooth"
     function toggle() {
-      BluetoothService.setBluetoothEnabled(!BluetoothService.enabled);
+      if (!root.bluetoothAvailable)
+        return;
+      if (!root.bluetoothEnabled && root.airplaneModeEnabled)
+        return;
+      NosdCore.call("bluetooth.set_enabled", {
+        enabled: !root.bluetoothEnabled
+      });
     }
     function enable() {
-      BluetoothService.setBluetoothEnabled(true);
+      if (!root.bluetoothAvailable || root.airplaneModeEnabled)
+        return;
+      NosdCore.call("bluetooth.set_enabled", {
+        enabled: true
+      });
     }
     function disable() {
-      BluetoothService.setBluetoothEnabled(false);
+      if (!root.bluetoothAvailable)
+        return;
+      NosdCore.call("bluetooth.set_enabled", {
+        enabled: false
+      });
     }
     function togglePanel() {
       root.screenDetector.withCurrentScreen(screen => {

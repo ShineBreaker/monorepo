@@ -10,9 +10,11 @@ import qs.Widgets
 ColumnLayout {
   id: root
   readonly property bool hasVpnProfiles: NosdCore.topic("network.vpn").data.hasVpnProfiles === true
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
 
   NosdSubscription {
-    topics: ["network.vpn"]
+    topics: ["network.vpn", "bluetooth.state"]
     active: true
   }
 
@@ -86,7 +88,7 @@ ColumnLayout {
 
   readonly property var unavailableIds: {
     var ids = [];
-    if (!BluetoothService.bluetoothAvailable)
+    if (!root.bluetoothAvailable)
       ids.push("bluetooth");
     if (!root.hasVpnProfiles)
       ids.push("vpn");

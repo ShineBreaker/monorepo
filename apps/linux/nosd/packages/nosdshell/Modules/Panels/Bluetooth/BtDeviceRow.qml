@@ -1,6 +1,6 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Bluetooth
 import qs.Commons
 import qs.Services.Networking
 import qs.Widgets
@@ -16,10 +16,8 @@ import qs.Widgets
 Rectangle {
   id: root
 
-  // The section's device list. Its Repeaters are modelled on index keys rather
-  // than the entries themselves: boxing the JS-array model turns the
-  // BluetoothDevice refs into raw pointers (CODING_STANDARDS "QML 规则"), so the
-  // row resolves the live JS entry itself and repaints when the device changes.
+  // The section's device list. Its Repeaters are modelled on index keys, and the
+  // delegate resolves the live JS entry itself.
   required property var devices
   required property int index
 
@@ -31,10 +29,10 @@ Rectangle {
   readonly property bool connected: entry?.connected ?? false
   // Pairing or (dis)connecting: the row shows an in-row spinner and stops
   // taking taps while the adapter works on the device.
-  readonly property bool busy: BluetoothService.isDeviceBusy(entry)
+  readonly property bool busy: entry?.busy ?? false
   readonly property bool pairing: entry?.pairing ?? false
-  // Only a device we already paired or trusted can be forgotten, and only a
-  // connected one has details worth opening.
+  readonly property bool disconnecting: entry?.disconnecting ?? false
+  // Only a device we already paired or trusted can be forgotten.
   readonly property bool known: (entry?.paired ?? false) || (entry?.trusted ?? false)
 
   radius: Style.radiusRow
@@ -52,7 +50,7 @@ Rectangle {
     spacing: Style.marginS
 
     NIcon {
-      icon: BluetoothService.getDeviceIcon(root.entry)
+      icon: root.entry?.deviceIcon || "bt-device-generic"
       pointSize: Style.fontSizeXL
       color: Colors.onShell
       visible: icon !== ""
@@ -60,7 +58,7 @@ Rectangle {
 
     NText {
       Layout.fillWidth: true
-      text: root.entry?.name || root.entry?.deviceName || ""
+      text: BluetoothUi.displayName(root.entry)
       pointSize: Style.fontSizeM
       elide: Text.ElideRight
     }
@@ -72,7 +70,7 @@ Rectangle {
       text: {
         if (root.pairing)
           return I18n.tr("common.pairing");
-        if (root.entry?.state === BluetoothDevice.Disconnecting)
+        if (root.disconnecting)
           return I18n.tr("common.disconnecting");
         if (root.busy)
           return I18n.tr("common.connecting");
@@ -116,8 +114,11 @@ Rectangle {
       icon: "trash"
       colorFg: Colors.onShell
       onClicked: {
-        if (root.entry)
-          BluetoothService.forgetDevice(root.entry);
+        if (root.entry?.address) {
+          NosdCore.call("bluetooth.forget", {
+            address: root.entry.address
+          });
+        }
       }
     }
   }
@@ -131,8 +132,10 @@ Rectangle {
     onTapped: {
       if (root.connected) {
         root.disconnectRequested(root.entry);
-      } else {
-        BluetoothService.connectDeviceWithTrust(root.entry);
+      } else if (root.entry?.address) {
+        NosdCore.call("bluetooth.connect", {
+          address: root.entry.address
+        });
       }
     }
   }

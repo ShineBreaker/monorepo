@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Anslut parade enheter automatiskt",
       "bluetooth-devices-unnamed": "Namnlösa enheter visas inte.",
       "bluetooth-discoverable": "Denna enhet är upptäckbar som <b>{hostName}</b> medan denna inställningsflik är öppen.",
-      "bluetooth-rssi-polling-interval-label": "Avsökningsintervall",
-      "bluetooth-rssi-polling-label": "Bluetooth-signalavsökning",
       "hide-unnamed-devices-label": "Dölj namnlösa enheter",
       "pin-instructions": "Ange PIN-koden som visas på din enhet.",
       "title": "Anslutningar"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Batteriet är på {percent}% — anslut laddaren omedelbart",
       "low": "Lågt batteri",
       "low-desc": "Batteriet är på {percent}% — anslut laddaren"
-    },
-    "bluetooth": {
-      "connect-failed": "Det gick inte att ansluta till enheten",
-      "disconnect-failed": "Det gick inte att koppla bort från enheten",
-      "discoverable-change-failed": "Det gick inte att ändra synlighetsstatus",
-      "forget-failed": "Det gick inte att glömma enheten",
-      "pair-failed": "Det gick inte att para ihop enheten",
-      "state-change-failed": "Det gick inte att ändra Bluetooth-status"
     },
     "clipboard": {
       "long-text": "Lång text",

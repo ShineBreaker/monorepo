@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Автоматично підключати спарені пристрої",
       "bluetooth-devices-unnamed": "Безіменні пристрої не відображаються.",
       "bluetooth-discoverable": "Цей пристрій можна виявити як <b>{hostName}</b>, поки ця вкладка налаштувань відкрита.",
-      "bluetooth-rssi-polling-interval-label": "Інтервал опитування",
-      "bluetooth-rssi-polling-label": "Опитування сигналу Bluetooth",
       "hide-unnamed-devices-label": "Приховати безіменні пристрої",
       "pin-instructions": "Будь ласка, введіть PIN-код, що відображається на вашому пристрої.",
       "title": "Підключення"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Батарея заряджена на {percent}% — негайно підключіть зарядний пристрій",
       "low": "Низький заряд батареї",
       "low-desc": "Батарея заряджена на {percent}% — будь ласка, підключіть зарядний пристрій"
-    },
-    "bluetooth": {
-      "connect-failed": "Не вдалося під'єднатися до пристрою",
-      "disconnect-failed": "Не вдалося від'єднатися від пристрою",
-      "discoverable-change-failed": "Не вдалося змінити стан видимості",
-      "forget-failed": "Не вдалося забути пристрій",
-      "pair-failed": "Не вдалося створити пару з пристроєм",
-      "state-change-failed": "Не вдалося змінити стан Bluetooth"
     },
     "clipboard": {
       "long-text": "Довгий текст",

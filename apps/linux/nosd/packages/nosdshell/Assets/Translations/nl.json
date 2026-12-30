@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Gekoppelde apparaten automatisch verbinden",
       "bluetooth-devices-unnamed": "Naamloze apparaten worden niet getoond.",
       "bluetooth-discoverable": "Dit apparaat is vindbaar als <b>{hostName}</b> zolang dit instellingen-tabblad geopend is.",
-      "bluetooth-rssi-polling-interval-label": "Polling-interval",
-      "bluetooth-rssi-polling-label": "Bluetooth-signaalpeiling",
       "hide-unnamed-devices-label": "Onbenoemde apparaten verbergen",
       "pin-instructions": "Voer de PIN-code in die op uw apparaat wordt weergegeven.",
       "title": "Verbindingen"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Accu is {percent}% — sluit de oplader onmiddellijk aan",
       "low": "Accu bijna leeg",
       "low-desc": "Accu is op {percent}% — sluit de oplader aan"
-    },
-    "bluetooth": {
-      "connect-failed": "Verbinding met apparaat mislukt",
-      "disconnect-failed": "Verbinding verbreken met apparaat mislukt",
-      "discoverable-change-failed": "Zichtbaarheidsstatus wijzigen mislukt",
-      "forget-failed": "Apparaat vergeten mislukt",
-      "pair-failed": "Apparaat koppelen mislukt",
-      "state-change-failed": "Bluetooth‑status wijzigen mislukt"
     },
     "clipboard": {
       "long-text": "Lange tekst",

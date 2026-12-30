@@ -1001,14 +1001,6 @@
       "low": "Pîl kêm e",
       "low-desc": "Betarî li ser %{percent} e. Tijîkarê girê bide"
     },
-    "bluetooth": {
-      "connect-failed": "Têk çû girêdan bi cîhazê re",
-      "disconnect-failed": "Têkçûn di qutkirina ji cîhazê de",
-      "discoverable-change-failed": "Guhertina rewşa dîtşbar têk çû",
-      "forget-failed": "Têk çû ku amûr were jibîrkirin",
-      "pair-failed": "Cîhaz bi hev ve nehat girêdan",
-      "state-change-failed": "Guhertina rewşa Bluetooth têk çû"
-    },
     "clipboard": {
       "long-text": "Teksta dirêj",
       "unavailable": "Dîroka clipboardê tune ye",

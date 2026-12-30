@@ -1,5 +1,6 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Modules.Panels.Settings
@@ -25,6 +26,13 @@ import qs.Commons
 */
 Singleton {
     id: root
+
+    readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+
+    NosdSubscription {
+        topics: ["bluetooth.state"]
+        active: true
+    }
 
     function tr(key) {
         return I18n ? I18n.tr(key) : key;
@@ -274,7 +282,7 @@ Singleton {
 
     function isVisible(module) {
         if (module.id === "bluetooth")
-            return BluetoothService.bluetoothAvailable;
+            return root.bluetoothState.available === true;
         return true;
     }
 

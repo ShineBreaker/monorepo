@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Automatyczne łączenie sparowanych urządzeń",
       "bluetooth-devices-unnamed": "Nienazwane urządzenia nie są wyświetlane.",
       "bluetooth-discoverable": "To urządzenie jest wykrywalne jako <b>{hostName}</b>, dopóki ta zakładka ustawień jest otwarta.",
-      "bluetooth-rssi-polling-interval-label": "Interwał odpytywania",
-      "bluetooth-rssi-polling-label": "Odpytywanie sygnału Bluetooth",
       "hide-unnamed-devices-label": "Ukryj nienazwane urządzenia",
       "pin-instructions": "Wprowadź kod PIN wyświetlony na Twoim urządzeniu.",
       "title": "Połączenia"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Bateria naładowana w {percent}% — proszę natychmiast podłączyć ładowarkę",
       "low": "Słaba bateria",
       "low-desc": "Bateria naładowana w {percent}% — proszę podłączyć ładowarkę"
-    },
-    "bluetooth": {
-      "connect-failed": "Nie udało się połączyć z urządzeniem",
-      "disconnect-failed": "Nie udało się rozłączyć z urządzeniem",
-      "discoverable-change-failed": "Nie udało się zmienić stanu wykrywalności",
-      "forget-failed": "Nie udało się zapomnieć urządzenia",
-      "pair-failed": "Nie udało się sparować urządzenia",
-      "state-change-failed": "Nie udało się zmienić stanu Bluetooth"
     },
     "clipboard": {
       "long-text": "Długi tekst",

@@ -1,4 +1,5 @@
 pragma Singleton
+import Nosd.Core 1.0
 import QtQml
 import QtQuick
 
@@ -35,16 +36,33 @@ Singleton {
                                                                                                                                        });
                                                                                                    })
 
+  readonly property int bluetoothDevicesRev: NosdCore.topic("bluetooth.devices").rev
   readonly property var bluetoothBatteries: {
-    var list = [];
-    var btArray = BluetoothService.devices?.values || [];
-    for (var i = 0; i < btArray.length; i++) {
-      var btd = btArray[i];
-      if (btd && btd.connected && btd.batteryAvailable) {
-        list.push(btd);
-      }
+    const rev = root.bluetoothDevicesRev;
+    if (rev < 0)
+      return [];
+    const model = NosdCore.listModel("bluetooth.devices");
+    const list = [];
+    for (let i = 0; i < model.count; ++i) {
+      const row = model.get(i);
+      if (!row || row.connected !== true || row.battery < 0)
+        continue;
+      // 映射成 BatteryService 既有的蓝牙设备形状（battery 为 0..1 小数）。
+      list.push({
+        "nativePath": row.path || row.address,
+        "address": row.address,
+        "name": row.displayName || row.name || row.address,
+        "connected": true,
+        "batteryAvailable": true,
+        "battery": row.battery / 100
+      });
     }
     return list;
+  }
+
+  NosdSubscription {
+    topics: ["bluetooth.devices"]
+    active: true
   }
 
   readonly property var _laptopBattery: UPower.displayDevice.isPresent ? UPower.displayDevice : (laptopBatteries.length > 0 ? laptopBatteries[0] : null)

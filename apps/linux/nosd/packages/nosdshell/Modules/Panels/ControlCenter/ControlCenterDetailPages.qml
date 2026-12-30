@@ -29,34 +29,58 @@ Item {
   readonly property string connectivity: root.networkState.connectivity || "unknown"
   readonly property var wifiModel: NosdCore.listModel("network.wifi")
   readonly property var vpnModel: NosdCore.listModel("network.vpn")
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
+  readonly property bool bluetoothEnabled: root.bluetoothState.enabled === true
+  readonly property bool bluetoothBlocked: root.bluetoothState.blocked === true
+  readonly property int bluetoothDevicesRev: NosdCore.topic("bluetooth.devices").rev
 
   NosdSubscription {
-    topics: root.page === "wifi" ? ["network.state", "network.wifi"] : root.page === "vpn" ? ["network.state", "network.vpn"] : ["network.state"]
+    topics: root.page === "wifi" ? ["network.state", "network.wifi"] : root.page === "vpn" ? ["network.state", "network.vpn"] : ["network.state", "bluetooth.state", "bluetooth.devices"]
     active: root.effectivelyVisible
   }
 
   readonly property var bluetoothRows: {
-    if (!BluetoothService.adapter || !BluetoothService.adapter.devices)
+    const rev = root.bluetoothDevicesRev;
+    if (rev < 0)
       return [];
-    return BluetoothService.sortDevices(BluetoothService.dedupeDevices(BluetoothService.adapter.devices.values.filter(dev => dev && !dev.blocked)));
+    const model = NosdCore.listModel("bluetooth.devices");
+    const rows = [];
+    for (let i = 0; i < model.count; ++i) {
+      const row = model.get(i);
+      if (row && !row.blocked)
+        rows.push(row);
+    }
+    return rows;
   }
 
   implicitHeight: body.implicitHeight
 
-  // Bluetooth discovery follows the page through BluetoothService's owner
-  // accounting (startDiscovery/stopDiscovery): acquire while the bluetooth
-  // list is showing AND the panel is actually open, release otherwise. The
-  // detail page is keep-alive inside the control center, so leaving the
-  // page, closing the panel and destroying the component all must drop
-  // ownership — setScanActive(true) alone had no stop path at all.
+  // Bluetooth discovery follows the page through the daemon's owner
+  // accounting (bluetooth.start_discovery/stop_discovery): acquire while the
+  // bluetooth list is showing AND the panel is actually open, release
+  // otherwise. The detail page is keep-alive inside the control center, so
+  // leaving the page, closing the panel and destroying the component all must
+  // drop ownership.
   readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
-  readonly property bool btScanWanted: page === "bluetooth" && effectivelyVisible && BluetoothService.enabled
+  readonly property bool btScanWanted: page === "bluetooth" && effectivelyVisible && bluetoothAvailable && bluetoothEnabled
+  readonly property string bluetoothDiscoveryOwner: BluetoothUi.newOwner("cc-bluetooth")
+  property bool _btDiscoveryHeld: false
 
   function _syncBtScan() {
-    if (btScanWanted)
-      BluetoothService.startDiscovery(root);
-    else
-      BluetoothService.stopDiscovery(root);
+    if (!root.bluetoothAvailable)
+      return;
+    if (root.btScanWanted) {
+      NosdCore.call("bluetooth.start_discovery", {
+        owner: root.bluetoothDiscoveryOwner
+      });
+      root._btDiscoveryHeld = true;
+    } else if (root._btDiscoveryHeld) {
+      root._btDiscoveryHeld = false;
+      NosdCore.call("bluetooth.stop_discovery", {
+        owner: root.bluetoothDiscoveryOwner
+      });
+    }
   }
 
   onBtScanWantedChanged: _syncBtScan()
@@ -72,16 +96,12 @@ Item {
     _syncBtScan();
   }
 
-  Component.onDestruction: BluetoothService.stopDiscovery(root)
-
-  Connections {
-    target: BluetoothService.adapter
-    ignoreUnknownSignals: true
-    function onDevicesChanged() {
-      // Re-assert while on the page: BlueZ may have stopped discovery on
-      // its own, and each discovery round changes the device set.
-      if (root.btScanWanted)
-        BluetoothService.startDiscovery(root);
+  Component.onDestruction: {
+    if (root._btDiscoveryHeld && root.bluetoothAvailable) {
+      root._btDiscoveryHeld = false;
+      NosdCore.call("bluetooth.stop_discovery", {
+        owner: root.bluetoothDiscoveryOwner
+      });
     }
   }
 
@@ -187,33 +207,44 @@ Item {
 
       NToggle {
         label: I18n.tr("common.bluetooth")
-        icon: BluetoothService.enabled ? "bluetooth" : "bluetooth-off"
-        checked: BluetoothService.enabled
-        enabled: !root.airplaneModeEnabled
-        onToggled: checked => BluetoothService.setBluetoothEnabled(checked)
+        icon: root.bluetoothEnabled ? "bluetooth" : "bluetooth-off"
+        checked: root.bluetoothEnabled
+        enabled: !root.airplaneModeEnabled && root.bluetoothAvailable && !root.bluetoothBlocked
+        onToggled: checked => NosdCore.call("bluetooth.set_enabled", {
+                                               enabled: checked
+                                             })
       }
 
-      Repeater {
-        // Model is index keys, not the entries: boxing the JS-array model
-        // turns the BluetoothDevice refs into raw pointers (CODING_STANDARDS
-        // "QML 规则"). The delegate resolves the live JS entry itself.
-        model: BluetoothService.enabled ? root.bluetoothRows.map((_, i) => i) : []
+      ListView {
+        id: bluetoothList
+        visible: root.bluetoothEnabled && root.bluetoothRows.length > 0
+        Layout.fillWidth: true
+        Layout.preferredHeight: contentHeight
+        interactive: false
+        clip: false
+        model: root.bluetoothEnabled ? root.bluetoothRows : []
 
         delegate: DetailRow {
-          readonly property var entry: root.bluetoothRows[index]
-          glyph: "bt-device-generic"
-          glyphColor: entry?.connected ? Colors.accent : Colors.onShellSecondary
-          rowText: entry?.name || entry?.deviceName || I18n.tr("common.devices")
-          secondary: entry?.connected ? I18n.tr("common.connected") : ""
+          required property var modelData
+          width: bluetoothList.width
+          height: implicitHeight
+          glyph: modelData?.deviceIcon || "bt-device-generic"
+          glyphColor: modelData?.connected ? Colors.accent : Colors.onShellSecondary
+          rowText: BluetoothUi.displayName(modelData)
+          secondary: modelData?.connected ? I18n.tr("common.connected") : (modelData?.busy ? I18n.tr("common.connecting") : "")
           secondaryColor: Colors.onShellTertiary
-          check: entry?.connected ?? false
+          check: modelData?.connected === true
           onClicked: {
-            if (!entry)
+            if (!modelData?.address)
               return;
-            if (entry.connected) {
-              entry.disconnect();
+            if (modelData.connected) {
+              NosdCore.call("bluetooth.disconnect", {
+                address: modelData.address
+              });
             } else {
-              BluetoothService.connectToDevice(entry);
+              NosdCore.call("bluetooth.connect", {
+                address: modelData.address
+              });
             }
           }
         }
@@ -224,7 +255,7 @@ Item {
         Layout.leftMargin: Style.marginS
         Layout.rightMargin: Style.marginS
         Layout.topMargin: Style.marginS
-        visible: BluetoothService.enabled && root.bluetoothRows.length === 0
+        visible: root.bluetoothEnabled && root.bluetoothRows.length === 0
         text: I18n.tr("bluetooth.panel.no-devices")
         pointSize: Style.fontSizeS
         color: Colors.onShellTertiary

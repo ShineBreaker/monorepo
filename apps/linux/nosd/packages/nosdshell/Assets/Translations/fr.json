@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Connecter automatiquement les appareils appairés",
       "bluetooth-devices-unnamed": "Les appareils sans nom ne sont pas affichés.",
       "bluetooth-discoverable": "Cet appareil est détectable en tant que <b>{hostName}</b> tant que cet onglet de paramètres est ouvert.",
-      "bluetooth-rssi-polling-interval-label": "Intervalle d'interrogation",
-      "bluetooth-rssi-polling-label": "Interrogation du signal Bluetooth",
       "hide-unnamed-devices-label": "Masquer les appareils sans nom",
       "pin-instructions": "Veuillez saisir le code PIN affiché sur votre appareil.",
       "title": "Connexions"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Batterie à {percent}% — veuillez connecter le chargeur immédiatement",
       "low": "Batterie faible",
       "low-desc": "Batterie à {percent}% — veuillez connecter le chargeur"
-    },
-    "bluetooth": {
-      "connect-failed": "Échec de la connexion à l’appareil",
-      "disconnect-failed": "Échec de la déconnexion de l’appareil",
-      "discoverable-change-failed": "Échec du changement d’état détectable",
-      "forget-failed": "Échec de l’oubli de l’appareil",
-      "pair-failed": "Échec de l’appairage de l’appareil",
-      "state-change-failed": "Échec du changement d’état du Bluetooth"
     },
     "clipboard": {
       "long-text": "Texte long",

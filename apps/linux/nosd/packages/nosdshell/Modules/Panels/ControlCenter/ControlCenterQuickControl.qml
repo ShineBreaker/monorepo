@@ -31,10 +31,11 @@ Item {
 
   readonly property var networkState: NosdCore.topic("network.state").data
   readonly property var vpnData: NosdCore.topic("network.vpn").data
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
   readonly property bool hasVpnProfiles: root.vpnData.hasVpnProfiles === true
 
   NosdSubscription {
-    topics: ["network.state", "network.vpn"]
+    topics: ["network.state", "network.vpn", "bluetooth.state"]
     active: true
   }
 
@@ -87,7 +88,7 @@ Item {
     case "wifi":
       return true;
     case "bluetooth":
-      return BluetoothService.bluetoothAvailable;
+      return root.bluetoothState.available === true;
     case "vpn":
       return root.hasVpnProfiles;
     }

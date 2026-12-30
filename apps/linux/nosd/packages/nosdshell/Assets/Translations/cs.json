@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Automaticky připojit spárovaná zařízení",
       "bluetooth-devices-unnamed": "Nepojmenovaná zařízení nejsou zobrazena.",
       "bluetooth-discoverable": "Toto zařízení je viditelné jako <b>{hostName}</b>, dokud je tato záložka nastavení otevřena.",
-      "bluetooth-rssi-polling-interval-label": "Interval dotazování",
-      "bluetooth-rssi-polling-label": "Dotazování na signál Bluetooth",
       "hide-unnamed-devices-label": "Skrýt nepojmenovaná zařízení",
       "pin-instructions": "Zadejte prosím PIN kód zobrazený na vašem zařízení.",
       "title": "Připojení"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Baterie je na {percent}% – okamžitě připojte nabíječku",
       "low": "Nízký stav baterie",
       "low-desc": "Baterie je na {percent}% – připojte nabíječku"
-    },
-    "bluetooth": {
-      "connect-failed": "Připojení k zařízení selhalo",
-      "disconnect-failed": "Odpojení od zařízení selhalo",
-      "discoverable-change-failed": "Změna stavu viditelnosti selhala",
-      "forget-failed": "Zapomenutí zařízení selhalo",
-      "pair-failed": "Párování zařízení selhalo",
-      "state-change-failed": "Změna stavu Bluetooth selhala"
     },
     "clipboard": {
       "long-text": "Dlouhý text",

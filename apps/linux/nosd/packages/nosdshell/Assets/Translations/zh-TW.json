@@ -676,8 +676,6 @@
       "bluetooth-auto-connect-label": "自動連接已配對裝置",
       "bluetooth-devices-unnamed": "未命名裝置不顯示。",
       "bluetooth-discoverable": "當此設定分頁開啟時，此裝置可被發現為 <b>{hostName}</b>。",
-      "bluetooth-rssi-polling-interval-label": "輪詢間隔",
-      "bluetooth-rssi-polling-label": "藍牙訊號輪詢",
       "ethernet-details-view-label": "乙太網路詳細資訊檢視",
       "hide-unnamed-devices-label": "隱藏未命名裝置",
       "pin-instructions": "請輸入您裝置上顯示的PIN碼。",
@@ -1207,14 +1205,6 @@
       "critical-desc": "電量剩餘 {percent}% — 請立即連接充電器",
       "low": "電量過低",
       "low-desc": "電量剩餘 {percent}% — 請連接充電器"
-    },
-    "bluetooth": {
-      "connect-failed": "裝置連接失敗",
-      "disconnect-failed": "裝置中斷連接失敗",
-      "discoverable-change-failed": "切換被偵測狀態失敗",
-      "forget-failed": "忘記裝置失敗",
-      "pair-failed": "裝置配對失敗",
-      "state-change-failed": "變更藍牙狀態失敗"
     },
     "clipboard": {
       "long-text": "長串文字",

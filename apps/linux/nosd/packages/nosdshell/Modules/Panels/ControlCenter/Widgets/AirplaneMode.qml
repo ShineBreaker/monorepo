@@ -12,9 +12,11 @@ NIconButtonHot {
   readonly property var networkState: NosdCore.topic("network.state").data
   readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
   readonly property bool wifiAvailable: root.networkState.wifiAvailable === true
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
 
   NosdSubscription {
-    topics: ["network.state"]
+    topics: ["network.state", "bluetooth.state"]
     active: true
   }
 
@@ -26,5 +28,5 @@ NIconButtonHot {
       enabled: !root.airplaneModeEnabled
     });
   }
-  enabled: root.wifiAvailable && BluetoothService.bluetoothAvailable
+  enabled: root.wifiAvailable && root.bluetoothAvailable
 }

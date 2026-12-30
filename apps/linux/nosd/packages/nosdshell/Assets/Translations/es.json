@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Conectar automáticamente dispositivos emparejados",
       "bluetooth-devices-unnamed": "Los dispositivos sin nombre no se muestran.",
       "bluetooth-discoverable": "Este dispositivo es detectable como <b>{hostName}</b> mientras esta pestaña de ajustes esté abierta.",
-      "bluetooth-rssi-polling-interval-label": "Intervalo de sondeo",
-      "bluetooth-rssi-polling-label": "Sondeo de señal Bluetooth",
       "hide-unnamed-devices-label": "Ocultar dispositivos sin nombre",
       "pin-instructions": "Por favor, introduce el código PIN que aparece en tu dispositivo.",
       "title": "Conexiones"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Batería al {percent}% — por favor, conecta el cargador inmediatamente",
       "low": "Batería baja",
       "low-desc": "Batería al {percent}% — por favor, conecta el cargador"
-    },
-    "bluetooth": {
-      "connect-failed": "Error al conectar con el dispositivo",
-      "disconnect-failed": "Error al desconectar del dispositivo",
-      "discoverable-change-failed": "Error al cambiar el estado de visibilidad",
-      "forget-failed": "Error al olvidar el dispositivo",
-      "pair-failed": "Error al emparejar el dispositivo",
-      "state-change-failed": "Error al cambiar el estado de Bluetooth"
     },
     "clipboard": {
       "long-text": "Texto largo",

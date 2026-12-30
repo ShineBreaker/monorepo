@@ -11,13 +11,17 @@ NIconButtonHot {
   property ShellScreen screen
   readonly property var networkState: NosdCore.topic("network.state").data
   readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
+  readonly property bool bluetoothEnabled: root.bluetoothState.enabled === true
+  readonly property bool bluetoothConnected: (Number(root.bluetoothState.connectedCount) || 0) > 0
 
   NosdSubscription {
-    topics: ["network.state"]
+    topics: ["network.state", "bluetooth.state"]
     active: true
   }
 
-  icon: !BluetoothService.enabled ? "bluetooth-off" : ((BluetoothService.connectedDevices && BluetoothService.connectedDevices.length > 0) ? "bluetooth-connected" : "bluetooth")
+  icon: !root.bluetoothEnabled ? "bluetooth-off" : (root.bluetoothConnected ? "bluetooth-connected" : "bluetooth")
   tooltipText: I18n.tr("common.bluetooth")
   onClicked: {
     var p = PanelService.getPanel("bluetoothPanel", screen);
@@ -25,8 +29,10 @@ NIconButtonHot {
       p.toggle(this);
   }
   onRightClicked: {
-    if (!root.airplaneModeEnabled) {
-      BluetoothService.setBluetoothEnabled(!BluetoothService.enabled);
+    if (!root.airplaneModeEnabled && root.bluetoothAvailable) {
+      NosdCore.call("bluetooth.set_enabled", {
+        enabled: !root.bluetoothEnabled
+      });
     }
   }
 }

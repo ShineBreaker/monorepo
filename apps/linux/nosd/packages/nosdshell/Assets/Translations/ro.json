@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Conectează automat dispozitivele asociate",
       "bluetooth-devices-unnamed": "Dispozitivele fără nume nu sunt afișate.",
       "bluetooth-discoverable": "Acest dispozitiv este detectabil ca <b>{hostName}</b> atâta timp cât această filă de setări este deschisă.",
-      "bluetooth-rssi-polling-interval-label": "Interval de interogare",
-      "bluetooth-rssi-polling-label": "Interogare semnal Bluetooth",
       "hide-unnamed-devices-label": "Ascunde dispozitivele fără nume",
       "pin-instructions": "Introduceți codul PIN afișat pe dispozitiv.",
       "title": "Conexiuni"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Bateria este la {percent}% — conectează încărcătorul imediat",
       "low": "Nivel baterie scăzut",
       "low-desc": "Bateria este la {percent}% — conectează încărcătorul"
-    },
-    "bluetooth": {
-      "connect-failed": "Nu s-a putut conecta la dispozitiv",
-      "disconnect-failed": "Deconectarea de la dispozitiv a eșuat",
-      "discoverable-change-failed": "Nu s-a putut schimba starea de descoperire",
-      "forget-failed": "Nu s-a putut uita dispozitivul",
-      "pair-failed": "Asociere dispozitiv eșuată",
-      "state-change-failed": "Eșec la schimbarea stării Bluetooth"
     },
     "clipboard": {
       "long-text": "Text lung",

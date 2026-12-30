@@ -291,17 +291,6 @@ subscriptions, incremental list models, ring series and spectrum data.")
           (add-after 'chdir 'reduce-output-size
             (lambda _
               (delete-file-recursively "Assets/Screenshots")))
-          (add-after 'install 'embed-rfkill-path
-            (lambda* (#:key inputs #:allow-other-keys)
-              ;; rfkill lives in util-linux/sbin, which the wrapper PATH
-              ;; does not cover; point the unblock call at the store path.
-              (substitute* (string-append
-                            #$output
-                            "/etc/xdg/quickshell/nosdshell"
-                            "/Services/Networking/BluetoothService.qml")
-                (("\\[\"rfkill\", \"unblock\", \"bluetooth\"\\]")
-                 (string-append "[\"" (search-input-file inputs "sbin/rfkill")
-                                "\", \"unblock\", \"bluetooth\"]")))))
           (add-after 'install 'install-completions
             (lambda* (#:key source #:allow-other-keys)
               ;; completions/ holds one file per shell; install each under its
@@ -439,7 +428,6 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
            qtmultimedia
            qtwayland
            quickshell-nosd-git
-           util-linux
            which
            wl-clipboard
            wlsunset

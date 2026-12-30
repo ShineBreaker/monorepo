@@ -638,8 +638,6 @@
       "authentication-required": "Krev autentisering",
       "bluetooth-devices-unnamed": "Einingar utan namn er ikkje viste.",
       "bluetooth-discoverable": "Ein kan finna eininga som <b>{hostName}</b> medan denne innstillingsfana er open.",
-      "bluetooth-rssi-polling-interval-label": "Spørjingsintervall",
-      "bluetooth-rssi-polling-label": "Bluetooth-dekningsspørjing",
       "hide-unnamed-devices-label": "Gøym einingar utan namn",
       "pin-instructions": "Skriv inn PIN-koden som eininga gjev deg.",
       "title": "Koplingar"
@@ -1097,14 +1095,6 @@
       "critical-desc": "Batterinivået er på {percent} % - kopla til ladaren no!",
       "low": "Lågt batteri",
       "low-desc": "Batterinivået er {percent} %. Du bør kopla til ladaren."
-    },
-    "bluetooth": {
-      "connect-failed": "Mislukka tilkopling",
-      "disconnect-failed": "Mislukka fråkopling",
-      "discoverable-change-failed": "Kunne ikkje endra oppdagingstilstand",
-      "forget-failed": "Kunne ikkje gløyma eininga",
-      "pair-failed": "Kunne ikkje kopla til eininga",
-      "state-change-failed": "Kunne ikkje endra Bluetoothstatus"
     },
     "clipboard": {
       "long-text": "Lang tekst",

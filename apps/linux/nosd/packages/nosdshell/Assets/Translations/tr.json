@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Eşleştirilmiş cihazları otomatik bağla",
       "bluetooth-devices-unnamed": "Adlandırılmamış cihazlar gösterilmez.",
       "bluetooth-discoverable": "Bu ayarlar sekmesi açıkken bu cihaz <b>{hostName}</b> olarak keşfedilebilir.",
-      "bluetooth-rssi-polling-interval-label": "Yoklama Aralığı",
-      "bluetooth-rssi-polling-label": "Bluetooth sinyal yoklaması",
       "hide-unnamed-devices-label": "İsimsiz cihazları gizle",
       "pin-instructions": "Lütfen cihazınızda gösterilen PIN kodunu girin.",
       "title": "Bağlantılar"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Pil {percent}% — lütfen şarj cihazını hemen bağlayın",
       "low": "Düşük batarya",
       "low-desc": "Pil {percent}% seviyesinde — lütfen şarj cihazını bağlayın"
-    },
-    "bluetooth": {
-      "connect-failed": "Cihaza bağlanılamadı",
-      "disconnect-failed": "Cihazla bağlantı kesilemedi",
-      "discoverable-change-failed": "Keşfedilebilir durum değiştirilemedi",
-      "forget-failed": "Cihazı unutma başarısız oldu",
-      "pair-failed": "Cihaz eşleştirilemedi",
-      "state-change-failed": "Bluetooth durumu değiştirilemedi"
     },
     "clipboard": {
       "long-text": "Uzun metin",

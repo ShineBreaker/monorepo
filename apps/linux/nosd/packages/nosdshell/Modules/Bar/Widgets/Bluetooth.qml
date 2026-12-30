@@ -14,9 +14,26 @@ Item {
 
   readonly property var networkState: NosdCore.topic("network.state").data
   readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
+  readonly property bool bluetoothEnabled: root.bluetoothState.enabled === true
+  readonly property int bluetoothDevicesRev: NosdCore.topic("bluetooth.devices").rev
+  readonly property var connectedDevices: {
+    const rev = root.bluetoothDevicesRev;
+    if (rev < 0)
+      return [];
+    const model = NosdCore.listModel("bluetooth.devices");
+    const rows = [];
+    for (let i = 0; i < model.count; ++i) {
+      const row = model.get(i);
+      if (row && row.group === "connected")
+        rows.push(row);
+    }
+    return rows;
+  }
 
   NosdSubscription {
-    topics: ["network.state"]
+    topics: ["network.state", "bluetooth.state", "bluetooth.devices"]
     active: true
   }
 
@@ -59,10 +76,10 @@ Item {
 
     model: [
       {
-        "label": BluetoothService.enabled ? I18n.tr("actions.disable-bluetooth") : I18n.tr("actions.enable-bluetooth"),
+        "label": root.bluetoothEnabled ? I18n.tr("actions.disable-bluetooth") : I18n.tr("actions.enable-bluetooth"),
         "action": "toggle-bluetooth",
-        "icon": BluetoothService.enabled ? "bluetooth-off" : "bluetooth",
-        "enabled": !root.airplaneModeEnabled && BluetoothService.bluetoothAvailable
+        "icon": root.bluetoothEnabled ? "bluetooth-off" : "bluetooth",
+        "enabled": !root.airplaneModeEnabled && root.bluetoothAvailable
       },
       {
         "label": I18n.tr("common.bluetooth") + " " + I18n.tr("tooltips.open-settings"),
@@ -81,7 +98,10 @@ Item {
                    PanelService.closeContextMenu(screen);
 
                    if (action === "toggle-bluetooth") {
-                     BluetoothService.setBluetoothEnabled(!BluetoothService.enabled);
+                     if (root.bluetoothAvailable && !root.airplaneModeEnabled)
+                       NosdCore.call("bluetooth.set_enabled", {
+                         enabled: !root.bluetoothEnabled
+                       });
                    } else if (action === "bluetooth-settings") {
                      SettingsPanelService.openToTab(SettingsPanel.Tab.Connections, 1, screen);
                    } else if (action === "widget-settings") {
@@ -97,29 +117,26 @@ Item {
     oppositeDirection: BarService.getPillDirection(root)
     customIconColor: Colors.resolveColorKeyOptional(root.iconColorKey)
     customTextColor: Colors.resolveColorKeyOptional(root.textColorKey)
-    icon: !BluetoothService.enabled ? "bluetooth-off" : ((BluetoothService.connectedDevices && BluetoothService.connectedDevices.length > 0) ? "bluetooth-connected" : "bluetooth")
+    icon: !root.bluetoothEnabled ? "bluetooth-off" : (root.connectedDevices.length > 0 ? "bluetooth-connected" : "bluetooth")
     dockPresentation: root.dockPresentation
     iconSource: {
       var resolve = ThemeIcons.symbolicOnlyAny;
       if (!root.efficientMode && !root.fashionMode)
         return "";
-      if (!BluetoothService.enabled)
+      if (!root.bluetoothEnabled)
         return resolve(["bluetooth-disabled"]);
-      if (BluetoothService.connectedDevices && BluetoothService.connectedDevices.length > 0)
+      if (root.connectedDevices.length > 0)
         return resolve(["bluetooth-paired", "bluetooth-active"]);
       return resolve(["bluetooth-active"]);
     }
     text: {
-      if (BluetoothService.connectedDevices && BluetoothService.connectedDevices.length > 0) {
-        const firstDevice = BluetoothService.connectedDevices[0];
-        return firstDevice.name || firstDevice.deviceName;
-      }
+      if (root.connectedDevices.length > 0)
+        return BluetoothUi.displayName(root.connectedDevices[0]);
       return "";
     }
     suffix: {
-      if (BluetoothService.connectedDevices && BluetoothService.connectedDevices.length > 1) {
-        return ` + ${BluetoothService.connectedDevices.length - 1}`;
-      }
+      if (root.connectedDevices.length > 1)
+        return ` + ${root.connectedDevices.length - 1}`;
       return "";
     }
     autoHide: false

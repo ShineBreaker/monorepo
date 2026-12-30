@@ -101,7 +101,6 @@ RESOLVABLE_PREFIXES = (
     "IdleService.",
     "SystemStatService.",
     "SoundService.",
-    "BluetoothService.",
     "LocationService.",
     "false",
 )

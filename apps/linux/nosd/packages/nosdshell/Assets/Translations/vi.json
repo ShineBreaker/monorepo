@@ -671,8 +671,6 @@
       "bluetooth-auto-connect-label": "Tự động kết nối thiết bị đã ghép đôi",
       "bluetooth-devices-unnamed": "Các thiết bị không tên không hiển thị.",
       "bluetooth-discoverable": "Thiết bị này có thể được phát hiện là <b>{hostName}</b> khi tab cài đặt này đang mở.",
-      "bluetooth-rssi-polling-interval-label": "Chu kỳ kiểm tra",
-      "bluetooth-rssi-polling-label": "Kiểm tra tín hiệu Bluetooth định kỳ",
       "hide-unnamed-devices-label": "Ẩn các thiết bị không tên",
       "pin-instructions": "Vui lòng nhập mã PIN hiển thị trên thiết bị của bạn.",
       "title": "Các kết nối"
@@ -1200,14 +1198,6 @@
       "critical-desc": "Pin còn {percent}% — vui lòng kết nối bộ sạc ngay lập tức",
       "low": "Pin yếu",
       "low-desc": "Pin còn {percent}% — vui lòng kết nối bộ sạc"
-    },
-    "bluetooth": {
-      "connect-failed": "Không thể kết nối với thiết bị",
-      "disconnect-failed": "Không thể ngắt kết nối khỏi thiết bị",
-      "discoverable-change-failed": "Không thể thay đổi trạng thái hiển thị",
-      "forget-failed": "Không thể quên thiết bị",
-      "pair-failed": "Ghép nối thiết bị thất bại",
-      "state-change-failed": "Không thể thay đổi trạng thái Bluetooth"
     },
     "clipboard": {
       "long-text": "Văn bản dài",

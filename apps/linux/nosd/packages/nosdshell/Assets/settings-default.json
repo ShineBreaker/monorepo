@@ -433,8 +433,6 @@
     }
   },
   "network": {
-    "bluetoothRssiPollingEnabled": false,
-    "bluetoothRssiPollIntervalMs": 60000,
     "networkPanelView": "wifi",
     "wifiDetailsViewMode": "grid",
     "ethernetDetailsViewMode": "grid",

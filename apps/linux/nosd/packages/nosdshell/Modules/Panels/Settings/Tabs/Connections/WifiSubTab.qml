@@ -4,7 +4,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import Quickshell
-import Quickshell.Bluetooth
 
 import qs.Commons
 import qs.Services.Networking
@@ -35,6 +34,8 @@ Item {
   property bool detailsGrid: (Settings.data && Settings.data.network && Settings.data.network.wifiDetailsViewMode === "grid")
 
   readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
   readonly property bool wifiEnabled: root.networkState.wifiEnabled === true
   readonly property bool wifiAvailable: root.networkState.wifiAvailable === true
   readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
@@ -64,7 +65,7 @@ Item {
   }
 
   NosdSubscription {
-    topics: ["network.state", "network.wifi"]
+    topics: ["network.state", "network.wifi", "bluetooth.state"]
     active: root.effectivelyVisible
   }
 
@@ -247,7 +248,7 @@ Item {
 
     // Airplane Mode
     NToggle {
-      visible: !root.showOnlyLists && root.wifiAvailable && BluetoothService.bluetoothAvailable
+      visible: !root.showOnlyLists && root.wifiAvailable && root.bluetoothAvailable
       Layout.fillWidth: true
       label: I18n.tr("toast.airplane-mode.title")
       icon: root.airplaneModeEnabled ? "plane" : "plane-off"

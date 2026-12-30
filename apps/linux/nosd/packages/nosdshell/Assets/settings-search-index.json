@@ -344,10 +344,7 @@
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
+    "subTabLabel": "common.bluetooth"
   },
   {
     "labelKey": "bluetooth.panel.paired-devices",
@@ -356,10 +353,7 @@
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
+    "subTabLabel": "common.bluetooth"
   },
   {
     "labelKey": "bluetooth.panel.available-devices",
@@ -368,10 +362,7 @@
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
+    "subTabLabel": "common.bluetooth"
   },
   {
     "labelKey": "panels.connections.bluetooth-auto-connect-label",
@@ -380,10 +371,7 @@
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
+    "subTabLabel": "common.bluetooth"
   },
   {
     "labelKey": "panels.connections.hide-unnamed-devices-label",
@@ -392,35 +380,7 @@
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
-  },
-  {
-    "labelKey": "panels.connections.bluetooth-rssi-polling-label",
-    "descriptionKey": null,
-    "widget": "NToggle",
-    "tab": 16,
-    "tabLabel": "panels.connections.title",
-    "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
-  },
-  {
-    "labelKey": "panels.connections.bluetooth-rssi-polling-interval-label",
-    "descriptionKey": null,
-    "widget": "NSpinBox",
-    "tab": 16,
-    "tabLabel": "panels.connections.title",
-    "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled",
-      "Settings.data.network.bluetoothRssiPollingEnabled"
-    ]
+    "subTabLabel": "common.bluetooth"
   },
   {
     "labelKey": "common.auto-connect",
@@ -450,10 +410,7 @@
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 0,
-    "subTabLabel": "common.wifi",
-    "visibleWhen": [
-      "BluetoothService.bluetoothAvailable"
-    ]
+    "subTabLabel": "common.wifi"
   },
   {
     "labelKey": "common.ethernet",

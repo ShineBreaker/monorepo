@@ -109,6 +109,9 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
     let server = Server::bind(config, hub.clone()).map_err(|err| format!("{err}"))?;
     let runtime = nosd_daemon::runtime::Runtime::new()
         .map_err(|err| format!("failed to create runtime: {err}"))?;
+    // 网络域与蓝牙域共用同一个 tokio Runtime；D-Bus 探测与订阅都在后台任务里，
+    // 不阻塞主线程和已绑定的 UDS。
     nosd_daemon::network::install(&hub, &runtime);
+    let _bluetooth = nosd_daemon::bluetooth::spawn(hub.clone(), runtime.handle());
     server.run().map_err(|err| format!("{err}"))
 }

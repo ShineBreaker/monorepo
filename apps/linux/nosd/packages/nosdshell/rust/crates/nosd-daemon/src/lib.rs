@@ -5,6 +5,7 @@
 //! 本 crate 当前只包含传输/订阅内核与最小 ctl；各系统域（network、bluetooth、
 //! compositor 等）与旧 nosd-helpers 子命令在后续块接入，不在此处放业务逻辑。
 
+pub mod bluetooth;
 pub mod ctl;
 pub mod hub;
 pub mod json;
