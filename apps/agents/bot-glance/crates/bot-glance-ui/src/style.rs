@@ -533,6 +533,32 @@ button.bg-chip {{
     background-color: {surface_subtle};
     color: {ink};
 }}
+flowbox.bg-token-flow {{
+    background-color: {surface_subtle};
+}}
+button.bg-token {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface};
+    color: {ink};
+}}
+button.bg-token:hover {{
+    background-image: none;
+    background-color: {surface_hover};
+}}
+button.bg-token.is-selected {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {accent};
+    color: {on_accent};
+}}
+button.bg-token.is-selected:hover {{
+    background-image: none;
+    background-color: {accent_hover};
+    color: {on_accent};
+}}
 button.bg-chip:hover:not(:disabled) {{
     background-image: none;
     background-color: {surface_hover};
@@ -914,6 +940,20 @@ button.bg-chip {
     font-weight: 400;
 }
 button.bg-chip.is-selected {
+    font-weight: 700;
+}
+flowbox.bg-token-flow {
+    padding: 8px;
+    border-radius: 10px;
+}
+button.bg-token {
+    min-height: 30px;
+    padding: 4px 9px;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 400;
+}
+button.bg-token.is-selected {
     font-weight: 700;
 }
 .bg-route-pill {

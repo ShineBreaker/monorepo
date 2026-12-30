@@ -161,9 +161,13 @@ impl BigBangHost {
         // 中部词块区
         let flow = FlowBox::new();
         flow.set_selection_mode(SelectionMode::None);
-        flow.set_column_spacing(6);
-        flow.set_row_spacing(6);
+        // 词块按文字长度各自取宽，像正文一样紧密流式排布（不平均分配行宽）。
+        flow.set_homogeneous(false);
+        flow.set_max_children_per_line(64);
+        flow.set_column_spacing(4);
+        flow.set_row_spacing(4);
         flow.set_valign(Align::Start);
+        flow.add_css_class("bg-token-flow");
 
         let scroll = ScrolledWindow::builder()
             .hscrollbar_policy(PolicyType::Never)
@@ -262,7 +266,7 @@ impl BigBangHost {
                 }
                 for (idx, tok) in next_tokens.iter().enumerate() {
                     let btn = Button::with_label(tok);
-                    btn.add_css_class("bg-chip");
+                    btn.add_css_class("bg-token");
                     btn.add_css_class("is-selected");
                     selected.borrow_mut().insert(idx);
                     let sel = Rc::clone(&selected);
