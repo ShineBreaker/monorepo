@@ -49,7 +49,7 @@ impl Entry {
         match &self.source {
             Source::Sprite(dir) => codex::Sheet::open(dir)?.frame("idle", 0),
             Source::Portrait(dir) => portrait::Portrait::open(dir)?.image("idle"),
-            Source::Video(..) => Err(io::Error::other("video")),
+            Source::Video(roots, pet, ..) => video_preview(roots, &pet.asset_root),
         }
     }
     pub fn delete(&self) -> io::Result<()> {
@@ -70,6 +70,54 @@ impl Entry {
         check_root(&root)?;
         fs::remove_dir_all(self.root())
     }
+}
+
+fn video_preview(roots: &PetRoots, asset_root: &str) -> io::Result<super::image::DecodedImage> {
+    let candidates: Vec<PathBuf> = if asset_root == "main" {
+        vec![
+            roots.user_root.join("main-animation").join("logo.png"),
+            roots.package_root.join("logo.png"),
+            roots
+                .user_root
+                .join("main-animation")
+                .join("main-character.png"),
+            roots.package_root.join("main-character.png"),
+        ]
+    } else if bot_glance_core::pet::is_valid_pet_id(asset_root) {
+        let base = roots
+            .user_root
+            .join("pet")
+            .join(format!("{asset_root}-animation"));
+        vec![
+            base.join("logo.png"),
+            base.join("preview.png"),
+            base.join("main-character.png"),
+        ]
+    } else {
+        Vec::new()
+    };
+    let path = candidates
+        .into_iter()
+        .find(|p| p.is_file() && !p.is_symlink())
+        .ok_or_else(|| io::Error::other("video"))?;
+    let image = super::image::decode_image_path(&path).map_err(io::Error::other)?;
+    // 三视图设定图（如 main-character.png，宽 > 高*1.5）取左侧正面像做缩略图。
+    if path.file_name().and_then(|s| s.to_str()) == Some("main-character.png")
+        && image.width > image.height.saturating_mul(3) / 2
+    {
+        let crop_w = (image.width / 3).max(1);
+        let mut out = Vec::with_capacity((crop_w * image.height * 4) as usize);
+        for y in 0..image.height {
+            let start = (y * image.width * 4) as usize;
+            out.extend_from_slice(&image.premul_bgra[start..start + (crop_w * 4) as usize]);
+        }
+        return Ok(super::image::DecodedImage {
+            width: crop_w,
+            height: image.height,
+            premul_bgra: out,
+        });
+    }
+    Ok(image)
 }
 
 pub fn discover(cfg: &Config) -> Vec<Entry> {
@@ -283,6 +331,30 @@ pub(super) fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_preview_prefers_logo_and_crops_turnaround_sheet() {
+        let root = std::env::temp_dir().join(format!("bot-glance-vprev-{}", new_slug()));
+        fs::create_dir_all(&root).unwrap();
+        let roots = PetRoots {
+            package_root: root.clone(),
+            user_root: root.join("user"),
+        };
+        let sheet = root.join("main-character.png");
+        image::RgbaImage::from_pixel(9, 4, image::Rgba([10, 20, 30, 255]))
+            .save(&sheet)
+            .unwrap();
+        let cropped = video_preview(&roots, "main").unwrap();
+        assert_eq!((cropped.width, cropped.height), (3, 4));
+        let logo = root.join("logo.png");
+        image::RgbaImage::from_pixel(5, 5, image::Rgba([40, 50, 60, 255]))
+            .save(&logo)
+            .unwrap();
+        let head = video_preview(&roots, "main").unwrap();
+        assert_eq!((head.width, head.height), (5, 5));
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn one_active_only_and_safe_ids() {
         for id in ["main", "小猫", "portrait:alice", "codex:boba"] {

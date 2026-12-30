@@ -144,7 +144,7 @@ fn isolated_settings_and_window_lifecycle() {
                 glib::timeout_future(Duration::from_millis(1250)).await;
                 assert!(!shell.has_open_window());
                 assert!(shell.idle_timer.borrow().is_some());
-                settings.open(SettingsPage::Companion);
+                settings.open(SettingsPage::Appearance);
                 companion_page::start_download(settings.clone(), |progress| {
                     progress(1, 2);
                     std::thread::sleep(Duration::from_millis(5300));
@@ -190,7 +190,7 @@ fn companion_dropdown_refreshes_after_new_pet_install() {
         move |app| {
             crate::style::install_shared();
             let host = SettingsHost::new(app, UiClient::standalone(), Rc::new(|| {}));
-            host.open(SettingsPage::Companion);
+            host.open(SettingsPage::Appearance);
             let finished = finished.clone();
             let root = root.clone();
             glib::MainContext::default().spawn_local(async move {

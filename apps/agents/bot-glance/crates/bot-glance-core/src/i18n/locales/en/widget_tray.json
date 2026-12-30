@@ -383,6 +383,7 @@
   "wt.prompt.placeholder": "Message your agent, or drop files…",
   "wt.settings.nav_connection": "Connections",
   "wt.settings.nav_companion": "Companion",
+  "wt.settings.nav_interaction": "Interaction & lines",
   "wt.settings.nav_quota_short": "Quotas",
   "wt.settings.nav_general_short": "General",
   "wt.settings.layer_overlay_human": "Above fullscreen",

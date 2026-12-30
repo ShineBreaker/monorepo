@@ -1,16 +1,19 @@
-//! 按需 GTK4 设置中心：4 页平铺导航（连接 / 桌宠与交互 / 额度提醒 / 通用）。
+//! 按需 GTK4 设置中心：5 页平铺导航（连接 / 外观 / 交互与台词 / 额度提醒 / 通用）+ 内嵌子视图。
 //!
 //! 严格遵循 `docs/DESIGN.md`：
-//! - 去掉单条目侧边栏分组头与装饰性大图标瓷砖；
+//! - 5 页直达、零单条目分组头与装饰性大图标瓷砖；
+//! - Petdex 社区与立绘编辑器以内嵌子视图在同窗切换，支持 `Esc` 逐层返回与未保存草稿拦截；
 //! - 窗口关闭直接 `destroy()`，所有窗口和在途操作结束后，前端空闲 5 秒自动退出；
-//! - 所有表单输入保留宽敞宽度，语言切换即时刷新界面无需重启。
+//! - 语言切换即时刷新界面无需重启。
 
 pub mod backends_page;
 pub mod codex_gallery;
 pub mod companion_page;
 pub mod general_page;
+pub mod interaction_page;
 pub mod portrait_editor;
 pub mod quota_page;
+pub mod widgets;
 
 use crate::icons::{self, Icon};
 use crate::ipc_client::UiClient;
@@ -30,10 +33,14 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../../../../assets/ui-app.png");
 pub(crate) const ALMA_ICON_PNG: &[u8] = include_bytes!("../../../../assets/ui-alma.png");
 pub(crate) const DSH_ICON_PNG: &[u8] = include_bytes!("../../../../assets/ui-dsh.png");
 
+const MAIN_CONTENT_NAME: &str = "pages";
+const SUBVIEW_CONTENT_NAME: &str = "subview";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsPage {
     Backends,
-    Companion,
+    Appearance,
+    Interaction,
     Quota,
     General,
 }
@@ -41,7 +48,8 @@ pub enum SettingsPage {
 impl SettingsPage {
     pub fn from_name(name: &str) -> Self {
         match name.trim().to_ascii_lowercase().as_str() {
-            "companion" | "pet" | "assistant" | "lines" => Self::Companion,
+            "appearance" | "companion" | "pet" => Self::Appearance,
+            "interaction" | "assistant" | "lines" => Self::Interaction,
             "quota" => Self::Quota,
             "general" => Self::General,
             _ => Self::Backends,
@@ -51,7 +59,8 @@ impl SettingsPage {
     pub fn name(self) -> &'static str {
         match self {
             Self::Backends => "backends",
-            Self::Companion => "companion",
+            Self::Appearance => "appearance",
+            Self::Interaction => "interaction",
             Self::Quota => "quota",
             Self::General => "general",
         }
@@ -60,7 +69,8 @@ impl SettingsPage {
     fn label(self) -> String {
         match self {
             Self::Backends => i18n::t("wt.settings.nav_connection"),
-            Self::Companion => i18n::t("wt.settings.nav_companion"),
+            Self::Appearance => i18n::t("wt.settings.nav_pet"),
+            Self::Interaction => i18n::t("wt.settings.nav_interaction"),
             Self::Quota => i18n::t("wt.settings.nav_quota_short"),
             Self::General => i18n::t("wt.settings.nav_general_short"),
         }
@@ -69,13 +79,20 @@ impl SettingsPage {
     fn icon(self) -> Icon {
         match self {
             Self::Backends => Icon::Plug,
-            Self::Companion => Icon::Companion,
+            Self::Appearance => Icon::Companion,
+            Self::Interaction => Icon::Quote,
             Self::Quota => Icon::Gauge,
             Self::General => Icon::Sliders,
         }
     }
 
-    const ALL: [Self; 4] = [Self::Backends, Self::Companion, Self::Quota, Self::General];
+    const ALL: [Self; 5] = [
+        Self::Backends,
+        Self::Appearance,
+        Self::Interaction,
+        Self::Quota,
+        Self::General,
+    ];
 }
 
 pub(crate) fn png_image(bytes: &'static [u8], px: i32) -> Image {
@@ -210,7 +227,9 @@ pub struct SettingsHost {
     app: gtk4::Application,
     client: UiClient,
     window: RefCell<Option<Window>>,
+    content_stack: RefCell<Option<Stack>>,
     stack: RefCell<Option<Stack>>,
+    subview_dirty: RefCell<Option<Rc<Cell<bool>>>>,
     aux_windows: RefCell<Vec<glib::WeakRef<Window>>>,
     current_page: Cell<SettingsPage>,
     saved: Rc<RefCell<Config>>,
@@ -238,7 +257,9 @@ impl SettingsHost {
             app: app.clone(),
             client,
             window: RefCell::new(None),
+            content_stack: RefCell::new(None),
             stack: RefCell::new(None),
+            subview_dirty: RefCell::new(None),
             aux_windows: RefCell::new(Vec::new()),
             current_page: Cell::new(SettingsPage::Backends),
             backends_refresh: RefCell::new(None),
@@ -287,10 +308,82 @@ impl SettingsHost {
         (self.on_activity_changed)();
     }
 
+    pub(crate) fn has_subview(&self) -> bool {
+        self.content_stack
+            .borrow()
+            .as_ref()
+            .and_then(|s| s.visible_child_name())
+            .is_some_and(|name| name == SUBVIEW_CONTENT_NAME)
+    }
+
+    /// 在右侧内容区打开内嵌子视图（如 Petdex 社区、立绘编辑器）。
+    #[allow(dead_code)]
+    pub(crate) fn open_subview(
+        self: &Rc<Self>,
+        widget: &impl IsA<gtk4::Widget>,
+        dirty: Option<Rc<Cell<bool>>>,
+    ) {
+        let Some(content_stack) = self.content_stack.borrow().clone() else {
+            return;
+        };
+        if let Some(old) = content_stack.child_by_name(SUBVIEW_CONTENT_NAME) {
+            content_stack.remove(&old);
+        }
+        content_stack.add_named(widget, Some(SUBVIEW_CONTENT_NAME));
+        *self.subview_dirty.borrow_mut() = dirty;
+        content_stack.set_visible_child_name(SUBVIEW_CONTENT_NAME);
+    }
+
+    /// 退出当前内嵌子视图并回到主页面栈。
+    pub(crate) fn pop_subview(&self) {
+        *self.subview_dirty.borrow_mut() = None;
+        if let Some(content_stack) = self.content_stack.borrow().clone() {
+            content_stack.set_visible_child_name(MAIN_CONTENT_NAME);
+            if let Some(old) = content_stack.child_by_name(SUBVIEW_CONTENT_NAME) {
+                content_stack.remove(&old);
+            }
+        }
+    }
+
+    /// 若当前子视图存在未保存草稿，先弹窗确认；确认放弃或无草稿时执行 `on_proceed`。
+    pub(crate) fn guard_leave(self: &Rc<Self>, on_proceed: impl Fn() + 'static) {
+        let dirty = self.subview_dirty.borrow().clone();
+        let is_dirty = self.has_subview() && dirty.as_ref().is_some_and(|flag| flag.get());
+        if !is_dirty {
+            on_proceed();
+            return;
+        }
+        let Some(win) = self.window.borrow().clone() else {
+            on_proceed();
+            return;
+        };
+        let dialog = gtk4::AlertDialog::builder()
+            .message(i18n::t("wt.portrait.unsaved"))
+            .buttons([
+                i18n::t("wt.portrait.keep_editing"),
+                i18n::t("wt.portrait.discard"),
+            ])
+            .cancel_button(0)
+            .default_button(0)
+            .build();
+        let host = Rc::clone(self);
+        dialog.choose(Some(&win), None::<&gio::Cancellable>, move |result| {
+            if matches!(result, Ok(1)) {
+                if let Some(flag) = dirty.as_ref() {
+                    flag.set(false);
+                }
+                host.pop_subview();
+                on_proceed();
+            }
+        });
+    }
+
     pub fn close(&self) {
         self.backends_refresh.borrow_mut().take();
         self.quota_refresh.borrow_mut().take();
         self.stack.borrow_mut().take();
+        self.content_stack.borrow_mut().take();
+        self.subview_dirty.borrow_mut().take();
         // destroy 和活跃状态回调都会同步重入，先释放借用。
         let window = self.window.take();
         if let Some(win) = window {
@@ -323,13 +416,13 @@ impl SettingsHost {
         self.rebuild_window(page);
     }
 
-    /// 安装、导入或保存宠物后原地重建「桌宠与交互」页，刷新宠物库下拉与当前选择。
+    /// 安装、导入或保存宠物后原地重建「外观」页，刷新宠物画廊与当前选择。
     pub fn refresh_companion(self: &Rc<Self>) {
         let host = Rc::clone(self);
-        glib::idle_add_local_once(move || host.refresh_companion_now());
+        glib::idle_add_local_once(move || host.refresh_appearance_now());
     }
 
-    fn refresh_companion_now(self: &Rc<Self>) {
+    fn refresh_appearance_now(self: &Rc<Self>) {
         let Some(stack) = self.stack.borrow().clone() else {
             return;
         };
@@ -348,12 +441,12 @@ impl SettingsHost {
             saved: self.saved.clone(),
         };
         let page = companion_page::build(&editor, &window);
-        if let Some(old) = stack.child_by_name(SettingsPage::Companion.name()) {
+        if let Some(old) = stack.child_by_name(SettingsPage::Appearance.name()) {
             stack.remove(&old);
         }
-        stack.add_named(&page, Some(SettingsPage::Companion.name()));
-        if self.current_page.get() == SettingsPage::Companion {
-            stack.set_visible_child_name(SettingsPage::Companion.name());
+        stack.add_named(&page, Some(SettingsPage::Appearance.name()));
+        if self.current_page.get() == SettingsPage::Appearance {
+            stack.set_visible_child_name(SettingsPage::Appearance.name());
         }
     }
 
@@ -363,6 +456,7 @@ impl SettingsHost {
         }
         self.backends_refresh.borrow_mut().take();
         self.quota_refresh.borrow_mut().take();
+        self.subview_dirty.borrow_mut().take();
 
         match config::config_path()
             .ok()
@@ -381,15 +475,15 @@ impl SettingsHost {
         let window = Window::builder()
             .application(&self.app)
             .title(i18n::t("wt.settings.window_title"))
-            .default_width(820)
-            .default_height(580)
+            .default_width(880)
+            .default_height(640)
             .build();
-        window.set_size_request(680, 500);
+        window.set_size_request(740, 540);
         window.add_css_class("bg-settings-window");
 
         let root = GtkBox::new(Orientation::Horizontal, 0);
 
-        // 左侧精简平铺侧栏（4 项直达，零单条分组头，固定宽度不随窗口拉宽膨胀）
+        // 左侧精简平铺侧栏（5 项直达，零单条分组头，固定宽度不随窗口拉宽膨胀）
         let sidebar = GtkBox::new(Orientation::Vertical, 4);
         sidebar.add_css_class("bg-settings-sidebar");
         sidebar.set_hexpand(false);
@@ -423,7 +517,8 @@ impl SettingsHost {
 
         let (backends_widget, backends_cb) = backends_page::build(&editor);
         *self.backends_refresh.borrow_mut() = Some(backends_cb);
-        let companion_widget = companion_page::build(&editor, &window);
+        let appearance_widget = companion_page::build(&editor, &window);
+        let interaction_widget = interaction_page::build(&editor, &window);
         let (quota_widget, quota_cb) = quota_page::build(&editor);
         *self.quota_refresh.borrow_mut() = Some(quota_cb);
         let weak_lang = Rc::downgrade(self);
@@ -439,9 +534,19 @@ impl SettingsHost {
         );
 
         stack.add_named(&backends_widget, Some(SettingsPage::Backends.name()));
-        stack.add_named(&companion_widget, Some(SettingsPage::Companion.name()));
+        stack.add_named(&appearance_widget, Some(SettingsPage::Appearance.name()));
+        stack.add_named(&interaction_widget, Some(SettingsPage::Interaction.name()));
         stack.add_named(&quota_widget, Some(SettingsPage::Quota.name()));
         stack.add_named(&general_widget, Some(SettingsPage::General.name()));
+
+        let content_stack = Stack::new();
+        content_stack.set_transition_type(StackTransitionType::Crossfade);
+        content_stack.set_transition_duration(140);
+        content_stack.set_hexpand(true);
+        content_stack.set_vexpand(true);
+        content_stack.add_named(&stack, Some(MAIN_CONTENT_NAME));
+        content_stack.set_visible_child_name(MAIN_CONTENT_NAME);
+        self.content_stack.replace(Some(content_stack.clone()));
 
         let nav_buttons: Rc<RefCell<Vec<(SettingsPage, Button)>>> =
             Rc::new(RefCell::new(Vec::new()));
@@ -462,17 +567,24 @@ impl SettingsHost {
             let all_btns = Rc::clone(&nav_buttons);
             let weak_self = Rc::downgrade(self);
             btn.connect_clicked(move |_| {
-                st.set_visible_child_name(page.name());
-                if let Some(h) = weak_self.upgrade() {
-                    h.current_page.set(page);
-                }
-                for (p, b) in all_btns.borrow().iter() {
-                    if *p == page {
-                        b.add_css_class("is-active");
-                    } else {
-                        b.remove_css_class("is-active");
+                let Some(host) = weak_self.upgrade() else {
+                    return;
+                };
+                let st = st.clone();
+                let all_btns = Rc::clone(&all_btns);
+                let host_nav = Rc::clone(&host);
+                host.guard_leave(move || {
+                    host_nav.pop_subview();
+                    st.set_visible_child_name(page.name());
+                    host_nav.current_page.set(page);
+                    for (p, b) in all_btns.borrow().iter() {
+                        if *p == page {
+                            b.add_css_class("is-active");
+                        } else {
+                            b.remove_css_class("is-active");
+                        }
                     }
-                }
+                });
             });
             nav_buttons.borrow_mut().push((page, btn.clone()));
             sidebar.append(&btn);
@@ -481,11 +593,13 @@ impl SettingsHost {
         stack.set_visible_child_name(initial_page.name());
         root.append(&sidebar);
         let content = GtkBox::new(Orientation::Vertical, 0);
+        content.set_hexpand(true);
+        content.set_vexpand(true);
         if self.banner.parent().is_some() {
             self.banner.unparent();
         }
         content.append(&self.banner);
-        content.append(&stack);
+        content.append(&content_stack);
         root.append(&content);
         window.set_child(Some(&root));
 
@@ -494,9 +608,21 @@ impl SettingsHost {
         key.connect_key_pressed(move |_, keyval, _, mods| {
             let is_ctrl_w = mods.contains(gdk::ModifierType::CONTROL_MASK)
                 && (keyval == gdk::Key::w || keyval == gdk::Key::W);
-            if keyval == gdk::Key::Escape || is_ctrl_w {
+            if keyval == gdk::Key::Escape {
                 if let Some(h) = weak_esc.upgrade() {
-                    h.close();
+                    if h.has_subview() {
+                        let h_pop = Rc::clone(&h);
+                        h.guard_leave(move || h_pop.pop_subview());
+                    } else {
+                        h.close();
+                    }
+                }
+                return glib::Propagation::Stop;
+            }
+            if is_ctrl_w {
+                if let Some(h) = weak_esc.upgrade() {
+                    let h_close = Rc::clone(&h);
+                    h.guard_leave(move || h_close.close());
                 }
                 return glib::Propagation::Stop;
             }
@@ -507,10 +633,22 @@ impl SettingsHost {
         let weak_close = Rc::downgrade(self);
         window.connect_close_request(move |_| {
             if let Some(h) = weak_close.upgrade() {
+                let is_dirty = h.has_subview()
+                    && h.subview_dirty
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|flag| flag.get());
+                if is_dirty {
+                    let h_close = Rc::clone(&h);
+                    h.guard_leave(move || h_close.close());
+                    return glib::Propagation::Stop;
+                }
                 h.backends_refresh.borrow_mut().take();
                 h.quota_refresh.borrow_mut().take();
                 h.window.borrow_mut().take();
                 h.stack.borrow_mut().take();
+                h.content_stack.borrow_mut().take();
+                h.subview_dirty.borrow_mut().take();
                 (h.on_activity_changed)();
             }
             glib::Propagation::Proceed
@@ -528,6 +666,31 @@ mod gtk_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_page_maps_legacy_and_new_names() {
+        assert_eq!(SettingsPage::from_name("backends"), SettingsPage::Backends);
+        assert_eq!(
+            SettingsPage::from_name("appearance"),
+            SettingsPage::Appearance
+        );
+        assert_eq!(
+            SettingsPage::from_name("companion"),
+            SettingsPage::Appearance
+        );
+        assert_eq!(SettingsPage::from_name("pet"), SettingsPage::Appearance);
+        assert_eq!(
+            SettingsPage::from_name("interaction"),
+            SettingsPage::Interaction
+        );
+        assert_eq!(
+            SettingsPage::from_name("assistant"),
+            SettingsPage::Interaction
+        );
+        assert_eq!(SettingsPage::from_name("lines"), SettingsPage::Interaction);
+        assert_eq!(SettingsPage::from_name("quota"), SettingsPage::Quota);
+        assert_eq!(SettingsPage::from_name("general"), SettingsPage::General);
+    }
 
     #[test]
     fn edits_preserve_invalid_documents_and_unrelated_settings() {

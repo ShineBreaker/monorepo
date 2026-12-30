@@ -60,6 +60,13 @@ pub enum Icon {
     Mouse,
     Layers,
     Warning,
+    Plus,
+    Trash,
+    ArrowLeft,
+    Store,
+    Upload,
+    Edit,
+    RotateCcw,
 }
 
 /// 构造一枚按 `size`（逻辑像素）渲染的矢量图标，自动跟随父控件当前 CSS 文字色。
@@ -659,6 +666,89 @@ fn paint(cr: &Context, icon: Icon) {
             let _ = cr.stroke();
             cr.arc(8.0, 11.4, 0.75, 0.0, 2.0 * PI);
             let _ = cr.fill();
+        }
+        Icon::Plus => {
+            cr.move_to(8.0, 3.0);
+            cr.line_to(8.0, 13.0);
+            cr.move_to(3.0, 8.0);
+            cr.line_to(13.0, 8.0);
+            let _ = cr.stroke();
+        }
+        Icon::Trash => {
+            cr.move_to(3.0, 4.4);
+            cr.line_to(13.0, 4.4);
+            cr.move_to(6.0, 4.4);
+            cr.line_to(6.4, 2.6);
+            cr.line_to(9.6, 2.6);
+            cr.line_to(10.0, 4.4);
+            let _ = cr.stroke();
+            cr.move_to(4.2, 4.4);
+            cr.line_to(4.8, 12.6);
+            cr.curve_to(4.9, 13.2, 5.3, 13.6, 6.0, 13.6);
+            cr.line_to(10.0, 13.6);
+            cr.curve_to(10.7, 13.6, 11.1, 13.2, 11.2, 12.6);
+            cr.line_to(11.8, 4.4);
+            let _ = cr.stroke();
+            cr.move_to(6.8, 7.0);
+            cr.line_to(6.8, 11.2);
+            cr.move_to(9.2, 7.0);
+            cr.line_to(9.2, 11.2);
+            let _ = cr.stroke();
+        }
+        Icon::ArrowLeft => {
+            cr.move_to(12.8, 8.0);
+            cr.line_to(3.4, 8.0);
+            cr.move_to(7.2, 4.2);
+            cr.line_to(3.4, 8.0);
+            cr.line_to(7.2, 11.8);
+            let _ = cr.stroke();
+        }
+        Icon::Store => {
+            cr.move_to(2.6, 6.0);
+            cr.line_to(3.8, 2.8);
+            cr.line_to(12.2, 2.8);
+            cr.line_to(13.4, 6.0);
+            cr.close_path();
+            let _ = cr.stroke();
+            cr.move_to(3.4, 6.0);
+            cr.line_to(3.4, 12.6);
+            cr.curve_to(3.4, 13.1, 3.8, 13.4, 4.3, 13.4);
+            cr.line_to(11.7, 13.4);
+            cr.curve_to(12.2, 13.4, 12.6, 13.1, 12.6, 12.6);
+            cr.line_to(12.6, 6.0);
+            let _ = cr.stroke();
+            cr.move_to(6.6, 13.4);
+            cr.line_to(6.6, 9.4);
+            cr.line_to(9.4, 9.4);
+            cr.line_to(9.4, 13.4);
+            let _ = cr.stroke();
+        }
+        Icon::Upload => {
+            cr.move_to(8.0, 10.2);
+            cr.line_to(8.0, 2.8);
+            cr.move_to(4.9, 5.8);
+            cr.line_to(8.0, 2.6);
+            cr.line_to(11.1, 5.8);
+            cr.move_to(3.0, 12.9);
+            cr.line_to(13.0, 12.9);
+            let _ = cr.stroke();
+        }
+        Icon::Edit => {
+            cr.move_to(10.8, 2.6);
+            cr.line_to(13.4, 5.2);
+            cr.line_to(5.8, 12.8);
+            cr.line_to(2.8, 13.2);
+            cr.line_to(3.2, 10.2);
+            cr.close_path();
+            let _ = cr.stroke();
+        }
+        Icon::RotateCcw => {
+            cr.arc(8.0, 8.0, 5.0, -0.75 * PI, 0.85 * PI);
+            let _ = cr.stroke();
+            cr.move_to(3.0, 3.2);
+            cr.line_to(3.2, 6.2);
+            cr.line_to(6.2, 5.8);
+            let _ = cr.stroke();
         }
     }
 }

@@ -9,6 +9,68 @@
 use gtk4::prelude::*;
 use std::cell::OnceCell;
 
+/// 归一化 RGB 颜色（0.0–1.0），供设置中心 Cairo 绘图按明暗主题读取语义色，不在设置源码硬编码十六进制色值。
+#[derive(Clone, Copy, Debug)]
+pub struct Rgb(pub f64, pub f64, pub f64);
+
+#[derive(Clone, Copy, Debug)]
+pub struct CairoPalette {
+    pub dark: bool,
+    pub canvas: Rgb,
+    pub surface: Rgb,
+    pub surface_subtle: Rgb,
+    pub track: Rgb,
+    pub ink: Rgb,
+    pub ink_secondary: Rgb,
+    pub ink_muted: Rgb,
+    pub accent: Rgb,
+    pub accent_ink: Rgb,
+    pub success: Rgb,
+    pub warning: Rgb,
+    pub error: Rgb,
+    pub checker_a: Rgb,
+    pub checker_b: Rgb,
+}
+
+fn parse_hex_rgb(hex: &str) -> Rgb {
+    let h = hex.trim_start_matches('#');
+    let r = u8::from_str_radix(&h[0..2], 16).unwrap_or(0) as f64 / 255.0;
+    let g = u8::from_str_radix(&h[2..4], 16).unwrap_or(0) as f64 / 255.0;
+    let b = u8::from_str_radix(&h[4..6], 16).unwrap_or(0) as f64 / 255.0;
+    Rgb(r, g, b)
+}
+
+/// 返回与当前 GTK 明暗偏好同步的 Cairo 语义调色板。
+pub fn cairo_palette() -> CairoPalette {
+    let dark = gtk4::Settings::default().is_some_and(|s| detect_prefers_dark(&s));
+    let t = if dark { &DARK } else { &LIGHT };
+    CairoPalette {
+        dark,
+        canvas: parse_hex_rgb(t.canvas),
+        surface: parse_hex_rgb(t.surface),
+        surface_subtle: parse_hex_rgb(t.surface_subtle),
+        track: parse_hex_rgb(t.segment_track),
+        ink: parse_hex_rgb(t.ink),
+        ink_secondary: parse_hex_rgb(t.ink_secondary),
+        ink_muted: parse_hex_rgb(t.ink_muted),
+        accent: parse_hex_rgb(t.accent),
+        accent_ink: parse_hex_rgb(t.accent_ink),
+        success: parse_hex_rgb(t.success),
+        warning: parse_hex_rgb(t.warning),
+        error: parse_hex_rgb(t.error),
+        checker_a: if dark {
+            Rgb(0.18, 0.21, 0.26)
+        } else {
+            Rgb(0.92, 0.94, 0.96)
+        },
+        checker_b: if dark {
+            Rgb(0.14, 0.16, 0.20)
+        } else {
+            Rgb(0.86, 0.89, 0.93)
+        },
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Tokens {
     canvas: &'static str,
@@ -264,23 +326,205 @@ button.bg-btn-danger:hover:not(:disabled) {{
     border: none;
     box-shadow: none;
 }}
+.bg-segmented > button,
 .bg-segmented button {{
     background-image: none;
     border: none;
+    border-width: 0;
+    border-color: transparent;
+    outline: none;
     box-shadow: none;
     background-color: transparent;
     color: {ink_secondary};
 }}
+.bg-segmented > button:hover,
 .bg-segmented button:hover {{
     background-image: none;
+    box-shadow: none;
     color: {ink};
 }}
+.bg-segmented > button.is-active,
 .bg-segmented button.is-active {{
     background-image: none;
     border: none;
+    border-width: 0;
+    border-color: transparent;
     background-color: {segment_active};
     color: {ink};
     box-shadow: {pill_shadow};
+}}
+button.bg-mode-card {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {ink};
+}}
+button.bg-mode-card:hover {{
+    background-image: none;
+    background-color: {surface_hover};
+}}
+button.bg-mode-card.is-active {{
+    background-image: none;
+    background-color: {accent_soft};
+    color: {accent_ink};
+    box-shadow: inset 0 0 0 2px {accent_ring};
+}}
+button.bg-pet-tile {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {ink};
+}}
+button.bg-pet-tile:hover {{
+    background-image: none;
+    background-color: {surface_hover};
+}}
+button.bg-pet-tile.is-selected {{
+    background-image: none;
+    background-color: {accent_soft};
+    color: {ink};
+    box-shadow: inset 0 0 0 2px {accent_ring};
+}}
+.bg-pet-check {{
+    background-color: {accent};
+    color: {on_accent};
+}}
+.bg-pet-kind-badge {{
+    background-color: {surface};
+    color: {ink_secondary};
+}}
+button.bg-option-card {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {ink};
+}}
+button.bg-option-card:hover {{
+    background-image: none;
+    background-color: {surface_hover};
+}}
+button.bg-option-card.is-active {{
+    background-image: none;
+    background-color: {accent_soft};
+    color: {ink};
+    box-shadow: inset 0 0 0 2px {accent_ring};
+}}
+button.bg-toggle-chip {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {ink_secondary};
+}}
+button.bg-toggle-chip:hover {{
+    background-image: none;
+    background-color: {surface_hover};
+    color: {ink};
+}}
+button.bg-toggle-chip.is-active {{
+    background-image: none;
+    background-color: {accent_soft};
+    color: {accent_ink};
+    box-shadow: inset 0 0 0 1px {accent_ring};
+}}
+.bg-threshold-chip {{
+    background-color: {surface_subtle};
+    color: {ink};
+}}
+.bg-threshold-chip button {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: transparent;
+    color: {ink_muted};
+}}
+.bg-threshold-chip button:hover {{
+    background-color: {surface_hover};
+    color: {ink};
+}}
+.bg-status-dot.is-ok {{ background-color: {success}; }}
+.bg-status-dot.is-warn {{ background-color: {warning}; }}
+.bg-status-dot.is-err {{ background-color: {error}; }}
+.bg-status-dot.is-muted {{ background-color: {ink_muted}; }}
+.bg-stage-canvas {{
+    background-color: {surface_subtle};
+    border: none;
+}}
+.bg-bubble-preview {{
+    background-color: {surface};
+    color: {ink};
+    box-shadow: {pill_shadow};
+}}
+button.bg-bubble-preview {{
+    background-image: none;
+    border: none;
+    background-color: {surface_subtle};
+    color: {ink};
+}}
+button.bg-bubble-preview:hover {{
+    background-image: none;
+    background-color: {surface_hover};
+}}
+.bg-portrait-slot {{
+    background-color: {surface_subtle};
+    color: {ink};
+    border: none;
+}}
+.bg-portrait-slot:hover {{
+    background-color: {surface_hover};
+}}
+.bg-portrait-slot.is-previewing {{
+    background-color: {accent_soft};
+    box-shadow: inset 0 0 0 2px {accent_ring};
+}}
+.bg-portrait-slot.drag-over {{
+    background-color: {surface_focus};
+    box-shadow: inset 0 0 0 2px {accent};
+}}
+.bg-subview-bar {{
+    background-color: {canvas};
+    border: none;
+}}
+button.bg-quota-row {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {surface_subtle};
+    color: {ink};
+}}
+button.bg-quota-row:hover {{
+    background-image: none;
+    background-color: {surface_hover};
+}}
+button.bg-quota-row.is-active {{
+    background-image: none;
+    background-color: {accent_soft};
+    box-shadow: inset 0 0 0 2px {accent_ring};
+}}
+.bg-bot-pill {{
+    background-color: {surface_subtle};
+    color: {ink};
+}}
+window.bg-settings-window expander > title {{
+    border-radius: 8px;
+    padding: 4px 8px;
+    color: {ink_secondary};
+}}
+window.bg-settings-window expander > title:hover {{
+    background-color: {surface_hover};
+    color: {ink};
+}}
+window.bg-settings-window flowboxchild {{
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+}}
+window.bg-settings-window flowboxchild:selected {{
+    background: transparent;
 }}
 button.bg-chip {{
     background-image: none;
@@ -333,6 +577,11 @@ entry.bg-entry:focus-within,
     background-color: {surface_focus};
     box-shadow: inset 0 0 0 2px {accent_ring};
 }}
+entry.bg-entry.is-error,
+.bg-entry.is-error {{
+    background-color: {error_soft};
+    box-shadow: inset 0 0 0 2px {error};
+}}
 .bg-prompt-scroll {{
     background-color: {surface_subtle};
     border: none;
@@ -348,22 +597,27 @@ entry.bg-entry:focus-within,
     color: {ink};
     caret-color: {accent};
 }}
-switch.bg-switch {{
+switch.bg-switch,
+window.bg-settings-window switch {{
     background-image: none;
     border: none;
     box-shadow: none;
     background-color: {switch_off};
 }}
-switch.bg-switch:hover {{
+switch.bg-switch:hover,
+window.bg-settings-window switch:hover {{
     background-color: {switch_off_hover};
 }}
-switch.bg-switch:checked {{
+switch.bg-switch:checked,
+window.bg-settings-window switch:checked {{
     background-color: {accent};
 }}
-switch.bg-switch:checked:hover {{
+switch.bg-switch:checked:hover,
+window.bg-settings-window switch:checked:hover {{
     background-color: {accent_hover};
 }}
-switch.bg-switch > slider {{
+switch.bg-switch > slider,
+window.bg-settings-window switch > slider {{
     background-image: none;
     border: none;
     box-shadow: none;
@@ -683,18 +937,111 @@ entry.bg-entry,
 .bg-prompt-input {
     font-size: 14px;
 }
-switch.bg-switch {
+switch.bg-switch,
+window.bg-settings-window switch {
     min-width: 42px;
     min-height: 22px;
     padding: 2px;
     border-radius: 999px;
     transition: background-color 140ms ease;
 }
-switch.bg-switch > slider {
+switch.bg-switch > slider,
+window.bg-settings-window switch > slider {
     min-width: 18px;
     min-height: 18px;
     margin: 0;
     border-radius: 999px;
+}
+button.bg-mode-card {
+    border-radius: 12px;
+    padding: 10px 10px 9px 10px;
+    font-size: 13px;
+    font-weight: 700;
+    transition: background-color 120ms ease;
+}
+button.bg-pet-tile {
+    border-radius: 12px;
+    padding: 10px 8px 9px 8px;
+    font-size: 12px;
+    font-weight: 400;
+    transition: background-color 120ms ease;
+}
+button.bg-pet-tile.is-selected {
+    font-weight: 700;
+}
+.bg-pet-check {
+    min-width: 20px;
+    min-height: 20px;
+    border-radius: 999px;
+    padding: 2px;
+}
+.bg-pet-kind-badge {
+    border-radius: 999px;
+    padding: 1px 7px;
+    font-size: 12px;
+    font-weight: 400;
+}
+button.bg-option-card {
+    border-radius: 10px;
+    padding: 10px 12px;
+    transition: background-color 120ms ease;
+}
+button.bg-toggle-chip {
+    min-height: 30px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 400;
+    transition: background-color 120ms ease;
+}
+button.bg-toggle-chip.is-active {
+    font-weight: 700;
+}
+.bg-threshold-chip {
+    min-height: 30px;
+    padding: 2px 4px 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+}
+.bg-threshold-chip button {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    border-radius: 999px;
+}
+.bg-status-dot {
+    min-width: 7px;
+    min-height: 7px;
+    border-radius: 999px;
+}
+.bg-stage-canvas {
+    border-radius: 12px;
+    padding: 12px;
+}
+.bg-bubble-preview {
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 13px;
+}
+.bg-portrait-slot {
+    border-radius: 12px;
+    padding: 8px;
+    transition: background-color 120ms ease;
+}
+.bg-subview-bar {
+    padding: 16px 28px 8px 28px;
+}
+button.bg-quota-row {
+    border-radius: 10px;
+    padding: 8px 12px;
+    transition: background-color 120ms ease;
+}
+.bg-bot-pill {
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 400;
 }
 window.bg-settings-window spinbutton {
     min-height: 36px;

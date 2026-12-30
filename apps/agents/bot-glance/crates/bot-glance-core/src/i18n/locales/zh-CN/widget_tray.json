@@ -383,6 +383,7 @@
   "wt.prompt.placeholder": "给智能体发一条消息，或拖入文件…",
   "wt.settings.nav_connection": "连接",
   "wt.settings.nav_companion": "桌宠与交互",
+  "wt.settings.nav_interaction": "交互与台词",
   "wt.settings.nav_quota_short": "额度提醒",
   "wt.settings.nav_general_short": "通用",
   "wt.settings.layer_overlay_human": "全屏之上",
