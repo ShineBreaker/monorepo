@@ -173,8 +173,15 @@ void NosdTransport::handleError()
     if (m_suppressSocketSignals)
         return;
     emit errorOccurred(m_socket->errorString());
-    if (m_socket->state() == QLocalSocket::UnconnectedState
+    // Qt 6.12 can emit errorOccurred(ServerNotFoundError) synchronously while
+    // the socket is still in ConnectingState.  Any non-connected socket must
+    // leave the pending state, otherwise m_connecting sticks true forever and
+    // the auto-reconnect timer never starts again.
+    if (m_socket->state() != QLocalSocket::ConnectedState
         && (m_socketOpen || m_connecting || m_connected)) {
+        m_suppressSocketSignals = true;
+        m_socket->abort();
+        m_suppressSocketSignals = false;
         dropConnection();
         emit disconnected();
         if (m_autoReconnect && !m_manualDisconnect)

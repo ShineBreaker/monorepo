@@ -208,6 +208,7 @@ private slots:
     void transportHandshakeAndFraming();
     void transportRejectsInvalidFrames();
     void transportAutoReconnectAndManualDisconnect();
+    void transportReconnectsAfterMissingSocket();
     void ringSeriesAndSpectrum();
     void coreProtocolFlow();
     void coreSubscriptionsCallsAndCleanup();
@@ -465,6 +466,33 @@ void TestTransportAndCore::transportAutoReconnectAndManualDisconnect()
     QTRY_VERIFY_WITH_TIMEOUT(!transport.connected(), 1500);
     QTest::qWait(250);
     QCOMPARE(mock.connectionCount(), 3);
+}
+
+void TestTransportAndCore::transportReconnectsAfterMissingSocket()
+{
+    const QString path = uniqueSocketPath();
+    MockDaemon mock;
+    NosdCore core;
+    QSignalSpy errorSpy(&core, &NosdCore::lastErrorChanged);
+    QSignalSpy connectedSpy(&core, &NosdCore::connectedChanged);
+    core.setSocketPath(path);
+    core.acquireTopics({QStringLiteral("late.topic")});
+
+    // 首次连接不存在的 socket：Qt 6.12 会在 ConnectingState 同步发
+    // errorOccurred(ServerNotFoundError)，必须回落出 connecting 并安排重连。
+    QTRY_VERIFY_WITH_TIMEOUT(!core.lastError().isEmpty(), 2000);
+    QTRY_VERIFY_WITH_TIMEOUT(!core.connecting(), 500);
+    QVERIFY(!core.connected());
+    QVERIFY(errorSpy.count() >= 1);
+
+    QTest::qWait(150);
+    QVERIFY(mock.listen(path));
+    QTRY_VERIFY_WITH_TIMEOUT(core.connected(), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(core.daemonVersion() == mock.welcomeVersion, 2000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        hasTopicsMessage(mock, 0, QStringLiteral("sub"), QStringList{QStringLiteral("late.topic")}),
+        2000);
+    QVERIFY(connectedSpy.count() >= 1);
 }
 
 void TestTransportAndCore::coreProtocolFlow()
