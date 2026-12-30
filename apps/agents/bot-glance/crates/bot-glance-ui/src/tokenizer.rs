@@ -117,6 +117,36 @@ pub fn is_han(c: char) -> bool {
     )
 }
 
+/// 词块语义类别：区分普通词块与弱化显示的标点窄块。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TokenKind {
+    Word,
+    Punct,
+}
+
+/// 大爆炸分词/分句产出的单个词块。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WordToken {
+    pub text: String,
+    pub kind: TokenKind,
+}
+
+impl WordToken {
+    pub fn word(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            kind: TokenKind::Word,
+        }
+    }
+
+    pub fn punct(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            kind: TokenKind::Punct,
+        }
+    }
+}
+
 fn is_ascii_token_char(c: char) -> bool {
     c.is_ascii()
         && !c.is_whitespace()
@@ -126,8 +156,44 @@ fn is_ascii_token_char(c: char) -> bool {
         )
 }
 
-fn trim_ascii_token(token: &str) -> &str {
-    token.trim_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?'))
+fn is_ascii_edge_punct(c: char) -> bool {
+    matches!(c, '.' | ',' | ';' | ':' | '!' | '?')
+}
+
+fn split_ascii_token(raw: &str) -> (&str, &str, &str) {
+    let lead_end = if raw.starts_with("./") || raw.starts_with("../") {
+        0
+    } else {
+        raw.find(|c: char| !is_ascii_edge_punct(c))
+            .unwrap_or(raw.len())
+    };
+    let rest = &raw[lead_end..];
+    let trail_start = rest
+        .rfind(|c: char| !is_ascii_edge_punct(c))
+        .map(|idx| idx + rest[idx..].chars().next().map_or(0, char::len_utf8))
+        .unwrap_or(0);
+    (&raw[..lead_end], &rest[..trail_start], &rest[trail_start..])
+}
+
+fn push_punct_run(run: &str, out: &mut Vec<WordToken>) {
+    const MULTI_PUNCTS: &[&str] = &[
+        "...", "……", "——", "---", "--", "->", "=>", "::", "==", "!=", "<=", ">=", "&&", "||",
+    ];
+    let mut rest = run;
+    while !rest.is_empty() {
+        if let Some(atom) = MULTI_PUNCTS.iter().find(|p| rest.starts_with(**p)) {
+            out.push(WordToken::punct(*atom));
+            rest = &rest[atom.len()..];
+            continue;
+        }
+        let Some(ch) = rest.chars().next() else {
+            break;
+        };
+        if !ch.is_whitespace() {
+            out.push(WordToken::punct(ch.to_string()));
+        }
+        rest = &rest[ch.len_utf8()..];
+    }
 }
 
 /// 在静态只读词表里查词（按 UTF-8 字典序二分，O(log N)，零堆分配）。
@@ -241,8 +307,9 @@ fn chinese_tokens(run: &str) -> Vec<String> {
     merged
 }
 
-/// 分词模式：URL/路径/英文标识符整块保留，连续中文由轻量 BiMM 语义切词，跳过空白与孤立标点。
-pub fn segment_words(text: &str) -> Vec<String> {
+/// 分词模式：URL/路径/英文标识符整块保留，连续中文由轻量 BiMM 语义切词，
+/// 同时把标点符号保留为独立 [`TokenKind::Punct`] 窄块（对齐大爆炸流式阅读与局部连选体验）。
+pub fn segment_word_tokens(text: &str) -> Vec<WordToken> {
     let chars: Vec<char> = text.chars().collect();
     let mut tokens = Vec::new();
     let mut index = 0;
@@ -258,7 +325,7 @@ pub fn segment_words(text: &str) -> Vec<String> {
                 index += 1;
             }
             let run: String = chars[start..index].iter().collect();
-            tokens.extend(chinese_tokens(&run));
+            tokens.extend(chinese_tokens(&run).into_iter().map(WordToken::word));
             continue;
         }
         if is_ascii_token_char(c) {
@@ -267,9 +334,13 @@ pub fn segment_words(text: &str) -> Vec<String> {
                 index += 1;
             }
             let raw: String = chars[start..index].iter().collect();
-            let token = trim_ascii_token(&raw);
-            if token.chars().any(|ch| ch.is_alphanumeric()) {
-                tokens.push(token.to_owned());
+            let (leading, core, trailing) = split_ascii_token(&raw);
+            if core.chars().any(|ch| ch.is_alphanumeric()) {
+                push_punct_run(leading, &mut tokens);
+                tokens.push(WordToken::word(core));
+                push_punct_run(trailing, &mut tokens);
+            } else {
+                push_punct_run(&raw, &mut tokens);
             }
             continue;
         }
@@ -278,12 +349,31 @@ pub fn segment_words(text: &str) -> Vec<String> {
             while index < chars.len() && !is_han(chars[index]) && chars[index].is_alphanumeric() {
                 index += 1;
             }
-            tokens.push(chars[start..index].iter().collect());
+            let run: String = chars[start..index].iter().collect();
+            tokens.push(WordToken::word(run));
             continue;
         }
-        index += 1;
+        let start = index;
+        while index < chars.len()
+            && !chars[index].is_whitespace()
+            && !is_han(chars[index])
+            && !is_ascii_token_char(chars[index])
+            && !chars[index].is_alphanumeric()
+        {
+            index += 1;
+        }
+        let run: String = chars[start..index].iter().collect();
+        push_punct_run(&run, &mut tokens);
     }
     tokens
+}
+
+/// 分词模式（文本切片便捷封装）。
+pub fn segment_words(text: &str) -> Vec<String> {
+    segment_word_tokens(text)
+        .into_iter()
+        .map(|t| t.text)
+        .collect()
 }
 
 fn is_sentence_end(c: char) -> bool {
@@ -345,24 +435,94 @@ pub fn segment_sentences(text: &str) -> Vec<String> {
     out
 }
 
-/// 智能拼装：英文/代码块之间补一个空格，含中文的相邻块直连。
-pub fn join_tokens(tokens: &[String]) -> String {
+/// 分句模式（带词块类型封装）。
+pub fn segment_sentence_tokens(text: &str) -> Vec<WordToken> {
+    segment_sentences(text)
+        .into_iter()
+        .map(WordToken::word)
+        .collect()
+}
+
+fn is_cjk_or_fullwidth(c: char) -> bool {
+    is_han(c)
+        || matches!(
+            c as u32,
+            0x3000..=0x30FF | 0xFF00..=0xFFEF
+        )
+        || matches!(c, '…' | '—' | '‘' | '’' | '“' | '”' | '·')
+}
+
+fn needs_space_between(
+    prev_text: &str,
+    prev_kind: TokenKind,
+    next_text: &str,
+    next_kind: TokenKind,
+) -> bool {
+    let (Some(prev), Some(next)) = (prev_text.chars().last(), next_text.chars().next()) else {
+        return false;
+    };
+    if prev.is_whitespace() || next.is_whitespace() {
+        return false;
+    }
+    if is_cjk_or_fullwidth(prev) || is_cjk_or_fullwidth(next) {
+        return false;
+    }
+    if next_kind == TokenKind::Punct {
+        return !matches!(
+            next,
+            ',' | '.' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '(' | '[' | '{' | '\'' | '"'
+        );
+    }
+    if prev_kind == TokenKind::Punct {
+        return !matches!(prev, '(' | '[' | '{' | '`' | '\'' | '"');
+    }
+    true
+}
+
+/// 智能拼装选中词块：全选无损回原（保留原始换行与缩进），局部选择时正确处理中英文与标点空格。
+pub fn join_selected_tokens(tokens: &[WordToken], selected: &[bool], source: &str) -> String {
+    if !tokens.is_empty() && tokens.len() == selected.len() && selected.iter().all(|&s| s) {
+        return source.to_owned();
+    }
     let mut out = String::new();
-    for token in tokens {
-        let token = token.trim();
-        if token.is_empty() {
+    let mut prev: Option<(&str, TokenKind)> = None;
+    for (tok, &is_sel) in tokens.iter().zip(selected.iter()) {
+        if !is_sel {
             continue;
         }
-        if let (Some(previous), Some(next)) = (out.chars().last(), token.chars().next()) {
-            if !is_han(previous)
-                && !is_han(next)
-                && !previous.is_whitespace()
-                && !next.is_whitespace()
-            {
+        let text = tok.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if let Some((prev_text, prev_kind)) = prev {
+            if needs_space_between(prev_text, prev_kind, text, tok.kind) {
                 out.push(' ');
             }
         }
-        out.push_str(token);
+        out.push_str(text);
+        prev = Some((text, tok.kind));
+    }
+    out
+}
+
+/// 智能拼装：英文/代码块之间补一个空格，含中文的相邻块直连。
+pub fn join_tokens(tokens: &[String]) -> String {
+    let wrapped: Vec<WordToken> = tokens.iter().cloned().map(WordToken::word).collect();
+    let selected = vec![true; wrapped.len()];
+    let mut out = String::new();
+    let mut prev: Option<(&str, TokenKind)> = None;
+    for (tok, _) in wrapped.iter().zip(selected.iter()) {
+        let text = tok.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if let Some((prev_text, prev_kind)) = prev {
+            if needs_space_between(prev_text, prev_kind, text, tok.kind) {
+                out.push(' ');
+            }
+        }
+        out.push_str(text);
+        prev = Some((text, tok.kind));
     }
     out
 }
@@ -408,6 +568,7 @@ static LEXICON: &[&str] = &[
     "两个",
     "两点",
     "中午",
+    "中心",
     "中文",
     "中键",
     "为什么",
@@ -510,6 +671,7 @@ static LEXICON: &[&str] = &[
     "列表",
     "刚刚",
     "创建",
+    "删掉",
     "删除",
     "判断",
     "刷新",
@@ -570,6 +732,7 @@ static LEXICON: &[&str] = &[
     "变量",
     "句子",
     "另外",
+    "只能",
     "可以",
     "可用",
     "可能",
@@ -1061,6 +1224,7 @@ static LEXICON: &[&str] = &[
     "过滤",
     "运行",
     "还是",
+    "还要",
     "这是",
     "进度",
     "进度条",
@@ -1193,5 +1357,63 @@ mod tests {
             join_tokens(&["Hello".into(), "world".into(), "你好".into(), "世界".into()]),
             "Hello world你好世界"
         );
+    }
+
+    #[test]
+    fn preserves_punctuation_tokens_and_joins_subsets_naturally() {
+        let tokens = segment_word_tokens("1. 气泡错乱 (07c965d4)，Hello, world!");
+        assert!(tokens.contains(&WordToken::word("1")), "{tokens:?}");
+        assert!(tokens.contains(&WordToken::punct(".")), "{tokens:?}");
+        assert!(tokens.contains(&WordToken::punct("(")), "{tokens:?}");
+        assert!(tokens.contains(&WordToken::word("07c965d4")), "{tokens:?}");
+        assert!(tokens.contains(&WordToken::punct(")")), "{tokens:?}");
+        assert!(tokens.contains(&WordToken::punct("，")), "{tokens:?}");
+        assert!(tokens.contains(&WordToken::punct(",")), "{tokens:?}");
+        assert!(tokens.contains(&WordToken::punct("!")), "{tokens:?}");
+
+        let sample = vec![
+            WordToken::word("Hello"),
+            WordToken::punct(","),
+            WordToken::word("world"),
+            WordToken::punct("!"),
+        ];
+        assert_eq!(
+            join_selected_tokens(&sample, &[true, true, true, false], "src"),
+            "Hello, world"
+        );
+
+        let parens = vec![
+            WordToken::punct("("),
+            WordToken::word("07c965d4"),
+            WordToken::punct(")"),
+        ];
+        assert_eq!(
+            join_selected_tokens(&parens, &[true, true, true], "src"),
+            "src"
+        );
+        assert_eq!(
+            join_selected_tokens(
+                &[
+                    WordToken::word("prefix"),
+                    WordToken::punct("("),
+                    WordToken::word("07c965d4"),
+                    WordToken::punct(")"),
+                ],
+                &[false, true, true, true],
+                "src"
+            ),
+            "(07c965d4)"
+        );
+
+        let rel_path = segment_word_tokens("运行 ./scripts/check.sh 和 v1.2.3.");
+        assert!(
+            rel_path.contains(&WordToken::word("./scripts/check.sh")),
+            "{rel_path:?}"
+        );
+        assert!(
+            rel_path.contains(&WordToken::word("v1.2.3")),
+            "{rel_path:?}"
+        );
+        assert_eq!(rel_path.last(), Some(&WordToken::punct(".")));
     }
 }

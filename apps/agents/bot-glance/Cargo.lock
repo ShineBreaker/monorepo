@@ -238,6 +238,9 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

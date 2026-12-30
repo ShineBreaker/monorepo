@@ -80,6 +80,12 @@ struct Tokens {
     surface_subtle: &'static str,
     surface_hover: &'static str,
     surface_focus: &'static str,
+    token_well: &'static str,
+    token_bg: &'static str,
+    token_hover: &'static str,
+    token_shadow: &'static str,
+    token_punct_bg: &'static str,
+    token_punct_hover: &'static str,
     card_shadow: &'static str,
     pill_shadow: &'static str,
     popup_shadow: &'static str,
@@ -117,6 +123,12 @@ const LIGHT: Tokens = Tokens {
     surface_subtle: "#e8ecf2",
     surface_hover: "#dde3ec",
     surface_focus: "#e4e9f1",
+    token_well: "#e8ecf2",
+    token_bg: "#ffffff",
+    token_hover: "#f4f6f9",
+    token_shadow: "0 1px 2px alpha(#0f172a, 0.08)",
+    token_punct_bg: "#d6dce6",
+    token_punct_hover: "#cad2df",
     card_shadow: "0 1px 3px alpha(#0f172a, 0.05), 0 1px 2px alpha(#0f172a, 0.03)",
     pill_shadow: "0 1px 3px alpha(#0f172a, 0.08)",
     popup_shadow: "0 3px 8px alpha(#0f172a, 0.14), 0 1px 3px alpha(#0f172a, 0.06)",
@@ -154,6 +166,12 @@ const DARK: Tokens = Tokens {
     surface_subtle: "#2a303c",
     surface_hover: "#333a48",
     surface_focus: "#2e3645",
+    token_well: "#161a21",
+    token_bg: "#2a303c",
+    token_hover: "#333a48",
+    token_shadow: "none",
+    token_punct_bg: "#20252e",
+    token_punct_hover: "#2b313e",
     card_shadow: "none",
     pill_shadow: "none",
     popup_shadow: "0 3px 8px alpha(#000000, 0.22), 0 1px 3px alpha(#000000, 0.12)",
@@ -533,28 +551,47 @@ button.bg-chip {{
     background-color: {surface_subtle};
     color: {ink};
 }}
-flowbox.bg-token-flow {{
-    background-color: {surface_subtle};
+scrolledwindow.bg-token-scroll {{
+    background-color: {token_well};
+    border: none;
+    box-shadow: none;
+}}
+wrapbox.bg-token-flow {{
+    background-color: transparent;
 }}
 button.bg-token {{
     background-image: none;
     border: none;
-    box-shadow: none;
-    background-color: {surface};
+    box-shadow: {token_shadow};
+    background-color: {token_bg};
     color: {ink};
 }}
 button.bg-token:hover {{
     background-image: none;
-    background-color: {surface_hover};
+    background-color: {token_hover};
 }}
-button.bg-token.is-selected {{
+button.bg-token.is-punct {{
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    background-color: {token_punct_bg};
+    color: {ink_secondary};
+}}
+button.bg-token.is-punct:hover {{
+    background-image: none;
+    background-color: {token_punct_hover};
+    color: {ink};
+}}
+button.bg-token.is-selected,
+button.bg-token.is-punct.is-selected {{
     background-image: none;
     border: none;
     box-shadow: none;
     background-color: {accent};
     color: {on_accent};
 }}
-button.bg-token.is-selected:hover {{
+button.bg-token.is-selected:hover,
+button.bg-token.is-punct.is-selected:hover {{
     background-image: none;
     background-color: {accent_hover};
     color: {on_accent};
@@ -767,6 +804,12 @@ window button.bg-menu-row:focus-visible {{
         surface_subtle = t.surface_subtle,
         surface_hover = t.surface_hover,
         surface_focus = t.surface_focus,
+        token_well = t.token_well,
+        token_bg = t.token_bg,
+        token_hover = t.token_hover,
+        token_shadow = t.token_shadow,
+        token_punct_bg = t.token_punct_bg,
+        token_punct_hover = t.token_punct_hover,
         card_shadow = t.card_shadow,
         pill_shadow = t.pill_shadow,
         popup_shadow = t.popup_shadow,
@@ -942,19 +985,30 @@ button.bg-chip {
 button.bg-chip.is-selected {
     font-weight: 700;
 }
-flowbox.bg-token-flow {
-    padding: 8px;
+scrolledwindow.bg-token-scroll {
     border-radius: 10px;
 }
+wrapbox.bg-token-flow {
+    padding: 8px;
+}
 button.bg-token {
-    min-height: 30px;
+    min-width: 0;
+    min-height: 26px;
     padding: 4px 9px;
-    border-radius: 7px;
+    border-radius: 6px;
     font-size: 14px;
     font-weight: 400;
+    transition: background-color 100ms ease;
+}
+button.bg-token.is-punct {
+    min-width: 22px;
+    padding: 4px 4px;
+}
+button.bg-token.is-sentence {
+    padding: 6px 10px;
 }
 button.bg-token.is-selected {
-    font-weight: 700;
+    font-weight: 400;
 }
 .bg-route-pill {
     min-height: 30px;
@@ -1295,6 +1349,14 @@ mod tests {
             for (pair, ratio) in [
                 ("ink/surface", contrast(parse_hex(t.ink), surface)),
                 ("ink/subtle", contrast(parse_hex(t.ink), subtle)),
+                (
+                    "ink/token_bg",
+                    contrast(parse_hex(t.ink), parse_hex(t.token_bg)),
+                ),
+                (
+                    "ink_secondary/token_punct_bg",
+                    contrast(parse_hex(t.ink_secondary), parse_hex(t.token_punct_bg)),
+                ),
                 (
                     "ink_secondary/surface",
                     contrast(parse_hex(t.ink_secondary), surface),

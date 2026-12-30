@@ -67,6 +67,7 @@
   "wt.bigbang.action_polish": "Polish",
   "wt.bigbang.action_prompt": "{action}:\n{text}",
   "wt.bigbang.empty": "No text available",
+  "wt.bigbang.clipboard_non_text": "Latest clipboard item is not text",
   "wt.prompt.target_auto": "Auto · most recent",
   "wt.prompt.target_bot": "{backend} · {bot}",
   "wt.prompt.target_pick_tooltip": "Choose target bot",

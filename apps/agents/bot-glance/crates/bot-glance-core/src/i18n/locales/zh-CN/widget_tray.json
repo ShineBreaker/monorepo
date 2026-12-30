@@ -67,6 +67,7 @@
   "wt.bigbang.action_polish": "润色",
   "wt.bigbang.action_prompt": "{action}：\n{text}",
   "wt.bigbang.empty": "没有可用文本",
+  "wt.bigbang.clipboard_non_text": "剪贴板最新内容不是文字",
   "wt.prompt.target_auto": "自动 · 最近活跃",
   "wt.prompt.target_bot": "{backend} · {bot}",
   "wt.prompt.target_pick_tooltip": "选择目标 Bot",

@@ -5,6 +5,7 @@
 //! 使用软件渲染；所有窗口关闭且素材下载完成后，空闲 5 秒退出。GTK 的间接动态依赖取决于发行版。
 
 pub mod big_bang;
+pub mod clipboard;
 pub mod displays;
 pub mod download;
 pub mod icons;
@@ -16,6 +17,7 @@ pub mod settings;
 pub mod style;
 pub mod toast;
 pub mod tokenizer;
+pub mod wrap_layout;
 
 use crate::big_bang::BigBangHost;
 use crate::ipc_client::UiClient;
