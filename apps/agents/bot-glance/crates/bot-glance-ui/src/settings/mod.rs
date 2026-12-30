@@ -230,6 +230,7 @@ pub struct SettingsHost {
     content_stack: RefCell<Option<Stack>>,
     stack: RefCell<Option<Stack>>,
     subview_dirty: RefCell<Option<Rc<Cell<bool>>>>,
+    subview_save: RefCell<Option<Rc<dyn Fn()>>>,
     aux_windows: RefCell<Vec<glib::WeakRef<Window>>>,
     current_page: Cell<SettingsPage>,
     saved: Rc<RefCell<Config>>,
@@ -260,6 +261,7 @@ impl SettingsHost {
             content_stack: RefCell::new(None),
             stack: RefCell::new(None),
             subview_dirty: RefCell::new(None),
+            subview_save: RefCell::new(None),
             aux_windows: RefCell::new(Vec::new()),
             current_page: Cell::new(SettingsPage::Backends),
             backends_refresh: RefCell::new(None),
@@ -317,11 +319,11 @@ impl SettingsHost {
     }
 
     /// 在右侧内容区打开内嵌子视图（如 Petdex 社区、立绘编辑器）。
-    #[allow(dead_code)]
     pub(crate) fn open_subview(
         self: &Rc<Self>,
         widget: &impl IsA<gtk4::Widget>,
         dirty: Option<Rc<Cell<bool>>>,
+        on_save: Option<Rc<dyn Fn()>>,
     ) {
         let Some(content_stack) = self.content_stack.borrow().clone() else {
             return;
@@ -331,12 +333,14 @@ impl SettingsHost {
         }
         content_stack.add_named(widget, Some(SUBVIEW_CONTENT_NAME));
         *self.subview_dirty.borrow_mut() = dirty;
+        *self.subview_save.borrow_mut() = on_save;
         content_stack.set_visible_child_name(SUBVIEW_CONTENT_NAME);
     }
 
     /// 退出当前内嵌子视图并回到主页面栈。
     pub(crate) fn pop_subview(&self) {
         *self.subview_dirty.borrow_mut() = None;
+        *self.subview_save.borrow_mut() = None;
         if let Some(content_stack) = self.content_stack.borrow().clone() {
             content_stack.set_visible_child_name(MAIN_CONTENT_NAME);
             if let Some(old) = content_stack.child_by_name(SUBVIEW_CONTENT_NAME) {
@@ -384,6 +388,7 @@ impl SettingsHost {
         self.stack.borrow_mut().take();
         self.content_stack.borrow_mut().take();
         self.subview_dirty.borrow_mut().take();
+        self.subview_save.borrow_mut().take();
         // destroy 和活跃状态回调都会同步重入，先释放借用。
         let window = self.window.take();
         if let Some(win) = window {
@@ -625,6 +630,18 @@ impl SettingsHost {
                     h.guard_leave(move || h_close.close());
                 }
                 return glib::Propagation::Stop;
+            }
+            let is_ctrl_s = mods.contains(gdk::ModifierType::CONTROL_MASK)
+                && (keyval == gdk::Key::s || keyval == gdk::Key::S);
+            if is_ctrl_s {
+                if let Some(h) = weak_esc.upgrade() {
+                    if h.has_subview() {
+                        if let Some(save) = h.subview_save.borrow().clone() {
+                            save();
+                            return glib::Propagation::Stop;
+                        }
+                    }
+                }
             }
             glib::Propagation::Proceed
         });

@@ -492,5 +492,11 @@
   "wt.settings.widget_icon_choose": "Choose icon…",
   "wt.settings.widget_icon_reset": "Reset default",
   "wt.settings.widget_preview_caption": "{size} px · {opacity}%",
-  "wt.settings.back_to_appearance": "Back to appearance"
+  "wt.settings.back_to_appearance": "Back to appearance",
+  "wt.pet.ms_value": "{ms} ms",
+  "wt.pet.secs_value": "{secs} s",
+  "wt.pet.secs_decimal": "{secs} s",
+  "wt.settings.off_short": "Off",
+  "wt.portrait.replace_tooltip": "Replace image",
+  "wt.portrait.clear_tooltip": "Clear image"
 }

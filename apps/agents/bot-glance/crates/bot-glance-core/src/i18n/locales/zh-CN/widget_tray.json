@@ -492,5 +492,11 @@
   "wt.settings.widget_icon_choose": "选择图标…",
   "wt.settings.widget_icon_reset": "恢复默认",
   "wt.settings.widget_preview_caption": "{size} px · {opacity}%",
-  "wt.settings.back_to_appearance": "返回外观"
+  "wt.settings.back_to_appearance": "返回外观",
+  "wt.pet.ms_value": "{ms} ms",
+  "wt.pet.secs_value": "{secs} 秒",
+  "wt.pet.secs_decimal": "{secs} 秒",
+  "wt.settings.off_short": "关闭",
+  "wt.portrait.replace_tooltip": "更换图片",
+  "wt.portrait.clear_tooltip": "清除图片"
 }
