@@ -27,7 +27,7 @@ use serde_json::{Map, Value};
 use crate::hub::Hub;
 use crate::rpc::{error_reply, ok_reply};
 
-use super::migrations::{self, MigrationOptions, MigrationReport};
+use super::migrations::{self, MigrationReport};
 use super::{json_to_protocol, protocol_to_json};
 
 /// 配置状态主题。
@@ -194,7 +194,6 @@ impl ConfigStore {
         &self,
         data: Option<&Value>,
         persist: bool,
-        options: &MigrationOptions,
     ) -> Result<(Value, MigrationReport), String> {
         if let Some(value) = data {
             if !value.is_object() {
@@ -206,7 +205,7 @@ impl ConfigStore {
             Some(value) => value.clone(),
             None => self.lock_state().data.clone(),
         };
-        let report = migrations::migrate_value_with_options(&mut next, options);
+        let report = migrations::migrate_value(&mut next);
         if persist {
             if !next.is_object() {
                 return Err("migrated settings must be a JSON object".to_owned());
@@ -479,13 +478,7 @@ impl ConfigStore {
                     None => None,
                 };
                 let persist = optional_bool(&args, "persist")?;
-                let options = MigrationOptions {
-                    drop_legacy_plugins_and_compositors: optional_bool(
-                        &args,
-                        "drop_legacy_plugins_and_compositors",
-                    )?,
-                };
-                let (migrated, report) = store.migrate(data.as_ref(), persist, &options)?;
+                let (migrated, report) = store.migrate(data.as_ref(), persist)?;
                 let mut payload = Map::new();
                 payload.insert("data".to_owned(), migrated);
                 payload.insert("migrationReport".to_owned(), report.to_json_value());

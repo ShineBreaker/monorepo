@@ -1,7 +1,9 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import qs.Commons
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Widgets
 
@@ -43,7 +45,7 @@ ColumnLayout {
       checked: Settings.data.appLauncher.autoPasteClipboard
       onToggled: checked => Settings.data.appLauncher.autoPasteClipboard = checked
       defaultValue: Settings.getDefaultValue("appLauncher.autoPasteClipboard")
-      visible: Settings.data.appLauncher.enableClipboardHistory && ProgramCheckerService.wtypeAvailable
+      visible: Settings.data.appLauncher.enableClipboardHistory && HardwareUi.hostWtypeAvailable(NosdCore.topic("hardware.host").data)
     }
 
     NToggle {

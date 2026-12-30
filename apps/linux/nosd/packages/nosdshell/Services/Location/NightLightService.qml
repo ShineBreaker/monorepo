@@ -28,10 +28,13 @@ Singleton {
 
   // Manual schedule tracking
   property bool _manualNightPhase: false
+  // hardware.host 首次快照到达后只判定一次 wlsunset 可用性。
+  property bool _wlsunsetProbed: false
 
   // Kill any stale wlsunset processes on startup to prevent issues after shell restart
   Component.onCompleted: {
     killStaleProcess.running = true;
+    root.probeWlsunsetAvailability();
   }
 
   Process {
@@ -239,6 +242,26 @@ Singleton {
           root._hadCoordinates = false;
         }
       });
+    }
+  }
+
+  Connections {
+    target: NosdCore.topic("hardware.host")
+    function onRevChanged() {
+      root.probeWlsunsetAvailability();
+    }
+  }
+
+  function probeWlsunsetAvailability() {
+    if (root._wlsunsetProbed)
+      return;
+    const host = NosdCore.topic("hardware.host").data;
+    if (!host || host.isReady !== true || typeof host.wlsunsetAvailable !== "boolean")
+      return;
+    root._wlsunsetProbed = true;
+    if (!host.wlsunsetAvailable && Settings.data.nightLight.enabled) {
+      Logger.i("NightLight", "wlsunset unavailable, disabling night light");
+      Settings.data.nightLight.enabled = false;
     }
   }
 

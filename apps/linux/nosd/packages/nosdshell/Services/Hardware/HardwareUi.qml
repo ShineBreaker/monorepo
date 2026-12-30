@@ -50,6 +50,30 @@ Singleton {
     return Number(host.uptimeSeconds || 0);
   }
 
+  // hardware.host 快照的宿主工具与客户端探测。
+  function hostWlsunsetAvailable(host) {
+    return !!host && host.wlsunsetAvailable === true;
+  }
+
+  function hostGnomeCalendarAvailable(host) {
+    return !!host && host.gnomeCalendarAvailable === true;
+  }
+
+  function hostWtypeAvailable(host) {
+    return !!host && host.wtypeAvailable === true;
+  }
+
+  function hostClientNames(list) {
+    if (!list)
+      return [];
+    if (Array.isArray(list))
+      return list;
+    const out = [];
+    for (let i = 0; i < (list.length || 0); i++)
+      out.push(list[i]);
+    return out;
+  }
+
   // --------------------------------------------------------- power profile
 
   function powerProfileName(profile, available) {

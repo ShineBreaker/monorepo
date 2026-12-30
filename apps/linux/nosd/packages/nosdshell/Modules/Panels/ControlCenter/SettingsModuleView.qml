@@ -19,7 +19,6 @@ import qs.Modules.Panels.Settings.Tabs.Launcher
 import qs.Modules.Panels.Settings.Tabs.LockScreen
 import qs.Modules.Panels.Settings.Tabs.Notifications
 import qs.Modules.Panels.Settings.Tabs.Osd
-import qs.Modules.Panels.Settings.Tabs.Plugins
 import qs.Modules.Panels.Settings.Tabs.Region
 import qs.Modules.Panels.Settings.Tabs.SessionMenu
 import qs.Modules.Panels.Settings.Tabs.SystemMonitor
@@ -528,8 +527,6 @@ Item {
       return connectionsTab;
     case SettingsPanel.Tab.Notifications:
       return notificationsTab;
-    case SettingsPanel.Tab.Plugins:
-      return pluginsTab;
     case SettingsPanel.Tab.SessionMenu:
       return sessionMenuTab;
     case SettingsPanel.Tab.System:
@@ -1286,10 +1283,6 @@ Item {
   Component {
     id: notificationsTab
     NotificationsTab {}
-  }
-  Component {
-    id: pluginsTab
-    PluginsTab {}
   }
   Component {
     id: sessionMenuTab

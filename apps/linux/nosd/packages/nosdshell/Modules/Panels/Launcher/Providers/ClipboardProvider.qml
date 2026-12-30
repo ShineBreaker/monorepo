@@ -2,7 +2,6 @@ import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Plugins
 
 Item {
   id: root

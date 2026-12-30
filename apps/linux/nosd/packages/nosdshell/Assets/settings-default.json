@@ -1,5 +1,5 @@
 {
-  "settingsVersion": 86,
+  "settingsVersion": 87,
   "bar": {
     "enabled": false,
     "barType": "simple",
@@ -394,7 +394,7 @@
         "id": "SessionMenu"
       },
       {
-        "id": "plugin:usb-drive-manager"
+        "id": "UsbDrive"
       },
       {
         "id": "Trash"
@@ -577,10 +577,6 @@
     "startup": "",
     "session": "",
     "colorGeneration": ""
-  },
-  "plugins": {
-    "autoUpdate": false,
-    "notifyUpdates": true
   },
   "idle": {
     "enabled": false,

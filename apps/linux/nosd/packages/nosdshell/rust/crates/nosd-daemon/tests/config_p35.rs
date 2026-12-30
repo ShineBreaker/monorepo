@@ -10,8 +10,7 @@ use nosd_daemon::config::i18n::{
     available_languages, determine_fast_language, strip_script, I18nStore, TOPIC_I18N_STATE,
 };
 use nosd_daemon::config::migrations::{
-    latest_version, migrate_value, migrate_value_with_options, Migration87, MigrationOptions,
-    MigrationReport, LATEST_VERSION, LEGACY_CLEANUP_VERSION, MIGRATION_VERSIONS,
+    latest_version, migrate_value, MigrationReport, LATEST_VERSION, MIGRATION_VERSIONS,
 };
 use nosd_daemon::config::store::{
     resolve_settings_path, ConfigStore, TOPIC_CONFIG_STATE,
@@ -205,17 +204,17 @@ fn full_v26_fixture() -> Value {
 
 #[test]
 fn v26_full_upgrade_chain_covers_all_migrations() {
-    assert_eq!(latest_version(), 86);
-    assert_eq!(LATEST_VERSION, 86);
-    assert_eq!(MIGRATION_VERSIONS.len(), 52);
-    assert_eq!(MIGRATION_VERSIONS.iter().copied().max(), Some(86));
+    assert_eq!(latest_version(), 87);
+    assert_eq!(LATEST_VERSION, 87);
+    assert_eq!(MIGRATION_VERSIONS.len(), 53);
+    assert_eq!(MIGRATION_VERSIONS.iter().copied().max(), Some(87));
 
     let mut settings = full_v26_fixture();
     let original = settings.clone();
     let report = migrate_value(&mut settings);
 
     assert_eq!(report.from_version, 26);
-    assert_eq!(report.to_version, 86);
+    assert_eq!(report.to_version, 87);
     assert_eq!(report.applied_versions, migrations_from_26());
     assert_eq!(
         report.warnings.len(),
@@ -230,7 +229,7 @@ fn v26_full_upgrade_chain_covers_all_migrations() {
             report.warnings
         );
     }
-    assert_eq!(settings["settingsVersion"], json!(86));
+    assert_eq!(settings["settingsVersion"], json!(87));
 
     // v27 + v64 + v72
     assert_eq!(
@@ -324,7 +323,8 @@ fn v26_full_upgrade_chain_covers_all_migrations() {
         .iter()
         .map(|entry| entry["id"].as_str().unwrap())
         .collect();
-    assert_eq!(active, vec!["gtk", "niri", "hyprland"]);
+    // v87 移除废弃合成器 hyprland 的模板条目
+    assert_eq!(active, vec!["gtk", "niri"]);
 
     // v37 controlCenter shortcuts + v55 openAtMouse + v82/83
     assert_eq!(
@@ -437,7 +437,7 @@ fn v26_full_upgrade_chain_covers_all_migrations() {
             "Workspace",
             "Network",
             "PerformanceMode",
-            "plugin:usb-drive-manager"
+            "UsbDrive"
         ]
     );
 
@@ -477,11 +477,11 @@ fn v26_full_upgrade_chain_covers_all_migrations() {
     assert!(settings["location"].get("weatherMascotAlways").is_none());
     assert!(settings["location"].get("showCalendarWeather").is_none());
 
-    // 幂等性：已到 86 后再迁移不产生任何变化
+    // 幂等性：已到 87 后再迁移不产生任何变化
     let snapshot = settings.clone();
     let again = migrate_value(&mut settings);
-    assert_eq!(again.from_version, 86);
-    assert_eq!(again.to_version, 86);
+    assert_eq!(again.from_version, 87);
+    assert_eq!(again.to_version, 87);
     assert!(again.applied_versions.is_empty());
     assert!(again.warnings.is_empty());
     assert_eq!(settings, snapshot);
@@ -496,14 +496,14 @@ fn snapshot_v32_moves_enable_nvidia_gpu() {
     });
     let report = migrate_value(&mut settings);
     assert_eq!(report.from_version, 31);
-    assert_eq!(report.to_version, 86);
+    assert_eq!(report.to_version, 87);
     assert_eq!(report.applied_versions.first(), Some(&32));
     assert_eq!(
         settings["systemMonitor"]["enableDgpuMonitoring"],
         json!(true)
     );
     assert_eq!(settings["systemMonitor"]["enableNvidiaGpu"], json!(true));
-    assert_eq!(settings["settingsVersion"], json!(86));
+    assert_eq!(settings["settingsVersion"], json!(87));
     assert_eq!(settings["keep"]["x"], json!(1));
 }
 
@@ -776,23 +776,23 @@ fn migration86_removes_clipboard_watch_command_keys() {
     });
     let report = migrate_value(&mut settings);
     assert_eq!(report.from_version, 85);
-    assert_eq!(report.to_version, 86);
-    assert_eq!(report.applied_versions, vec![86]);
-    assert_eq!(settings["settingsVersion"], json!(86));
+    assert_eq!(report.to_version, 87);
+    assert_eq!(report.applied_versions, vec![86, 87]);
+    assert_eq!(settings["settingsVersion"], json!(87));
     assert_eq!(settings["appLauncher"], json!({"mode": "fullscreen"}));
     assert_eq!(settings["keep"], json!(1));
 
     // 缺失 appLauncher 时也推进版本且不 panic。
     let mut minimal = json!({"settingsVersion": 85});
     let report = migrate_value(&mut minimal);
-    assert_eq!(report.to_version, 86);
-    assert_eq!(minimal["settingsVersion"], json!(86));
+    assert_eq!(report.to_version, 87);
+    assert_eq!(minimal["settingsVersion"], json!(87));
 }
 
 #[test]
-fn v86_is_idempotent_and_untouched() {
+fn v87_is_idempotent_and_untouched() {
     let fixture = json!({
-        "settingsVersion": 86,
+        "settingsVersion": 87,
         "ui": { "settingsPanelMode": "attached" },
         "bar": { "barType": "floating", "floating": false },
         "dock": { "plugins": [{ "id": "Trash" }] },
@@ -800,8 +800,8 @@ fn v86_is_idempotent_and_untouched() {
     });
     let mut settings = fixture.clone();
     let report = migrate_value(&mut settings);
-    assert_eq!(report.from_version, 86);
-    assert_eq!(report.to_version, 86);
+    assert_eq!(report.from_version, 87);
+    assert_eq!(report.to_version, 87);
     assert!(report.applied_versions.is_empty());
     assert!(report.warnings.is_empty());
     assert_eq!(settings, fixture);
@@ -817,10 +817,10 @@ fn empty_object_upgrades_to_latest() {
     let mut settings = json!({});
     let report = migrate_value(&mut settings);
     assert_eq!(report.from_version, 0);
-    assert_eq!(report.to_version, 86);
+    assert_eq!(report.to_version, 87);
     assert_eq!(report.applied_versions, migrations_from_26());
     assert_eq!(report.warnings.len(), 5);
-    assert_eq!(settings["settingsVersion"], json!(86));
+    assert_eq!(settings["settingsVersion"], json!(87));
     assert_eq!(settings["ui"]["settingsPanelMode"], json!("controlCenter"));
     assert_eq!(settings["bar"]["barType"], json!("simple"));
     assert_eq!(settings["bar"]["floating"], json!(false));
@@ -858,13 +858,13 @@ fn malformed_fields_are_tolerated_without_panicking() {
     });
     let report = migrate_value(&mut settings);
     assert_eq!(report.from_version, 0);
-    assert_eq!(report.to_version, 86);
+    assert_eq!(report.to_version, 87);
     assert_eq!(report.applied_versions, migrations_from_26());
     assert!(report
         .warnings
         .iter()
         .any(|warning| warning.contains("invalid settingsVersion")));
-    assert_eq!(settings["settingsVersion"], json!(86));
+    assert_eq!(settings["settingsVersion"], json!(87));
     assert_eq!(settings["keep"]["x"], json!(1));
     assert_eq!(settings["ui"]["settingsPanelMode"], json!("controlCenter"));
     assert_eq!(settings["notifications"]["doNotDisturb"], json!(false));
@@ -890,10 +890,10 @@ fn migrate_value_rejects_non_object_root() {
 }
 
 #[test]
-fn migration87_cleans_3b_legacy_plugins_and_compositors_only_when_requested() {
-    assert_eq!(LEGACY_CLEANUP_VERSION, 87);
+fn migration87_replaces_plugins_and_cleans_legacy_config_from_v86() {
     let fixture = json!({
         "settingsVersion": 86,
+        "plugins": { "autoUpdate": true, "notifyUpdates": true },
         "bar": {
             "widgets": {
                 "left": [
@@ -901,9 +901,19 @@ fn migration87_cleans_3b_legacy_plugins_and_compositors_only_when_requested() {
                     { "id": "Network" },
                     { "id": "plugin:usb-drive-manager" }
                 ],
-                "center": [],
+                "center": [
+                    { "id": "UsbDrive" },
+                    { "id": "plugin:usb-drive-manager" }
+                ],
                 "right": []
-            }
+            },
+            "screenOverrides": [{
+                "name": "DP-1",
+                "widgets": {
+                    "left": [{ "id": "plugin:usb-drive-manager" }],
+                    "right": [{ "id": "plugin:other" }, { "id": "Clock" }]
+                }
+            }]
         },
         "dock": {
             "plugins": [
@@ -925,7 +935,7 @@ fn migration87_cleans_3b_legacy_plugins_and_compositors_only_when_requested() {
                     { "id": "plugin:niri-overview-launcher" },
                     { "id": "Network" }
                 ],
-                "right": []
+                "right": [{ "id": "plugin:usb-drive-manager" }]
             },
             "cards": [
                 { "id": "plugin:niri-overview-launcher" },
@@ -944,7 +954,8 @@ fn migration87_cleans_3b_legacy_plugins_and_compositors_only_when_requested() {
                     "name": "DP-1",
                     "widgets": [
                         { "id": "plugin:niri-overview-launcher" },
-                        { "id": "clock" }
+                        { "id": "clock" },
+                        { "id": "plugin:usb-drive-manager" }
                     ]
                 }
             ]
@@ -970,40 +981,45 @@ fn migration87_cleans_3b_legacy_plugins_and_compositors_only_when_requested() {
         "keep": { "user": "value" }
     });
 
-    // 默认迁移不触发 3B 清理，仅验证 v86 下幂等。
-    let mut default_migrated = fixture.clone();
-    let default_report = migrate_value(&mut default_migrated);
-    assert_eq!(default_report.from_version, 86);
-    assert_eq!(default_report.to_version, 86);
-    assert!(default_report.applied_versions.is_empty());
-    assert_eq!(default_migrated, fixture);
-
-    // 显式开启 drop legacy 后执行 Migration87 并推进到 87。
     let mut cleaned = fixture.clone();
-    let options = MigrationOptions {
-        drop_legacy_plugins_and_compositors: true,
-    };
-    let report = migrate_value_with_options(&mut cleaned, &options);
+    let report = migrate_value(&mut cleaned);
     assert_eq!(report.from_version, 86);
     assert_eq!(report.to_version, 87);
     assert_eq!(report.applied_versions, vec![87]);
     assert_eq!(cleaned["settingsVersion"], json!(87));
+    assert!(cleaned.get("plugins").is_none());
 
     let left = cleaned["bar"]["widgets"]["left"].as_array().unwrap();
     assert_eq!(left.len(), 2);
     assert_eq!(left[0]["id"], json!("Network"));
-    assert_eq!(left[1]["id"], json!("plugin:usb-drive-manager"));
+    assert_eq!(left[1]["id"], json!("UsbDrive"));
+    assert_eq!(
+        cleaned["bar"]["widgets"]["center"],
+        json!([{ "id": "UsbDrive" }])
+    );
+    assert_eq!(
+        cleaned["bar"]["screenOverrides"][0]["widgets"]["left"],
+        json!([{ "id": "UsbDrive" }])
+    );
+    assert_eq!(
+        cleaned["bar"]["screenOverrides"][0]["widgets"]["right"],
+        json!([{ "id": "Clock" }])
+    );
 
     let plugins = cleaned["dock"]["plugins"].as_array().unwrap();
     assert_eq!(plugins.len(), 2);
     assert_eq!(plugins[0]["id"], json!("custom-plugin"));
-    assert_eq!(plugins[1]["id"], json!("plugin:usb-drive-manager"));
+    assert_eq!(plugins[1]["id"], json!("UsbDrive"));
     let taskbar_left = cleaned["dock"]["taskbarWidgets"]["left"].as_array().unwrap();
     assert_eq!(taskbar_left.len(), 1);
     assert_eq!(taskbar_left[0]["id"], json!("Clock"));
     assert_eq!(
         cleaned["controlCenter"]["shortcuts"]["left"],
         json!([{ "id": "Network" }])
+    );
+    assert_eq!(
+        cleaned["controlCenter"]["shortcuts"]["right"],
+        json!([{ "id": "UsbDrive" }])
     );
     assert_eq!(
         cleaned["controlCenter"]["cards"],
@@ -1015,7 +1031,7 @@ fn migration87_cleans_3b_legacy_plugins_and_compositors_only_when_requested() {
     );
     assert_eq!(
         cleaned["desktopWidgets"]["monitorWidgets"][0]["widgets"],
-        json!([{ "id": "clock" }])
+        json!([{ "id": "clock" }, { "id": "UsbDrive" }])
     );
 
     assert_eq!(
@@ -1036,23 +1052,11 @@ fn migration87_cleans_3b_legacy_plugins_and_compositors_only_when_requested() {
 
     // 再次迁移：已完成 v87 后幂等。
     let snapshot = cleaned.clone();
-    let again = migrate_value_with_options(&mut cleaned, &options);
+    let again = migrate_value(&mut cleaned);
     assert_eq!(again.from_version, 87);
     assert_eq!(again.to_version, 87);
     assert!(again.applied_versions.is_empty());
     assert_eq!(cleaned, snapshot);
-
-    // Migration87 直接调用：from_version < 87 且未显式开启时也执行（“或版本号 < 87”）。
-    let mut direct = fixture.clone();
-    let migration = Migration87 {
-        drop_legacy_plugins_and_compositors: false,
-    };
-    assert!(migration.apply(&mut direct, 86));
-    assert_eq!(
-        direct["bar"]["widgets"]["left"].as_array().unwrap().len(),
-        2
-    );
-    assert!(!migration.apply(&mut direct, 87));
 }
 
 #[test]
@@ -1116,7 +1120,7 @@ fn store_load_migrates_and_persists_migrated_file() {
     let store = ConfigStore::new(&path);
     store.load().expect("load migrates");
     let data = store.get(None).expect("get all");
-    assert_eq!(data["settingsVersion"], json!(86));
+    assert_eq!(data["settingsVersion"], json!(87));
     assert_eq!(data["systemMonitor"]["enableDgpuMonitoring"], json!(true));
     assert_eq!(
         store.get(Some("systemMonitor.enableDgpuMonitoring")).unwrap(),
@@ -1126,7 +1130,7 @@ fn store_load_migrates_and_persists_migrated_file() {
     assert!(error.contains("not found"), "{error}");
 
     let on_disk: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(on_disk["settingsVersion"], json!(86));
+    assert_eq!(on_disk["settingsVersion"], json!(87));
     assert_eq!(
         on_disk["systemMonitor"]["enableDgpuMonitoring"],
         json!(true)
@@ -1165,7 +1169,7 @@ fn store_inotify_detects_external_edits_and_publishes_reload() {
     let path = dir.path().join("settings.json");
     fs::write(
         &path,
-        r#"{"settingsVersion":86,"ui":{"language":"en"},"keep":"initial"}"#,
+        r#"{"settingsVersion":87,"ui":{"language":"en"},"keep":"initial"}"#,
     )
     .unwrap();
 
@@ -1178,7 +1182,7 @@ fn store_inotify_detects_external_edits_and_publishes_reload() {
     subscriber.sub(&[TOPIC_CONFIG_STATE]);
     let (initial_rev, initial_state) = recv_snapshot(&mut subscriber);
     assert_eq!(initial_state["loaded"], json!(true));
-    assert_eq!(initial_state["settingsVersion"], json!(86));
+    assert_eq!(initial_state["settingsVersion"], json!(87));
     assert_eq!(initial_state["path"], json!(path.to_string_lossy()));
     assert_eq!(initial_state["lastError"], Value::Null);
     assert_eq!(initial_state["migrationReport"], Value::Null);
@@ -1187,20 +1191,20 @@ fn store_inotify_detects_external_edits_and_publishes_reload() {
     // 外部直接写文件（CLOSE_WRITE）。
     fs::write(
         &path,
-        r#"{"settingsVersion":86,"ui":{"language":"zh-CN"},"keep":"external-write"}"#,
+        r#"{"settingsVersion":87,"ui":{"language":"zh-CN"},"keep":"external-write"}"#,
     )
     .unwrap();
     let (rev, state) = recv_snapshot(&mut subscriber);
     assert!(rev > initial_rev);
     assert_eq!(state["data"]["keep"], json!("external-write"));
     assert_eq!(state["data"]["ui"]["language"], json!("zh-CN"));
-    assert_eq!(state["settingsVersion"], json!(86));
+    assert_eq!(state["settingsVersion"], json!(87));
 
     // 外部原子替换（MOVED_TO）：写临时文件再 rename 覆盖。
     let temp_path = dir.path().join("settings.json.incoming");
     fs::write(
         &temp_path,
-        r#"{"settingsVersion":86,"ui":{"language":"fr"},"keep":"external-rename"}"#,
+        r#"{"settingsVersion":87,"ui":{"language":"fr"},"keep":"external-rename"}"#,
     )
     .unwrap();
     fs::rename(&temp_path, &path).unwrap();
@@ -1216,7 +1220,7 @@ fn store_inotify_detects_external_edits_and_publishes_reload() {
     .unwrap();
     let (_, state) = recv_snapshot(&mut subscriber);
     assert_eq!(state["data"]["keep"], json!("needs-migration"));
-    assert_eq!(state["settingsVersion"], json!(86));
+    assert_eq!(state["settingsVersion"], json!(87));
     assert_eq!(
         state["data"]["wallpaper"]["favorites"][0]["appearance"],
         json!("dark")
@@ -1225,13 +1229,13 @@ fn store_inotify_detects_external_edits_and_publishes_reload() {
         .get("darkMode")
         .is_none());
     assert_eq!(state["migrationReport"]["from_version"], json!(83));
-    assert_eq!(state["migrationReport"]["to_version"], json!(86));
+    assert_eq!(state["migrationReport"]["to_version"], json!(87));
     assert_eq!(
         state["migrationReport"]["applied_versions"],
-        json!([84, 85, 86])
+        json!([84, 85, 86, 87])
     );
     let on_disk: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(on_disk["settingsVersion"], json!(86));
+    assert_eq!(on_disk["settingsVersion"], json!(87));
     assert_eq!(
         on_disk["wallpaper"]["favorites"][0]["appearance"],
         json!("dark")
@@ -1251,7 +1255,7 @@ fn store_inotify_detects_external_edits_and_publishes_reload() {
 fn store_suppresses_echo_of_own_atomic_write() {
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("settings.json");
-    fs::write(&path, r#"{"settingsVersion":86,"keep":"initial"}"#).unwrap();
+    fs::write(&path, r#"{"settingsVersion":87,"keep":"initial"}"#).unwrap();
 
     let hub = Arc::new(Hub::new("test".to_owned(), vec!["core".to_owned()]));
     let store = ConfigStore::attach(&hub, &path);
@@ -1267,7 +1271,7 @@ fn store_suppresses_echo_of_own_atomic_write() {
     let result = call_json(
         &mut caller,
         "config.save",
-        r#"{"data":{"settingsVersion":86,"keep":"self-write"}}"#,
+        r#"{"data":{"settingsVersion":87,"keep":"self-write"}}"#,
     );
     assert_eq!(result["data"]["keep"], json!("self-write"));
 
@@ -1302,7 +1306,7 @@ fn config_rpc_surface_load_save_get_patch_migrate() {
     let path = dir.path().join("settings.json");
     fs::write(
         &path,
-        r#"{"settingsVersion":86,"ui":{"language":"en","nested":{"a":1}},"removeMe":true}"#,
+        r#"{"settingsVersion":87,"ui":{"language":"en","nested":{"a":1}},"removeMe":true}"#,
     )
     .unwrap();
 
@@ -1314,7 +1318,7 @@ fn config_rpc_surface_load_save_get_patch_migrate() {
 
     // config.get 全量与点分路径
     let all = call_json(&mut client, "config.get", "{}");
-    assert_eq!(all["settingsVersion"], json!(86));
+    assert_eq!(all["settingsVersion"], json!(87));
     assert_eq!(all["ui"]["language"], json!("en"));
     let language = call_json(&mut client, "config.get", r#"{"key":"ui.language"}"#);
     assert_eq!(language, json!("en"));
@@ -1351,11 +1355,11 @@ fn config_rpc_surface_load_save_get_patch_migrate() {
     let saved = call_json(
         &mut client,
         "config.save",
-        r#"{"data":{"settingsVersion":86,"ui":{"language":"de"}}}"#,
+        r#"{"data":{"settingsVersion":87,"ui":{"language":"de"}}}"#,
     );
     assert_eq!(saved["data"]["ui"]["language"], json!("de"));
     let on_disk: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(on_disk, json!({"settingsVersion":86,"ui":{"language":"de"}}));
+    assert_eq!(on_disk, json!({"settingsVersion":87,"ui":{"language":"de"}}));
     let error = expect_rpc_error(&mut client, "config.save", json_args(r#"{"data":[]}"#));
     assert!(error.contains("JSON object"), "{error}");
 
@@ -1365,13 +1369,13 @@ fn config_rpc_surface_load_save_get_patch_migrate() {
         "config.migrate",
         r#"{"data":{"settingsVersion":84,"ui":{"settingsPanelMode":"attached"}},"persist":false}"#,
     );
-    assert_eq!(migrated["data"]["settingsVersion"], json!(86));
+    assert_eq!(migrated["data"]["settingsVersion"], json!(87));
     assert_eq!(migrated["migrationReport"]["from_version"], json!(84));
-    assert_eq!(migrated["migrationReport"]["to_version"], json!(86));
-    assert_eq!(migrated["migrationReport"]["applied_versions"], json!([85, 86]));
+    assert_eq!(migrated["migrationReport"]["to_version"], json!(87));
+    assert_eq!(migrated["migrationReport"]["applied_versions"], json!([85, 86, 87]));
     let current = call_json(&mut client, "config.get", "{}");
     assert_eq!(current["ui"]["language"], json!("de"));
-    assert_eq!(current["settingsVersion"], json!(86));
+    assert_eq!(current["settingsVersion"], json!(87));
 
     // config.migrate persist=true：从 v26 全量迁移并落盘
     let migrated = call_json(
@@ -1379,34 +1383,36 @@ fn config_rpc_surface_load_save_get_patch_migrate() {
         "config.migrate",
         r#"{"data":{"settingsVersion":26,"bar":{"floating":true}},"persist":true}"#,
     );
-    assert_eq!(migrated["data"]["settingsVersion"], json!(86));
+    assert_eq!(migrated["data"]["settingsVersion"], json!(87));
     assert_eq!(migrated["data"]["bar"]["floating"], json!(true));
     assert_eq!(migrated["migrationReport"]["from_version"], json!(26));
-    assert_eq!(migrated["migrationReport"]["to_version"], json!(86));
+    assert_eq!(migrated["migrationReport"]["to_version"], json!(87));
     assert_eq!(
         migrated["migrationReport"]["applied_versions"]
             .as_array()
             .unwrap()
             .len(),
-        52
+        53
     );
     let on_disk: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(on_disk["settingsVersion"], json!(86));
+    assert_eq!(on_disk["settingsVersion"], json!(87));
     assert_eq!(on_disk["bar"]["floating"], json!(true));
     let current = call_json(&mut client, "config.get", "{}");
     assert_eq!(current, migrated["data"]);
 
-    // config.migrate 带 3B 清理开关
+    // config.migrate v86 -> v87：无条件执行 3B 清理
     let migrated = call_json(
         &mut client,
         "config.migrate",
-        r#"{"data":{"settingsVersion":86,"dock":{"plugins":[{"id":"plugin:niri-overview-launcher"},{"id":"Trash"}]}},"persist":true,"drop_legacy_plugins_and_compositors":true}"#,
+        r#"{"data":{"settingsVersion":86,"plugins":{"autoUpdate":true},"compositor":"hyprland","dock":{"plugins":[{"id":"plugin:usb-drive-manager"},{"id":"plugin:niri-overview-launcher"},{"id":"Trash"}]}},"persist":true}"#,
     );
     assert_eq!(migrated["data"]["settingsVersion"], json!(87));
     assert_eq!(migrated["migrationReport"]["applied_versions"], json!([87]));
+    assert!(migrated["data"].get("plugins").is_none());
+    assert!(migrated["data"].get("compositor").is_none());
     assert_eq!(
         migrated["data"]["dock"]["plugins"],
-        json!([{"id": "Trash"}])
+        json!([{"id": "UsbDrive"}, {"id": "Trash"}])
     );
     let on_disk: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(on_disk["settingsVersion"], json!(87));
@@ -1417,7 +1423,10 @@ fn config_rpc_surface_load_save_get_patch_migrate() {
     assert!(error.contains("failed to parse"), "{error}");
     let current = call_json(&mut client, "config.get", "{}");
     assert_eq!(current["settingsVersion"], json!(87));
-    assert_eq!(current["dock"]["plugins"], json!([{"id": "Trash"}]));
+    assert_eq!(
+        current["dock"]["plugins"],
+        json!([{"id": "UsbDrive"}, {"id": "Trash"}])
+    );
 
     drop(store);
 }

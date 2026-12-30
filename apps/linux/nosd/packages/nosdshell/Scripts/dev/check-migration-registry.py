@@ -8,7 +8,7 @@ Checks:
 1. Commons/Migrations/ must be empty (the QML migration chain is retired;
    any leftover *.qml means a second, divergent chain is still present).
 2. `MIGRATION_VERSIONS` must be strictly ascending, contain every expected
-   historical migration version (v27..v86) and nothing else.
+   historical migration version (v27..v87) and nothing else.
 3. `apply_migration` must handle exactly the versions listed in
    `MIGRATION_VERSIONS` — a listed version without an arm is a silent no-op,
    an extra arm is a migration that never runs.
@@ -18,9 +18,6 @@ Checks:
    migration never runs (Migration82 shipped exactly this way and needed a
    re-run migration to recover; AGENTS.md, migration rules in
    CODING_STANDARDS.md).
-5. Optional `LEGACY_CLEANUP_VERSION` (the opt-in v87 3B cleanup) must be
-   `LATEST_VERSION + 1` when present.
-
 Any mismatch fails with the offending numbers listed.
 """
 
@@ -35,11 +32,11 @@ MIGRATIONS_RS = (
     REPO / "rust" / "crates" / "nosd-daemon" / "src" / "config" / "migrations.rs"
 )
 
-# 原 QML 迁移链（v27..v85，含历史跳号占位）加上 v86 剪贴板 watch 键清理。
+# 原 QML 迁移链（v27..v85，含历史跳号占位）加上 v86 剪贴板 watch 键清理与 v87 3B 清理。
 EXPECTED_VERSIONS = {
     27, 28, 32, 33, 35, 36, 37, 38, 40, 42, 43, 44, 45, 46, 47, 48, 49, 50, 53, 54, 55,
     56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76,
-    77, 78, 79, 80, 81, 82, 83, 84, 85, 86,
+    77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87,
 }
 
 
@@ -155,30 +152,10 @@ def main() -> int:
                 f"LATEST_VERSION={latest} in migrations.rs — they must match"
             )
 
-    legacy_match = re.search(
-        r"pub const LEGACY_CLEANUP_VERSION:\s*u32\s*=\s*(\d+);", src
-    )
-    legacy = int(legacy_match.group(1)) if legacy_match else None
-    if legacy is not None and latest is not None and legacy != latest + 1:
-        ok = False
-        fail(
-            f"LEGACY_CLEANUP_VERSION={legacy} must be LATEST_VERSION+1 "
-            f"({latest + 1})"
-        )
-    if legacy is not None and legacy in registered:
-        ok = False
-        fail(
-            f"LEGACY_CLEANUP_VERSION={legacy} must stay out of MIGRATION_VERSIONS "
-            "(it is opt-in via MigrationOptions)"
-        )
-
     if ok:
-        extra = (
-            f", optional legacy cleanup=v{legacy}" if legacy is not None else ""
-        )
         print(
             f"migration registry ok: {len(registered)} rust migrations, "
-            f"settingsVersion={version}{extra}"
+            f"settingsVersion={version}"
         )
     return 0 if ok else 1
 

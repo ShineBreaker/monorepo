@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Plugins
 import qs.Services.UI
 import qs.Widgets
 
@@ -322,14 +321,7 @@ Item {
   property var contextMenuModel: {
     var hasSettings = false;
     if (widgetData && widgetData.id) {
-      var widgetId = widgetData.id;
-      if (DesktopWidgetRegistry.isPluginWidget(widgetId)) {
-        var pluginId = widgetId.replace("plugin:", "");
-        var manifest = PluginRegistry.getPluginManifest(pluginId);
-        hasSettings = manifest && manifest.entryPoints && (manifest.entryPoints.settings || manifest.entryPoints.desktopWidgetSettings);
-      } else {
-        hasSettings = DesktopWidgetRegistry.widgetSettingsMap[widgetId] !== undefined;
-      }
+      hasSettings = DesktopWidgetRegistry.widgetSettingsMap[widgetData.id] !== undefined;
     }
 
     var items = [];

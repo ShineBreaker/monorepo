@@ -1,8 +1,11 @@
-//! 主机信息域：一次性解析 os-release / hostname / 内核 / uptime，RPC 按需计算运行时长。
+//! 主机信息域：一次性解析 os-release / hostname / 内核 / uptime 与宿主工具可用性，
+//! RPC 按需计算运行时长或刷新工具探测（纯路径检查，零子进程）。
 
+use std::ffi::OsStr;
 use std::fs;
-use std::path::Path;
-use std::sync::Arc;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nosd_protocol::{Call, Value};
@@ -164,8 +167,85 @@ fn read_real_name(etc_root: &Path, username: &str) -> String {
     parse_passwd_real_name(&text, username)
 }
 
+/// 宿主可选工具与客户端主题配置目录的探测结果。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostTools {
+    pub wlsunset_available: bool,
+    pub gnome_calendar_available: bool,
+    pub wtype_available: bool,
+    pub available_discord_clients: Vec<String>,
+    pub available_code_clients: Vec<String>,
+}
+
+// 与 `NosdHelpers.discordClients` / `codeClients` 的 name 与 configPath 对齐。
+const DISCORD_CLIENTS: &[(&str, &str)] = &[
+    ("vesktop", ".config/vesktop"),
+    ("webcord", ".config/webcord"),
+    ("armcord", ".config/armcord"),
+    ("equibop", ".config/equibop"),
+    ("equicord", ".config/Equicord"),
+    ("lightcord", ".config/lightcord"),
+    ("dorion", ".config/dorion"),
+    ("vencord", ".config/Vencord"),
+    ("vencord-flatpak", ".var/app/com.discordapp.Discord/config/Vencord"),
+    ("betterdiscord", ".config/BetterDiscord"),
+];
+
+const CODE_CLIENTS: &[(&str, &str)] = &[
+    ("code", ".vscode"),
+    ("codium", ".vscode-oss"),
+];
+
+fn is_executable_in_path(name: &str, path_var: Option<&OsStr>) -> bool {
+    let Some(path_var) = path_var else {
+        return false;
+    };
+    std::env::split_paths(path_var).any(|dir| {
+        if dir.as_os_str().is_empty() {
+            return false;
+        }
+        let candidate = dir.join(name);
+        candidate.is_file()
+            && candidate
+                .metadata()
+                .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                .unwrap_or(false)
+    })
+}
+
+fn detect_clients(table: &[(&str, &str)], home: Option<&Path>) -> Vec<String> {
+    let Some(home) = home else {
+        return Vec::new();
+    };
+    table
+        .iter()
+        .filter(|(_, relative)| home.join(relative).is_dir())
+        .map(|(name, _)| (*name).to_owned())
+        .collect()
+}
+
+impl HostTools {
+    /// 纯 `PATH` / `HOME` 检查，零子进程；路径与 home 可注入用于单测。
+    pub fn detect(path_var: Option<&OsStr>, home: Option<&Path>) -> Self {
+        Self {
+            wlsunset_available: is_executable_in_path("wlsunset", path_var),
+            gnome_calendar_available: is_executable_in_path("gnome-calendar", path_var),
+            wtype_available: is_executable_in_path("wtype", path_var),
+            available_discord_clients: detect_clients(DISCORD_CLIENTS, home),
+            available_code_clients: detect_clients(CODE_CLIENTS, home),
+        }
+    }
+
+    pub fn detect_from_env() -> Self {
+        let path = std::env::var_os("PATH");
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        Self::detect(path.as_deref(), home.as_deref())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostInfo {
+    pub tools: HostTools,
     pub os_id: String,
     pub os_name: String,
     pub os_pretty_name: String,
@@ -178,7 +258,6 @@ pub struct HostInfo {
     pub username: String,
     pub real_name: String,
 }
-
 impl HostInfo {
     /// 一次性读取 /etc/os-release、hostname、kernel、/proc/uptime 并计算启动时间。
     pub fn load(etc_root: &Path, proc_root: &Path) -> Self {
@@ -196,6 +275,7 @@ impl HostInfo {
         let username = current_username();
         let real_name = read_real_name(etc_root, &username);
         Self {
+            tools: HostTools::detect_from_env(),
             os_id: os.id,
             os_name: os.name,
             os_pretty_name: os.pretty_name,
@@ -240,6 +320,32 @@ impl HostInfo {
             ("uptimeSeconds", Value::from(uptime_seconds)),
             ("isReady", Value::Bool(true)),
             ("isNixOS", Value::Bool(is_nixos)),
+            ("wlsunsetAvailable", Value::Bool(self.tools.wlsunset_available)),
+            (
+                "gnomeCalendarAvailable",
+                Value::Bool(self.tools.gnome_calendar_available),
+            ),
+            ("wtypeAvailable", Value::Bool(self.tools.wtype_available)),
+            (
+                "availableDiscordClients",
+                Value::Array(
+                    self.tools
+                        .available_discord_clients
+                        .iter()
+                        .map(|name| Value::from(name.clone()))
+                        .collect(),
+                ),
+            ),
+            (
+                "availableCodeClients",
+                Value::Array(
+                    self.tools
+                        .available_code_clients
+                        .iter()
+                        .map(|name| Value::from(name.clone()))
+                        .collect(),
+                ),
+            ),
         ])
     }
 
@@ -249,16 +355,43 @@ impl HostInfo {
 }
 
 pub fn start(hub: &SharedHub, options: &super::HardwareOptions) -> Arc<HostInfo> {
-    let info = Arc::new(HostInfo::load(&options.etc_root, &options.proc_root));
-    let mut topic = TopicState::new(hub, TOPIC_HOST);
-    topic.update(info.to_value(SystemTime::now()));
+    let initial = HostInfo::load(&options.etc_root, &options.proc_root);
+    let service = Arc::new(Mutex::new(initial.clone()));
+    let topic = Arc::new(Mutex::new({
+        let mut topic = TopicState::new(hub, TOPIC_HOST);
+        topic.update(initial.to_value(SystemTime::now()));
+        topic
+    }));
 
-    let service = info.clone();
+    let get_service = service.clone();
     hub.register_rpc("hardware.get_host", move |call: &Call, _| {
         if let Err(err) = check_args(call) {
             return error_reply(call, err);
         }
-        ok_reply(call, service.to_value(SystemTime::now()))
+        let host = get_service
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        ok_reply(call, host.to_value(SystemTime::now()))
     });
-    info
+
+    let refresh_service = service;
+    let refresh_topic = topic;
+    hub.register_rpc("hardware.refresh_host_tools", move |call: &Call, _| {
+        if let Err(err) = check_args(call) {
+            return error_reply(call, err);
+        }
+        let mut host = refresh_service
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        host.tools = HostTools::detect_from_env();
+        let value = host.to_value(SystemTime::now());
+        drop(host);
+        refresh_topic
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .update(value.clone());
+        ok_reply(call, value)
+    });
+
+    Arc::new(initial)
 }

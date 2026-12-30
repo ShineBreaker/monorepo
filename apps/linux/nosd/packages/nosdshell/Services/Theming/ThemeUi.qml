@@ -4,6 +4,7 @@ import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.Theming
 import qs.Services.UI
@@ -259,19 +260,11 @@ Singleton {
   }
 
   function isDiscordClientEnabled(clientName) {
-    for (var i = 0; i < ProgramCheckerService.availableDiscordClients.length; i++) {
-      if (ProgramCheckerService.availableDiscordClients[i].name === clientName)
-        return true;
-    }
-    return false;
+    return HardwareUi.hostClientNames(NosdCore.topic("hardware.host").data.availableDiscordClients).indexOf(clientName) >= 0;
   }
 
   function isCodeClientEnabled(clientName) {
-    for (var i = 0; i < ProgramCheckerService.availableCodeClients.length; i++) {
-      if (ProgramCheckerService.availableCodeClients[i].name === clientName)
-        return true;
-    }
-    return false;
+    return HardwareUi.hostClientNames(NosdCore.topic("hardware.host").data.availableCodeClients).indexOf(clientName) >= 0;
   }
 
   function getSchemeType() {

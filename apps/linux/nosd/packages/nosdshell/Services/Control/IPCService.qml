@@ -15,7 +15,6 @@ import qs.Services.Hardware
 import qs.Services.Location
 import qs.Services.Media
 import qs.Services.Networking
-import qs.Services.Plugins
 import qs.Services.Power
 import qs.Services.System
 import qs.Services.Theming
@@ -126,7 +125,6 @@ Singleton {
                                             "location": SettingsPanel.Tab.Location,
                                             "connections": SettingsPanel.Tab.Connections,
                                             "notifications": SettingsPanel.Tab.Notifications,
-                                            "plugins": SettingsPanel.Tab.Plugins,
                                             "sessionmenu": SettingsPanel.Tab.SessionMenu,
                                             "system": SettingsPanel.Tab.System,
                                             "systemmonitor": SettingsPanel.Tab.System,
@@ -587,7 +585,7 @@ Singleton {
   IpcHandler {
     target: "nightLight"
     function toggle() {
-      if (!ProgramCheckerService.wlsunsetAvailable) {
+      if (!HardwareUi.hostWlsunsetAvailable(NosdCore.topic("hardware.host").data)) {
         Logger.w("IPC", "wlsunset not available, cannot toggle night light");
         return;
       }
@@ -1060,72 +1058,6 @@ Singleton {
       root.screenDetector.withCurrentScreen(screen => {
                                               var panel = PanelService.getPanel("systemStatsPanel", screen);
                                               panel?.toggle(null, "SystemMonitor");
-                                            });
-    }
-  }
-
-  IpcHandler {
-    target: "plugin"
-    function openSettings(key: string) {
-      var manifest = PluginRegistry.getPluginManifest(key);
-      if (!manifest) {
-        Logger.w("IPC", "Plugin not found:", key);
-        return;
-      }
-      if (!manifest.entryPoints?.settings) {
-        Logger.w("IPC", "Plugin has no settings entry point:", key);
-        return;
-      }
-      root.screenDetector.withCurrentScreen(screen => {
-                                              BarService.openPluginSettings(screen, manifest);
-                                            });
-    }
-
-    function openPanel(key: string) {
-      var manifest = PluginRegistry.getPluginManifest(key);
-      if (!manifest) {
-        Logger.w("IPC", "Plugin not found:", key);
-        return;
-      }
-      if (!manifest.entryPoints?.panel) {
-        Logger.w("IPC", "Plugin has no panel entry point:", key);
-        return;
-      }
-      root.screenDetector.withCurrentScreen(screen => {
-                                              PluginService.openPluginPanel(key, screen, null);
-                                            });
-    }
-
-    function closePanel(key: string) {
-      var manifest = PluginRegistry.getPluginManifest(key);
-      if (!manifest) {
-        Logger.w("IPC", "Plugin not found:", key);
-        return;
-      }
-      if (!manifest.entryPoints?.panel) {
-        Logger.w("IPC", "Plugin has no panel entry point:", key);
-        return;
-      }
-      root.screenDetector.withCurrentScreen(screen => {
-                                              var api = PluginService.getPluginAPI(key);
-                                              if (api) {
-                                                api.closePanel(screen);
-                                              }
-                                            });
-    }
-
-    function togglePanel(key: string) {
-      var manifest = PluginRegistry.getPluginManifest(key);
-      if (!manifest) {
-        Logger.w("IPC", "Plugin not found:", key);
-        return;
-      }
-      if (!manifest.entryPoints?.panel) {
-        Logger.w("IPC", "Plugin has no panel entry point:", key);
-        return;
-      }
-      root.screenDetector.withCurrentScreen(screen => {
-                                              PluginService.togglePluginPanel(key, screen, null);
                                             });
     }
   }

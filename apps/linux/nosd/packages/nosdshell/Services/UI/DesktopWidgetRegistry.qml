@@ -4,16 +4,12 @@ import QtQuick
 import Quickshell
 import qs.Commons
 import qs.Modules.DesktopWidgets.Widgets
-import qs.Services.Plugins
 
 Singleton {
   id: root
 
   // Transient state - not persisted, resets on shell restart
   property bool editMode: false
-
-  // Signal emitted when plugin widgets are registered/unregistered
-  signal pluginWidgetRegistryUpdated
 
   // Component definitions
   property Component clockComponent: Component {
@@ -38,7 +34,6 @@ Singleton {
 
   // Explicit URLs for core widgets. Inline Component.url returns the parent
   // file's URL, so we need these for Loader.setSource() with initial properties.
-  // Plugin widgets use their Component.url directly (loaded from actual files).
   readonly property string _widgetsDir: Quickshell.shellDir + "/Modules/DesktopWidgets/Widgets/"
   property var widgetUrls: ({})
 
@@ -114,10 +109,6 @@ Singleton {
 
   property var cpuIntensiveWidgets: ["SystemStat", "AudioVisualizer"]
 
-  // Plugin widget storage (mirroring BarWidgetRegistry pattern)
-  property var pluginWidgets: ({})
-  property var pluginWidgetMetadata: ({})
-
   function init() {
     Logger.i("DesktopWidgetRegistry", "Service started");
   }
@@ -147,12 +138,9 @@ Singleton {
   // Localised display name, mirroring BarWidgetRegistry.widgetDisplayName:
   // camelCase/PascalCase id -> kebab-case key under `widgets.label-`, with
   // the raw id as fallback when the key is untranslated or absent.
-  // Plugin widgets resolve to the manifest name, else the bare plugin id.
   function widgetDisplayName(id) {
     if (!id)
       return id;
-    if (isPluginWidget(id))
-      return PluginRegistry.pluginDisplayName(id);
     const key = "widgets.label-" + id.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
     const name = I18n.tr(key);
     if (!name || name === key || name === "!!" + key + "!!")
@@ -161,84 +149,7 @@ Singleton {
   }
 
   function isCpuIntensive(id) {
-    if (pluginWidgetMetadata[id]?.cpuIntensive)
-      return true;
     return cpuIntensiveWidgets.indexOf(id) >= 0;
-  }
-
-  // Check if a widget is a plugin widget
-  function isPluginWidget(id) {
-    return id.startsWith("plugin:");
-  }
-
-  // Get list of plugin widget IDs
-  function getPluginWidgets() {
-    return Object.keys(pluginWidgets);
-  }
-
-  // Register a plugin desktop widget
-  function registerPluginWidget(pluginId, component, metadata) {
-    if (!pluginId || !component) {
-      Logger.e("DesktopWidgetRegistry", "Cannot register plugin widget: invalid parameters");
-      return false;
-    }
-
-    var widgetId = "plugin:" + pluginId;
-
-    // Create new objects to trigger QML property change detection
-    var newPluginWidgets = Object.assign({}, pluginWidgets);
-    newPluginWidgets[widgetId] = component;
-    pluginWidgets = newPluginWidgets;
-
-    var newPluginMetadata = Object.assign({}, pluginWidgetMetadata);
-    newPluginMetadata[widgetId] = metadata || {};
-    pluginWidgetMetadata = newPluginMetadata;
-
-    // Also add to main widgets object for unified access - reassign to trigger change
-    var newWidgets = Object.assign({}, widgets);
-    newWidgets[widgetId] = component;
-    widgets = newWidgets;
-
-    var newMetadata = Object.assign({}, widgetMetadata);
-    newMetadata[widgetId] = Object.assign({}, {
-                                            "showBackground": true
-                                          }, metadata || {});
-    widgetMetadata = newMetadata;
-
-    Logger.i("DesktopWidgetRegistry", "Registered plugin widget:", widgetId);
-    root.pluginWidgetRegistryUpdated();
-    return true;
-  }
-
-  // Unregister a plugin desktop widget
-  function unregisterPluginWidget(pluginId) {
-    var widgetId = "plugin:" + pluginId;
-
-    if (!pluginWidgets[widgetId]) {
-      Logger.w("DesktopWidgetRegistry", "Plugin widget not registered:", widgetId);
-      return false;
-    }
-
-    // Create new objects without the widget to trigger QML property change detection
-    var newPluginWidgets = Object.assign({}, pluginWidgets);
-    delete newPluginWidgets[widgetId];
-    pluginWidgets = newPluginWidgets;
-
-    var newPluginMetadata = Object.assign({}, pluginWidgetMetadata);
-    delete newPluginMetadata[widgetId];
-    pluginWidgetMetadata = newPluginMetadata;
-
-    var newWidgets = Object.assign({}, widgets);
-    delete newWidgets[widgetId];
-    widgets = newWidgets;
-
-    var newMetadata = Object.assign({}, widgetMetadata);
-    delete newMetadata[widgetId];
-    widgetMetadata = newMetadata;
-
-    Logger.i("DesktopWidgetRegistry", "Unregistered plugin widget:", widgetId);
-    root.pluginWidgetRegistryUpdated();
-    return true;
   }
 
   // Reset one desktop widget's settings to registry defaults, keeping its
@@ -317,16 +228,7 @@ Singleton {
       root.currentSettingsDialog = null;
     }
 
-    var hasSettings = false;
-    if (root.isPluginWidget(widgetId)) {
-      var pluginId = widgetId.replace("plugin:", "");
-      var manifest = PluginRegistry.getPluginManifest(pluginId);
-      if (manifest && manifest.entryPoints && (manifest.entryPoints.desktopWidgetSettings || manifest.entryPoints.settings)) {
-        hasSettings = true;
-      }
-    } else {
-      hasSettings = root.widgetSettingsMap[widgetId] !== undefined;
-    }
+    var hasSettings = root.widgetSettingsMap[widgetId] !== undefined;
 
     if (!hasSettings) {
       Logger.w("DesktopWidgetRegistry", "Widget does not have settings:", widgetId);

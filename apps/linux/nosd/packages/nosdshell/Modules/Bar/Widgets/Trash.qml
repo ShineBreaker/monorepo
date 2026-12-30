@@ -6,7 +6,7 @@ import qs.Commons
 import qs.Services.UI
 import qs.Widgets
 
-// DDE trash plugin: user-trash / user-trash-full themed icon reflecting
+// DDE trash widget: user-trash / user-trash-full themed icon reflecting
 // $XDG_DATA_HOME/Trash/files, left click opens trash:///, context menu
 // offers Open and a confirmed "Empty trash" (gio trash --empty).
 NIconButton {

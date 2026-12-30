@@ -72,7 +72,7 @@ DDE 15 的界面安静、扁平、几何感强。表面要么是"模糊加黑色
   - `ui.transientOpacity`（默认 1.0，范围 0.3–1.0）作用于两种形态。有模糊时直接乘在各自的基准 alpha 上（light 为 1.0，dark 为 0.86）；无模糊时最终 alpha 一律不低于 0.9，因为没有模糊的半透明面会发浑，宁可平坦。`notifications.backgroundOpacity` 是通知专属的系数，在此基础上再相乘。
 - 全屏界面（全屏启动器、关机界面、锁屏）不用蒙版，背景是预先模糊好的壁纸（§1.8）。
 - "有模糊"指 `Settings.data.general.enableBlurBehind` 为真，并且合成器确实提供 `ext-background-effect-v1`（启动时探测，见 §4.1）。合成器不支持时一律按无模糊处理，取 0.8 蒙版；否则半透明蒙版下面是清晰的壁纸，文字无法阅读。透明度只由令牌计算，组件直接读 `Color.maskDark` 这类令牌。
-- 半透明蒙版是为"底下有合成器模糊"设计的：任何用 `maskShell`/`maskDark` 这类蒙版填充可视内容的表面（面板、菜单、对话框宿主），都必须把这块区域注册为 `BackgroundEffect.blurRegion`（用 `NSurfaceRegion` 跟踪可视项），漏注册时蒙版下透出的是清晰内容。例：`PopupMenuWindow` 承载右键菜单打开的挂件设置对话框，只在对话框存在且 `Color.blurActive` 时把对话框矩形注册为模糊区域。因此设置页里的模态 `Popup`（挂件/插件/规则编辑等）一律经 `PanelService.hostSettingsPopup`（一次性对象则用 `PopupMenuWindow.hostDialog`）寄宿到该表面，不要直接挂在 `Overlay.overlay` 上——设置窗口自己的表面没有为对话框注册模糊区。
+- 半透明蒙版是为"底下有合成器模糊"设计的：任何用 `maskShell`/`maskDark` 这类蒙版填充可视内容的表面（面板、菜单、对话框宿主），都必须把这块区域注册为 `BackgroundEffect.blurRegion`（用 `NSurfaceRegion` 跟踪可视项），漏注册时蒙版下透出的是清晰内容。例：`PopupMenuWindow` 承载右键菜单打开的挂件设置对话框，只在对话框存在且 `Color.blurActive` 时把对话框矩形注册为模糊区域。因此设置页里的模态 `Popup`（挂件/规则编辑等）一律经 `PanelService.hostSettingsPopup`（一次性对象则用 `PopupMenuWindow.hostDialog`）寄宿到该表面，不要直接挂在 `Overlay.overlay` 上——设置窗口自己的表面没有为对话框注册模糊区。
 - 组件实际读的是下列语义令牌：
   - `Color.maskShell`：常驻外壳（任务栏、控制中心、小窗口启动器、对话框）。暗色模式下等于 `maskDark`，浅色模式下等于 `maskLight`。DDE 15 只有暗色外壳，浅色外壳是为配色方案的浅色模式准备的。
   - `Color.popupShell`：弹出层和暗色菜单。暗色模式下等于 `popupDark`，浅色模式下为 `mSurface` × 0.9〔演进：原为固定白色 × 0.9〕。最终 alpha 再乘 `ui.popupOpacity`，无模糊时乘积不低于 0.9（floor 机制与 `_transientAlpha` 相同）。
@@ -438,7 +438,6 @@ $$G_{\text{module}}(32) > G_{\text{section}}(24) > G_{\text{group}}(16) \ge P_{\
   - `BarPill` 类：把属性转发给 pill，pill 已经实现了 `collapseToIcon`。
   - 自绘类（ActiveWindow、MediaMini、SystemMonitor、AudioVisualizer、LockKeys 等，文字或图形收不进一格）：隐藏原内容，显示 `Modules/Bar/Extras/FashionTile`，即一格共享瓦片，点击行为与原挂件的主操作相同。
 
-  没有声明这个属性的第三方插件挂件按 bar 形态显示，不错位、不报错。
 - 时尚模式插件区的布局规则〔演进：上游每个插件固定占一个 `itemThickness` 方格，间隔过大〕：
   - 每个插件占一格，格宽等于插件自身的视觉宽度加两侧各一个 `dock.pluginSpacing`。固定瓦片的格宽是 `Style.dockPluginCellSize`（`dockPluginTileSize` + 2 × spacing），托盘这类宽度会变的插件按当前视觉宽度计算。这样任意两个相邻插件的边到边距离都等于 2 × spacing + `itemSpacing`，合并底色时间距也均匀。
   - 瓦片内容（图标、底色块）在自己的格子里居中，格内留白只来自 spacing。
@@ -634,7 +633,6 @@ Noctalia 卡片的对应关系：
 | 键盘 keyboard | General / Keybinds |
 | 桌面挂件 | DesktopWidgets |
 | 系统监控 | SystemMonitor |
-| 插件 | Plugins |
 | 高级 | Hooks。只放在任何 DDE 模块里都没有归属的设置；曾经放在这里的 dock、bar 细节和面板圆角已按配置对象移到任务栏和个性化〔演进〕 |
 | 系统信息 systeminfo | About |
 
@@ -671,8 +669,8 @@ Noctalia 卡片的对应关系：
 - **分隔线**：1 px，前景 × 0.15（`separator` 令牌）。
 - **行高系数**〔演进〕：行高类令牌（`detailRowHeight`、`settingsRowHeight`、`launcherMiniRowHeight`、`dialogButtonHeight`、`sliderBasicHeight`、`settingsFieldHeight`、`buttonHeight`）整体乘以 `ui.rowHeightScale`（0.9–1.2，默认 1）。写死行高的组件不会跟着缩放，所以行高一律读令牌。
 - **表面令牌边界**：设置页里的行、列表和嵌板一律用叠加阶梯（`overlay`）或蒙版（`maskShell`）。配色方案只经由令牌层影响组件。组件不直接用 `mSurface`、`mSurfaceVariant`、`mOutline` 这类 Material 颜色填充行或卡片：方案颜色是不透明的（要供 GTK 和终端模板使用），绕过令牌的透明度处理后会在玻璃面上变成实心色块。`m*` 颜色只在两处直接使用：配色方案预览这类"内容本身就是颜色"的展示，以及徽章、状态点的语义色。
-- **列表页**（Wi-Fi 网络、蓝牙设备、插件、配色模板这类可选多项的清单）：每一项是一个 SettingsItem 行。选中或已连接用右侧的 `accent` ✓ 和状态文字表示，整行底色不变。进行中的操作用行内转圈表示。行内展开区（密码、详情）用 `overlay("field")` 加 `radiusItem` 的嵌板。列表末尾接一个可点击的"添加"或"新建"行——选择器形态时（添加部件）用一个只读 combo 行，选中即添加。
-- **分区编辑器**（状态栏/任务栏左中右部件区、控制中心快捷键区、桌面挂件按显示器分区）：每个区是一个带 `title` 的 `NSettingsGroup`，区名在块内头行（容量计数、显示器分辨率这类附注在头行右缘，`titleNote`）；每个部件一行（名称 + 插件/高负载徽标 + 设置齿轮），行间 1 px 缝；区尾是"添加部件"combo 行。左拖行内排序、拖到目标组跨区移动、右键给"移至×区/移除"。GXDE 没有对应物——这是把它的列表页形状原样套到编辑器上，代替原先的卡片芯片云〔演进〕。
+- **列表页**（Wi-Fi 网络、蓝牙设备、配色模板这类可选多项的清单）：每一项是一个 SettingsItem 行。选中或已连接用右侧的 `accent` ✓ 和状态文字表示，整行底色不变。进行中的操作用行内转圈表示。行内展开区（密码、详情）用 `overlay("field")` 加 `radiusItem` 的嵌板。列表末尾接一个可点击的"添加"或"新建"行——选择器形态时（添加部件）用一个只读 combo 行，选中即添加。
+- **分区编辑器**（状态栏/任务栏左中右部件区、控制中心快捷键区、桌面挂件按显示器分区）：每个区是一个带 `title` 的 `NSettingsGroup`，区名在块内头行（容量计数、显示器分辨率这类附注在头行右缘，`titleNote`）；每个部件一行（名称 + 高负载徽标 + 设置齿轮），行间 1 px 缝；区尾是"添加部件"combo 行。左拖行内排序、拖到目标组跨区移动、右键给"移至×区/移除"。GXDE 没有对应物——这是把它的列表页形状原样套到编辑器上，代替原先的卡片芯片云〔演进〕。
 - **堆叠子页**：`NTabView.stacked` 时，每个子页以一个中层节标签（`NHeader`，裸文本、无行底色——DDE 没有这一层，它是子页名的承担者）开头，下面跟一个或数个 SettingsGroup；标签离下方的组 `marginS`（8）。组与组之间 `marginL`（16），间距全部放在上一组末行与下一组标签之间。
 - **成块的内容不折叠进行内**：设置页不用"点行展开/收起"的形式藏内容，行内不出现控制整段内容显隐的 chevron 行。内容较多时按 §3.5.3 用"下一页"行（`NNextPageRow`）推入二级页；其余情况直接常显。例外有两处：§3.5.4 列表页的行内展开区（密码、详情），那是列表项自身的展开行为，不折叠整组内容；以及配色方案的模板页——接入上游社区目录后支持的应用过百，「未安装」的模板清单收进一个默认折叠的展开组〔演进：这不是藏配置项，而是把 100+ 项的清单按可用性分层，平铺会让清单本身不可用〕。
 - **控件必须对齐当前呈现形态**：挂件/插件的设置页只显示当前呈现形态实际消费的控件；形态下没有消费方的控件隐藏而非置灰，键值保留（切回该形态或旧配置上它仍生效）。例：`Workspace` 的分组应用视图在高效模式没有消费方，其相关控件只在高效模式下隐藏（`WorkspaceSettings.qml` 的 `groupedUnsupported` 与 `Workspace.qml` 的 `showApplications` 钳制同一公式）。
@@ -920,6 +918,8 @@ Noctalia 卡片的对应关系：
 | 通知历史的 Tab 键时间筛选（`currentRange`：全部/今天/昨天/更早） | 可见的日期分段标题取代了它（§3.5.2）。筛选页签在 DDE 化时已删，Tab 键仍切换隐形筛选状态，界面上看不出当前筛的是哪一段，也不能再切回全部；分段标题给出同样的时间上下文且不藏内容 |
 | 启动器的 SmartPanel/overlay 前端（`Modules/Launcher/LauncherOverlayWindow.qml` 等，`appLauncher.position`、`appLauncher.overviewLayer`） | §3.4 的 DDE 视图是唯一激活前端，overlay 前端没有任何显示路径，`390d8de79` 移除 |
 | 剪贴板历史的自定义监听命令（`appLauncher.clipboardWatchTextCommand`、`appLauncher.clipboardWatchImageCommand`）及设置页对应输入框 | 剪贴板历史改由 `nosd-daemon` 原生 Wayland data-control 监听，不再需要用户配置外部监听命令；v86 迁移删除持久化键 |
+| 第三方插件框架（`Services/Plugins/PluginRegistry.qml`、`Services/Plugins/PluginService.qml`、`Assets/Plugins/`、`Modules/Panels/Settings/Tabs/Plugins/`、`NPluginSettingsPopup.qml`）及其设置键 `plugins.autoUpdate`、`plugins.notifyUpdates`；旧合成器 hyprland/labwc/mango 的模板条目与顶层 `compositor`、`compositors` 键 | 3B 清理移除插件框架（内置 `UsbDrive` 取代 `usb-drive-manager` 插件），旧合成器支持只保留 niri/sway；v87 迁移删除 `plugins` 顶层节、把 `plugin:usb-drive-manager` 替换为 `UsbDrive`（列表已有则去重）、删除其余 `plugin:*` 条目与废弃合成器遗留键，保留未知扩展段 |
+| `Services/System/ProgramCheckerService.qml`（外部程序探测） | 探测迁到 `nosd-daemon` 的 `hardware.host`（`wlsunset`/`gnome-calendar`/`wtype`/Discord 与 VS Code 客户端），不再派生 shell 子进程 |
 | 把旧配置目录 `~/.config/noctalia` 自动搬到 `~/.config/nosdshell` | 不做。nosDshell 是独立的 shell，不是 noctalia 的就地升级；`migrations.rs` 的版本迁移只负责 nosDshell 自身配置的逐键演进 |
 
 本表只登记被移除的**上游能力**。清理已无读取方的死键不算移除：v55/v65 的键改名、`dock.windowPreviews`（v68，分叉点即无读取方）、v80 的 25 个 Noctalia 旧键（清单见 `rust/crates/nosd-daemon/src/config/migrations.rs` 的 `migrate_80`）均不进本表。

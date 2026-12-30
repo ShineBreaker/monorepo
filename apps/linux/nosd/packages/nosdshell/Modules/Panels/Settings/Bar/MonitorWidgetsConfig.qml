@@ -170,15 +170,8 @@ ColumnLayout {
       return;
     for (var i = 0; i < widgetIds.length; i++) {
       var id = widgetIds[i];
-      // widgetDisplayName already resolves plugin ids to the manifest name.
       var displayName = BarWidgetRegistry.widgetDisplayName(id);
       const badges = [];
-      if (BarWidgetRegistry.isPluginWidget(id)) {
-        badges.push({
-                      "icon": "plugin",
-                      "color": Colors.accentAlt
-                    });
-      }
       if (BarWidgetRegistry.isCpuIntensive(id)) {
         badges.push({
                       "icon": "cpu-intensive",
@@ -202,15 +195,6 @@ ColumnLayout {
   Connections {
     target: I18n
     function onTranslationsLoaded() {
-      updateAvailableWidgetsModel();
-    }
-  }
-
-  // Plugin widgets register asynchronously — entries that arrive after the
-  // first model build would be un-addable until the next language change.
-  Connections {
-    target: BarWidgetRegistry
-    function onPluginWidgetRegistryUpdated() {
       updateAvailableWidgetsModel();
     }
   }
@@ -248,7 +232,6 @@ ColumnLayout {
     onReorderWidget: (section, fromIndex, toIndex) => root._reorderWidgetInSection(section, fromIndex, toIndex)
     onUpdateWidgetSettings: (section, index, settings) => root._updateWidgetSettingsInSection(section, index, settings)
     onMoveWidget: (fromSection, index, toSection) => root._moveWidgetBetweenSections(fromSection, index, toSection)
-    onOpenPluginSettingsRequested: (manifest, entryPoint) => root._openPluginSettings(manifest, entryPoint)
   }
 
   // Center Section
@@ -266,7 +249,6 @@ ColumnLayout {
     onReorderWidget: (section, fromIndex, toIndex) => root._reorderWidgetInSection(section, fromIndex, toIndex)
     onUpdateWidgetSettings: (section, index, settings) => root._updateWidgetSettingsInSection(section, index, settings)
     onMoveWidget: (fromSection, index, toSection) => root._moveWidgetBetweenSections(fromSection, index, toSection)
-    onOpenPluginSettingsRequested: (manifest, entryPoint) => root._openPluginSettings(manifest, entryPoint)
   }
 
   // Right Section — the plugin strip in taskbar mode (dock.plugins).
@@ -286,21 +268,5 @@ ColumnLayout {
     onReorderWidget: (section, fromIndex, toIndex) => root._reorderWidgetInSection(section, fromIndex, toIndex)
     onUpdateWidgetSettings: (section, index, settings) => root._updateWidgetSettingsInSection(section, index, settings)
     onMoveWidget: (fromSection, index, toSection) => root._moveWidgetBetweenSections(fromSection, index, toSection)
-    onOpenPluginSettingsRequested: (manifest, entryPoint) => root._openPluginSettings(manifest, entryPoint)
-  }
-
-  // Host plugin settings on the popup window surface like BarWidgetSettingsDialog
-  // (NSectionEditor): that surface owns the dialog blur region + click-outside
-  // close; Overlay.overlay on the settings panel surface has neither.
-  function _openPluginSettings(manifest, entryPoint) {
-    PanelService.hostSettingsPopup(pluginSettingsDialog, root.screen);
-    pluginSettingsDialog.openPluginSettings(manifest, entryPoint);
-  }
-
-  // Plugin settings dialog
-  NPluginSettingsPopup {
-    id: pluginSettingsDialog
-    parent: Overlay.overlay
-    showToastOnSave: false
   }
 }

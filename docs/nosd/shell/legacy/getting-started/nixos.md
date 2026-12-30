@@ -553,7 +553,7 @@ The complete settings reference, generated from nosDshell's `Assets/settings-def
 
 ```nix
 {
-  settingsVersion = 85;
+  settingsVersion = 87;
   bar = {
     enabled = false;
     barType = "simple";
@@ -871,7 +871,7 @@ The complete settings reference, generated from nosDshell's `Assets/settings-def
       } {
         id = "SessionMenu";
       } {
-        id = "plugin:usb-drive-manager";
+        id = "UsbDrive";
       } {
         id = "Trash";
       } ];
@@ -1037,10 +1037,6 @@ The complete settings reference, generated from nosDshell's `Assets/settings-def
     startup = "";
     session = "";
     colorGeneration = "";
-  };
-  plugins = {
-    autoUpdate = false;
-    notifyUpdates = true;
   };
   idle = {
     enabled = false;

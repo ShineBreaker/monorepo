@@ -530,32 +530,6 @@ Singleton {
     return false;
   }
 
-  // Unregister all widget instances for a plugin (used during hot reload)
-  // Note: We don't destroy instances here - the Loader manages that when the component is unregistered
-  function destroyPluginWidgetInstances(pluginId) {
-    var widgetId = "plugin:" + pluginId;
-    var keysToRemove = [];
-
-    // Find all instances of this plugin's widget
-    for (var key in widgetInstances) {
-      var widget = widgetInstances[key];
-      if (widget && widget.widgetId === widgetId) {
-        keysToRemove.push(key);
-        Logger.d("BarService", "Unregistering plugin widget instance:", key);
-      }
-    }
-
-    // Remove from registry
-    for (var i = 0; i < keysToRemove.length; i++) {
-      delete widgetInstances[keysToRemove[i]];
-    }
-
-    if (keysToRemove.length > 0) {
-      Logger.i("BarService", "Unregistered", keysToRemove.length, "instance(s) of plugin widget:", widgetId);
-      root.activeWidgetsChanged();
-    }
-  }
-
   // Get pill direction for a widget instance
   function getPillDirection(widgetInstance) {
     try {
@@ -812,59 +786,4 @@ Singleton {
     }
   }
 
-  // Open plugin settings dialog
-  // Parameters:
-  //   screen: The screen to show the dialog on
-  //   pluginManifest: The plugin's manifest object (must have entryPoints.settings)
-  function openPluginSettings(screen, pluginManifest) {
-    if (!pluginManifest || !pluginManifest.entryPoints || !pluginManifest.entryPoints.settings) {
-      Logger.e("BarService", "Cannot open plugin settings: no settings entry point");
-      return;
-    }
-
-    // Get the popup menu window to use as parent
-    var popupMenuWindow = PanelService.getPopupMenuWindow(screen);
-    if (!popupMenuWindow) {
-      Logger.e("BarService", "No popup menu window found for screen");
-      return;
-    }
-
-    // Close any existing dialogs first to prevent stacking
-    closeExistingDialogs(popupMenuWindow);
-
-    var component = Qt.createComponent(Quickshell.shellDir + "/Widgets/NPluginSettingsPopup.qml");
-
-    function instantiateAndOpen() {
-      var dialog = component.createObject(popupMenuWindow.dialogParent, {
-                                            "showToastOnSave": true,
-                                            "screen": screen
-                                          });
-
-      if (dialog) {
-        // Keyboard focus + blur region + window close wiring come with the
-        // host; the caller side only destroys the object it created.
-        popupMenuWindow.hostDialog(dialog);
-        dialog.closed.connect(() => {
-                                dialog.destroy();
-                              });
-        dialog.openPluginSettings(pluginManifest);
-      } else {
-        Logger.e("BarService", "Failed to create plugin settings dialog");
-      }
-    }
-
-    if (component.status === Component.Ready) {
-      instantiateAndOpen();
-    } else if (component.status === Component.Error) {
-      Logger.e("BarService", "Error loading plugin settings dialog:", component.errorString());
-    } else {
-      component.statusChanged.connect(function () {
-        if (component.status === Component.Ready) {
-          instantiateAndOpen();
-        } else if (component.status === Component.Error) {
-          Logger.e("BarService", "Error loading plugin settings dialog:", component.errorString());
-        }
-      });
-    }
-  }
 }

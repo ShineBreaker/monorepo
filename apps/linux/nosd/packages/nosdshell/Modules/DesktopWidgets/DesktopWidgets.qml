@@ -6,7 +6,6 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import qs.Modules.Panels.Settings
-import qs.Services.Plugins
 import qs.Services.Power
 import qs.Services.UI
 import qs.Widgets
@@ -17,18 +16,6 @@ Variants {
 
   // Direct binding to registry's widgets property for reactivity
   readonly property var registeredWidgets: DesktopWidgetRegistry.widgets
-
-  // Force reload counter - incremented when plugin widget registry changes
-  property int pluginReloadCounter: 0
-
-  Connections {
-    target: DesktopWidgetRegistry
-
-    function onPluginWidgetRegistryUpdated() {
-      root.pluginReloadCounter++;
-      Logger.d("DesktopWidgets", "Plugin widget registry updated, reload counter:", root.pluginReloadCounter);
-    }
-  }
 
   delegate: Loader {
     id: screenLoader
@@ -337,13 +324,12 @@ Variants {
 
           delegate: Loader {
             id: widgetLoader
-            // Bind to registeredWidgets and pluginReloadCounter to re-evaluate when plugins register/unregister
-            active: (modelData.id in root.registeredWidgets) && (root.pluginReloadCounter >= 0)
+            // Bind to registeredWidgets to re-evaluate when the registry changes
+            active: modelData.id in root.registeredWidgets
 
             required property var modelData
             required property int index
             property var _maskRegion: null
-            readonly property bool _isPlugin: DesktopWidgetRegistry.isPluginWidget(modelData.id)
 
             // Blur contribution — declared, not created, so no unload
             // bookkeeping: a null inner item simply contributes nothing.
@@ -396,19 +382,11 @@ Variants {
                 "widgetIndex": index
               };
 
-              if (_isPlugin) {
-                var pluginId = widgetId.replace("plugin:", "");
-                var api = PluginService.getPluginAPI(pluginId);
-                if (api)
-                  props.pluginApi = api;
-                setSource(comp.url, props);
-              } else {
-                // Core widgets: use explicit URL (inline Component.url
-                // returns the registry file, not the widget file)
-                var url = DesktopWidgetRegistry.widgetUrls[widgetId];
-                if (url)
-                  setSource(url, props);
-              }
+              // Core widgets: use explicit URL (inline Component.url
+              // returns the registry file, not the widget file)
+              var url = DesktopWidgetRegistry.widgetUrls[widgetId];
+              if (url)
+                setSource(url, props);
             }
 
             onLoaded: {

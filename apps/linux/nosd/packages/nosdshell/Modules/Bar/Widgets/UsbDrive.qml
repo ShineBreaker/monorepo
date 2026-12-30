@@ -10,6 +10,7 @@ import qs.Widgets
 
 Item {
   id: root
+  objectName: "usbDriveWidget"
 
   property ShellScreen screen
 
@@ -149,6 +150,7 @@ Item {
 
   NIconButton {
     id: button
+    objectName: "usbDriveButton"
     anchors.fill: parent
     visible: root.shouldShow
     baseSize: root.fashionMode ? Style.dockPluginCellSize : Style.getCapsuleHeightForScreen(root.screen?.name)

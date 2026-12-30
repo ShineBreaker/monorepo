@@ -312,7 +312,7 @@ Item {
     text: root.isReady ? root.percent : "-"
     suffix: "%"
     autoHide: false
-    // DDE battery plugin: icon plus percentage text
+    // DDE battery widget: icon plus percentage text
     forceOpen: root.efficientMode ? root.isReady : (root.isReady && root.displayMode === "icon-always")
     forceClose: root.efficientMode ? !root.isReady : (root.displayMode === "icon-only" || !root.isReady)
     // DDE: no colored fills on plugin items — the state shows as a tint on

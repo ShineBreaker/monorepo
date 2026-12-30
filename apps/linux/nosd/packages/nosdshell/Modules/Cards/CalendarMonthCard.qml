@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Quickshell
 import qs.Commons
 import qs.Services.Location
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -407,7 +408,7 @@ NBox {
 
                 onClicked: {
                   const dateWithSlashes = `${(modelData.month + 1).toString().padStart(2, '0')}/${modelData.day.toString().padStart(2, '0')}/${modelData.year.toString().substring(2)}`;
-                  if (ProgramCheckerService.gnomeCalendarAvailable) {
+                  if (HardwareUi.hostGnomeCalendarAvailable(NosdCore.topic("hardware.host").data)) {
                     Quickshell.execDetached(["gnome-calendar", "--date", dateWithSlashes]);
                   }
                 }

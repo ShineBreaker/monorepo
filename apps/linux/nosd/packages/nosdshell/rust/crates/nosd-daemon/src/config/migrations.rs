@@ -1,8 +1,8 @@
 //! settings.json 的版本化迁移：原 `Commons/Migrations/Migration27..86.qml` 的
-//! Rust 移植（v86 为剪贴板 watch 命令键清理），并预留面向 3B 清理的 `Migration87`。
+//! Rust 移植（v86 为剪贴板 watch 命令键清理），v87 为 3B 插件/旧合成器清理。
 //!
 //! 迁移按版本号严格递增执行；每个迁移完成后把 `settingsVersion` 推进到该版本，
-//! 全部结束后落在当前 `Commons/Settings.qml` 声明的 [`LATEST_VERSION`]（86）上。
+//! 全部结束后落在当前 `Commons/Settings.qml` 声明的 [`LATEST_VERSION`]（87）上。
 //! 旧版本输入会依次跑过其后所有迁移（包括 no-op 的占位版本），
 //! `applied_versions` 完整记录执行过的版本。
 //!
@@ -12,16 +12,13 @@
 use serde_json::{Map, Value};
 
 /// 与 `Commons/Settings.qml` 的 `settingsVersion` 对齐的最新版本。
-pub const LATEST_VERSION: u32 = 86;
+pub const LATEST_VERSION: u32 = 87;
 
-/// 预留的 3B 清理版本号（尚未进入 [`LATEST_VERSION`]）。
-pub const LEGACY_CLEANUP_VERSION: u32 = 87;
-
-/// 注册表登记的全部版本（按递增顺序，共 52 个）。
+/// 注册表登记的全部版本（按递增顺序，共 53 个）。
 pub const MIGRATION_VERSIONS: &[u32] = &[
     27, 28, 32, 33, 35, 36, 37, 38, 40, 42, 43, 44, 45, 46, 47, 48, 49, 50, 53, 54, 55, 56, 57,
     58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-    81, 82, 83, 84, 85, 86,
+    81, 82, 83, 84, 85, 86, 87,
 ];
 
 /// 迁移结果摘要。
@@ -61,36 +58,8 @@ impl MigrationReport {
     }
 }
 
-/// 迁移选项：默认只跑到 `LATEST_VERSION`，不触发预留的 v87 3B 清理。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MigrationOptions {
-    /// 为 true 时，在 v86 迁移链结束后额外应用 [`Migration87`] 并把版本推进到 87。
-    pub drop_legacy_plugins_and_compositors: bool,
-}
-
-/// 预留的 v87 迁移：面向 3B 清理废弃插件/废弃合成器遗留键。
-///
-/// 只移除明确已知失效的条目与键，不认识或属于其他合成器/插件的配置原样保留。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Migration87 {
-    pub drop_legacy_plugins_and_compositors: bool,
-}
-
-/// 3B 中移除的内置插件 id（从所有 widget/plugin/shortcut 列表中移除对应条目）。
-pub const DROPPED_LEGACY_PLUGIN_IDS: &[&str] = &["plugin:niri-overview-launcher"];
-
 /// 3B 中移除的合成器后端名（清理模板条目与遗留 compositor 配置）。
 pub const DROPPED_LEGACY_COMPOSITORS: &[&str] = &["hyprland", "labwc", "mango"];
-
-impl Migration87 {
-    /// 当显式开启清理，或调用方版本仍小于 87 时执行清理；返回是否改动了配置。
-    pub fn apply(&self, settings: &mut Value, from_version: u32) -> bool {
-        if !self.drop_legacy_plugins_and_compositors && from_version >= LEGACY_CLEANUP_VERSION {
-            return false;
-        }
-        cleanup_legacy_plugins_and_compositors(settings)
-    }
-}
 
 /// 当前迁移链的最新版本号（与 QML `settingsVersion` 保持一致）。
 pub fn latest_version() -> u32 {
@@ -105,16 +74,8 @@ pub fn read_settings_version(settings: &Value) -> u32 {
     }
 }
 
-/// 对 `settings` 执行 v27..=v86 版本化迁移。
+/// 对 `settings` 执行 v27..=v87 版本化迁移。
 pub fn migrate_value(settings: &mut Value) -> MigrationReport {
-    migrate_value_with_options(settings, &MigrationOptions::default())
-}
-
-/// 带选项的迁移入口：默认逻辑同 [`migrate_value`]；开启 3B 清理时在链末追加 v87。
-pub fn migrate_value_with_options(
-    settings: &mut Value,
-    options: &MigrationOptions,
-) -> MigrationReport {
     let mut warnings = Vec::new();
     if !settings.is_object() {
         warnings.push("settings root is not a JSON object; no migrations applied".to_owned());
@@ -150,16 +111,6 @@ pub fn migrate_value_with_options(
             applied_versions.push(version);
             set_settings_version(settings, version);
         }
-    }
-
-    if options.drop_legacy_plugins_and_compositors && current < LEGACY_CLEANUP_VERSION {
-        let migration = Migration87 {
-            drop_legacy_plugins_and_compositors: true,
-        };
-        migration.apply(settings, current);
-        current = LEGACY_CLEANUP_VERSION;
-        applied_versions.push(LEGACY_CLEANUP_VERSION);
-        set_settings_version(settings, current);
     }
 
     MigrationReport {
@@ -285,6 +236,7 @@ fn apply_migration(version: u32, settings: &mut Value, warnings: &mut Vec<String
         84 => migrate_84(settings),
         85 => migrate_85(settings),
         86 => migrate_86(settings),
+        87 => migrate_87(settings),
         _ => {}
     }
 }
@@ -354,7 +306,7 @@ fn set_if_missing(settings: &mut Value, section: &str, key: &str, default: Value
 }
 
 // ---------------------------------------------------------------------------
-// v27..v86 逐条迁移
+// v27..v87 逐条迁移
 // ---------------------------------------------------------------------------
 
 fn migrate_27(settings: &mut Value) {
@@ -1272,38 +1224,97 @@ fn migrate_86(settings: &mut Value) {
 }
 
 // ---------------------------------------------------------------------------
-// Migration87：3B 清理废弃插件/废弃合成器遗留键
+// v87：3B 清理废弃插件/废弃合成器遗留键
 // ---------------------------------------------------------------------------
+
+const LEGACY_USB_DRIVE_PLUGIN_ID: &str = "plugin:usb-drive-manager";
+const USB_DRIVE_WIDGET_ID: &str = "UsbDrive";
+
+fn migrate_87(settings: &mut Value) {
+    if !settings.is_object() {
+        return;
+    }
+    cleanup_legacy_plugins_and_compositors(settings);
+}
 
 fn cleanup_legacy_plugins_and_compositors(settings: &mut Value) -> bool {
     if !settings.is_object() {
         return false;
     }
     let mut changed = false;
+    if let Some(root) = settings.as_object_mut() {
+        changed |= root.remove("plugins").is_some();
+    }
     changed |= remove_legacy_plugin_entries(settings);
     changed |= remove_legacy_compositor_keys(settings);
     changed
 }
 
-fn is_legacy_plugin_entry(entry: &Value) -> bool {
+fn plugin_entry_id(entry: &Value) -> Option<&str> {
     match entry {
-        Value::String(text) => DROPPED_LEGACY_PLUGIN_IDS.contains(&text.as_str()),
-        Value::Object(map) => map
-            .get("id")
-            .and_then(Value::as_str)
-            .map(|id| DROPPED_LEGACY_PLUGIN_IDS.contains(&id))
-            .unwrap_or(false),
-        _ => false,
+        Value::String(text) => Some(text.as_str()),
+        Value::Object(map) => map.get("id").and_then(Value::as_str),
+        _ => None,
     }
 }
 
-fn retain_legacy_plugins_removed(settings: &mut Value, pointer: &str) -> bool {
+fn cleanup_legacy_plugin_list(list: &mut Vec<Value>) -> bool {
+    let mut changed = false;
+    let mut has_usb_drive = list
+        .iter()
+        .any(|entry| plugin_entry_id(entry) == Some(USB_DRIVE_WIDGET_ID));
+    let mut kept = Vec::with_capacity(list.len());
+    for mut entry in list.drain(..) {
+        let Some(id) = plugin_entry_id(&entry).map(str::to_owned) else {
+            kept.push(entry);
+            continue;
+        };
+        if !id.starts_with("plugin:") {
+            kept.push(entry);
+            continue;
+        }
+        changed = true;
+        if id != LEGACY_USB_DRIVE_PLUGIN_ID || has_usb_drive {
+            continue;
+        }
+        match &mut entry {
+            Value::String(text) => *text = USB_DRIVE_WIDGET_ID.to_owned(),
+            Value::Object(map) => {
+                map.insert(
+                    "id".to_owned(),
+                    Value::String(USB_DRIVE_WIDGET_ID.to_owned()),
+                );
+            }
+            _ => unreachable!(),
+        }
+        has_usb_drive = true;
+        kept.push(entry);
+    }
+    *list = kept;
+    changed
+}
+
+fn cleanup_legacy_plugin_list_at(settings: &mut Value, pointer: &str) -> bool {
     let Some(list) = settings.pointer_mut(pointer).and_then(Value::as_array_mut) else {
         return false;
     };
-    let before = list.len();
-    list.retain(|entry| !is_legacy_plugin_entry(entry));
-    list.len() != before
+    cleanup_legacy_plugin_list(list)
+}
+
+fn cleanup_legacy_plugin_widgets(widgets: &mut Value) -> bool {
+    match widgets {
+        Value::Array(list) => cleanup_legacy_plugin_list(list),
+        Value::Object(map) => {
+            let mut changed = false;
+            for value in map.values_mut() {
+                if let Some(list) = value.as_array_mut() {
+                    changed |= cleanup_legacy_plugin_list(list);
+                }
+            }
+            changed
+        }
+        _ => false,
+    }
 }
 
 fn remove_legacy_plugin_entries(settings: &mut Value) -> bool {
@@ -1320,7 +1331,21 @@ fn remove_legacy_plugin_entries(settings: &mut Value) -> bool {
         "/dock/taskbarWidgets/left",
         "/dock/taskbarWidgets/center",
     ] {
-        changed |= retain_legacy_plugins_removed(settings, pointer);
+        changed |= cleanup_legacy_plugin_list_at(settings, pointer);
+    }
+
+    if let Some(overrides) = settings
+        .pointer_mut("/bar/screenOverrides")
+        .and_then(Value::as_array_mut)
+    {
+        for entry in overrides.iter_mut() {
+            if let Some(widgets) = entry
+                .as_object_mut()
+                .and_then(|object| object.get_mut("widgets"))
+            {
+                changed |= cleanup_legacy_plugin_widgets(widgets);
+            }
+        }
     }
 
     // desktopWidgets.monitorWidgets[].widgets 逐屏清理。
@@ -1329,16 +1354,12 @@ fn remove_legacy_plugin_entries(settings: &mut Value) -> bool {
         .and_then(Value::as_array_mut)
     {
         for monitor in monitors.iter_mut() {
-            let Some(widgets) = monitor
+            if let Some(widgets) = monitor
                 .as_object_mut()
                 .and_then(|object| object.get_mut("widgets"))
-                .and_then(Value::as_array_mut)
-            else {
-                continue;
-            };
-            let before = widgets.len();
-            widgets.retain(|entry| !is_legacy_plugin_entry(entry));
-            changed |= widgets.len() != before;
+            {
+                changed |= cleanup_legacy_plugin_widgets(widgets);
+            }
         }
     }
     changed
@@ -1865,22 +1886,104 @@ mod unit_tests {
     }
 
     #[test]
-    fn migration87_also_removes_string_plugin_entries_and_preserves_unknown_sections() {
+    fn migration87_replaces_usb_drive_dedupes_and_removes_legacy_plugins_and_compositors() {
         let mut settings = json!({
-            "bar": {"widgets": {"left": ["plugin:niri-overview-launcher", "Network"]}},
+            "plugins": {"autoUpdate": true, "notifyUpdates": false},
+            "dock": {"plugins": [
+                {"id": "plugin:usb-drive-manager", "extra": 1},
+                {"id": "UsbDrive"},
+                {"id": "plugin:niri-overview-launcher"},
+                {"id": "Trash"}
+            ]},
+            "bar": {
+                "widgets": {
+                    "left": ["plugin:niri-overview-launcher", "Network"],
+                    "center": [{"id": "plugin:usb-drive-manager"}],
+                    "right": [{"id": "UsbDrive"}, {"id": "plugin:usb-drive-manager"}]
+                },
+                "screenOverrides": [{
+                    "name": "DP-1",
+                    "widgets": {
+                        "left": [{"id": "plugin:usb-drive-manager"}],
+                        "right": [{"id": "plugin:other"}, {"id": "Clock"}]
+                    }
+                }]
+            },
+            "controlCenter": {"shortcuts": {
+                "left": [{"id": "plugin:niri-overview-launcher"}, {"id": "CustomButton"}],
+                "right": [{"id": "plugin:usb-drive-manager"}]
+            }},
+            "desktopWidgets": {"monitorWidgets": [{
+                "name": "DP-1",
+                "widgets": [{"id": "plugin:usb-drive-manager"}, {"id": "plugin:other"}, {"id": "Clock"}]
+            }]},
             "compositor": "hyprland",
-            "compositors": [],
+            "compositors": ["hyprland", "sway"],
             "unknown": {"keep": true}
         });
         assert!(cleanup_legacy_plugins_and_compositors(&mut settings));
+        assert!(settings.get("plugins").is_none());
+        assert_eq!(
+            settings["dock"]["plugins"],
+            json!([{"id": "UsbDrive"}, {"id": "Trash"}])
+        );
         assert_eq!(settings["bar"]["widgets"]["left"], json!(["Network"]));
+        assert_eq!(
+            settings["bar"]["widgets"]["center"],
+            json!([{"id": "UsbDrive"}])
+        );
+        assert_eq!(
+            settings["bar"]["widgets"]["right"],
+            json!([{"id": "UsbDrive"}])
+        );
+        assert_eq!(
+            settings["bar"]["screenOverrides"][0]["widgets"]["left"],
+            json!([{"id": "UsbDrive"}])
+        );
+        assert_eq!(
+            settings["bar"]["screenOverrides"][0]["widgets"]["right"],
+            json!([{"id": "Clock"}])
+        );
+        assert_eq!(
+            settings["controlCenter"]["shortcuts"]["left"],
+            json!([{"id": "CustomButton"}])
+        );
+        assert_eq!(
+            settings["controlCenter"]["shortcuts"]["right"],
+            json!([{"id": "UsbDrive"}])
+        );
+        assert_eq!(
+            settings["desktopWidgets"]["monitorWidgets"][0]["widgets"],
+            json!([{"id": "UsbDrive"}, {"id": "Clock"}])
+        );
         assert!(settings.get("compositor").is_none());
-        assert!(settings.get("compositors").is_none());
+        assert_eq!(settings["compositors"], json!(["sway"]));
         assert_eq!(settings["unknown"], json!({"keep": true}));
+        // 幂等：已清理的配置再次清理不产生改动。
+        assert!(!cleanup_legacy_plugins_and_compositors(&mut settings));
 
         let mut keep_niri = json!({"compositor": {"niri": true}});
         assert!(!cleanup_legacy_plugins_and_compositors(&mut keep_niri));
         assert_eq!(keep_niri["compositor"], json!({"niri": true}));
+    }
+
+    #[test]
+    fn migration87_runs_in_chain_from_v86() {
+        let mut settings = json!({
+            "settingsVersion": 86,
+            "dock": {"plugins": [{"id": "plugin:usb-drive-manager"}, {"id": "plugin:x"}]},
+            "plugins": {"autoUpdate": true}
+        });
+        let report = migrate_value(&mut settings);
+        assert_eq!(report.from_version, 86);
+        assert_eq!(report.to_version, 87);
+        assert_eq!(report.applied_versions, vec![87]);
+        assert_eq!(settings["settingsVersion"], json!(87));
+        assert_eq!(
+            settings["dock"]["plugins"],
+            json!([{"id": "UsbDrive"}])
+        );
+        assert!(settings.get("plugins").is_none());
     }
 
     #[test]

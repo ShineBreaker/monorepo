@@ -40,7 +40,7 @@
 #   settings-wallpaper, settings-notifications, settings-osd,
 #   settings-about, settings-advanced, settings-connections, settings-controlcenter, 
 #   settings-desktopwidgets, settings-display, settings-hooks, settings-idle,
-#   settings-lockscreen, settings-plugins, settings-sessionmenu,
+#   settings-lockscreen, settings-sessionmenu,
 #   settings-system, settings-systemmonitor
 #   (tab names per IPCService _settingsTabMap; settings openTab <tab>)
 #   settings-subpage is off the default set (needs its own seed — see the
@@ -57,7 +57,7 @@
 #   lockScreen, brightness, monitors, darkMode, nightLight, colorScheme,
 #   volume, sessionMenu, controlCenter, dock, wallpaper, wifi, network,
 #   bluetooth, airplaneMode, battery, powerProfile, media, state,
-#   desktopWidgets, location, systemMonitor, plugin
+#   desktopWidgets, location, systemMonitor
 #
 # Runs under the nosDshell fork by default because the shell imports the
 # fork-only `Quickshell.Services.Keyring` module. Set QS_PKG=quickshell for an
@@ -223,7 +223,7 @@ settings-general settings-userinterface settings-audio settings-colorscheme
 settings-dock settings-launcher settings-wallpaper settings-notifications
 settings-osd settings-about settings-advanced settings-connections
 settings-controlcenter settings-desktopwidgets settings-display settings-hooks
-settings-idle settings-lockscreen settings-plugins settings-sessionmenu
+settings-idle settings-lockscreen settings-sessionmenu
 settings-system settings-systemmonitor notification-actions notification-icon notification-long notification-resave osd-overdrive toast \
 wallpaper wallpaper-panel dock dock-menu dock-submenu dock-widget-menu bar-widget-menu notification-shadow dark-mode-flag settings-tree lockscreen"
 if [ -n "$SCENES_ARG" ]; then
@@ -347,57 +347,6 @@ for i in range(1, 15):
     Image.new("RGB", (320, 180), (r, g, b)).save("$WORK/home/Pictures/Wallpapers/wp%02d.png" % i)
 PYEOF
 cp "$REPO/Assets/Wallpaper/deepin15-desktop.jpg" "$WORK/home/Pictures/Wallpapers/deepin15-desktop.jpg" 2>/dev/null || true
-
-# Phase 2.5: built-in UsbDrive replaces the bundled usb-drive-manager plugin's
-# capability; keep the legacy plugin files for 3.6 cleanup but disable it in
-# isolated runs so its udevadm/lsblk watchers are not spawned.
-PLUGIN_STATE_DISABLED='{"version":2,"states":{"usb-drive-manager":{"enabled":false,"sourceUrl":""},"niri-overview-launcher":{"enabled":false,"sourceUrl":""}},"sources":[]}'
-printf '%s\n' "$PLUGIN_STATE_DISABLED" > "$NOSD_CONFIG_DIR/plugins.json"
-
-# Plugin fixture for the settings-reset scene. PluginRegistry scans the plugin
-# dir once at startup, so the manifest/settings must exist before qs launches.
-# The seeded settings.json carries non-default values plus a stale key — the
-# reset must restore manifest.metadata.defaultSettings and drop the stale key.
-case " $SELECTED " in
-  *" settings-reset "*)
-    PDIR="$NOSD_CONFIG_DIR/plugins/testreset"
-    mkdir -p "$PDIR"
-    cat > "$PDIR/manifest.json" <<'PLUGINEOF'
-{"id":"testreset","name":"TestReset","version":"1.0.0","author":"verify","description":"reset fixture","entryPoints":{"settings":"Settings.qml"},"metadata":{"defaultSettings":{"accent":"red","level":1,"notes":"default-note"}}}
-PLUGINEOF
-    cat > "$PDIR/Settings.qml" <<'PLUGINEOF'
-import QtQuick
-Item {
-  property var pluginApi
-  implicitWidth: 420
-  implicitHeight: 40
-  function saveSettings() { pluginApi.saveSettings() }
-  Text {
-    color: "white"
-    text: "accent=" + (pluginApi.pluginSettings.accent || "?") + " level=" + pluginApi.pluginSettings.level
-  }
-}
-PLUGINEOF
-    cat > "$PDIR/settings.json" <<'PLUGINEOF'
-{"accent":"blue","level":9,"notes":"user-changed","staleKey":"x"}
-PLUGINEOF
-    cat > "$NOSD_CONFIG_DIR/plugins.json" <<'PLUGINEOF'
-{"version":2,"states":{"testreset":{"enabled":true,"sourceUrl":""},"usb-drive-manager":{"enabled":false,"sourceUrl":""},"niri-overview-launcher":{"enabled":false,"sourceUrl":""}},"sources":[]}
-PLUGINEOF
-    ;;
-  # Bundled usb-drive-manager: force its dock widget visible with zero USB
-  # devices so the scene can click it and shoot the empty-state panel. The
-  # plugin ships builtin+enabled; only the widget's hideWhenEmpty must flip.
-  *" usb-panel "*)
-    mkdir -p "$NOSD_CONFIG_DIR/plugins/usb-drive-manager"
-    cat > "$NOSD_CONFIG_DIR/plugins/usb-drive-manager/settings.json" <<'PLUGINEOF'
-{"hideWhenEmpty":false}
-PLUGINEOF
-    cat > "$NOSD_CONFIG_DIR/plugins.json" <<'PLUGINEOF'
-{"version":2,"states":{"usb-drive-manager":{"enabled":true,"sourceUrl":""},"niri-overview-launcher":{"enabled":false,"sourceUrl":""}},"sources":[]}
-PLUGINEOF
-    ;;
-esac
 
 dbus-run-session -- bash <<'DBUSEOF'
 set -uo pipefail
@@ -1710,19 +1659,16 @@ PYEOF
                          call settings toggle 0.5 ;;
     # settings-reset — the "重置为默认值" button every settings dialog now
     # carries (common.reset-to-default), driven over four storage paths:
-    #   1. dock plugin instance   dock/3 gear → BarWidgetSettingsDialog
+    #   1. dock widget instance   dock/3 gear → BarWidgetSettingsDialog
     #      (setDockPluginSettings replace — the seed value must not survive)
     #   2. bar widget instance    dock/1 → nextPage → left-section gear
     #      (same dialog, section write path)
-    #   3. plugin-owned settings  plugins/0 gear → NPluginSettingsPopup →
-    #      plugins/testreset/settings.json must equal manifest defaults
-    #      exactly (stale seeded keys dropped, not merged)
-    #   4. desktop widget         desktopwidgets gear →
+    #   3. desktop widget         desktopwidgets gear →
     #      DesktopWidgetSettingsDialog → monitorWidgets entry rebuilt as
     #      {id,x,y,scale} + metadata defaults (geometry preserved)
+    #   4. control-center shortcut widget → controlCenter.shortcuts.left entry
     # Off the default set — needs a seed putting non-default Clock values on
-    # the three settings.json paths; the testreset plugin fixture is written
-    # by this script before qs starts (PluginRegistry scans plugins once):
+    # the three settings.json paths:
     #   {"bar":{"enabled":true,
     #           "widgets":{"left":[{"id":"Launcher"},
     #                      {"id":"Clock","clockColor":"primary","lineSpacing":9}]}},
@@ -1791,24 +1737,6 @@ PYEOF
                            echo "FAIL settings-reset: Clock entry not reset on disk ($1)"
                            SCENE_FAIL=1
                          }
-                         # Plugin-owned settings live in their own file — assert
-                         # it ends up exactly equal to the manifest defaults
-                         # (stale keys dropped, not merged).
-                         plugin_assert() {
-                           local i pf="$(echo "$NOSD_CONFIG_DIR" | sed 's:/$::')/plugins/testreset/settings.json"
-                           for i in 1 2 3 4 5 6; do
-                             python3 - "$pf" <<'PYEOF' && return 0
-import json,sys
-e=json.load(open(sys.argv[1]))
-want={"accent":"red","level":1,"notes":"default-note"}
-print("settings-reset plugin entry: %s" % json.dumps(e))
-sys.exit(0 if e==want else 1)
-PYEOF
-                             sleep 1
-                           done
-                           echo "FAIL settings-reset: plugin settings not reset on disk"
-                           SCENE_FAIL=1
-                         }
                          dialog_reset() { # <gearName> <resetName> <closeName> <label>
                            local gname="$1" rname="$2" cname="$3" tag="$4" gx gy bx by cx cy i
                            # Delegates incubate lazily — retry the find.
@@ -1837,7 +1765,7 @@ PYEOF
                            [ -n "${cx:-}" ] && "$VINPUT" vinput click "$cx" "$cy" 2>>"$WORK/logs/vinput.log" || true
                            sleep 0.6
                          }
-                         # Path 1: dock plugin instance (PluginsSubTab gear →
+                         # Path 1: dock widget instance (PluginsSubTab gear →
                          # BarWidgetSettingsDialog; both modes now use the
                          # sectioned editor whose plugins zone is "right", the
                          # write still lands on dock.plugins).
@@ -1851,17 +1779,12 @@ PYEOF
                          sleep 1.2
                          dialog_reset widgetGear-left-Clock widgetSettingsReset widgetSettingsClose bar
                          reset_assert bar || SCENE_FAIL=1
-                         # Path 3: plugin-owned settings (installed-plugin gear →
-                         # NPluginSettingsPopup → plugins/<id>/settings.json).
-                         call settings openTab plugins/0 5
-                         dialog_reset pluginSettingsGear-testreset pluginSettingsReset pluginSettingsClose plugin
-                         plugin_assert || SCENE_FAIL=1
-                         # Path 4: desktop widget instance — settings fields go
+                         # Path 3: desktop widget instance — settings fields go
                          # back to metadata defaults while x/y/scale survive.
                          call settings openTab desktopwidgets 5
                          dialog_reset widgetGear-HEADLESS-1-Clock widgetSettingsReset widgetSettingsClose desktop
                          reset_assert desktop || SCENE_FAIL=1
-                         # Path 5: control-center shortcut widget (CustomButton)
+                         # Path 4: control-center shortcut widget (CustomButton)
                          # → controlCenter.shortcuts.left entry.
                          call settings openTab controlcenter/1 5
                          dialog_reset widgetGear-left-CustomButton widgetSettingsReset widgetSettingsClose cc
@@ -2380,11 +2303,14 @@ PYEOF
                           else
                             echo "clock widget not found in dock tree"
                           fi ;;
-    # Bundled usb-drive-manager: widget is hidden by default with zero
-    # devices (hideWhenEmpty) — the seed above forces it visible. Click it
-    # to open the panel on the empty state, then assert the panel is a
+    # Built-in UsbDrive hides itself with zero devices; force the widget
+    # visible (debug set breaks the visibility binding), then click it to open
+    # the built-in UsbDrivePanel on the empty state and assert the panel is a
     # bounded popup (viewport never follows content past popupListMaxHeight).
-    usb-panel)            qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 14 > "$WORK/logs/usb-dock-tree.txt" 2>&1 || true
+    usb-panel)            qs -p "$REPO" ipc call debug set dock-HEADLESS-1 usbDriveWidget visible true > "$WORK/logs/usb-force-visible.txt" 2>&1 || true
+                          qs -p "$REPO" ipc call debug set dock-HEADLESS-1 usbDriveButton visible true >> "$WORK/logs/usb-force-visible.txt" 2>&1 || true
+                          sleep 0.5
+                          qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 14 > "$WORK/logs/usb-dock-tree.txt" 2>&1 || true
                           VINPUT="$REPO/rust/target/release/nosd-daemon"
                           [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           USB_POS=$(DOCK_POSITION="$DOCK_POSITION" python3 - "$WORK/logs/usb-dock-tree.txt" <<'PYEOF'
@@ -2401,7 +2327,7 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
         continue
     if dock_h == 0:
         dock_w, dock_h = int(w.group(1)), int(w.group(2))  # DockContent root
-    if "BarWidget_QML" in line and widget is None:
+    if "usbDriveWidget" in line and widget is None:
         cx, cy = int(m.group(1)) + int(w.group(1)) // 2, int(m.group(2)) + int(w.group(2)) // 2
         if pos == "bottom":
             cy += scr["height"] - dock_h
@@ -2421,20 +2347,24 @@ PYEOF
                             python3 - "$WORK/logs/usb-opened.txt" <<'PYEOF' || SCENE_FAIL=1
 import re,sys
 lines = open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()
-# The panel card (Panel_QMLTYPE), not the fullscreen PluginPanelSlot host.
+# The opened panel must be the built-in UsbDrivePanel.
+head = lines[0] if lines else ""
+if "usbDrivePanel-HEADLESS-1" not in head or "isPanelOpen=true" not in head:
+    print(f"FAIL usb-panel: opened panel is not UsbDrivePanel: {head}"); sys.exit(1)
+# The panel card is contentLoader (same geometry as panelBackground); the
+# empty state must be a real card, bounded (0.7*1080 = 756 ceiling).
 for l in lines:
-    if "Panel_QMLTYPE" not in l:
+    if '"contentLoader"' not in l:
         continue
-    g = re.search(r" (-?\d+)x(-?\d+) @", l)
+    g = re.search(r" (-?\d+)x(-?\d+) ", l)
     if not g:
         continue
     w, h = int(g.group(1)), int(g.group(2))
-    # Empty state must be a real card, bounded (0.7*1080 = 756 ceiling).
-    if h <= 40 or h > 756:
+    if w <= 0 or h <= 40 or h > 756:
         print(f"FAIL usb-panel: panel {w}x{h} outside bounds"); sys.exit(1)
     break
 else:
-    print("FAIL usb-panel: no Panel_QMLTYPE card in opened tree"); sys.exit(1)
+    print("FAIL usb-panel: no contentLoader card in opened tree"); sys.exit(1)
 PYEOF
                             "$VINPUT" vinput click 300 300 2>>"$WORK/logs/vinput.log" || true
                             sleep 0.6
@@ -3226,7 +3156,7 @@ PYEOF
                               || qs -p "$REPO" ipc call debug tree bar-HEADLESS-1 1 >/dev/null 2>&1
                           }
                           for ZONE in center plugins; do
-                          for WID in ActiveWindow Workspace SystemMonitor MediaMini SessionMenu KeepAwake ShowDesktop Trash Taskbar Spacer plugin:usb-drive-manager plugin:niri-overview-launcher; do
+                          for WID in ActiveWindow Workspace SystemMonitor MediaMini SessionMenu KeepAwake ShowDesktop Trash Taskbar Spacer UsbDrive; do
                             python3 - "$SF" "$ZONE" "$WID" <<'PYEOF'
 import json,sys
 p,zone,wid=sys.argv[1],sys.argv[2],sys.argv[3]

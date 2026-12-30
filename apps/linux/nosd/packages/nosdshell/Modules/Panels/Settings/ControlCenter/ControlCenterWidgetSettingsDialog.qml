@@ -114,7 +114,7 @@ Popup {
       }
     }
 
-    // Button bar separator (DDialog shape, same as NPluginSettingsPopup)
+    // Button bar separator (DDialog shape)
     Rectangle {
       Layout.fillWidth: true
       Layout.preferredHeight: 1

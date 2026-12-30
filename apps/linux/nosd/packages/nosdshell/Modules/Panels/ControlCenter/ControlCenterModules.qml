@@ -240,18 +240,6 @@ Singleton {
             ]
         },
         {
-            "id": "plugins",
-            "symbolicIcons": ["extension", "xapp-prefs-plugins", "application-x-addon"],
-            "label": "control-center.module.plugins",
-            "icon": "plug-connected",
-            "tabs": [
-                {
-                    "tab": SettingsPanel.Tab.Plugins,
-                    "subTab": -1
-                }
-            ]
-        },
-        {
             // Overflow shelf is gone — everything it held moved to its
             // semantic module (taskbar/monitors → 任务栏, panels & corners →
             // 个性化). 高级 now means "things with no DDE home at all": hooks.
@@ -367,7 +355,6 @@ Singleton {
             "lockscreen": "power",
             "notifications": "notifications",
             "osd": "sound",
-            "plugins": "plugins",
             "sessionmenu": "power",
             "system": "systemmonitor",
             "systemmonitor": "systemmonitor",

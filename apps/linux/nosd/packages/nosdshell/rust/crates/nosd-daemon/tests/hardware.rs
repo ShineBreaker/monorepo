@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver};
@@ -550,6 +551,11 @@ fn host_parses_os_release_and_uptime_from_fake_roots() {
     assert!(value.as_u64("bootTimeUnixSecs").is_some());
     let uptime = value.as_u64("uptimeSeconds").expect("uptime");
     assert!((12345..=12348).contains(&uptime), "uptime={uptime}");
+    assert!(value.get("wlsunsetAvailable").is_some());
+    assert!(value.get("gnomeCalendarAvailable").is_some());
+    assert!(value.get("wtypeAvailable").is_some());
+    assert!(value.get("availableDiscordClients").is_some());
+    assert!(value.get("availableCodeClients").is_some());
 
     // 通过硬件模块与 hardware.get_host RPC 获取最新 uptime。
     let hub = Arc::new(Hub::new("test".to_owned(), vec!["core".to_owned()]));
@@ -567,6 +573,10 @@ fn host_parses_os_release_and_uptime_from_fake_roots() {
     assert_eq!(host.as_str("osPrettyName"), Some("Guix System \"Test\""));
     assert_eq!(host.as_str("hostname"), Some("fake-host"));
     assert!(host.as_u64("uptimeSeconds").expect("rpc uptime") >= 12345);
+    let refreshed = client.call_ok("hardware.refresh_host_tools", empty_args());
+    assert_eq!(refreshed.as_bool("available"), Some(true));
+    assert!(refreshed.get("availableDiscordClients").is_some());
+    assert!(refreshed.get("availableCodeClients").is_some());
     drop(handle);
 
     // /etc/conf.d/hostname 回退与缺失文件容错。
@@ -576,6 +586,40 @@ fn host_parses_os_release_and_uptime_from_fake_roots() {
     assert_eq!(info2.host_name, "gentoo-box");
     assert_eq!(info2.os_id, "");
     assert_eq!(info2.initial_uptime_seconds, 0);
+}
+
+#[test]
+fn host_tools_detect_from_path_and_home_without_subprocess() {
+    let dir = TempDir::new("host-tools");
+    let bin = dir.path().join("bin");
+    let home = dir.path().join("home");
+    let make_exec = |path: &Path| {
+        write_file(path, "#!/bin/sh\n");
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("chmod executable");
+    };
+    make_exec(&bin.join("wlsunset"));
+    make_exec(&bin.join("gnome-calendar"));
+    // 非可执行同名文件不算可用。
+    write_file(&bin.join("wtype"), "#!/bin/sh\n");
+    fs::set_permissions(&bin.join("wtype"), fs::Permissions::from_mode(0o644)).expect("chmod");
+    fs::create_dir_all(home.join(".config/vesktop")).expect("mkdir");
+    fs::create_dir_all(home.join(".config/Equicord")).expect("mkdir");
+    fs::create_dir_all(home.join(".vscode-oss")).expect("mkdir");
+    let path = env::join_paths([&bin]).expect("join path");
+    let tools = host::HostTools::detect(Some(path.as_os_str()), Some(&home));
+    assert!(tools.wlsunset_available);
+    assert!(tools.gnome_calendar_available);
+    assert!(!tools.wtype_available);
+    assert_eq!(
+        tools.available_discord_clients,
+        vec!["vesktop".to_owned(), "equicord".to_owned()]
+    );
+    assert_eq!(tools.available_code_clients, vec!["codium".to_owned()]);
+    // 缺失 PATH/HOME 时安全回落为空。
+    let empty = host::HostTools::detect(None, None);
+    assert!(!empty.wlsunset_available);
+    assert!(empty.available_discord_clients.is_empty());
+    assert!(empty.available_code_clients.is_empty());
 }
 
 #[test]

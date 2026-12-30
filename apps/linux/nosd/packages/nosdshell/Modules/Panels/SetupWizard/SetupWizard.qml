@@ -5,7 +5,6 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import qs.Modules.LockScreen
-import qs.Services.Plugins
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets

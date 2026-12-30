@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Services.Hardware
 import qs.Services.System
 
 Singleton {
@@ -57,9 +58,9 @@ Singleton {
     if (entry.systemTarget)
       return true;
     if (id === "discord")
-      return ProgramCheckerService.availableDiscordClients.length > 0;
+      return HardwareUi.hostClientNames(NosdCore.topic("hardware.host").data.availableDiscordClients).length > 0;
     if (id === "code")
-      return ProgramCheckerService.availableCodeClients.length > 0;
+      return HardwareUi.hostClientNames(NosdCore.topic("hardware.host").data.availableCodeClients).length > 0;
     if (installedMap[id] !== undefined)
       return installedMap[id];
     return false;
@@ -140,7 +141,8 @@ Singleton {
   // 刷新入口（设置页的重查按钮；新装应用后无需重启 shell）
   function refreshInstalled() {
     detectInstalledTemplates();
-    ProgramCheckerService.checkAllPrograms();
+    if (NosdCore.connected)
+      NosdCore.call("hardware.refresh_host_tools", {});
   }
 
   // ------------------------------------------------------------------

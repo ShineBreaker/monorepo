@@ -67,17 +67,8 @@ ColumnLayout {
     availableWidgets.clear();
     var sortedEntries = ControlCenterWidgetRegistry.getAvailableWidgets().slice().sort();
     sortedEntries.forEach(entry => {
-      // widgetDisplayName already resolves plugin ids to
-      // the manifest name.
-      const isPlugin = ControlCenterWidgetRegistry.isPluginWidget(entry);
       let displayName = ControlCenterWidgetRegistry.widgetDisplayName(entry);
       let badges = [];
-      if (isPlugin) {
-        badges.push({
-                      "icon": "plugin",
-                      "color": Colors.accentAlt
-                    });
-      }
       availableWidgets.append({
                                 "key": entry,
                                 "name": displayName,
@@ -163,10 +154,6 @@ ColumnLayout {
       onReorderWidgetInSection: (section, fromIndex, toIndex) => _reorderWidgetInSection(section, fromIndex, toIndex)
       onUpdateWidgetSettingsInSection: (section, index, settings) => _updateWidgetSettingsInSection(section, index, settings)
       onMoveWidgetBetweenSections: (fromSection, index, toSection) => _moveWidgetBetweenSections(fromSection, index, toSection)
-      onOpenPluginSettingsRequested: manifest => {
-        PanelService.hostSettingsPopup(pluginSettingsDialog, null);
-        pluginSettingsDialog.openPluginSettings(manifest);
-      }
     }
 
     PagesSubTab {}
@@ -240,12 +227,5 @@ ColumnLayout {
   // Base list model for all combo boxes
   ListModel {
     id: availableWidgets
-  }
-
-  // Shared Plugin Settings Popup
-  NPluginSettingsPopup {
-    id: pluginSettingsDialog
-    parent: Overlay.overlay
-    showToastOnSave: false
   }
 }

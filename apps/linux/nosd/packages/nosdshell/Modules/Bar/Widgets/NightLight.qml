@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -6,6 +7,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Modules.Bar.Extras
 import qs.Modules.Panels.Settings
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -49,7 +51,7 @@ NIconButton {
   tooltipDirection: BarService.getTooltipDirection(screen?.name, root.section === "dock")
   onClicked: {
     // Check if wlsunset is available before enabling night light
-    if (!ProgramCheckerService.wlsunsetAvailable) {
+    if (!HardwareUi.hostWlsunsetAvailable(NosdCore.topic("hardware.host").data)) {
       ToastService.showWarning(I18n.tr("common.night-light"), I18n.tr("toast.night-light.not-installed"));
       return;
     }

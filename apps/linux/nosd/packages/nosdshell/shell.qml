@@ -38,7 +38,6 @@ import qs.Services.Keyring
 import qs.Services.Location
 import qs.Services.Media
 import qs.Services.Networking
-import qs.Services.Plugins
 import qs.Services.Polkit
 import qs.Services.Power
 import qs.Services.System
@@ -66,9 +65,6 @@ ShellRoot {
   Component.onCompleted: {
     Logger.i("Shell", "---------------------------");
     Logger.i("Shell", "nosDshell Hello!");
-
-    // Initialize plugin system early so Settings can validate plugin widgets
-    PluginRegistry.init();
   }
 
   Connections {
@@ -458,23 +454,12 @@ ShellRoot {
         sourceComponent: SettingsPanelWindow {}
       }
 
-      // Shared screen detector for IPC and plugins
+      // Shared screen detector for IPC
       CurrentScreenDetector {
         id: screenDetector
       }
 
       // IPCService is a singleton, initialized via init() in deferred services block
-
-      // Container for plugins Main.qml instances (must be in graphics scene)
-      Item {
-        id: pluginContainer
-        visible: false
-
-        Component.onCompleted: {
-          PluginService.pluginContainer = pluginContainer;
-          PluginService.screenDetector = screenDetector;
-        }
-      }
     }
   }
 

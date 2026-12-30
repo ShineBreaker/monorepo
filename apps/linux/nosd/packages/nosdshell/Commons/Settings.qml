@@ -7,7 +7,6 @@ import Quickshell.Io
 import "../Helpers/QtObj2JS.js" as QtObj2JS
 import qs.Commons
 import qs.Modules.OSD
-import qs.Services.Plugins
 import qs.Services.UI
 
 Singleton {
@@ -37,7 +36,7 @@ Singleton {
   - Default cache directory: ~/.cache/nosdshell
   */
   readonly property alias data: adapter  // Used to access via Settings.data.xxx.yyy
-  readonly property int settingsVersion: 86
+  readonly property int settingsVersion: 87
   // Effective debug flag: NOSD_DEBUG=1 forces it on before the settings file
   // is readable (boot forensics); the persisted toggle is the runtime switch.
   readonly property bool envDebug: Quickshell.env("NOSD_DEBUG") === "1"
@@ -767,7 +766,7 @@ Singleton {
           "id": "SessionMenu"
         },
         {
-          "id": "plugin:usb-drive-manager"
+          "id": "UsbDrive"
         },
         {
           "id": "Trash"
@@ -982,12 +981,6 @@ Singleton {
       property string startup: ""
       property string session: ""
       property string colorGeneration: ""
-    }
-
-    // plugins
-    property JsonObject plugins: JsonObject {
-      property bool autoUpdate: false
-      property bool notifyUpdates: true
     }
 
     // idle management
@@ -1502,7 +1495,7 @@ Singleton {
   }
 
   // -----------------------------------------------------
-  // 启动迁移：把原始 JSON 交给 Rust daemon 跑完整 v27..v86 迁移链并原子落盘，
+  // 启动迁移：把原始 JSON 交给 Rust daemon 跑完整 v27..v87 迁移链并原子落盘，
   // 迁移完成后 reload FileView 让 adapter 读到迁移后的值。daemon 尚未连接时
   // 轮询等待（最多 5 秒），超时则按现有文件直接加载。
   function _startMigrationInDaemon(rawJson) {
@@ -1557,14 +1550,6 @@ Singleton {
   // If the settings structure has changed, ensure
   // backward compatibility by upgrading the settings
   function upgradeSettings() {
-    // Wait for PluginService to finish loading plugins first
-    // This prevents deleting plugin widgets during reload before plugins are registered
-    if (!PluginService.initialized || !PluginService.pluginsFullyLoaded) {
-      Logger.d("Settings", "Plugins not fully loaded yet, deferring upgrade");
-      Qt.callLater(upgradeSettings);
-      return;
-    }
-
     // Wait for BarWidgetRegistry to be ready
     if (!BarWidgetRegistry.widgets || Object.keys(BarWidgetRegistry.widgets).length === 0) {
       Logger.d("Settings", "BarWidgetRegistry not ready, deferring upgrade");
