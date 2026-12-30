@@ -371,3 +371,140 @@ async fn pet_at_screen_edge_keeps_requested_surface_geometry() {
     assert!(inst.body_surface.configured_w <= inst.body_surface.logical_w);
     assert!(inst.body_surface.configured_h <= inst.body_surface.logical_h);
 }
+
+/// 气泡相对宠物本体中心的水平偏差（同一输出本地坐标）。
+fn bubble_center_offset(rt: &WaylandRuntime) -> f64 {
+    let inst = pet(rt);
+    let body_origin = rt
+        .state
+        .outputs
+        .outputs
+        .iter()
+        .enumerate()
+        .find(|(i, o)| o.key(*i) == inst.body_surface.output_key)
+        .map(|(_, o)| o.rect().x)
+        .unwrap_or(0.0);
+    let body = inst.body_anchor_rect();
+    let body_cx = body.0 as f64 + f64::from(body.2) / 2.0 - body_origin;
+    let bubble_cx =
+        f64::from(inst.bubble_surface.margin_left) + f64::from(inst.bubble_surface.logical_w) / 2.0;
+    bubble_cx - body_cx
+}
+
+/// 推进一步可动画时间片并派发事件（沿用 daemon 主循环的 tick + render 节奏）。
+async fn tick_frames(rt: &mut WaylandRuntime, frames: usize, sleep_ms: u64) {
+    for _ in 0..frames {
+        {
+            let outputs = &rt.state.outputs;
+            if let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion {
+                world.tick(outputs);
+            }
+        }
+        rt.render_dirty();
+        rt.queue.roundtrip(&mut rt.state).unwrap();
+        rt.render_dirty();
+        tokio::time::sleep(std::time::Duration::from_millis(sleep_ms)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "需要私有双输出 Sway、隔离的 HOME 和运行目录"]
+async fn bubble_follows_pet_during_drag() {
+    let config = pet_config();
+    let mut rt = connect(&config);
+    pump(&mut rt);
+    let area = rt.state.outputs.outputs[0].rect();
+    {
+        let outputs = &rt.state.outputs;
+        let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+            unreachable!()
+        };
+        assert!(world
+            .place_pet_at("main", area.x + 200.0, area.y + 260.0, outputs)
+            .is_some());
+        assert!(world.say("main", "正在处理任务呢".into(), None, Some(60_000), false));
+    }
+    pump(&mut rt);
+    assert!(pet(&rt).bubble_surface.visible, "气泡应已显示");
+    let before = bubble_center_offset(&rt).abs();
+    {
+        let surface = pet(&rt).body_surface.surface.clone();
+        let outputs = &rt.state.outputs;
+        let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+            unreachable!()
+        };
+        world.on_pointer_motion(&surface, 120.0, 80.0, outputs);
+        world.on_pointer_button(&surface, surface::BTN_LEFT, true, outputs, false, false);
+        world.on_pointer_motion(&surface, 240.0, 80.0, outputs);
+        world.on_pointer_motion(&surface, 360.0, 80.0, outputs);
+    }
+    assert!(
+        bubble_center_offset(&rt).abs() <= 2.0,
+        "拖拽中气泡应跟随宠物居中（拖拽前偏差 {before}）"
+    );
+    {
+        let surface = pet(&rt).body_surface.surface.clone();
+        let outputs = &rt.state.outputs;
+        let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+            unreachable!()
+        };
+        world.on_pointer_button(&surface, surface::BTN_LEFT, false, outputs, false, false);
+    }
+    tick_frames(&mut rt, 150, 6).await;
+    pump(&mut rt);
+    assert!(pet(&rt).bubble_surface.visible, "气泡应仍然可见");
+    assert!(
+        bubble_center_offset(&rt).abs() <= 2.0,
+        "松手后气泡仍应跟随宠物居中：偏差 {}",
+        bubble_center_offset(&rt)
+    );
+}
+
+#[tokio::test]
+#[ignore = "需要私有双输出 Sway、隔离的 HOME 和运行目录"]
+async fn bubble_reshown_after_hide_keeps_following_pet() {
+    let config = pet_config();
+    let mut rt = connect(&config);
+    pump(&mut rt);
+    let area = rt.state.outputs.outputs[0].rect();
+    {
+        let outputs = &rt.state.outputs;
+        let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+            unreachable!()
+        };
+        assert!(world
+            .place_pet_at("main", area.x + 200.0, area.y + 260.0, outputs)
+            .is_some());
+        // 短命气泡：过一会儿自动隐藏（hide 会把 configured 复位）。
+        assert!(world.say("main", "正在处理任务呢".into(), None, Some(500), false));
+    }
+    pump(&mut rt);
+    assert!(pet(&rt).bubble_surface.visible, "气泡应先显示");
+    tick_frames(&mut rt, 120, 8).await;
+    pump(&mut rt);
+    assert!(!pet(&rt).bubble_surface.visible, "短命气泡应已隐藏");
+    {
+        let outputs = &rt.state.outputs;
+        let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+            unreachable!()
+        };
+        assert!(world.throw_pet("main", 900.0, -400.0, outputs));
+    }
+    // 飞行途中重新显示同样文字的气泡（尺寸不变）。
+    tick_frames(&mut rt, 1, 0).await;
+    {
+        let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+            unreachable!()
+        };
+        assert!(world.say("main", "正在处理任务呢".into(), None, Some(60_000), false));
+    }
+    tick_frames(&mut rt, 120, 6).await;
+    pump(&mut rt);
+    let inst = pet(&rt);
+    assert!(inst.bubble_surface.visible, "重显后气泡应可见");
+    assert!(
+        bubble_center_offset(&rt).abs() <= 2.0,
+        "重显后的气泡应跟随宠物居中：偏差 {}",
+        bubble_center_offset(&rt)
+    );
+}
