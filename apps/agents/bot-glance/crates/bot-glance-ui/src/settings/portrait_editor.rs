@@ -14,8 +14,19 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 fn localized_state(key: &str) -> String {
-    let state = if STATES.contains(&key) { key } else { "idle" };
-    i18n::t(&format!("wt.portrait.state.{state}"))
+    match key {
+        "thinking" => i18n::t("wt.portrait.state.thinking"),
+        "working" => i18n::t("wt.portrait.state.working"),
+        "waiting" => i18n::t("wt.portrait.state.waiting"),
+        "success" => i18n::t("wt.portrait.state.success"),
+        "error" => i18n::t("wt.portrait.state.error"),
+        "result" => i18n::t("wt.portrait.state.result"),
+        "click" => i18n::t("wt.portrait.state.click"),
+        "drag" => i18n::t("wt.portrait.state.drag"),
+        "sleep" => i18n::t("wt.portrait.state.sleep"),
+        "whisper" => i18n::t("wt.portrait.state.whisper"),
+        _ => i18n::t("wt.portrait.state.idle"),
+    }
 }
 
 fn set_preview(picture: &Picture, image: &DecodedImage) {
@@ -89,7 +100,7 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
     if let Ok(image) = model.borrow().image("idle") {
         set_preview(&preview, &image);
     }
-    let bubble_preview = Label::new(Some(&localized_state("idle")));
+    let bubble_preview = Label::new(Some(&i18n::t("wt.portrait.state.idle")));
     bubble_preview.set_halign(Align::Center);
     bubble_preview.add_css_class("bg-card-subtle");
     let stage = GtkBox::new(Orientation::Vertical, 8);
@@ -336,7 +347,7 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
             dirty_clear.set(true);
             label_clear.set_label(&i18n::t("wt.portrait.unset"));
             thumb_clear.set_paintable(gtk4::gdk::Paintable::NONE);
-            bubble_clear.set_label(&localized_state("idle"));
+            bubble_clear.set_label(&i18n::t("wt.portrait.state.idle"));
             if let Ok(image) = model_clear.borrow().image("idle") {
                 set_preview(&preview_clear, &image);
             } else {
@@ -432,7 +443,7 @@ pub(super) fn open(editor: &SettingsEditor, parent: &Window, portrait_id: Option
                                         }
                                     }
                                 }
-                                bubble.set_label(&localized_state("idle"));
+                                bubble.set_label(&i18n::t("wt.portrait.state.idle"));
                                 if let Ok(image) = model.borrow().image("idle") {
                                     set_preview(&preview, &image);
                                 } else {
