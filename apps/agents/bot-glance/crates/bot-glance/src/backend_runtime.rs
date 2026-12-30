@@ -347,6 +347,7 @@ impl BackendRuntime {
     ) -> Result<Vec<BackendId>, BackendError> {
         let mut rebuild = previous.dsh.url != config.dsh.url
             || previous.dsh.home != config.dsh.home
+            || previous.dsh.plugin_profile != config.dsh.plugin_profile
             || previous.pet.ds_bot_endpoint != config.pet.ds_bot_endpoint
             || previous.pet.ds_bot_token != config.pet.ds_bot_token;
         if !rebuild && previous.backends != config.backends {
@@ -1132,5 +1133,19 @@ mod tests {
             PromptTargetDto::Auto
         );
         assert_eq!(normalize_target(target.clone(), &[BackendId::Alma]), target);
+    }
+
+    #[test]
+    fn changing_plugin_profile_rebuilds_the_dsh_backend() {
+        let config = Config::default();
+        let mut rt = BackendRuntime::new(&config, mpsc::unbounded_channel().0).unwrap();
+        let original = Arc::clone(&rt.dsh_backend);
+        assert!(rt.prepare_reload(&config, &config).unwrap().is_empty());
+        assert!(Arc::ptr_eq(&original, &rt.dsh_backend));
+
+        let mut next = config.clone();
+        next.dsh.plugin_profile = "web".to_owned();
+        assert!(rt.prepare_reload(&config, &next).unwrap().is_empty());
+        assert!(!Arc::ptr_eq(&original, &rt.dsh_backend));
     }
 }

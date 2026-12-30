@@ -48,6 +48,7 @@ Packaged binaries run directly in a normal shell without `guix shell`. The packa
 - Configure DSH service/authentication in the native **Backends & Plugins** page. The app accepts a pasted launch URL and stores it with private file permissions; it can also read the DSH frontend's shared launch URL when available.
 - **General → DSH frontend** selects which app `bot-glance --open-main` opens. By default, install DeepSeek Harness Desktop and make `deepseek-harness` available on `PATH`. Desktop 0.4.0-rc.1 opens its main window even for `--open-session <id>`; it does not support session links. Choose `dsh-glance` for direct session navigation. Existing explicit selections take precedence over the default.
 - The frontend runs separately from the `dsh web` bridge. Selecting Desktop does not change the bridge endpoint, enable DSH or install plugins. The optional `dsh-glance` project owns its WebKit appearance settings and plugins.
+- **Connections → Advanced → Plugin install profile** selects the DSH profile for the bundled plugin's status check, installation, resync and removal. It defaults to `desktop` (DeepSeek Harness Desktop); use `web` for a `dsh web` profile. For `desktop`, bot-glance automatically calls the CLI bundled with DeepSeek Harness Desktop because the regular `dsh` refuses to manage that reserved profile. Quit Desktop before updating its plugin, then reopen it.
 - The separate `ui-state` file stores the desktop companion's one-time widget hint; it does not contain onboarding completion state.
 
 

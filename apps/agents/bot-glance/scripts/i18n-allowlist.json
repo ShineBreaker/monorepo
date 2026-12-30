@@ -587,6 +587,12 @@
     },
     {
       "file": "crates/bot-glance-dsh-adapter/src/lib.rs",
+      "item": "desktop_executable_candidates",
+      "rule": "rust.english",
+      "reason": "DeepSeek Harness Desktop 常见安装路径常量，不是用户界面文案"
+    },
+    {
+      "file": "crates/bot-glance-dsh-adapter/src/lib.rs",
       "item": "DshBackend::list_bots",
       "rule": "rust.english",
       "reason": "DS-Bot 列表诊断字符串，仅内部错误通道（§3.2 延后本地化）"

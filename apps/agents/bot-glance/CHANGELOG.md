@@ -11,6 +11,7 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 ### Added
 
 - Default to DeepSeek Harness Desktop for DSH windows. Select `dsh-glance` in General for direct session navigation; existing explicit choices are preserved.
+- Add a **Plugin install profile** field under DSH → Advanced, defaulting to `desktop` for DeepSeek Harness Desktop. Plugin detection, installation, resync and removal follow this profile; `desktop` uses the official desktop CLI, while other profiles use `dsh`.
 - Recover active pets or the badge from the system tray without opening the DSH frontend. Automatically return an unreachable pet to a safe position after startup, a move or a display change. Re-register when the tray service restarts.
 
 ### Fixed

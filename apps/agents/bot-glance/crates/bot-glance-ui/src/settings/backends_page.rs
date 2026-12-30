@@ -49,6 +49,19 @@ fn backend_icon_widget(id: BackendId, px: i32) -> gtk4::Widget {
     }
 }
 
+fn save_dsh_plugin_profile(client: &SettingsEditor, value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if !bot_glance_dsh_adapter::valid_plugin_profile(value) {
+        return Err(i18n::t("wt.settings.dsh_plugin_profile_invalid"));
+    }
+    let profile = value.to_owned();
+    save_config_update(client, |c| c.dsh.plugin_profile = profile.clone())?;
+    client.ipc.fire(UiRequestKind::BackendCommand {
+        command: BackendCommandDto::ReconnectBackend { id: BackendId::Dsh },
+    });
+    Ok(profile)
+}
+
 pub(super) fn build(
     client: &SettingsEditor,
     window: &Window,
@@ -875,6 +888,55 @@ fn build_backend_card(
             home_row.append(&home_entry);
             home_row.append(&home_save);
             adv_box.append(&home_row);
+
+            let sep = Separator::new(Orientation::Horizontal);
+            sep.add_css_class("bg-divider");
+            adv_box.append(&sep);
+
+            let profile_lbl = Label::new(Some(&i18n::t("wt.settings.dsh_plugin_profile_label")));
+            profile_lbl.add_css_class("bg-secondary");
+            profile_lbl.set_halign(Align::Start);
+            adv_box.append(&profile_lbl);
+
+            let profile_row = GtkBox::new(Orientation::Horizontal, 8);
+            let profile_entry = Entry::new();
+            profile_entry.add_css_class("bg-entry");
+            profile_entry.set_hexpand(true);
+            profile_entry.set_text(&cfg.dsh.plugin_profile);
+            profile_entry
+                .set_placeholder_text(Some(&i18n::t("wt.settings.dsh_plugin_profile_placeholder")));
+            bind_blur_save_entry(&profile_entry, error_banner, {
+                let client = client.clone();
+                move |val| save_dsh_plugin_profile(&client, &val)
+            });
+            let profile_save = Button::with_label(&i18n::t("wt.settings.dsh_plugin_profile_save"));
+            profile_save.add_css_class("bg-btn-secondary");
+            profile_save.connect_clicked({
+                let entry = profile_entry.clone();
+                let client = client.clone();
+                let err = error_banner.clone();
+                move |_| match save_dsh_plugin_profile(&client, &entry.text()) {
+                    Ok(profile) => {
+                        if entry.text().as_str() != profile {
+                            entry.set_text(&profile);
+                        }
+                        err.set_visible(false);
+                    }
+                    Err(msg) => {
+                        err.set_label(&msg);
+                        err.set_visible(true);
+                    }
+                }
+            });
+            profile_row.append(&profile_entry);
+            profile_row.append(&profile_save);
+            adv_box.append(&profile_row);
+
+            let profile_help = Label::new(Some(&i18n::t("wt.settings.dsh_plugin_profile_help")));
+            profile_help.add_css_class("bg-secondary");
+            profile_help.set_wrap(true);
+            profile_help.set_xalign(0.0);
+            adv_box.append(&profile_help);
 
             let sep = Separator::new(Orientation::Horizontal);
             sep.add_css_class("bg-divider");

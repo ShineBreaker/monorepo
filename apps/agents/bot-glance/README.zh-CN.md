@@ -32,6 +32,7 @@
 - **双进程，常驻端不依赖 GTK** —— 常驻 `bot-glance` 守护进程采用纯 `wayland-client` + `wl_shm` + Cairo/Pango + 单线程 `libvpx` VP9-alpha，彻底剥离 GTK4、GStreamer、WebKit、Jieba 与 Zstd；复杂弹窗由按需拉起的 `bot-glance-ui` 承载，最后一个窗口关闭且发送、下载结束后，前端空闲 5 秒退出。守护进程继续运行，完整安装包仍包含 GTK 及其间接依赖。
 - **多后端与快捷派发** —— Quick Prompt 的 Bot 切换芯片可选择「跟随最近活跃」或指定某个 Alma / DSH Bot；短按伴侣或按下全局快捷键即可呼出快捷输入框，把文件直接拖上去就能带上路径派发。
 - **可插拔 DSH 前端** —— 在「设置 → 通用」选择官方 DeepSeek Harness Desktop（默认）或 `dsh-glance`。官方版打开主窗口；需要直达指定会话时选 `dsh-glance`。两个前端均需单独安装。
+- **随包 DSH 插件的安装 profile** —— 在「连接 → 高级」选择随包插件检测、安装、更新与卸载所用的 profile。默认是官方桌面端使用的 `desktop`；`dsh web` 使用 `web`。
 
 ---
 

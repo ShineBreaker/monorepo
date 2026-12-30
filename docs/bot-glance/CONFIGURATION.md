@@ -12,10 +12,13 @@
 | `home` | string (`"~/.dsh"`) | Immediate after reload | DSH data directory (`~` expanded). Overridden by `DSH_HOME`. |
 | `frontend` | string (`"deepseek-harness-desktop"`) | Next open after reload | **General → DSH frontend**. The official `deepseek-harness` executable receives `dsh://open` only. Select `"dsh-glance"` for `dsh://session/<id>` navigation. Explicit settings survive upgrades. |
 | `open_on_startup` | bool (`false`) | Next start | Open the selected frontend when the daemon starts with the DSH backend enabled. |
+| `plugin_profile` | string (`"desktop"`) | Immediate after reload | **Connections → Advanced → Plugin install profile**. Profile where the bundled DSH plugin is detected, installed, resynced and uninstalled. DeepSeek Harness Desktop uses the reserved `desktop` profile; `dsh web` uses `web`. `desktop` automatically uses the CLI bundled with DeepSeek Harness Desktop; other profiles use `dsh` on `PATH`. Names cannot be empty, start or end with whitespace, be `.`, `..`, `node_modules`, or contain path separators. Explicit values survive upgrades. |
 | `retry_max_attempts` | int (`5`) | Read-only | Fixed at 5 network retries. |
 | `retry_step_secs` | int (`5`) | Read-only | Linear backoff step (`5s`, `10s`, `15s`, `20s`, `25s`). |
 
 The daemon starts the selected executable directly, independently of the system `dsh://` handler. If it is not on `PATH`, set `DEEPSEEK_HARNESS_BIN` (Desktop) or `DSH_GLANCE_BIN` (dsh-glance) to the executable path in the daemon's environment. Do not include arguments. To follow the current default on upgrade, omit `frontend` from `[dsh]`.
+
+To follow the current plugin-profile default on upgrade, omit `plugin_profile` from `[dsh]`; explicit values such as `web` are preserved. Quit DeepSeek Harness Desktop before bot-glance installs or updates a plugin in its reserved `desktop` profile, then reopen it. Changing `plugin_profile` reloads the DSH backend and re-detects the plugin state; it does not install the plugin by itself.
 
 ### `[main_window]` / `[theme]` — moved to `dsh-glance`
 

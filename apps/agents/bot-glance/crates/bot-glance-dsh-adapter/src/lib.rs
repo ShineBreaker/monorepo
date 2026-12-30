@@ -1,8 +1,9 @@
 //! DSH / DS-Bot 后端适配器：把 DSH bridge 与 DS-Bot 客户端封装为统一契约。
 //!
 //! - 探测：`dsh.home` / `dsh web` TCP 可达性 / `launch-url` 凭据 / DS-Bot 本地端点；
-//! - 插件：随包 `bot-glance-dsh-plugin` 通过 `dsh plugin --profile web add file:<dir>`
-//!   装进 DSH web profile，状态按 profile 的 bundles 与 node_modules 版本判定；
+//! - 插件：随包 `bot-glance-dsh-plugin` 通过 `dsh plugin --profile <name> add file:<dir>`
+//!   装进 `[dsh].plugin_profile`（默认官方桌面端的 `desktop`），状态按该 profile 的
+//!   bundles 与 node_modules 版本判定；
 //! - BotClient：列出 DS-Bot 列表并附加默认 DSH Workspace 会话入口；消息按目标路由到
 //!   DS-Bot 本地 API 或 DSH 会话桥。
 
@@ -48,13 +49,30 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 const DETECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// 随包 DSH 插件的目录覆盖（测试与非常规安装布局用）。
 const DSH_PLUGIN_DIR_ENV: &str = "BOT_GLANCE_DSH_PLUGIN_DIR";
-/// 插件安装进 DSH 的 web profile。
-const DSH_PROFILE: &str = "web";
+/// 随包插件默认安装到官方 DeepSeek Harness Desktop 使用的 profile。
+pub const DEFAULT_PLUGIN_PROFILE: &str = "desktop";
 /// 随包 DSH 插件目录名（开发检出）。
 const DSH_PLUGIN_DIR_NAME: &str = "bot-glance-dsh-plugin";
 
 /// 官方桌面前端的配置标识，不是可执行文件名。
 pub const DESKTOP_FRONTEND: &str = "deepseek-harness-desktop";
+
+/// 与 DSH 自身的 profile 命名规则一致，避免把插件管理命令导向目录之外。
+pub fn valid_plugin_profile(profile: &str) -> bool {
+    !profile.is_empty()
+        && profile.trim() == profile
+        && !matches!(profile, "." | ".." | "node_modules")
+        && !profile.contains(['/', '\\'])
+        && !profile.chars().any(char::is_control)
+}
+
+fn canonical_plugin_profile(profile: &str) -> &str {
+    if profile.eq_ignore_ascii_case("desktop") {
+        "desktop"
+    } else {
+        profile
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
@@ -68,6 +86,8 @@ pub struct DshConfig {
     pub frontend: String,
     /// 启动 bot-glance 时是否自动拉起配置的 DSH 前端。
     pub open_on_startup: bool,
+    /// 随包 DSH 插件安装、检测与卸载所在的 profile。
+    pub plugin_profile: String,
 }
 
 impl Default for DshConfig {
@@ -82,6 +102,7 @@ impl Default for DshConfig {
             retry_step_secs: crate::retry::RETRY_STEP_SECS,
             frontend: DESKTOP_FRONTEND.to_owned(),
             open_on_startup: false,
+            plugin_profile: DEFAULT_PLUGIN_PROFILE.to_owned(),
         }
     }
 }
@@ -91,6 +112,8 @@ impl Default for DshConfig {
 pub struct DshOptions {
     /// DSH 主目录（`[dsh].home`）。
     pub home: PathBuf,
+    /// 随包插件安装、检测与卸载所在的 profile。
+    pub plugin_profile: String,
     /// DSH Web 服务基址（已规范化为带尾斜杠）。
     pub url: String,
     /// 登录凭据文件 `launch-url`。
@@ -99,7 +122,7 @@ pub struct DshOptions {
     pub session_path: PathBuf,
     /// 已解析的 DS-Bot 端点（未配置或未发现时为 `None`）。
     pub ds_bot: Option<DsBotEndpoint>,
-    /// 覆盖 `dsh` 可执行文件查找；`None` 时从 PATH 与常见目录发现。
+    /// 插件管理 CLI；`desktop` 优先官方桌面端自带入口，其余 profile 优先 `dsh`。
     pub dsh_binary: Option<PathBuf>,
     /// 覆盖安装探针；`None` 时按本机痕迹判断。
     pub installed: Option<bool>,
@@ -122,11 +145,12 @@ impl DshOptions {
         );
         Self {
             home,
+            plugin_profile: config.plugin_profile.clone(),
             url: config.url.to_string(),
             launch_url_path,
             session_path,
             ds_bot,
-            dsh_binary: find_dsh(),
+            dsh_binary: find_plugin_cli(&config.plugin_profile),
             installed: None,
             plugin_dir: locate_dsh_plugin_dir(),
         }
@@ -157,6 +181,7 @@ fn locate_dsh_plugin_dir() -> Option<PathBuf> {
         .find(|dir| dir.join("package.json").is_file())
 }
 
+/// 日常 `dsh` CLI：PATH 优先，再查常见安装目录。
 fn find_dsh() -> Option<PathBuf> {
     let mut candidates = std::env::var_os("PATH")
         .map(|path| {
@@ -171,22 +196,94 @@ fn find_dsh() -> Option<PathBuf> {
     }
     candidates.push(PathBuf::from("/run/current-system/profile/bin/dsh"));
     candidates.push(PathBuf::from("/usr/local/bin/dsh"));
-    candidates.into_iter().find(|candidate| {
-        fs::metadata(candidate).is_ok_and(|metadata| {
-            if !metadata.is_file() {
-                return false;
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                metadata.permissions().mode() & 0o111 != 0
-            }
-            #[cfg(not(unix))]
-            {
-                true
-            }
-        })
+    candidates
+        .into_iter()
+        .find(|candidate| is_executable_file(candidate))
+}
+
+fn is_executable_file(candidate: &Path) -> bool {
+    fs::metadata(candidate).is_ok_and(|metadata| {
+        if !metadata.is_file() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
     })
+}
+
+/// 官方桌面端自带 CLI 能管理其保留的 `desktop` profile；普通 `dsh` 会拒绝该操作。
+fn find_plugin_cli(profile: &str) -> Option<PathBuf> {
+    if canonical_plugin_profile(profile) == DEFAULT_PLUGIN_PROFILE {
+        find_desktop_cli().or_else(find_dsh)
+    } else {
+        find_dsh().or_else(find_desktop_cli)
+    }
+}
+
+fn find_desktop_cli() -> Option<PathBuf> {
+    let mut executables = Vec::new();
+    if let Some(configured) =
+        std::env::var_os("DEEPSEEK_HARNESS_BIN").filter(|value| !value.is_empty())
+    {
+        executables.push(PathBuf::from(configured));
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        executables.extend(
+            std::env::split_paths(&path)
+                .map(|directory| directory.join("deepseek-harness"))
+                .collect::<Vec<_>>(),
+        );
+    }
+    executables.extend(
+        desktop_executable_candidates()
+            .into_iter()
+            .filter(|candidate| is_executable_file(candidate)),
+    );
+    executables
+        .into_iter()
+        .find_map(|executable| desktop_cli_for_executable(&executable))
+}
+
+fn desktop_executable_candidates() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        candidates.push(home.join(".local/bin/deepseek-harness"));
+        candidates.push(home.join(".guix-home/profile/bin/deepseek-harness"));
+        candidates.push(home.join(".guix-profile/bin/deepseek-harness"));
+        candidates.push(home.join(".local/share/deepseek-harness/deepseek-harness"));
+    }
+    candidates.push(PathBuf::from("/usr/local/bin/deepseek-harness"));
+    candidates.push(PathBuf::from("/usr/bin/deepseek-harness"));
+    candidates.push(PathBuf::from("/opt/DeepSeek Harness/deepseek-harness"));
+    candidates.push(PathBuf::from("/opt/deepseek-harness/deepseek-harness"));
+    candidates
+}
+
+fn desktop_cli_for_executable(executable: &Path) -> Option<PathBuf> {
+    let resolved = fs::canonicalize(executable).unwrap_or_else(|_| executable.to_path_buf());
+    let mut directory = resolved.parent();
+    for _ in 0..4 {
+        let Some(current) = directory else {
+            break;
+        };
+        for candidate in [
+            current.join("resources/runtime/cli/bin/dsh"),
+            current.join("lib/deepseek-harness-desktop/resources/runtime/cli/bin/dsh"),
+        ] {
+            if is_executable_file(&candidate) {
+                return Some(candidate);
+            }
+        }
+        directory = current.parent();
+    }
+    None
 }
 
 struct DshShared {
@@ -381,7 +478,7 @@ impl BackendAdapter for DshBackend {
 }
 
 impl PluginInstaller for DshBackend {
-    /// 按 DSH web profile 的 bundles 与 node_modules 安装版本判定插件状态。
+    /// 按目标 profile 的 bundles 与 node_modules 安装版本判定插件状态。
     fn plugin_state(&self) -> PluginState {
         let Some(plugin_dir) = self.shared.options.plugin_dir.as_ref() else {
             return PluginState::NotInstalled;
@@ -476,12 +573,17 @@ fn profile_lists_bundle(manifest: &Value, name: &str) -> bool {
         })
 }
 
-/// 跑一条 `dsh plugin --profile web <args...>`，把非零退出与输出尾巴拼成失败原因。
-fn run_dsh_plugin(dsh: &Path, home: &Path, args: &[&str]) -> Result<(), BackendError> {
+/// 跑一条 `dsh plugin --profile <name> <args...>`，把非零退出与输出尾巴拼成失败原因。
+fn run_dsh_plugin(
+    dsh: &Path,
+    home: &Path,
+    profile: &str,
+    args: &[&str],
+) -> Result<(), BackendError> {
     let output = std::process::Command::new(dsh)
         .arg("plugin")
         .arg("--profile")
-        .arg(DSH_PROFILE)
+        .arg(canonical_plugin_profile(profile))
         .args(args)
         .env("DSH_HOME", home)
         .stdin(std::process::Stdio::null())
@@ -519,10 +621,16 @@ fn run_dsh_plugin(dsh: &Path, home: &Path, args: &[&str]) -> Result<(), BackendE
 
 impl DshBackend {
     fn profile_dir(&self) -> PathBuf {
-        self.shared.options.home.join("profiles").join(DSH_PROFILE)
+        self.shared
+            .options
+            .home
+            .join("profiles")
+            .join(canonical_plugin_profile(
+                &self.shared.options.plugin_profile,
+            ))
     }
 
-    /// 安装或更新随包插件：`dsh plugin --profile web add file:<dir>`。
+    /// 安装或更新随包插件：`dsh plugin --profile <name> add file:<dir>`。
     fn install_plugin(&self) -> Result<(), BackendError> {
         let dir = self
             .shared
@@ -535,14 +643,19 @@ impl DshBackend {
                     "bundled DSH plugin directory is unavailable".to_string(),
                 )
             })?;
-        let dsh = self.shared.options.dsh_binary.as_ref().ok_or_else(|| {
+        let dsh = self.plugin_cli().ok_or_else(|| {
             BackendError::PluginInstallFailed("dsh executable not found".to_string())
         })?;
         let argument = format!("file:{}", dir.display());
-        run_dsh_plugin(dsh, &self.shared.options.home, &["add", &argument])
+        run_dsh_plugin(
+            dsh,
+            &self.shared.options.home,
+            &self.shared.options.plugin_profile,
+            &["add", &argument],
+        )
     }
 
-    /// 卸载随包插件：`dsh plugin --profile web remove <package>`。
+    /// 卸载随包插件：`dsh plugin --profile <name> remove <package>`。
     fn remove_plugin(&self) -> Result<(), BackendError> {
         let dir = self.shared.options.plugin_dir.as_ref().ok_or_else(|| {
             BackendError::PluginInstallFailed(
@@ -556,10 +669,19 @@ impl DshBackend {
                     "bundled DSH plugin manifest is unreadable".to_string(),
                 )
             })?;
-        let dsh = self.shared.options.dsh_binary.as_ref().ok_or_else(|| {
+        let dsh = self.plugin_cli().ok_or_else(|| {
             BackendError::PluginInstallFailed("dsh executable not found".to_string())
         })?;
-        run_dsh_plugin(dsh, &self.shared.options.home, &["remove", &name])
+        run_dsh_plugin(
+            dsh,
+            &self.shared.options.home,
+            &self.shared.options.plugin_profile,
+            &["remove", &name],
+        )
+    }
+
+    fn plugin_cli(&self) -> Option<&Path> {
+        self.shared.options.dsh_binary.as_deref()
     }
 }
 
@@ -1241,6 +1363,7 @@ mod tests {
     fn backend_for(server: &MockDsServer, home: PathBuf, launch_url: PathBuf) -> DshBackend {
         DshBackend::with_options(DshOptions {
             home,
+            plugin_profile: DEFAULT_PLUGIN_PROFILE.to_owned(),
             url: format!("{}/", server.base_url),
             launch_url_path: launch_url,
             session_path: temp_dir("session").join("session"),
@@ -1297,6 +1420,7 @@ mod tests {
         drop(unused_listener);
         let stopped = DshBackend::with_options(DshOptions {
             home,
+            plugin_profile: DEFAULT_PLUGIN_PROFILE.to_owned(),
             url: format!("http://127.0.0.1:{unused_port}/"),
             launch_url_path: launch_url,
             session_path: temp_dir("session").join("session"),
@@ -1337,6 +1461,7 @@ mod tests {
         // 无 DS-Bot 端点时也至少包含默认 Workspace 入口。
         let no_ds_bot = DshBackend::with_options(DshOptions {
             home: temp_dir("home"),
+            plugin_profile: DEFAULT_PLUGIN_PROFILE.to_owned(),
             url: "http://127.0.0.1:3080/".to_string(),
             launch_url_path: temp_dir("config").join("launch-url"),
             session_path: temp_dir("session").join("session"),
@@ -1667,6 +1792,7 @@ mod tests {
         // 失败路径同样推送 Working → Error；已关闭的订阅者不会阻塞其他订阅者。
         let no_ds_bot = DshBackend::with_options(DshOptions {
             home: temp_dir("home"),
+            plugin_profile: DEFAULT_PLUGIN_PROFILE.to_owned(),
             url: "http://127.0.0.1:3080/".to_string(),
             launch_url_path: temp_dir("config").join("launch-url"),
             session_path: temp_dir("session").join("session"),
@@ -1730,6 +1856,7 @@ mod tests {
         let options = DshOptions::from_config(&config, "", "");
         assert_eq!(options.url, config.url.to_string());
         assert_eq!(options.home, config.home);
+        assert_eq!(options.plugin_profile, DEFAULT_PLUGIN_PROFILE);
     }
 
     fn write_plugin_manifest(dir: &Path, name: &str, version: &str) {
@@ -1741,9 +1868,10 @@ mod tests {
         .expect("write plugin manifest");
     }
 
-    fn plugin_backend(home: &Path, plugin_dir: &Path) -> DshBackend {
+    fn plugin_backend(home: &Path, plugin_dir: &Path, profile: &str) -> DshBackend {
         DshBackend::with_options(DshOptions {
             home: home.to_path_buf(),
+            plugin_profile: profile.to_owned(),
             url: "http://127.0.0.1:3080/".to_string(),
             launch_url_path: home.join("launch-url"),
             session_path: home.join("session"),
@@ -1760,11 +1888,24 @@ mod tests {
         let home = temp_dir("plugin-home");
         let plugin = temp_dir("plugin-bundle");
         write_plugin_manifest(&plugin, "bot-glance-dsh-plugin", "0.2.0");
-        let backend = plugin_backend(&home, &plugin);
-        // 尚未有 web profile → 未安装。
+        let backend = plugin_backend(&home, &plugin, DEFAULT_PLUGIN_PROFILE);
+        // 尚未有 desktop profile → 未安装。
         assert_eq!(backend.plugin_state(), PluginState::NotInstalled);
 
-        let profile = home.join("profiles/web");
+        let stale_web = home.join("profiles/web");
+        write_plugin_manifest(
+            &stale_web.join("node_modules/bot-glance-dsh-plugin"),
+            "bot-glance-dsh-plugin",
+            "0.2.0",
+        );
+        fs::write(
+            stale_web.join("package.json"),
+            r#"{"dsh":{"profile":{"bundles":["bot-glance-dsh-plugin"]}}}"#,
+        )
+        .expect("write stale web profile manifest");
+        assert_eq!(backend.plugin_state(), PluginState::NotInstalled);
+
+        let profile = home.join("profiles/desktop");
         write_plugin_manifest(
             &profile.join("node_modules/bot-glance-dsh-plugin"),
             "bot-glance-dsh-plugin",
@@ -1792,21 +1933,23 @@ mod tests {
         )
         .expect("rewrite profile manifest");
         assert_eq!(backend.plugin_state(), PluginState::NotInstalled);
+
+        let web = plugin_backend(&home, &plugin, "web");
+        assert_eq!(web.plugin_state(), PluginState::Active);
     }
 
-    #[tokio::test]
-    async fn enable_and_uninstall_call_dsh_plugin_commands() {
+    fn plugin_cli_fixture(profile: &str) -> (PathBuf, PathBuf, PathBuf) {
         let home = temp_dir("dsh-plugin-cli-home");
         let plugin = temp_dir("dsh-plugin-cli-bundle");
         write_plugin_manifest(&plugin, "bot-glance-dsh-plugin", "0.2.0");
+        let profile_path = home.join("profiles").join(profile);
         let log = home.join("dsh-args.txt");
-        let profile = home.join("profiles/web");
-        // 假 dsh：记下参数，并把 profile 改成装好插件的样子，让 enable 后的状态校验通过。
+        // 假 CLI：记下参数，并把 profile 改成装好插件的样子，让 enable 后的状态校验通过。
         let bin = temp_dir("dsh-plugin-cli-bin").join("dsh");
         let script = format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}\nmkdir -p {profile}/node_modules/bot-glance-dsh-plugin\ncp {plugin}/package.json {profile}/node_modules/bot-glance-dsh-plugin/package.json\nprintf '%s' '{{\"dsh\":{{\"profile\":{{\"bundles\":[\"bot-glance-dsh-plugin\"]}}}}}}' > {profile}/package.json\n",
             log = log.display(),
-            profile = profile.display(),
+            profile = profile_path.display(),
             plugin = plugin.display(),
         );
         fs::write(&bin, script).expect("write fake dsh");
@@ -1816,8 +1959,15 @@ mod tests {
             permissions.set_mode(0o755);
             fs::set_permissions(&bin, permissions).expect("chmod fake dsh");
         }
+        (home, plugin, bin)
+    }
+
+    async fn assert_plugin_commands_use_profile(profile: &str) {
+        let (home, plugin, bin) = plugin_cli_fixture(profile);
+        let log = home.join("dsh-args.txt");
         let backend = DshBackend::with_options(DshOptions {
             home: home.clone(),
+            plugin_profile: profile.to_owned(),
             url: "http://127.0.0.1:3080/".to_string(),
             launch_url_path: home.join("launch-url"),
             session_path: home.join("session"),
@@ -1832,7 +1982,10 @@ mod tests {
         assert_eq!(backend.plugin_state(), PluginState::Active);
         let add_args = fs::read_to_string(&log).expect("read add args");
         assert!(add_args.contains("plugin"), "{add_args}");
-        assert!(add_args.contains("--profile\nweb\n"), "{add_args}");
+        assert!(
+            add_args.contains(&format!("--profile\n{profile}\n")),
+            "{add_args}"
+        );
         assert!(add_args.contains("add\n"), "{add_args}");
         assert!(
             add_args.contains(&format!("file:{}", plugin.display())),
@@ -1846,5 +1999,56 @@ mod tests {
             remove_args.contains("bot-glance-dsh-plugin"),
             "{remove_args}"
         );
+    }
+
+    #[tokio::test]
+    async fn enable_and_uninstall_call_dsh_plugin_commands() {
+        assert_plugin_commands_use_profile(DEFAULT_PLUGIN_PROFILE).await;
+    }
+
+    #[tokio::test]
+    async fn plugin_commands_can_still_target_web_profile() {
+        assert_plugin_commands_use_profile("web").await;
+    }
+
+    #[test]
+    fn plugin_profile_validation_matches_dsh_directory_rules() {
+        for valid in ["desktop", "web", "custom-profile", "team.profile"] {
+            assert!(valid_plugin_profile(valid), "{valid}");
+        }
+        for invalid in [
+            "",
+            " ",
+            " desktop",
+            "desktop ",
+            ".",
+            "..",
+            "node_modules",
+            "a/b",
+            "a\\b",
+            "a\nb",
+        ] {
+            assert!(!valid_plugin_profile(invalid), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn desktop_cli_is_discovered_from_the_desktop_application_layout() {
+        let root = temp_dir("desktop-cli-layout");
+        let executable = root.join("bin/deepseek-harness");
+        let desktop_cli = root.join("lib/deepseek-harness-desktop/resources/runtime/cli/bin/dsh");
+        fs::create_dir_all(desktop_cli.parent().unwrap()).expect("create desktop cli directory");
+        fs::write(&desktop_cli, "#!/bin/sh\n").expect("write fake desktop cli");
+        fs::create_dir_all(executable.parent().unwrap()).expect("create bin directory");
+        fs::write(&executable, "#!/bin/sh\n").expect("write fake desktop launcher");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = fs::metadata(&desktop_cli)
+                .expect("stat desktop cli")
+                .permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(&desktop_cli, permissions).expect("chmod desktop cli");
+        }
+        assert_eq!(desktop_cli_for_executable(&executable), Some(desktop_cli));
     }
 }

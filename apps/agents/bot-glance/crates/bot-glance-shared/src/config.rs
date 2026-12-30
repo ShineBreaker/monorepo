@@ -17,6 +17,7 @@ retry_max_attempts = 5
 retry_step_secs = 5
 frontend = "deepseek-harness-desktop" # main window only; use "dsh-glance" for session links
 open_on_startup = false
+plugin_profile = "desktop" # profile where the bundled DSH plugin is installed
 
 [widget]
 layer = "top" # "top" or "overlay"
@@ -624,6 +625,12 @@ impl Config {
                 message: "must not be empty".to_owned(),
             });
         }
+        if !bot_glance_dsh_adapter::valid_plugin_profile(&self.dsh.plugin_profile) {
+            return Err(ConfigError::OutOfRange {
+                field: "dsh.plugin_profile",
+                message: "must be a single profile name, not empty or a reserved path".to_owned(),
+            });
+        }
         if !matches!(self.widget.layer.as_str(), "top" | "overlay") {
             return Err(ConfigError::OutOfRange {
                 field: "widget.layer",
@@ -1132,6 +1139,8 @@ mod tests {
         }
         assert_eq!(config.dsh.frontend, "deepseek-harness-desktop");
         assert!(written.contains("frontend = \"deepseek-harness-desktop\""));
+        assert_eq!(config.dsh.plugin_profile, "desktop");
+        assert!(written.contains("plugin_profile = \"desktop\""));
         assert!(written.contains("# -1 aligns to the lower-right corner"));
         assert!(written.contains("[ui]\nlanguage = \"zh-CN\""));
         // 文件里的 URL 与运行时形态一致，设置页原样读出再写回也不会产生第二种保存形态。
@@ -1150,6 +1159,27 @@ mod tests {
         let config = load_document("[dsh]\nfrontend = \"dsh-glance\"\n").unwrap();
         assert_eq!(config.dsh.frontend, "dsh-glance");
         assert_out_of_range("[dsh]\nfrontend = \"other\"\n", "dsh.frontend");
+    }
+
+    #[test]
+    fn dsh_plugin_profile_defaults_to_desktop_and_keeps_explicit_override() {
+        for document in ["", "[dsh]\nopen_on_startup = false\n"] {
+            let config = load_document(document).unwrap();
+            assert_eq!(config.dsh.plugin_profile, "desktop");
+        }
+        let config = load_document("[dsh]\nplugin_profile = \"web\"\n").unwrap();
+        assert_eq!(config.dsh.plugin_profile, "web");
+        for invalid in [
+            "[dsh]\nplugin_profile = \"\"\n",
+            "[dsh]\nplugin_profile = \".\"\n",
+            "[dsh]\nplugin_profile = \"..\"\n",
+            "[dsh]\nplugin_profile = \"node_modules\"\n",
+            "[dsh]\nplugin_profile = \"a/b\"\n",
+            "[dsh]\nplugin_profile = \"a\\\\b\"\n",
+            "[dsh]\nplugin_profile = \" web\"\n",
+        ] {
+            assert_out_of_range(invalid, "dsh.plugin_profile");
+        }
     }
 
     #[test]
