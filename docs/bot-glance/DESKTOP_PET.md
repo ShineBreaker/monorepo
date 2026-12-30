@@ -56,7 +56,7 @@ Portrait packs are simple state-to-image maps, designed for galgame-style static
 
 ### Renderer integration status
 
-The shared catalog, parsers, path/root resolution, atomic install/save, the GTK pet library, the Petdex gallery, and the portrait editor are implemented and covered by unit tests. The resident Wayland process currently instantiates the selected Codex/Portrait backend and composites its first frame through the shared geometry and Cairo path. The remaining runtime wiring — advancing sprite/portrait frames from the event loop, routing work/click/drag/throw events into `set_visual_state`, and the deadline-based idle wakeup that replaces the fixed 16 ms tick — is designed and partially staged but not yet fully connected on `main`; the daemon still uses the existing fast-tick loop. Until that lands, newly installed Codex/Portrait pets are selectable and render their idle/first frame, but do not yet animate or react to work status in the resident process. Legacy dsh-pet video playback is unchanged and fully supported.
+The shared catalog, parsers, path/root resolution, atomic install/save, GTK pet library, Petdex gallery, and portrait editor are implemented. The resident Wayland process renders and advances Codex sprite frames, maps work/click/drag/sleep/whisper states, applies portrait state fallback/cross-fades/breathing, and schedules the next event-loop wakeup from animation, interaction, bubble, work-watcher, and quota deadlines. A completely static pet with no pending work no longer forces the fixed 16 ms loop. Legacy dsh-pet video playback remains supported. The private dual-output Sway suite covers layer startup, lost-position recovery, output migration, cross-output sling, and hot unplug.
 
 ### Safety and data-handling rules
 
