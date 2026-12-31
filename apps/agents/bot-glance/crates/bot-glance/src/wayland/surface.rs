@@ -23,6 +23,22 @@ fn parse_wl_layer(layer: &str) -> zwlr_layer_shell_v1::Layer {
     }
 }
 
+/// 重发 layer surface 的完整请求状态。smithay（niri）在 null commit 取消映射后会丢失锚点、
+/// 尺寸与边距等状态：重新映射或改尺寸时只发锚点会得到 width=0 且无左右锚点的协议错误。
+fn request_layer_state(
+    layer_surface: &ZwlrLayerSurfaceV1,
+    width: i32,
+    height: i32,
+    left: i32,
+    top: i32,
+) {
+    layer_surface.set_anchor(Anchor::Top | Anchor::Left);
+    layer_surface.set_exclusive_zone(-1);
+    layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
+    layer_surface.set_size(width.max(1) as u32, height.max(1) as u32);
+    layer_surface.set_margin(top, 0, 0, left);
+}
+
 /// 由请求尺寸与合成器 `configure` 尺寸得到实际表面缓冲尺寸（0 表示由客户端自选，沿用请求值）。
 /// 贴边时 smithay/niri 会把 configure 尺寸夹小到屏幕内剩余空间；它只决定缓冲分配与裁剪，
 /// 绝不能覆盖客户端请求的规范尺寸（绘制坐标系与变换枢轴都以规范尺寸为准）。
@@ -152,11 +168,7 @@ impl LayerSurface {
             layer_shell.get_layer_surface(&surface, output, wl_layer, namespace.to_owned(), qh, ());
         let w = width.max(1);
         let h = height.max(1);
-        layer_surface.set_anchor(Anchor::Top | Anchor::Left);
-        layer_surface.set_exclusive_zone(-1);
-        layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
-        layer_surface.set_size(w as u32, h as u32);
-        layer_surface.set_margin(0, 0, 0, 0);
+        request_layer_state(&layer_surface, w, h, 0, 0);
         if surface.version() >= 3 {
             surface.set_buffer_scale(scale.max(1));
         }
@@ -313,12 +325,10 @@ impl LayerSurface {
         if size_changed {
             self.logical_w = w;
             self.logical_h = h;
-            self.layer_surface.set_size(w as u32, h as u32);
         }
         if pos_changed {
             self.margin_left = left;
             self.margin_top = top;
-            self.layer_surface.set_margin(top, 0, 0, left);
         }
 
         if !self.configured || size_changed {
@@ -327,12 +337,13 @@ impl LayerSurface {
             if !self.awaiting_configure || size_changed || pos_changed {
                 self.configured = false;
                 self.awaiting_configure = true;
-                // smithay（niri）在 null commit 取消映射后会丢弃 layer 表面状态（锚点归零）；
-                // 重新映射前必须重发锚点，否则重显的气泡会被合成器居中摆到屏幕上。
-                self.layer_surface.set_anchor(Anchor::Top | Anchor::Left);
+                request_layer_state(&self.layer_surface, w, h, left, top);
                 self.surface.commit();
             }
             return false;
+        }
+        if pos_changed {
+            self.layer_surface.set_margin(top, 0, 0, left);
         }
         true
     }

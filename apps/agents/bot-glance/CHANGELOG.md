@@ -12,6 +12,10 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 - Bot-side linking now owns the DS Bot appearance bridge: `bot-glance-dsh-plugin` consumes the appearance snapshot published by `dsh-glance-plugin` (`window.__dshGlanceAppearance` / `dsh-glance:appearance`) and takes over DS Bot themes, settings-panel layout and sidebar styling via `lib/client.dsbot.js`. `dsh-glance` no longer knows about DS Bot.
 
+### Fixed
+
+- Keep the desktop pet after a hidden layer-surface bubble is shown again with the same size: `LayerSurface::prepare_present` now re-sends the full layer state (anchors, exclusive zone, keyboard interactivity, size, margin) after an unmap instead of only the anchors. On niri/smithay a remap without `set_size` produced `width 0 requested without setting left and right anchors`, killing the Wayland connection and leaving the daemon headless with no pet.
+
 ## [1.0.0] - 2026-12-30
 
 ### Added
