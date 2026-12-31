@@ -854,18 +854,6 @@
       "item": "themeVars",
       "rule": "js.english",
       "reason": "生成的 CSS 变量表（含 var(--bt-skin-*, fallback)），只交给浏览器解析，不是界面文案"
-    },
-    {
-      "file": "plugins/bot-glance-dsh-plugin/lib/client.js",
-      "literal": "颜色由下方「界面样式」的配色方案统一管理",
-      "rule": "js.han",
-      "reason": "DS Bot 设置页指引：插件没有 i18n 路由，按页面语言在下方英文文案间切换"
-    },
-    {
-      "file": "plugins/bot-glance-dsh-plugin/lib/client.js",
-      "literal": "Colors follow the color scheme in Interface style below",
-      "rule": "js.english",
-      "reason": "DS Bot 设置页指引的英文分支，与上面的中文成对"
     }
   ]
 }

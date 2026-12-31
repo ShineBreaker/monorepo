@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 const RAMP = ['#000000', '#111111', '#222222', '#333333', '#666666', '#999999', '#cccccc', '#ffffff'];
-const NOTE = { text: '颜色说明' };
 const HEX = /^#[0-9a-f]{6}$/;
 
 // 跨 vm 上下文的对象原型不同，比较前先过一遍 JSON。
@@ -178,7 +177,6 @@ const schemeInput = (extra = {}) => ({
   ramp: RAMP,
   accentLight: '#4176e6',
   accentDark: '#7aaaff',
-  note: NOTE,
   ...extra,
 });
 
@@ -219,7 +217,7 @@ test('toDsBotTheme：深色界面把坡道暗端铺在背景、亮端留给文�
 
 test('toDsBotTheme：「DSH 默认」原样回填 DS Bot 内置的 DeepSeek 主题，并同样带上兜底', async () => {
   const { dsBot } = await loadChunk({});
-  const theme = plain(dsBot.toDsBotTheme({ defaultLook: true, note: NOTE }));
+  const theme = plain(dsBot.toDsBotTheme({ defaultLook: true }));
   assert.equal(theme.label, 'DeepSeek');
   assert.deepEqual(
     Object.keys(theme.light).sort(),
@@ -365,125 +363,27 @@ function mountAppearancePage(browser, container = browser.document.body) {
   return { dialog, theme, item, label };
 }
 
-const notesIn = browser => browser.document.body.querySelectorAll('[data-bot-glance-dsbot-note]');
-
-test('指引：设置壳先在同一个遮罩里显示意图搜索框、随后才换成完整面板时也能插入', async () => {
-  const browser = fakeBrowser();
-  const portal = new FakeElement('div');
-  portal.className = 'bt-ui-dialog-mask';
-  const intent = new FakeElement('div');
-  intent.className = 'bt-ui-dialog bt-intent';
-  portal.appendChild(intent);
-  browser.document.body.appendChild(portal);
-  const { dsBot } = await loadChunk(browser.globals, { dshBot: fakeHub() });
-  dsBot.setTheme(schemeInput());
-  assert.equal(notesIn(browser).length, 0, '意图搜索阶段还没有主题区块');
-  const portalObserver = browser.observers.find(observer => observer.target === portal);
-  assert.ok(portalObserver, '遮罩出现后开始观察它的内部');
-
-  // 同一个遮罩里换成完整设置面板：body 不再新增子节点，只有遮罩内部变化。
-  const page = mountAppearancePage(browser, portal);
-  browser.fire(portal);
-  assert.equal(notesIn(browser).length, 1);
-  assert.equal(notesIn(browser)[0].previousElementSibling, page.theme);
-  assert.ok(browser.observers.some(observer => observer.target === page.dialog));
-});
-
-test('指引：设置弹窗出现后插在「主题」区块后面，只带文案；重复同步不重复插入', async () => {
+test('设置页不再渲染主题指引', async () => {
   const browser = fakeBrowser();
   const { dsBot } = await loadChunk(browser.globals, { dshBot: fakeHub() });
-  dsBot.setTheme(schemeInput());
-  assert.equal(notesIn(browser).length, 0, '弹窗还没打开');
-
-  const page = mountAppearancePage(browser);
+  dsBot.setTheme(schemeInput({ note: { text: 'legacy note' } }));
+  mountAppearancePage(browser);
   browser.fire(browser.document.body);
-  assert.equal(notesIn(browser).length, 1);
-  const [note] = notesIn(browser);
-  assert.equal(note.previousElementSibling, page.theme, '藏掉的主题网格与「颜色」区块共用这一条指引');
-  assert.equal(note.children[0].textContent, NOTE.text);
-  assert.equal(note.children.length, 1, '独立设置页已并入外观项，指引不再有跳转按钮');
-  assert.deepEqual(
-    browser.observers.map(observer => observer.target),
-    [browser.document.body, browser.document.head, page.dialog],
-    '弹窗出现后再观察它的内部',
-  );
-
-  // 弹窗内部的任何变化都会再同步一次：已就位就不动。
-  browser.fire(page.dialog);
-  browser.fire(page.dialog);
-  assert.deepEqual(notesIn(browser), [note]);
+  assert.equal(browser.document.body.querySelectorAll('[data-bot-glance-dsbot-note]').length, 0);
+  assert.equal(dsBot.HIDE_CSS.includes('bot-glance-dsbot-note'), false);
 });
 
-test('指引：被界面重渲染挤掉后会重新插回；弹窗关闭后停止观察它的内部', async () => {
-  const browser = fakeBrowser();
-  const { dsBot } = await loadChunk(browser.globals, { dshBot: fakeHub() });
-  dsBot.setTheme(schemeInput());
-  const page = mountAppearancePage(browser);
-  browser.fire(browser.document.body);
-  const [first] = notesIn(browser);
-  first.remove();
-  browser.fire(page.dialog);
-  assert.equal(notesIn(browser).length, 1);
-  assert.notEqual(notesIn(browser)[0], first);
-
-  const dialogObserver = browser.observers.find(observer => observer.target === page.dialog);
-  page.dialog.remove();
-  browser.fire(browser.document.body);
-  assert.equal(dialogObserver.disconnected, true);
-  assert.equal(notesIn(browser).length, 0, '指引是弹窗的子孙，随弹窗一起移除');
-});
-
-test('指引：文案没到时不插入；文案到了才显示', async () => {
-  const browser = fakeBrowser();
-  const { dsBot } = await loadChunk(browser.globals, { dshBot: fakeHub() });
-  dsBot.setTheme(schemeInput({ note: { text: '' } }));
-  const page = mountAppearancePage(browser);
-  browser.fire(browser.document.body);
-  assert.equal(notesIn(browser).length, 0, '字典没到时不把键名摆出来');
-
-  dsBot.setTheme(schemeInput());
-  browser.fire(page.dialog);
-  assert.equal(notesIn(browser).length, 1);
-  assert.equal(notesIn(browser)[0].children[0].textContent, NOTE.text);
-});
-
-test('指引：换了界面语言就原位换文案，不重建节点', async () => {
-  const browser = fakeBrowser();
-  const { dsBot } = await loadChunk(browser.globals, { dshBot: fakeHub() });
-  const english = { text: 'Colors follow the color scheme in Interface style below' };
-  dsBot.setTheme(schemeInput({ note: NOTE }));
-  const page = mountAppearancePage(browser);
-  browser.fire(browser.document.body);
-  const [note] = notesIn(browser);
-
-  // 弹窗一直开着、内部没有任何变化：只换了语言也要立刻跟上。
-  dsBot.setTheme(schemeInput({ note: english }));
-  assert.deepEqual(notesIn(browser), [note], '同一个节点，没有重建');
-  assert.equal(note.children[0].textContent, english.text);
-
-  // 弹窗内部的变化触发的同步同样只换文字。
-  dsBot.setTheme(schemeInput({ note: { ...english, text: NOTE.text } }));
-  browser.fire(page.dialog);
-  assert.deepEqual(notesIn(browser), [note]);
-  assert.equal(note.children[0].textContent, NOTE.text);
-  assert.equal(note.children.length, 1);
-});
-
-test('clearTheme：注销全部主题、撤掉样式与指引、停止观察，可重复调用', async () => {
+test('clearTheme：注销全部主题、撤掉样式、停止观察，可重复调用', async () => {
   const hub = fakeHub();
   const browser = fakeBrowser();
   const { dsBot } = await loadChunk(browser.globals, { dshBot: hub });
   dsBot.setTheme(schemeInput());
-  mountAppearancePage(browser);
-  browser.fire(browser.document.body);
-  assert.equal(notesIn(browser).length, 1);
 
   dsBot.clearTheme();
   dsBot.clearTheme();
   assert.ok(hub.registrations.every(record => record.released));
   assert.equal(browser.document.head.children.length, 0);
   assert.ok(browser.observers.every(observer => observer.disconnected));
-  assert.equal(notesIn(browser).length, 0);
 });
 
 // bot-glance 主入口 + 真实分块 + 假 DS Bot：外观快照在 dsh-glance 与 DS Bot 之间的桥接。
@@ -563,19 +463,12 @@ test('主入口桥接外观快照：五个内置主题随快照更新，defaultL
   assert.equal(theme.dark.bg, RAMP[0]);
   assert.equal(theme.light.bg.startsWith('#'), true);
 
-  const page = mountAppearancePage(browser);
-  browser.fire(browser.document.body);
-  const [note] = notesIn(browser);
-  assert.equal(note.children[0].textContent, '颜色由下方「界面样式」的配色方案统一管理');
-
   window.dispatchEvent({ type: 'dsh-glance:appearance', detail: { defaultLook: true } });
   assert.equal(hub.registrations.length, 10);
   assert.deepEqual(new Set(themesOf(hub).slice(5).map(entry => entry.label)), new Set(['DeepSeek']));
-  assert.equal(notesIn(browser).length, 1, '默认观感仍保留同一条指引');
 
   window.dispatchEvent({ type: 'dsh-glance:appearance', detail: null });
   assert.ok(hub.registrations.every(record => record.released));
-  assert.equal(notesIn(browser).length, 0);
   assert.equal(browser.document.head.children.length, 0);
   for (const cleanup of cleanups) cleanup();
   assert.equal(window.listenerCount('dsh-glance:appearance'), 0);

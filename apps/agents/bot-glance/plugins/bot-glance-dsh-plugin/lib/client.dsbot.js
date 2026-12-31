@@ -15,14 +15,10 @@
   };
   // DS Bot 给强调色配文字色时用的墨色，公式照抄它的 accentInk。
   const DARK_INK = '#141414';
-  const NOTE_ATTR = 'data-bot-glance-dsbot-note';
-  const NOTE_CLASS = 'bot-glance-dsbot-note';
   // 隐藏规则带 !important：DS Bot 每次重挂外壳都会把自己的样式重新追加到 head 末尾，不能靠出现先后分胜负。
   // 「颜色」区块按只出现在它里面的强调色行来认：「窗口背景」选纯色时用的也是同一个颜色输入组件。
   const HIDE_CSS = `
 [data-tour="theme-grid"],[data-setting="accent"],.bt-set-section:has([data-setting="color-accent"]){display:none!important}
-.${NOTE_CLASS}{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:10px 14px;border:0.5px solid var(--bt-line-2);border-radius:12px;background:var(--bt-card);color:var(--bt-ink-2);font-size:13px;line-height:20px}
-.${NOTE_CLASS}>span{flex:1;min-width:0}
 `;
 
   let hub = null;
@@ -180,41 +176,7 @@
       ensureStyle();
       watchSettings();
       syncSettingsTheme();
-      // 弹窗已经开着时（比如只是换了界面语言）没有 DOM 变化来触发，得自己补一次。
-      if (dialogObserver) placeNote();
     }
-  }
-
-  // 指引紧跟在「主题」区块后面：它和被整块藏掉的「颜色」区块相邻，一条就把两处都说到了。
-  function placeNote() {
-    const note = pending && pending.note;
-    if (!note || !note.text) return;
-    const grid = document.querySelector('[data-tour="theme-grid"]');
-    const section = grid ? grid.closest('section') : null;
-    if (!section) return;
-    const existing = document.querySelector(`[${NOTE_ATTR}]`);
-    if (existing && existing.previousElementSibling === section) {
-      updateNote(existing, note);
-      return;
-    }
-    if (existing) existing.remove();
-    section.after(buildNote(note));
-  }
-
-  // 指引还在原位时只换文字：界面语言一变文案就得跟着变。
-  function updateNote(node, note) {
-    const text = node.firstElementChild;
-    if (text.textContent !== note.text) text.textContent = note.text;
-  }
-
-  function buildNote(note) {
-    const node = document.createElement('div');
-    node.className = NOTE_CLASS;
-    node.setAttribute(NOTE_ATTR, '');
-    const text = document.createElement('span');
-    text.textContent = note.text;
-    node.appendChild(text);
-    return node;
   }
 
   // 设置弹窗是 body 的直接子节点：先只看 body 的增删，弹窗出现后再观察它的内部，
@@ -241,11 +203,9 @@
       watchedDialog = dialog;
       if (!dialog) return;
       dialogObserver = new MutationObserver(() => {
-        placeNote();
         syncSettingsTheme();
       });
       dialogObserver.observe(dialog, { childList: true, subtree: true });
-      placeNote();
     };
     bodyObserver = new MutationObserver(sync);
     bodyObserver.observe(document.body, { childList: true });
@@ -283,7 +243,7 @@
     document.head.appendChild(style);
   }
 
-  // 停用本插件时调用：主题注销后 DS Bot 的内置主题原样回来，隐藏与指引一并撤掉。可重复调用。
+  // 停用本插件时调用：主题注销后 DS Bot 的内置主题原样回来，隐藏样式与观察器一并撤掉。可重复调用。
   function clearTheme() {
     if (headObserver) headObserver.disconnect();
     headObserver = null;
@@ -303,9 +263,6 @@
     releases = [];
     if (style) style.remove();
     style = null;
-    if (typeof document !== 'undefined') {
-      for (const node of document.querySelectorAll(`[${NOTE_ATTR}]`)) node.remove();
-    }
   }
 
   window.__ModuleLoader__.load({

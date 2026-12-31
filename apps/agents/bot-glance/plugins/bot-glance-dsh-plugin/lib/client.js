@@ -14,10 +14,6 @@
   const SKIN_ATTR = 'data-bot-glance-dsh-skin';
   const SHEET_SELECTOR = '.bt-intent-sheet.bt-settings';
   const APPEARANCE_EVENT = 'dsh-glance:appearance';
-  const DSBOT_NOTE = {
-    zh: '颜色由下方「界面样式」的配色方案统一管理',
-    en: 'Colors follow the color scheme in Interface style below',
-  };
   const ALPHA_VARS = [
     '--bot-glance-dsh-light-alpha',
     '--bot-glance-dsh-dark-alpha',
@@ -39,29 +35,14 @@
     }
   }
 
-  function dsBotNoteText() {
-    let language = '';
-    if (typeof document !== 'undefined' && document.documentElement && typeof document.documentElement.lang === 'string') {
-      language = document.documentElement.lang;
-    }
-    if (!language && typeof navigator !== 'undefined') {
-      language = Array.isArray(navigator.languages) ? navigator.languages[0] : navigator.language;
-    }
-    return typeof language === 'string' && language.toLowerCase().startsWith('zh')
-      ? DSBOT_NOTE.zh
-      : DSBOT_NOTE.en;
-  }
-
   // 把 dsh-glance 发布的外观快照换算成 DS Bot 主题输入。
-  function dsBotThemeInput(snapshot, noteText = dsBotNoteText()) {
-    const note = { text: noteText };
-    if (!snapshot || snapshot.defaultLook) return { defaultLook: true, note };
+  function dsBotThemeInput(snapshot) {
+    if (!snapshot || snapshot.defaultLook) return { defaultLook: true };
     return {
       name: snapshot.name,
       ramp: snapshot.ramp,
       accentLight: snapshot.accentLight,
       accentDark: snapshot.accentDark,
-      note,
     };
   }
 
@@ -337,7 +318,6 @@ html[${PANEL_ATTR}="1"][${VEIL_ATTR}="1"] body[data-ds-dark-theme] .bt-intent-sh
           }
         },
         installDsBotAppearance: win => installDsBotAppearance(dsBot, win || window),
-        dsBotNoteText,
         dsBotThemeInput,
         loadDsBotChunk,
         install,
