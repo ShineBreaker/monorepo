@@ -1,9 +1,11 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Services.System
 import qs.Services.Theming
 
 Singleton {
@@ -11,8 +13,18 @@ Singleton {
 
   property bool initComplete: false
   property bool nextDarkModeState: false
+  readonly property var weatherState: NosdCore.topic("weather.state").data
+  readonly property var weatherData: {
+    const w = root.weatherState.weather;
+    return (w !== undefined && w !== null) ? w : null;
+  }
 
-  // nosd-helpers portal daemon is the external authority surface for the
+  NosdSubscription {
+    topics: ["weather.state"]
+    active: Settings.data.colorSchemes.schedulingMode === "location" || Settings.data.location.weatherEnabled === true
+  }
+
+  // nosd-daemon portal backend is the external authority surface for the
   // color scheme (org.freedesktop.impl.portal.Settings + the darkman
   // nl.whynothugo.darkman compat API). Every darkMode flip — scheduling,
   // IPC, settings UI — is pushed down so portal subscribers and compat
@@ -31,11 +43,11 @@ Singleton {
   // would silently go unanswered.
   property bool _portalStarted: false
   function startPortal() {
-    if (root._portalStarted || TemplateRegistry.helpersBin === "") {
+    if (root._portalStarted || NosdHelpers.helpersBin === "") {
       return;
     }
     root._portalStarted = true;
-    Quickshell.execDetached([TemplateRegistry.helpersBin, "portal", "run"]);
+    Quickshell.execDetached([NosdHelpers.helpersBin, "portal", "run"]);
     root.pushPortal();
   }
 
@@ -50,36 +62,37 @@ Singleton {
   // Flag must land before the daemon's first scheduler tick, so this runs
   // ahead of startPortal() on both entry points.
   function pushSchedulerFlag() {
-    const cmd = TemplateRegistry.helperCmd("portal", ["scheduler", Settings.data.colorSchemes.schedulingMode === "system" ? "on" : "off"]);
+    const cmd = NosdHelpers.helperCmd("portal", ["scheduler", Settings.data.colorSchemes.schedulingMode === "system" ? "on" : "off"]);
     if (cmd !== null)
       Quickshell.execDetached(cmd);
   }
 
-  Connections {
-    target: TemplateRegistry
-    function onHelpersBinChanged() {
-      root.pushSchedulerFlag();
-      root.startPortal();
-      root.pushHooksFlag();
-    }
-  }
-  // TemplateRegistry may resolve helpers before this singleton is
-  // instantiated, in which case no change signal fires.
-  Component.onCompleted: {
+  // 探测异步完成后统一同步。若先于本服务完成，则在初始化时补一次。
+  function syncPortal() {
+    if (NosdHelpers.helpersBin === "")
+      return;
     root.pushSchedulerFlag();
     root.startPortal();
     root.pushHooksFlag();
   }
 
+  Connections {
+    target: NosdHelpers
+    function onHelpersBinChanged() {
+      root.syncPortal();
+    }
+  }
+  Component.onCompleted: root.syncPortal()
+
   // The settings toggle reaches the daemon as a flag file — `portal hooks`
   // writes it locally, so it lands even before the daemon starts; the daemon
   // re-reads it per transition (portal.rs hooks_flag_file).
   function pushHooksFlag() {
-    const cmd = TemplateRegistry.helperCmd("portal", ["hooks", Settings.data.colorSchemes.runDarkmanHooks ? "on" : "off"]);
+    const cmd = NosdHelpers.helperCmd("portal", ["hooks", Settings.data.colorSchemes.runDarkmanHooks ? "on" : "off"]);
     if (cmd === null) {
       if (!root._hooksWarned) {
         root._hooksWarned = true;
-        Logger.w("DarkModeService", "nosd-helpers unavailable; darkman hook flag not written");
+        Logger.w("DarkModeService", "nosd-daemon helper unavailable; darkman hook flag not written");
       }
       return;
     }
@@ -96,11 +109,11 @@ Singleton {
 
   function pushPortal() {
     const mode = Settings.data.colorSchemes.darkMode ? "dark" : "light";
-    const cmd = TemplateRegistry.helperCmd("portal", ["set", mode]);
+    const cmd = NosdHelpers.helperCmd("portal", ["set", mode]);
     if (cmd === null) {
       if (!root._portalWarned) {
         root._portalWarned = true;
-        Logger.w("DarkModeService", "nosd-helpers unavailable; portal clients will not see darkMode changes");
+        Logger.w("DarkModeService", "nosd-daemon helper unavailable; portal clients will not see darkMode changes");
       }
       return;
     }
@@ -109,17 +122,21 @@ Singleton {
   property bool _portalWarned: false
 
   Connections {
-    target: LocationService.data
+    target: NosdCore.topic("weather.state")
     enabled: Settings.data.colorSchemes.schedulingMode == "location"
-    function onWeatherChanged() {
-      if (LocationService.data.weather !== null) {
-        const changes = root.collectWeatherChanges(LocationService.data.weather);
+    function onRevChanged() {
+      Qt.callLater(() => {
+        const w = root.weatherState.weather;
+        const weather = (w !== undefined && w !== null) ? w : null;
+        if (weather === null)
+          return;
+        const changes = root.collectWeatherChanges(weather);
         if (!root.initComplete) {
           root.initComplete = true;
           root.applyCurrentMode(changes);
         }
         root.scheduleNextMode(changes);
-      }
+      });
     }
   }
 
@@ -182,7 +199,7 @@ Singleton {
       // of the dark/light oscillation at schedule boundaries. The
       // scheduled value survives only as the fallback when the weather
       // needed to re-derive is unavailable.
-      if (Settings.data.colorSchemes.schedulingMode == "location" && !LocationService.data.weather) {
+      if (Settings.data.colorSchemes.schedulingMode == "location" && !root.weatherData) {
         Settings.data.colorSchemes.darkMode = root.nextDarkModeState;
         return;
       }
@@ -211,8 +228,8 @@ Singleton {
       initComplete = true;
       applyCurrentMode(changes);
       scheduleNextMode(changes);
-    } else if (Settings.data.colorSchemes.schedulingMode == "location" && LocationService.data.weather) {
-      const changes = collectWeatherChanges(LocationService.data.weather);
+    } else if (Settings.data.colorSchemes.schedulingMode == "location" && root.weatherData) {
+      const changes = collectWeatherChanges(root.weatherData);
       initComplete = true;
       applyCurrentMode(changes);
       scheduleNextMode(changes);

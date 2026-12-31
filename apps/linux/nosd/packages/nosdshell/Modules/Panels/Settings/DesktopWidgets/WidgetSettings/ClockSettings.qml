@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -19,6 +20,64 @@ ColumnLayout {
     id: settingsHelper
     widgetData: root.widgetData
     widgetMetadata: root.widgetMetadata
+  }
+
+  readonly property var fontsState: NosdCore.topic("fonts.state").data
+
+  ListModel {
+    id: availableFontsModel
+  }
+
+  function fontOptions(items) {
+    const result = [{
+      "key": Qt.application.font.family,
+      "name": I18n.tr("panels.indicator.system-default")
+    }];
+    for (let i = 0; i < (items ? items.length : 0); i++) {
+      result.push({
+        "key": items[i].key,
+        "name": items[i].name
+      });
+    }
+    return result;
+  }
+
+  function syncFonts() {
+    const available = root.fontOptions(root.fontsState.available);
+    availableFontsModel.clear();
+    for (let i = 0; i < available.length; i++)
+      availableFontsModel.append(available[i]);
+  }
+
+  Timer {
+    id: fontsSyncTimer
+    interval: 0
+    repeat: false
+    onTriggered: root.syncFonts()
+  }
+
+  Connections {
+    target: I18n
+    function onTranslationsLoaded() {
+      fontsSyncTimer.restart();
+    }
+  }
+
+  Component.onCompleted: fontsSyncTimer.restart()
+
+  Connections {
+    target: NosdCore.topic("fonts.state")
+    function onRevChanged() {
+      fontsSyncTimer.restart();
+    }
+    function onReadyChanged() {
+      fontsSyncTimer.restart();
+    }
+  }
+
+  NosdSubscription {
+    topics: ["fonts.state"]
+    active: root.visible
   }
 
   property bool valueShowBackground: settingsHelper.value("showBackground")
@@ -124,7 +183,7 @@ ColumnLayout {
     Layout.fillWidth: true
     visible: valueUseCustomFont
     label: I18n.tr("bar.clock.custom-font-label")
-    model: FontService.availableFonts
+    model: availableFontsModel
     currentKey: valueCustomFont
     placeholder: I18n.tr("bar.clock.custom-font-placeholder")
     searchPlaceholder: I18n.tr("bar.clock.custom-font-search-placeholder")

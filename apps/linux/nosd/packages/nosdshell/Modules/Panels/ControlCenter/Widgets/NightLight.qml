@@ -1,7 +1,9 @@
+import Nosd.Core 1.0
 import QtQuick.Layouts
 import Quickshell
 import qs.Commons
 import qs.Modules.Panels.Settings
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -9,7 +11,7 @@ import qs.Widgets
 NIconButtonHot {
   property ShellScreen screen
 
-  enabled: ProgramCheckerService.wlsunsetAvailable
+  enabled: HardwareUi.hostWlsunsetAvailable(NosdCore.topic("hardware.host").data)
   icon: Settings.data.nightLight.enabled ? (Settings.data.nightLight.forced ? "nightlight-forced" : "nightlight-on") : "nightlight-off"
   hot: Settings.data.nightLight.enabled
   tooltipText: I18n.tr("common.night-light")

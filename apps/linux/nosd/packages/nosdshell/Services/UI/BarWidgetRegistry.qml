@@ -4,17 +4,9 @@ import QtQuick
 import Quickshell
 import qs.Commons
 import qs.Modules.Bar.Widgets
-import qs.Services.Plugins
 
 Singleton {
   id: root
-
-  signal pluginWidgetRegistryUpdated
-
-  // Bump on every register/unregister so property bindings that filter
-  // through hasWidget() (untrackable inside JS) re-evaluate — e.g.
-  // DockContent.pluginList drops a plugin that registers after first eval.
-  property int generation: 0
 
   // Widget registry object mapping widget names to components
   property var widgets: ({
@@ -46,6 +38,7 @@ Singleton {
                            "Taskbar": taskbarComponent,
                            "Trash": trashComponent,
                            "Tray": trayComponent,
+                           "UsbDrive": usbDriveComponent,
                            "Volume": volumeComponent,
                            "VPN": vpnComponent,
                            "WallpaperSelector": wallpaperSelectorComponent,
@@ -78,6 +71,7 @@ Singleton {
                                      "Spacer": "WidgetSettings/SpacerSettings.qml",
                                      "SystemMonitor": "WidgetSettings/SystemMonitorSettings.qml",
                                      "Taskbar": "WidgetSettings/TaskbarSettings.qml",
+                                     "UsbDrive": "WidgetSettings/IconColorSettings.qml",
                                      "Tray": "WidgetSettings/TraySettings.qml",
                                      "Volume": "WidgetSettings/VolumeSettings.qml",
                                      "VPN": "WidgetSettings/VPNSettings.qml",
@@ -278,6 +272,9 @@ Singleton {
                                     "drawerEnabled": true,
                                     "hidePassive": false
                                   },
+                                  "UsbDrive": {
+                                    "iconColor": "none"
+                                  },
                                   "VPN": {
                                     "displayMode": "onhover",
                                     "iconColor": "none",
@@ -407,6 +404,9 @@ Singleton {
   property Component trayComponent: Component {
     Tray {}
   }
+  property Component usbDriveComponent: Component {
+    UsbDrive {}
+  }
   property Component volumeComponent: Component {
     Volume {}
   }
@@ -456,12 +456,9 @@ Singleton {
   // Falls back to the raw id when the key is untranslated or absent: I18n.tr
   // returns the bare key before translations load and `!!key!!` when the key
   // exists in neither the active language nor the English fallback.
-  // Plugin widgets resolve to the manifest name, else the bare plugin id.
   function widgetDisplayName(id) {
     if (!id)
       return id;
-    if (isPluginWidget(id))
-      return PluginRegistry.pluginDisplayName(id);
     const key = "widgets.label-" + id.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
     const name = I18n.tr(key);
     if (!name || name === key || name === "!!" + key + "!!")
@@ -469,71 +466,9 @@ Singleton {
     return name;
   }
 
-  // ------------------------------
-  // Plugin widget registration
-
-  // Track plugin widgets separately
-  property var pluginWidgets: ({})
-  property var pluginWidgetMetadata: ({})
-
-  // Register a plugin widget
-  function registerPluginWidget(pluginId, component, metadata) {
-    if (!pluginId || !component) {
-      Logger.e("BarWidgetRegistry", "Cannot register plugin widget: invalid parameters");
-      return false;
-    }
-
-    // Add plugin: prefix to avoid conflicts with core widgets
-    var widgetId = "plugin:" + pluginId;
-
-    pluginWidgets[widgetId] = component;
-    pluginWidgetMetadata[widgetId] = metadata || {};
-
-    // Also add to main widgets object for unified access
-    widgets[widgetId] = component;
-    widgetMetadata[widgetId] = metadata || {};
-
-    Logger.i("BarWidgetRegistry", "Registered plugin widget:", widgetId);
-    root.generation++;
-    root.pluginWidgetRegistryUpdated();
-    return true;
-  }
-
-  // Unregister a plugin widget
-  function unregisterPluginWidget(pluginId) {
-    var widgetId = "plugin:" + pluginId;
-
-    if (!pluginWidgets[widgetId]) {
-      Logger.w("BarWidgetRegistry", "Plugin widget not registered:", widgetId);
-      return false;
-    }
-
-    delete pluginWidgets[widgetId];
-    delete pluginWidgetMetadata[widgetId];
-    delete widgets[widgetId];
-    delete widgetMetadata[widgetId];
-
-    Logger.i("BarWidgetRegistry", "Unregistered plugin widget:", widgetId);
-    root.generation++;
-    root.pluginWidgetRegistryUpdated();
-    return true;
-  }
-
-  // Check if a widget is a plugin widget
-  function isPluginWidget(id) {
-    return typeof id === "string" && id.startsWith("plugin:");
-  }
-
   property var cpuIntensiveWidgets: ["AudioVisualizer"]
 
   function isCpuIntensive(id) {
-    if (pluginWidgetMetadata[id]?.cpuIntensive)
-      return true;
     return cpuIntensiveWidgets.indexOf(id) >= 0;
-  }
-
-  // Get list of plugin widget IDs
-  function getPluginWidgets() {
-    return Object.keys(pluginWidgets);
   }
 }

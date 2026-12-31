@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -93,8 +94,8 @@ ColumnLayout {
 
     NToggle {
       label: I18n.tr("panels.display.night-light-auto-schedule-label")
-      description: LocationService.stableName ? I18n.tr("panels.display.night-light-auto-schedule-description", {
-                                                          "location": LocationService.stableName
+      description: NosdCore.topic("weather.state").data.stableName ? I18n.tr("panels.display.night-light-auto-schedule-description", {
+                                                          "location": NosdCore.topic("weather.state").data.stableName
                                                         }) : I18n.tr("panels.display.night-light-auto-schedule-description-unset")
       checked: Settings.data.nightLight.autoSchedule
       onToggled: checked => Settings.data.nightLight.autoSchedule = checked

@@ -1,5 +1,5 @@
 {
-  "settingsVersion": 85,
+  "settingsVersion": 87,
   "bar": {
     "enabled": false,
     "barType": "simple",
@@ -243,8 +243,6 @@
     "clipboardWrapText": true,
     "enableClipboardSmartIcons": true,
     "enableClipboardChips": true,
-    "clipboardWatchTextCommand": "wl-paste --type text --watch cliphist store",
-    "clipboardWatchImageCommand": "wl-paste --type image --watch cliphist store",
     "mode": "fullscreen",
     "displayMode": "free",
     "iconRatio": 0.5,
@@ -396,7 +394,7 @@
         "id": "SessionMenu"
       },
       {
-        "id": "plugin:usb-drive-manager"
+        "id": "UsbDrive"
       },
       {
         "id": "Trash"
@@ -433,8 +431,6 @@
     }
   },
   "network": {
-    "bluetoothRssiPollingEnabled": false,
-    "bluetoothRssiPollIntervalMs": 60000,
     "networkPanelView": "wifi",
     "wifiDetailsViewMode": "grid",
     "ethernetDetailsViewMode": "grid",
@@ -581,10 +577,6 @@
     "startup": "",
     "session": "",
     "colorGeneration": ""
-  },
-  "plugins": {
-    "autoUpdate": false,
-    "notifyUpdates": true
   },
   "idle": {
     "enabled": false,

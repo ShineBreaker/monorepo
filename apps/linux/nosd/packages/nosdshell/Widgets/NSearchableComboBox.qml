@@ -204,28 +204,13 @@ NDccRow {
       isFiltered = true;
       filteredModel.clear();
 
-      // Fuzzy search runs on the plain-dict mirror rows.
+      // 在 plain-dict mirror rows 上做大小写无关的子串过滤。
       var items = _modelRows;
-
-      // Use fuzzy search if available, fallback to simple search
-      if (typeof FuzzySort !== 'undefined') {
-        var fuzzyResults = FuzzySort.go(query, items, {
-                                          "key": "name",
-                                          "limit": 50
-                                        });
-
-        // Add results in order of relevance
-        for (var j = 0; j < fuzzyResults.length; j++) {
-          filteredModel.append(fuzzyResults[j].obj);
-        }
-      } else {
-        // Fallback to simple search
-        var searchLower = query.toLowerCase();
-        for (var i = 0; i < items.length; i++) {
-          var item = items[i];
-          if (item.name.toLowerCase().includes(searchLower)) {
-            filteredModel.append(item);
-          }
+      var searchLower = query.toLowerCase();
+      for (var i = 0; i < items.length; i++) {
+        var item = items[i];
+        if (item.name.toLowerCase().includes(searchLower)) {
+          filteredModel.append(item);
         }
       }
     } finally {

@@ -187,10 +187,7 @@ ColumnLayout {
         delegate: NCheckbox {
           Layout.fillWidth: true
           required property var modelData
-          readonly property real compositorScale: {
-            const info = CompositorService.displayScales[modelData.name];
-            return (info && info.scale) ? info.scale : 1.0;
-          }
+          readonly property real compositorScale: CompositorUi.getDisplayScale(modelData.name)
           label: modelData.name || "Unknown"
           description: {
             I18n.tr("system.monitor-description", {
@@ -342,7 +339,7 @@ ColumnLayout {
 
     NToggle {
       Layout.fillWidth: true
-      visible: CompositorService.isNiri
+      visible: CompositorUi.isNiri
       label: I18n.tr("panels.bar.appearance-hide-on-overview-label")
       checked: Settings.data.bar.hideOnOverview
       defaultValue: Settings.getDefaultValue("bar.hideOnOverview")
@@ -441,7 +438,7 @@ ColumnLayout {
                 "name": I18n.tr("panels.bar.behavior-workspace-scroll-option-workspace")
               }
             ];
-        if (CompositorService.isNiri) {
+        if (CompositorUi.isNiri) {
           items.push({
                        "key": "content",
                        "name": I18n.tr("panels.bar.behavior-workspace-scroll-option-content")

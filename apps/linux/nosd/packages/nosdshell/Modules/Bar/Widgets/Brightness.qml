@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import Quickshell
@@ -44,61 +45,48 @@ Item {
   readonly property bool applyToAllMonitors: widgetSettings.applyToAllMonitors !== undefined ? widgetSettings.applyToAllMonitors : widgetMetadata.applyToAllMonitors
   readonly property bool reverseScroll: Settings.data.general.reverseScroll
 
-  // Used to avoid opening the pill on Quickshell startup
-  property bool firstBrightnessReceived: false
-
-  implicitWidth: pill.width
-  implicitHeight: pill.height
-
-  // Track the brightness monitor reactively via declarative binding so it
-  // updates atomically when monitors change, avoiding a transient undefined
-  // state that occurs when Monitor QtObjects are destroyed before the
-  // imperative updateMonitor() call would run.
-  property var brightnessMonitor: {
-    var _ = BrightnessService.monitors; // reactive dependency
-    var __ = BrightnessService.ddcMonitors; // reactive dependency
-    if (!screen)
+  readonly property var brightnessState: NosdCore.topic("hardware.brightness").data
+  readonly property int brightnessRev: NosdCore.topic("hardware.brightness").rev
+  readonly property var brightnessDevice: {
+    const rev = root.brightnessRev;
+    if (!root.screen || rev < 0)
       return null;
-    return BrightnessService.getMonitorForScreen(screen) ?? null;
+    return HardwareUi.brightnessDeviceForScreen(NosdCore.listModel("hardware.brightness"), root.brightnessState, root.screen.name, Settings.data.brightness.backlightDeviceMappings, Settings.data.brightness.enableDdcSupport);
   }
 
-  function getControllableMonitorCount() {
-    var monitors = BrightnessService.monitors || [];
-    var count = 0;
-    for (var i = 0; i < monitors.length; i++) {
-      if (monitors[i] && monitors[i].brightnessControlAvailable)
-        count++;
-    }
-    return count;
+  function controllableTargets() {
+    return HardwareUi.brightnessTargets(NosdCore.listModel("hardware.brightness"), root.brightnessState, Settings.data.brightness.enableDdcSupport);
   }
 
-  visible: brightnessMonitor !== null
-  opacity: brightnessMonitor !== null ? 1.0 : 0.0
+  visible: brightnessDevice !== null
+  opacity: brightnessDevice !== null ? 1.0 : 0.0
 
   function getIcon() {
-    var monitor = brightnessMonitor;
-    if (!monitor || !monitor.brightnessControlAvailable || isNaN(monitor.brightness))
+    const device = brightnessDevice;
+    if (!device || isNaN(device.brightness))
       return "sun-off";
-    var brightness = monitor.brightness;
+    const brightness = device.brightness;
     if (brightness <= 0.001)
       return "sun-off";
     return brightness <= 0.5 ? "brightness-low" : "brightness-high";
   }
 
+  property var _brightnessMap: ({})
+
   // Connection used to open the pill when brightness changes
   Connections {
-    target: brightnessMonitor
-    ignoreUnknownSignals: true
-    function onBrightnessUpdated() {
-      // Ignore if this is the first time we receive an update.
-      // Most likely service just kicked off.
-      if (!firstBrightnessReceived) {
-        firstBrightnessReceived = true;
-        return;
-      }
-
-      pill.show();
-      hideTimerAfterChange.restart();
+    target: NosdCore.topic("hardware.brightness")
+    function onRevChanged() {
+      Qt.callLater(() => {
+        const nextMap = HardwareUi.brightnessDeviceMap(NosdCore.listModel("hardware.brightness"), root.brightnessState, Settings.data.brightness.enableDdcSupport);
+        const hadBaseline = Object.keys(root._brightnessMap).length > 0;
+        const changed = hadBaseline ? HardwareUi.changedBrightness(root._brightnessMap, nextMap) : null;
+        root._brightnessMap = nextMap;
+        if (!hadBaseline || changed === null)
+          return;
+        pill.show();
+        hideTimerAfterChange.restart();
+      });
     }
   }
 
@@ -150,27 +138,27 @@ Item {
     iconSource: root.onShellSurface ? ThemeIcons.symbolicOnly(getIcon() === "sun-off" ? "display-brightness-off" : "display-brightness") : ""
     autoHide: false // Important to be false so we can hover as long as we want
     text: {
-      var monitor = brightnessMonitor;
-      if (!monitor || !monitor.brightnessControlAvailable || isNaN(monitor.brightness))
+      const device = brightnessDevice;
+      if (!device || isNaN(device.brightness))
         return "";
-      return Math.round(monitor.brightness * 100);
+      return Math.round(device.brightness * 100);
     }
     suffix: text.length > 0 ? "%" : "-"
     forceOpen: displayMode === "alwaysShow"
     forceClose: displayMode === "alwaysHide"
     tooltipText: {
-      var monitor = brightnessMonitor;
-      var panel = PanelService.getPanel("brightnessPanel", screen);
-      if (panel?.isPanelOpen || !monitor || !monitor.brightnessControlAvailable || isNaN(monitor.brightness))
+      const device = brightnessDevice;
+      const panel = PanelService.getPanel("brightnessPanel", screen);
+      if (panel?.isPanelOpen || !device || isNaN(device.brightness))
         return "";
       return I18n.tr("tooltips.brightness-at", {
-                       "brightness": Math.round(monitor.brightness * 100)
+                       "brightness": Math.round(device.brightness * 100)
                      });
     }
 
     onWheel: function (angle) {
-      var monitor = brightnessMonitor;
-      if (!monitor || !monitor.brightnessControlAvailable)
+      const device = brightnessDevice;
+      if (!device)
         return;
 
       if (root.reverseScroll)
@@ -179,19 +167,22 @@ Item {
       if (angle === 0)
         return;
 
-      var shouldApplyToAll = root.applyToAllMonitors && root.getControllableMonitorCount() > 1;
-      if (angle > 0) {
-        if (shouldApplyToAll) {
-          BrightnessService.increaseBrightness();
-        } else {
-          monitor.increaseBrightness();
+      const step = Settings.data.brightness.brightnessStep / 100.0;
+      const method = angle > 0 ? "hardware.increase_brightness" : "hardware.decrease_brightness";
+      const targets = root.controllableTargets();
+      const shouldApplyToAll = root.applyToAllMonitors && targets.length > 1;
+      if (shouldApplyToAll) {
+        for (let i = 0; i < targets.length; i++) {
+          NosdCore.call(method, {
+            "step": step,
+            "device": targets[i].device
+          });
         }
-      } else if (angle < 0) {
-        if (shouldApplyToAll) {
-          BrightnessService.decreaseBrightness();
-        } else {
-          monitor.decreaseBrightness();
-        }
+      } else {
+        NosdCore.call(method, {
+          "step": step,
+          "device": device.device
+        });
       }
     }
 

@@ -158,7 +158,7 @@ window-rule {
                           is the dominant compositor cost, and it flashes
                           off during niri open/close animations.
 
-  Canonical copy: nosDshell repo, Scripts/docs/nosd/shell-layer-rules.kdl
+  Canonical copy: nosDshell repo, Scripts/docs/nosdshell-layer-rules.kdl
   (check-layer-namespaces.py keeps it in sync with emitted namespaces).
 */
 
@@ -229,7 +229,7 @@ layer-rule {
 // (nosdshell:*) are invisible input-capture planes by convention.
 layer-rule {
   match namespace="^nosdshell:"
-  match namespace="^nosdshell-(wallpaper|overview|bar-content|bar-exclusion|bar-trigger|screen-detector|image-cache-renderer|fade-overlay|session-menu|setup-wizard)(-.*)?$"
+  match namespace="^nosdshell-(wallpaper|overview|bar-content|bar-exclusion|bar-trigger|screen-detector|fade-overlay|session-menu|setup-wizard)(-.*)?$"
   background-effect {
     blur false
   }

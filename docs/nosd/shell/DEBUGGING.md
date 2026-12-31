@@ -19,7 +19,7 @@
 ```sh
 # nix 已装好时跳过这步（/nix 存在、`nix --version` 有输出）
 curl -L https://nixos.org/nix/install | sh -s -- --no-daemon
-cargo build --release --manifest-path tools/nosd-helpers/Cargo.toml   # vinput 和守护进程，just tools 的一部分
+just tools                                              # 构建 nosd-daemon（rust/target/release）与 Nosd.Core QML 插件
 Scripts/dev/lint.sh                                                    # 第一次运行会构建 nix 环境
 Scripts/test/verify.sh probe --scenes idle,control-center              # 确认能出图
 ```
@@ -34,6 +34,16 @@ Scripts/test/verify.sh probe --scenes idle,control-center              # 确认�
 - `Logger.d` 只在 `Settings.isDebug` 为真时输出。验证环境默认不开调试，临时探针要么改用 `Logger.i`，要么用 `--settings` 打开 `debug.enabled`。日志里没有输出，先确认是不是这道门挡住了，再判断代码没执行。
 - `debug.modules` 是 `Logger.d` 的模块白名单，逗号分隔，例如 `"Dock,Tray"`。留空表示全部放行。
 - `debug.logLevel` 设为 `"warn"` 时，调试关闭状态下 `Logger.i` 也不输出，只保留警告和错误。
+
+## 守护进程实时排障（nosdctl）
+
+QML 经 `Nosd.Core 1.0` 连接 `nosd-daemon`，默认 socket 为 `$XDG_RUNTIME_DIR/nosdshell/daemon.sock`（`NOSD_DAEMON_SOCKET` 或 `--socket` 可覆盖；隔离跑 `verify.sh`/`bench.sh` 时用该轮 `$XDG_RUNTIME_DIR` 下的 socket）。`nosdctl` 是 `nosd-daemon` 的 argv0 调用名（Guix 包安装 `bin/nosdctl` 软链），本地构建后可用 `rust/target/release/nosd-daemon ctl` 等价调用。
+
+- `nosd-daemon ctl ping`：握手并确认 daemon 存活；`status` 看版本与能力；`topics` 列出当前有订阅者的 topic。
+- `nosd-daemon ctl sub <topic>... [--count N]`：订阅并打印快照/增量事件，例如 `sub compositor.state --count 1` 直接看 `backend`、`blurSupported` 等当前状态。
+- `nosd-daemon ctl call <method> [json_args]`：同步 RPC，例如 `call search.query '{"scope":"apps","query":"Firefox","limit":5}'`。
+- 所有命令支持 `--socket PATH` 与 `--trace`（每条协议消息以单行 JSON 印到 stderr）；`--help` 给出完整命令与选项。
+- shell 日志里的 `NosdCore Connected to nosd-daemon ...` / `Cannot connect to nosd-daemon` 可确认 QML 侧连接；daemon 自身的 RSS/Swap 直接读 `/proc/<pid>/status` 的 `VmRSS`/`VmSwap`。
 
 ## 场景取证
 
@@ -54,7 +64,7 @@ Scripts/test/verify.sh probe --scenes idle,control-center              # 确认�
 
 ## 真指针注入
 
-`tools/nosd-helpers/target/release/nosd-helpers vinput click|jclick|scroll <x> <y> [...]` 通过 `zwlr_virtual_pointer_v1` 注入指针事件，进程存活期间虚拟指针一直有效。`verify.sh` 的隔离 sway 和 `Scripts/test/niri/` 的嵌套 niri 都支持该协议（把 `WAYLAND_DISPLAY` 指向对应 socket 即可）；用户的真实会话不要注入。`verify.sh` 的 `settings-tree` 场景是一个完整示例：先做命中探测，再注入点击，最后点外部关闭面板。
+`rust/target/release/nosd-daemon vinput click|jclick|scroll <x> <y> [...]`（`just daemon` 产出；也可用装载在 `PATH` 中的 `nosd-daemon`）通过 `zwlr_virtual_pointer_v1` 注入指针事件，进程存活期间虚拟指针一直有效。`verify.sh` 的隔离 sway 和 `Scripts/test/niri/` 的嵌套 niri 都支持该协议（把 `WAYLAND_DISPLAY` 指向对应 socket 即可）；用户的真实会话不要注入。`verify.sh` 的 `settings-tree` 场景是一个完整示例：先做命中探测，再注入点击，最后点外部关闭面板。
 
 点击坐标不要写死。`verify.sh` 的 `item_centre <根> <objectName>` 经 `debug find` 取可见 item 的中心，布局一变，写死的坐标就会落到别的控件上（`cc-switch` 曾经因此一直点在媒体卡片上）。要点的控件没有 objectName 就给它加一个，重复的委托用带区分后缀的名字，例如快捷开关格的 `quickSwitch-<widgetId>`。
 
@@ -72,7 +82,7 @@ Wayland 的输入归属只由 `wl_surface.set_input_region` 决定。QML 的 `tr
 
 popup 表面（`PopupWindow`）同理：niri 的 `popups { blur true }` 规则会把整个 surface 矩形都模糊，透明像素也包含在内。形状带箭头（`NArrowRect`）或其他内部透明区的 popup 必须自己通过 `NSurfaceRegion` 发布只覆盖不透明本体的模糊区域（跟踪 `NArrowRect.bodyItem`），否则箭头两侧的透明余量会透出模糊背景，看起来像 popup 下方多出一条模糊带。
 
-寄宿在 `PopupMenuWindow` 上的对话框（插件设置、挂件设置、拾色器等）另有一条：模糊区域跟踪画出蒙版的那一块，不跟踪 `Popup.contentItem`。`contentItem` 被 `Popup.padding` 从色板里缩进一圈，跟它会让色板边缘留下一圈清晰的环（半模糊）。色板是 `background`；background 只是包了一层时跟里面铺满的矩形；background 是空的、色板画在内容盒里时跟那块矩形，不要把透明的 padding 也糊进去。进出场的 `scale` 要交给 `NSurfaceRegion.watch`，否则区域停在未缩放的矩形上。
+寄宿在 `PopupMenuWindow` 上的对话框（挂件设置、拾色器等）另有一条：模糊区域跟踪画出蒙版的那一块，不跟踪 `Popup.contentItem`。`contentItem` 被 `Popup.padding` 从色板里缩进一圈，跟它会让色板边缘留下一圈清晰的环（半模糊）。色板是 `background`；background 只是包了一层时跟里面铺满的矩形；background 是空的、色板画在内容盒里时跟那块矩形，不要把透明的 padding 也糊进去。进出场的 `scale` 要交给 `NSurfaceRegion.watch`，否则区域停在未缩放的矩形上。
 
 取证步骤：
 
@@ -101,7 +111,7 @@ core 验尸要设置 `QS_DISABLE_CRASH_HANDLER=1` 并执行 `ulimit -c unlimited
 
 改动动效时，在基线提交的 worktree 和改动后各跑一次，再用 `Scripts/test/motion-compare.sh <基线 shots 目录> <改动后 shots 目录> <输出目录>` 把两次的胶片和曲线上下拼在一起，逐段看。场景定义在 `verify.sh` 的 `motion-*` 分支里，截取区域按默认的底部时尚模式任务栏写死；新增场景时同时写开、合两段，并保证截取区域内没有别的东西在动。`motion_settle` 会先等屏幕静止再开拍，避免壁纸解码这类后台变化混进曲线。
 
-`nosd-helpers vinput click` 加环境变量 `VINPUT_PRESS_MS` 可以按住指定的毫秒数再松开，用来拍按压态。
+`nosd-daemon vinput click` 加环境变量 `VINPUT_PRESS_MS` 可以按住指定的毫秒数再松开，用来拍按压态。
 
 ## 内存取证
 
@@ -111,7 +121,7 @@ shell 的 malloc 由 quickshell-nosd 链接的 jemalloc 接管，glibc 的 `MALL
 - 分配器：`gdb -p <pid> -batch -iex 'set print thread-events off' -ex 'call (void)malloc_stats_print((void*)fprintf, (void*)fopen("/tmp/je.txt","w"), 0)' -ex detach`，再读 `Allocated`、`active`、`resident` 和 `auto_oversize` arena 的 large 直方图。超过 8 MiB 的分配落在 `auto_oversize`，`curlextents` 就是当前存活的超大块数量。
 - 内容：在 `/proc/<pid>/smaps` 里找超大匿名块，用 ptrace 加 `/proc/<pid>/mem` 采样，区分已释放的零页和仍持有的对象。
 
-壁纸是这套 shell 最大的单点内存来源。原图可以到 9000×6000，RGBA 解码约 216 MiB，每条 `Image` 都可能独立持有一次。**所有加载壁纸的 `Image` 必须绑定 `sourceSize: ImageCacheService.wallpaperDecodeSize(screenName, width, height)`**，不要依赖 `getLarge()` 的磁盘缓存：`wallpaper.useOriginalImages` 为真或缺少 ImageMagick 时它都直接回原图，缓存目录会是空的。`sourceSize` 只限制最终保留的纹理，PNG 解码仍会短暂分配原图，所以启动时 `VmHWM` 高于稳态是正常的。
+壁纸是这套 shell 最大的单点内存来源。原图可以到 9000×6000，RGBA 解码约 216 MiB，每条 `Image` 都可能独立持有一次。**所有加载壁纸的 `Image` 必须绑定 `sourceSize: ImagingUi.wallpaperDecodeSize(screenName, width, height)`**，不要依赖 `getLarge()` 的磁盘缓存：`wallpaper.useOriginalImages` 为真或缺少 ImageMagick 时它都直接回原图，缓存目录会是空的。`sourceSize` 只限制最终保留的纹理，PNG 解码仍会短暂分配原图，所以启动时 `VmHWM` 高于稳态是正常的。
 
 ## 现成脚本
 

@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
@@ -32,26 +33,11 @@ DraggableDesktopWidget {
   readonly property bool isHidden: (shouldHideIdle || shouldHideEmpty) && !DesktopWidgetRegistry.editMode
   visible: !isHidden
 
-  // SpectrumService registration for visualizer
-  readonly property string spectrumComponentId: "desktopmediaplayer:" + (root.screen ? root.screen.name : "unknown")
   readonly property bool needsSpectrum: root.shouldShowVisualizer && !root.isHidden
 
-  onNeedsSpectrumChanged: {
-    if (root.needsSpectrum) {
-      SpectrumService.registerComponent(root.spectrumComponentId);
-    } else {
-      SpectrumService.unregisterComponent(root.spectrumComponentId);
-    }
-  }
-
-  Component.onCompleted: {
-    if (root.needsSpectrum) {
-      SpectrumService.registerComponent(root.spectrumComponentId);
-    }
-  }
-
-  Component.onDestruction: {
-    SpectrumService.unregisterComponent(root.spectrumComponentId);
+  NosdSubscription {
+    topics: ["audio.spectrum"]
+    active: root.needsSpectrum && root.visible
   }
 
   readonly property bool showPrev: hasPlayer && MediaService.canGoPrevious
@@ -83,7 +69,7 @@ DraggableDesktopWidget {
     z: 0
     clip: true
     active: needsSpectrum
-    layer.enabled: true
+    layer.enabled: active && root.visible
     layer.smooth: true
     layer.effect: MultiEffect {
       maskEnabled: root.roundedCorners
@@ -114,7 +100,7 @@ DraggableDesktopWidget {
       id: linearComponent
       NLinearSpectrum {
         anchors.fill: parent
-        values: SpectrumService.values
+        values: NosdCore.topic("audio.spectrum").spectrum.bars
         fillColor: Colors.mPrimary
         opacity: 0.5
         mirrored: Settings.data.audio.spectrumMirrored
@@ -125,7 +111,7 @@ DraggableDesktopWidget {
       id: mirroredComponent
       NMirroredSpectrum {
         anchors.fill: parent
-        values: SpectrumService.values
+        values: NosdCore.topic("audio.spectrum").spectrum.bars
         fillColor: Colors.mPrimary
         opacity: 0.5
         mirrored: Settings.data.audio.spectrumMirrored
@@ -136,7 +122,7 @@ DraggableDesktopWidget {
       id: waveComponent
       NWaveSpectrum {
         anchors.fill: parent
-        values: SpectrumService.values
+        values: NosdCore.topic("audio.spectrum").spectrum.bars
         fillColor: Colors.mPrimary
         opacity: 0.5
         mirrored: Settings.data.audio.spectrumMirrored
@@ -211,6 +197,10 @@ DraggableDesktopWidget {
         anchors.fill: parent
         radius: Math.round(Style.radiusPopup * widgetScale)
         imagePath: MediaService.trackArtUrl
+        sourceSize: {
+          const px = Math.ceil(Math.round(48 * widgetScale) * (Screen.devicePixelRatio || 1));
+          return Qt.size(px, px);
+        }
         imageFillMode: Image.PreserveAspectCrop
         fallbackIcon: isPlaying ? "media-pause" : "media-play"
         fallbackIconSize: Math.round(20 * widgetScale)

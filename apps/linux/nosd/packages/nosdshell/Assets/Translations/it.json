@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Cancella cronologia appunti",
       "clipboard-delete": "Elimina voce appunti",
       "clipboard-history-disabled": "Cronologia appunti disattivata",
-      "clipboard-history-disabled-description": "Attiva la cronologia appunti nelle impostazioni o installa cliphist",
       "clipboard-loading": "Caricamento cronologia appunti...",
       "clipboard-search-description": "Cerca nella cronologia appunti",
       "command-description": "Esegui comandi shell",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Connetti automaticamente i dispositivi accoppiati",
       "bluetooth-devices-unnamed": "I dispositivi senza nome non sono mostrati.",
       "bluetooth-discoverable": "Questo dispositivo è visibile come <b>{hostName}</b> mentre questa scheda impostazioni è aperta.",
-      "bluetooth-rssi-polling-interval-label": "Intervallo polling",
-      "bluetooth-rssi-polling-label": "Polling segnale Bluetooth",
       "hide-unnamed-devices-label": "Nascondi dispositivi senza nome",
       "pin-instructions": "Inserisci il codice PIN mostrato sul tuo dispositivo.",
       "title": "Connessioni"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Abilita icone intelligenti",
       "settings-clip-wrap-text-label": "Testo appunti a capo",
       "settings-clipboard-history-label": "Abilita cronologia appunti",
-      "settings-clipboard-watch-image-label": "Comando monitoraggio immagini",
-      "settings-clipboard-watch-text-label": "Comando monitoraggio testo",
       "settings-custom-launch-prefix-enabled-label": "Abilita prefisso avvio personalizzato",
       "settings-custom-launch-prefix-label": "Prefisso avvio personalizzato",
       "settings-density-label": "Densità",
@@ -973,59 +968,6 @@
       "types-title": "Eventi attivazione OSD",
       "types-volume-description": "Mostra OSD quando cambia il volume output audio.",
       "types-volume-label": "Volume output"
-    },
-    "plugins": {
-      "auto-update": "Aggiorna automaticamente plugin",
-      "available-no-plugins-label": "Nessun plugin disponibile",
-      "check-for-updates": "Controlla aggiornamenti",
-      "checking-for-updates": "Controllo aggiornamenti...",
-      "collision-already-installed": "Questo plugin è già installato",
-      "collision-custom-version-exists": "È già installata una versione personalizzata da \"{source}\"",
-      "collision-official-version-exists": "La versione ufficiale di questo plugin è già installata",
-      "development-disable": "Disabilita modalità sviluppo per questo plugin",
-      "development-enable": "Abilita modalità sviluppo per questo plugin",
-      "filter-downloaded": "Scaricati",
-      "filter-not-downloaded": "Non scaricati",
-      "filter-tags-label": "Tag",
-      "hot-reloaded": "Plugin ricaricato: {name}",
-      "install-error": "Installazione non riuscita: {error}",
-      "install-success": "{plugin} installato con successo",
-      "installed-no-plugins-label": "Nessun plugin installato",
-      "installing": "Installazione {plugin}...",
-      "notify-updates": "Notifiche di aggiornamento dei plugin",
-      "open-plugin-page": "Apri pagina plugin",
-      "open-plugins-tab": "Apri impostazioni plugin",
-      "plugin-settings-title": "Impostazioni {plugin}",
-      "refresh-refreshing": "Aggiornamento elenco plugin...",
-      "refresh-tooltip": "Aggiorna plugin disponibili",
-      "settings-error-not-loaded": "Plugin non caricato",
-      "settings-saved": "Impostazioni plugin salvate",
-      "settings-tooltip": "Impostazioni plugin",
-      "source-custom": "Sorgente personalizzata",
-      "sources-add-custom": "Aggiungi repository personalizzato",
-      "sources-add-dialog-error": "Aggiunta sorgente plugin non riuscita",
-      "sources-add-dialog-name": "Nome repository",
-      "sources-add-dialog-name-placeholder": "I miei plugin personalizzati",
-      "sources-add-dialog-success": "Sorgente plugin aggiunta con successo",
-      "sources-add-dialog-title": "Aggiungi sorgente plugin",
-      "sources-add-dialog-url": "URL repository",
-      "sources-remove-tooltip": "Rimuovi sorgente plugin",
-      "title": "Plugin",
-      "translations-reloaded": "Traduzioni ricaricate: {name}",
-      "uninstall-dialog-description": "Sei sicuro di voler disinstallare {plugin}? Verranno rimossi tutti i dati del plugin.",
-      "uninstall-dialog-title": "Disinstalla plugin",
-      "uninstall-error": "Disinstallazione non riuscita: {error}",
-      "uninstall-success": "{plugin} disinstallato con successo",
-      "uninstalling": "Disinstallazione {plugin}...",
-      "update-all": "Aggiorna tutti ({count})",
-      "update-all-success": "Tutti i plugin aggiornati con successo",
-      "update-available": "Nuovo aggiornamento plugin disponibile",
-      "update-available-plural": "Aggiornamenti plugin disponibili ({count})",
-      "update-error": "Aggiornamento plugin non riuscito: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (richiede nosDshell v{required})",
-      "update-success": "{plugin} aggiornato a v{version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Aggiornamento..."
     },
     "region": {
       "title": "Regione"
@@ -1201,18 +1143,8 @@
       "low": "Batteria scarica",
       "low-desc": "Batteria al {percent}% — collega il caricatore"
     },
-    "bluetooth": {
-      "connect-failed": "Failed to connect to device",
-      "disconnect-failed": "Failed to disconnect from device",
-      "discoverable-change-failed": "Failed to change discoverable state",
-      "forget-failed": "Failed to forget device",
-      "pair-failed": "Failed to pair device",
-      "state-change-failed": "Failed to change Bluetooth state"
-    },
     "clipboard": {
-      "long-text": "Long text",
-      "unavailable": "Clipboard history unavailable",
-      "unavailable-desc": "The 'cliphist' application is not installed. Please install it to use clipboard history features"
+      "long-text": "Long text"
     },
     "custom-command-failed": {
       "description": "Comando fallito: {command}\\nCodice di uscita: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Temporale"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Scegli da un’ampia gamma di colori predefiniti.",
       "palette-label": "Tavolozza",
@@ -1468,5 +1401,20 @@
       "poor": "Scarso",
       "weak": "Debole"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

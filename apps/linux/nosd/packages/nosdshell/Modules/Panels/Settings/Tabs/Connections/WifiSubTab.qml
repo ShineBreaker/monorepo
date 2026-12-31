@@ -1,9 +1,9 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import Quickshell
-import Quickshell.Bluetooth
 
 import qs.Commons
 import qs.Services.Networking
@@ -33,42 +33,44 @@ Item {
   property int ipVersion: 4
   property bool detailsGrid: (Settings.data && Settings.data.network && Settings.data.network.wifiDetailsViewMode === "grid")
 
-  // Freezing models for password entry
-  property var cachedNetworks: ({})
-
-  onPasswordSsidChanged: {
-    if (passwordSsid && passwordSsid.length > 0) {
-      try {
-        cachedNetworks = JSON.parse(JSON.stringify(NetworkService.networks));
-      } catch (e) {
-        cachedNetworks = Object.assign({}, NetworkService.networks);
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
+  readonly property bool wifiEnabled: root.networkState.wifiEnabled === true
+  readonly property bool wifiAvailable: root.networkState.wifiAvailable === true
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property bool ethernetAvailable: root.networkState.ethernetAvailable === true
+  readonly property bool connecting: root.networkState.connecting === true
+  readonly property string connectingTo: root.networkState.connectingTo || ""
+  readonly property string disconnectingFrom: root.networkState.disconnectingFrom || ""
+  readonly property string forgettingNetwork: root.networkState.forgettingNetwork || ""
+  readonly property string connectivity: root.networkState.connectivity || "unknown"
+  readonly property var activeWifiDetails: root.networkState.activeWifiDetails ?? ({})
+  readonly property string activeWifiIf: root.networkState.activeWifiIf || ""
+  readonly property var wifiModel: NosdCore.listModel("network.wifi")
+  readonly property int wifiRev: NosdCore.topic("network.wifi").rev
+  readonly property int availableCount: {
+    const rev = root.wifiRev;
+    if (rev < 0) {
+      return 0;
+    }
+    let count = 0;
+    for (let i = 0; i < root.wifiModel.count; ++i) {
+      const row = root.wifiModel.get(i);
+      if (row && !row.connected && !row.existing) {
+        count++;
       }
-    } else {
-      cachedNetworks = ({});
     }
+    return count;
   }
 
-  readonly property var activeNetworks: (passwordSsid && passwordSsid.length > 0) ? Object.values(cachedNetworks) : Object.values(NetworkService.networks)
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property real rxSpeed: root.sysstat.rxSpeed || 0
+  readonly property real txSpeed: root.sysstat.txSpeed || 0
 
-  readonly property var connectedNetworks: {
-    if (!NetworkService.wifiEnabled) {
-      return [];
-    }
-    return activeNetworks.filter(n => n.connected).sort((a, b) => b.signal - a.signal);
-  }
-
-  readonly property var savedNetworks: {
-    if (!NetworkService.wifiEnabled) {
-      return [];
-    }
-    return activeNetworks.filter(n => !n.connected && n.existing).sort((a, b) => b.signal - a.signal);
-  }
-
-  readonly property var availableNetworks: {
-    if (!NetworkService.wifiEnabled) {
-      return [];
-    }
-    return activeNetworks.filter(n => !n.connected && !n.existing).sort((a, b) => b.signal - a.signal);
+  NosdSubscription {
+    topics: ["network.state", "network.wifi", "bluetooth.state", "sysstat"]
+    active: root.effectivelyVisible
   }
 
   // Combined visibility check: tab must be visible AND the window must be visible
@@ -80,19 +82,11 @@ Item {
   readonly property int listHeadSpacing: root.flat ? Style.marginM : 0
 
   onEffectivelyVisibleChanged: {
-    if (effectivelyVisible) {
-      SystemStatService.registerComponent("wifi-subtab");
-      if (NetworkService.wifiEnabled && !NetworkService.scanningActive && !showOnlyLists) {
-        NetworkService.scan();
-        NetworkService.refreshActiveWifiDetails();
-      }
-    } else {
-      SystemStatService.unregisterComponent("wifi-subtab");
+    if (effectivelyVisible && root.wifiEnabled && !showOnlyLists) {
+      NosdCore.call("network.refresh_details", {
+        kind: "wifi"
+      });
     }
-  }
-
-  Component.onDestruction: {
-    SystemStatService.unregisterComponent("wifi-subtab");
   }
 
   // Actions
@@ -105,13 +99,24 @@ Item {
     enterpriseCaCert = "";
     expandedSsid = "";
   }
+  function connectNetwork(ssid, password, hidden, security, identity, enterpriseConfig) {
+    NosdCore.call("network.connect", {
+      ssid: ssid,
+      password: password || "",
+      hidden: hidden === true,
+      security: security || "",
+      identity: identity || "",
+      enterprise: enterpriseConfig || ({})
+    });
+  }
   function submitPassword(ssid, password, identity = "") {
-    NetworkService.connect(ssid, password, false, identity, {
-                             eap: enterpriseEap,
-                             phase2: enterprisePhase2,
-                             anonIdentity: enterpriseAnonIdentity,
-                             caCert: enterpriseCaCert
-                           });
+    const row = root.wifiModel.getByKey(ssid);
+    root.connectNetwork(ssid, password, false, (row && row.security) || "", identity, {
+      eap: enterpriseEap,
+      phase2: enterprisePhase2,
+      anonIdentity: enterpriseAnonIdentity,
+      caCert: enterpriseCaCert
+    });
     passwordSsid = "";
   }
   function cancelPassword() {
@@ -121,8 +126,25 @@ Item {
     expandedSsid = (expandedSsid === ssid) ? "" : ssid;
   }
   function confirmForget(ssid) {
-    NetworkService.forget(ssid);
+    NosdCore.call("network.forget", {
+      ssid: ssid
+    });
     expandedSsid = "";
+  }
+  function refreshWifiDetails() {
+    NosdCore.call("network.refresh_details", {
+      kind: "wifi"
+    });
+  }
+  function sectionLabel(section) {
+    switch (section) {
+    case "connected":
+      return I18n.tr("common.connected");
+    case "saved":
+      return I18n.tr("wifi.panel.known-networks");
+    default:
+      return I18n.tr("wifi.panel.available-networks");
+    }
   }
   function cancelForget() {
     expandedSsid = "";
@@ -140,146 +162,102 @@ Item {
       visible: !root.showOnlyLists
       Layout.fillWidth: true
       label: I18n.tr("common.wifi")
-      icon: NetworkService.wifiEnabled ? "wifi" : "wifi-off"
-      checked: NetworkService.wifiEnabled
-      enabled: !NetworkService.airplaneModeEnabled && NetworkService.wifiAvailable
-      onToggled: checked => NetworkService.setWifiEnabled(checked)
+      icon: root.wifiEnabled ? "wifi" : "wifi-off"
+      checked: root.wifiEnabled
+      enabled: !root.airplaneModeEnabled && root.wifiAvailable
+      onToggled: checked => NosdCore.call("network.set_wifi_enabled", {
+                                                     enabled: checked
+                                                   })
     }
 
-    // Network List [1] (Connected)
-    ColumnLayout {
-      id: connectedGroup
-      visible: root.connectedNetworks.length > 0 && NetworkService.wifiEnabled
+    // Wi-Fi list: virtualized ListView bound directly to the daemon's hot cache.
+    ListView {
+      id: wifiListView
+      visible: root.wifiEnabled && root.wifiModel.count > 0
       Layout.fillWidth: true
-      spacing: root.listHeadSpacing
+      Layout.preferredHeight: contentHeight
+      clip: true
+      interactive: false
+      boundsBehavior: Flickable.StopAtBounds
+      spacing: root.flat ? Style.marginM : Style.settingsGroupGap
+      model: root.wifiModel
+      section.property: "group"
 
-      NLabel {
-        visible: root.flat
-        label: I18n.tr("common.connected")
-        Layout.fillWidth: true
-        Layout.leftMargin: Style.marginS
+      section.delegate: Component {
+        Item {
+          id: sectionHead
+          required property string section
+          width: wifiListView.width
+          implicitHeight: root.flat ? flatHead.height : groupHead.height
+          height: implicitHeight
+
+          NLabel {
+            id: flatHead
+            visible: root.flat
+            label: root.sectionLabel(sectionHead.section)
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: Style.marginS
+            height: implicitHeight
+          }
+
+          NDccHead {
+            id: groupHead
+            visible: !root.flat
+            label: root.sectionLabel(sectionHead.section)
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: implicitHeight
+          }
+        }
       }
 
-      ColumnLayout {
-        Layout.fillWidth: true
-        spacing: root.flat ? Style.marginM : Style.settingsGroupGap
-
-        NDccHead {
-          visible: !root.flat
-          label: I18n.tr("common.connected")
-          Layout.fillWidth: true
-        }
-
-        Repeater {
-          model: root.connectedNetworks
-          delegate: nboxDelegate
-        }
-      }
+      delegate: nboxDelegate
     }
 
-    // Network List [2] (Saved)
-    ColumnLayout {
-      id: savedGroup
-      visible: root.savedNetworks.length > 0 && NetworkService.wifiEnabled
+    // Add hidden network — a clickable row at the tail of the available group.
+    NDccRow {
+      visible: !root.showOnlyLists && root.wifiEnabled && root.availableCount > 0
       Layout.fillWidth: true
-      spacing: root.listHeadSpacing
-
-      NLabel {
-        visible: root.flat
-        label: I18n.tr("wifi.panel.known-networks")
-        Layout.fillWidth: true
-        Layout.leftMargin: Style.marginS
+      clickable: true
+      onClicked: {
+        addNetworkPopup.customSsid = "";
+        addNetworkPopup.customPassword = "";
+        addNetworkPopup.customSecurityKey = "wpa2-psk";
+        addNetworkPopup.open();
       }
 
-      ColumnLayout {
-        Layout.fillWidth: true
-        spacing: root.flat ? Style.marginM : Style.settingsGroupGap
-
-        NDccHead {
-          visible: !root.flat
-          label: I18n.tr("wifi.panel.known-networks")
-          Layout.fillWidth: true
-        }
-
-        Repeater {
-          model: root.savedNetworks
-          delegate: nboxDelegate
-        }
-      }
-    }
-
-    // Network List [3] (Available)
-    ColumnLayout {
-      id: availableGroup
-      visible: root.availableNetworks.length > 0 && NetworkService.wifiEnabled
-      Layout.fillWidth: true
-      spacing: root.listHeadSpacing
-
-      NLabel {
-        visible: root.flat
-        label: I18n.tr("wifi.panel.available-networks")
-        Layout.fillWidth: true
-        Layout.leftMargin: Style.marginS
+      NIcon {
+        icon: "plus"
+        pointSize: Style.fontSizeXXL
+        color: Colors.onShellTertiary
       }
 
-      ColumnLayout {
+      NText {
+        text: I18n.tr("wifi.panel.add-network")
+        pointSize: Style.fontSizeM
+        color: Colors.onShell
         Layout.fillWidth: true
-        spacing: root.flat ? Style.marginM : Style.settingsGroupGap
-
-        NDccHead {
-          visible: !root.flat
-          label: I18n.tr("wifi.panel.available-networks")
-          Layout.fillWidth: true
-        }
-
-        Repeater {
-          model: root.availableNetworks
-          delegate: nboxDelegate
-        }
-
-        // Add hidden network — a clickable row at the tail of the group.
-        NDccRow {
-          visible: !root.showOnlyLists
-          Layout.fillWidth: true
-          clickable: true
-          onClicked: {
-            addNetworkPopup.customSsid = "";
-            addNetworkPopup.customPassword = "";
-            addNetworkPopup.customSecurityKey = "wpa2-psk";
-            addNetworkPopup.open();
-          }
-
-          NIcon {
-            icon: "plus"
-            pointSize: Style.fontSizeXXL
-            color: Colors.onShellTertiary
-          }
-
-          NText {
-            text: I18n.tr("wifi.panel.add-network")
-            pointSize: Style.fontSizeM
-            color: Colors.onShell
-            Layout.fillWidth: true
-          }
-        }
       }
     }
 
     // Airplane Mode
     NToggle {
-      visible: !root.showOnlyLists && NetworkService.wifiAvailable && BluetoothService.bluetoothAvailable
+      visible: !root.showOnlyLists && root.wifiAvailable && root.bluetoothAvailable
       Layout.fillWidth: true
       label: I18n.tr("toast.airplane-mode.title")
-      icon: NetworkService.airplaneModeEnabled ? "plane" : "plane-off"
-      checked: NetworkService.airplaneModeEnabled
-      onToggled: checked => NetworkService.setAirplaneMode(checked)
+      icon: root.airplaneModeEnabled ? "plane" : "plane-off"
+      checked: root.airplaneModeEnabled
+      onToggled: checked => NosdCore.call("network.set_airplane_mode", {
+                                                     enabled: checked
+                                                   })
     }
 
     // Ethernet details layout — the same card lives in the network popup
     // panel (DESIGN §3.2); this row exposes the persisted view mode here
     // because the settings tree has no dedicated Ethernet page.
     NSettingsGroup {
-      visible: !root.showOnlyLists && NetworkService.ethernetAvailable
+      visible: !root.showOnlyLists && root.ethernetAvailable
       Layout.fillWidth: true
       title: I18n.tr("common.ethernet")
 
@@ -398,12 +376,19 @@ Item {
         onTextChanged: addNetworkPopup.customSsid = text
         onEditingFinished: {
           if (addNetworkPopup.customSsid.length > 0 && (addNetworkPopup.customSecurityKey === "open" || addNetworkPopup.customPassword.length > 0)) {
-            NetworkService.connect(addNetworkPopup.customSsid, addNetworkPopup.customPassword, addNetworkPopup.customIsHidden, addNetworkPopup.customSecurityKey, addNetworkPopup.customIdentity, {
-                                     eap: addNetworkPopup.customEnterpriseEap,
-                                     phase2: addNetworkPopup.customEnterprisePhase2,
-                                     anonIdentity: addNetworkPopup.customEnterpriseAnonIdentity,
-                                     caCert: addNetworkPopup.customEnterpriseCaCert
-                                   });
+            NosdCore.call("network.connect", {
+              ssid: addNetworkPopup.customSsid,
+              password: addNetworkPopup.customPassword,
+              hidden: addNetworkPopup.customIsHidden,
+              security: addNetworkPopup.customSecurityKey,
+              identity: addNetworkPopup.customIdentity,
+              enterprise: {
+                eap: addNetworkPopup.customEnterpriseEap,
+                phase2: addNetworkPopup.customEnterprisePhase2,
+                anonIdentity: addNetworkPopup.customEnterpriseAnonIdentity,
+                caCert: addNetworkPopup.customEnterpriseCaCert
+              }
+            });
             addNetworkPopup.close();
           }
         }
@@ -411,7 +396,7 @@ Item {
 
       NComboBox {
         Layout.fillWidth: true
-        model: NetworkService.supportedSecurityTypes
+        model: NetworkUi.supportedSecurityTypes
         currentKey: addNetworkPopup.customSecurityKey
         onSelected: key => {
           addNetworkPopup.customSecurityKey = key;
@@ -522,12 +507,19 @@ Item {
         inputItem.echoMode: addNetworkPopup.customShowPassword ? TextInput.Normal : TextInput.Password
         onEditingFinished: {
           if (addNetworkPopup.customSsid.length > 0 && addNetworkPopup.customPassword.length > 0) {
-            NetworkService.connect(addNetworkPopup.customSsid, addNetworkPopup.customPassword, addNetworkPopup.customIsHidden, addNetworkPopup.customSecurityKey, addNetworkPopup.customIdentity, {
-                                     eap: addNetworkPopup.customEnterpriseEap,
-                                     phase2: addNetworkPopup.customEnterprisePhase2,
-                                     anonIdentity: addNetworkPopup.customEnterpriseAnonIdentity,
-                                     caCert: addNetworkPopup.customEnterpriseCaCert
-                                   });
+            NosdCore.call("network.connect", {
+              ssid: addNetworkPopup.customSsid,
+              password: addNetworkPopup.customPassword,
+              hidden: addNetworkPopup.customIsHidden,
+              security: addNetworkPopup.customSecurityKey,
+              identity: addNetworkPopup.customIdentity,
+              enterprise: {
+                eap: addNetworkPopup.customEnterpriseEap,
+                phase2: addNetworkPopup.customEnterprisePhase2,
+                anonIdentity: addNetworkPopup.customEnterpriseAnonIdentity,
+                caCert: addNetworkPopup.customEnterpriseCaCert
+              }
+            });
             addNetworkPopup.close();
           }
         }
@@ -577,12 +569,19 @@ Item {
           textColor: Colors.onPrimary
           enabled: addNetworkPopup.customSsid.length > 0 && (addNetworkPopup.customSecurityKey === "open" || addNetworkPopup.customPassword.length > 0) && (addNetworkPopup.customSecurityKey.indexOf("-eap") === -1 || addNetworkPopup.customIdentity.length > 0)
           onClicked: {
-            NetworkService.connect(addNetworkPopup.customSsid, addNetworkPopup.customPassword, addNetworkPopup.customIsHidden, addNetworkPopup.customSecurityKey, addNetworkPopup.customIdentity, {
-                                     eap: addNetworkPopup.customEnterpriseEap,
-                                     phase2: addNetworkPopup.customEnterprisePhase2,
-                                     anonIdentity: addNetworkPopup.customEnterpriseAnonIdentity,
-                                     caCert: addNetworkPopup.customEnterpriseCaCert
-                                   });
+            NosdCore.call("network.connect", {
+              ssid: addNetworkPopup.customSsid,
+              password: addNetworkPopup.customPassword,
+              hidden: addNetworkPopup.customIsHidden,
+              security: addNetworkPopup.customSecurityKey,
+              identity: addNetworkPopup.customIdentity,
+              enterprise: {
+                eap: addNetworkPopup.customEnterpriseEap,
+                phase2: addNetworkPopup.customEnterprisePhase2,
+                anonIdentity: addNetworkPopup.customEnterpriseAnonIdentity,
+                caCert: addNetworkPopup.customEnterpriseCaCert
+              }
+            });
             addNetworkPopup.close();
           }
         }
@@ -598,9 +597,17 @@ Item {
     NDccRow {
       id: networkItem
 
-      readonly property bool isBusy: NetworkService.connectingTo === modelData.ssid || NetworkService.disconnectingFrom === modelData.ssid || NetworkService.forgettingNetwork === modelData.ssid
-      readonly property bool isExpanded: root.infoSsid === modelData.ssid
-      readonly property bool isEnterprise: NetworkService.isEnterprise(modelData.security)
+      required property string ssid
+      required property int signal
+      required property string security
+      required property bool connected
+      required property bool existing
+      width: wifiListView.width
+      height: implicitHeight
+
+      readonly property bool isBusy: root.connectingTo === ssid || root.disconnectingFrom === ssid || root.forgettingNetwork === ssid
+      readonly property bool isExpanded: root.infoSsid === ssid
+      readonly property bool isEnterprise: NetworkUi.isEnterprise(security)
 
       plain: root.flat
       // Hover drives the row's secondary actions in both surfaces (§3.2), so
@@ -625,14 +632,14 @@ Item {
           NIcon {
             Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
             horizontalAlignment: Text.AlignLeft
-            icon: NetworkService.getSignalInfo(modelData.signal, modelData.connected).icon
+            icon: NetworkUi.getSignalInfo(signal, connected, root.connectivity).icon
             pointSize: Style.fontSizeXXL
             color: Colors.onShell
 
             MouseArea {
               anchors.fill: parent
               hoverEnabled: true
-              onEntered: TooltipService.show(parent, NetworkService.getSignalInfo(modelData.signal, modelData.connected).label + " (" + modelData.signal + "%)")
+              onEntered: TooltipService.show(parent, NetworkUi.getSignalInfo(signal, connected, root.connectivity).label + " (" + signal + "%)")
               onExited: TooltipService.hide()
             }
           }
@@ -642,9 +649,9 @@ Item {
             spacing: Style.marginXXS
 
             NText {
-              text: modelData.ssid
+              text: ssid
               pointSize: Style.fontSizeM
-              font.weight: modelData.connected ? Style.fontWeightSemiBold : Style.fontWeightMedium
+              font.weight: connected ? Style.fontWeightSemiBold : Style.fontWeightMedium
               elide: Text.ElideRight
               color: Colors.onShell
               Layout.fillWidth: true
@@ -654,22 +661,22 @@ Item {
               spacing: Style.marginXS
 
               NIcon {
-                icon: NetworkService.isSecured(modelData.security) ? "lock" : "lock-open"
+                icon: NetworkUi.isSecured(security) ? "lock" : "lock-open"
                 pointSize: Style.fontSizeXXS
                 color: Colors.onShellTertiary
-                visible: !modelData.connected && NetworkService.disconnectingFrom !== modelData.ssid && NetworkService.forgettingNetwork !== modelData.ssid
+                visible: !connected && root.disconnectingFrom !== ssid && root.forgettingNetwork !== ssid
               }
 
               NText {
                 text: {
-                  if (NetworkService.disconnectingFrom === modelData.ssid) {
+                  if (root.disconnectingFrom === ssid) {
                     return I18n.tr("wifi.panel.disconnecting");
                   }
-                  if (NetworkService.forgettingNetwork === modelData.ssid) {
+                  if (root.forgettingNetwork === ssid) {
                     return I18n.tr("wifi.panel.forgetting");
                   }
-                  if (modelData.connected) {
-                    switch (NetworkService.networkConnectivity) {
+                  if (connected) {
+                    switch (root.connectivity) {
                     case "full":
                       return I18n.tr("common.connected");
                     case "limited":
@@ -677,10 +684,10 @@ Item {
                     case "portal":
                       return I18n.tr("wifi.panel.action-required");
                     default:
-                      return NetworkService.networkConnectivity;
+                      return root.connectivity;
                     }
                   }
-                  return NetworkService.isSecured(modelData.security) ? modelData.security : I18n.tr("wifi.panel.security-open");
+                  return NetworkUi.isSecured(security) ? security : I18n.tr("wifi.panel.security-open");
                 }
                 pointSize: Style.fontSizeXXS
                 color: Colors.onShellTertiary
@@ -688,42 +695,42 @@ Item {
 
               // Network speed indicators (visible when connected and speed > 0)
               RowLayout {
-                visible: (modelData.connected && NetworkService.networkConnectivity === "full") && (SystemStatService.rxSpeed > 0 || SystemStatService.txSpeed > 0)
+                visible: (connected && root.connectivity === "full") && (root.rxSpeed > 0 || root.txSpeed > 0)
                 spacing: Style.marginXXS
                 Layout.leftMargin: Style.marginXS
                 Layout.fillWidth: false
 
                 NIcon {
-                  visible: SystemStatService.rxSpeed > 0
+                  visible: root.rxSpeed > 0
                   icon: "arrow-down"
                   pointSize: Style.fontSizeXXS
                   color: Colors.onShellTertiary
                 }
 
                 NText {
-                  visible: SystemStatService.rxSpeed > 0
-                  text: SystemStatService.formatSpeed(SystemStatService.rxSpeed)
+                  visible: root.rxSpeed > 0
+                  text: SysStatUi.formatSpeed(root.rxSpeed)
                   pointSize: Style.fontSizeXXS
                   color: Colors.onShellTertiary
                   elide: Text.ElideNone
                 }
 
                 Item {
-                  visible: SystemStatService.rxSpeed > 0 && SystemStatService.txSpeed > 0
+                  visible: root.rxSpeed > 0 && root.txSpeed > 0
                   width: Style.marginXS
                   height: 1
                 }
 
                 NIcon {
-                  visible: SystemStatService.txSpeed > 0
+                  visible: root.txSpeed > 0
                   icon: "arrow-up"
                   pointSize: Style.fontSizeXXS
                   color: Colors.onShellTertiary
                 }
 
                 NText {
-                  visible: SystemStatService.txSpeed > 0
-                  text: SystemStatService.formatSpeed(SystemStatService.txSpeed)
+                  visible: root.txSpeed > 0
+                  text: SysStatUi.formatSpeed(root.txSpeed)
                   pointSize: Style.fontSizeXXS
                   color: Colors.onShellTertiary
                   elide: Text.ElideNone
@@ -737,7 +744,7 @@ Item {
           }
 
           NIcon {
-            visible: modelData.connected && NetworkService.disconnectingFrom !== modelData.ssid
+            visible: connected && root.disconnectingFrom !== ssid
             icon: "check"
             pointSize: Style.fontSizeXL
             color: Colors.accent
@@ -759,7 +766,7 @@ Item {
             // status line, so a permanent column of identical buttons — or a
             // "Connect" pill on every row — would only repeat it.
             NIconButton {
-              visible: networkItem.hovered && modelData.connected && NetworkService.disconnectingFrom !== modelData.ssid
+              visible: networkItem.hovered && connected && root.disconnectingFrom !== ssid
               icon: "info"
               tooltipText: I18n.tr("common.info")
               baseSize: Style.baseWidgetSize * 0.75
@@ -768,17 +775,17 @@ Item {
               colorBorder: "transparent"
               colorBorderHover: "transparent"
               onClicked: {
-                if (root.infoSsid === modelData.ssid) {
+                if (root.infoSsid === ssid) {
                   root.infoSsid = "";
                 } else {
-                  root.infoSsid = modelData.ssid;
-                  NetworkService.refreshActiveWifiDetails();
+                  root.infoSsid = ssid;
+                  root.refreshWifiDetails();
                 }
               }
             }
 
             NIconButton {
-              visible: networkItem.hovered && !root.showOnlyLists && modelData.existing && !modelData.connected && !networkItem.isBusy
+              visible: networkItem.hovered && !root.showOnlyLists && existing && !connected && !networkItem.isBusy
               icon: "trash"
               tooltipText: I18n.tr("tooltips.forget-network")
               baseSize: Style.baseWidgetSize * 0.75
@@ -786,17 +793,19 @@ Item {
               colorFg: Colors.alert
               colorBorder: "transparent"
               colorBorderHover: "transparent"
-              onClicked: root.requestForget(modelData.ssid)
+              onClicked: root.requestForget(ssid)
             }
 
             NButton {
               id: disconnectButton
-              visible: networkItem.hovered && modelData.connected && NetworkService.disconnectingFrom !== modelData.ssid
+              visible: networkItem.hovered && connected && root.disconnectingFrom !== ssid
               text: I18n.tr("common.disconnect")
               fontSize: Style.fontSizeS
               backgroundColor: Colors.overlay("strong")
               textColor: Colors.onShell
-              onClicked: NetworkService.disconnect(modelData.ssid)
+              onClicked: NosdCore.call("network.disconnect", {
+                                            ssid: ssid
+                                          })
             }
           }
         }
@@ -806,14 +815,14 @@ Item {
         // password first. A TapHandler rather than a MouseArea so the row-end
         // buttons above still take their own clicks.
         TapHandler {
-          enabled: !modelData.connected && !networkItem.isBusy && !NetworkService.connecting && root.passwordSsid !== modelData.ssid
+          enabled: !connected && !networkItem.isBusy && !root.connecting && root.passwordSsid !== ssid
           acceptedButtons: Qt.LeftButton
           cursorShape: Qt.PointingHandCursor
           onTapped: {
-            if (modelData.existing || !NetworkService.isSecured(modelData.security)) {
-              NetworkService.connect(modelData.ssid);
+            if (existing || !NetworkUi.isSecured(security)) {
+              root.connectNetwork(ssid, "", false, "", "", {});
             } else {
-              root.requestPassword(modelData.ssid);
+              root.requestPassword(ssid);
             }
           }
         }
@@ -885,7 +894,7 @@ Item {
                 }
               }
               NText {
-                text: NetworkService.activeWifiIf || "-"
+                text: root.activeWifiIf || "-"
                 pointSize: Style.fontSizeXS
                 color: Colors.onShell
                 Layout.fillWidth: true
@@ -896,15 +905,17 @@ Item {
 
                 MouseArea {
                   anchors.fill: parent
-                  enabled: (NetworkService.activeWifiIf && NetworkService.activeWifiIf.length > 0)
+                  enabled: root.activeWifiIf.length > 0
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
                   onEntered: TooltipService.show(parent, I18n.tr("tooltips.copy-address"))
                   onExited: TooltipService.hide()
                   onClicked: {
-                    const value = NetworkService.activeWifiIf || "";
+                    const value = root.activeWifiIf || "";
                     if (value.length > 0) {
-                      Quickshell.execDetached(["wl-copy", value]);
+                      NosdCore.call("clipboard.copy_text", {
+                        "text": value
+                      });
                       ToastService.showNotice(I18n.tr("common.wifi"), I18n.tr("common.copied-to-clipboard"), "wifi");
                     }
                   }
@@ -928,7 +939,7 @@ Item {
                 }
               }
               NText {
-                text: NetworkService.activeWifiDetails.band || "-"
+                text: root.activeWifiDetails.band || "-"
                 pointSize: Style.fontSizeXS
                 Layout.fillWidth: true
               }
@@ -950,7 +961,7 @@ Item {
                 }
               }
               NText {
-                text: (NetworkService.activeWifiDetails.rateShort && NetworkService.activeWifiDetails.rateShort.length > 0) ? NetworkService.activeWifiDetails.rateShort : ((NetworkService.activeWifiDetails.rate && NetworkService.activeWifiDetails.rate.length > 0) ? NetworkService.activeWifiDetails.rate : "-")
+                text: (root.activeWifiDetails.rateShort && root.activeWifiDetails.rateShort.length > 0) ? root.activeWifiDetails.rateShort : ((root.activeWifiDetails.rate && root.activeWifiDetails.rate.length > 0) ? root.activeWifiDetails.rate : "-")
                 pointSize: Style.fontSizeXS
                 color: Colors.onShell
                 Layout.fillWidth: true
@@ -977,22 +988,24 @@ Item {
                 }
               }
               NText {
-                text: root.ipVersion === 4 ? (NetworkService.activeWifiDetails.ipv4 || "-") : ((NetworkService.activeWifiDetails.ipv6 || []).join(", ") || "-")
+                text: root.ipVersion === 4 ? (root.activeWifiDetails.ipv4 || "-") : ((root.activeWifiDetails.ipv6 || []).join(", ") || "-")
                 pointSize: Style.fontSizeXS
                 color: Colors.onShell
                 Layout.fillWidth: true
 
                 MouseArea {
                   anchors.fill: parent
-                  enabled: root.ipVersion === 4 ? !!(NetworkService.activeWifiDetails.ipv4 && NetworkService.activeWifiDetails.ipv4.length > 0) : !!(NetworkService.activeWifiDetails.ipv6 && NetworkService.activeWifiDetails.ipv6.length > 0)
+                  enabled: root.ipVersion === 4 ? !!(root.activeWifiDetails.ipv4 && root.activeWifiDetails.ipv4.length > 0) : !!(root.activeWifiDetails.ipv6 && root.activeWifiDetails.ipv6.length > 0)
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
                   onEntered: TooltipService.show(parent, I18n.tr("tooltips.copy-address"))
                   onExited: TooltipService.hide()
                   onClicked: {
-                    const value = root.ipVersion === 4 ? (NetworkService.activeWifiDetails.ipv4 || "") : ((NetworkService.activeWifiDetails.ipv6 || []).join(", ") || "");
+                    const value = root.ipVersion === 4 ? (root.activeWifiDetails.ipv4 || "") : ((root.activeWifiDetails.ipv6 || []).join(", ") || "");
                     if (value.length > 0) {
-                      Quickshell.execDetached(["wl-copy", value]);
+                      NosdCore.call("clipboard.copy_text", {
+                        "text": value
+                      });
                       ToastService.showNotice(I18n.tr("common.wifi"), I18n.tr("common.copied-to-clipboard"), "wifi");
                     }
                   }
@@ -1020,22 +1033,24 @@ Item {
                 }
               }
               NText {
-                text: root.ipVersion === 4 ? ((NetworkService.activeWifiDetails.dns4 || []).join(", ") || "-") : ((NetworkService.activeWifiDetails.dns6 || []).join(", ") || "-")
+                text: root.ipVersion === 4 ? ((root.activeWifiDetails.dns4 || []).join(", ") || "-") : ((root.activeWifiDetails.dns6 || []).join(", ") || "-")
                 pointSize: Style.fontSizeXS
                 color: Colors.onShell
                 Layout.fillWidth: true
 
                 MouseArea {
                   anchors.fill: parent
-                  enabled: root.ipVersion === 4 ? !!(NetworkService.activeWifiDetails.dns4 && NetworkService.activeWifiDetails.dns4.length > 0) : !!(NetworkService.activeWifiDetails.dns6 && NetworkService.activeWifiDetails.dns6.length > 0)
+                  enabled: root.ipVersion === 4 ? !!(root.activeWifiDetails.dns4 && root.activeWifiDetails.dns4.length > 0) : !!(root.activeWifiDetails.dns6 && root.activeWifiDetails.dns6.length > 0)
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
                   onEntered: TooltipService.show(parent, I18n.tr("tooltips.copy-address"))
                   onExited: TooltipService.hide()
                   onClicked: {
-                    const value = root.ipVersion === 4 ? ((NetworkService.activeWifiDetails.dns4 || []).join(", ") || "") : ((NetworkService.activeWifiDetails.dns6 || []).join(", ") || "");
+                    const value = root.ipVersion === 4 ? ((root.activeWifiDetails.dns4 || []).join(", ") || "") : ((root.activeWifiDetails.dns6 || []).join(", ") || "");
                     if (value.length > 0) {
-                      Quickshell.execDetached(["wl-copy", value]);
+                      NosdCore.call("clipboard.copy_text", {
+                        "text": value
+                      });
                       ToastService.showNotice(I18n.tr("common.wifi"), I18n.tr("common.copied-to-clipboard"), "wifi");
                     }
                   }
@@ -1063,22 +1078,24 @@ Item {
                 }
               }
               NText {
-                text: root.ipVersion === 4 ? (NetworkService.activeWifiDetails.gateway4 || "-") : ((NetworkService.activeWifiDetails.gateway6 || []).join(", ") || "-")
+                text: root.ipVersion === 4 ? (root.activeWifiDetails.gateway4 || "-") : ((root.activeWifiDetails.gateway6 || []).join(", ") || "-")
                 pointSize: Style.fontSizeXS
                 color: Colors.onShell
                 Layout.fillWidth: true
 
                 MouseArea {
                   anchors.fill: parent
-                  enabled: root.ipVersion === 4 ? !!(NetworkService.activeWifiDetails.gateway4 && NetworkService.activeWifiDetails.gateway4.length > 0) : !!(NetworkService.activeWifiDetails.gateway6 && NetworkService.activeWifiDetails.gateway6.length > 0)
+                  enabled: root.ipVersion === 4 ? !!(root.activeWifiDetails.gateway4 && root.activeWifiDetails.gateway4.length > 0) : !!(root.activeWifiDetails.gateway6 && root.activeWifiDetails.gateway6.length > 0)
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
                   onEntered: TooltipService.show(parent, I18n.tr("tooltips.copy-address"))
                   onExited: TooltipService.hide()
                   onClicked: {
-                    const value = root.ipVersion === 4 ? (NetworkService.activeWifiDetails.gateway4 || "") : ((NetworkService.activeWifiDetails.gateway6 || []).join(", ") || "");
+                    const value = root.ipVersion === 4 ? (root.activeWifiDetails.gateway4 || "") : ((root.activeWifiDetails.gateway6 || []).join(", ") || "");
                     if (value.length > 0) {
-                      Quickshell.execDetached(["wl-copy", value]);
+                      NosdCore.call("clipboard.copy_text", {
+                        "text": value
+                      });
                       ToastService.showNotice(I18n.tr("common.wifi"), I18n.tr("common.copied-to-clipboard"), "wifi");
                     }
                   }
@@ -1090,7 +1107,7 @@ Item {
 
         // Password input overlay-style within card
         Rectangle {
-          visible: root.passwordSsid === modelData.ssid && !networkItem.isBusy
+          visible: root.passwordSsid === ssid && !networkItem.isBusy
           Layout.fillWidth: true
           height: passwordLayout.implicitHeight + Style.margin2S
           color: Colors.overlay("field")
@@ -1298,9 +1315,9 @@ Item {
                     }
                   }
                   onEditingFinished: {
-                    if (text && !NetworkService.connecting) {
+                    if (text && !root.connecting) {
                       if (!networkItem.isEnterprise || identityInput.text.length > 0) {
-                        root.submitPassword(modelData.ssid, text, identityInput.text);
+                        root.submitPassword(ssid, text, identityInput.text);
                       }
                     }
                   }
@@ -1327,9 +1344,9 @@ Item {
               NButton {
                 text: I18n.tr("common.connect")
                 fontSize: Style.fontSizeS
-                enabled: pwdInput.text.length > 0 && (!networkItem.isEnterprise || identityInput.text.length > 0) && !NetworkService.connecting
+                enabled: pwdInput.text.length > 0 && (!networkItem.isEnterprise || identityInput.text.length > 0) && !root.connecting
                 outlined: true
-                onClicked: root.submitPassword(modelData.ssid, pwdInput.text, identityInput.text)
+                onClicked: root.submitPassword(ssid, pwdInput.text, identityInput.text)
               }
 
               NIconButton {
@@ -1343,7 +1360,7 @@ Item {
 
         // Forget network confirmation within card
         Rectangle {
-          visible: root.expandedSsid === modelData.ssid && !networkItem.isBusy
+          visible: root.expandedSsid === ssid && !networkItem.isBusy
           Layout.fillWidth: true
           height: forgetRow.implicitHeight + Style.margin2S
           color: Colors.overlay("field")
@@ -1378,7 +1395,7 @@ Item {
               fontSize: Style.fontSizeXXS
               backgroundColor: Colors.alert
               outlined: !forgetButton.hovered
-              onClicked: root.confirmForget(modelData.ssid)
+              onClicked: root.confirmForget(ssid)
             }
 
             NIconButton {

@@ -73,6 +73,10 @@ Item {
   // Set once the content Loader finishes its first load.
   property bool _contentReady: false
 
+  // Optional teardown hook installed by MainScreen's lazy slot: lets a heavy
+  // panel drop its outer Loader after it has finished closing.
+  property var _unloadHost: null
+
   // Reopen path for keep-alive panels: the Loader stays active so onLoaded
   // never refires; drive the same finish sequence a fresh load would run.
   onIsPanelOpenChanged: {
@@ -536,7 +540,7 @@ Item {
     // If opacity is already 0 (closed during open animation before fade-in),
     // skip directly to the shrink phase.
     if (root.opacity === 0.0)
-      lifecycle.transition("collapsing");
+      root._fadeOutDone();
 
     // Opacity will fade out, then size will shrink, then finalizeClose() will complete
     Logger.d("SmartPanel", "Closing panel", objectName);
@@ -589,6 +593,9 @@ Item {
   // once when no size animation exists to wait for (centered attached and
   // arrow panels shrink nothing; detached panels still shrink for real).
   function _fadeOutDone() {
+    // 延迟回调到达时，面板可能已重开或已走过零时长的关闭路径。
+    if (!lifecycle.is("closing") || root.opacity !== 0.0)
+      return;
     lifecycle.transition("collapsing");
     var shouldFinalizeNow = panelContent.geometryPlaceholder && !panelContent.geometryPlaceholder.shouldAnimateWidth && !panelContent.geometryPlaceholder.shouldAnimateHeight;
     if (shouldFinalizeNow)
@@ -1119,18 +1126,9 @@ Item {
       curve: root.isClosing ? "cssEaseOut" : (root.useArrowPopup ? "snappy" : "out")
 
       onRunningChanged: {
-        // Safety: If animation didn't run (zero duration), handle immediately —
-        // the fade→shrink edge must be taken here or the close stalls, since
-        // no running-change will ever fire afterwards.
-        if (!running && duration === 0) {
-          if (root.isClosing && root.opacity === 0.0)
-            root._fadeOutDone();
-          return;
-        }
-
-        // When opacity fade completes during close, move to the shrink phase.
-        if (!running && root.isClosing && root.opacity === 0.0)
-          root._fadeOutDone();
+        // 动画可能在 isClosing 的绑定求值中同步结束，等绑定完成再切换阶段。
+        if (!running && root.opacity === 0.0)
+          Qt.callLater(root._fadeOutDone);
       }
     }
   }
@@ -1715,6 +1713,14 @@ Item {
         root._contentReady = true;
         // Wait for contentPreferredWidth/Height to be available before making visible
         Qt.callLater(root.finishOpen);
+      }
+      onItemChanged: {
+        if (contentLoader.item === null)
+          root._contentReady = false;
+      }
+      onActiveChanged: {
+        if (!contentLoader.active)
+          root._contentReady = false;
       }
     }
   }

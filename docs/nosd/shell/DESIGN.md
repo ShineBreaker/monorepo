@@ -72,7 +72,7 @@ DDE 15 的界面安静、扁平、几何感强。表面要么是"模糊加黑色
   - `ui.transientOpacity`（默认 1.0，范围 0.3–1.0）作用于两种形态。有模糊时直接乘在各自的基准 alpha 上（light 为 1.0，dark 为 0.86）；无模糊时最终 alpha 一律不低于 0.9，因为没有模糊的半透明面会发浑，宁可平坦。`notifications.backgroundOpacity` 是通知专属的系数，在此基础上再相乘。
 - 全屏界面（全屏启动器、关机界面、锁屏）不用蒙版，背景是预先模糊好的壁纸（§1.8）。
 - "有模糊"指 `Settings.data.general.enableBlurBehind` 为真，并且合成器确实提供 `ext-background-effect-v1`（启动时探测，见 §4.1）。合成器不支持时一律按无模糊处理，取 0.8 蒙版；否则半透明蒙版下面是清晰的壁纸，文字无法阅读。透明度只由令牌计算，组件直接读 `Color.maskDark` 这类令牌。
-- 半透明蒙版是为"底下有合成器模糊"设计的：任何用 `maskShell`/`maskDark` 这类蒙版填充可视内容的表面（面板、菜单、对话框宿主），都必须把这块区域注册为 `BackgroundEffect.blurRegion`（用 `NSurfaceRegion` 跟踪可视项），漏注册时蒙版下透出的是清晰内容。例：`PopupMenuWindow` 承载右键菜单打开的挂件设置对话框，只在对话框存在且 `Color.blurActive` 时把对话框矩形注册为模糊区域。因此设置页里的模态 `Popup`（挂件/插件/规则编辑等）一律经 `PanelService.hostSettingsPopup`（一次性对象则用 `PopupMenuWindow.hostDialog`）寄宿到该表面，不要直接挂在 `Overlay.overlay` 上——设置窗口自己的表面没有为对话框注册模糊区。
+- 半透明蒙版是为"底下有合成器模糊"设计的：任何用 `maskShell`/`maskDark` 这类蒙版填充可视内容的表面（面板、菜单、对话框宿主），都必须把这块区域注册为 `BackgroundEffect.blurRegion`（用 `NSurfaceRegion` 跟踪可视项），漏注册时蒙版下透出的是清晰内容。例：`PopupMenuWindow` 承载右键菜单打开的挂件设置对话框，只在对话框存在且 `Color.blurActive` 时把对话框矩形注册为模糊区域。因此设置页里的模态 `Popup`（挂件/规则编辑等）一律经 `PanelService.hostSettingsPopup`（一次性对象则用 `PopupMenuWindow.hostDialog`）寄宿到该表面，不要直接挂在 `Overlay.overlay` 上——设置窗口自己的表面没有为对话框注册模糊区。
 - 组件实际读的是下列语义令牌：
   - `Color.maskShell`：常驻外壳（任务栏、控制中心、小窗口启动器、对话框）。暗色模式下等于 `maskDark`，浅色模式下等于 `maskLight`。DDE 15 只有暗色外壳，浅色外壳是为配色方案的浅色模式准备的。
   - `Color.popupShell`：弹出层和暗色菜单。暗色模式下等于 `popupDark`，浅色模式下为 `mSurface` × 0.9〔演进：原为固定白色 × 0.9〕。最终 alpha 再乘 `ui.popupOpacity`，无模糊时乘积不低于 0.9（floor 机制与 `_transientAlpha` 相同）。
@@ -246,12 +246,12 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
   **绑定内读取可变 ListModel 行一律禁止。** `model.<role>`、`modelData.<role>`、`get(i).<role>`、乃至 `get()` 返回的"快照"对象（实为活代理 `QQmlListElement`）都不是 notify 属性——绑定求值时 `getterFallback` → `QQmlPropertyCapture::captureNonBindableProperty`，下一次 `set`/`remove`/`clear`/`setProperty` 后捕获到的行元素已死，GC `MarkStack::drain` 或当即重估即 SIGSEGV。合法读取只有两条路：
   1. **行角色逐个声明为 `required property <type> <role>`**——引擎负责赋值与 `setProperty` 更新，绑定挂在委托自己的普通属性上。委托一旦声明任意 required 属性，context 注入的行包装器即关闭，再读 `model.<role>` 恒 `undefined`（行退化为空条目）。`id` 是保留字不能作 required 名——角色改名避开（`wid`/`wsId`/`notifId`）。委托需要整行对象时，在委托内用 required 角色组装普通 dict（`Workspace` 的 pill/grouped、`Notification` 卡片均如此）。
      
-     **行数据来自合成器后端时一律用 `var`。** typed required（`bool`/`int`/`string`）拿到 `undefined` 或异型值会让委托孵化失败、整行消失——后端字段缺省是常态（niri 工作区可缺 `is_urgent`，LabwcService 的 `id` 是字符串）。`Workspace` 的工作区委托因此全 `var`，并在行字典构建处收敛型别（`isFocused === true`、`idx | 0`、`name || ""`）；自行构造行的内部模型（`itemRows`/`dockRows`/`popupModel`）才用 typed required 换取类型约束。
+     **行数据来自合成器后端时一律用 `var`。** typed required（`bool`/`int`/`string`）拿到 `undefined` 或异型值会让委托孵化失败、整行消失——后端字段缺省是常态（niri 工作区可缺 `is_urgent`，工作区 `id` 也可能是字符串）。`Workspace` 的工作区委托因此全 `var`，并在行字典构建处收敛型别（`isFocused === true`、`idx | 0`、`name || ""`）；自行构造行的内部模型（`itemRows`/`dockRows`/`popupModel`）才用 typed required 换取类型约束。
 
      **行字典永不写 `null`/`undefined`。** `append`/`insert`/`set` 里值为 `null`/`undefined` 的键根本不建角色——该角色缺失时 required 属性孵化期报 `Required property X was not initialized`，委托整批消失但镜像数组照样算出宽度，表现为"占位在、内容空"。缺省字段一律写类型对应的 falsy 哨兵（`0`/`""`/`false`），消费方按存在性判断不受影响（`Workspace` 的 `handle`/`oid`：sway 写真 QObject，其余后端 `0`）。
   2. **普通 dict 镜像数组**——`property var _rows: []` 由 `Component.onCompleted` + 模型 `Connections`（`onCountChanged`/`onDataChanged`）在 JS handler 里重建（`.get()` 只出现在 handler/函数体内——那里是安全区），绑定只读镜像。用于跨模型查找（`NComboBox._modelRows`/`NSearchableComboBox._modelRows`/`_activeRows`、`NotificationHistoryList._historyRows`、`Workspace._workspaceRows`）、index-key 委托（`Tray`/`NSectionEditor`/`groupedContainer.liveWindows`），以及服务侧"窗口对象"——**ListModel 行代理永不入数据结构**：entry 里存窗口一律快照成普通 dict（`handle` 字段保留真 QObject 供 activate/close），否则下游绑定读到 `entry.window.isFocused` 仍会捕获死代理（`Taskbar` 的教训）。
   
-  服务函数同样受限：返回 `.get()` 代理的 helper（`getFocusedWindow`/`getActiveWorkspaces`）只能被函数体调用，绑定要的事实由服务以普通属性维护（`CompositorService.hasFocusedWindow`/`focusedWindowTitle`）。落点：`Bar._initModels`/`Dock.updateDockApps`/`Taskbar.updateCombinedModel`/`DockContent.segmentRows`/`NSectionEditor.widgetRows`/`Workspace.localWorkspaces`/`NotificationService.popupModel`/`NotificationHistoryList`。
+  服务函数同样受限：返回 `.get()` 代理的 helper（`getFocusedWindow`/`getActiveWorkspaces`）只能被函数体调用，绑定要的事实由服务以普通属性维护（`compositor.state` 的 `hasFocusedWindow`/`focusedWindowTitle`）。落点：`Bar._initModels`/`Dock.updateDockApps`/`Taskbar.updateCombinedModel`/`DockContent.segmentRows`/`NSectionEditor.widgetRows`/`Workspace.localWorkspaces`/`NotificationService.popupModel`/`NotificationHistoryList`。
 - 有意的偏离：DDE 的启动器开合和关机界面都是零动画瞬显，本实现为这两类全屏毛玻璃面保留 `motionEnter` 淡入、`motionExit` 淡出。layer-shell 全屏面瞬间出现时合成器上会闪一下，而且要等模糊壁纸的第一帧。
 - 关闭模糊时，`motionEnter`、`motionPanel` 改为 150 ms，`motionExit` 改为 120 ms（`framewidget.cpp:172`）：没有模糊时面板是更实的色块，大面积长时间的移动更显眼。
 - 通用时长 `Style.animationFast/Normal/...` 不再新增使用方，只留给尚未迁移的上游代码和拖拽跟手；上表列出的场景一律用表中的令牌。
@@ -259,7 +259,7 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
 ### 1.8 背景与模糊壁纸
 
 - 全屏启动器、关机界面和锁屏都画预先模糊好的当前壁纸，按 cover 方式（等比放大后居中裁切）缩放到屏幕尺寸，最底下先铺一层纯黑（`fullscreenbackground.cpp:142,259-275`）。
-- 模糊图由 Rust 工具 `nosd-blur` 生成并缓存（对应 deepin 的 `com.deepin.daemon.ImageBlur`，见 §4）。缓存图还没生成好时，先用 `MultiEffect` 实时模糊顶替。
+- 模糊图由 `nosd-daemon` 的成像域在进程内生成并缓存（对应 deepin 的 `com.deepin.daemon.ImageBlur`，见 §4）。缓存图还没生成好或 daemon 未连接时，先用 `MultiEffect` 实时模糊顶替。
 - 启动器上下两端各有 60 px 的渐隐带（`GradientLabel`，`constants.h:41`）。
 
 ### 1.9 图标
@@ -438,7 +438,6 @@ $$G_{\text{module}}(32) > G_{\text{section}}(24) > G_{\text{group}}(16) \ge P_{\
   - `BarPill` 类：把属性转发给 pill，pill 已经实现了 `collapseToIcon`。
   - 自绘类（ActiveWindow、MediaMini、SystemMonitor、AudioVisualizer、LockKeys 等，文字或图形收不进一格）：隐藏原内容，显示 `Modules/Bar/Extras/FashionTile`，即一格共享瓦片，点击行为与原挂件的主操作相同。
 
-  没有声明这个属性的第三方插件挂件按 bar 形态显示，不错位、不报错。
 - 时尚模式插件区的布局规则〔演进：上游每个插件固定占一个 `itemThickness` 方格，间隔过大〕：
   - 每个插件占一格，格宽等于插件自身的视觉宽度加两侧各一个 `dock.pluginSpacing`。固定瓦片的格宽是 `Style.dockPluginCellSize`（`dockPluginTileSize` + 2 × spacing），托盘这类宽度会变的插件按当前视觉宽度计算。这样任意两个相邻插件的边到边距离都等于 2 × spacing + `itemSpacing`，合并底色时间距也均匀。
   - 瓦片内容（图标、底色块）在自己的格子里居中，格内留白只来自 spacing。
@@ -587,7 +586,7 @@ $$G_{\text{module}}(32) > G_{\text{section}}(24) > G_{\text{group}}(16) \ge P_{\
      - **键盘**：↑ / ↓ 在列表项之间移动（折叠的组算一项），← / → 在动作之间移动，Enter 执行当前动作，没有选中动作时展开折叠组或执行默认动作，Delete 删除当前通知。当前项画 1 px `accent` 描边。
      - 列表为空时"无通知"居中显示在空余视口里。
    - **所有设置页**：模块网格，是设置的入口页（类似 Windows 控制面板）。网格 3 列，每个格子缩进 4、圆角 6（`radiusItem`），默认 `idle`、悬停 `hover`；格子里是 24 px 图标加文字。头部齿轮、启动器里的设置入口和 `settings open/toggle` IPC 都落在这里；铃铛切换回通知页。
-4. **快捷控制面板**（底部，`quick_control/*`），只属于通知首页，所有设置页和模块视图打开时隐藏。分页显示，用分页指示器切换（高 40；当前页的圆点为 `onShell` × 0.8，其余为 × 0.3，所以在深色外框上是白色，在浅色外框上自动变深）。分页条右下角有一枚收起 chevron（展开时 ⌄、收起时 ⌃），点击把整条收成一行指示器带高，腾出的高度全部还给通知列表；按钮锚在底边右角，收起和展开是同一个屏幕坐标〔演进：原方案是顶部居中把手，收起后按钮位置会变〕。每页按自己的内容定高，翻页时面板高度用 `motionPanel` 动画过渡，不留统一槽高带来的空白〔演进：原方案所有页共用 `quickControlPanelHeight`〕。**页面顺序由 `controlCenter.quickPageOrder` 决定**（默认 卡片 → 基础 → Wi-Fi → 蓝牙 → VPN），在设置 → 控制中心 → 页面里拖拽调整〔演进〕。分页以页 id 为准，正在看的页被重排时跟随自己的位置而不是悄悄换成同索引的另一页；某页内容被卡片开关全部关掉、或服务不可用时直接从分页条里消失（蓝牙页需 `BluetoothService.bluetoothAvailable`，VPN 页需有连接），重新出现时回到存储的位次：
+4. **快捷控制面板**（底部，`quick_control/*`），只属于通知首页，所有设置页和模块视图打开时隐藏。分页显示，用分页指示器切换（高 40；当前页的圆点为 `onShell` × 0.8，其余为 × 0.3，所以在深色外框上是白色，在浅色外框上自动变深）。分页条右下角有一枚收起 chevron（展开时 ⌄、收起时 ⌃），点击把整条收成一行指示器带高，腾出的高度全部还给通知列表；按钮锚在底边右角，收起和展开是同一个屏幕坐标〔演进：原方案是顶部居中把手，收起后按钮位置会变〕。每页按自己的内容定高，翻页时面板高度用 `motionPanel` 动画过渡，不留统一槽高带来的空白〔演进：原方案所有页共用 `quickControlPanelHeight`〕。**页面顺序由 `controlCenter.quickPageOrder` 决定**（默认 卡片 → 基础 → Wi-Fi → 蓝牙 → VPN），在设置 → 控制中心 → 页面里拖拽调整〔演进〕。分页以页 id 为准，正在看的页被重排时跟随自己的位置而不是悄悄换成同索引的另一页；某页内容被卡片开关全部关掉、或服务不可用时直接从分页条里消失（蓝牙页需 `bluetooth.state.available`，VPN 页需有连接），重新出现时回到存储的位次：
    - **卡片页**（默认第一页）：已启用的 Noctalia 卡片（天气、媒体+系统监控），每张底色 `idle`、圆角 6（`radiusItem`）；页高 = 已启用卡片的实际内容高（天气卡按数据收缩、媒体/监控行 `controlCenterMediaCardRowHeight` = 160·s）+ 上下留白〔演进：首页默认控件收进分页条〕。模型在交给 Repeater 前先过滤到本页实际渲染且已启用的条目：`controlCenter.cards` 里 profile/shortcuts/audio/brightness 的条目对应的是已重新分配的功能（见下方对应表，它们的 enabled 各自门控头部之外的区域、并被 OSD 抑制逻辑读取），不属于本页，不过滤会产生占布局槽位的空 Loader；关掉的条目连 Loader 都不建。媒体+系统监控卡里的系统监控表盘显示哪些指标由 `controlCenter.sysmonMetrics` 决定（cpu/temp/mem/disk 的子集，默认前三项），在设置 → 控制中心 → 卡片的卡片开关组下方配置；该卡关闭时整组隐藏，磁盘路径下拉只在磁盘指标开启时出现〔演进〕。没有播放器时媒体卡在占位封面下方写"没有正在播放的媒体"（白 × 0.6、字号 S），不只留一张灰色唱片图（§1.10 空状态）。
    - **基础页**：音量和亮度两条滑块（两端各有 24 px 图标），下面两排快捷开关。三段分别由 `audio-card` / `brightness-card` / `shortcuts-card` 开关门控，关掉即从页上消失（不再渲染，不留空槽）；亮度滑条还要求硬件存在。三段全关时整页从分页条消失。
    - **快捷开关**：每个 70×72，每行 5 个共两行，一页最多显示 10 个，`controlCenter.shortcuts` 的 left++right 合并后截前 10 个，超出的不再放进溢出页〔演进：溢出页删除，要显示哪些开关、什么顺序在设置 → 控制中心里配〕。图标在上、名称在下〔演进：DDE 原版 70×60 只有图标，名称靠提示框；GNOME、macOS 和 Windows 11 的快捷设置都直接写出名称，图标含义不明的开关（性能模式、电源模式）不用悬停就能认出〕：图标 24 px，底边距格子底部 32；名称一行，字号 XS，白 × 0.8（开启时白），水平居中，左右各留 4 px，超出用 … 截断，底边距格子底部 12。名称取注册表的显示名，与设置 → 控制中心里快捷开关列表的叫法一致；提示框仍显示挂件给出的动态说明（例如当前连接的网络名）。开启时，背后画一块白 × 0.2 的底，圆角 8（`radiusPopup`），下边距 4。悬停底色和开启底色的切换按按钮类处理（`motionPointer`）。
@@ -634,7 +633,6 @@ Noctalia 卡片的对应关系：
 | 键盘 keyboard | General / Keybinds |
 | 桌面挂件 | DesktopWidgets |
 | 系统监控 | SystemMonitor |
-| 插件 | Plugins |
 | 高级 | Hooks。只放在任何 DDE 模块里都没有归属的设置；曾经放在这里的 dock、bar 细节和面板圆角已按配置对象移到任务栏和个性化〔演进〕 |
 | 系统信息 systeminfo | About |
 
@@ -671,8 +669,8 @@ Noctalia 卡片的对应关系：
 - **分隔线**：1 px，前景 × 0.15（`separator` 令牌）。
 - **行高系数**〔演进〕：行高类令牌（`detailRowHeight`、`settingsRowHeight`、`launcherMiniRowHeight`、`dialogButtonHeight`、`sliderBasicHeight`、`settingsFieldHeight`、`buttonHeight`）整体乘以 `ui.rowHeightScale`（0.9–1.2，默认 1）。写死行高的组件不会跟着缩放，所以行高一律读令牌。
 - **表面令牌边界**：设置页里的行、列表和嵌板一律用叠加阶梯（`overlay`）或蒙版（`maskShell`）。配色方案只经由令牌层影响组件。组件不直接用 `mSurface`、`mSurfaceVariant`、`mOutline` 这类 Material 颜色填充行或卡片：方案颜色是不透明的（要供 GTK 和终端模板使用），绕过令牌的透明度处理后会在玻璃面上变成实心色块。`m*` 颜色只在两处直接使用：配色方案预览这类"内容本身就是颜色"的展示，以及徽章、状态点的语义色。
-- **列表页**（Wi-Fi 网络、蓝牙设备、插件、配色模板这类可选多项的清单）：每一项是一个 SettingsItem 行。选中或已连接用右侧的 `accent` ✓ 和状态文字表示，整行底色不变。进行中的操作用行内转圈表示。行内展开区（密码、详情）用 `overlay("field")` 加 `radiusItem` 的嵌板。列表末尾接一个可点击的"添加"或"新建"行——选择器形态时（添加部件）用一个只读 combo 行，选中即添加。
-- **分区编辑器**（状态栏/任务栏左中右部件区、控制中心快捷键区、桌面挂件按显示器分区）：每个区是一个带 `title` 的 `NSettingsGroup`，区名在块内头行（容量计数、显示器分辨率这类附注在头行右缘，`titleNote`）；每个部件一行（名称 + 插件/高负载徽标 + 设置齿轮），行间 1 px 缝；区尾是"添加部件"combo 行。左拖行内排序、拖到目标组跨区移动、右键给"移至×区/移除"。GXDE 没有对应物——这是把它的列表页形状原样套到编辑器上，代替原先的卡片芯片云〔演进〕。
+- **列表页**（Wi-Fi 网络、蓝牙设备、配色模板这类可选多项的清单）：每一项是一个 SettingsItem 行。选中或已连接用右侧的 `accent` ✓ 和状态文字表示，整行底色不变。进行中的操作用行内转圈表示。行内展开区（密码、详情）用 `overlay("field")` 加 `radiusItem` 的嵌板。列表末尾接一个可点击的"添加"或"新建"行——选择器形态时（添加部件）用一个只读 combo 行，选中即添加。
+- **分区编辑器**（状态栏/任务栏左中右部件区、控制中心快捷键区、桌面挂件按显示器分区）：每个区是一个带 `title` 的 `NSettingsGroup`，区名在块内头行（容量计数、显示器分辨率这类附注在头行右缘，`titleNote`）；每个部件一行（名称 + 高负载徽标 + 设置齿轮），行间 1 px 缝；区尾是"添加部件"combo 行。左拖行内排序、拖到目标组跨区移动、右键给"移至×区/移除"。GXDE 没有对应物——这是把它的列表页形状原样套到编辑器上，代替原先的卡片芯片云〔演进〕。
 - **堆叠子页**：`NTabView.stacked` 时，每个子页以一个中层节标签（`NHeader`，裸文本、无行底色——DDE 没有这一层，它是子页名的承担者）开头，下面跟一个或数个 SettingsGroup；标签离下方的组 `marginS`（8）。组与组之间 `marginL`（16），间距全部放在上一组末行与下一组标签之间。
 - **成块的内容不折叠进行内**：设置页不用"点行展开/收起"的形式藏内容，行内不出现控制整段内容显隐的 chevron 行。内容较多时按 §3.5.3 用"下一页"行（`NNextPageRow`）推入二级页；其余情况直接常显。例外有两处：§3.5.4 列表页的行内展开区（密码、详情），那是列表项自身的展开行为，不折叠整组内容；以及配色方案的模板页——接入上游社区目录后支持的应用过百，「未安装」的模板清单收进一个默认折叠的展开组〔演进：这不是藏配置项，而是把 100+ 项的清单按可用性分层，平铺会让清单本身不可用〕。
 - **控件必须对齐当前呈现形态**：挂件/插件的设置页只显示当前呈现形态实际消费的控件；形态下没有消费方的控件隐藏而非置灰，键值保留（切回该形态或旧配置上它仍生效）。例：`Workspace` 的分组应用视图在高效模式没有消费方，其相关控件只在高效模式下隐藏（`WorkspaceSettings.qml` 的 `groupedUnsupported` 与 `Workspace.qml` 的 `showApplications` 钳制同一公式）。
@@ -760,10 +758,10 @@ Noctalia 卡片的对应关系：
 - 缩略图 16:9、宽 160，间距 10，横向滚动。
   - 滚动有三条路：纵向滚轮与触摸板横滚都映射到 `contentX`（`motionProgramScroll` 过渡）；条两端各叠一枚圆形翻页按钮（`chevron-left/right`，`overlay("field")` 底 + `borderShell` 描边，悬停 `hover` 洗色），只在对应方向还有内容时出现，点击滚动近一屏宽并留下首尾缩略图作参照；直接拖动仍然可用。
   - 当前壁纸：外圈 2 px `accent` 描边。
-  - 悬停的缩略图：底缘内叠出"浅色""深色""两者"三个按钮（胶囊形与尺寸同 §3.5.4，但配色走 §1.5 的壁纸令牌：`veilWallpaper`×0.6 底（悬停 0.8）+ `onWallpaper` 字，因为照片是任意底色，随主题的 `overlay`/`onShell` 在亮色壁纸上会洗没），分别写入亮、暗、两个外观槽位。按钮按固定槽位标注而不是"当前/另一外观"，免得读者先回忆当前是哪种模式；悬停才出现的行不占条带高度（放进缩略图下方会被 `clip` 截断）。原版的三个按钮是"仅桌面""仅锁屏""都设置"。本 shell 没有单独的锁屏壁纸：`LockScreenBackground` 复用桌面壁纸的预模糊缓存，`WallpaperService.changeWallpaper` 只区分 `"light"` 和 `"dark"` 两个外观（`WallpaperService.qml:422-424`），所以三个按钮对应亮、暗两个外观，结构与原版一致。以后加入单独的锁屏壁纸时，再改回原版的三个按钮。
+  - 悬停的缩略图：底缘内叠出"浅色""深色""两者"三个按钮（胶囊形与尺寸同 §3.5.4，但配色走 §1.5 的壁纸令牌：`veilWallpaper`×0.6 底（悬停 0.8）+ `onWallpaper` 字，因为照片是任意底色，随主题的 `overlay`/`onShell` 在亮色壁纸上会洗没），分别写入亮、暗、两个外观槽位。按钮按固定槽位标注而不是"当前/另一外观"，免得读者先回忆当前是哪种模式；悬停才出现的行不占条带高度（放进缩略图下方会被 `clip` 截断）。原版的三个按钮是"仅桌面""仅锁屏""都设置"。本 shell 没有单独的锁屏壁纸：`LockScreenBackground` 复用桌面壁纸的预模糊缓存，`WallpaperUi.changeWallpaper` 只区分 `"light"` 和 `"dark"` 两个外观（`WallpaperUi.qml:422-424`），所以三个按钮对应亮、暗两个外观，结构与原版一致。以后加入单独的锁屏壁纸时，再改回原版的三个按钮。
 - 顶部一行（目录、Wallhaven 来源、搜索）按 §3.5.4 的控件样式绘制。
-  - 右侧的调色盘按钮打开取色器，选色后走 `WallpaperService.setSolidColor` 切换到纯色壁纸（`wallpaper.solidColor` + `useSolidColor`）；纯色生效时按钮按选中态着色。
-- 本地缩略图左上角有收藏星标：悬停或已收藏时可见，点击走 `WallpaperService.toggleFavorite`；收藏项排在列表最前（上游 `a08ff3619` 的同名行为）。Wallhaven 项不显示星标，其 path 是远程缩略图 URL，不是本地壁纸。
+  - 右侧的调色盘按钮打开取色器，选色后走 `WallpaperUi.setSolidColor` 切换到纯色壁纸（`wallpaper.solidColor` + `useSolidColor`）；纯色生效时按钮按选中态着色。
+- 本地缩略图左上角有收藏星标：悬停或已收藏时可见，点击走 `WallpaperUi.toggleFavorite`；收藏项排在列表最前（上游 `a08ff3619` 的同名行为）。Wallhaven 项不显示星标，其 path 是远程缩略图 URL，不是本地壁纸。
 
 ### 3.11 对话框（DDialog）
 
@@ -796,23 +794,24 @@ Noctalia 卡片的对应关系：
 
 ---
 
-## 4. 工具：`nosd-blur`（Rust）
+## 4. 守护进程与工具：`nosd-daemon`（Safe Rust）
 
-- 作用：对应 deepin 的 `com.deepin.daemon.ImageBlur`，为全屏界面生成预模糊壁纸。QML 的 `MultiEffect` 最大模糊半径只有 64，强度不够，而且每帧全屏实时模糊太耗资源。
-- 位置：`tools/nosd-blur/`（Cargo 项目）。
-- 命令行：`nosd-blur <src> <dst> --width W --height H [--sigma S]`。
-  - 处理流程：先按 cover 方式缩放并居中裁切，再做三次 box blur 近似高斯模糊，最后写出 PNG 或 JPEG。
-  - 进程退出码 0 表示成功。
-- 调用方式：由 `ImageCacheService` 调用。
-  - 缓存键是源路径、修改时间、尺寸和 sigma 的哈希；缓存目录为 `Settings.cacheDir + "blur/"`。
-  - 找不到 `nosd-blur` 时，退回 `MultiEffect` 实时模糊，并输出一次警告日志。
+旧 `tools/nosd-blur`、`tools/nosd-helpers`、`tools/nosd-theme` 三个独立工具已下线，统一收编进 `rust/` 工作区（`nosd-protocol` 零依赖 RFC 8949 CBOR 协议库 + `nosd-daemon` 统一守护进程与 `nosdctl` CLI，全线 `#![forbid(unsafe_code)]`）和极薄的 Qt6 C++20 QML 桥 `Nosd.Core 1.0`（`bridge/`，零业务逻辑）。守护进程经 UDS 提供 13 个原生域，QML 用 `NosdCore.topic(...)` / `NosdCore.listModel(...)` / `NosdCore.call(...)` 直连；构建、依赖与验证见 [`TOOLS.md`](TOOLS.md)。
+
+### 4.0 成像域：预模糊与图像缓存（原 `nosd-blur`）
+
+- 作用：对应 deepin 的 `com.deepin.daemon.ImageBlur`，为全屏界面与锁屏生成预模糊壁纸，并统一承担缩略图、大图与通知图标缓存。QML 的 `MultiEffect` 最大模糊半径只有 64，强度不够，而且每帧全屏实时模糊太耗资源。
+- 位置：`rust/crates/nosd-daemon/src/imaging/`（原 `nosd-blur` 的 cover 缩放 + 三次 box blur 近似高斯算法并入 `ImageCache`，在 daemon 进程内完成，不 fork 外部进程）。
+- 调用方式：`ImagingUi` 经 `NosdCore.call("imaging.blur", {"path", "width", "height", "sigma"})` 调用；缩略图、缓存清理等走同域的 `imaging.thumbnail`、`imaging.prune_cache`、`imaging.clear_cache` 等 RPC。
+  - 缓存键是源路径、修改时间、尺寸和 sigma 的哈希；缓存根为 `$XDG_CACHE_HOME/nosdshell/images`（缺省 `$HOME/.cache/nosdshell/images`）。
+  - daemon 未连接或调用失败时，`ImagingUi.getBlurred` 返回失败并输出一次警告日志，QML 退回 `MultiEffect` 实时模糊。
 - sigma：默认取屏幕短边的 3%（1080p 约为 32）〔派生〕。`wallpaper.blurSigma`（默认 0，表示自动）为正数时改用这个固定值〔演进〕。deepin 原版 `image-blur-helper` 的参数不在参考仓库里。
 
-### 4.1 `nosd-helpers wl-probe`
+### 4.1 `nosd-daemon wl-probe`
 
 - 作用：探测当前 Wayland 合成器公布的全局接口，供 §1.2 判断合成器是否支持模糊。QML 拿不到 Wayland 注册表，Quickshell 在不支持时只打印一行警告。
-- 命令行：`nosd-helpers wl-probe`，向 stdout 输出一行 JSON：`{"compositor_blur": true|false, "globals": ["wl_compositor", ...]}`；`compositor_blur` 为真当且仅当存在 `ext_background_effect_manager_v1`。连不上 Wayland 时退出码非 0。
-- 调用方式：shell 启动时调用一次，结果存进 `CompositorService.blurSupported`。设置开启且 `blurSupported` 为真时，`Color.blurActive` 才为真。工具缺失或执行失败时按"支持"处理（与加入探测前的行为一致），并输出一次 `Logger.w`。
+- 命令行：`nosd-daemon wl-probe`，向 stdout 输出一行 JSON：`{"compositor_blur": true|false, "globals": ["wl_compositor", ...]}`；`compositor_blur` 为真当且仅当存在 `ext_background_effect_manager_v1`。连不上 Wayland 时退出码非 0。
+- 调用方式：合成器域已迁入 `nosd-daemon`，正常状态由 `compositor.state.blurSupported` 发布（当前 niri/sway 后端默认 `true`），`Colors.blurActive` 读 `CompositorUi.blurSupported`。`nosd-daemon wl-probe` 保留为独立诊断命令。
 
 ### 4.2 合成器侧规则（niri）
 
@@ -820,16 +819,26 @@ Noctalia 卡片的对应关系：
 - **同样绝不**给发布会话区域或填充蒙版的表面钉 `blur false`：niri 的 `blur false` 连客户端 `ext-background-effect` 区域一起强制关闭，蒙版下透出的是清晰内容——2026-10 的 popupmenu 对话框事故即此。`blur false` 只许用于不画任何蒙版的表面。
 - **绝不**在 nosdshell 面的 surface 级规则里写 `blur true`：niri 会按整个面（含透明区）施加模糊，而 `nosdshell-background`、`popupmenu`、`notifications`、`toast` 等大多是全屏面，这就是 2026-10 的巨型模糊事故。整面 `blur true` 只许写在 `popups {}` 里（xdg_popup 天然内容尺寸）。
 - 三档取舍（性能由低到高：无模糊 < xray < 真模糊）：Tier 2 真模糊（`xray false`）只给大块、会盖住任意窗口的发布面（`background`、`popupmenu`、`polkit`、`keyring`、`launcher-mini`）。`dock`、`notifications`、`toast`、`osd` 面积小或寿命短，用 xray：观感接近，非 xray 是合成器侧的主要开销，而且 niri 在开合动画期间会丢掉非 xray。Tier 1 xray 给底下只有壁纸的面（`launcher-full` 要的就是"模糊壁纸"观感，`desktop-widgets` 在 `WlrLayer.Bottom` 同理；xray 本就是 layer 面的默认，这条规则用来把 namespace 归类）。Tier 0 给其余（壁纸面是模糊源本身、overview/关机界面/向导自画预模糊、`bar-content` 透传已模糊区域、`fade-overlay` 是压暗纱幕不是玻璃、辅助面不可见）。不要给所有应用窗口写 `blur true`：不透明窗口也付非 xray 的代价，而且和「只糊客户端发布的区域」矛盾。
-- 规则集的仓库内唯一事实源是 `Scripts/docs/nosd/shell-layer-rules.kdl`，`check-layer-namespaces.py` 校验全部发射的 namespace 被归类且阻止 surface 级 `blur true` 回归；该文件经 `vendor-legacy-docs.py` 注入 docs 站的 niri 页。
+- 规则集的仓库内唯一事实源是 `Scripts/docs/nosdshell-layer-rules.kdl`，`check-layer-namespaces.py` 校验全部发射的 namespace 被归类且阻止 surface 级 `blur true` 回归；该文件经 `vendor-legacy-docs.py` 注入 docs 站的 niri 页。
 
-### 4.3 `nosd-helpers portal`
+### 4.3 主题后端：`nosd-daemon portal`
 
 - 作用：深色/浅色模式的对外权威面。单进程、单连接同时持有 `org.freedesktop.impl.portal.desktop.nosdshell`（portal Settings 后端：`Read`/`ReadAll`/`Version=1`/`SettingChanged`）、`nl.whynothugo.darkman`（darkman 兼容 API：可写 `Mode` 属性 + `ModeChanged` 信号）与 `org.freedesktop.impl.portal.desktop.darkman`（存量 `darkman.portal` 描述符的零配置别名）。`darkman get|set|toggle`、Emacs `self-theme` 等既有消费者无需改动；`~/.local/share/{dark,light}-mode.d/` 钩子目录语义与 darkman 一致。
-- 命令行：`nosd-helpers portal <run|get|set|toggle|hooks|scheduler>`；状态持久化于 `~/.local/state/nosdshell/color-scheme`；`~/.config/darkman/config.yaml` 的 `lat`/`lng` 启用 NOAA 日出日落调度（`usegeoclue` 不支持，`dbusserver`/`portal` 可分别关掉对应总线名）。
+- 命令行：`nosd-daemon portal <run|get|set|toggle|hooks|scheduler>`；状态持久化于 `~/.local/state/nosdshell/color-scheme`；`~/.config/darkman/config.yaml` 的 `lat`/`lng` 启用 NOAA 日出日落调度（`usegeoclue` 不支持，`dbusserver`/`portal` 可分别关掉对应总线名）。
 - 调度权的单一所有者：任何时刻只有一个调度器能主动断言 color-scheme。`schedulingMode == "system"` 时 daemon 的太阳计时器是所有者（shell 跟随 portal）；其余模式（`off`/`manual`/`location`）shell 的所有者，daemon 只透传收到的写入，绝不自行断言。`DarkModeService` 经 `portal scheduler on|off` 把该选择写进 `~/.local/state/nosdshell/solar-scheduler` 标志文件（本地写，daemon 未起也生效；缺失 = on，保持独立 `portal run` 的 darkman 语义），并经 `RefreshScheduler` 总线方法即时唤醒调度循环。daemon 的太阳断言只在真正跨过日出/日落边界时发生：边界之间的 `darkman set` 手动覆盖一直保持到下个事件，与上游 darkman 一致。
-- 调用方式：`DarkModeService` 在每次 `darkMode` 变化时执行 `portal set`，并在 helpers 就绪时幂等拉起 `portal run`（进程内 flock + 总线名占有检查保证单实例）。portal 反方向（外部 `set`/`toggle`、太阳计时器）经 `SettingChanged` 广播，`schedulingMode: "system"` 的既有跟随逻辑天然接住，其他模式下由 daemon 侧 `nosdshell ipc call darkMode` 兜底写入。
+- 调用方式：`DarkModeService` 在每次 `darkMode` 变化时执行 `nosd-daemon portal set`，并在 `NosdHelpers` 解析到二进制后幂等拉起 `nosd-daemon portal run`（进程内 flock + 总线名占有检查保证单实例）。portal 反方向（外部 `set`/`toggle`、太阳计时器）经 `SettingChanged` 广播，`schedulingMode: "system"` 的既有跟随逻辑天然接住，其他模式下由 daemon 侧 `nosdshell ipc call darkMode` 兜底写入。
 - `.d` 钩子开关：设置里的 `colorSchemes.runDarkmanHooks` 由 `DarkModeService` 经 `portal hooks on|off` 写成 `~/.local/state/nosdshell/darkman-hooks` 标志文件（本地写，不等守护进程在线）；daemon 在每次 transition 时重读，0/off/false 即跳过钩子目录（其余状态/信号/转发不受影响）。文件缺失等于开，保持 darkman 默认行为。
 - 工具缺失时 `pushPortal` 输出一次 `Logger.w` 并跳过；shell 自身主题切换不受影响，仅 portal 订阅者（GTK4/Electron 等）收不到通知。
+
+### 4.4 其他同步子命令
+
+`nosd-daemon` 还提供原 `nosd-helpers` / `nosd-theme` 的其余同步子命令（QML 经 `Services/System/NosdHelpers.qml` 解析 `PATH` 中的 `nosd-daemon` 或 `rust/target/{release,debug}/nosd-daemon` 后调用）：
+
+- `theme ...`：原 `nosd-theme` CLI 的进程内移植，复用 `imaging::theme_engine` 渲染调色板与模板（`nosd-daemon theme --help`）。
+- `vinput click|rclick|mclick|jclick|scroll|hold ...`：经 `zwlr_virtual_pointer_v1` 注入指针事件，供 `verify.sh` 与真指针调试使用；`VINPUT_PRESS_MS` 控制按压时长。
+- `apply`、`gtk-refresh`、`kde-apply` / `kde-apply-scheme`、`vscode-themes`：主题落地与客户端钩子。
+- `eds`（`check|calendars|events`）及 `eds-check` / `eds-calendars` / `eds-events`、`khal-events`：日历后端查询。
+- 某个子命令不可用时，对应调用方输出一次 `Logger.w` 并跳过，shell 自身主题切换不受影响。
 
 ---
 
@@ -840,7 +849,7 @@ Noctalia 卡片的对应关系：
   - 浅色：强调色相同；`mSurface #F8F8F8`、`mOnSurface #303030`、`mSurfaceVariant #EBEBEB`、`mOnSurfaceVariant #6B6B6B`、`mOutline #D5D5D5`、`mShadow #000000`。
   - 方案中的颜色一律不透明，因为 GTK、终端等模板要直接使用这些颜色，尚未改造的组件也会把 `mSurfaceVariant` 当作实色来画。DDE 的半透明表面只从 §1.2 和 §1.3 的令牌获得。
 - **表面令牌读取配色方案的表面角色**〔演进：原来只看明暗模式〕：蒙版取 `mSurface`，弹出层取 `mSurfaceVariant`，描边取 `mOutline`，外壳前景和叠加阶梯取 `mOnSurface`，`alert` 取 `mError`，禁用文字按 MD3 规则取 `onSurface` × 0.38。切换方案或用壁纸取色时，表面色调、文字色相、状态层和错误色都随方案变化。Deepin 方案的这些角色特意设成 DDE 15 的值（`#181818`、`#2A2A2A`、`#3A3A3A`、`#FFFFFF`、`#F9704F`），所以默认观感不变。以下颜色固定，不随方案变化：壁纸面的恒白阶梯、强制使用相反形态时瞬时面的经典值、浅色菜单的固定浅色调色板（`popupLight*`）、分隔槽的一对刻线，以及下一条的强调色覆盖。
-- **`ui.accentOverride`**（默认空）〔演进〕：值为合法颜色时，`Color.mPrimary`、`mSecondary`、`mTertiary`、`mHover` 四个强调色角色都取这个颜色，对应的 `mOn*` 按它的亮度取白色或 `#303030`。`accent`、`accentAlt`、`accentAction`、`onPrimary` 是这些 `m*` 角色的别名，所以直接读 `mPrimary` 的组件（进度环、滑块、勾选态）也会跟着变。`mError` 和表面类令牌不受影响。`TemplateProcessor` 同时把该覆盖色通过 `--accent-override` 透传给 `nosd-theme`，使 GTK3/GTK4/Kvantum 等模板输出同步跟随。设置页"当前方案"的预览条显示生效的颜色（即覆盖色），各方案的候选色板仍显示方案自带的颜色。
+- **`ui.accentOverride`**（默认空）〔演进〕：值为合法颜色时，`Color.mPrimary`、`mSecondary`、`mTertiary`、`mHover` 四个强调色角色都取这个颜色，对应的 `mOn*` 按它的亮度取白色或 `#303030`。`accent`、`accentAlt`、`accentAction`、`onPrimary` 是这些 `m*` 角色的别名，所以直接读 `mPrimary` 的组件（进度环、滑块、勾选态）也会跟着变。`mError` 和表面类令牌不受影响。`ThemeUi` 同时把该覆盖色通过 `theme.render_templates` 的 `accentOverride` 参数交给 `nosd-daemon` 的进程内渲染器，使 GTK3/GTK4/Kvantum 等模板输出同步跟随。设置页"当前方案"的预览条显示生效的颜色（即覆盖色），各方案的候选色板仍显示方案自带的颜色。
 - 模板功能（GTK、终端等配色文件的生成）照常使用当前方案的完整颜色。
 
 ---
@@ -919,9 +928,12 @@ Noctalia 卡片的对应关系：
 | `Modules/Panels/Dock/StaticDockPanel.qml`（上游的 dock 样式面板） | 没有任何打开路径（无 open()/toggle()/PanelService 入口），随 `d3f2097f2` 与其专属键一起移除 |
 | 通知历史的 Tab 键时间筛选（`currentRange`：全部/今天/昨天/更早） | 可见的日期分段标题取代了它（§3.5.2）。筛选页签在 DDE 化时已删，Tab 键仍切换隐形筛选状态，界面上看不出当前筛的是哪一段，也不能再切回全部；分段标题给出同样的时间上下文且不藏内容 |
 | 启动器的 SmartPanel/overlay 前端（`Modules/Launcher/LauncherOverlayWindow.qml` 等，`appLauncher.position`、`appLauncher.overviewLayer`） | §3.4 的 DDE 视图是唯一激活前端，overlay 前端没有任何显示路径，`390d8de79` 移除 |
-| 把旧配置目录 `~/.config/noctalia` 自动搬到 `~/.config/nosdshell` | 不做。nosDshell 是独立的 shell，不是 noctalia 的就地升级；`MigrationNN` 只负责 nosDshell 自身配置的逐键演进 |
+| 剪贴板历史的自定义监听命令（`appLauncher.clipboardWatchTextCommand`、`appLauncher.clipboardWatchImageCommand`）及设置页对应输入框 | 剪贴板历史改由 `nosd-daemon` 原生 Wayland data-control 监听，不再需要用户配置外部监听命令；v86 迁移删除持久化键 |
+| 第三方插件框架（`Services/Plugins/PluginRegistry.qml`、`Services/Plugins/PluginService.qml`、`Assets/Plugins/`、`Modules/Panels/Settings/Tabs/Plugins/`、`NPluginSettingsPopup.qml`）及其设置键 `plugins.autoUpdate`、`plugins.notifyUpdates`；旧合成器 hyprland/labwc/mango 的模板条目与顶层 `compositor`、`compositors` 键 | 3B 清理移除插件框架（内置 `UsbDrive` 取代 `usb-drive-manager` 插件），旧合成器支持只保留 niri/sway；v87 迁移删除 `plugins` 顶层节、把 `plugin:usb-drive-manager` 替换为 `UsbDrive`（列表已有则去重）、删除其余 `plugin:*` 条目与废弃合成器遗留键，保留未知扩展段 |
+| `Services/System/ProgramCheckerService.qml`（外部程序探测） | 探测迁到 `nosd-daemon` 的 `hardware.host`（`wlsunset`/`gnome-calendar`/`wtype`/Discord 与 VS Code 客户端），不再派生 shell 子进程 |
+| 把旧配置目录 `~/.config/noctalia` 自动搬到 `~/.config/nosdshell` | 不做。nosDshell 是独立的 shell，不是 noctalia 的就地升级；`migrations.rs` 的版本迁移只负责 nosDshell 自身配置的逐键演进 |
 
-本表只登记被移除的**上游能力**。清理已无读取方的死键不算移除：v55/v65 的键改名、`dock.windowPreviews`（v68，分叉点即无读取方）、v80 的 25 个 Noctalia 旧键（清单见 `Commons/Migrations/Migration80.qml`）均不进本表。
+本表只登记被移除的**上游能力**。清理已无读取方的死键不算移除：v55/v65 的键改名、`dock.windowPreviews`（v68，分叉点即无读取方）、v80 的 25 个 Noctalia 旧键（清单见 `rust/crates/nosd-daemon/src/config/migrations.rs` 的 `migrate_80`）均不进本表。
 
 ---
 
@@ -950,7 +962,7 @@ GTK 3/4（含 libadwaita）与 Qt/Kvantum 应用不是 DDE 界面，但它们呈
 **唯一视觉权威是 `nosDshell`**（不再以 `adw-gtk3` 或上游 `Colloid` 形状为豁免基准）：
 - GTK 侧使用自研的 `nosd`（浅色）/ `nosd-dark`（深色），**完整支持 GTK 3 与 GTK 4 / libadwaita**（含 `:root` CSS 变量与原生 CSD）。
 - Kvantum 侧使用自研的 `nosd`（浅色）/ `nosdDark`（深色，置于 `nosd/` 目录内，Kvantum 主题名 `nosd`），全面替代原 `KvLibadwaita` / `Colloid`。
-- 静态默认调色板与 `Deepin.json` / `Colors.qml` 严格一致；运行时由 `nosd-theme` 经 `Assets/Templates/{gtk3,gtk4}.css` 与 `Assets/Templates/kvantum-nosd{,-dark}.{svg,kvconfig}` 注入配色方案、`darkMode` 与 `ui.accentOverride`。
+- 静态默认调色板与 `Deepin.json` / `Colors.qml` 严格一致；运行时由 `nosd-daemon` 的成像域经 `theme.render_templates` 进程内渲染 `Assets/Templates/{gtk3,gtk4}.css` 与 `Assets/Templates/kvantum-nosd{,-dark}.{svg,kvconfig}`，注入配色方案、`darkMode` 与 `ui.accentOverride`。
 
 ### 8.1 表面模型、圆角与间距嵌套
 

@@ -43,7 +43,7 @@ NIconButton {
   iconRatio: fashionMode ? 0.45 : 0.48
   icon: "wallpaper-selector"
   tooltipText: {
-    if (PanelService.getPanel("wallpaperPanel", screen)?.isPanelOpen) {
+    if (PanelService.isPanelOpen("wallpaperPanel", screen)) {
       return "";
     } else {
       return I18n.tr("tooltips.wallpaper-selector");
@@ -76,7 +76,7 @@ NIconButton {
       PanelService.closeContextMenu(screen);
 
       if (action === "random-wallpaper") {
-        WallpaperService.setRandomWallpaper();
+        WallpaperUi.setRandomWallpaper();
       } else if (action === "widget-settings") {
         BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
       }

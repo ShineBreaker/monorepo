@@ -43,7 +43,7 @@ WORKSPACE = ROOT.parents[4]
 DEFAULTS = ROOT / "Assets" / "settings-default.json"
 SETTINGS_QML = ROOT / "Commons" / "Settings.qml"
 
-SOURCE_GLOBS = ["**/*.qml", "**/*.js", "**/*.py", "**/*.sh", "tools/*/src/**/*.rs"]
+SOURCE_GLOBS = ["**/*.qml", "**/*.js", "**/*.py", "**/*.sh", "rust/crates/*/src/**/*.rs"]
 EXCLUDED_DIRS = {"references", "docs", ".git", "target", "node_modules", "Migrations", "__pycache__"}
 EXCLUDED_FILES = {Path("Scripts/dev/check-settings-keys.py")}
 
@@ -235,8 +235,10 @@ def declared_version(text):
 
 
 FALLBACK = re.compile(r"\bSettings\s*\??\.\s*data\s*\??\.\s*((?:\w+\s*\??\.\s*)*\w+)\s*\?\?")
-MIGRATION_DELETE = re.compile(r"\bdelete\s+rawJson\.([\w.]+)")
-MIGRATION_RENAME = re.compile(r"=\s*rawJson\.([\w.]+)")
+MIGRATIONS_RS = (
+    ROOT / "rust" / "crates" / "nosd-daemon" / "src" / "config" / "migrations.rs"
+)
+RUST_REMOVE = re.compile(r'\.remove\("([^"]+)"\)')
 
 
 def declared_fallbacks(corpus, declared):
@@ -252,32 +254,87 @@ def declared_fallbacks(corpus, declared):
     return hits
 
 
+def _rust_block(text, open_index):
+    """Return the braced Rust block starting at text[open_index] == '{'."""
+    depth = 0
+    i = open_index
+    n = len(text)
+    in_string = False
+    in_line_comment = False
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+            i += 1
+            continue
+        if in_string:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == "/" and nxt == "/":
+            in_line_comment = True
+            i += 2
+            continue
+        if ch == '"':
+            in_string = True
+            i += 1
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_index : i + 1]
+        i += 1
+    return None
+
+
 def unregistered_deletes():
-    """`delete rawJson.X.Y` in migrations whose key never reached DESIGN §6.1.
+    """Keys removed by Rust migrations must be registered in DESIGN §6.1.
 
     A migration that deletes a key while the capability behind it was
     removed must register the removal in the §6.1 table (AGENTS.md:
-    删除任何上游能力都要登记 §6.1). Two exemptions:
-      - renames: the deleted path is also read as an assignment RHS
-        (`new.key = rawJson.old.key`) — the value moved, nothing removed;
-      - the migration file itself cites §6.1 (dead-key sweeps exempted by
-        §6.1's scope note, e.g. Migration80).
+    删除任何上游能力都要登记 §6.1). Exemptions mirror the old QML check:
+      - renames: the key is both read and removed in the same migration
+        (or removed straight into `if let Some(...)` / `let Some(...)`),
+        so the value moved rather than vanished;
+      - the migration function itself cites §6.1 (dead-key sweeps exempted
+        by §6.1's scope note, e.g. migrate_80).
     """
     # DESIGN.md 是内容文档，已迁到仓库根 docs/nosd/shell/。
-    design = (WORKSPACE / "docs" / "nosdshell" / "DESIGN.md").read_text(errors="replace")
+    design = (WORKSPACE / "docs" / "nosd" / "shell" / "DESIGN.md").read_text(errors="replace")
     m = re.search(r"### 6\.1.*?\n## ", design, re.S)
     section = m.group(0) if m else ""
+    if not MIGRATIONS_RS.is_file():
+        return [f"missing Rust migration registry: {MIGRATIONS_RS.relative_to(ROOT)}"]
+    src = MIGRATIONS_RS.read_text(errors="replace")
     hits = []
-    for path in sorted((ROOT / "Commons" / "Migrations").glob("Migration*.qml")):
-        text = path.read_text(errors="replace")
-        if "§6.1" in text:
+    for match in re.finditer(r"\bfn (migrate_\d+)\s*\(", src):
+        brace = src.find("{", match.end())
+        if brace < 0:
             continue
-        renames = set(MIGRATION_RENAME.findall(text))
-        for key in MIGRATION_DELETE.findall(text):
-            if key in renames:
+        body = _rust_block(src, brace)
+        if body is None or "§6.1" in body:
+            continue
+        for rm in RUST_REMOVE.finditer(body):
+            key = rm.group(1)
+            if key in section:
                 continue
-            if key not in section:
-                hits.append(f"{path.name}: {key}")
+            if body.count(f'"{key}"') >= 2:
+                continue  # read + remove: a rename/move
+            line_start = body.rfind("\n", 0, rm.start()) + 1
+            line_end = body.find("\n", rm.start())
+            line = body[line_start : line_end if line_end >= 0 else len(body)]
+            if "if let Some" in line or "let Some" in line:
+                continue
+            line_no = src[: brace + rm.start()].count("\n") + 1
+            hits.append(f"migrations.rs:{line_no} {match.group(1)}: {key}")
     return hits
 
 

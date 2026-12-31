@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Limpar histórico da área de transferência",
       "clipboard-delete": "Apagar entrada da área de transferência",
       "clipboard-history-disabled": "Histórico da área de transferência desativado",
-      "clipboard-history-disabled-description": "Ative o histórico da área de transferência nas configurações ou instale o cliphist",
       "clipboard-loading": "Carregando histórico da área de transferência...",
       "clipboard-search-description": "Pesquisar no histórico da área de transferência",
       "command-description": "Executar comandos shell",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Conectar automaticamente dispositivos emparelhados",
       "bluetooth-devices-unnamed": "Dispositivos sem nome não são exibidos.",
       "bluetooth-discoverable": "Este dispositivo é detectável como <b>{hostName}</b> enquanto esta aba de configurações estiver aberta.",
-      "bluetooth-rssi-polling-interval-label": "Intervalo de sondagem",
-      "bluetooth-rssi-polling-label": "Sondagem de sinal Bluetooth",
       "hide-unnamed-devices-label": "Ocultar dispositivos sem nome",
       "pin-instructions": "Por favor, insira o código PIN exibido no seu dispositivo.",
       "title": "Conexões"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Ativar ícones inteligentes",
       "settings-clip-wrap-text-label": "Quebrar texto da área de transferência",
       "settings-clipboard-history-label": "Ativar histórico da área de transferência",
-      "settings-clipboard-watch-image-label": "Comando de Vigilância de Imagens",
-      "settings-clipboard-watch-text-label": "Comando de observação de texto",
       "settings-custom-launch-prefix-enabled-label": "Habilitar prefixo de inicialização personalizado",
       "settings-custom-launch-prefix-label": "Prefixo de inicialização personalizado",
       "settings-density-label": "Densidade",
@@ -973,59 +968,6 @@
       "types-title": "Eventos de disparo OSD",
       "types-volume-description": "Mostrar o OSD quando o volume de saída de áudio mudar.",
       "types-volume-label": "Volume de saída"
-    },
-    "plugins": {
-      "auto-update": "Atualizar plugins automaticamente",
-      "available-no-plugins-label": "Nenhum plugin disponível",
-      "check-for-updates": "Verificar atualizações",
-      "checking-for-updates": "Verificando atualizações...",
-      "collision-already-installed": "Este plugin já está instalado",
-      "collision-custom-version-exists": "Uma versão personalizada de \"{source}\" já está instalada",
-      "collision-official-version-exists": "A versão oficial deste plugin já está instalada",
-      "development-disable": "Desativar o modo de desenvolvimento para este plugin",
-      "development-enable": "Ativar o modo de desenvolvimento para este plugin.",
-      "filter-downloaded": "Baixado",
-      "filter-not-downloaded": "Não baixado",
-      "filter-tags-label": "Etiquetas",
-      "hot-reloaded": "Plugin recarregado: {name}",
-      "install-error": "Falha ao instalar: {error}",
-      "install-success": "{plugin} instalado com sucesso",
-      "installed-no-plugins-label": "Nenhum plugin instalado",
-      "installing": "Instalando {plugin}...",
-      "notify-updates": "Notificações de atualização de plugins",
-      "open-plugin-page": "Abrir página do plugin",
-      "open-plugins-tab": "Abrir configurações de plugins",
-      "plugin-settings-title": "Configurações do {plugin}",
-      "refresh-refreshing": "Atualizando a lista de plugins...",
-      "refresh-tooltip": "Atualizar plugins disponíveis",
-      "settings-error-not-loaded": "Plugin não carregado",
-      "settings-saved": "Configurações do plugin salvas",
-      "settings-tooltip": "Configurações do plugin",
-      "source-custom": "Fonte personalizada",
-      "sources-add-custom": "Adicionar repositório personalizado",
-      "sources-add-dialog-error": "Falha ao adicionar a fonte do plugin",
-      "sources-add-dialog-name": "Nome do repositório",
-      "sources-add-dialog-name-placeholder": "Meus plugins personalizados",
-      "sources-add-dialog-success": "Fonte do plugin adicionada com sucesso",
-      "sources-add-dialog-title": "Adicionar fonte do plugin",
-      "sources-add-dialog-url": "URL do repositório",
-      "sources-remove-tooltip": "Remover código fonte do plugin",
-      "title": "Plugins",
-      "translations-reloaded": "Traduções recarregadas: {name}",
-      "uninstall-dialog-description": "Tem certeza de que deseja desinstalar {plugin}? Isso removerá todos os dados do plugin.",
-      "uninstall-dialog-title": "Desinstalar plugin",
-      "uninstall-error": "Falha ao desinstalar: {error}",
-      "uninstall-success": "{plugin} desinstalado com sucesso",
-      "uninstalling": "Desinstalando {plugin}...",
-      "update-all": "Atualizar tudo ({count})",
-      "update-all-success": "Todos os plugins foram atualizados com sucesso",
-      "update-available": "Nova atualização de plugin disponível",
-      "update-available-plural": "Novas atualizações de plugin disponíveis ({count})",
-      "update-error": "Falha ao atualizar o plugin: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (requer nosDshell v{required})",
-      "update-success": "{plugin} atualizado para a versão {version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Atualizando..."
     },
     "region": {
       "title": "Região"
@@ -1201,18 +1143,8 @@
       "low": "Bateria fraca",
       "low-desc": "Bateria está em {percent}% — por favor, conecte o carregador"
     },
-    "bluetooth": {
-      "connect-failed": "Falha ao conectar ao dispositivo",
-      "disconnect-failed": "Falha ao desconectar do dispositivo",
-      "discoverable-change-failed": "Falha ao alterar o estado de visibilidade",
-      "forget-failed": "Falha ao esquecer o dispositivo",
-      "pair-failed": "Falha ao emparelhar o dispositivo",
-      "state-change-failed": "Falha ao alterar o estado do Bluetooth"
-    },
     "clipboard": {
-      "long-text": "Texto longo",
-      "unavailable": "Histórico da área de transferência indisponível",
-      "unavailable-desc": "O aplicativo 'cliphist' não está instalado. Por favor, instale-o para usar os recursos do histórico da área de transferência"
+      "long-text": "Texto longo"
     },
     "custom-command-failed": {
       "description": "Comando falhou: {command}\\nCódigo de saída: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Tempestade"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Escolha entre uma vasta gama de cores predefinidas.",
       "palette-label": "Paleta",
@@ -1468,5 +1401,20 @@
       "poor": "Ruim",
       "weak": "Fraco"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

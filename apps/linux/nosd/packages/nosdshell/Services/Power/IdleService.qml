@@ -1,9 +1,9 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Compositor
 import qs.Services.UI
 
 /**
@@ -43,6 +43,7 @@ Singleton {
   property var _customMonitors: ({})
   property var _queuedStages: []
   property bool _screenOffActive: false
+  property bool _wasInhibited: NosdCore.topic("hardware.inhibit").data.inhibited === true
 
   // Signals for external listeners (plugins, modules)
   signal screenOffRequested
@@ -105,7 +106,7 @@ Singleton {
       return;
     _screenOffActive = false;
     Logger.i("IdleService", "Restoring monitors (DPMS on)");
-    CompositorService.turnOnMonitors();
+    NosdCore.call("compositor.power_on_monitors", {});
 
     if (Settings.data.idle.resumeScreenOffCommand) {
       Logger.i("IdleService", "Executing screen-off resume command");
@@ -177,8 +178,8 @@ Singleton {
     }
     // The compositor only honours a zwp_idle_inhibit inhibitor while its
     // surface is visible, so our own Keep Awake can be silently ignored —
-    // consult IdleInhibitorService directly (upstream #2418).
-    if (IdleInhibitorService.isInhibited) {
+    // consult the daemon inhibitor state directly (upstream #2418).
+    if (NosdCore.topic("hardware.inhibit").data.inhibited === true) {
       Logger.d("IdleService", "Idle stage suppressed by idle inhibitor:", stage);
       return;
     }
@@ -197,7 +198,7 @@ Singleton {
     if (stage === "screenOff") {
       if (Settings.data.idle.screenOffCommand)
         Quickshell.execDetached(["sh", "-c", Settings.data.idle.screenOffCommand]);
-      CompositorService.turnOffMonitors();
+      NosdCore.call("compositor.power_off_monitors", {});
       root._screenOffActive = true;
       root.screenOffRequested();
     } else if (stage === "lock") {
@@ -211,9 +212,9 @@ Singleton {
       if (Settings.data.idle.suspendCommand)
         Quickshell.execDetached(["sh", "-c", Settings.data.idle.suspendCommand]);
       if (Settings.data.general.lockOnSuspend) {
-        CompositorService.lockAndSuspend();
+        SessionActions.lockAndSuspend();
       } else {
-        CompositorService.suspend();
+        SessionActions.suspend();
       }
       root.suspendRequested();
     } else {
@@ -234,19 +235,25 @@ Singleton {
   // already past an idle timeout: cancel on inhibit, re-fire due stages on
   // release (the fade queue serialises them).
   Connections {
-    target: IdleInhibitorService
-    function onIsInhibitedChanged() {
-      if (IdleInhibitorService.isInhibited) {
-        root.cancelFade();
-        return;
-      }
-      const stages = ["screenOff", "lock", "suspend"];
-      for (var i = 0; i < stages.length; i++) {
-        const monitor = root["_" + stages[i] + "Monitor"];
-        if (monitor && monitor.isIdle) {
-          root._onIdle(stages[i]);
+    target: NosdCore.topic("hardware.inhibit")
+    function onRevChanged() {
+      Qt.callLater(() => {
+        const inhibited = NosdCore.topic("hardware.inhibit").data.inhibited === true;
+        if (inhibited === root._wasInhibited)
+          return;
+        root._wasInhibited = inhibited;
+        if (inhibited) {
+          root.cancelFade();
+          return;
         }
-      }
+        const stages = ["screenOff", "lock", "suspend"];
+        for (var i = 0; i < stages.length; i++) {
+          const monitor = root["_" + stages[i] + "Monitor"];
+          if (monitor && monitor.isIdle) {
+            root._onIdle(stages[i]);
+          }
+        }
+      });
     }
   }
 
@@ -320,7 +327,7 @@ Singleton {
         const capturedResumeCmd = resumeCmd;
         monitor.isIdleChanged.connect(function () {
           if (monitor.isIdle) {
-            if (capturedCmd && !IdleInhibitorService.isInhibited)
+            if (capturedCmd && NosdCore.topic("hardware.inhibit").data.inhibited !== true)
               root._executeCustomCommand(capturedCmd);
           } else {
             if (capturedResumeCmd)

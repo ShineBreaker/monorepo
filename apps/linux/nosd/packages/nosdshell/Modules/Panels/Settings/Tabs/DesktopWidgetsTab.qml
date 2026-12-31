@@ -18,14 +18,6 @@ ColumnLayout {
     id: availableWidgets
   }
 
-  // Listen for plugin widget registration/unregistration
-  Connections {
-    target: DesktopWidgetRegistry
-    function onPluginWidgetRegistryUpdated() {
-      updateAvailableWidgetsModel();
-    }
-  }
-
   NSettingsGroup {
     Layout.fillWidth: true
 
@@ -85,10 +77,7 @@ ColumnLayout {
 
       NSectionEditor {
         required property var modelData
-        readonly property real compositorScale: {
-          const info = CompositorService.displayScales[modelData.name];
-          return (info && info.scale) ? info.scale : 1.0;
-        }
+        readonly property real compositorScale: CompositorUi.getDisplayScale(modelData.name)
 
         Layout.fillWidth: true
         sectionName: modelData.name
@@ -114,20 +103,8 @@ ColumnLayout {
         onRemoveWidget: (section, index) => _removeWidgetFromMonitor(modelData.name, index)
         onMoveWidget: (fromSection, index, toSection) => _moveWidgetToMonitor(fromSection, index, toSection)
         onUpdateWidgetSettings: (section, index, settings) => _updateWidgetSettingsForMonitor(modelData.name, index, settings)
-        pluginSettingsEntryPoints: ["desktopWidgetSettings", "settings"]
-        onOpenPluginSettingsRequested: (manifest, entryPoint) => {
-          PanelService.hostSettingsPopup(pluginSettingsDialog, null);
-          pluginSettingsDialog.openPluginSettings(manifest, entryPoint);
-        }
       }
     }
-  }
-
-  // Shared Plugin Settings Popup
-  NPluginSettingsPopup {
-    id: pluginSettingsDialog
-    parent: Overlay.overlay
-    showToastOnSave: false
   }
 
   Component.onCompleted: {
@@ -193,18 +170,8 @@ ColumnLayout {
       }
       for (var i = 0; i < widgetIds.length; i++) {
         var widgetId = widgetIds[i];
-        // widgetDisplayName already resolves plugin ids to the manifest name.
         var displayName = DesktopWidgetRegistry.widgetDisplayName(widgetId);
-        var isPlugin = DesktopWidgetRegistry.isPluginWidget(widgetId);
-
-        // Add plugin badge first (with custom color)
         const badges = [];
-        if (isPlugin) {
-          badges.push({
-                        "icon": "plugin",
-                        "color": Colors.accentAlt
-                      });
-        }
         if (DesktopWidgetRegistry.isCpuIntensive(widgetId)) {
           badges.push({
                         "icon": "cpu-intensive",
@@ -285,7 +252,7 @@ ColumnLayout {
       newWidget.x = 100;
       newWidget.y = 300;
     } else {
-      // Default position for plugin widgets
+      // Default position for remaining widgets
       newWidget.x = 150;
       newWidget.y = 150;
     }

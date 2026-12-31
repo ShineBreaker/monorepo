@@ -121,15 +121,18 @@ Item {
                  });
     }
 
-    var results = FuzzySort.go(trimmed, items, {
-                                 "keys": ["label", "searchText"],
-                                 "limit": 6
-                               });
+    var needle = trimmed.toLowerCase();
+    var results = [];
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      if (item.label.toLowerCase().includes(needle) || item.searchText.includes(needle))
+        results.push(item);
+    }
+    results = results.slice(0, 6);
 
     var launcherItems = [];
     for (var j = 0; j < results.length; j++) {
-      var entry = results[j].obj;
-      var score = results[j].score;
+      var entry = results[j];
 
       launcherItems.push({
                            "name": entry.label,
@@ -137,7 +140,7 @@ Item {
                            "icon": entry.icon,
                            "isTablerIcon": true,
                            "isImage": false,
-                           "_score": score - 1,
+                           "_score": -0.5,
                            "provider": root,
                            "onActivate": createActivateHandler(entry.action, entry.command)
                          });

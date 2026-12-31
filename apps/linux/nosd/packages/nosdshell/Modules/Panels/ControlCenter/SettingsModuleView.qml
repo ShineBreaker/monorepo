@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -18,7 +19,6 @@ import qs.Modules.Panels.Settings.Tabs.Launcher
 import qs.Modules.Panels.Settings.Tabs.LockScreen
 import qs.Modules.Panels.Settings.Tabs.Notifications
 import qs.Modules.Panels.Settings.Tabs.Osd
-import qs.Modules.Panels.Settings.Tabs.Plugins
 import qs.Modules.Panels.Settings.Tabs.Region
 import qs.Modules.Panels.Settings.Tabs.SessionMenu
 import qs.Modules.Panels.Settings.Tabs.SystemMonitor
@@ -527,8 +527,6 @@ Item {
       return connectionsTab;
     case SettingsPanel.Tab.Notifications:
       return notificationsTab;
-    case SettingsPanel.Tab.Plugins:
-      return pluginsTab;
     case SettingsPanel.Tab.SessionMenu:
       return sessionMenuTab;
     case SettingsPanel.Tab.System:
@@ -573,6 +571,46 @@ Item {
 
   // Search field state + result selection for the panel's Up/Down keys.
   readonly property alias searchText: searchInput.text
+  property var searchResultsModel: []
+  property int _searchRequestSeq: 0
+
+  function updateSearchResults() {
+    const text = searchInput.text.trim();
+    const seq = ++root._searchRequestSeq;
+    if (text === "" || !NosdCore.connected) {
+      root.searchResultsModel = [];
+      return;
+    }
+    NosdCore.call("search.settings", {
+      "query": text,
+      "locale": I18n.langCode,
+      "limit": 50
+    }, function (ok, result, error) {
+      if (seq !== root._searchRequestSeq)
+        return;
+      if (!ok) {
+        Logger.w("SettingsModule", "search.settings failed: " + (error || "unknown error"));
+        root.searchResultsModel = [];
+        return;
+      }
+      root.searchResultsModel = (result && result.items) ? result.items : [];
+    });
+  }
+
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (NosdCore.connected)
+        root.updateSearchResults();
+    }
+  }
+
+  Connections {
+    target: I18n
+    function onLanguageChanged(newLanguage) {
+      root.updateSearchResults();
+    }
+  }
 
   function searchSelectNext() {
     searchResults.incrementCurrentIndex();
@@ -658,6 +696,7 @@ Item {
 
               delegate: Item {
                 id: railDelegate
+                objectName: "settingsRailItem"
                 required property var modelData
                 required property int index
 
@@ -817,6 +856,7 @@ Item {
           Layout.preferredHeight: Style.settingsFieldHeight
           // The search index only covers the base page — hide it on 二级页.
           visible: !root.subPageOpen
+          onTextChanged: root.updateSearchResults()
           onAccepted: {
             if (searchResults.count > 0)
               searchResults.selectFirst();
@@ -1139,8 +1179,8 @@ Item {
             z: -1
           }
           highlightMoveDuration: Style.animationFast
-          model: SettingsSearchService.searchIndex.filter(function (entry) {
-            return SettingsSearchService.isEntryVisible(entry) && searchInput.text.trim() !== "" && I18n.tr(entry.labelKey).toLowerCase().includes(searchInput.text.trim().toLowerCase());
+          model: root.searchResultsModel.filter(function (entry) {
+            return SettingsSearchUi.isEntryVisible(entry);
           })
 
           // Up/Down + Enter from the field: first result selected by default
@@ -1244,10 +1284,6 @@ Item {
   Component {
     id: notificationsTab
     NotificationsTab {}
-  }
-  Component {
-    id: pluginsTab
-    PluginsTab {}
   }
   Component {
     id: sessionMenuTab

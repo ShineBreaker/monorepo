@@ -154,6 +154,19 @@ ScrollView {
     }
   }
 
+  function _syncContentHeight() {
+    const view = root._internalFlickable;
+    if (view)
+      view.contentHeight = view.contentItem.childrenRect.height;
+  }
+
+  Connections {
+    target: root._internalFlickable?.contentItem ?? null
+    function onChildrenRectChanged() {
+      Qt.callLater(root._syncContentHeight);
+    }
+  }
+
   // Function to configure the underlying Flickable
   function configureFlickable() {
     // Find the internal Flickable (it's usually the first child)
@@ -165,12 +178,9 @@ ScrollView {
         child.interactive = root.flickableInteractive;
         root._internalFlickable = child;
 
-        // ScrollView keeps the internal flickable in automatic content-size
-        // mode: contentWidth/contentHeight stay -1 while its native bounds
-        // are derived from the content item's children, so every JS reader
-        // (clampScrollY, the scrollable checks, the masks) saw an empty view.
-        // Bind both to that same extent.
-        child.contentHeight = Qt.binding(() => child.contentItem.childrenRect.height);
+        // childrenRect 在布局求值时可能再次变化。按事件合并到下一轮，
+        // 不在同一调用栈中用内容高度反推视口尺寸。
+        root._syncContentHeight();
 
         if (root.preventHorizontalScroll) {
           child.flickableDirection = Flickable.VerticalFlick;
@@ -187,17 +197,12 @@ ScrollView {
 
   // Item-level wheelEvent, not WheelHandler: PointerHandler wheel delivery is
   // dead on the nosdshell-background layer surface under niri (see NListView).
-  // Declined events propagate to the content, so the flickable still handles
-  // the wheel natively whenever this area lets it through. Declared children
-  // land inside the flickable's content item, which scrolls with the content —
-  // track the viewport rect so the overlay keeps covering it at any offset.
-  // Stays below the declared content, so interactive rows keep first dibs on
-  // the wheel and only dead areas route through applyWheelScroll.
+  // 滚轮接收层铺在视口内、内容下方。若放进滚动内容，视口尺寸会参与
+  // childrenRect 计算，反过来影响按内容定高的弹窗。
   MouseArea {
-    x: root._internalFlickable ? root._internalFlickable.contentX : 0
-    y: root._internalFlickable ? root._internalFlickable.contentY : 0
-    width: root._internalFlickable ? root._internalFlickable.width : parent.width
-    height: root._internalFlickable ? root._internalFlickable.height : parent.height
+    parent: root.contentItem
+    anchors.fill: parent
+    z: -1
     acceptedButtons: Qt.NoButton
     onWheel: event => {
       if (root.wheelScrollMultiplier === 1.0 || !root._internalFlickable) {

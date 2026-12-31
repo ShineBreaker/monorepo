@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -17,6 +18,9 @@ SmartPanel {
   dimsBackground: false
 
   property var contentItem: null
+  // Do not keep the filmstrip (and its thumbnail textures) resident after
+  // the panel closes.
+  keepContentAlive: false
 
   // §3.10: the strip spans the whole screen and sits on the bottom edge, which
   // SmartPanel's bottom edge-sheet branch handles.
@@ -55,6 +59,18 @@ SmartPanel {
   }
   function onEnterPressed() {
     onReturnPressed();
+  }
+
+  onClosed: {
+    root.contentItem = null;
+    Qt.callLater(function () {
+      // Reopened before the deferred unload ran: keep the loaded panel.
+      if (root.isPanelOpen)
+        return;
+      if (typeof root._unloadHost === "function")
+        root._unloadHost();
+      gc();
+    });
   }
 
   panelContent: Item {
@@ -104,10 +120,10 @@ SmartPanel {
     function applyToScreens(path, slot) {
       if (Settings.data.wallpaper.setWallpaperOnAllMonitors) {
         for (var i = 0; i < Quickshell.screens.length; i++) {
-          WallpaperService.changeWallpaper(path, Quickshell.screens[i].name, slot);
+          WallpaperUi.changeWallpaper(path, Quickshell.screens[i].name, slot);
         }
       } else if (targetScreenName !== "") {
-        WallpaperService.changeWallpaper(path, targetScreenName, slot);
+        WallpaperUi.changeWallpaper(path, targetScreenName, slot);
       }
     }
 
@@ -149,6 +165,44 @@ SmartPanel {
     // Model
     // ------------------------------------------------------------------
 
+    // 按路径增量同步条带模型：收藏重排与扫描新增只移动/插入受影响委托，
+    // 不再清空重建已缓存的缩略图。
+    function syncStripModel(rows) {
+      const byPath = ({});
+      for (var i = 0; i < rows.length; i++)
+        byPath[rows[i].path] = rows[i];
+      for (var i = stripModel.count - 1; i >= 0; --i) {
+        const cur = stripModel.get(i);
+        if (!cur || !byPath[cur.path])
+          stripModel.remove(i);
+      }
+      for (var target = 0; target < rows.length; ++target) {
+        const next = rows[target];
+        let at = -1;
+        for (var j = target; j < stripModel.count; ++j) {
+          const cur = stripModel.get(j);
+          if (cur && cur.path === next.path) {
+            at = j;
+            break;
+          }
+        }
+        if (at < 0) {
+          stripModel.insert(target, next);
+          continue;
+        }
+        if (at !== target)
+          stripModel.move(at, target, 1);
+        const current = stripModel.get(target);
+        if (!current)
+          continue;
+        for (const field in next) {
+          if (current[field] !== next[field])
+            stripModel.setProperty(target, field, next[field]);
+        }
+      }
+      stripView.currentIndex = stripModel.count > 0 ? 0 : -1;
+    }
+
     function rebuildItems(directories, files) {
       var items = [];
       for (var i = 0; i < directories.length; i++) {
@@ -169,10 +223,10 @@ SmartPanel {
                      "thumbUrl": ""
                    });
       }
-      WallpaperService.favoritesRevision;
+      WallpaperUi.favoritesRevision;
       items.sort(function (a, b) {
-        const af = !a.isDirectory && WallpaperService.isFavorite(a.path) ? 0 : 1;
-        const bf = !b.isDirectory && WallpaperService.isFavorite(b.path) ? 0 : 1;
+        const af = !a.isDirectory && WallpaperUi.isFavorite(a.path) ? 0 : 1;
+        const bf = !b.isDirectory && WallpaperUi.isFavorite(b.path) ? 0 : 1;
         if (af !== bf)
           return af - bf;
         return a.name.localeCompare(b.name);
@@ -180,40 +234,34 @@ SmartPanel {
 
       var visible = items;
       if (filterText.trim() !== "") {
-        visible = FuzzySort.go(filterText.trim(), items, {
-                                 "key": "name",
-                                 "limit": 200
-                               }).map(function (r) {
-                                 return r.obj;
-                               });
+        const needle = filterText.trim().toLowerCase();
+        visible = items.filter(function (item) {
+          return String(item.name || "").toLowerCase().includes(needle);
+        });
       }
 
-      stripModel.clear();
-      for (var i = 0; i < visible.length; i++) {
-        stripModel.append(visible[i]);
-      }
-      stripView.currentIndex = stripModel.count > 0 ? 0 : -1;
+      syncStripModel(visible);
     }
 
     function rebuildWallhaven() {
-      stripModel.clear();
+      var rows = [];
       var list = (typeof WallhavenService !== "undefined") ? WallhavenService.currentResults : [];
       for (var i = 0; i < list.length; i++) {
         const w = list[i];
         const url = WallhavenService.getThumbnailUrl(w, "large");
-        stripModel.append({
-                            "path": url,
-                            "wallhavenId": w.id,
-                            "name": w.resolution || w.id,
-                            "isDirectory": false,
-                            "thumbUrl": url
-                          });
+        rows.push({
+                    "path": url,
+                    "wallhavenId": w.id,
+                    "name": w.resolution || w.id,
+                    "isDirectory": false,
+                    "thumbUrl": url
+                  });
       }
-      stripView.currentIndex = stripModel.count > 0 ? 0 : -1;
+      syncStripModel(rows);
     }
 
     function refresh() {
-      currentWallpaper = WallpaperService.getWallpaperPathForSlot(targetScreenName, currentSlot);
+      currentWallpaper = WallpaperUi.getWallpaperPathForSlot(targetScreenName, currentSlot);
       if (isWallhaven) {
         rebuildWallhaven();
         return;
@@ -222,21 +270,32 @@ SmartPanel {
         // Bump the generation so stale scan callbacks from rapid navigation
         // are ignored.
         const gen = ++_browseScanGeneration;
-        const browsePath = WallpaperService.getCurrentBrowsePath(targetScreenName);
-        WallpaperService.scanDirectoryWithDirs(targetScreenName, browsePath, function (result) {
+        const browsePath = WallpaperUi.getCurrentBrowsePath(targetScreenName);
+        WallpaperUi.scanDirectoryWithDirs(targetScreenName, browsePath, function (result) {
           if (gen !== _browseScanGeneration)
             return;
           Logger.d("WallpaperPanel", "Browse", browsePath, "->", result.files.length, "files,", result.directories.length, "dirs");
           rebuildItems(result.directories, result.files);
         });
+      } else if (Settings.data.wallpaper.enableMultiMonitorDirectories) {
+        rebuildItems([], WallpaperUi.getWallpapersList(targetScreenName));
       } else {
-        rebuildItems([], WallpaperService.getWallpapersList(targetScreenName));
+        // 主列表绑定 daemon 的 wallpaper.list ListModel（扫描/增量统一来源），
+        // 多屏独立目录回落到按屏幕保存的结果。
+        const model = NosdCore.listModel("wallpaper.list");
+        const files = [];
+        for (var i = 0; i < model.count; i++) {
+          const row = model.get(i);
+          if (row && row.path)
+            files.push(row.path);
+        }
+        rebuildItems([], files.length > 0 ? files : WallpaperUi.getWallpapersList(targetScreenName));
       }
     }
 
     function selectItem(item) {
       if (item.isDirectory) {
-        WallpaperService.setBrowsePath(targetScreenName, item.path);
+        WallpaperUi.setBrowsePath(targetScreenName, item.path);
         isBrowseMode = true;
         stripView.contentX = 0;
         refresh();
@@ -249,7 +308,15 @@ SmartPanel {
     }
 
     Connections {
-      target: WallpaperService
+      target: NosdCore.listModel("wallpaper.list")
+      function onCountChanged() {
+        if (!Settings.data.wallpaper.enableMultiMonitorDirectories && root.contentItem)
+          strip.refresh();
+      }
+    }
+
+    Connections {
+      target: WallpaperUi
       function onFavoritesChanged() {
         strip.refresh();
       }
@@ -259,7 +326,7 @@ SmartPanel {
         strip.refresh();
       }
       function onCurrentWallpapersChanged() {
-        strip.currentWallpaper = WallpaperService.getWallpaperPathForSlot(strip.targetScreenName, strip.currentSlot);
+        strip.currentWallpaper = WallpaperUi.getWallpaperPathForSlot(strip.targetScreenName, strip.currentSlot);
       }
     }
 
@@ -428,7 +495,7 @@ SmartPanel {
         baseSize: Style.wallpaperStripRowHeight
         tooltipText: I18n.tr("wallpaper.browse.go-up")
         onClicked: {
-          WallpaperService.navigateUp(strip.targetScreenName);
+          WallpaperUi.navigateUp(strip.targetScreenName);
           stripView.contentX = 0;
           strip.refresh();
         }
@@ -440,7 +507,7 @@ SmartPanel {
         baseSize: Style.wallpaperStripRowHeight
         tooltipText: I18n.tr("wallpaper.browse.go-root")
         onClicked: {
-          WallpaperService.navigateToRoot(strip.targetScreenName);
+          WallpaperUi.navigateToRoot(strip.targetScreenName);
           strip.isBrowseMode = false;
           stripView.contentX = 0;
           strip.refresh();
@@ -573,7 +640,7 @@ SmartPanel {
         width: Style.wallpaperStripThumbWidth
         height: Style.wallpaperStripThumbHeight
 
-        // Local files resolve through ImageCacheService; Wallhaven items
+        // Local files resolve through ImagingUi; Wallhaven items
         // already carry a remote thumbnail URL.
         property string cachedPath: ""
 
@@ -586,12 +653,20 @@ SmartPanel {
             cachedPath = thumbUrl;
             return;
           }
-          if (ImageCacheService.initialized) {
-            ImageCacheService.getThumbnail(path, function (p, success) {
+          if (ImagingUi.initialized) {
+            ImagingUi.getThumbnail(path, function (p, success) {
               thumb.cachedPath = success ? p : path;
             });
           } else {
             cachedPath = path;
+          }
+        }
+
+        Connections {
+          target: ImagingUi
+          function onThumbnailReady(payload) {
+            if (payload && payload.source === thumb.path && payload.cachePath)
+              thumb.cachedPath = payload.cachePath;
           }
         }
 
@@ -610,6 +685,10 @@ SmartPanel {
             radius: Style.radiusPopup
             visible: !thumb.isDirectory
             imagePath: thumb.cachedPath
+            sourceSize: {
+              const dpr = Screen.devicePixelRatio || 1;
+              return Qt.size(Math.ceil(Style.wallpaperStripThumbWidth * dpr), Math.ceil(Style.wallpaperStripThumbHeight * dpr));
+            }
           }
 
           NIcon {
@@ -628,8 +707,8 @@ SmartPanel {
           id: favStar
 
           readonly property bool isFavorited: {
-            WallpaperService.favoritesRevision;
-            return !thumb.isDirectory && !strip.isWallhaven && WallpaperService.isFavorite(thumb.path);
+            WallpaperUi.favoritesRevision;
+            return !thumb.isDirectory && !strip.isWallhaven && WallpaperUi.isFavorite(thumb.path);
           }
 
           anchors.top: thumbFrame.top
@@ -665,7 +744,7 @@ SmartPanel {
           TapHandler {
             onTapped: {
               var mon = Settings.data.wallpaper.setWallpaperOnAllMonitors ? undefined : strip.targetScreenName;
-              WallpaperService.toggleFavorite(thumb.path, WallpaperService.wallpaperSelectionAppearance, mon);
+              WallpaperUi.toggleFavorite(thumb.path, WallpaperUi.wallpaperSelectionAppearance, mon);
             }
           }
         }
@@ -819,7 +898,7 @@ SmartPanel {
       id: solidColorPicker
       screen: root.screen
       selectedColor: Settings.data.wallpaper.solidColor
-      onColorSelected: color => WallpaperService.setSolidColor(color.toString())
+      onColorSelected: color => WallpaperUi.setSolidColor(color.toString())
     }
   }
 }

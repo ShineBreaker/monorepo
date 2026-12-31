@@ -11,7 +11,7 @@
 
 **安装位置**：主题按**用户目录安装**（`make install PREFIX=$HOME/.local` → `~/.local/share/themes/`）——GNOME Shell 与 Cinnamon 的用户主题查找路径都覆盖此目录，覆盖文件可写、零提权；与阶段 4 的 Guix home-service 打包天然契合。系统级安装（`PREFIX=/usr`）下注入不可用，退化为静态跟随，可接受。
 
-**nosd-accent.css 生成**：由 nosDshell 模板（TemplateRegistry 新增 cinnamon/gnome-shell 两条目）输出到用户主题目录；覆盖文件由脚本从主题 css 扫描含 accent 字面值（`#5294E2`/`#5294e2`/`#2679db`，大小写不敏感）的声明派生，不手抄选择器，避免主题升级漂移。随包分发一个只含注释的占位 `nosd-accent.css`。
+**nosd-accent.css 生成**：由 nosDshell 模板（ThemeCatalog 新增 cinnamon/gnome-shell 两条目）输出到用户主题目录；覆盖文件由脚本从主题 css 扫描含 accent 字面值（`#5294E2`/`#5294e2`/`#2679db`，大小写不敏感）的声明派生，不手抄选择器，避免主题升级漂移。随包分发一个只含注释的占位 `nosd-accent.css`。
 
 **不做**：不用 `-st-accent-color`（GNOME 9 值枚举 ≠ nosd M3 连续色，会割裂）；Cinnamon 无任何 accent 原语，只能靠字面值覆盖。
 

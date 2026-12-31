@@ -11,7 +11,7 @@
   截图与 VCS 文件不复制；README 的相对截图链接改写为指向 provenance 中
   固定上游提交的 raw URL，避免复制大图。
 - `catalog-community.json`：**生成文件，不要手改**。shell 运行时
-  （`Services/Theming/TemplateRegistry.qml`）读它拿到应用清单。
+  （`Services/Theming/ThemeCatalog.qml`）读它拿到应用清单。
 - `_overrides.toml`：本地的排除与探测规则，见下。
 - `_provenance.json`：生成文件，记录上游 commit。
 

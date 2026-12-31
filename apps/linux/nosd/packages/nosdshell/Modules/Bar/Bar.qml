@@ -1,14 +1,13 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Services.UPower
 import Quickshell.Wayland
 import qs.Commons
 import qs.Modules.Bar.Extras
 import qs.Modules.Dock
 import qs.Modules.Notification
-import qs.Services.Compositor
 import qs.Services.Debug
 import qs.Services.Media
 import qs.Services.UI
@@ -196,15 +195,6 @@ Item {
     }
   }
 
-  // Plugin widgets register after the first sync — filterValidWidgets would
-  // otherwise drop them from the models until the next settings change.
-  Connections {
-    target: BarWidgetRegistry
-    function onPluginWidgetRegistryUpdated() {
-      Qt.callLater(root._syncFromRevision);
-    }
-  }
-
   // Initialize models — deferred to next event-loop tick via Qt.callLater to avoid
   // re-entrant incubation: Component.onCompleted fires during QQmlObjectCreator::finalize,
   // and ListModel.append synchronously creates Repeater delegates whose own finalization
@@ -371,15 +361,16 @@ Item {
         }
 
         function switchWorkspaceByOffset(offset) {
-          if (!root.screen || CompositorService.workspaces.count === 0)
+          const workspaces = NosdCore.listModel("compositor.workspaces");
+          if (!root.screen || workspaces.count === 0)
             return;
 
           // Bar 空白区滚轮锚定 bar 的物理屏幕，不跟随挂件的 followFocusedScreen
           // 显示偏好：那是 per-widget 设置（Workspace 挂件可各自配置），同一 bar
           // 的多个挂件实例可各持不同值，屏幕级交互没有单一真值可循；上游
           // a08ff3619 的 Bar 侧同样只按屏幕名匹配。
-          var candidates = WorkspaceQuery.workspacesForScreen(CompositorService.workspaces, {
-                                                                globalWorkspaces: CompositorService.globalWorkspaces,
+          var candidates = WorkspaceQuery.workspacesForScreen(workspaces, {
+                                                                globalWorkspaces: false,
                                                                 screenName: root.screen.name.toLowerCase(),
                                                                 followFocusedScreen: false
                                                               });
@@ -409,7 +400,13 @@ Item {
 
           if (next === current)
             return;
-          CompositorService.switchToWorkspace(candidates[next]);
+          const target = candidates[next];
+          NosdCore.call("compositor.switch_workspace", {
+                          id: target.id,
+                          idx: target.idx,
+                          name: target.name || "",
+                          output: target.output || ""
+                        });
         }
 
         function handleEmptyBarClick(action, followMouse, command, mouse) {
@@ -564,7 +561,10 @@ Item {
               if (bar.barWheelAction === "workspace") {
                 bar.switchWorkspaceByOffset(direction);
               } else if (bar.barWheelAction === "content") {
-                CompositorService.scrollWorkspaceContent(direction);
+                if (NosdCore.topic("compositor.state").data.isNiri === true)
+                  NosdCore.call("compositor.scroll_workspace_content", {
+                    direction: direction
+                  });
               }
               bar.barWheelCooldown = true;
               barWheelDebounce.restart();

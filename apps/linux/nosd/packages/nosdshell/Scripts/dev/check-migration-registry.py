@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""Check the migration registry is wired completely.
+"""Check the Rust migration registry, version stamp and retired QML migrations.
 
-Three sets must agree, and the stamped version must be registered:
+Settings migrations are owned by nosd-daemon now:
+  rust/crates/nosd-daemon/src/config/migrations.rs
 
-1. Migration files: Commons/Migrations/Migration<N>.qml that exist.
-2. Component declarations: `property Component migration<N>Component`
-   lines in Commons/Migrations/MigrationRegistry.qml.
-3. Registry map entries: `<N>: migration<N>Component` lines in the
-   registry's `migrations` map — the only thing runVersionedMigrations
-   actually iterates.
-4. Commons/Settings.qml `settingsVersion: <V>` must equal the highest
-   registered key: bumping the version without registering the migration
-   stamps every config with a version whose migration never runs
-   (Migration82 shipped exactly this way and needed a re-run migration
-   to recover; AGENTS.md, migration rules in CODING_STANDARDS.md).
-
+Checks:
+1. Commons/Migrations/ must be empty (the QML migration chain is retired;
+   any leftover *.qml means a second, divergent chain is still present).
+2. `MIGRATION_VERSIONS` must be strictly ascending, contain every expected
+   historical migration version (v27..v87) and nothing else.
+3. `apply_migration` must handle exactly the versions listed in
+   `MIGRATION_VERSIONS` — a listed version without an arm is a silent no-op,
+   an extra arm is a migration that never runs.
+4. `LATEST_VERSION` must equal the highest registered migration and match
+   `Commons/Settings.qml` `settingsVersion`: bumping the version without
+   registering the migration stamps every config with a version whose
+   migration never runs (Migration82 shipped exactly this way and needed a
+   re-run migration to recover; AGENTS.md, migration rules in
+   CODING_STANDARDS.md).
 Any mismatch fails with the offending numbers listed.
 """
 
@@ -24,48 +27,136 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
 MIGRATIONS_DIR = REPO / "Commons" / "Migrations"
-REGISTRY = MIGRATIONS_DIR / "MigrationRegistry.qml"
 SETTINGS = REPO / "Commons" / "Settings.qml"
+MIGRATIONS_RS = (
+    REPO / "rust" / "crates" / "nosd-daemon" / "src" / "config" / "migrations.rs"
+)
+
+# 原 QML 迁移链（v27..v85，含历史跳号占位）加上 v86 剪贴板 watch 键清理与 v87 3B 清理。
+EXPECTED_VERSIONS = {
+    27, 28, 32, 33, 35, 36, 37, 38, 40, 42, 43, 44, 45, 46, 47, 48, 49, 50, 53, 54, 55,
+    56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76,
+    77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87,
+}
+
+
+def fail(message: str) -> None:
+    print(f"FAIL: {message}")
+
+
+def extract_match_arms(src: str) -> set[int] | None:
+    """Versions handled by `match version { ... }` inside apply_migration."""
+    m = re.search(
+        r"fn apply_migration\(.*?match version \{(.*?)\n    \}", src, re.S
+    )
+    if m is None:
+        return None
+    handled: set[int] = set()
+    for line in m.group(1).splitlines():
+        arm = re.match(r"\s*([0-9|\s]+?)\s*=>", line)
+        if arm is None:
+            continue
+        for part in arm.group(1).split("|"):
+            part = part.strip()
+            if part.isdigit():
+                handled.add(int(part))
+    return handled
 
 
 def main() -> int:
-    files = {int(m.group(1)) for m in
-             (re.fullmatch(r"Migration(\d+)\.qml", p.name) for p in MIGRATIONS_DIR.glob("*.qml"))
-             if m}
+    ok = True
 
-    registry_src = REGISTRY.read_text(encoding="utf-8")
-    declared = {int(m.group(1)) for m in
-                re.finditer(r"property Component migration(\d+)Component", registry_src)}
-    # Only `N: migrationNComponent` pairs count as registered — a bare
-    # component property (like the v82 bug) is never run.
-    registered = {int(m.group(1)) for m in
-                  re.finditer(r"(\d+):\s*migration(\d+)Component", registry_src)
-                  if m.group(1) == m.group(2)}
+    qml_files = (
+        sorted(MIGRATIONS_DIR.glob("*.qml")) if MIGRATIONS_DIR.is_dir() else []
+    )
+    if qml_files:
+        ok = False
+        fail(
+            "Commons/Migrations must be empty; still contains: "
+            f"{[p.name for p in qml_files]}"
+        )
+
+    if not MIGRATIONS_RS.is_file():
+        fail(f"missing Rust migration registry: {MIGRATIONS_RS.relative_to(REPO)}")
+        return 1
+    src = MIGRATIONS_RS.read_text(encoding="utf-8")
+
+    versions_match = re.search(
+        r"pub const MIGRATION_VERSIONS:\s*&\[u32\]\s*=\s*&\[(.*?)\];", src, re.S
+    )
+    if versions_match is None:
+        fail("no `MIGRATION_VERSIONS` constant found in migrations.rs")
+        return 1
+    versions = [int(n) for n in re.findall(r"\d+", versions_match.group(1))]
+
+    if versions != sorted(versions) or len(versions) != len(set(versions)):
+        ok = False
+        fail(f"MIGRATION_VERSIONS must be strictly ascending without duplicates: {versions}")
+
+    registered = set(versions)
+    if registered != EXPECTED_VERSIONS:
+        ok = False
+        missing = sorted(EXPECTED_VERSIONS - registered)
+        extra = sorted(registered - EXPECTED_VERSIONS)
+        if missing:
+            fail(f"migrations missing from MIGRATION_VERSIONS: {missing}")
+        if extra:
+            fail(f"unexpected versions in MIGRATION_VERSIONS: {extra}")
+
+    handled = extract_match_arms(src)
+    if handled is None:
+        ok = False
+        fail("could not parse `match version` arms in apply_migration")
+    else:
+        if registered - handled:
+            ok = False
+            fail(
+                "listed in MIGRATION_VERSIONS but no apply_migration arm "
+                f"(migration never runs): {sorted(registered - handled)}"
+            )
+        if handled - registered:
+            ok = False
+            fail(
+                "apply_migration arm not listed in MIGRATION_VERSIONS "
+                f"(migration never reached): {sorted(handled - registered)}"
+            )
+
+    latest_match = re.search(
+        r"pub const LATEST_VERSION:\s*u32\s*=\s*(\d+);", src
+    )
+    if latest_match is None:
+        ok = False
+        fail("no `LATEST_VERSION` constant found in migrations.rs")
+        latest = None
+    else:
+        latest = int(latest_match.group(1))
+        if registered and latest != max(registered):
+            ok = False
+            fail(
+                f"LATEST_VERSION={latest} but highest registered migration is "
+                f"{max(registered)} — the version stamp must track the registry"
+            )
 
     settings_src = SETTINGS.read_text(encoding="utf-8")
     version_match = re.search(r"settingsVersion:\s*(\d+)", settings_src)
     if version_match is None:
-        print("FAIL: no `settingsVersion:` found in Commons/Settings.qml")
-        return 1
-    version = int(version_match.group(1))
-
-    ok = True
-    for label, extra in (
-        ("declared but not registered (migration will never run)", declared - registered),
-        ("registered but not declared", registered - declared),
-        ("file present but not declared", files - declared),
-        ("declared but no file", declared - files),
-    ):
-        if extra:
-            ok = False
-            print(f"FAIL: {label}: {sorted(extra)}")
-    if registered and version != max(registered):
         ok = False
-        print(f"FAIL: settingsVersion={version} but highest registered migration is "
-              f"{max(registered)} — the version stamp must track the registry")
+        fail("no `settingsVersion:` found in Commons/Settings.qml")
+        version = None
+    else:
+        version = int(version_match.group(1))
+        if latest is not None and version != latest:
+            ok = False
+            fail(
+                f"settingsVersion={version} in Commons/Settings.qml but "
+                f"LATEST_VERSION={latest} in migrations.rs — they must match"
+            )
 
     if ok:
-        print(f"migration registry ok: {len(registered)} migrations, settingsVersion={version}")
+        print(
+            f"migration registry ok: {len(registered)} rust migrations, "
+            f"settingsVersion={version}"
+        )
     return 0 if ok else 1
 
 

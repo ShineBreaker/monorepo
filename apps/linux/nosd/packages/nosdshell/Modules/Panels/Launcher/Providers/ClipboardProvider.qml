@@ -1,8 +1,7 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Keyboard
-import qs.Services.Plugins
 
 Item {
   id: root
@@ -21,8 +20,23 @@ Item {
   property bool hasPreview: Settings.data.appLauncher.enableClipPreview
   property string previewComponentPath: "./ClipboardPreview.qml"
 
-  // Image handling - expose revision for reactive updates in delegates
-  readonly property int imageRevision: ClipboardService.revision
+  // Daemon clipboard state (clipboard.state / clipboard.items topics)
+  readonly property var stateTopic: NosdCore.topic("clipboard.state")
+  readonly property var itemsTopic: NosdCore.topic("clipboard.items")
+  readonly property var clipboardState: stateTopic.data
+  readonly property bool clipboardAvailable: stateTopic.ready && clipboardState.available === true
+  readonly property bool active: Settings.data.appLauncher.enableClipboardHistory && clipboardAvailable
+  readonly property bool loading: !NosdCore.connected || !stateTopic.ready || !itemsTopic.ready
+  readonly property int stateRev: stateTopic.rev
+  readonly property int itemsRev: itemsTopic.rev
+
+  NosdSubscription {
+    topics: ["clipboard.state", "clipboard.items"]
+    active: true
+  }
+
+  onStateRevChanged: root._refreshLauncher()
+  onItemsRevChanged: root._refreshLauncher()
 
   // Categories
   property var availableCategories: Settings.data.appLauncher.enableClipboardChips ? ["All", "Images", "Links", "Files", "Code", "Colors"] : []
@@ -46,58 +60,71 @@ Item {
     "Colors": iconMode === "tabler" ? "palette" : "color-picker"
   }
 
-  // Internal state
-  property bool isWaitingForData: false
-  property bool gotResults: false
-  property string lastSearchText: ""
+  function _refreshLauncher() {
+    if (launcher && launcher.searchText.startsWith(">clip")) {
+      launcher.updateResults();
+    }
+  }
 
-  // Listen for clipboard data updates
-  Connections {
-    target: ClipboardService
-    function onListCompleted() {
-      if (gotResults && (lastSearchText === searchText)) {
-        // Do not update results after the first fetch.
-        // This will avoid the list resetting every 2seconds when the service updates.
-        return;
-      }
-      // Refresh results if we're waiting for data or if clipboard plugin is active
-      if (isWaitingForData || (launcher && launcher.searchText.startsWith(">clip"))) {
-        isWaitingForData = false;
-        gotResults = true;
-        if (launcher) {
-          launcher.updateResults();
-        }
+  function _rows() {
+    const model = NosdCore.listModel("clipboard.items");
+    const rows = [];
+    for (let i = 0; i < model.count; ++i) {
+      const row = model.get(i);
+      if (row) {
+        rows.push(row);
       }
     }
-    function onActiveChanged() {
-      // When active state changes (e.g. dependency check completes), refresh results
-      if (ClipboardService.active && launcher && launcher.searchText.startsWith(">clip")) {
-        isWaitingForData = true;
-        gotResults = false;
-        ClipboardService.list(100);
-      }
+    return rows;
+  }
+
+  function _formatBytes(bytes) {
+    const value = Number(bytes || 0);
+    if (value <= 0) {
+      return "";
     }
+    if (value < 1024) {
+      return value + " B";
+    }
+    if (value < 1024 * 1024) {
+      return (value / 1024).toFixed(1) + " KiB";
+    }
+    return (value / (1024 * 1024)).toFixed(1) + " MiB";
+  }
+
+  function _formatRelative(timestampMs) {
+    const ms = Number(timestampMs || 0);
+    if (ms <= 0) {
+      return "";
+    }
+    return Time.formatRelativeTime(new Date(ms));
+  }
+
+  function _loadingEntry() {
+    return {
+      "name": I18n.tr("launcher.providers.clipboard-loading"),
+      "description": I18n.tr("launcher.providers.emoji-loading-description"),
+      "icon": iconMode === "tabler" ? "refresh" : "view-refresh",
+      "isTablerIcon": true,
+      "isImage": false,
+      "onActivate": function () {}
+    };
+  }
+
+  function _disabledEntry() {
+    return {
+      "name": I18n.tr("launcher.providers.clipboard-history-disabled"),
+      "description": I18n.tr("launcher.providers.clipboard-history-disabled-description"),
+      "icon": iconMode === "tabler" ? "refresh" : "view-refresh",
+      "isTablerIcon": true,
+      "isImage": false,
+      "onActivate": function () {}
+    };
   }
 
   // Initialize provider
   function init() {
     Logger.d("ClipboardProvider", "Initialized");
-    // Pre-load clipboard data if service is active
-    if (ClipboardService.active) {
-      ClipboardService.list(100);
-    }
-  }
-
-  // Called when launcher opens
-  function onOpened() {
-    isWaitingForData = true;
-    gotResults = false;
-    lastSearchText = "";
-
-    // Refresh clipboard history when launcher opens
-    if (ClipboardService.active) {
-      ClipboardService.list(100);
-    }
   }
 
   // Check if this provider handles the command
@@ -125,7 +152,7 @@ Item {
             "isTablerIcon": true,
             "isImage": false,
             "onActivate": function () {
-              ClipboardService.wipeAll();
+              root.wipeAll();
               launcher.close();
             }
           }
@@ -138,35 +165,14 @@ Item {
       return [];
     }
 
-    lastSearchText = searchText;
-    const results = [];
     const query = searchText.slice(5).trim();
 
-    // Check if clipboard service is not active
-    if (!ClipboardService.active) {
-      // If dependency check hasn't completed yet, show loading instead of disabled
-      if (!ClipboardService.dependencyChecked) {
-        return [
-              {
-                "name": I18n.tr("launcher.providers.clipboard-loading"),
-                "description": I18n.tr("launcher.providers.emoji-loading-description"),
-                "icon": iconMode === "tabler" ? "refresh" : "view-refresh",
-                "isTablerIcon": true,
-                "isImage": false,
-                "onActivate": function () {}
-              }
-            ];
-      }
-      return [
-            {
-              "name": I18n.tr("launcher.providers.clipboard-history-disabled"),
-              "description": I18n.tr("launcher.providers.clipboard-history-disabled-description"),
-              "icon": iconMode === "tabler" ? "refresh" : "view-refresh",
-              "isTablerIcon": true,
-              "isImage": false,
-              "onActivate": function () {}
-            }
-          ];
+    if (root.loading) {
+      return [root._loadingEntry()];
+    }
+
+    if (!root.active) {
+      return [root._disabledEntry()];
     }
 
     // Special command: clear
@@ -179,51 +185,15 @@ Item {
               "isTablerIcon": true,
               "isImage": false,
               "onActivate": function () {
-                ClipboardService.wipeAll();
+                root.wipeAll();
                 launcher.close();
               }
             }
           ];
     }
 
-    // Show loading state if data is being loaded
-    if (ClipboardService.loading || isWaitingForData) {
-      return [
-            {
-              "name": I18n.tr("launcher.providers.clipboard-loading"),
-              "description": I18n.tr("launcher.providers.emoji-loading-description"),
-              "icon": iconMode === "tabler" ? "refresh" : "view-refresh",
-              "isTablerIcon": true,
-              "isImage": false,
-              "onActivate": function () {}
-            }
-          ];
-    }
-
-    // Get clipboard items
-    const items = ClipboardService.items || [];
-
-    // If no items and we haven't tried loading yet, trigger a load
-    if (items.count === 0 && !ClipboardService.loading) {
-      isWaitingForData = true;
-      ClipboardService.list(100);
-      return [
-            {
-              "name": I18n.tr("launcher.providers.clipboard-loading"),
-              "description": I18n.tr("launcher.providers.emoji-loading-description"),
-              "icon": iconMode === "tabler" ? "refresh" : "view-refresh",
-              "isTablerIcon": true,
-              "isImage": false,
-              "onActivate": function () {}
-            }
-          ];
-    }
-
-    // Search clipboard items
+    const items = root._rows();
     const searchTerm = query.toLowerCase();
-
-    const now = Date.now() / 1000;
-
     const catMap = {
       "Images": "image",
       "Links": "link",
@@ -232,41 +202,33 @@ Item {
       "Colors": "color"
     };
 
-    // Filter and format results
+    const results = [];
+
     items.forEach(function (item) {
+      const kind = item.kind || "text";
       // Category filter
       if (Settings.data.appLauncher.enableClipboardChips && root.selectedCategory !== "All") {
-        if (item.contentType !== catMap[root.selectedCategory]) {
+        if (kind !== catMap[root.selectedCategory]) {
           return;
         }
       }
 
       const preview = (item.preview || "").toLowerCase();
-
-      // Skip if search term doesn't match
       if (searchTerm && preview.indexOf(searchTerm) === -1) {
         return;
       }
 
-      const firstSeen = ClipboardService.firstSeenById[item.id] || now;
-
-      // Format the result based on type
-      let entry;
-      if (item.isImage) {
-        entry = formatImageEntry(item, firstSeen);
-      } else {
-        entry = formatTextEntry(item, firstSeen);
-      }
-
-      // Add activation handler
+      const entry = kind === "image" ? root.formatImageEntry(item) : root.formatTextEntry(item);
+      entry.contentType = kind;
+      entry.kind = kind;
       entry.onActivate = function () {
         if (Settings.data.appLauncher.autoPasteClipboard) {
           launcher.closeImmediately();
           Qt.callLater(() => {
-                         ClipboardService.pasteFromClipboard(item.id, item.mime);
+                         root.pasteFromClipboard(entry);
                        });
         } else {
-          ClipboardService.copyToClipboard(item.id);
+          root.copyToClipboard(entry);
           launcher.close();
         }
       };
@@ -287,33 +249,51 @@ Item {
                    });
     }
 
-    //Logger.i("ClipboardPlugin", `Returning ${results.length} results for query: "${query}"`)
     return results;
   }
 
-  function formatImageEntry(item, firstSeen) {
-    const meta = ClipboardService.parseImageMeta(item.preview);
-    const timeStr = Time.formatRelativeTime(new Date(firstSeen * 1000));
-    let desc = meta ? `${meta.fmt} • ${meta.size}` : item.mime || "Image data";
-    if (timeStr)
+  function formatImageEntry(item) {
+    const width = Number(item.imageWidth || 0);
+    const height = Number(item.imageHeight || 0);
+    const bytes = Number(item.byteLen || 0);
+    const mime = item.mime || "image/png";
+    const fmt = (mime.split("/")[1] || "image").toUpperCase();
+    const timeStr = root._formatRelative(item.timestamp);
+    let desc = fmt;
+    if (width > 0 && height > 0) {
+      desc += ` • ${width}×${height}`;
+    }
+    const size = root._formatBytes(bytes);
+    if (size) {
+      desc += ` • ${size}`;
+    }
+    if (timeStr) {
       desc += ` • ${timeStr}`;
+    }
 
     return {
-      "name": meta ? `Image ${meta.w}×${meta.h}` : "Image",
+      "name": width > 0 && height > 0 ? `Image ${width}×${height}` : "Image",
       "description": desc,
       "icon": iconMode === "tabler" ? "photo" : "image",
       "isTablerIcon": true,
       "isImage": true,
-      "imageWidth": meta ? meta.w : 0,
-      "imageHeight": meta ? meta.h : 0,
+      "imageWidth": width,
+      "imageHeight": height,
       "clipboardId": item.id,
-      "mime": item.mime,
-      "preview": item.preview,
+      "mime": mime,
+      "preview": item.preview || "",
+      "text": item.text || "",
+      "imagePath": item.imagePath || "",
+      "thumbnailPath": item.thumbnailPath || "",
+      "byteLen": bytes,
+      "timestamp": Number(item.timestamp || 0),
+      "pinned": item.pinned === true,
       "provider": root
     };
   }
 
-  function formatTextEntry(item, firstSeen) {
+  function formatTextEntry(item) {
+    const kind = item.kind || "text";
     const preview = (item.preview || "").trim();
     const lines = preview.split('\n').filter(l => l.trim());
 
@@ -329,8 +309,8 @@ Item {
         description = description.substring(0, 77) + "...";
       }
     } else {
-      // Preview is truncated at ~100 chars, so we can't show exact count
-      if (preview.length >= 100) {
+      // Preview is truncated at ~160 chars, so we can't show exact count
+      if (preview.length >= 160) {
         description = I18n.tr("toast.clipboard.long-text");
       } else {
         const chars = preview.length;
@@ -339,22 +319,23 @@ Item {
       }
     }
 
-    const timeStr = Time.formatRelativeTime(new Date(firstSeen * 1000));
-    if (timeStr)
+    const timeStr = root._formatRelative(item.timestamp);
+    if (timeStr) {
       description += ` • ${timeStr}`;
+    }
 
     let defaultIcon = iconMode === "tabler" ? "clipboard" : "text-x-generic";
     let colorHex = "";
     if (Settings.data.appLauncher.enableClipboardSmartIcons) {
-      if (item.contentType === "link")
+      if (kind === "link") {
         defaultIcon = iconMode === "tabler" ? "link" : "insert-link";
-      else if (item.contentType === "file")
+      } else if (kind === "file") {
         defaultIcon = iconMode === "tabler" ? "file" : "text-x-generic";
-      else if (item.contentType === "code")
+      } else if (kind === "code") {
         defaultIcon = iconMode === "tabler" ? "code" : "text-x-script";
-      else if (item.contentType === "color") {
+      } else if (kind === "color") {
         defaultIcon = iconMode === "tabler" ? "palette" : "color-picker";
-        colorHex = preview;
+        colorHex = item.color || preview;
       }
     }
 
@@ -365,45 +346,89 @@ Item {
       "isTablerIcon": true,
       "isImage": false,
       "clipboardId": item.id,
+      "mime": item.mime || "text/plain",
       "preview": preview,
-      "contentType": item.contentType,
+      "text": item.text || preview,
+      "contentType": kind,
       "colorHex": colorHex,
+      "timestamp": Number(item.timestamp || 0),
+      "pinned": item.pinned === true,
       "provider": root
     };
   }
 
+  function _fileUrl(path) {
+    if (!path) {
+      return "";
+    }
+    return "file://" + path;
+  }
+
   function getImageForItem(clipboardId) {
-    return ClipboardService.getImageData ? ClipboardService.getImageData(clipboardId) : null;
+    const model = NosdCore.listModel("clipboard.items");
+    const index = model.indexOfKey(String(clipboardId));
+    if (index < 0) {
+      return "";
+    }
+    const row = model.get(index);
+    if (!row) {
+      return "";
+    }
+    return root._fileUrl(row.thumbnailPath || row.imagePath || "");
+  }
+
+  // Image URL for an entry (thumbnail when available)
+  function getImageUrl(item) {
+    if (!item) {
+      return "";
+    }
+    return root._fileUrl(item.thumbnailPath || item.imagePath || "");
   }
 
   // -------------------------
   // Item actions for launcher delegate
   function getItemActions(item) {
-    if (!item || !item.clipboardId)
+    if (!item || item.clipboardId === undefined || item.clipboardId === null)
       return [];
 
     var actions = [];
 
-    // Annotation tool for images
+    // Annotation tool for images (stdin fed from the daemon image cache)
     if (item.isImage && Settings.data.appLauncher.screenshotAnnotationTool.trim() !== "") {
       actions.push({
                      "icon": "pencil",
                      "tooltip": I18n.tr("tooltips.open-annotation-tool"),
                      "action": function () {
-                       var tool = Settings.data.appLauncher.screenshotAnnotationTool.trim();
-                       Quickshell.execDetached(["sh", "-c", "cliphist decode " + item.clipboardId + " | " + tool]);
+                       const tool = Settings.data.appLauncher.screenshotAnnotationTool.trim();
+                       const path = item.imagePath || "";
+                       if (path !== "") {
+                         const quoted = "'" + path.replace(/'/g, "'\\''") + "'";
+                         Quickshell.execDetached(["sh", "-c", tool + " < " + quoted]);
+                       }
                        if (launcher)
                          launcher.close();
                      }
                    });
     }
 
+    // Pin / unpin action
+    actions.push({
+                   "icon": item.pinned ? "unpin" : "pin",
+                   "tooltip": I18n.tr(item.pinned ? "common.unpin" : "common.pin"),
+                   "action": function () {
+                     NosdCore.call("clipboard.pin", {
+                       "id": Number(item.clipboardId),
+                       "pinned": !item.pinned
+                     });
+                   }
+                 });
+
     // Delete action
     actions.push({
                    "icon": "trash",
                    "tooltip": I18n.tr("launcher.providers.clipboard-delete"),
                    "action": function () {
-                     deleteItem(item);
+                     root.deleteItem(item);
                    }
                  });
 
@@ -411,36 +436,46 @@ Item {
   }
 
   function canDeleteItem(item) {
-    return item && !!item.clipboardId;
+    return item && item.clipboardId !== undefined && item.clipboardId !== null;
   }
 
   function deleteItem(item) {
-    if (!item || !item.clipboardId)
+    if (!root.canDeleteItem(item))
       return;
-
-    // Set provider state before deletion so refresh works
-    gotResults = false;
-    isWaitingForData = true;
-    lastSearchText = launcher ? launcher.searchText : "";
-
-    // Delete the item
-    ClipboardService.deleteById(String(item.clipboardId));
+    NosdCore.call("clipboard.delete", {
+      "id": Number(item.clipboardId)
+    });
   }
 
-  // Prepare item for display (handles image decoding)
-  function prepareItem(item) {
-    if (item && item.isImage && item.clipboardId) {
-      if (!ClipboardService.getImageData(item.clipboardId)) {
-        ClipboardService.decodeToDataUrl(item.clipboardId, item.mime, null);
+  function copyToClipboard(item) {
+    if (!item || item.clipboardId === undefined || item.clipboardId === null)
+      return;
+    NosdCore.call("clipboard.copy_item", {
+      "id": Number(item.clipboardId)
+    }, function (ok, _result, error) {
+      if (!ok) {
+        Logger.w("ClipboardProvider", "clipboard.copy_item failed: " + (error || "unknown"));
       }
-    }
+    });
   }
 
-  // Get image URL for item (used by delegates)
-  function getImageUrl(item) {
-    if (!item || !item.clipboardId)
-      return "";
-    return ClipboardService.getImageData(item.clipboardId) || "";
+  function pasteFromClipboard(item) {
+    if (!item || item.clipboardId === undefined || item.clipboardId === null)
+      return;
+    const pasteKeys = item.isImage ? ["wtype", "-M", "ctrl", "-k", "v"] : ["wtype", "-M", "ctrl", "-M", "shift", "v"];
+    NosdCore.call("clipboard.copy_item", {
+      "id": Number(item.clipboardId)
+    }, function (ok, _result, error) {
+      if (!ok) {
+        Logger.w("ClipboardProvider", "clipboard.copy_item failed: " + (error || "unknown"));
+        return;
+      }
+      Quickshell.execDetached(pasteKeys);
+    });
+  }
+
+  function wipeAll() {
+    NosdCore.call("clipboard.wipe", {});
   }
 
   // Get preview data for the preview panel
@@ -451,7 +486,16 @@ Item {
       "clipboardId": item.clipboardId,
       "isImage": item.isImage,
       "mime": item.mime,
-      "preview": item.preview
+      "preview": item.preview,
+      "text": item.text || "",
+      "imagePath": item.imagePath || "",
+      "thumbnailPath": item.thumbnailPath || "",
+      "imageWidth": item.imageWidth || 0,
+      "imageHeight": item.imageHeight || 0,
+      "byteLen": item.byteLen || 0,
+      "kind": item.contentType || "text",
+      "timestamp": item.timestamp || 0,
+      "pinned": item.pinned === true
     };
   }
 }

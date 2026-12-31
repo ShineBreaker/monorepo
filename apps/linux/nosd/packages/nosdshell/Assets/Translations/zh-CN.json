@@ -440,7 +440,6 @@
       "keyboard": "键盘",
       "desktop-widget": "桌面挂件",
       "system-monitor": "系统监控",
-      "plugins": "插件",
       "advanced": "高级",
       "system-info": "系统信息"
     },
@@ -500,7 +499,7 @@
       "clipboard-clear-history": "清空剪贴板历史",
       "clipboard-delete": "删除此条记录",
       "clipboard-history-disabled": "剪贴板历史未开启",
-      "clipboard-history-disabled-description": "在设置中开启剪贴板历史，或确认已安装 cliphist",
+      "clipboard-history-disabled-description": "在设置中开启剪贴板历史",
       "clipboard-loading": "正在加载剪贴板历史...",
       "clipboard-search-description": "搜索剪贴板历史",
       "command-description": "运行命令",
@@ -802,8 +801,6 @@
       "bluetooth-auto-connect-label": "自动连接已配对设备",
       "bluetooth-devices-unnamed": "未命名设备不显示。",
       "bluetooth-discoverable": "此页面打开期间，本机可被发现为 <b>{hostName}</b>。",
-      "bluetooth-rssi-polling-interval-label": "轮询间隔",
-      "bluetooth-rssi-polling-label": "蓝牙信号轮询",
       "ethernet-details-view-label": "以太网详情布局",
       "hide-unnamed-devices-label": "隐藏未命名设备",
       "pin-instructions": "请输入设备上显示的配对码（PIN）。",
@@ -1001,8 +998,6 @@
       "settings-clip-smart-icons-label": "按内容类型显示图标",
       "settings-clip-wrap-text-label": "长文本自动换行",
       "settings-clipboard-history-label": "剪贴板历史",
-      "settings-clipboard-watch-image-label": "图像监视命令",
-      "settings-clipboard-watch-text-label": "文本监视命令",
       "settings-custom-launch-prefix-enabled-label": "自定义启动前缀",
       "settings-custom-launch-prefix-label": "自定义启动前缀",
       "settings-density-label": "密度",
@@ -1128,59 +1123,6 @@
       "types-title": "OSD 触发事件",
       "types-volume-description": "当音频输出音量发生变化时显示 OSD。",
       "types-volume-label": "输出音量"
-    },
-    "plugins": {
-      "auto-update": "自动更新插件",
-      "available-no-plugins-label": "没有可用的插件",
-      "check-for-updates": "检查更新",
-      "checking-for-updates": "正在检查更新...",
-      "collision-already-installed": "此插件已安装",
-      "collision-custom-version-exists": "已安装来自「{source}」的自定义版本",
-      "collision-official-version-exists": "此插件的官方版本已安装",
-      "development-disable": "关闭插件热重载（开发模式）",
-      "development-enable": "开启插件热重载（开发模式）",
-      "filter-downloaded": "已下载",
-      "filter-not-downloaded": "未下载",
-      "filter-tags-label": "标签",
-      "hot-reloaded": "已重新加载插件：{name}",
-      "install-error": "安装失败：{error}",
-      "install-success": "成功安装 {plugin}",
-      "installed-no-plugins-label": "未安装插件",
-      "installing": "正在安装 {plugin}...",
-      "notify-updates": "插件更新通知",
-      "open-plugin-page": "打开插件页面",
-      "open-plugins-tab": "打开插件设置",
-      "plugin-settings-title": "{plugin} 设置",
-      "refresh-refreshing": "正在刷新插件列表...",
-      "refresh-tooltip": "刷新可用插件",
-      "settings-error-not-loaded": "插件未加载",
-      "settings-saved": "插件设置已保存",
-      "settings-tooltip": "插件设置",
-      "source-custom": "自定义源",
-      "sources-add-custom": "添加插件源",
-      "sources-add-dialog-error": "无法添加插件源",
-      "sources-add-dialog-name": "仓库名称",
-      "sources-add-dialog-name-placeholder": "我的自定义插件",
-      "sources-add-dialog-success": "插件源添加成功",
-      "sources-add-dialog-title": "添加插件源",
-      "sources-add-dialog-url": "仓库 URL",
-      "sources-remove-tooltip": "移除插件源",
-      "title": "插件",
-      "translations-reloaded": "已重新加载翻译：{name}",
-      "uninstall-dialog-description": "确定要卸载 {plugin} 吗？其插件数据将一并移除。",
-      "uninstall-dialog-title": "卸载插件",
-      "uninstall-error": "卸载失败：{error}",
-      "uninstall-success": "成功卸载 {plugin}",
-      "uninstalling": "正在卸载 {plugin}...",
-      "update-all": "全部更新（{count}）",
-      "update-all-success": "所有插件已成功更新",
-      "update-available": "有插件可更新",
-      "update-available-plural": "有 {count} 个插件可更新",
-      "update-error": "更新插件失败：{plugin}：{error}",
-      "update-pending": "v{current} → v{new} (需要 nosDshell v{required})",
-      "update-success": "已将 {plugin} 更新至 v{version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "正在更新..."
     },
     "region": {
       "title": "地区"
@@ -1376,6 +1318,11 @@
     "month-year-format": "yyyy年M月"
   },
   "toast": {
+    "settings": {
+      "not-saved": "设置未保存",
+      "readonly-description": "settings.json 当前不可写（迁移未完成，或文件由更新的版本写入），改动只在本次会话有效。",
+      "save-failed-description": "写入 settings.json 失败：{error}"
+    },
     "airplane-mode": {
       "title": "飞行模式"
     },
@@ -1385,18 +1332,8 @@
       "low": "电池电量低",
       "low-desc": "电量还剩 {percent}%，请连接电源"
     },
-    "bluetooth": {
-      "connect-failed": "无法连接到设备",
-      "disconnect-failed": "无法断开与设备的连接",
-      "discoverable-change-failed": "无法更改可发现状态",
-      "forget-failed": "无法忘记设备",
-      "pair-failed": "配对设备失败",
-      "state-change-failed": "无法更改蓝牙状态"
-    },
     "clipboard": {
-      "long-text": "长文本",
-      "unavailable": "剪贴板历史不可用",
-      "unavailable-desc": "未安装 cliphist，安装后即可使用剪贴板历史"
+      "long-text": "长文本"
     },
     "custom-command-failed": {
       "description": "命令失败: {command}\\n退出代码: {code}",
@@ -1581,6 +1518,7 @@
     }
   },
   "widgets": {
+    "label-usb-drive": "U 盘",
     "color-picker": {
       "palette-description": "从各种预定义颜色中选择。",
       "palette-label": "调色板",
@@ -1664,11 +1602,7 @@
     "label-wallpaper-selector": "壁纸选择器",
     "label-weather": "天气",
     "label-wi-fi": "Wi-Fi",
-    "label-workspace": "工作区",
-    "label-usb-drive-manager": "U 盘",
-    "label-niri-overview-launcher": "Niri 概览直输搜索",
-    "description-usb-drive-manager": "管理 USB 存储设备：自动检测、一键挂载、查看容量、安全断电弹出及打开文件管理器。",
-    "description-niri-overview-launcher": "在 niri 概览视图下直接打字即可唤出启动器并开始搜索。"
+    "label-workspace": "工作区"
   },
   "wifi": {
     "enterprise": {
@@ -1761,5 +1695,20 @@
       "bar-behavior": "状态栏行为",
       "bar-autohide": "自动隐藏"
     }
+  },
+  "usb-drive": {
+    "empty": "未检测到可移动存储设备",
+    "unavailable": "存储服务不可用",
+    "mount": "挂载",
+    "unmount": "卸载",
+    "eject": "安全弹出",
+    "unmount-all": "全部卸载",
+    "eject-all": "全部弹出",
+    "mounted-count": "{mounted} / {total} 已挂载",
+    "used": "已用 {size}",
+    "free": "剩余 {size}",
+    "mount-failed": "挂载失败",
+    "unmount-failed": "卸载失败",
+    "eject-failed": "弹出失败"
   }
 }

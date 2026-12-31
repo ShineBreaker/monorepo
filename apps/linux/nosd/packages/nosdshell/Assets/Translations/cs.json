@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Vymazat historii schránky",
       "clipboard-delete": "Smazat položku schránky",
       "clipboard-history-disabled": "Historie schránky je vypnuta",
-      "clipboard-history-disabled-description": "Povolte historii schránky v nastavení nebo nainstalujte cliphist",
       "clipboard-loading": "Načítání historie schránky...",
       "clipboard-search-description": "Prohledat historii schránky",
       "command-description": "Spouštět příkazy shellu",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Automaticky připojit spárovaná zařízení",
       "bluetooth-devices-unnamed": "Nepojmenovaná zařízení nejsou zobrazena.",
       "bluetooth-discoverable": "Toto zařízení je viditelné jako <b>{hostName}</b>, dokud je tato záložka nastavení otevřena.",
-      "bluetooth-rssi-polling-interval-label": "Interval dotazování",
-      "bluetooth-rssi-polling-label": "Dotazování na signál Bluetooth",
       "hide-unnamed-devices-label": "Skrýt nepojmenovaná zařízení",
       "pin-instructions": "Zadejte prosím PIN kód zobrazený na vašem zařízení.",
       "title": "Připojení"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Povolit chytré ikony",
       "settings-clip-wrap-text-label": "Zalamovat text schránky",
       "settings-clipboard-history-label": "Povolit historii schránky",
-      "settings-clipboard-watch-image-label": "Příkaz sledování obrázků",
-      "settings-clipboard-watch-text-label": "Příkaz sledování textu",
       "settings-custom-launch-prefix-enabled-label": "Povolit vlastní prefix spouštění",
       "settings-custom-launch-prefix-label": "Vlastní prefix spouštění",
       "settings-density-label": "Hustota",
@@ -973,59 +968,6 @@
       "types-title": "Události spouštějící OSD",
       "types-volume-description": "Zobrazit OSD při změně hlasitosti zvukového výstupu.",
       "types-volume-label": "Výstupní hlasitost"
-    },
-    "plugins": {
-      "auto-update": "Automaticky aktualizovat pluginy",
-      "available-no-plugins-label": "Žádné dostupné pluginy",
-      "check-for-updates": "Zkontrolovat aktualizace",
-      "checking-for-updates": "Kontrola aktualizací...",
-      "collision-already-installed": "Tento plugin je již nainstalován",
-      "collision-custom-version-exists": "Vlastní verze ze zdroje \"{source}\" je již nainstalována",
-      "collision-official-version-exists": "Oficiální verze tohoto pluginu je již nainstalována",
-      "development-disable": "Zakázat vývojový režim pro tento plugin",
-      "development-enable": "Povolit vývojový režim pro tento plugin",
-      "filter-downloaded": "Stažené",
-      "filter-not-downloaded": "Nestažené",
-      "filter-tags-label": "Štítky",
-      "hot-reloaded": "Plugin znovu načten: {name}",
-      "install-error": "Instalace selhala: {error}",
-      "install-success": "Úspěšně nainstalován {plugin}",
-      "installed-no-plugins-label": "Žádné nainstalované pluginy",
-      "installing": "Instalace {plugin}...",
-      "notify-updates": "Oznámení o aktualizacích pluginů",
-      "open-plugin-page": "Otevřít stránku pluginu",
-      "open-plugins-tab": "Otevřít nastavení pluginů",
-      "plugin-settings-title": "Nastavení {plugin}",
-      "refresh-refreshing": "Obnovování seznamu pluginů...",
-      "refresh-tooltip": "Obnovit dostupné pluginy",
-      "settings-error-not-loaded": "Plugin není načten",
-      "settings-saved": "Nastavení pluginu uloženo",
-      "settings-tooltip": "Nastavení pluginu",
-      "source-custom": "Vlastní zdroj",
-      "sources-add-custom": "Přidat vlastní repozitář",
-      "sources-add-dialog-error": "Přidání zdroje pluginu selhalo",
-      "sources-add-dialog-name": "Název repozitáře",
-      "sources-add-dialog-name-placeholder": "Moje vlastní pluginy",
-      "sources-add-dialog-success": "Zdroj pluginu úspěšně přidán",
-      "sources-add-dialog-title": "Přidat zdroj pluginu",
-      "sources-add-dialog-url": "URL repozitáře",
-      "sources-remove-tooltip": "Odebrat zdroj pluginu",
-      "title": "Pluginy",
-      "translations-reloaded": "Překlady znovu načteny: {name}",
-      "uninstall-dialog-description": "Opravdu chcete odinstalovat {plugin}? Tím se odstraní všechna data pluginu.",
-      "uninstall-dialog-title": "Odinstalovat plugin",
-      "uninstall-error": "Odinstalování selhalo: {error}",
-      "uninstall-success": "Úspěšně odinstalován {plugin}",
-      "uninstalling": "Odinstalování {plugin}...",
-      "update-all": "Aktualizovat vše ({count})",
-      "update-all-success": "Všechny pluginy úspěšně aktualizovány",
-      "update-available": "Dostupná nová aktualizace pluginu",
-      "update-available-plural": "Dostupné aktualizace pluginů ({count})",
-      "update-error": "Aktualizace pluginu selhala: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (vyžaduje nosDshell v{required})",
-      "update-success": "Plugin {plugin} aktualizován na v{version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Aktualizování..."
     },
     "region": {
       "title": "Region"
@@ -1201,18 +1143,8 @@
       "low": "Nízký stav baterie",
       "low-desc": "Baterie je na {percent}% – připojte nabíječku"
     },
-    "bluetooth": {
-      "connect-failed": "Připojení k zařízení selhalo",
-      "disconnect-failed": "Odpojení od zařízení selhalo",
-      "discoverable-change-failed": "Změna stavu viditelnosti selhala",
-      "forget-failed": "Zapomenutí zařízení selhalo",
-      "pair-failed": "Párování zařízení selhalo",
-      "state-change-failed": "Změna stavu Bluetooth selhala"
-    },
     "clipboard": {
-      "long-text": "Dlouhý text",
-      "unavailable": "Historie schránky není dostupná",
-      "unavailable-desc": "Aplikace 'cliphist' není nainstalována. Nainstalujte ji pro použití funkcí historie schránky"
+      "long-text": "Dlouhý text"
     },
     "custom-command-failed": {
       "description": "Příkaz selhal: {command}\nKód ukončení: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Bouřka"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Vybírejte z široké škály předdefinovaných barev.",
       "palette-label": "Paleta",
@@ -1468,5 +1401,20 @@
       "poor": "Slabý",
       "weak": "Velmi slabý"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

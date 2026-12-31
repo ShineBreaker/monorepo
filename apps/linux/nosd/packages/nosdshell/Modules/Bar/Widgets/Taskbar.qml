@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -444,20 +445,27 @@ Item {
 
     // First pass: Add all running windows
     try {
-      const total = CompositorService.windows.count || 0;
-      const activeIds = CompositorService.getActiveWorkspaces().map(function (ws) {
-        return ws.id;
-      });
+      const windowsModel = NosdCore.listModel("compositor.windows");
+      const workspacesModel = NosdCore.listModel("compositor.workspaces");
+      const total = windowsModel.count || 0;
+      const activeIds = [];
+      for (let wi = 0; wi < workspacesModel.count; wi++) {
+        const ws = workspacesModel.get(wi);
+        if (ws && ws.isActive === true)
+          activeIds.push(ws.key !== undefined ? String(ws.key) : String(ws.id));
+      }
 
       for (var i = 0; i < total; i++) {
-        var w = CompositorService.windows.get(i);
+        var w = windowsModel.get(i);
         if (!w)
           continue;
         // Unknown output/workspace passes the gate: backends that don't report
         // them must not empty the taskbar (hermes-03: enumerate failures made
         // hideMode:"hidden" drop the whole strip).
         var passOutput = (!onlySameOutput) || (!w.output) || (w.output === screen?.name);
-        var passWorkspace = (!onlyActiveWorkspaces) || (w.workspaceId === undefined || w.workspaceId < 0) || (activeIds.includes(w.workspaceId));
+        const wid = (w.workspaceId === undefined || w.workspaceId === null) ? "" : String(w.workspaceId);
+        const wsUnknown = wid === "" || Number(wid) < 0;
+        var passWorkspace = (!onlyActiveWorkspaces) || wsUnknown || activeIds.includes(wid);
         if (passOutput && passWorkspace) {
           const isPinned = isAppIdPinned(w.appId, pinnedApps);
           runningWindows.push({
@@ -474,10 +482,9 @@ Item {
                                   "title": w.title,
                                   "isFocused": w.isFocused,
                                   "isUrgent": w.isUrgent,
-                                  "fullscreen": w.fullscreen,
+                                  "isFullscreen": w.isFullscreen === true,
                                   "workspaceId": w.workspaceId,
-                                  "output": w.output,
-                                  "handle": w.handle
+                                  "output": w.output
                                 },
                                 "appId": w.appId,
                                 "title": w.title || getAppNameFromDesktopEntry(w.appId)
@@ -527,15 +534,15 @@ Item {
 
     try {
       const app = DesktopEntries.byId(appId);
-      CompositorService.launchDesktopEntry(app);
+      CompositorUi.launchDesktopEntry(app);
     } catch (e) {
       Logger.e("Taskbar", "Failed to launch app: " + e);
     }
   }
 
   // App-item context menu: the same dark arrowed menu the fashion dock uses
-  // (DESIGN §3.1.1). Entries are CompositorService backend windows, not
-  // Toplevels — backendWindows routes focus/close through the service.
+  // (DESIGN §3.1.1). Entries are compositor.windows rows, not
+  // Toplevels — backendWindows routes focus/close through NosdCore RPCs.
   DockMenu {
     id: appMenu
     dockPosition: root.barPosition
@@ -547,15 +554,29 @@ Item {
     hasWindow = combinedModel.length > 0;
   }
 
+  property string _lastFocusedWindowId: ""
+
   Connections {
-    target: CompositorService
-    function onActiveWindowChanged() {
+    target: NosdCore.topic("compositor.state")
+    function onRevChanged() {
+      const focusedId = String(NosdCore.topic("compositor.state").data.focusedWindowId || "");
+      if (focusedId === root._lastFocusedWindowId)
+        return;
+      root._lastFocusedWindowId = focusedId;
       updateCombinedModel();
     }
-    function onWindowListChanged() {
+  }
+
+  Connections {
+    target: NosdCore.topic("compositor.windows")
+    function onRevChanged() {
       updateCombinedModel();
     }
-    function onWorkspaceChanged() {
+  }
+
+  Connections {
+    target: NosdCore.topic("compositor.workspaces")
+    function onRevChanged() {
       updateCombinedModel();
     }
   }
@@ -622,7 +643,9 @@ Item {
           var nextItem = root.combinedModel[nextIndex];
           if (nextItem && nextItem.window) {
             try {
-              CompositorService.focusWindow(nextItem.window);
+              NosdCore.call("compositor.focus_window", {
+                id: nextItem.window.id
+              });
             } catch (error) {
               Logger.e("Taskbar", "Failed to focus window: " + error);
             }
@@ -1163,7 +1186,9 @@ Item {
                 if (isRunning && modelData.window) {
                   // Running app - focus it
                   try {
-                    CompositorService.focusWindow(modelData.window);
+                    NosdCore.call("compositor.focus_window", {
+                      id: modelData.window.id
+                    });
                   } catch (error) {
                     Logger.e("Taskbar", "Failed to activate toplevel: " + error);
                   }

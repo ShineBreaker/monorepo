@@ -80,6 +80,10 @@ ColumnLayout {
       Layout.alignment: Qt.AlignVCenter
       radius: Math.min(Style.radiusWindow, Layout.preferredWidth / 2)
       imagePath: valueCustomIconPath
+      sourceSize: {
+        const px = Math.ceil(Style.fontSizeXL * 2 * (Screen.devicePixelRatio || 1));
+        return Qt.size(px, px);
+      }
       symbolicColor: Colors.onShell
       visible: valueCustomIconPath !== "" && !valueUseDistroLogo
     }
@@ -121,7 +125,7 @@ ColumnLayout {
     id: imagePicker
     title: I18n.tr("bar.control-center.select-custom-icon")
     selectionMode: "files"
-    nameFilters: ImageCacheService.basicImageFilters.concat(["*.svg"])
+    nameFilters: ImagingUi.basicImageFilters.concat(["*.svg"])
     initialPath: Quickshell.env("HOME")
     onAccepted: paths => {
       if (paths.length > 0) {

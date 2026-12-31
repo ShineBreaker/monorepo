@@ -73,20 +73,17 @@ Singleton {
   }
 
   function updatePreppedData() {
-    if (typeof FuzzySort === 'undefined')
-      return;
-
     const list = Array.from(entryList);
     preppedNames = list.map(a => ({
-                                    name: FuzzySort.prepare(`${a.name} `),
+                                    name: `${a.name} `.toLowerCase(),
                                     entry: a
                                   }));
     preppedIcons = list.map(a => ({
-                                    name: FuzzySort.prepare(`${a.icon} `),
+                                    name: `${a.icon} `.toLowerCase(),
                                     entry: a
                                   }));
     preppedIds = list.map(a => ({
-                                  name: FuzzySort.prepare(`${a.id} `),
+                                  name: `${a.id} `.toLowerCase(),
                                   entry: a
                                 }));
   }
@@ -251,8 +248,6 @@ Singleton {
   }
 
   function checkFuzzySearch(str) {
-    if (typeof FuzzySort === 'undefined')
-      return null;
 
     // Check filenames (IDs) first
     if (preppedIds.length > 0) {
@@ -306,14 +301,44 @@ Singleton {
   function fuzzyQuery(search, preppedData) {
     if (!search || !preppedData || preppedData.length === 0)
       return [];
-    // Callers only use the best match; sorting the full entry set for it is
-    // wasted work on the fallback path (FuzzySort keeps a bounded top-k heap,
-    // so the first result is identical with or without the limit).
-    return FuzzySort.go(search, preppedData, {
-                          all: true,
-                          key: "name",
-                          limit: 1
-                        }).map(r => r.obj.entry);
+    const needle = String(search).toLowerCase();
+    let best = null;
+    let bestScore = -1;
+    for (let i = 0; i < preppedData.length; i++) {
+      const item = preppedData[i];
+      const name = item.name || "";
+      let score = -1;
+      if (name === needle) {
+        score = 1000;
+      } else if (name.startsWith(needle)) {
+        score = 800 - name.length;
+      } else {
+        const idx = name.indexOf(needle);
+        if (idx >= 0) {
+          score = 500 - Math.min(idx, 100) - (name.length - idx) * 0.1;
+        } else {
+          let pos = 0;
+          let gaps = 0;
+          let matched = true;
+          for (let k = 0; k < needle.length; k++) {
+            const found = name.indexOf(needle[k], pos);
+            if (found < 0) {
+              matched = false;
+              break;
+            }
+            gaps += found - pos;
+            pos = found + 1;
+          }
+          if (matched)
+            score = 100 - gaps;
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = item.entry;
+      }
+    }
+    return best ? [best] : [];
   }
 
   // Resolve a themed status icon for the efficient taskbar: try the

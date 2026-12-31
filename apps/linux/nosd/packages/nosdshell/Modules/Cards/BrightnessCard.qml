@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -12,41 +13,33 @@ NBox {
   Layout.fillWidth: true
   clip: true
 
+  readonly property var brightnessState: NosdCore.topic("hardware.brightness").data
+  readonly property int brightnessRev: NosdCore.topic("hardware.brightness").rev
   // Get the primary monitor (first screen)
-  readonly property var brightnessMonitor: {
-    if (Quickshell.screens.length > 0) {
-      return BrightnessService.getMonitorForScreen(Quickshell.screens[0]);
-    }
-    return null;
+  readonly property string screenName: Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""
+  readonly property var brightnessDevice: {
+    const rev = root.brightnessRev;
+    if (rev < 0 || root.screenName === "")
+      return null;
+    return HardwareUi.brightnessDeviceForScreen(NosdCore.listModel("hardware.brightness"), root.brightnessState, root.screenName, Settings.data.brightness.backlightDeviceMappings, Settings.data.brightness.enableDdcSupport);
   }
 
-  property real localBrightness: 0
+  property real localBrightness: brightnessDevice ? (brightnessDevice.brightness || 0) : 0
   property bool localBrightnessChanging: false
 
-  Component.onCompleted: {
-    if (brightnessMonitor) {
-      localBrightness = brightnessMonitor.brightness || 0;
-    }
+  onBrightnessDeviceChanged: {
+    if (brightnessDevice && !localBrightnessChanging)
+      localBrightness = brightnessDevice.brightness || 0;
   }
 
   // Update local brightness when monitor changes
   Connections {
-    target: BrightnessService
-    function onMonitorBrightnessChanged(monitor, newBrightness) {
-      if (monitor === brightnessMonitor && !localBrightnessChanging) {
-        localBrightness = newBrightness;
-      }
-    }
-  }
-
-  // Update local brightness when monitor's brightness property changes
-  Connections {
-    target: brightnessMonitor
-    ignoreUnknownSignals: true
-    function onBrightnessUpdated() {
-      if (brightnessMonitor && !localBrightnessChanging) {
-        localBrightness = brightnessMonitor.brightness || 0;
-      }
+    target: NosdCore.topic("hardware.brightness")
+    function onRevChanged() {
+      Qt.callLater(() => {
+        if (root.brightnessDevice && !root.localBrightnessChanging)
+          root.localBrightness = root.brightnessDevice.brightness || 0;
+      });
     }
   }
 
@@ -57,8 +50,11 @@ NBox {
     running: false
     repeat: false
     onTriggered: {
-      if (brightnessMonitor && Math.abs(localBrightness - brightnessMonitor.brightness) > 0.009) {
-        brightnessMonitor.setBrightness(localBrightness);
+      if (root.brightnessDevice && Math.abs(root.localBrightness - root.brightnessDevice.brightness) > 0.009) {
+        NosdCore.call("hardware.set_brightness", {
+          "value": root.localBrightness,
+          "device": root.brightnessDevice.device
+        });
       }
     }
   }
@@ -73,8 +69,8 @@ NBox {
       spacing: Style.marginXXS
       Layout.fillWidth: true
       Layout.preferredWidth: 0
-      opacity: brightnessMonitor && brightnessMonitor.brightnessControlAvailable ? 1.0 : 0.5
-      enabled: brightnessMonitor && brightnessMonitor.brightnessControlAvailable
+      opacity: brightnessDevice ? 1.0 : 0.5
+      enabled: brightnessDevice !== null
 
       // Brightness Header
       RowLayout {
@@ -83,9 +79,9 @@ NBox {
 
         NIconButton {
           icon: {
-            if (!brightnessMonitor)
+            if (!root.brightnessDevice)
               return "brightness-low";
-            const brightness = brightnessMonitor.brightness || 0;
+            const brightness = root.brightnessDevice.brightness || 0;
             if (brightness <= 0.001)
               return "sun-off";
             return brightness <= 0.5 ? "brightness-low" : "brightness-high";
@@ -98,7 +94,7 @@ NBox {
         }
 
         NText {
-          text: brightnessMonitor ? I18n.tr("common.brightness") : "No display"
+          text: root.brightnessDevice ? I18n.tr("common.brightness") : "No display"
           pointSize: Style.fontSizeXS
           color: Colors.mOnSurfaceVariant
           elide: Text.ElideRight
@@ -108,10 +104,10 @@ NBox {
 
         NText {
           numeric: true
-          text: brightnessMonitor ? Math.round(localBrightness * 100) + "%" : "N/A"
+          text: root.brightnessDevice ? Math.round(localBrightness * 100) + "%" : "N/A"
           pointSize: Style.fontSizeXS
           color: Colors.mOnSurfaceVariant
-          opacity: brightnessMonitor && brightnessMonitor.brightnessControlAvailable ? 1.0 : 0.5
+          opacity: root.brightnessDevice ? 1.0 : 0.5
         }
       }
 
@@ -139,7 +135,7 @@ NBox {
           propagateComposedEvents: true
 
           onWheel: wheel => {
-                     if (!brightnessSlider.enabled || !brightnessMonitor || !brightnessMonitor.brightnessControlAvailable) {
+                     if (!brightnessSlider.enabled || !root.brightnessDevice) {
                        wheel.accepted = false;
                        return;
                      }

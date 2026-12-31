@@ -10,6 +10,42 @@
 
 ## [Unreleased]
 
+nosDshell 现由 Quickshell 和 Safe Rust 守护进程 `nosd-daemon` 协作，借助 Qt6 桥 `Nosd.Core 1.0` 同步状态。支持 Niri 和 Sway，原来的两个随附插件改为内置功能。
+
+---
+
+### 变更
+
+- **Safe Rust 内核与 Qt 桥**：新增零依赖 RFC 8949 CBOR 协议库 `nosd-protocol` 与统一守护进程 `nosd-daemon`（13 个原生域 + `nosdctl` 诊断 CLI + `theme`/helper 子命令），全线 `#![forbid(unsafe_code)]`；新增 Qt6 C++20 QML 插件 `Nosd.Core 1.0`（`NosdCore.topic` / `listModel` / `call`），QML 直接绑定原生状态与增量列表模型。
+- **原生系统服务**：Wi-Fi/VPN 改由 NetworkManager D-Bus 原生交互，蓝牙改由 BlueZ D-Bus 原生交互，合成器收敛为 Niri + Sway 原生状态机；系统监控、硬件/电源/存储、日历（EDS/Khal）、天气、字体、通知、剪贴板历史（Wayland data-control）与音频频谱（Pulse）均由 `nosd-daemon` 原生域提供。
+- **成像、搜索与主题**：壁纸索引、缩略图/预模糊缓存、通知图标缓存、应用/设置/Emoji 搜索、配色提取与模板渲染（`theme.render_templates`）全部在 daemon 进程内完成，不再 fork 外部图像/搜索/主题工具。
+- **配置迁移与国际化**：原 QML 设置迁移链（v27–v87）迁至 `rust/crates/nosd-daemon/src/config/migrations.rs`，配置由 daemon 原子写入并通过 inotify 监听，已加载的兼容版本在断连期间可以本地保存；i18n 翻译包由 daemon 提供。
+- **QML 渲染层瘦身**：主屏面板懒加载并在关闭后卸载重型面板；多处动态列表改用 `ListView` / `GridView`，部分直绑 `NosdListModel`；空闲 FBO 层门控与 `Image.sourceSize` 有界化；`IconsTabler.qml` 从 6,206 行（209 KB）裁剪到 615 行（19 KB），`lint.sh` 覆盖文件从 489+ 降到 414。
+
+### 修复
+
+- 剪贴板历史默认关闭，显式复制不再绕过开关。启动器首次打开前和重连后均同步设置（`47dbef80`）。
+- 迁移失败和未来版本保护原文件；断连保存不会用旧快照覆盖后续修改（`eaaf9426`、`d157cad7`、`6c39ff67`）。
+- Qt 桥先更新列表和标量，再通知任务栏等观察者；重连时接受相同版本号的新快照（`94a37573`）。
+- 回收异步启动的会话命令，报告主题钩子的非零退出状态（`18658f80`）。
+
+### 性能
+
+- 配置、合成器和订阅监听改为阻塞等待事件；取消周期性的音量查询、媒体选源和回收站命令（`412b9b92`、`e2e9a72a`、`d9c05a25`、`e109be68`、`c0f68196`）。
+- 基准新增进程树内存和同脚本跨检出对照（`7c549267`）。隔离无头 Sway 下整树 RSS 中位数下降 53.7%，启动和启动器切换耗时分别下降 10.3% 和 14.5%。旧版在无系统总线时反复重启网络监控，不能据此推算日常桌面的 CPU 收益。详见[计划复核 §8](../../../../../docs/nosd/shell/plans/rust-core-100x-plan.md)。
+
+### 移除
+
+- 删除 Noctalia 第三方插件框架（`Services/Plugins/`、`Assets/Plugins/` 及设置页插件子页），内置 `UsbDrive` 取代原 `usb-drive-manager` 插件。
+- 删除 `Services/System/ProgramCheckerService.qml`，外部程序探测迁入 `nosd-daemon` 的 `hardware.host`。
+- 删除旧独立工具包 `tools/nosd-blur`、`tools/nosd-helpers`、`tools/nosd-theme`，能力并入 `nosd-daemon` 与 `bridge/`。
+- 删除 `Commons/Migrations/` QML 迁移目录与迁移注册表，统一由 Rust 迁移承载；移除旧合成器（Hyprland/Labwc/Mango 等）后端与模板。
+- 设置项移除与迁移清单见 `docs/nosd/shell/DESIGN.md` §6.1。
+
+### 验证
+
+- Rust 工作区 360 项通过；默认忽略的 Pulse 握手用例在私有音频服务中单独通过。Qt 桥 CTest 4/4，QML 全量 lint 414 文件、0 错误。修复 Guix 测试环境的桥导入和并发用例互相覆盖配置目录的问题（`7b522912`、`80e3a659`）。
+
 ## [1.8.4] - 2026-12-27
 
 补齐本机已安装的可自定义主题软件的内置模板，并按官方接口修正 Flea 与 Emacs：Flea 的配色/界面配方改走官方读取路径与键名，Emacs 主题统一落到 `$XDG_CONFIG_HOME/emacs/theme/`；新增 Guix Center、bot-glance、Alma、Pi Agent、GitUI、fish 与 Atuin 模板，社区目录同步本机探测规则，并补上 Alma 的 REST 主题落地。
@@ -188,7 +224,7 @@ Kvantum 主题改用上游形状，本仓只负责把调色板注入模板。
 
 - Kvantum 模板换成由上游 KvLibadwaita 草稿版生成的
   `kvantum-kvlibadwaita.{svg,kvconfig}`；主题名与上游一致，
-  `TemplateRegistry` 输出改为 `~/.config/Kvantum/<上游主题名>/`。
+  `ThemeCatalog` 输出改为 `~/.config/Kvantum/<上游主题名>/`。
 - 分发包 `nosd-kvantum-theme` 同步为上游 src 原样（GPL-3.0-only）。
 - `check-tokens` 不再校验 Kvantum 控件几何（形状不由本仓控制），
   保留 `[GeneralColors]` 与 SVG 良构检查。

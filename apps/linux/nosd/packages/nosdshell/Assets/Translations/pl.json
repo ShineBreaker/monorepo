@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Wyczyść historię schowka",
       "clipboard-delete": "Usuń wpis ze schowka",
       "clipboard-history-disabled": "Historia schowka wyłączona",
-      "clipboard-history-disabled-description": "Włącz historię schowka w ustawieniach lub zainstaluj cliphist",
       "clipboard-loading": "Ładowanie historii schowka...",
       "clipboard-search-description": "Szukaj w historii schowka",
       "command-description": "Uruchamiaj polecenia powłoki",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Automatyczne łączenie sparowanych urządzeń",
       "bluetooth-devices-unnamed": "Nienazwane urządzenia nie są wyświetlane.",
       "bluetooth-discoverable": "To urządzenie jest wykrywalne jako <b>{hostName}</b>, dopóki ta zakładka ustawień jest otwarta.",
-      "bluetooth-rssi-polling-interval-label": "Interwał odpytywania",
-      "bluetooth-rssi-polling-label": "Odpytywanie sygnału Bluetooth",
       "hide-unnamed-devices-label": "Ukryj nienazwane urządzenia",
       "pin-instructions": "Wprowadź kod PIN wyświetlony na Twoim urządzeniu.",
       "title": "Połączenia"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Włącz inteligentne ikony",
       "settings-clip-wrap-text-label": "Zawijaj tekst ze schowka",
       "settings-clipboard-history-label": "Włącz historię schowka",
-      "settings-clipboard-watch-image-label": "Polecenie Monitorowania Obrazów",
-      "settings-clipboard-watch-text-label": "Polecenie monitorowania tekstu",
       "settings-custom-launch-prefix-enabled-label": "Włącz własny prefiks",
       "settings-custom-launch-prefix-label": "Własny prefiks uruchamiania",
       "settings-density-label": "Gęstość",
@@ -973,59 +968,6 @@
       "types-title": "Zdarzenia wyzwalające OSD",
       "types-volume-description": "Pokazuj OSD podczas zmiany głośności wyjścia audio.",
       "types-volume-label": "Głośność wyjściowa"
-    },
-    "plugins": {
-      "auto-update": "Automatyczna aktualizacja wtyczek",
-      "available-no-plugins-label": "Brak dostępnych wtyczek",
-      "check-for-updates": "Sprawdź aktualizacje",
-      "checking-for-updates": "Sprawdzanie aktualizacji...",
-      "collision-already-installed": "Ta wtyczka jest już zainstalowana",
-      "collision-custom-version-exists": "Niestandardowa wersja z \"{source}\" jest już zainstalowana",
-      "collision-official-version-exists": "Oficjalna wersja tej wtyczki jest już zainstalowana",
-      "development-disable": "Wyłącz tryb deweloperski dla tej wtyczki",
-      "development-enable": "Włącz tryb deweloperski dla tej wtyczki.",
-      "filter-downloaded": "Pobrane",
-      "filter-not-downloaded": "Niepobrane",
-      "filter-tags-label": "Tagi",
-      "hot-reloaded": "Przeładowano wtyczkę: {name}",
-      "install-error": "Błąd instalacji: {error}",
-      "install-success": "Pomyślnie zainstalowano {plugin}",
-      "installed-no-plugins-label": "Brak zainstalowanych wtyczek",
-      "installing": "Instalowanie {plugin}...",
-      "notify-updates": "Powiadomienia o aktualizacjach wtyczek",
-      "open-plugin-page": "Otwórz stronę wtyczki",
-      "open-plugins-tab": "Otwórz ustawienia wtyczek",
-      "plugin-settings-title": "Ustawienia {plugin}",
-      "refresh-refreshing": "Odświeżanie listy wtyczek...",
-      "refresh-tooltip": "Odśwież dostępne wtyczki",
-      "settings-error-not-loaded": "Wtyczka nie została załadowana",
-      "settings-saved": "Ustawienia wtyczki zapisane",
-      "settings-tooltip": "Ustawienia wtyczki",
-      "source-custom": "Źródło niestandardowe",
-      "sources-add-custom": "Dodaj własne repozytorium",
-      "sources-add-dialog-error": "Nie udało się dodać źródła wtyczek",
-      "sources-add-dialog-name": "Nazwa repozytorium",
-      "sources-add-dialog-name-placeholder": "Moje własne wtyczki",
-      "sources-add-dialog-success": "Źródło wtyczek dodane pomyślnie",
-      "sources-add-dialog-title": "Dodaj źródło wtyczek",
-      "sources-add-dialog-url": "Adres URL repozytorium",
-      "sources-remove-tooltip": "Usuń źródło wtyczek",
-      "title": "Wtyczki",
-      "translations-reloaded": "Przeładowano tłumaczenia: {name}",
-      "uninstall-dialog-description": "Czy na pewno chcesz odinstalować {plugin}? Spowoduje to usunięcie wszystkich danych wtyczki.",
-      "uninstall-dialog-title": "Odinstaluj wtyczkę",
-      "uninstall-error": "Błąd odinstalowywania: {error}",
-      "uninstall-success": "Pomyślnie odinstalowano {plugin}",
-      "uninstalling": "Odinstalowywanie {plugin}...",
-      "update-all": "Aktualizuj wszystkie ({count})",
-      "update-all-success": "Wszystkie wtyczki zaktualizowane pomyślnie",
-      "update-available": "Dostępna nowa aktualizacja wtyczki",
-      "update-available-plural": "Dostępne nowe aktualizacje wtyczek ({count})",
-      "update-error": "Błąd aktualizacji wtyczki {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (wymaga Noctalii v{required})",
-      "update-success": "Zaktualizowano {plugin} do v{version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Aktualizowanie {plugin}..."
     },
     "region": {
       "title": "Region"
@@ -1201,18 +1143,8 @@
       "low": "Słaba bateria",
       "low-desc": "Bateria naładowana w {percent}% — proszę podłączyć ładowarkę"
     },
-    "bluetooth": {
-      "connect-failed": "Nie udało się połączyć z urządzeniem",
-      "disconnect-failed": "Nie udało się rozłączyć z urządzeniem",
-      "discoverable-change-failed": "Nie udało się zmienić stanu wykrywalności",
-      "forget-failed": "Nie udało się zapomnieć urządzenia",
-      "pair-failed": "Nie udało się sparować urządzenia",
-      "state-change-failed": "Nie udało się zmienić stanu Bluetooth"
-    },
     "clipboard": {
-      "long-text": "Długi tekst",
-      "unavailable": "Historia schowka niedostępna",
-      "unavailable-desc": "Aplikacja 'cliphist' nie jest zainstalowana. Zainstaluj ją, aby korzystać z historii schowka"
+      "long-text": "Długi tekst"
     },
     "custom-command-failed": {
       "description": "Polecenie nie powiodło się: {command}\\nKod wyjścia: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Burza"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Wybierz z szerokiej gamy predefiniowanych kolorów.",
       "palette-label": "Paleta",
@@ -1468,5 +1401,20 @@
       "poor": "Zły",
       "weak": "Słaby"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

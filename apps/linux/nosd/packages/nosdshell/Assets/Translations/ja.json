@@ -456,7 +456,6 @@
       "clipboard-clear-history": "クリップボード履歴を消去",
       "clipboard-delete": "クリップボードの項目を削除",
       "clipboard-history-disabled": "クリップボード履歴は無効です",
-      "clipboard-history-disabled-description": "設定で履歴を有効にするか、cliphist をインストールしてください",
       "clipboard-loading": "クリップボード履歴を読み込み中...",
       "clipboard-search-description": "クリップボード履歴を検索",
       "command-description": "シェルコマンドを実行する",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "ペアリング済みデバイスを自動接続",
       "bluetooth-devices-unnamed": "名前のないデバイスは表示されません。",
       "bluetooth-discoverable": "このデバイスは、この設定タブが開いている間、<b>{hostName}</b> として検出可能です。",
-      "bluetooth-rssi-polling-interval-label": "ポーリング間隔",
-      "bluetooth-rssi-polling-label": "Bluetooth信号ポーリング",
       "hide-unnamed-devices-label": "名前のないデバイスを非表示にする",
       "pin-instructions": "デバイスに表示されているPINコードを入力してください。",
       "title": "接続"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "スマートアイコンを有効にする",
       "settings-clip-wrap-text-label": "クリップボードのテキストを折り返す",
       "settings-clipboard-history-label": "クリップボード履歴を有効化",
-      "settings-clipboard-watch-image-label": "画像監視コマンド",
-      "settings-clipboard-watch-text-label": "テキスト監視コマンド",
       "settings-custom-launch-prefix-enabled-label": "カスタム起動プレフィックスを有効化",
       "settings-custom-launch-prefix-label": "カスタム起動プレフィックス",
       "settings-density-label": "密度",
@@ -973,59 +968,6 @@
       "types-title": "OSD のトリガーイベント",
       "types-volume-description": "出力音量が変更された時に OSD を表示します。",
       "types-volume-label": "出力音量"
-    },
-    "plugins": {
-      "auto-update": "プラグインを自動更新",
-      "available-no-plugins-label": "利用可能なプラグインはありません",
-      "check-for-updates": "アップデートを確認",
-      "checking-for-updates": "アップデートを確認しています...",
-      "collision-already-installed": "このプラグインはすでにインストールされています",
-      "collision-custom-version-exists": "「{source}」 発 の カスタム版 は 既に インストール されています",
-      "collision-official-version-exists": "このプラグインの公式バージョンはすでにインストールされています",
-      "development-disable": "このプラグインの開発者モードを無効にする",
-      "development-enable": "このプラグインの開発モードを有効にする。",
-      "filter-downloaded": "ダウンロード済み",
-      "filter-not-downloaded": "未ダウンロード",
-      "filter-tags-label": "タグ",
-      "hot-reloaded": "プラグインをリロードしました：{name}",
-      "install-error": "インストールに失敗しました：{error}",
-      "install-success": "{plugin} をインストールしました",
-      "installed-no-plugins-label": "インストールされているプラグインはありません",
-      "installing": "{plugin} をインストール中...",
-      "notify-updates": "プラグインの更新通知",
-      "open-plugin-page": "プラグインページを開く",
-      "open-plugins-tab": "プラグイン設定を開く",
-      "plugin-settings-title": "{plugin} の設定",
-      "refresh-refreshing": "プラグインリストを更新中...",
-      "refresh-tooltip": "利用可能なプラグインを更新",
-      "settings-error-not-loaded": "プラグインは読み込まれていません",
-      "settings-saved": "プラグイン設定を保存しました",
-      "settings-tooltip": "プラグイン設定",
-      "source-custom": "カスタムソース",
-      "sources-add-custom": "カスタムリポジトリを追加",
-      "sources-add-dialog-error": "プラグインソースの追加に失敗しました",
-      "sources-add-dialog-name": "リポジトリ名",
-      "sources-add-dialog-name-placeholder": "マイカスタムプラグイン",
-      "sources-add-dialog-success": "プラグインソースを追加しました",
-      "sources-add-dialog-title": "プラグインソースを追加",
-      "sources-add-dialog-url": "リポジトリの URL",
-      "sources-remove-tooltip": "プラグインソースを削除",
-      "title": "プラグイン",
-      "translations-reloaded": "翻訳をリロードしました：{name}",
-      "uninstall-dialog-description": "本当に {plugin} をアンインストールしますか？すべてのプラグインデータが削除されます。",
-      "uninstall-dialog-title": "プラグインのアンインストール",
-      "uninstall-error": "アンインストールに失敗しました：{error}",
-      "uninstall-success": "{plugin} をアンインストールしました",
-      "uninstalling": "{plugin} をアンインストール中...",
-      "update-all": "すべてアップデート ({count})",
-      "update-all-success": "すべてのプラグインをアップデートしました",
-      "update-available": "新しいプラグインアップデートがあります",
-      "update-available-plural": "新しいプラグインアップデートがあります（{count}個）",
-      "update-error": "プラグインのアップデートに失敗しました：{plugin}：{error}",
-      "update-pending": "v{current} → v{new} (nosDshell v{required}が必要です)",
-      "update-success": "{plugin} を v{version} にアップデートしました",
-      "update-version": "v{current} → v{new}",
-      "updating": "更新中..."
     },
     "region": {
       "title": "地域"
@@ -1201,18 +1143,8 @@
       "low": "バッテリー残量低下",
       "low-desc": "バッテリー残量 {percent}% — 充電器を接続してください"
     },
-    "bluetooth": {
-      "connect-failed": "デバイスに接続できませんでした",
-      "disconnect-failed": "デバイスから切断できませんでした",
-      "discoverable-change-failed": "検出可能な状態の変更に失敗しました",
-      "forget-failed": "デバイスの削除に失敗しました",
-      "pair-failed": "デバイスのペアリングに失敗しました",
-      "state-change-failed": "Bluetoothの状態変更に失敗しました"
-    },
     "clipboard": {
-      "long-text": "長いテキスト",
-      "unavailable": "クリップボード履歴を利用できません",
-      "unavailable-desc": "cliphist がインストールされていません。クリップボード履歴機能を使用するにはインストールしてください"
+      "long-text": "長いテキスト"
     },
     "custom-command-failed": {
       "description": "コマンドが失敗しました: {command}\\n終了コード: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "雷雨"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "豊富なプリセットカラーから選択します。",
       "palette-label": "パレット",
@@ -1468,5 +1401,20 @@
       "poor": "不良",
       "weak": "弱い"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

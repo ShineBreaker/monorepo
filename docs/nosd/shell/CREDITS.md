@@ -14,25 +14,29 @@ nosDshell builds on the following projects and assets.
 
 ## Runtime dependencies
 
-Every external CLI tool is optional. When a tool is not installed, only the feature that uses it is disabled.
+Every external tool is optional. When a tool is not installed, only the feature that uses it is disabled.
 
 ### System integration
 
-- [brightnessctl](https://github.com/Hummer12007/brightnessctl): internal display backlight control
 - [ddcutil](https://www.ddcutil.com/): external monitor brightness control over DDC/CI
 - [wlsunset](https://sr.ht/~kennylevinsen/wlsunset/): night light color temperature filter
-- [wl-clipboard](https://github.com/bugaevc/wl-clipboard): Wayland clipboard read and write utilities
-- [power-profiles-daemon](https://gitlab.freedesktop.org/upower/power-profiles-daemon): system power profile switching
-- [udisks](https://github.com/storaged-project/udisks): removable drive mounting and power-off (`udisksctl`) for the built-in USB drive manager plugin
-
-### Media and audio
-
-- [Cava](https://github.com/karlstav/cava): real-time audio spectrum analysis for media cards and visualizer widgets
+- [power-profiles-daemon](https://gitlab.freedesktop.org/upower/power-profiles-daemon): system power profile switching (D-Bus service)
+- [udisks](https://github.com/storaged-project/udisks): removable drive mounting and power-off over D-Bus (UDisks2 service) for the built-in USB drive manager
 
 ### Utilities
 
-- [cliphist](https://github.com/sentriz/cliphist): Wayland clipboard history storage
 - [fastfetch](https://github.com/fastfetch-cli/fastfetch): hardware and OS summary on the About page
+- [khal](https://github.com/pimutils/khal): Khal calendar backend for the calendar domain
+
+### Historical tools
+
+nosDshell used to shell out to these CLIs. Their work now happens in `nosd-daemon`'s native domains, so they stay credited for the earlier integration instead of being listed as current dependencies.
+
+- [brightnessctl](https://github.com/Hummer12007/brightnessctl): internal display backlight control — now read from sysfs in the daemon's hardware domain
+- [wl-clipboard](https://github.com/bugaevc/wl-clipboard): Wayland clipboard read and write utilities — replaced by the native Wayland data-control clipboard
+- [cliphist](https://github.com/sentriz/cliphist): Wayland clipboard history storage — now the daemon's clipboard domain
+- [Cava](https://github.com/karlstav/cava): real-time audio spectrum analysis — replaced by the native Pulse spectrum engine
+- `udisksctl` CLI: the USB drive manager now talks to UDisks2 over D-Bus
 
 ## Icons
 
@@ -48,7 +52,8 @@ Every external CLI tool is optional. When a tool is not installed, only the feat
 ## Thanks
 
 - The Wayland community.
-- The Niri, Hyprland, Sway, Scroll, Labwc, and MangoWC teams whose compositors nosDshell supports.
+- The Niri and Sway teams, whose compositors nosDshell supports.
+- Historically nosDshell also worked with Hyprland, Scroll, Labwc, and MangoWC; thanks to their teams as well.
 - Everyone who contributed to Noctalia and GXDE-OS.
 
 ## License

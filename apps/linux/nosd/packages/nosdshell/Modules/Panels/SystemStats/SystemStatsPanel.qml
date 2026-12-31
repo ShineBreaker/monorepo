@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -13,8 +14,36 @@ SmartPanel {
 
   dimsBackground: false
 
-  Component.onCompleted: SystemStatService.registerComponent("panel-systemstats")
-  Component.onDestruction: SystemStatService.unregisterComponent("panel-systemstats")
+  // 面板真正可见（isPanelVisible）时才订阅 sysstat，关闭/hide 即释放订阅；
+  // 每个实例独立声明，多个屏幕不再共享固定 key。
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property real cpuUsage: root.sysstat.cpuUsage || 0
+  readonly property string cpuFreq: root.sysstat.cpuFreq || "0.0GHz"
+  readonly property real cpuTemp: root.sysstat.cpuTemp || 0
+  readonly property real memPercent: root.sysstat.memPercent || 0
+  readonly property real memGb: root.sysstat.memGb || 0
+  readonly property real swapGb: root.sysstat.swapGb || 0
+  readonly property real swapTotalGb: root.sysstat.swapTotalGb || 0
+  readonly property real gpuTemp: root.sysstat.gpuTemp || 0
+  readonly property bool gpuAvailable: root.sysstat.gpuAvailable === true
+  readonly property real loadAvg1: root.sysstat.loadAvg1 || 0
+  readonly property real loadAvg5: root.sysstat.loadAvg5 || 0
+  readonly property real loadAvg15: root.sysstat.loadAvg15 || 0
+  readonly property int nproc: root.sysstat.nproc || 0
+  readonly property real rxSpeed: root.sysstat.rxSpeed || 0
+  readonly property real txSpeed: root.sysstat.txSpeed || 0
+  readonly property var diskPercents: root.sysstat.diskPercents || ({})
+  readonly property var diskUsedGb: root.sysstat.diskUsedGb || ({})
+  readonly property var diskSizeGb: root.sysstat.diskSizeGb || ({})
+  readonly property NosdRingSeries rxSeries: NosdCore.ringSeries("sysstat.net_rx_history")
+  readonly property NosdRingSeries txSeries: NosdCore.ringSeries("sysstat.net_tx_history")
+  readonly property real rxMaxSpeed: Math.max(root.rxSeries.count > 0 ? root.rxSeries.max : 0, 1000000)
+  readonly property real txMaxSpeed: Math.max(root.txSeries.count > 0 ? root.txSeries.max : 0, 512000)
+
+  NosdSubscription {
+    topics: ["sysstat", "sysstat.net_rx_history", "sysstat.net_tx_history"]
+    active: root.isPanelVisible
+  }
 
   preferredWidth: Math.round(300 * Style.uiScaleRatio)
 
@@ -51,51 +80,51 @@ SmartPanel {
 
         StatRow {
           label: I18n.tr("system-monitor.cpu-usage")
-          value: `${Math.round(SystemStatService.cpuUsage)}% (${SystemStatService.cpuFreq.replace(/[^0-9.]/g, "")} GHz)`
-          gaugeRatio: SystemStatService.cpuUsage / 100
+          value: `${Math.round(root.cpuUsage)}% (${root.cpuFreq.replace(/[^0-9.]/g, "")} GHz)`
+          gaugeRatio: root.cpuUsage / 100
         }
 
         StatRow {
           label: I18n.tr("system-monitor.cpu-temp")
-          value: `${Math.round(SystemStatService.cpuTemp)}°C`
-          gaugeRatio: Math.min(SystemStatService.cpuTemp / 100, 1)
-          visible: SystemStatService.cpuTemp > 0
+          value: `${Math.round(root.cpuTemp)}°C`
+          gaugeRatio: Math.min(root.cpuTemp / 100, 1)
+          visible: root.cpuTemp > 0
         }
 
         StatRow {
           label: I18n.tr("common.memory")
-          value: `${Math.round(SystemStatService.memPercent)}% (${(SystemStatService.memGb).toFixed(1)} GiB)`
-          gaugeRatio: SystemStatService.memPercent / 100
+          value: `${Math.round(root.memPercent)}% (${root.memGb.toFixed(1)} GiB)`
+          gaugeRatio: root.memPercent / 100
         }
 
         StatRow {
           label: I18n.tr("bar.system-monitor.swap-usage-label")
-          value: `${(SystemStatService.swapGb).toFixed(1)} / ${(SystemStatService.swapTotalGb).toFixed(1)} GiB`
-          gaugeRatio: SystemStatService.swapTotalGb > 0 ? SystemStatService.swapGb / SystemStatService.swapTotalGb : 0
-          visible: SystemStatService.swapTotalGb > 0
+          value: `${root.swapGb.toFixed(1)} / ${root.swapTotalGb.toFixed(1)} GiB`
+          gaugeRatio: root.swapTotalGb > 0 ? root.swapGb / root.swapTotalGb : 0
+          visible: root.swapTotalGb > 0
         }
 
         StatRow {
           label: I18n.tr("system-monitor.gpu-temp")
-          value: `${Math.round(SystemStatService.gpuTemp)}°C`
-          visible: SystemStatService.gpuAvailable
+          value: `${Math.round(root.gpuTemp)}°C`
+          visible: root.gpuAvailable
         }
 
         StatRow {
           label: I18n.tr("system-monitor.load-average")
-          value: `${SystemStatService.loadAvg1.toFixed(2)} • ${SystemStatService.loadAvg5.toFixed(2)} • ${SystemStatService.loadAvg15.toFixed(2)}`
-          visible: SystemStatService.nproc > 0
+          value: `${root.loadAvg1.toFixed(2)} • ${root.loadAvg5.toFixed(2)} • ${root.loadAvg15.toFixed(2)}`
+          visible: root.nproc > 0
         }
 
         StatRow {
           label: I18n.tr("system-monitor.disk")
           value: {
-            const usedGb = SystemStatService.diskUsedGb[panelContent.diskPath] || 0;
-            const sizeGb = SystemStatService.diskSizeGb[panelContent.diskPath] || 0;
-            const percent = SystemStatService.diskPercents[panelContent.diskPath] || 0;
+            const usedGb = root.diskUsedGb[panelContent.diskPath] || 0;
+            const sizeGb = root.diskSizeGb[panelContent.diskPath] || 0;
+            const percent = root.diskPercents[panelContent.diskPath] || 0;
             return `${percent}% (${usedGb.toFixed(1)} / ${sizeGb.toFixed(1)} GB)`;
           }
-          gaugeRatio: (SystemStatService.diskPercents[panelContent.diskPath] || 0) / 100
+          gaugeRatio: (root.diskPercents[panelContent.diskPath] || 0) / 100
         }
 
         NPanelSection {
@@ -105,14 +134,14 @@ SmartPanel {
 
         StatRow {
           label: I18n.tr("system-monitor.rx")
-          value: SystemStatService.formatSpeed(SystemStatService.rxSpeed).replace(/([0-9.]+)([A-Za-z]+)/, "$1 $2") + "/s"
-          gaugeRatio: SystemStatService.rxMaxSpeed > 0 ? SystemStatService.rxSpeed / SystemStatService.rxMaxSpeed : 0
+          value: SysStatUi.formatSpeed(root.rxSpeed).replace(/([0-9.]+)([A-Za-z]+)/, "$1 $2") + "/s"
+          gaugeRatio: root.rxMaxSpeed > 0 ? root.rxSpeed / root.rxMaxSpeed : 0
         }
 
         StatRow {
           label: I18n.tr("system-monitor.tx")
-          value: SystemStatService.formatSpeed(SystemStatService.txSpeed).replace(/([0-9.]+)([A-Za-z]+)/, "$1 $2") + "/s"
-          gaugeRatio: SystemStatService.txMaxSpeed > 0 ? SystemStatService.txSpeed / SystemStatService.txMaxSpeed : 0
+          value: SysStatUi.formatSpeed(root.txSpeed).replace(/([0-9.]+)([A-Za-z]+)/, "$1 $2") + "/s"
+          gaugeRatio: root.txMaxSpeed > 0 ? root.txSpeed / root.txMaxSpeed : 0
         }
 
         Item {

@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Töm urklippshistoriken",
       "clipboard-delete": "Ta bort urklippspost",
       "clipboard-history-disabled": "Urklippshistorik inaktiverad",
-      "clipboard-history-disabled-description": "Aktivera urklippshistorik i inställningarna eller installera cliphist",
       "clipboard-loading": "Läser in urklippshistorik...",
       "clipboard-search-description": "Sök i urklippshistorik",
       "command-description": "Kör skalkommandon",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Anslut parade enheter automatiskt",
       "bluetooth-devices-unnamed": "Namnlösa enheter visas inte.",
       "bluetooth-discoverable": "Denna enhet är upptäckbar som <b>{hostName}</b> medan denna inställningsflik är öppen.",
-      "bluetooth-rssi-polling-interval-label": "Avsökningsintervall",
-      "bluetooth-rssi-polling-label": "Bluetooth-signalavsökning",
       "hide-unnamed-devices-label": "Dölj namnlösa enheter",
       "pin-instructions": "Ange PIN-koden som visas på din enhet.",
       "title": "Anslutningar"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Aktivera smarta ikoner",
       "settings-clip-wrap-text-label": "Vik in text i urklipp",
       "settings-clipboard-history-label": "Aktivera klippbordshistorik",
-      "settings-clipboard-watch-image-label": "Bildövervakningskommando",
-      "settings-clipboard-watch-text-label": "Textbevakningskommando",
       "settings-custom-launch-prefix-enabled-label": "Aktivera anpassat startprefix",
       "settings-custom-launch-prefix-label": "Anpassat startprefix",
       "settings-density-label": "Densitet",
@@ -973,59 +968,6 @@
       "types-title": "OSD-utlösande händelser",
       "types-volume-description": "Visa OSD när ljudutgångsvolymen ändras.",
       "types-volume-label": "Utgångsvolym"
-    },
-    "plugins": {
-      "auto-update": "Uppdatera insticksmoduler automatiskt",
-      "available-no-plugins-label": "Inga insticksmoduler tillgängliga",
-      "check-for-updates": "Sök efter uppdateringar",
-      "checking-for-updates": "Söker efter uppdateringar...",
-      "collision-already-installed": "Denna insticksmodul är redan installerad",
-      "collision-custom-version-exists": "En anpassad version från \"{source}\"är redan installerad",
-      "collision-official-version-exists": "Den officiella versionen av denna insticksmodul är redan installerad",
-      "development-disable": "Inaktivera utvecklingsläge för denna plugin",
-      "development-enable": "Aktivera utvecklingsläge för denna plugin.",
-      "filter-downloaded": "Hämtade",
-      "filter-not-downloaded": "Inte hämtade",
-      "filter-tags-label": "Taggar",
-      "hot-reloaded": "Startade om insticksmodul: {name}",
-      "install-error": "Installation misslyckades: {error}",
-      "install-success": "{plugin} har installerats",
-      "installed-no-plugins-label": "Inga insticksmoduler installerade",
-      "installing": "Installerar {plugin}...",
-      "notify-updates": "Meddelanden om plugin-uppdateringar",
-      "open-plugin-page": "Öppna insticksmodulsida",
-      "open-plugins-tab": "Öppna insticksmodulinställningar",
-      "plugin-settings-title": "Inställningar för {plugin}",
-      "refresh-refreshing": "Uppdaterar insticksmodullista...",
-      "refresh-tooltip": "Uppdatera tillgängliga insticksmoduler",
-      "settings-error-not-loaded": "Insticksmodul inte inläst",
-      "settings-saved": "Insticksmodulsinställningar sparade",
-      "settings-tooltip": "Insticksmodulinställningar",
-      "source-custom": "Anpassad källa",
-      "sources-add-custom": "Lägg till anpassat arkiv",
-      "sources-add-dialog-error": "Det gick inte att lägga till insticksmodulkälla",
-      "sources-add-dialog-name": "Arkivnamn",
-      "sources-add-dialog-name-placeholder": "Mina anpassade insticksmoduler",
-      "sources-add-dialog-success": "Insticksmodulkälla har lagts till",
-      "sources-add-dialog-title": "Lägg till insticksmodulkälla",
-      "sources-add-dialog-url": "Arkivets URL",
-      "sources-remove-tooltip": "Ta bort insticksmodulkälla",
-      "title": "Insticksmoduler",
-      "translations-reloaded": "Översättningar omladdade: {name}",
-      "uninstall-dialog-description": "Är du säker på att du vill avinstallera {plugin}? Detta kommer att ta bort all insticksmoduldata.",
-      "uninstall-dialog-title": "Avinstallera insticksmodul",
-      "uninstall-error": "Avinstallationen misslyckades: {error}",
-      "uninstall-success": "{plugin} har avinstallerats",
-      "uninstalling": "Avinstallerar {plugin}...",
-      "update-all": "Uppdatera alla ({count})",
-      "update-all-success": "Alla insticksmoduler har uppdaterats",
-      "update-available": "Ny insticksuppdatering tillgänglig",
-      "update-available-plural": "Insticksuppdateringar tillgängliga ({count})",
-      "update-error": "Misslyckades med att uppdatera insticksmodul: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (kräver nosDshell v{required})",
-      "update-success": "Uppdaterade {plugin} till v{version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Uppdaterar..."
     },
     "region": {
       "title": "Region"
@@ -1201,18 +1143,8 @@
       "low": "Lågt batteri",
       "low-desc": "Batteriet är på {percent}% — anslut laddaren"
     },
-    "bluetooth": {
-      "connect-failed": "Det gick inte att ansluta till enheten",
-      "disconnect-failed": "Det gick inte att koppla bort från enheten",
-      "discoverable-change-failed": "Det gick inte att ändra synlighetsstatus",
-      "forget-failed": "Det gick inte att glömma enheten",
-      "pair-failed": "Det gick inte att para ihop enheten",
-      "state-change-failed": "Det gick inte att ändra Bluetooth-status"
-    },
     "clipboard": {
-      "long-text": "Lång text",
-      "unavailable": "Urklippshistorik otillgänglig",
-      "unavailable-desc": "Applikationen 'cliphist' är inte installerad. Installera den för att kunna använda klippbordshistorikfunktionerna"
+      "long-text": "Lång text"
     },
     "custom-command-failed": {
       "description": "Kommando misslyckades: {command}\\nAvslutningskod: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Åskväder"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Välj bland ett stort utbud av fördefinierade färger.",
       "palette-label": "Palett",
@@ -1468,5 +1401,20 @@
       "poor": "Dåligt",
       "weak": "Svag"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

@@ -5,7 +5,6 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import qs.Modules.LockScreen
-import qs.Services.Plugins
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -49,6 +48,8 @@ PanelWindow {
   // isPanelOpen drives everything; MainScreen/PanelService only ever call
   // open()/close() and read isPanelOpen.
   property bool isPanelOpen: false
+  property var _unloadHost: null
+  signal panelClosed
 
   visible: isPanelOpen
 
@@ -64,6 +65,7 @@ PanelWindow {
       return;
     isPanelOpen = false;
     PanelService.closedPanel(root);
+    panelClosed();
   }
 
   function closeImmediately() {
@@ -76,6 +78,16 @@ PanelWindow {
     } else {
       open();
     }
+  }
+
+  onPanelClosed: {
+    Qt.callLater(function () {
+      if (root.isPanelOpen)
+        return;
+      if (typeof root._unloadHost === "function")
+        root._unloadHost();
+      gc();
+    });
   }
 
   Component.onCompleted: PanelService.registerPanel(root)
@@ -174,14 +186,14 @@ PanelWindow {
         Logger.i("SetupWizard", "Completing setup with selected options");
         isCompleting = true;
 
-        if (typeof WallpaperService !== "undefined" && WallpaperService.refreshWallpapersList) {
+        if (typeof WallpaperUi !== "undefined" && WallpaperUi.refreshWallpapersList) {
           if (selectedWallpaperDirectory !== Settings.data.wallpaper.directory) {
             Settings.data.wallpaper.directory = selectedWallpaperDirectory;
-            WallpaperService.refreshWallpapersList();
+            WallpaperUi.refreshWallpapersList();
           }
 
           if (selectedWallpaper !== "") {
-            WallpaperService.changeWallpaper(selectedWallpaper, undefined);
+            WallpaperUi.changeWallpaper(selectedWallpaper, undefined);
           }
         }
 
@@ -201,14 +213,14 @@ PanelWindow {
     }
 
     function applyWallpaperSettings() {
-      if (typeof WallpaperService !== "undefined" && WallpaperService.refreshWallpapersList) {
+      if (typeof WallpaperUi !== "undefined" && WallpaperUi.refreshWallpapersList) {
         if (selectedWallpaperDirectory !== Settings.data.wallpaper.directory) {
           Settings.data.wallpaper.directory = selectedWallpaperDirectory;
-          WallpaperService.refreshWallpapersList();
+          WallpaperUi.refreshWallpapersList();
         }
 
         if (selectedWallpaper !== "") {
-          WallpaperService.changeWallpaper(selectedWallpaper, undefined);
+          WallpaperUi.changeWallpaper(selectedWallpaper, undefined);
         }
       }
     }
@@ -219,7 +231,7 @@ PanelWindow {
     }
 
     // Blurred wallpaper (DESIGN §1.8). LockScreenBackground already owns
-    // wallpaper resolution plus the nosd-blur / MultiEffect fallback, so the
+    // wallpaper resolution plus the daemon pre-blur / MultiEffect fallback, so the
     // wizard reuses it instead of duplicating that; SessionMenu does the same.
     LockScreenBackground {
       anchors.fill: parent
@@ -258,6 +270,10 @@ PanelWindow {
               width: Style.setupLogoSize
               height: Style.setupLogoSize
               source: Qt.resolvedUrl(Quickshell.shellDir + "/Assets/nosdshell.svg")
+              sourceSize: {
+                const px = Math.ceil(Style.setupLogoSize * (Screen.devicePixelRatio || 1));
+                return Qt.size(px, px);
+              }
               fillMode: Image.PreserveAspectFit
               smooth: true
 

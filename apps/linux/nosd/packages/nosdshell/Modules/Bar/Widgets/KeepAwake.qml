@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -30,6 +31,9 @@ Item {
   readonly property string iconColorKey: widgetSettings.iconColor !== undefined ? widgetSettings.iconColor : widgetMetadata.iconColor
   readonly property string textColorKey: widgetSettings.textColor !== undefined ? widgetSettings.textColor : widgetMetadata.textColor
 
+  readonly property var inhibitData: NosdCore.topic("hardware.inhibit").data
+  readonly property bool isInhibited: root.inhibitData.inhibited === true
+
   implicitWidth: pill.width
   implicitHeight: pill.height
 
@@ -44,22 +48,22 @@ Item {
 
     screen: root.screen
     dockPresentation: root.dockPresentation
-    text: IdleInhibitorService.timeout == null ? "" : Time.formatVagueHumanReadableDuration(IdleInhibitorService.timeout)
+    text: KeepAwakeTimer.timeout == null ? "" : Time.formatVagueHumanReadableDuration(KeepAwakeTimer.timeout)
     oppositeDirection: BarService.getPillDirection(root)
     customIconColor: Colors.resolveColorKeyOptional(root.iconColorKey)
     customTextColor: Colors.resolveColorKeyOptional(root.textColorKey)
-    icon: IdleInhibitorService.isInhibited ? "keep-awake-on" : "keep-awake-off"
+    icon: root.isInhibited ? "keep-awake-on" : "keep-awake-off"
     tooltipText: I18n.tr("tooltips.keep-awake")
-    onClicked: IdleInhibitorService.manualToggle()
+    onClicked: KeepAwakeTimer.manualToggle()
     onRightClicked: {
       PanelService.showContextMenu(contextMenu, pill, screen);
     }
-    forceOpen: IdleInhibitorService.timeout !== null
-    forceClose: IdleInhibitorService.timeout == null
+    forceOpen: KeepAwakeTimer.timeout !== null
+    forceClose: KeepAwakeTimer.timeout == null
     onWheel: function (delta) {
       var sign = delta > 0 ? 1 : -1;
       // the offset makes scrolling down feel symmetrical to scrolling up
-      var timeout = IdleInhibitorService.timeout - (delta < 0 ? 60 : 0);
+      var timeout = KeepAwakeTimer.timeout - (delta < 0 ? 60 : 0);
       if (timeout == null || timeout < 600) {
         delta = 60; // <= 10m, increment at 1m interval
       } else if (timeout >= 600 && timeout < 1800) {
@@ -70,7 +74,7 @@ Item {
         delta = 1800; // > 1h, increment at 30m interval
       }
 
-      IdleInhibitorService.changeTimeout(delta * sign);
+      KeepAwakeTimer.changeTimeout(delta * sign);
     }
   }
 }

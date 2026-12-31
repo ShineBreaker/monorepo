@@ -1,7 +1,7 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Keyboard
 
 Item {
   id: root
@@ -19,6 +19,8 @@ Item {
 
   property string selectedCategory: "recent"
   property bool showsCategories: true // Default to showing categories
+  property var _cache: ({})
+  property var _pending: ({})
 
   // Empty state message for category view
   readonly property string emptyBrowsingMessage: selectedCategory === "recent" ? I18n.tr("launcher.providers.emoji-no-recent") : ""
@@ -56,19 +58,18 @@ Item {
     return names[category] || category;
   }
 
-  // Force update results when emoji service loads
-  Connections {
-    target: EmojiService
-    function onLoadedChanged() {
-      if (EmojiService.loaded && root.launcher) {
-        root.launcher.updateResults();
-      }
-    }
-  }
 
   // Initialize provider
   function init() {
     Logger.d("EmojiProvider", "Initialized");
+  }
+
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (NosdCore.connected && launcher)
+        launcher.updateResults();
+    }
   }
 
   function selectCategory(category) {
@@ -81,6 +82,10 @@ Item {
   function onOpened() {
     // Always reset to "recent" category when opening
     selectedCategory = "recent";
+    _cache = ({});
+    _pending = ({});
+    if (launcher)
+      launcher.updateResults();
   }
 
   // Check if this provider handles the command
@@ -104,40 +109,73 @@ Item {
         ];
   }
 
+  function _resultKey(useSearch, query) {
+    return useSearch ? ("q|" + query) : ("c|" + selectedCategory);
+  }
+
+  function _request(key, useSearch, query) {
+    if (_pending[key] || !NosdCore.connected)
+      return;
+    _pending[key] = true;
+    const args = useSearch ? {
+      "query": query,
+      "limit": 300
+    } : {
+      "query": "",
+      "category": selectedCategory,
+      "limit": selectedCategory === "recent" ? 25 : 2000
+    };
+    NosdCore.call("search.emoji", args, function (ok, result, error) {
+      delete _pending[key];
+      if (!ok) {
+        Logger.w("EmojiProvider", "search.emoji failed: " + (error || "unknown error"));
+        _cache[key] = [];
+      } else {
+        _cache[key] = (result && result.items) ? result.items : [];
+      }
+      if (launcher)
+        launcher.updateResults();
+    });
+  }
+
+  function _recordUsage(emojiChar) {
+    if (!emojiChar)
+      return;
+    _cache = ({});
+    NosdCore.call("search.record_emoji", {
+      "emoji": emojiChar
+    });
+  }
+
   // Get search results
   function getResults(searchText) {
     if (!searchText.startsWith(">emoji")) {
       return [];
     }
+    if (!NosdCore.connected)
+      return [];
 
-    if (!EmojiService.loaded) {
-      return [
-            {
-              "name": I18n.tr("launcher.providers.emoji-loading"),
-              "description": I18n.tr("launcher.providers.emoji-loading-description"),
-              "icon": iconMode === "tabler" ? "refresh" : "view-refresh",
-              "isTablerIcon": true,
-              "isImage": false,
-              "onActivate": function () {}
-            }
-          ];
+    const query = searchText.slice(6).trim();
+    const useSearch = query !== "" || selectedCategory === "all";
+    const key = _resultKey(useSearch, query);
+    if (_cache[key] === undefined) {
+      _request(key, useSearch, query);
+      return [{
+        "name": I18n.tr("launcher.providers.emoji-loading"),
+        "description": I18n.tr("launcher.providers.emoji-loading-description"),
+        "icon": iconMode === "tabler" ? "refresh" : "view-refresh",
+        "isTablerIcon": true,
+        "isImage": false,
+        "onActivate": function () {}
+      }];
     }
-
-    var query = searchText.slice(6).trim();
-    var emojis = [];
-
-    if (query !== "" || selectedCategory === "all") {
-      emojis = EmojiService.search(query);
-    } else {
-      emojis = EmojiService.getEmojisByCategory(selectedCategory);
-    }
-    return emojis.map(formatEmojiEntry);
+    return _cache[key].map(formatEmojiEntry);
   }
 
   // Format an emoji entry for the results list
   function formatEmojiEntry(emoji) {
     let title = emoji.name;
-    let description = emoji.keywords.join(", ");
+    let description = (emoji.keywords || []).join(", ");
 
     if (emoji.category) {
       description += " • Category: " + emoji.category;
@@ -153,12 +191,17 @@ Item {
       "displayString": emojiChar,
       "autoPasteText": emojiChar,
       "provider": root,
+      "usageCount": emoji.usageCount || 0,
       "onAutoPaste": function () {
-        EmojiService.recordUsage(emojiChar);
+        root._recordUsage(emojiChar);
       },
       "onActivate": function () {
-        EmojiService.copy(emojiChar);
-        launcher.close();
+        root._recordUsage(emojiChar);
+        NosdCore.call("clipboard.copy_text", {
+          "text": emojiChar
+        });
+        if (launcher)
+          launcher.close();
       }
     };
   }

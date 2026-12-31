@@ -487,6 +487,10 @@ Item {
           Layout.preferredHeight: Style.launcherMiniAvatarSize
           radius: width / 2
           imagePath: Settings.preprocessPath(Settings.data.general.avatarImage)
+          sourceSize: {
+            const px = Math.ceil(Style.launcherMiniAvatarSize * (Screen.devicePixelRatio || 1));
+            return Qt.size(px, px);
+          }
           fallbackImagePath: Settings.ddeDefaultAvatar
         }
 

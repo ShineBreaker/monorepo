@@ -440,7 +440,6 @@
       "keyboard": "Keyboard",
       "desktop-widget": "Desktop Widgets",
       "system-monitor": "System Monitor",
-      "plugins": "Plugins",
       "advanced": "Advanced",
       "system-info": "System Info"
     },
@@ -500,7 +499,7 @@
       "clipboard-clear-history": "Clear clipboard history",
       "clipboard-delete": "Delete clipboard entry",
       "clipboard-history-disabled": "Clipboard history disabled",
-      "clipboard-history-disabled-description": "Enable clipboard history in settings or install cliphist",
+      "clipboard-history-disabled-description": "Enable clipboard history in settings",
       "clipboard-loading": "Loading clipboard history...",
       "clipboard-search-description": "Search clipboard history",
       "command-description": "Run shell commands",
@@ -802,8 +801,6 @@
       "bluetooth-auto-connect-label": "Auto-connect paired devices",
       "bluetooth-devices-unnamed": "Unnamed devices are not shown.",
       "bluetooth-discoverable": "This device is discoverable as <b>{hostName}</b> while this settings tab is open.",
-      "bluetooth-rssi-polling-interval-label": "Polling interval",
-      "bluetooth-rssi-polling-label": "Bluetooth signal polling",
       "ethernet-details-view-label": "Ethernet details view",
       "hide-unnamed-devices-label": "Hide unnamed devices",
       "pin-instructions": "Please enter the PIN code displayed on your device.",
@@ -1001,8 +998,6 @@
       "settings-clip-smart-icons-label": "Type-specific icons",
       "settings-clip-wrap-text-label": "Wrap clipboard text",
       "settings-clipboard-history-label": "Clipboard history",
-      "settings-clipboard-watch-image-label": "Image watch command",
-      "settings-clipboard-watch-text-label": "Text watch command",
       "settings-custom-launch-prefix-enabled-label": "Custom launch prefix",
       "settings-custom-launch-prefix-label": "Custom launch prefix",
       "settings-density-label": "Density",
@@ -1128,59 +1123,6 @@
       "types-title": "OSD trigger events",
       "types-volume-description": "Show OSD when audio output volume changes.",
       "types-volume-label": "Output volume"
-    },
-    "plugins": {
-      "auto-update": "Auto-update plugins",
-      "available-no-plugins-label": "No plugins available",
-      "check-for-updates": "Check for updates",
-      "checking-for-updates": "Checking for updates...",
-      "collision-already-installed": "This plugin is already installed",
-      "collision-custom-version-exists": "A custom version from \"{source}\" is already installed",
-      "collision-official-version-exists": "The official version of this plugin is already installed",
-      "development-disable": "Disable development mode for this plugin",
-      "development-enable": "Enable development mode for this plugin",
-      "filter-downloaded": "Downloaded",
-      "filter-not-downloaded": "Not Downloaded",
-      "filter-tags-label": "Tags",
-      "hot-reloaded": "Reloaded plugin: {name}",
-      "install-error": "Failed to install: {error}",
-      "install-success": "Successfully installed {plugin}",
-      "installed-no-plugins-label": "No plugins installed",
-      "installing": "Installing {plugin}...",
-      "notify-updates": "Plugin update notifications",
-      "open-plugin-page": "Open plugin page",
-      "open-plugins-tab": "Open plugins settings",
-      "plugin-settings-title": "{plugin} Settings",
-      "refresh-refreshing": "Refreshing plugins list...",
-      "refresh-tooltip": "Refresh available plugins",
-      "settings-error-not-loaded": "Plugin not loaded",
-      "settings-saved": "Plugin settings saved",
-      "settings-tooltip": "Plugin settings",
-      "source-custom": "Custom source",
-      "sources-add-custom": "Add custom repository",
-      "sources-add-dialog-error": "Failed to add plugin source",
-      "sources-add-dialog-name": "Repository name",
-      "sources-add-dialog-name-placeholder": "My Custom Plugins",
-      "sources-add-dialog-success": "Plugin source added successfully",
-      "sources-add-dialog-title": "Add plugin source",
-      "sources-add-dialog-url": "Repository URL",
-      "sources-remove-tooltip": "Remove plugin source",
-      "title": "Plugins",
-      "translations-reloaded": "Reloaded translations: {name}",
-      "uninstall-dialog-description": "Are you sure you want to uninstall {plugin}? This will remove all plugin data.",
-      "uninstall-dialog-title": "Uninstall plugin",
-      "uninstall-error": "Failed to uninstall: {error}",
-      "uninstall-success": "Successfully uninstalled {plugin}",
-      "uninstalling": "Uninstalling {plugin}...",
-      "update-all": "Update All ({count})",
-      "update-all-success": "All plugins updated successfully",
-      "update-available": "New plugin update available",
-      "update-available-plural": "Plugin updates available ({count})",
-      "update-error": "Failed to update plugin: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (requires nosDshell v{required})",
-      "update-success": "Updated {plugin} to v{version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Updating..."
     },
     "region": {
       "title": "Region"
@@ -1376,6 +1318,11 @@
     "month-year-format": "MMMM yyyy"
   },
   "toast": {
+    "settings": {
+      "not-saved": "Settings not saved",
+      "readonly-description": "settings.json is not writable right now (migration pending or written by a newer version), so changes only last for this session.",
+      "save-failed-description": "Writing settings.json failed: {error}"
+    },
     "airplane-mode": {
       "title": "Airplane Mode"
     },
@@ -1385,18 +1332,8 @@
       "low": "Low battery",
       "low-desc": "Battery is at {percent}%. Connect a charger."
     },
-    "bluetooth": {
-      "connect-failed": "Failed to connect to device",
-      "disconnect-failed": "Failed to disconnect from device",
-      "discoverable-change-failed": "Failed to change discoverable state",
-      "forget-failed": "Failed to forget device",
-      "pair-failed": "Failed to pair device",
-      "state-change-failed": "Failed to change Bluetooth state"
-    },
     "clipboard": {
-      "long-text": "Long text",
-      "unavailable": "Clipboard history unavailable",
-      "unavailable-desc": "The 'cliphist' application is not installed. Please install it to use clipboard history features"
+      "long-text": "Long text"
     },
     "custom-command-failed": {
       "description": "Command failed: {command}\nExit code: {code}",
@@ -1581,6 +1518,7 @@
     }
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Choose from a wide range of predefined colors.",
       "palette-label": "Palette",
@@ -1664,11 +1602,7 @@
     "label-wallpaper-selector": "Wallpaper Selector",
     "label-weather": "Weather",
     "label-wi-fi": "Wi-Fi",
-    "label-workspace": "Workspace",
-    "label-usb-drive-manager": "USB Drive",
-    "label-niri-overview-launcher": "Niri Overview Launcher",
-    "description-usb-drive-manager": "Mount, inspect, and safely power off USB drives and external disks.",
-    "description-niri-overview-launcher": "Open the launcher and start searching as soon as you type in Niri's overview mode."
+    "label-workspace": "Workspace"
   },
   "wifi": {
     "enterprise": {
@@ -1761,5 +1695,20 @@
       "bar-behavior": "Status bar behavior",
       "bar-autohide": "Auto hide"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

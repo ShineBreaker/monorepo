@@ -76,10 +76,10 @@ ColumnLayout {
     id: monitorFolderPicker
     selectionMode: "folders"
     title: I18n.tr("panels.wallpaper.settings-select-monitor-folder")
-    initialPath: WallpaperService.getMonitorDirectory(specificFolderMonitorName) || Quickshell.env("HOME") + "/Pictures"
+    initialPath: WallpaperUi.getMonitorDirectory(specificFolderMonitorName) || Quickshell.env("HOME") + "/Pictures"
     onAccepted: paths => {
       if (paths.length > 0) {
-        WallpaperService.setMonitorDirectory(specificFolderMonitorName, paths[0]);
+        WallpaperUi.setMonitorDirectory(specificFolderMonitorName, paths[0]);
       }
     }
   }

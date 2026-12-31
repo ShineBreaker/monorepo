@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -5,6 +6,7 @@ import Quickshell
 import Quickshell.Widgets
 import qs.Commons
 import qs.Modules.Bar.Extras
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -52,7 +54,7 @@ NIconButton {
   // If using distro logo, don't use theme icon.
   icon: (customIconPath === "" && !useDistroLogo) ? customIcon : ""
   tooltipText: {
-    if (!screen || PanelService.getPanel("controlCenterPanel", screen)?.isPanelOpen) {
+    if (!screen || PanelService.isPanelOpen("controlCenterPanel", screen)) {
       return "";
     } else {
       return I18n.tr("tooltips.open-control-center");
@@ -123,7 +125,7 @@ NIconButton {
     height: width
     source: {
       if (useDistroLogo)
-        return HostService.osLogo;
+        return HardwareUi.hostLogoSource(NosdCore.topic("hardware.host").data);
       if (customIconPath !== "")
         return customIconPath.startsWith("file://") ? customIconPath : "file://" + customIconPath;
       return "";

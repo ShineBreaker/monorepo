@@ -1,8 +1,10 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import qs.Commons
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -61,7 +63,11 @@ NSettingsGroup {
         anchors.centerIn: parent
         width: parent.width * 0.62
         height: width
-        source: HostService.osLogo
+        source: HardwareUi.hostLogoSource(NosdCore.topic("hardware.host").data)
+        sourceSize: {
+          const dpr = Screen.devicePixelRatio || 1;
+          return Qt.size(Math.ceil(width * dpr), Math.ceil(height * dpr));
+        }
         fillMode: Image.PreserveAspectFit
         smooth: true
         asynchronous: true

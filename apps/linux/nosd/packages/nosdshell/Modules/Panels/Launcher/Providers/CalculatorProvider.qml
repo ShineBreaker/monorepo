@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import "../../../../Helpers/AdvancedMath.js" as AdvancedMath
 import qs.Commons
-import qs.Services.Keyboard
+import Nosd.Core 1.0
 import qs.Services.UI
 
 Item {
@@ -41,8 +41,10 @@ Item {
               "isImage": false,
               "provider": root,
               "onActivate": function () {
-                // Copy result to clipboard via xclip
-                Quickshell.execDetached(["sh", "-c", "echo -n '" + formattedResult.replace(/'/g, "'\\''") + "' | wl-copy"]);
+                // Copy result to clipboard through the daemon clipboard RPC
+                NosdCore.call("clipboard.copy_text", {
+                  "text": formattedResult
+                });
                 ToastService.showNotice(I18n.tr("common.copied-to-clipboard"), formattedResult);
                 if (launcher)
                   launcher.close();

@@ -1,6 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import qs.Commons
 import qs.Services.System
 import qs.Widgets
@@ -9,6 +11,14 @@ ColumnLayout {
   id: root
   spacing: 0
   Layout.fillWidth: true
+
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
+
+  NosdSubscription {
+    topics: ["sysstat"]
+    active: root.effectivelyVisible
+  }
 
   // Section head: this sub-tab used to be an NTabButton (DESIGN §3.5.3)
 
@@ -54,7 +64,7 @@ ColumnLayout {
 
     NSpinBox {
       Layout.fillWidth: true
-      visible: SystemStatService.gpuAvailable
+      visible: sysstat.gpuAvailable === true
       label: I18n.tr("panels.system-monitor.gpu-section-label")
       from: 0
       to: 120
@@ -185,7 +195,7 @@ ColumnLayout {
 
     NSpinBox {
       Layout.fillWidth: true
-      visible: SystemStatService.gpuAvailable
+      visible: sysstat.gpuAvailable === true
       label: I18n.tr("panels.system-monitor.gpu-section-label")
       from: Settings.data.systemMonitor.gpuWarningThreshold
       to: 120

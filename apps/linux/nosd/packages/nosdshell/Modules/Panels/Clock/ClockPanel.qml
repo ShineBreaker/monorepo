@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -7,6 +8,7 @@ import qs.Commons
 import qs.Modules.Cards
 import qs.Modules.MainScreen
 import qs.Services.Location
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -15,6 +17,36 @@ import qs.Widgets
 // Driven by Settings.data.calendar.cards like the old card panel.
 SmartPanel {
   id: root
+
+  readonly property var weatherState: NosdCore.topic("weather.state").data
+  readonly property var weatherData: {
+    const w = root.weatherState.weather;
+    return (w !== undefined && w !== null) ? w : null;
+  }
+  readonly property var calendarState: NosdCore.topic("calendar.state").data
+  readonly property bool calendarAvailable: root.calendarState.available === true
+  readonly property var calendarEvents: root.calendarState.events || []
+
+  function loadCalendarEvents(daysAhead, daysBehind) {
+    if (Settings.data.location.showCalendarEvents !== true)
+      return;
+    const args = {};
+    if (daysAhead !== undefined)
+      args.daysAhead = daysAhead;
+    if (daysBehind !== undefined)
+      args.daysBehind = daysBehind;
+    NosdCore.call("calendar.refresh", args);
+  }
+
+  NosdSubscription {
+    topics: ["weather.state"]
+    active: root.isPanelOpen && Settings.data.location.weatherEnabled === true
+  }
+
+  NosdSubscription {
+    topics: ["calendar.state"]
+    active: root.isPanelOpen && Settings.data.location.showCalendarEvents === true
+  }
 
   dimsBackground: false
 
@@ -147,27 +179,27 @@ SmartPanel {
                 const monthEnd = new Date(calendarYear, calendarMonth + 1, 0);
                 const daysBehind = Math.max(0, Math.ceil((now - monthStart) / (24 * 60 * 60 * 1000)));
                 const daysAhead = Math.max(0, Math.ceil((monthEnd - now) / (24 * 60 * 60 * 1000)));
-                CalendarService.loadEvents(daysAhead + 30, daysBehind + 30);
+                root.loadCalendarEvents(daysAhead + 30, daysBehind + 30);
               }
 
               function hasEventsOnDate(year, month, day) {
-                if (!CalendarService.available || CalendarService.events.length === 0)
+                if (!root.calendarAvailable || root.calendarEvents.length === 0)
                   return false;
                 const targetDate = new Date(year, month, day);
                 const targetStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()).getTime() / 1000;
                 const targetEnd = targetStart + 86400;
-                return CalendarService.events.some(event => {
+                return root.calendarEvents.some(event => {
                                                      return (event.start >= targetStart && event.start < targetEnd) || (event.end > targetStart && event.end <= targetEnd) || (event.start < targetStart && event.end > targetEnd);
                                                    });
               }
 
               function getEventsForDate(year, month, day) {
-                if (!CalendarService.available || CalendarService.events.length === 0)
+                if (!root.calendarAvailable || root.calendarEvents.length === 0)
                   return [];
                 const targetDate = new Date(year, month, day);
                 const targetStart = Math.floor(new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()).getTime() / 1000);
                 const targetEnd = targetStart + 86400;
-                return CalendarService.events.filter(event => {
+                return root.calendarEvents.filter(event => {
                                                        return (event.start >= targetStart && event.start < targetEnd) || (event.end > targetStart && event.end <= targetEnd) || (event.start < targetStart && event.end > targetEnd);
                                                      });
               }
@@ -203,7 +235,7 @@ SmartPanel {
                     onClicked: {
                       monthRoot.calendarMonth = monthRoot.now.getMonth();
                       monthRoot.calendarYear = monthRoot.now.getFullYear();
-                      CalendarService.loadEvents();
+                      root.loadCalendarEvents();
                     }
                   }
 
@@ -443,7 +475,7 @@ SmartPanel {
 
                           onClicked: {
                             const dateWithSlashes = `${(modelData.month + 1).toString().padStart(2, '0')}/${modelData.day.toString().padStart(2, '0')}/${modelData.year.toString().substring(2)}`;
-                            if (ProgramCheckerService.gnomeCalendarAvailable) {
+                            if (HardwareUi.hostGnomeCalendarAvailable(NosdCore.topic("hardware.host").data)) {
                               Quickshell.execDetached(["gnome-calendar", "--date", dateWithSlashes]);
                             }
                           }
@@ -488,7 +520,7 @@ SmartPanel {
 
         // ---- Weather ----
         Loader {
-          active: panelContent.cardEnabled("weather-card") && Settings.data.location.weatherEnabled && LocationService.data.weather !== null
+          active: panelContent.cardEnabled("weather-card") && Settings.data.location.weatherEnabled && root.weatherData !== null
           visible: active
           Layout.fillWidth: true
 
@@ -512,17 +544,17 @@ SmartPanel {
                 spacing: Style.marginS
 
                 NIcon {
-                  icon: LocationService.weatherSymbolFromCode(LocationService.data.weather.current_weather.weathercode)
+                  icon: WeatherUi.weatherSymbolFromCode(root.weatherData.current_weather.weathercode, root.weatherData.current_weather.is_day)
                   pointSize: Style.fontSizeXL
                   color: Colors.accent
                 }
 
                 NText {
                   text: {
-                    var temp = LocationService.data.weather.current_weather.temperature;
+                    var temp = root.weatherData.current_weather.temperature;
                     var suffix = "C";
                     if (Settings.data.location.useFahrenheit) {
-                      temp = LocationService.celsiusToFahrenheit(temp);
+                      temp = WeatherUi.celsiusToFahrenheit(temp);
                       suffix = "F";
                     }
                     return `${Math.round(temp)}°${suffix}`;

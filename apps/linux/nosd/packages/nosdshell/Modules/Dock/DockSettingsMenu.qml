@@ -29,11 +29,6 @@ Singleton {
       if (BarWidgetRegistry.hasWidget(id))
         out.push(id);
     }
-    var pluginIds = BarWidgetRegistry.getPluginWidgets() || [];
-    for (var j = 0; j < pluginIds.length; j++) {
-      if (out.indexOf(pluginIds[j]) < 0)
-        out.push(pluginIds[j]);
-    }
     return out;
   }
 
@@ -51,7 +46,7 @@ Singleton {
     for (i = 0; i < ids.length; i++) {
       pluginItems.push({
                          "label": BarWidgetRegistry.widgetDisplayName(ids[i]),
-                         "action": "plugin:" + ids[i],
+                         "action": "widget:" + ids[i],
                          "checked": enabled[ids[i]] === true
                        });
     }
@@ -213,7 +208,7 @@ Singleton {
       dock.hideMode = action.substring(9);
       return false;
     }
-    if (action.startsWith("plugin:")) {
+    if (action.startsWith("widget:")) {
       togglePlugin(action.substring(7));
       // Keep the menu open and refresh the check states
       if (_openMenu)
@@ -221,7 +216,7 @@ Singleton {
       return true;
     }
     if (action === "taskmanager") {
-      CompositorService.launchInTerminal(dock.taskManagerCommand);
+      CompositorUi.launchInTerminal(dock.taskManagerCommand);
       return false;
     }
     if (action === "settings") {

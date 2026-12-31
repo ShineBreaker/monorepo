@@ -456,7 +456,7 @@
       "clipboard-clear-history": "清除剪貼簿歷史",
       "clipboard-delete": "刪除剪貼簿項目",
       "clipboard-history-disabled": "停用剪貼簿歷史",
-      "clipboard-history-disabled-description": "在設定裡啟用剪貼簿歷史或者安裝 clipphist 套件",
+      "clipboard-history-disabled-description": "在設定中開啟剪貼簿歷史",
       "clipboard-loading": "剪貼簿歷史載入中...",
       "clipboard-search-description": "搜尋剪貼簿歷史",
       "command-description": "執行 shell 指令",
@@ -676,8 +676,6 @@
       "bluetooth-auto-connect-label": "自動連接已配對裝置",
       "bluetooth-devices-unnamed": "未命名裝置不顯示。",
       "bluetooth-discoverable": "當此設定分頁開啟時，此裝置可被發現為 <b>{hostName}</b>。",
-      "bluetooth-rssi-polling-interval-label": "輪詢間隔",
-      "bluetooth-rssi-polling-label": "藍牙訊號輪詢",
       "ethernet-details-view-label": "乙太網路詳細資訊檢視",
       "hide-unnamed-devices-label": "隱藏未命名裝置",
       "pin-instructions": "請輸入您裝置上顯示的PIN碼。",
@@ -856,8 +854,6 @@
       "settings-clip-smart-icons-label": "啟用智慧圖示",
       "settings-clip-wrap-text-label": "剪貼簿文字換行",
       "settings-clipboard-history-label": "啟用剪貼簿歷史",
-      "settings-clipboard-watch-image-label": "圖像監控命令",
-      "settings-clipboard-watch-text-label": "文字監看指令",
       "settings-custom-launch-prefix-enabled-label": "啟用自訂的程式啟動前綴",
       "settings-custom-launch-prefix-label": "自訂啟動前綴",
       "settings-density-label": "密度",
@@ -980,59 +976,6 @@
       "types-title": "螢幕顯示的觸發事件",
       "types-volume-description": "當輸出音量改變時秀出螢幕顯示",
       "types-volume-label": "輸出音量"
-    },
-    "plugins": {
-      "auto-update": "自動更新外掛程式",
-      "available-no-plugins-label": "沒有可用的外掛模組",
-      "check-for-updates": "檢查更新",
-      "checking-for-updates": "正在檢查更新...",
-      "collision-already-installed": "這個模組已經安裝過了",
-      "collision-custom-version-exists": "已經安裝了來自 \"{source}\" 的自訂版本",
-      "collision-official-version-exists": "已經安裝了這個模組的官方版本",
-      "development-disable": "停用此插件的開發者模式",
-      "development-enable": "為此外掛程式啟用開發模式。",
-      "filter-downloaded": "已下載",
-      "filter-not-downloaded": "未下載",
-      "filter-tags-label": "標籤",
-      "hot-reloaded": "重新載入模組: {name}",
-      "install-error": "安裝失敗: {error}",
-      "install-success": "成功安裝 {plugin}",
-      "installed-no-plugins-label": "沒有安裝外掛模組",
-      "installing": "正在安裝 {plugin}...",
-      "notify-updates": "外掛程式更新通知",
-      "open-plugin-page": "打開模組頁面",
-      "open-plugins-tab": "開啟外掛模組設定",
-      "plugin-settings-title": "{plugin} 設定",
-      "refresh-refreshing": "正在重新整理模組清單...",
-      "refresh-tooltip": "重新整理可用的外掛模組",
-      "settings-error-not-loaded": "沒有載入外掛模組",
-      "settings-saved": "已儲存模組設定",
-      "settings-tooltip": "外掛模組設定",
-      "source-custom": "自訂來源",
-      "sources-add-custom": "新增自訂存儲庫",
-      "sources-add-dialog-error": "新增模組來源失敗",
-      "sources-add-dialog-name": "儲存庫名稱",
-      "sources-add-dialog-name-placeholder": "我的自訂外掛模組",
-      "sources-add-dialog-success": "成功新增外掛模組來源",
-      "sources-add-dialog-title": "新增外掛模組來源",
-      "sources-add-dialog-url": "儲存庫 URL",
-      "sources-remove-tooltip": "移除外掛模組來源",
-      "title": "外掛模組 (Plugins)",
-      "translations-reloaded": "已重新載入翻譯：{name}",
-      "uninstall-dialog-description": "你確定想要移除 {plugin}? 這樣會移除所有模組的資料",
-      "uninstall-dialog-title": "移除外掛模組",
-      "uninstall-error": "移除失敗: {error}",
-      "uninstall-success": "成功移除 {plugin}",
-      "uninstalling": "正在移除 {plugin}...",
-      "update-all": "將全部 {count} 個都更新",
-      "update-all-success": "已成功更新所有的外掛模組",
-      "update-available": "有新的外掛模組更新",
-      "update-available-plural": "有外掛模組可更新 ({count}個)",
-      "update-error": "更新模組失敗: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (需要 nosDshell v{required})",
-      "update-success": "已更新 {plugin} 至 v{version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "正在更新..."
     },
     "region": {
       "title": "地區"
@@ -1208,18 +1151,8 @@
       "low": "電量過低",
       "low-desc": "電量剩餘 {percent}% — 請連接充電器"
     },
-    "bluetooth": {
-      "connect-failed": "裝置連接失敗",
-      "disconnect-failed": "裝置中斷連接失敗",
-      "discoverable-change-failed": "切換被偵測狀態失敗",
-      "forget-failed": "忘記裝置失敗",
-      "pair-failed": "裝置配對失敗",
-      "state-change-failed": "變更藍牙狀態失敗"
-    },
     "clipboard": {
-      "long-text": "長串文字",
-      "unavailable": "無法使用剪貼簿歷史",
-      "unavailable-desc": "尚未安裝 cliphist 套件, 要使用剪貼簿歷史請安裝套件"
+      "long-text": "長串文字"
     },
     "custom-command-failed": {
       "description": "指令失敗: {command}\\n結束代碼: {code}",
@@ -1379,6 +1312,7 @@
     "thunderstorm": "閃電暴雨"
   },
   "widgets": {
+    "label-usb-drive": "USB 磁碟",
     "color-picker": {
       "palette-description": "從各種預先設定的顏色中挑選",
       "palette-label": "調色盤",
@@ -1476,5 +1410,20 @@
       "poor": "差",
       "weak": "弱"
     }
+  },
+  "usb-drive": {
+    "empty": "未偵測到可移動儲存裝置",
+    "unavailable": "儲存服務不可用",
+    "mount": "掛載",
+    "unmount": "卸載",
+    "eject": "安全彈出",
+    "unmount-all": "全部卸載",
+    "eject-all": "全部彈出",
+    "mounted-count": "{mounted} / {total} 已掛載",
+    "used": "已用 {size}",
+    "free": "剩餘 {size}",
+    "mount-failed": "掛載失敗",
+    "unmount-failed": "卸載失敗",
+    "eject-failed": "彈出失敗"
   }
 }

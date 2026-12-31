@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Vágólapelőzmények törlése",
       "clipboard-delete": "Vágólap bejegyzés törlése",
       "clipboard-history-disabled": "Vágólapelőzmények letiltva",
-      "clipboard-history-disabled-description": "Engedélyezd a vágólapelőzményeket a beállításokban, vagy telepítsd a cliphist csomagot",
       "clipboard-loading": "Vágólapelőzmények betöltése…",
       "clipboard-search-description": "Keresés a vágólapelőzményekben",
       "command-description": "Shell parancsok futtatása",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Párosított eszközök automatikus csatlakoztatása",
       "bluetooth-devices-unnamed": "A névtelen eszközök nem jelennek meg.",
       "bluetooth-discoverable": "Ez az eszköz <b>{hostName}</b> néven fedezhető fel, amíg ez a beállítási fül nyitva van.",
-      "bluetooth-rssi-polling-interval-label": "Lekérdezési intervallum",
-      "bluetooth-rssi-polling-label": "Bluetooth jelszint lekérdezés",
       "hide-unnamed-devices-label": "Névtelen eszközök elrejtése",
       "pin-instructions": "Írd be az eszközön megjelenő PIN-kódot.",
       "title": "Kapcsolatok"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Intelligens ikonok engedélyezése",
       "settings-clip-wrap-text-label": "Vágólapszöveg becsomagolása",
       "settings-clipboard-history-label": "Vágólapelőzmények engedélyezése",
-      "settings-clipboard-watch-image-label": "Képfigyelő Parancs",
-      "settings-clipboard-watch-text-label": "Szövegfigyelő parancs",
       "settings-custom-launch-prefix-enabled-label": "Egyéni indítási előtag engedélyezése",
       "settings-custom-launch-prefix-label": "Egyéni indítási előtag",
       "settings-density-label": "Sűrűség",
@@ -973,59 +968,6 @@
       "types-title": "Képernyőkijelzőt kiváltó események",
       "types-volume-description": "Képernyőkijelző megjelenítése a hangkimenet hangerejének változásakor.",
       "types-volume-label": "Kimeneti hangerő"
-    },
-    "plugins": {
-      "auto-update": "Bővítmények automatikus frissítése",
-      "available-no-plugins-label": "Nincsenek elérhető bővítmények",
-      "check-for-updates": "Frissítések keresése",
-      "checking-for-updates": "Frissítések keresése…",
-      "collision-already-installed": "Ez a bővítmény már telepítve van",
-      "collision-custom-version-exists": "Egyéni verzió a következő helyről: „{source}” már telepítve van",
-      "collision-official-version-exists": "A bővítmény hivatalos verziója már telepítve van",
-      "development-disable": "Fejlesztői mód letiltása ennél a bővítménynél",
-      "development-enable": "Fejlesztői mód engedélyezése ehhez a beépülőhöz.",
-      "filter-downloaded": "Letöltött",
-      "filter-not-downloaded": "Nincs letöltve",
-      "filter-tags-label": "Címkék",
-      "hot-reloaded": "Újratöltött bővítmény: {name}",
-      "install-error": "Sikertelen telepítés: {error}",
-      "install-success": "Sikeresen telepítve: {plugin}",
-      "installed-no-plugins-label": "Nincs telepített bővítmény",
-      "installing": "{plugin} telepítése…",
-      "notify-updates": "Bővítményfrissítési értesítések",
-      "open-plugin-page": "Bővítmény oldal megnyitása",
-      "open-plugins-tab": "Bővítmények beállításainak megnyitása",
-      "plugin-settings-title": "{plugin} beállításai",
-      "refresh-refreshing": "Bővítmények listájának frissítése…",
-      "refresh-tooltip": "Elérhető bővítmények frissítése",
-      "settings-error-not-loaded": "Bővítmény nincs betöltve",
-      "settings-saved": "Bővítmény beállításai mentve",
-      "settings-tooltip": "Bővítmény beállításai",
-      "source-custom": "Egyéni forrás",
-      "sources-add-custom": "Egyéni tároló hozzáadása",
-      "sources-add-dialog-error": "Sikertelen bővítményforrás hozzáadás",
-      "sources-add-dialog-name": "Tároló neve",
-      "sources-add-dialog-name-placeholder": "Egyéni bővítményeim",
-      "sources-add-dialog-success": "Bővítményforrás sikeresen hozzáadva",
-      "sources-add-dialog-title": "Bővítményforrás hozzáadása",
-      "sources-add-dialog-url": "Tároló URL-címe",
-      "sources-remove-tooltip": "Bővítményforrás eltávolítása",
-      "title": "Bővítmények",
-      "translations-reloaded": "Fordítások újratöltve: {name}",
-      "uninstall-dialog-description": "Biztosan el szeretnéd távolítani a(z) {plugin} bővítményt? Ez eltávolítja az összes bővítményadatot.",
-      "uninstall-dialog-title": "Bővítmény eltávolítása",
-      "uninstall-error": "Sikertelen eltávolítás: {error}",
-      "uninstall-success": "{plugin} sikeresen eltávolítva",
-      "uninstalling": "{plugin} eltávolítása…",
-      "update-all": "Összes frissítése ({count})",
-      "update-all-success": "Minden bővítmény sikeresen frissítve",
-      "update-available": "Új bővítményfrissítés elérhető",
-      "update-available-plural": "Új bővítményfrissítések elérhetők ({count})",
-      "update-error": "Nem sikerült frissíteni a bővítményt: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (szükséges nosDshell v{required})",
-      "update-success": "A(z) {plugin} frissítve lett a v{version} verzióra",
-      "update-version": "v{current} → v{new}",
-      "updating": "Frissítés…"
     },
     "region": {
       "title": "Régió"
@@ -1201,18 +1143,8 @@
       "low": "Alacsony akkumulátor",
       "low-desc": "Az akkumulátor {percent}%-on van — csatlakoztasd a töltőt"
     },
-    "bluetooth": {
-      "connect-failed": "Nem sikerült csatlakozni az eszközhöz",
-      "disconnect-failed": "Nem sikerült leválasztani az eszközről",
-      "discoverable-change-failed": "Nem sikerült megváltoztatni a felfedezhetőság állapotát",
-      "forget-failed": "Nem sikerült elfelejteni az eszközt",
-      "pair-failed": "Nem sikerült párosítani az eszközt",
-      "state-change-failed": "Nem sikerült megváltoztatni a Bluetooth állapotát"
-    },
     "clipboard": {
-      "long-text": "Hosszú szöveg",
-      "unavailable": "A vágólapelőzmények nem elérhetők",
-      "unavailable-desc": "A „cliphist” alkalmazás nincs telepítve. Telepítsd a vágólapelőzmények funkcióinak használatához"
+      "long-text": "Hosszú szöveg"
     },
     "custom-command-failed": {
       "description": "A parancs sikertelen: {command}\\nKilépési kód: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Zivatar"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Válassz az előre meghatározott színek széles skálájából.",
       "palette-label": "Paletta",
@@ -1468,5 +1401,20 @@
       "poor": "Gyenge",
       "weak": "Gyenge"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

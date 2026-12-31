@@ -1,6 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import qs.Commons
 import qs.Services.System
 import qs.Widgets
@@ -8,6 +10,14 @@ import qs.Widgets
 ColumnLayout {
   id: root
   spacing: Style.marginM
+
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
+
+  NosdSubscription {
+    topics: ["sysstat"]
+    active: root.effectivelyVisible
+  }
 
   // Properties to receive data from parent
   property var screen: null
@@ -183,7 +193,7 @@ ColumnLayout {
       settingsHelper.set("showGpuTemp", checked);
       saveSettings();
     }
-    visible: SystemStatService.gpuAvailable
+    visible: sysstat.gpuAvailable === true
     defaultValue: widgetMetadata.showGpuTemp
   }
 
@@ -281,7 +291,7 @@ ColumnLayout {
     Layout.fillWidth: true
     label: I18n.tr("bar.system-monitor.disk-path-label")
     model: {
-      const paths = Object.keys(SystemStatService.diskPercents).sort();
+      const paths = Object.keys(root.sysstat.diskPercents || ({})).sort();
       return paths.map(path => ({
         key: path,
         name: path

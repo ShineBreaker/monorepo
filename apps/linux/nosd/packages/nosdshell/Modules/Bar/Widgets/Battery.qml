@@ -1,8 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Services.UPower
 import qs.Commons
 import qs.Modules.Bar.Extras
 import qs.Services.Hardware
@@ -64,14 +64,43 @@ Item {
   readonly property bool hideIfNotDetected: widgetSettings.hideIfNotDetected !== undefined ? widgetSettings.hideIfNotDetected : widgetMetadata.hideIfNotDetected
   readonly property bool hideIfIdle: widgetSettings.hideIfIdle !== undefined ? widgetSettings.hideIfIdle : widgetMetadata.hideIfIdle
 
+  readonly property var batteryState: NosdCore.topic("hardware.battery").data
+  readonly property var batteryModel: NosdCore.listModel("hardware.battery")
+  readonly property var bluetoothModel: NosdCore.listModel("bluetooth.devices")
+  readonly property int batteryRev: NosdCore.topic("hardware.battery").rev
+  readonly property int bluetoothRev: NosdCore.topic("bluetooth.devices").rev
+  readonly property real warningThreshold: Settings.data.systemMonitor.batteryWarningThreshold
+  readonly property real criticalThreshold: Settings.data.systemMonitor.batteryCriticalThreshold
+  readonly property var laptopBatteries: {
+    const rev = root.batteryRev;
+    if (rev < 0)
+      return [];
+    return HardwareUi.batteryLaptopDevices(root.batteryModel);
+  }
+  readonly property var bluetoothBatteries: {
+    const rev = root.bluetoothRev;
+    const bRev = root.batteryRev;
+    if (rev < 0 || bRev < 0)
+      return [];
+    return HardwareUi.bluetoothBatteryDevices(root.bluetoothModel, rev);
+  }
+  readonly property string deviceNativePath: widgetSettings.deviceNativePath !== undefined ? widgetSettings.deviceNativePath : widgetMetadata.deviceNativePath
+  readonly property var selectedDevice: {
+    const rev = root.batteryRev;
+    const btRev = root.bluetoothRev;
+    if (rev < 0 || btRev < 0)
+      return null;
+    const device = HardwareUi.findBatteryDevice(root.batteryModel, root.batteryState, root.bluetoothModel, btRev, root.deviceNativePath);
+    return HardwareUi.isBatteryPresent(device) ? device : null;
+  }
   // Check if selected device is actually present/connected
-  readonly property bool isReady: BatteryService.isDeviceReady(selectedDevice)
-  readonly property bool isPresent: BatteryService.isDevicePresent(selectedDevice)
-  readonly property real percent: isReady ? BatteryService.getPercentage(selectedDevice) : -1
-  readonly property bool isCharging: isReady ? BatteryService.isCharging(selectedDevice) : false
-  readonly property bool isPluggedIn: isReady ? BatteryService.isPluggedIn(selectedDevice) : false
-  readonly property bool isLowBattery: isReady ? BatteryService.isLowBattery(selectedDevice) : false
-  readonly property bool isCriticalBattery: isReady ? BatteryService.isCriticalBattery(selectedDevice) : false
+  readonly property bool isReady: HardwareUi.isBatteryReady(selectedDevice)
+  readonly property bool isPresent: HardwareUi.isBatteryPresent(selectedDevice)
+  readonly property real percent: isReady ? HardwareUi.batteryPercentage(selectedDevice) : -1
+  readonly property bool isCharging: isReady ? HardwareUi.isBatteryCharging(selectedDevice) : false
+  readonly property bool isPluggedIn: isReady ? HardwareUi.isBatteryPluggedIn(selectedDevice) : false
+  readonly property bool isLowBattery: isReady ? HardwareUi.isBatteryLow(selectedDevice, root.warningThreshold, root.criticalThreshold) : false
+  readonly property bool isCriticalBattery: isReady ? HardwareUi.isBatteryCritical(selectedDevice, root.criticalThreshold) : false
 
   // State tint for the plugin icon and percentage text (DESIGN §1.9):
   // plugged in (charging or full) -> positive green, at/below
@@ -82,17 +111,16 @@ Item {
   readonly property bool reverseScroll: Settings.data.general.reverseScroll
   property int wheelAccumulator: 0
   // Wheel over the battery adjusts this screen's display brightness.
-  property var brightnessMonitor: {
-    var _ = BrightnessService.monitors; // reactive dependency
-    var __ = BrightnessService.ddcMonitors; // reactive dependency
-    if (!screen)
+  readonly property var brightnessDevice: {
+    const rev = NosdCore.topic("hardware.brightness").rev;
+    if (rev < 0 || !screen)
       return null;
-    return BrightnessService.getMonitorForScreen(screen) ?? null;
+    return HardwareUi.brightnessDeviceForScreen(NosdCore.listModel("hardware.brightness"), NosdCore.topic("hardware.brightness").data, screen.name, Settings.data.brightness.backlightDeviceMappings, Settings.data.brightness.enableDdcSupport);
   }
 
   function adjustBrightness(delta) {
-    var monitor = brightnessMonitor;
-    if (!monitor || !monitor.brightnessControlAvailable)
+    const device = root.brightnessDevice;
+    if (!device)
       return;
 
     // Hide tooltip as soon as the user starts scrolling to adjust brightness
@@ -102,24 +130,26 @@ Item {
       delta *= -1;
 
     wheelAccumulator += delta;
+    const payload = {
+      "step": Settings.data.brightness.brightnessStep / 100.0,
+      "device": device.device
+    };
     if (wheelAccumulator >= 120) {
       wheelAccumulator = 0;
-      monitor.increaseBrightness();
+      NosdCore.call("hardware.increase_brightness", payload);
     } else if (wheelAccumulator <= -120) {
       wheelAccumulator = 0;
-      monitor.decreaseBrightness();
+      NosdCore.call("hardware.decrease_brightness", payload);
     }
   }
 
   // Visibility: show if hideIfNotDetected is false, or if battery is ready
   readonly property bool shouldShow: !hideIfNotDetected || (isReady && (hideIfIdle ? !isPluggedIn : true))
-  readonly property string deviceNativePath: widgetSettings.deviceNativePath !== undefined ? widgetSettings.deviceNativePath : widgetMetadata.deviceNativePath
   // Live projections for the battery panel: the panel reads them off
   // panelID (= this instance), so they must stay bindings — a value snapshot
   // freezes at injection time and never follows widgetSettings writes.
   readonly property bool showPowerProfiles: widgetSettings.showPowerProfiles !== undefined ? widgetSettings.showPowerProfiles : widgetMetadata.showPowerProfiles
   readonly property bool showPerformanceMode: widgetSettings.showPerformanceMode !== undefined ? widgetSettings.showPerformanceMode : widgetMetadata.showPerformanceMode
-  readonly property var selectedDevice: BatteryService.isDevicePresent(BatteryService.findDevice(deviceNativePath)) ? BatteryService.findDevice(deviceNativePath) : null
 
   readonly property var tooltipContent: {
     if (!isReady || !isPresent) {
@@ -132,7 +162,7 @@ Item {
       // Show charge percentage
       rows.push([I18n.tr("battery.battery-level"), `${percent}%`]);
 
-      let timeText = BatteryService.getTimeRemainingText(selectedDevice);
+      let timeText = HardwareUi.batteryTimeRemainingText(selectedDevice);
       if (timeText) {
         const colonIdx = timeText.indexOf(":");
         if (colonIdx >= 0) {
@@ -142,7 +172,7 @@ Item {
         }
       }
 
-      let rateText = BatteryService.getRateText(selectedDevice);
+      let rateText = HardwareUi.batteryRateText(selectedDevice);
       if (!isPluggedIn && rateText) {
         const colonIdx = rateText.indexOf(":");
         if (colonIdx >= 0) {
@@ -153,27 +183,27 @@ Item {
       }
 
       // Show battery health if supported (check actual battery, not DisplayDevice)
-      let healthDevice = selectedDevice.healthSupported ? selectedDevice : (BatteryService.laptopBatteries.length > 0 ? BatteryService.laptopBatteries[0] : null);
+      let healthDevice = selectedDevice.healthSupported ? selectedDevice : (root.laptopBatteries.length > 0 ? root.laptopBatteries[0] : null);
       if (healthDevice && healthDevice.healthSupported) {
         rows.push([I18n.tr("battery.battery-health"), `${Math.round(healthDevice.healthPercentage)}%`]);
       }
     } else if (selectedDevice) {
       // External / Peripheral Device (Phone, Keyboard, Mouse, Gamepad, Headphone etc.)
-      let name = BatteryService.getDeviceName(selectedDevice);
+      let name = HardwareUi.batteryDeviceName(selectedDevice, root.laptopBatteries.length);
       rows.push([name, `${percent}%`]);
     }
 
     // If we are showing the main laptop battery, append external devices
     if (isInternal) {
-      var external = BatteryService.bluetoothBatteries;
+      var external = root.bluetoothBatteries;
       if (external.length > 0) {
         if (rows.length > 0) {
           rows.push(["---", "---"]); // Separator
         }
         for (var j = 0; j < external.length; j++) {
           var dev = external[j];
-          var dName = BatteryService.getDeviceName(dev);
-          var dPct = BatteryService.getPercentage(dev);
+          var dName = HardwareUi.batteryDeviceName(dev, root.laptopBatteries.length);
+          var dPct = HardwareUi.batteryPercentage(dev);
           rows.push([dName, `${dPct}%`]);
         }
       }
@@ -235,7 +265,7 @@ Item {
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     cursorShape: Qt.PointingHandCursor
     onEntered: {
-      if (!getBatteryPanel()?.isPanelOpen && root.tooltipContent) {
+      if (!PanelService.isPanelOpen("batteryPanel", screen) && root.tooltipContent) {
         TooltipService.show(root, root.tooltipContent, BarService.getTooltipDirection(root.screen?.name, root.section === "dock"));
         tooltipRefreshTimer.start();
       }
@@ -276,13 +306,13 @@ Item {
     visible: !root.useGraphicMode
     screen: root.screen
     oppositeDirection: BarService.getPillDirection(root)
-    icon: BatteryService.getIcon(root.percent, root.isCharging, root.isPluggedIn, root.isReady)
+    icon: HardwareUi.batteryIcon(root.percent, root.isCharging, root.isPluggedIn, root.isReady)
     dockPresentation: root.dockPresentation
     iconSource: root.fashionMode || root.efficientMode ? root.symbolicBatterySource() : ""
     text: root.isReady ? root.percent : "-"
     suffix: "%"
     autoHide: false
-    // DDE battery plugin: icon plus percentage text
+    // DDE battery widget: icon plus percentage text
     forceOpen: root.efficientMode ? root.isReady : (root.isReady && root.displayMode === "icon-always")
     forceClose: root.efficientMode ? !root.isReady : (root.displayMode === "icon-only" || !root.isReady)
     // DDE: no colored fills on plugin items — the state shows as a tint on
@@ -291,7 +321,7 @@ Item {
     customTextIconColor: root.stateColor
     customIconColor: root.stateColor
     customTextColor: root.stateColor
-    tooltipText: !getBatteryPanel()?.isPanelOpen ? root.tooltipContent : ""
+    tooltipText: !PanelService.isPanelOpen("batteryPanel", screen) ? root.tooltipContent : ""
     onClicked: toggleBatteryPanel()
     onRightClicked: PanelService.showContextMenu(contextMenu, pill, screen)
     onWheel: function (delta) {

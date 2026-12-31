@@ -1,8 +1,10 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import qs.Commons
+import qs.Modules.Panels.Bluetooth
 import qs.Services.Hardware
 import qs.Services.Networking
 import qs.Services.UI
@@ -22,74 +24,81 @@ Item {
   property var screen: null
   property string page: "wifi"
 
-  // Wi-Fi rows: connected first, then saved, then the rest, strongest signal first
-  readonly property var wifiRows: {
-    const nets = Object.values(NetworkService.networks ?? {});
-    const connected = nets.filter(n => n.connected);
-    const saved = nets.filter(n => !n.connected && n.existing);
-    const rest = nets.filter(n => !n.connected && !n.existing);
-    return connected.concat(saved, rest);
-  }
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool wifiEnabled: root.networkState.wifiEnabled === true
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property string connectivity: root.networkState.connectivity || "unknown"
+  readonly property var wifiModel: NosdCore.listModel("network.wifi")
+  readonly property var vpnModel: NosdCore.listModel("network.vpn")
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
+  readonly property bool bluetoothEnabled: root.bluetoothState.enabled === true
+  readonly property bool bluetoothBlocked: root.bluetoothState.blocked === true
 
-  readonly property var bluetoothRows: {
-    if (!BluetoothService.adapter || !BluetoothService.adapter.devices)
-      return [];
-    return BluetoothService.sortDevices(BluetoothService.dedupeDevices(BluetoothService.adapter.devices.values.filter(dev => dev && !dev.blocked)));
+  BluetoothDeviceListModel {
+    id: bluetoothListModel
   }
-
-  readonly property var vpnRows: Object.values(VPNService.connections ?? {})
 
   implicitHeight: body.implicitHeight
 
-  // Bluetooth discovery follows the page through BluetoothService's owner
-  // accounting (startDiscovery/stopDiscovery): acquire while the bluetooth
-  // list is showing AND the panel is actually open, release otherwise. The
-  // detail page is keep-alive inside the control center, so leaving the
-  // page, closing the panel and destroying the component all must drop
-  // ownership — setScanActive(true) alone had no stop path at all.
+  // Bluetooth discovery follows the page through the daemon's owner
+  // accounting (bluetooth.start_discovery/stop_discovery): acquire while the
+  // bluetooth list is showing AND the panel is actually open, release
+  // otherwise. The detail page is keep-alive inside the control center, so
+  // leaving the page, closing the panel and destroying the component all must
+  // drop ownership.
   readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
-  readonly property bool btScanWanted: page === "bluetooth" && effectivelyVisible && BluetoothService.enabled
+  readonly property bool btScanWanted: page === "bluetooth" && effectivelyVisible && bluetoothAvailable && bluetoothEnabled
+  readonly property string bluetoothDiscoveryOwner: BluetoothUi.newOwner("cc-bluetooth")
+  property bool _btDiscoveryHeld: false
 
   function _syncBtScan() {
-    if (btScanWanted)
-      BluetoothService.startDiscovery(root);
-    else
-      BluetoothService.stopDiscovery(root);
+    if (!root.bluetoothAvailable)
+      return;
+    if (root.btScanWanted) {
+      NosdCore.call("bluetooth.start_discovery", {
+        owner: root.bluetoothDiscoveryOwner
+      });
+      root._btDiscoveryHeld = true;
+    } else if (root._btDiscoveryHeld) {
+      root._btDiscoveryHeld = false;
+      NosdCore.call("bluetooth.stop_discovery", {
+        owner: root.bluetoothDiscoveryOwner
+      });
+    }
   }
 
   onBtScanWantedChanged: _syncBtScan()
 
   Component.onCompleted: {
-    if (page === "wifi" && NetworkService.wifiEnabled) {
-      NetworkService.scan();
-      NetworkService.refreshActiveWifiDetails();
+    if (page === "wifi" && root.wifiEnabled) {
+      NosdCore.call("network.refresh_details", {
+        kind: "wifi"
+      });
     } else if (page === "vpn") {
-      VPNService.refresh();
+      NosdCore.call("vpn.refresh", {});
     }
     _syncBtScan();
   }
 
-  Component.onDestruction: BluetoothService.stopDiscovery(root)
-
-  Connections {
-    target: BluetoothService.adapter
-    ignoreUnknownSignals: true
-    function onDevicesChanged() {
-      // Re-assert while on the page: BlueZ may have stopped discovery on
-      // its own, and each discovery round changes the device set.
-      if (root.btScanWanted)
-        BluetoothService.startDiscovery(root);
+  Component.onDestruction: {
+    if (root._btDiscoveryHeld && root.bluetoothAvailable) {
+      root._btDiscoveryHeld = false;
+      NosdCore.call("bluetooth.stop_discovery", {
+        owner: root.bluetoothDiscoveryOwner
+      });
     }
   }
 
   Connections {
     target: root
     function onPageChanged() {
-      if (page === "wifi" && NetworkService.wifiEnabled) {
-        NetworkService.scan();
-        NetworkService.refreshActiveWifiDetails();
+      if (page === "wifi" && root.wifiEnabled) {
+        NosdCore.call("network.refresh_details", {
+          kind: "wifi"
+        });
       } else if (page === "vpn") {
-        VPNService.refresh();
+        NosdCore.call("vpn.refresh", {});
       }
       // Bluetooth is driven solely by btScanWanted (page is one of its
       // inputs), so page switches go through onBtScanWantedChanged.
@@ -111,33 +120,53 @@ Item {
 
       NToggle {
         label: I18n.tr("common.wifi")
-        icon: NetworkService.wifiEnabled ? "wifi" : "wifi-off"
-        checked: NetworkService.wifiEnabled
-        enabled: !NetworkService.airplaneModeEnabled
-        onToggled: checked => NetworkService.setWifiEnabled(checked)
+        icon: root.wifiEnabled ? "wifi" : "wifi-off"
+        checked: root.wifiEnabled
+        enabled: !root.airplaneModeEnabled
+        onToggled: checked => NosdCore.call("network.set_wifi_enabled", {
+                                                        enabled: checked
+                                                      })
       }
 
       NHeader {
         label: I18n.tr("common.available")
       }
 
-      Repeater {
-        model: NetworkService.wifiEnabled ? root.wifiRows : []
+      ListView {
+        id: wifiList
+        visible: root.wifiEnabled && root.wifiModel.count > 0
+        Layout.fillWidth: true
+        Layout.preferredHeight: Math.min(contentHeight, Style.quickControlPanelHeight)
+        clip: true
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.wifiModel
 
         delegate: DetailRow {
-          required property var modelData
-          glyph: NetworkService.getSignalInfo(modelData.signal, modelData.connected).icon
-          glyphColor: modelData.connected ? Colors.accent : Colors.onShellSecondary
-          rowText: modelData.ssid
-          secondary: modelData.connected ? I18n.tr("common.connected") : (NetworkService.isSecured(modelData.security) ? modelData.security : I18n.tr("wifi.panel.security-open"))
+          required property string ssid
+          required property int signal
+          required property bool connected
+          required property string security
+          width: wifiList.width
+          height: implicitHeight
+          glyph: NetworkUi.getSignalInfo(signal, connected, root.connectivity).icon
+          glyphColor: connected ? Colors.accent : Colors.onShellSecondary
+          rowText: ssid
+          secondary: connected ? I18n.tr("common.connected") : (NetworkUi.isSecured(security) ? security : I18n.tr("wifi.panel.security-open"))
           secondaryColor: Colors.onShellTertiary
-          check: modelData.connected
+          check: connected
           onClicked: {
-            if (modelData.connected) {
-              NetworkService.disconnect(modelData.ssid);
+            if (connected) {
+              NosdCore.call("network.disconnect", {
+                ssid: ssid
+              });
             } else {
-              NetworkService.scan();
-              NetworkService.connect(modelData.ssid, "");
+              NosdCore.call("network.scan", {});
+              NosdCore.call("network.connect", {
+                ssid: ssid,
+                password: "",
+                security: security
+              });
             }
           }
         }
@@ -148,7 +177,7 @@ Item {
         Layout.leftMargin: Style.marginS
         Layout.rightMargin: Style.marginS
         Layout.topMargin: Style.marginS
-        visible: NetworkService.wifiEnabled && root.wifiRows.length === 0
+        visible: root.wifiEnabled && root.wifiModel.count === 0
         text: I18n.tr("wifi.panel.no-networks")
         pointSize: Style.fontSizeS
         color: Colors.onShellTertiary
@@ -163,33 +192,48 @@ Item {
 
       NToggle {
         label: I18n.tr("common.bluetooth")
-        icon: BluetoothService.enabled ? "bluetooth" : "bluetooth-off"
-        checked: BluetoothService.enabled
-        enabled: !NetworkService.airplaneModeEnabled
-        onToggled: checked => BluetoothService.setBluetoothEnabled(checked)
+        icon: root.bluetoothEnabled ? "bluetooth" : "bluetooth-off"
+        checked: root.bluetoothEnabled
+        enabled: !root.airplaneModeEnabled && root.bluetoothAvailable && !root.bluetoothBlocked
+        onToggled: checked => NosdCore.call("bluetooth.set_enabled", {
+                                               enabled: checked
+                                             })
       }
 
-      Repeater {
-        // Model is index keys, not the entries: boxing the JS-array model
-        // turns the BluetoothDevice refs into raw pointers (CODING_STANDARDS
-        // "QML 规则"). The delegate resolves the live JS entry itself.
-        model: BluetoothService.enabled ? root.bluetoothRows.map((_, i) => i) : []
+      ListView {
+        id: bluetoothList
+        visible: root.bluetoothEnabled && bluetoothListModel.count > 0
+        Layout.fillWidth: true
+        Layout.preferredHeight: contentHeight
+        interactive: false
+        clip: false
+        model: bluetoothListModel
 
         delegate: DetailRow {
-          readonly property var entry: root.bluetoothRows[index]
-          glyph: "bt-device-generic"
-          glyphColor: entry?.connected ? Colors.accent : Colors.onShellSecondary
-          rowText: entry?.name || entry?.deviceName || I18n.tr("common.devices")
-          secondary: entry?.connected ? I18n.tr("common.connected") : ""
+          required property string address
+          required property string deviceIcon
+          required property string displayName
+          required property bool connected
+          required property bool busy
+          width: bluetoothList.width
+          height: implicitHeight
+          glyph: deviceIcon || "bt-device-generic"
+          glyphColor: connected ? Colors.accent : Colors.onShellSecondary
+          rowText: displayName
+          secondary: connected ? I18n.tr("common.connected") : (busy ? I18n.tr("common.connecting") : "")
           secondaryColor: Colors.onShellTertiary
-          check: entry?.connected ?? false
+          check: connected
           onClicked: {
-            if (!entry)
+            if (!address)
               return;
-            if (entry.connected) {
-              entry.disconnect();
+            if (connected) {
+              NosdCore.call("bluetooth.disconnect", {
+                              address: address
+                            });
             } else {
-              BluetoothService.connectToDevice(entry);
+              NosdCore.call("bluetooth.connect", {
+                              address: address
+                            });
             }
           }
         }
@@ -200,7 +244,7 @@ Item {
         Layout.leftMargin: Style.marginS
         Layout.rightMargin: Style.marginS
         Layout.topMargin: Style.marginS
-        visible: BluetoothService.enabled && root.bluetoothRows.length === 0
+        visible: root.bluetoothEnabled && bluetoothListModel.count === 0
         text: I18n.tr("bluetooth.panel.no-devices")
         pointSize: Style.fontSizeS
         color: Colors.onShellTertiary
@@ -213,18 +257,31 @@ Item {
       visible: root.page === "vpn"
       spacing: Style.settingsGroupGap
 
-      Repeater {
-        model: root.vpnRows
+      ListView {
+        id: vpnList
+        visible: root.vpnModel.count > 0
+        Layout.fillWidth: true
+        Layout.preferredHeight: Math.min(contentHeight, Style.quickControlPanelHeight)
+        clip: true
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.vpnModel
 
         delegate: DetailRow {
-          required property var modelData
-          glyph: modelData.active ? "shield-lock" : "shield-off"
-          glyphColor: modelData.active ? Colors.accent : Colors.onShellSecondary
-          rowText: modelData.name
-          secondary: modelData.active ? I18n.tr("common.connected") : ""
+          required property string uuid
+          required property string name
+          required property bool active
+          width: vpnList.width
+          height: implicitHeight
+          glyph: active ? "shield-lock" : "shield-off"
+          glyphColor: active ? Colors.accent : Colors.onShellSecondary
+          rowText: name
+          secondary: active ? I18n.tr("common.connected") : ""
           secondaryColor: Colors.onShellTertiary
-          check: modelData.active
-          onClicked: VPNService.toggle(modelData.uuid)
+          check: active
+          onClicked: NosdCore.call("vpn.toggle", {
+                                     uuid: uuid
+                                   })
         }
       }
     }

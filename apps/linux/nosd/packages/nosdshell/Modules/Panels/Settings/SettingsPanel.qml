@@ -13,11 +13,12 @@ SmartPanel {
 
   // The "centered"/"attached" settings surface hosts the same two-column DDE
   // module view as the control-center frame (rail + 640 px content).
-  // Hold the loaded tabs across close/open cycles: reopening is instant.
-  // Gated to the modes that actually use this panel — in controlCenter mode
-  // the standalone panel never opens, and keeping it alive would preload a
-  // second full settings view at startup for nothing.
-  keepContentAlive: settingsPanelMode === "centered" || settingsPanelMode === "attached"
+  // Content loads lazily on open and is released after the idle delay unless
+  // the panel is reopened first (window/controlCenter modes never open it).
+  property int idleUnloadDelayMs: {
+    const envMs = Number(Quickshell.env("NOSD_PANEL_IDLE_UNLOAD_MS") || "");
+    return envMs > 0 ? envMs : 15000;
+  }
   preferredWidth: Style.settingsRailWidth + Style.settingsWindowContentWidth
   preferredHeight: Math.round(910 * Style.uiScaleRatio)
 
@@ -96,7 +97,6 @@ SmartPanel {
     Location,
     Connections,
     Notifications,
-    Plugins,
     SessionMenu,
     System,
     UserInterface,
@@ -179,6 +179,8 @@ SmartPanel {
 
   // When the panel opens, highlight and scroll to the requested module
   onOpened: {
+    idleUnloadTimer.stop();
+    keepContentAlive = true;
     if (!_settingsContent)
       return;
     var tab = requestedTab;
@@ -192,6 +194,26 @@ SmartPanel {
     const target = ControlCenterModules.targetForTab(tab, sub);
     if (target)
       _settingsContent.openModuleAt(target.module, target.slot, target.inner, false);
+  }
+
+  onClosed: {
+    idleUnloadTimer.restart();
+  }
+
+  Timer {
+    id: idleUnloadTimer
+    interval: root.idleUnloadDelayMs
+    repeat: false
+    onTriggered: {
+      if (root.isPanelOpen)
+        return;
+      root.keepContentAlive = false;
+      root._settingsContent = null;
+      Logger.i("SettingsPanel", "Idle unload: releasing settings content");
+      Qt.callLater(function () {
+        gc();
+      });
+    }
   }
 
   // Scroll functions - delegate to content

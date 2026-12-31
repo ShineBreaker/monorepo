@@ -1,14 +1,47 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import Quickshell
 import qs.Commons
 import qs.Modules.Bar.Extras
-import qs.Services.Networking
 import qs.Services.UI
 import qs.Widgets
 
 Item {
   id: root
+
+  readonly property var vpnData: NosdCore.topic("network.vpn").data
+  readonly property int vpnRev: NosdCore.topic("network.vpn").rev
+  readonly property var vpnRows: {
+    const rev = root.vpnRev;
+    if (rev < 0) {
+      return [];
+    }
+    const model = NosdCore.listModel("network.vpn");
+    const rows = [];
+    for (let i = 0; i < model.count; ++i) {
+      rows.push(model.get(i));
+    }
+    return rows;
+  }
+  readonly property var activeConnections: root.vpnRows.filter(conn => conn.active === true)
+  readonly property var inactiveConnections: root.vpnRows.filter(conn => conn.active !== true)
+  readonly property bool hasActiveConnection: root.vpnData.hasActiveConnection === true
+  readonly property string connectingUuid: root.vpnData.connectingUuid || ""
+
+  NosdSubscription {
+    topics: ["network.vpn"]
+    active: true
+  }
+
+  function vpnNameByUuid(uuid) {
+    for (let i = 0; i < root.vpnRows.length; ++i) {
+      if (root.vpnRows[i].uuid === uuid) {
+        return root.vpnRows[i].name;
+      }
+    }
+    return "";
+  }
 
   property ShellScreen screen
 
@@ -46,7 +79,7 @@ Item {
 
     model: {
       const items = [];
-      const active = VPNService.activeConnections;
+      const active = root.activeConnections;
       for (let i = 0; i < active.length; ++i) {
         const conn = active[i];
         items.push({
@@ -57,7 +90,7 @@ Item {
                      "icon": "shield-off"
                    });
       }
-      const inactive = VPNService.inactiveConnections;
+      const inactive = root.inactiveConnections;
       for (let i = 0; i < inactive.length; ++i) {
         const conn = inactive[i];
         items.push({
@@ -89,12 +122,16 @@ Item {
                    }
                    if (action.startsWith("connect:")) {
                      const uuid = action.substring("connect:".length);
-                     VPNService.connect(uuid);
+                     NosdCore.call("vpn.connect", {
+                                     uuid: uuid
+                                   });
                      return;
                    }
                    if (action.startsWith("disconnect:")) {
                      const uuid = action.substring("disconnect:".length);
-                     VPNService.disconnect(uuid);
+                     NosdCore.call("vpn.disconnect", {
+                                     uuid: uuid
+                                   });
                    }
                  }
   }
@@ -107,22 +144,22 @@ Item {
     oppositeDirection: BarService.getPillDirection(root)
     customIconColor: Colors.resolveColorKeyOptional(root.iconColorKey)
     customTextColor: Colors.resolveColorKeyOptional(root.textColorKey)
-    icon: VPNService.hasActiveConnection ? "shield-lock" : "shield"
+    icon: root.hasActiveConnection ? "shield-lock" : "shield"
     text: {
-      if (VPNService.activeConnections.length > 0) {
-        return VPNService.activeConnections[0].name;
+      if (root.activeConnections.length > 0) {
+        return root.activeConnections[0].name;
       }
-      if (VPNService.connectingUuid) {
-        const pending = VPNService.connections[VPNService.connectingUuid];
-        if (pending) {
-          return pending.name;
+      if (root.connectingUuid) {
+        const pendingName = root.vpnNameByUuid(root.connectingUuid);
+        if (pendingName) {
+          return pendingName;
         }
       }
       return "";
     }
     suffix: {
-      if (VPNService.activeConnections.length > 1) {
-        return ` + ${VPNService.activeConnections.length - 1}`;
+      if (root.activeConnections.length > 1) {
+        return ` + ${root.activeConnections.length - 1}`;
       }
       return "";
     }

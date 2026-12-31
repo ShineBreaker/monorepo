@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import Quickshell
@@ -10,6 +11,25 @@ import qs.Widgets
 
 Item {
   id: root
+
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool wifiEnabled: root.networkState.wifiEnabled === true
+  readonly property bool wifiAvailable: root.networkState.wifiAvailable === true
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property int wifiCount: root.networkState.wifiCount || 0
+
+  NosdSubscription {
+    topics: ["network.state"]
+    active: true
+  }
+
+  function currentIcon() {
+    return NetworkUi.getIcon(root.networkState, root.wifiCount, false);
+  }
+
+  function currentStatus(showSpeed) {
+    return NetworkUi.getStatusText(root.networkState, showSpeed);
+  }
 
   property ShellScreen screen
 
@@ -36,7 +56,7 @@ Item {
 
   // Map the current glyph to a freedesktop symbolic name (DDE status icons)
   function symbolicName() {
-    switch (NetworkService.getIcon()) {
+    switch (root.currentIcon()) {
     case "wifi":
       return "network-wireless-signal-excellent";
     case "wifi-3":
@@ -76,10 +96,10 @@ Item {
 
     extraModel: [
       {
-        "label": NetworkService.wifiEnabled ? I18n.tr("actions.disable-wifi") : I18n.tr("actions.enable-wifi"),
+        "label": root.wifiEnabled ? I18n.tr("actions.disable-wifi") : I18n.tr("actions.enable-wifi"),
         "action": "toggle-wifi",
-        "icon": NetworkService.wifiEnabled ? "wifi-off" : "wifi",
-        "enabled": !NetworkService.airplaneModeEnabled && NetworkService.wifiAvailable
+        "icon": root.wifiEnabled ? "wifi-off" : "wifi",
+        "enabled": !root.airplaneModeEnabled && root.wifiAvailable
       },
       {
         "label": I18n.tr("common.wifi") + " " + I18n.tr("tooltips.open-settings"),
@@ -90,7 +110,9 @@ Item {
 
     onExtraActionTriggered: (action, item) => {
                               if (action === "toggle-wifi") {
-                                NetworkService.setWifiEnabled(!NetworkService.wifiEnabled);
+                                NosdCore.call("network.set_wifi_enabled", {
+                                  enabled: !root.wifiEnabled
+                                });
                               } else if (action === "wifi-settings") {
                                 SettingsPanelService.openToTab(SettingsPanel.Tab.Connections, 0, screen);
                               }
@@ -103,10 +125,10 @@ Item {
     oppositeDirection: BarService.getPillDirection(root)
     customIconColor: Colors.resolveColorKeyOptional(root.iconColorKey)
     customTextColor: Colors.resolveColorKeyOptional(root.textColorKey)
-    icon: NetworkService.getIcon()
+    icon: root.currentIcon()
     iconSource: root.onShellSurface ? ThemeIcons.symbolicOnly(root.symbolicName()) : ""
     dockPresentation: root.dockPresentation
-    text: NetworkService.getStatusText(false)
+    text: root.currentStatus(false)
     autoHide: false
     forceOpen: !isBarVertical && root.displayMode === "alwaysShow"
     forceClose: isBarVertical || root.displayMode === "alwaysHide" || text === ""
@@ -118,10 +140,10 @@ Item {
       PanelService.showContextMenu(contextMenu, pill, screen);
     }
     tooltipText: {
-      if (PanelService.getPanel("networkPanel", screen)?.isPanelOpen) {
+      if (PanelService.isPanelOpen("networkPanel", screen)) {
         return "";
       }
-      return NetworkService.getStatusText(true);
+      return root.currentStatus(true);
     }
   }
 }

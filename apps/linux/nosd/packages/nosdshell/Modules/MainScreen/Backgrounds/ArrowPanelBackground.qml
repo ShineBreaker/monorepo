@@ -54,7 +54,7 @@ ShapePath {
   // this as its item opacity, and NDropShadow samples that Shape, so the
   // shadow follows. The path colours stay constant so a fade never forces
   // an asynchronous path re-sync.
-  readonly property real _fade: assignedPanel ? assignedPanel.opacity : 0
+  readonly property real _fade: assignedPanel?.opacity ?? 0
 
   strokeWidth: 1
   strokeColor: isRenderable ? Colors.borderShell : "transparent"

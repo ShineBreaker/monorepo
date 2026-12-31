@@ -163,11 +163,11 @@ ColumnLayout {
 
             NTextInputButton {
               id: monitorDirInput
-              text: WallpaperService.getMonitorDirectory(modelData.name)
+              text: WallpaperUi.getMonitorDirectory(modelData.name)
               buttonIcon: "folder-open"
               buttonTooltip: I18n.tr("panels.wallpaper.settings-monitor-specific-tooltip")
               Layout.fillWidth: true
-              onInputEditingFinished: WallpaperService.setMonitorDirectory(modelData.name, monitorDirInput.text)
+              onInputEditingFinished: WallpaperUi.setMonitorDirectory(modelData.name, monitorDirInput.text)
               onButtonClicked: root.openMonitorFolderPicker(modelData.name)
             }
           }
@@ -209,7 +209,7 @@ ColumnLayout {
         text: I18n.tr("panels.wallpaper.settings-clear-cache-button")
         outlined: true
         onClicked: {
-          ImageCacheService.clearLarge();
+          ImagingUi.clearLarge();
           ToastService.showNotice(I18n.tr("panels.wallpaper.settings-clear-cache-toast"));
         }
         Layout.alignment: Qt.AlignVCenter
@@ -278,10 +278,10 @@ ColumnLayout {
   // SettingsGroup gap: 15 px between two groups (DESIGN §3.5.4)
   NDccGap {
     Layout.fillWidth: true
-    visible: CompositorService.isNiri && Settings.data.wallpaper.enabled
+    visible: CompositorUi.isNiri && Settings.data.wallpaper.enabled
   }
   NSettingsGroup {
-    visible: CompositorService.isNiri && Settings.data.wallpaper.enabled
+    visible: CompositorUi.isNiri && Settings.data.wallpaper.enabled
     Layout.fillWidth: true
 
     NToggle {

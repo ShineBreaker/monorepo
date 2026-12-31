@@ -23,7 +23,7 @@ Singleton {
   property var pendingWallpaperHook: null
 
   Connections {
-    target: WallpaperService
+    target: WallpaperUi
     function onWallpaperChanged(screenName, path) {
       // Check if we need to wait for color generation
       if (Settings.data.colorSchemes.useWallpaperColors) {
@@ -47,7 +47,7 @@ Singleton {
   }
 
   Connections {
-    target: TemplateProcessor
+    target: ThemeUi
     function onColorsGenerated() {
       // Execute pending wallpaper hook after colors are ready
       if (root.pendingWallpaperHook) {
@@ -91,9 +91,9 @@ Singleton {
   property bool wasPerformanceModeEnabled: false
 
   Connections {
-    target: PowerProfileService
+    target: PerformanceModeState
     function onPerformanceModeChanged() {
-      const isEnabled = PowerProfileService.performanceMode;
+      const isEnabled = PerformanceModeState.performanceMode;
 
       // Detect enabled: was disabled, now enabled
       if (!wasPerformanceModeEnabled && isEnabled) {
@@ -318,7 +318,7 @@ Singleton {
                      lockScreenActiveConnection.target = PanelService.lockScreen;
                    }
                    // Initialize performance mode state tracking
-                   wasPerformanceModeEnabled = PowerProfileService.performanceMode;
+                   wasPerformanceModeEnabled = PerformanceModeState.performanceMode;
                    // Execute startup hook
                    executeStartupHook();
                  });

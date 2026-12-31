@@ -12,7 +12,7 @@ import qs.Widgets
 // 未安装但支持的收进一个默认折叠的展开组（DESIGN §3.5.4 的"不折叠"
 // 规则在这里被覆盖：这不是藏配置项，而是把一张 100+ 项的清单按
 // 可用性分层，否则清单本身不可用）。安装判定走 PATH 里的可执行文件，
-// 无二进制的对象回落到 home 相对路径（TemplateRegistry 的探测）。
+// 无二进制的对象回落到 home 相对路径（ThemeCatalog 的探测）。
 ColumnLayout {
   id: root
   spacing: 0
@@ -35,13 +35,13 @@ ColumnLayout {
     return getDesc(paths.join("\n"));
   }
 
-  // Build a combined list of all available templates from TemplateRegistry, sorted alphabetically
+  // Build a combined list of all available templates from ThemeCatalog, sorted alphabetically
   readonly property var allTemplates: {
     var templates = [];
 
     // Add terminals with category "terminal"
-    for (var i = 0; i < TemplateRegistry.terminals.length; i++) {
-      var t = TemplateRegistry.terminals[i];
+    for (var i = 0; i < ThemeCatalog.terminals.length; i++) {
+      var t = ThemeCatalog.terminals[i];
       templates.push({
                        "id": t.id,
                        "name": t.name,
@@ -51,8 +51,8 @@ ColumnLayout {
     }
 
     // Add applications
-    for (var j = 0; j < TemplateRegistry.applications.length; j++) {
-      var app = TemplateRegistry.applications[j];
+    for (var j = 0; j < ThemeCatalog.applications.length; j++) {
+      var app = ThemeCatalog.applications[j];
       var path = "";
 
       // Determine path to show
@@ -69,11 +69,11 @@ ColumnLayout {
           var include = true;
 
           if (app.id === "discord") {
-            include = TemplateProcessor.isDiscordClientEnabled(client.name);
+            include = ThemeUi.isDiscordClientEnabled(client.name);
           } else if (app.id === "code") {
             // For code clients, resolve all theme paths dynamically (version-independent)
-            if (TemplateProcessor.isCodeClientEnabled(client.name)) {
-              var resolvedPaths = TemplateRegistry.resolvedCodeClientPaths(client.name);
+            if (ThemeUi.isCodeClientEnabled(client.name)) {
+              var resolvedPaths = ThemeCatalog.resolvedCodeClientPaths(client.name);
               for (var p = 0; p < resolvedPaths.length; p++) {
                 validClients.push(resolvedPaths[p]);
               }
@@ -103,8 +103,8 @@ ColumnLayout {
     }
 
     // Community templates (vendored upstream catalog)
-    for (var c = 0; c < TemplateRegistry.communityApps.length; c++) {
-      var capp = TemplateRegistry.communityApps[c];
+    for (var c = 0; c < ThemeCatalog.communityApps.length; c++) {
+      var capp = ThemeCatalog.communityApps[c];
       templates.push({
                        "id": capp.id,
                        "name": capp.name,
@@ -164,8 +164,8 @@ ColumnLayout {
 
   readonly property bool searching: searchText.trim() !== ""
 
-  readonly property var installedTemplates: filteredTemplates.filter(t => TemplateRegistry.isInstalled(t.id))
-  readonly property var notInstalledTemplates: filteredTemplates.filter(t => !TemplateRegistry.isInstalled(t.id))
+  readonly property var installedTemplates: filteredTemplates.filter(t => ThemeCatalog.isInstalled(t.id))
+  readonly property var notInstalledTemplates: filteredTemplates.filter(t => !ThemeCatalog.isInstalled(t.id))
 
   // Check if a template is active
   function isTemplateActive(templateId) {
@@ -258,7 +258,7 @@ ColumnLayout {
         tooltipText: I18n.tr("panels.color-scheme.templates-refresh-detect")
         colorBg: Colors.overlay("strong")
         colorFg: Colors.onShell
-        onClicked: TemplateRegistry.refreshInstalled()
+        onClicked: ThemeCatalog.refreshInstalled()
       }
     }
 
@@ -266,6 +266,7 @@ ColumnLayout {
     TemplateGrid {
       visible: root.searching || root.showOnlyActive
       items: root.filteredTemplates
+      bounded: true
     }
 
     NHeader {
@@ -348,6 +349,7 @@ ColumnLayout {
         objectName: "templatesNotInstalledGrid"
         items: root.notInstalledTemplates
         dimmed: true
+        bounded: true
       }
     }
 
@@ -359,70 +361,114 @@ ColumnLayout {
     }
   }
 
-  // 模板格：平铺时的单格。已安装/未安装两个区共用；未安装区降不透明度。
-  component TemplateGrid: GridLayout {
+  // 模板格：虚拟化网格。已安装/未安装两个区共用；未安装区降不透明度。
+  component TemplateGrid: GridView {
+    id: templateGrid
     property var items: []
     property bool dimmed: false
+    // 百项级清单启用受限视口 + 内部滚动虚拟化；常显小列表保持整页滚动零回归。
+    property bool bounded: false
+    readonly property int gap: Style.marginXS
+    readonly property int columns: Math.max(2, Math.floor(width / (170 * Style.uiScaleRatio)))
 
     Layout.fillWidth: true
-    columns: Math.max(2, Math.floor(width / (170 * Style.uiScaleRatio)))
-    rowSpacing: Style.marginXS
-    columnSpacing: Style.marginXS
+    Layout.preferredHeight: bounded ? Math.min(contentHeight, Style.settingsListHeight * 2) : contentHeight
+    clip: true
+    cellWidth: Math.max(1, width / columns)
+    cellHeight: Style.settingsRowHeight + gap
+    cacheBuffer: Math.round(320 * Style.uiScaleRatio)
+    boundsBehavior: Flickable.StopAtBounds
+    interactive: bounded && contentHeight > height
+    model: items
 
-    Repeater {
-      model: items
+    ScrollBar.vertical: ScrollBar {
+      id: templateScrollBar
+      parent: templateGrid
+      x: templateGrid.mirrored ? 0 : templateGrid.width - width
+      y: 0
+      height: templateGrid.height
+      policy: ScrollBar.AsNeeded
+      interactive: templateGrid.contentHeight > templateGrid.height
 
-      delegate: Rectangle {
-        id: templateCell
-        Layout.fillWidth: true
-        implicitHeight: Style.settingsRowHeight
-        opacity: dimmed ? 0.55 : 1.0 // nosd:raw-ok 未安装区的降档是固定的视觉语义，不是交互态
+      contentItem: Rectangle {
+        implicitWidth: Style.scrollbarHandleWidth
+        implicitHeight: Style.scrollbarHandleMinSize
+        radius: Style.radiusMicro
+        color: templateScrollBar.pressed ? Colors.overlay("press") : templateScrollBar.hovered ? Colors.overlay("checked") : Colors.overlay("indicator")
+        opacity: templateScrollBar.policy === ScrollBar.AlwaysOn ? 1.0 : templateGrid.contentHeight > templateGrid.height ? ((Settings.data.ui.scrollbarAlwaysVisible || templateScrollBar.active || templateScrollBar.hovered) ? 1.0 : 0.0) : 0.0
 
-        required property int index
-        required property var modelData
-        readonly property bool isActive: root.isTemplateActive(modelData.id)
-
-        radius: Style.radiusItem
-        color: cellHover.hovered ? Colors.overlay("checked") : Colors.overlay("strong")
-
-        RowLayout {
-          anchors.fill: parent
-          anchors.leftMargin: Style.settingsRowPaddingH
-          anchors.rightMargin: Style.settingsRowPaddingH
-          spacing: Style.marginS
-
-          NText {
-            text: templateCell.modelData.name
-            pointSize: Style.fontSizeS
-            color: Colors.onShell
-            elide: Text.ElideRight
-            Layout.fillWidth: true
-          }
-
-          NIcon {
-            icon: "check"
-            pointSize: Style.fontSizeL
-            color: Colors.accent
-            visible: templateCell.isActive
+        Behavior on opacity {
+          NAnim {
+            duration: Style.motionPointer
+            curve: "swift"
           }
         }
+      }
 
-        HoverHandler {
-          id: cellHover
-          onHoveredChanged: {
-            if (hovered && templateCell.modelData.tooltip) {
-              TooltipService.show(templateCell, templateCell.modelData.tooltip, "bottom");
-            } else {
-              TooltipService.hide();
-            }
+      background: Rectangle {
+        implicitWidth: Style.scrollbarHandleWidth
+        implicitHeight: Style.scrollbarHandleMinSize
+        color: "transparent"
+        opacity: templateScrollBar.policy === ScrollBar.AlwaysOn ? 0.3 : templateGrid.contentHeight > templateGrid.height ? ((Settings.data.ui.scrollbarAlwaysVisible || templateScrollBar.active || templateScrollBar.hovered) ? 0.3 : 0.0) : 0.0
+        radius: Style.radiusMicro / 2
+
+        Behavior on opacity {
+          NAnim {
+            duration: Style.motionPointer
+            curve: "swift"
           }
         }
+      }
+    }
 
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
-          onClicked: root.toggleTemplate(templateCell.modelData.id)
+    delegate: Rectangle {
+      id: templateCell
+      required property int index
+      required property var modelData
+      readonly property bool isActive: root.isTemplateActive(modelData.id)
+      width: templateGrid.cellWidth - templateGrid.gap
+      height: templateGrid.cellHeight - templateGrid.gap
+      opacity: templateGrid.dimmed ? 0.55 : 1.0 // nosd:raw-ok 未安装区的降档是固定的视觉语义，不是交互态
+      radius: Style.radiusItem
+      color: cellHover.hovered ? Colors.overlay("checked") : Colors.overlay("strong")
+
+      RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: Style.settingsRowPaddingH
+        anchors.rightMargin: Style.settingsRowPaddingH
+        spacing: Style.marginS
+
+        NText {
+          text: templateCell.modelData.name
+          pointSize: Style.fontSizeS
+          color: Colors.onShell
+          elide: Text.ElideRight
+          Layout.fillWidth: true
         }
+
+        NIcon {
+          icon: "check"
+          pointSize: Style.fontSizeL
+          color: Colors.accent
+          visible: templateCell.isActive
+        }
+      }
+
+      HoverHandler {
+        id: cellHover
+        onHoveredChanged: {
+          if (hovered && templateCell.modelData.tooltip) {
+            TooltipService.show(templateCell, templateCell.modelData.tooltip, "bottom");
+          } else {
+            TooltipService.hide();
+          }
+        }
+      }
+
+      MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.toggleTemplate(templateCell.modelData.id)
       }
     }
   }
@@ -443,7 +489,7 @@ ColumnLayout {
       onToggled: checked => {
         Settings.data.templates.enableUserTheming = checked;
         if (checked) {
-          TemplateRegistry.writeUserTemplatesToml();
+          ThemeCatalog.writeUserTemplatesToml();
         }
         AppThemeService.generate();
       }

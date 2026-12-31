@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import qs.Commons
 import qs.Services.UI
@@ -11,9 +12,20 @@ Item {
   property bool handleSearch: Settings.data.appLauncher.enableSettingsSearch
   property string supportedLayouts: "list"
   property string iconMode: Settings.data.appLauncher.iconMode
+  // 查询缓存：key = 语言 | 模式 | 搜索词，值为 daemon 返回的原始条目数组。
+  property var _cache: ({})
+  property var _pending: ({})
 
   function init() {
     Logger.d("SettingsProvider", "Initialized");
+  }
+
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (NosdCore.connected && launcher)
+        launcher.updateResults();
+    }
   }
 
   // Check if this provider handles the command
@@ -37,114 +49,78 @@ Item {
         ];
   }
 
+  function _resultKey(isCommandMode, term) {
+    return I18n.langCode + "|" + (isCommandMode ? "cmd" : "q") + "|" + term;
+  }
+
+  function _request(isCommandMode, term, key) {
+    if (_pending[key] || !NosdCore.connected)
+      return;
+    _pending[key] = true;
+    const limit = isCommandMode && term === "" ? 500 : 10;
+    NosdCore.call("search.settings", {
+      "query": term,
+      "locale": I18n.langCode,
+      "limit": limit
+    }, function (ok, result, error) {
+      delete _pending[key];
+      if (!ok) {
+        Logger.w("SettingsProvider", "search.settings failed: " + (error || "unknown error"));
+        _cache[key] = [];
+      } else {
+        _cache[key] = (result && result.items) ? result.items : [];
+      }
+      if (launcher)
+        launcher.updateResults();
+    });
+  }
+
+  function _decorate(entry, isCommandMode) {
+    const label = entry.label || (entry.labelKey ? I18n.tr(entry.labelKey) : "");
+    const tabName = entry.tabName || (entry.tabLabel ? I18n.tr(entry.tabLabel) : "");
+    const subTabName = entry.subTabName || (entry.subTabLabel ? I18n.tr(entry.subTabLabel) : "");
+    const breadcrumb = subTabName ? (tabName + " › " + subTabName) : tabName;
+    const score = Number(entry.score || 0) / 10000;
+    return {
+      "name": label,
+      "description": breadcrumb,
+      "icon": iconMode === "tabler" ? "settings" : "preferences-system",
+      "isTablerIcon": true,
+      "isImage": false,
+      "_score": isCommandMode ? 0 : (score - 2),
+      "provider": root,
+      "onActivate": createActivateHandler(entry)
+    };
+  }
+
   function getResults(query) {
-    if (!query || SettingsSearchService.searchIndex.length === 0)
+    if (!query)
       return [];
 
-    var trimmed = query.trim();
-
-    // Handle command mode: ">settings" or ">settings <search>"
-    var isCommandMode = trimmed.startsWith(">settings");
+    const trimmed = query.trim();
+    const isCommandMode = trimmed.startsWith(">settings");
+    let term = trimmed;
     if (isCommandMode) {
-      // Extract search term after ">settings "
-      var searchTerm = trimmed.substring(9).trim();
-      // In command mode, show all settings if no search term
-      if (searchTerm.length === 0) {
-        return getAllSettings();
-      }
-      trimmed = searchTerm;
+      term = trimmed.substring(9).trim();
     } else {
-      // Regular search mode - require at least 2 chars
-      if (!trimmed || trimmed.length < 2)
+      if (trimmed.length < 2 || !Settings.data.appLauncher.enableSettingsSearch)
         return [];
     }
 
-    // Build searchable items with resolved translations, filtering out invisible entries
-    let items = [];
-    for (let j = 0; j < SettingsSearchService.searchIndex.length; j++) {
-      const entry = SettingsSearchService.searchIndex[j];
-      if (!SettingsSearchService.isEntryVisible(entry))
-        continue;
-      items.push({
-                   "labelKey": entry.labelKey,
-                   "descriptionKey": entry.descriptionKey,
-                   "widget": entry.widget,
-                   "tab": entry.tab,
-                   "tabLabel": entry.tabLabel,
-                   "subTab": entry.subTab,
-                   "subTabLabel": entry.subTabLabel || null,
-                   "label": I18n.tr(entry.labelKey),
-                   "description": entry.descriptionKey ? I18n.tr(entry.descriptionKey) : "",
-                   "subTabName": entry.subTabLabel ? I18n.tr(entry.subTabLabel) : ""
-                 });
+    const key = _resultKey(isCommandMode, term);
+    if (_cache[key] === undefined) {
+      _request(isCommandMode, term, key);
+      return [];
     }
 
-    const results = FuzzySort.go(trimmed, items, {
-                                   "keys": ["label", "subTabName", "description"],
-                                   "limit": 10,
-                                   "scoreFn": function (r) {
-                                     const labelScore = r[0].score;
-                                     const subTabScore = r[1].score * 1.5;
-                                     const descScore = r[2].score;
-                                     return Math.max(labelScore, subTabScore, descScore);
-                                   }
-                                 });
-
+    const entries = _cache[key];
     let launcherItems = [];
-    for (let i = 0; i < results.length; i++) {
-      const entry = results[i].obj;
-      const score = results[i].score;
-      const tabName = I18n.tr(entry.tabLabel);
-      const subTabName = entry.subTabName || "";
-      const breadcrumb = subTabName ? (tabName + " › " + subTabName) : tabName;
-
-      launcherItems.push({
-                           "name": entry.label,
-                           "description": breadcrumb,
-                           "icon": iconMode === "tabler" ? "settings" : "preferences-system",
-                           "isTablerIcon": true,
-                           "isImage": false,
-                           "_score": score - 2,
-                           "provider": root,
-                           "onActivate": createActivateHandler(entry)
-                         });
-    }
-
-    return launcherItems;
-  }
-
-  function getAllSettings() {
-    var launcherItems = [];
-
-    for (var j = 0; j < SettingsSearchService.searchIndex.length; j++) {
-      var entry = SettingsSearchService.searchIndex[j];
-      if (!SettingsSearchService.isEntryVisible(entry))
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (!SettingsSearchUi.isEntryVisible(entry))
         continue;
-      var label = I18n.tr(entry.labelKey);
-      var tabName = I18n.tr(entry.tabLabel);
-      var subTabName = entry.subTabLabel ? I18n.tr(entry.subTabLabel) : "";
-      var breadcrumb = subTabName ? (tabName + " › " + subTabName) : tabName;
-
-      launcherItems.push({
-                           "name": label,
-                           "description": breadcrumb,
-                           "icon": iconMode === "tabler" ? "settings" : "preferences-system",
-                           "isTablerIcon": true,
-                           "isImage": false,
-                           "_score": 0,
-                           "provider": root,
-                           "onActivate": createActivateHandler({
-                                                                 "labelKey": entry.labelKey,
-                                                                 "descriptionKey": entry.descriptionKey,
-                                                                 "widget": entry.widget,
-                                                                 "tab": entry.tab,
-                                                                 "tabLabel": entry.tabLabel,
-                                                                 "subTab": entry.subTab,
-                                                                 "subTabLabel": entry.subTabLabel || null
-                                                               })
-                         });
+      launcherItems.push(_decorate(entry, isCommandMode));
     }
-
     return launcherItems;
   }
 

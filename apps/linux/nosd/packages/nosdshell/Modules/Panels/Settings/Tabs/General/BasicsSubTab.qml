@@ -1,9 +1,11 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import "../../../../../Helpers/QtObj2JS.js" as QtObj2JS
 import qs.Commons
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -11,6 +13,71 @@ import qs.Widgets
 ColumnLayout {
   id: root
   spacing: 0
+
+  readonly property var fontsState: NosdCore.topic("fonts.state").data
+
+  ListModel {
+    id: availableFontsModel
+  }
+  ListModel {
+    id: monospaceFontsModel
+  }
+
+  function fontOptions(items, monospace) {
+    const result = [{
+      "key": monospace ? "monospace" : Qt.application.font.family,
+      "name": I18n.tr("panels.indicator.system-default")
+    }];
+    for (let i = 0; i < (items ? items.length : 0); i++) {
+      result.push({
+        "key": items[i].key,
+        "name": items[i].name
+      });
+    }
+    return result;
+  }
+
+  function syncFonts() {
+    const available = root.fontOptions(root.fontsState.available, false);
+    const monospace = root.fontOptions(root.fontsState.monospace, true);
+    availableFontsModel.clear();
+    for (let i = 0; i < available.length; i++)
+      availableFontsModel.append(available[i]);
+    monospaceFontsModel.clear();
+    for (let i = 0; i < monospace.length; i++)
+      monospaceFontsModel.append(monospace[i]);
+  }
+
+  Timer {
+    id: fontsSyncTimer
+    interval: 0
+    repeat: false
+    onTriggered: root.syncFonts()
+  }
+
+  Connections {
+    target: I18n
+    function onTranslationsLoaded() {
+      fontsSyncTimer.restart();
+    }
+  }
+
+  Component.onCompleted: fontsSyncTimer.restart()
+
+  Connections {
+    target: NosdCore.topic("fonts.state")
+    function onRevChanged() {
+      fontsSyncTimer.restart();
+    }
+    function onReadyChanged() {
+      fontsSyncTimer.restart();
+    }
+  }
+
+  NosdSubscription {
+    topics: ["fonts.state"]
+    active: root.visible
+  }
 
   // Profile section
   // The section head is the NTabBar strip in GeneralTab.qml (groupMode), which
@@ -32,6 +99,10 @@ ColumnLayout {
         Layout.preferredHeight: width
         radius: width / 2
         imagePath: Settings.preprocessPath(Settings.data.general.avatarImage)
+        sourceSize: {
+          const px = Math.ceil(56 * Style.uiScaleRatio * (Screen.devicePixelRatio || 1));
+          return Qt.size(px, px);
+        }
         fallbackIcon: "person"
         borderColor: Colors.accent
         borderWidth: Style.borderM
@@ -39,7 +110,7 @@ ColumnLayout {
       }
 
       NText {
-        text: HostService.displayName
+        text: HardwareUi.hostDisplayName(NosdCore.topic("hardware.host").data)
         pointSize: Style.fontSizeM
         color: Colors.accent
         Layout.fillWidth: true
@@ -72,7 +143,7 @@ ColumnLayout {
       title: I18n.tr("panels.general.profile-select-avatar")
       selectionMode: "files"
       initialPath: Settings.preprocessPath(Settings.data.general.avatarImage).substr(0, Settings.preprocessPath(Settings.data.general.avatarImage).lastIndexOf("/")) || Quickshell.env("HOME")
-      nameFilters: ImageCacheService.basicImageFilters
+      nameFilters: ImagingUi.basicImageFilters
       onAccepted: paths => {
         if (paths.length > 0) {
           Settings.data.general.avatarImage = paths[0];
@@ -93,7 +164,7 @@ ColumnLayout {
 
     NSearchableComboBox {
       label: I18n.tr("panels.general.fonts-default-label")
-      model: FontService.availableFonts
+      model: availableFontsModel
       currentKey: Settings.data.ui.fontDefault
       placeholder: I18n.tr("panels.general.fonts-default-placeholder")
       searchPlaceholder: I18n.tr("panels.general.fonts-default-search-placeholder")
@@ -105,7 +176,7 @@ ColumnLayout {
 
     NSearchableComboBox {
       label: I18n.tr("panels.general.fonts-monospace-label")
-      model: FontService.monospaceFonts
+      model: monospaceFontsModel
       currentKey: Settings.data.ui.fontFixed
       placeholder: I18n.tr("panels.general.fonts-monospace-placeholder")
       searchPlaceholder: I18n.tr("panels.general.fonts-monospace-search-placeholder")
@@ -233,7 +304,9 @@ ColumnLayout {
       onClicked: {
         var plainData = QtObj2JS.qtObjectToPlainObject(Settings.data);
         var json = JSON.stringify(plainData, null, 2);
-        Quickshell.execDetached(["wl-copy", json]);
+        NosdCore.call("clipboard.copy_text", {
+          "text": json
+        });
         ToastService.showNotice(I18n.tr("panels.general.settings-copied"));
       }
       NIcon {

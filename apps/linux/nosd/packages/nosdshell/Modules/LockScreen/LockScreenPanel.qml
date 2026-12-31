@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -140,6 +141,10 @@ Item {
           Layout.bottomMargin: Style.lockNameGap
           radius: width / 2
           imagePath: Settings.preprocessPath(Settings.data.general.avatarImage)
+          sourceSize: {
+            const px = Math.ceil(Style.lockAvatarSize * (Screen.devicePixelRatio || 1));
+            return Qt.size(px, px);
+          }
           fallbackImagePath: Settings.ddeDefaultAvatar
           fallbackIcon: "person"
           fallbackIconSize: Math.round(Style.fontSizeXXXL * Style.uiScaleRatio)
@@ -148,7 +153,7 @@ Item {
         NText {
           Layout.alignment: Qt.AlignHCenter
           Layout.bottomMargin: Style.lockPasswordGap
-          text: HostService.displayName
+          text: HardwareUi.hostDisplayName(NosdCore.topic("hardware.host").data)
           pointSize: Style.fontSizeLockLabel
           color: Colors.onWallpaper
           horizontalAlignment: Text.AlignHCenter
@@ -254,7 +259,7 @@ Item {
               icon: "arrow-bar-up"
               pointSize: Style.fontSizeL
               color: Colors.mPrimary
-              visible: LockKeysService.capsLockOn
+              visible: NosdCore.topic("hardware.lockkeys").data.capsLock === true
             }
 
             Row {

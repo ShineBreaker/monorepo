@@ -456,7 +456,6 @@
       "clipboard-clear-history": "클립보드 기록 지우기",
       "clipboard-delete": "클립보드 항목 삭제",
       "clipboard-history-disabled": "클립보드 기록이 비활성화됨",
-      "clipboard-history-disabled-description": "설정에서 클립보드 기록을 활성화하거나 cliphist를 설치하세요",
       "clipboard-loading": "클립보드 기록 로딩 중...",
       "clipboard-search-description": "클립보드 기록 검색",
       "command-description": "셸 명령 실행",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "페어링된 기기 자동 연결",
       "bluetooth-devices-unnamed": "이름 없는 장치는 표시되지 않습니다.",
       "bluetooth-discoverable": "이 장치는 이 설정 탭이 열려 있는 동안 <b>{hostName}</b>으로 검색될 수 있습니다.",
-      "bluetooth-rssi-polling-interval-label": "폴링 간격",
-      "bluetooth-rssi-polling-label": "블루투스 신호 폴링",
       "hide-unnamed-devices-label": "이름 없는 장치 숨기기",
       "pin-instructions": "기기에 표시된 PIN 코드를 입력해주세요.",
       "title": "연결"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "스마트 아이콘 활성화",
       "settings-clip-wrap-text-label": "클립보드 텍스트 줄바꿈",
       "settings-clipboard-history-label": "클립보드 기록 활성화",
-      "settings-clipboard-watch-image-label": "이미지 감시 명령",
-      "settings-clipboard-watch-text-label": "텍스트 감시 명령",
       "settings-custom-launch-prefix-enabled-label": "사용자 지정 실행 접두사 활성화",
       "settings-custom-launch-prefix-label": "사용자 지정 실행 접두사",
       "settings-density-label": "밀도",
@@ -973,59 +968,6 @@
       "types-title": "OSD 트리거 이벤트",
       "types-volume-description": "오디오 출력 볼륨 변경 시 OSD를 표시합니다.",
       "types-volume-label": "출력 볼륨"
-    },
-    "plugins": {
-      "auto-update": "플러그인 자동 업데이트",
-      "available-no-plugins-label": "사용 가능한 플러그인 없음",
-      "check-for-updates": "업데이트 확인",
-      "checking-for-updates": "업데이트 확인 중...",
-      "collision-already-installed": "이 플러그인은 이미 설치되어 있습니다",
-      "collision-custom-version-exists": "\"{source}\"의 사용자 지정 버전이 이미 설치되어 있습니다",
-      "collision-official-version-exists": "이 플러그인의 공식 버전이 이미 설치되어 있습니다",
-      "development-disable": "이 플러그인의 개발 모드를 비활성화",
-      "development-enable": "이 플러그인에 대한 개발 모드를 활성화합니다.",
-      "filter-downloaded": "다운로드됨",
-      "filter-not-downloaded": "다운로드되지 않음",
-      "filter-tags-label": "태그",
-      "hot-reloaded": "플러그인 다시 로드됨: {name}",
-      "install-error": "설치 실패: {error}",
-      "install-success": "{plugin} 설치 성공",
-      "installed-no-plugins-label": "설치된 플러그인 없음",
-      "installing": "{plugin} 설치 중...",
-      "notify-updates": "플러그인 업데이트 알림",
-      "open-plugin-page": "플러그인 페이지 열기",
-      "open-plugins-tab": "플러그인 설정 열기",
-      "plugin-settings-title": "{plugin} 설정",
-      "refresh-refreshing": "플러그인 목록 새로고침 중...",
-      "refresh-tooltip": "사용 가능한 플러그인 새로고침",
-      "settings-error-not-loaded": "플러그인 로드되지 않음",
-      "settings-saved": "플러그인 설정 저장됨",
-      "settings-tooltip": "플러그인 설정",
-      "source-custom": "사용자 지정 소스",
-      "sources-add-custom": "사용자 지정 저장소 추가",
-      "sources-add-dialog-error": "플러그인 소스 추가 실패",
-      "sources-add-dialog-name": "저장소 이름",
-      "sources-add-dialog-name-placeholder": "내 사용자 지정 플러그인",
-      "sources-add-dialog-success": "플러그인 소스 추가 성공",
-      "sources-add-dialog-title": "플러그인 소스 추가",
-      "sources-add-dialog-url": "저장소 URL",
-      "sources-remove-tooltip": "플러그인 소스 제거",
-      "title": "플러그인",
-      "translations-reloaded": "번역 다시 로드됨: {name}",
-      "uninstall-dialog-description": "정말 {plugin}을(를) 제거하시겠습니까? 모든 플러그인 데이터가 삭제됩니다.",
-      "uninstall-dialog-title": "플러그인 제거",
-      "uninstall-error": "제거 실패: {error}",
-      "uninstall-success": "{plugin} 제거 성공",
-      "uninstalling": "{plugin} 제거 중...",
-      "update-all": "모두 업데이트 ({count})",
-      "update-all-success": "모든 플러그인 업데이트 성공",
-      "update-available": "새 플러그인 업데이트 사용 가능",
-      "update-available-plural": "플러그인 업데이트 사용 가능 ({count}개)",
-      "update-error": "플러그인 업데이트 실패: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (nosDshell v{required} 필요)",
-      "update-success": "{plugin}을(를) v{version}으로 업데이트함",
-      "update-version": "v{current} → v{new}",
-      "updating": "업데이트 중..."
     },
     "region": {
       "title": "지역"
@@ -1201,18 +1143,8 @@
       "low": "배터리 부족",
       "low-desc": "배터리가 {percent}%입니다 — 충전기를 연결해주세요"
     },
-    "bluetooth": {
-      "connect-failed": "장치 연결 실패",
-      "disconnect-failed": "장치 연결 해제 실패",
-      "discoverable-change-failed": "검색 가능 상태 변경 실패",
-      "forget-failed": "장치 지우기 실패",
-      "pair-failed": "장치 페어링 실패",
-      "state-change-failed": "블루투스 상태 변경 실패"
-    },
     "clipboard": {
-      "long-text": "긴 텍스트",
-      "unavailable": "클립보드 기록 사용 불가",
-      "unavailable-desc": "'cliphist' 애플리케이션이 설치되어 있지 않습니다. 클립보드 기록 기능을 사용하려면 설치하세요"
+      "long-text": "긴 텍스트"
     },
     "custom-command-failed": {
       "description": "명령 실패: {command}\\n종료 코드: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "뇌우"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "다양한 미리 정의된 색상 중에서 선택하세요.",
       "palette-label": "팔레트",
@@ -1468,5 +1401,20 @@
       "poor": "불량",
       "weak": "약함"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

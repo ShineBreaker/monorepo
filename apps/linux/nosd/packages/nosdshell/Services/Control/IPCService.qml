@@ -1,5 +1,6 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -9,13 +10,11 @@ import Quickshell.Widgets
 import qs.Commons
 import qs.Modules.Dock
 import qs.Modules.Panels.Settings
-import qs.Services.Compositor
 import qs.Services.Debug
 import qs.Services.Hardware
 import qs.Services.Location
 import qs.Services.Media
 import qs.Services.Networking
-import qs.Services.Plugins
 import qs.Services.Power
 import qs.Services.System
 import qs.Services.Theming
@@ -23,6 +22,18 @@ import qs.Services.UI
 
 Singleton {
   id: root
+
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool wifiEnabled: root.networkState.wifiEnabled === true
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
+  readonly property bool bluetoothEnabled: root.bluetoothState.enabled === true
+
+  NosdSubscription {
+    topics: ["network.state", "bluetooth.state"]
+    active: true
+  }
 
   // Screen detector, set via init()
   property var screenDetector: null
@@ -114,7 +125,6 @@ Singleton {
                                             "location": SettingsPanel.Tab.Location,
                                             "connections": SettingsPanel.Tab.Connections,
                                             "notifications": SettingsPanel.Tab.Notifications,
-                                            "plugins": SettingsPanel.Tab.Plugins,
                                             "sessionmenu": SettingsPanel.Tab.SessionMenu,
                                             "system": SettingsPanel.Tab.System,
                                             "systemmonitor": SettingsPanel.Tab.System,
@@ -336,13 +346,13 @@ Singleton {
   IpcHandler {
     target: "idleInhibitor"
     function toggle() {
-      IdleInhibitorService.manualToggle();
+      KeepAwakeTimer.manualToggle();
     }
     function enable() {
-      IdleInhibitorService.addManualInhibitor(null);
+      KeepAwakeTimer.addManualInhibitor(null);
     }
     function disable() {
-      IdleInhibitorService.removeManualInhibitor();
+      KeepAwakeTimer.removeManualInhibitor();
     }
     function enableFor(seconds: string) {
       var secs = parseInt(seconds);
@@ -350,7 +360,7 @@ Singleton {
         Logger.w("IPC", "Argument to 'idleInhibitor enableFor' must be a positive number");
         return;
       }
-      IdleInhibitorService.addManualInhibitor(secs);
+      KeepAwakeTimer.addManualInhibitor(secs);
     }
   }
 
@@ -483,18 +493,49 @@ Singleton {
     function lock() {
       // Only lock if not already locked (prevents the red screen issue)
       if (!PanelService.lockScreen.active) {
-        CompositorService.lock();
+        SessionActions.lock();
       }
+    }
+  }
+
+  function _brightnessTargets() {
+    return HardwareUi.brightnessTargets(NosdCore.listModel("hardware.brightness"), NosdCore.topic("hardware.brightness").data, Settings.data.brightness.enableDdcSupport);
+  }
+
+  function _cycleProfile(reverse) {
+    const data = NosdCore.topic("hardware.power_profile").data;
+    if (data.available !== true)
+      return;
+    const current = data.activeProfile || "";
+    const next = HardwareUi.nextPowerProfile(current, reverse);
+    if (next !== current) {
+      NosdCore.call("hardware.set_power_profile", {
+        "profile": next
+      });
     }
   }
 
   IpcHandler {
     target: "brightness"
     function increase() {
-      BrightnessService.increaseBrightness();
+      const step = Settings.data.brightness.brightnessStep / 100.0;
+      const targets = _brightnessTargets();
+      for (let i = 0; i < targets.length; i++) {
+        NosdCore.call("hardware.increase_brightness", {
+          "step": step,
+          "device": targets[i].device
+        });
+      }
     }
     function decrease() {
-      BrightnessService.decreaseBrightness();
+      const step = Settings.data.brightness.brightnessStep / 100.0;
+      const targets = _brightnessTargets();
+      for (let i = 0; i < targets.length; i++) {
+        NosdCore.call("hardware.decrease_brightness", {
+          "step": step,
+          "device": targets[i].device
+        });
+      }
     }
     function set(value: string) {
       var val = parseFloat(value);
@@ -508,17 +549,23 @@ Singleton {
       // Clamp
       val = Math.max(0.0, Math.min(1.0, val));
 
-      BrightnessService.setBrightness(val);
+      const targets = _brightnessTargets();
+      for (let i = 0; i < targets.length; i++) {
+        NosdCore.call("hardware.set_brightness", {
+          "value": val,
+          "device": targets[i].device
+        });
+      }
     }
   }
 
   IpcHandler {
     target: "monitors"
     function on() {
-      CompositorService.turnOnMonitors();
+      NosdCore.call("compositor.power_on_monitors", {});
     }
     function off() {
-      CompositorService.turnOffMonitors();
+      NosdCore.call("compositor.power_off_monitors", {});
     }
   }
 
@@ -538,7 +585,7 @@ Singleton {
   IpcHandler {
     target: "nightLight"
     function toggle() {
-      if (!ProgramCheckerService.wlsunsetAvailable) {
+      if (!HardwareUi.hostWlsunsetAvailable(NosdCore.topic("hardware.host").data)) {
         Logger.w("IPC", "wlsunset not available, cannot toggle night light");
         return;
       }
@@ -563,8 +610,8 @@ Singleton {
     }
     function setGenerationMethod(method: string) {
       var valid = false;
-      for (var i = 0; i < TemplateProcessor.schemeTypes.length; i++) {
-        if (TemplateProcessor.schemeTypes[i].key === method) {
+      for (var i = 0; i < ThemeUi.schemeTypes.length; i++) {
+        if (ThemeUi.schemeTypes[i].key === method) {
           valid = true;
           break;
         }
@@ -630,14 +677,14 @@ Singleton {
 
     function lock() {
       if (!PanelService.lockScreen.active) {
-        CompositorService.lock();
+        SessionActions.lock();
       }
     }
 
     function lockAndSuspend() {
       // Only lock and suspend if not already locked
       if (!PanelService.lockScreen.active) {
-        CompositorService.lockAndSuspend();
+        SessionActions.lockAndSuspend();
       }
     }
   }
@@ -721,23 +768,23 @@ Singleton {
         if (!screen || screen === "all" || screen.trim().length === 0) {
           screen = undefined;
         }
-        WallpaperService.setRandomWallpaper(screen);
+        WallpaperUi.setRandomWallpaper(screen);
       }
     }
 
     function get(screen: string): string {
       if (screen === "all" || screen === "") {
         if (Quickshell.screens.length > 1) {
-          return JSON.stringify(WallpaperService.getWallpapersEffectiveMap());
+          return JSON.stringify(WallpaperUi.getWallpapersEffectiveMap());
         }
-        return WallpaperService.getWallpaper(Quickshell.screens[0].name) ?? "";
+        return WallpaperUi.getWallpaper(Quickshell.screens[0].name) ?? "";
       } else {
         var found = Quickshell.screens.find(s => s.name === screen);
         if (!found) {
           Logger.w("IPC", "wallpaper get: unknown screen: " + screen);
           return "";
         }
-        return WallpaperService.getWallpaper(screen) ?? "";
+        return WallpaperUi.getWallpaper(screen) ?? "";
       }
     }
 
@@ -745,11 +792,11 @@ Singleton {
       if (screen === "all" || screen === "") {
         screen = undefined;
       }
-      WallpaperService.changeWallpaper(path, screen);
+      WallpaperUi.changeWallpaper(path, screen);
     }
 
     function refresh() {
-      WallpaperService.refreshWallpapersList();
+      WallpaperUi.refreshWallpapersList();
     }
 
     function toggleAutomation() {
@@ -766,13 +813,19 @@ Singleton {
   IpcHandler {
     target: "wifi"
     function toggle() {
-      NetworkService.setWifiEnabled(!NetworkService.wifiEnabled);
+      NosdCore.call("network.set_wifi_enabled", {
+        enabled: !root.wifiEnabled
+      });
     }
     function enable() {
-      NetworkService.setWifiEnabled(true);
+      NosdCore.call("network.set_wifi_enabled", {
+        enabled: true
+      });
     }
     function disable() {
-      NetworkService.setWifiEnabled(false);
+      NosdCore.call("network.set_wifi_enabled", {
+        enabled: false
+      });
     }
   }
 
@@ -789,13 +842,27 @@ Singleton {
   IpcHandler {
     target: "bluetooth"
     function toggle() {
-      BluetoothService.setBluetoothEnabled(!BluetoothService.enabled);
+      if (!root.bluetoothAvailable)
+        return;
+      if (!root.bluetoothEnabled && root.airplaneModeEnabled)
+        return;
+      NosdCore.call("bluetooth.set_enabled", {
+        enabled: !root.bluetoothEnabled
+      });
     }
     function enable() {
-      BluetoothService.setBluetoothEnabled(true);
+      if (!root.bluetoothAvailable || root.airplaneModeEnabled)
+        return;
+      NosdCore.call("bluetooth.set_enabled", {
+        enabled: true
+      });
     }
     function disable() {
-      BluetoothService.setBluetoothEnabled(false);
+      if (!root.bluetoothAvailable)
+        return;
+      NosdCore.call("bluetooth.set_enabled", {
+        enabled: false
+      });
     }
     function togglePanel() {
       root.screenDetector.withCurrentScreen(screen => {
@@ -817,13 +884,19 @@ Singleton {
   IpcHandler {
     target: "airplaneMode"
     function toggle() {
-      NetworkService.setAirplaneMode(!NetworkService.airplaneModeEnabled);
+      NosdCore.call("network.set_airplane_mode", {
+        enabled: !root.airplaneModeEnabled
+      });
     }
     function enable() {
-      NetworkService.setAirplaneMode(true);
+      NosdCore.call("network.set_airplane_mode", {
+        enabled: true
+      });
     }
     function disable() {
-      NetworkService.setAirplaneMode(false);
+      NosdCore.call("network.set_airplane_mode", {
+        enabled: false
+      });
     }
   }
 
@@ -840,37 +913,43 @@ Singleton {
   IpcHandler {
     target: "powerProfile"
     function cycle() {
-      PowerProfileService.cycleProfile();
+      _cycleProfile(false);
     }
 
     function cycleReverse() {
-      PowerProfileService.cycleProfileReverse();
+      _cycleProfile(true);
     }
 
     function set(mode: string) {
+      let profile = "";
       switch (mode) {
       case "performance":
-        PowerProfileService.setProfile(2);
+        profile = "performance";
         break;
       case "balanced":
-        PowerProfileService.setProfile(1);
+        profile = "balanced";
         break;
       case "powersaver":
-        PowerProfileService.setProfile(0);
+        profile = "power-saver";
         break;
+      }
+      if (profile !== "") {
+        NosdCore.call("hardware.set_power_profile", {
+          "profile": profile
+        });
       }
     }
 
     function togglePerformanceMode() {
-      PowerProfileService.togglePerformanceMode();
+      PerformanceModeState.togglePerformanceMode();
     }
 
     function enablePerformanceMode() {
-      PowerProfileService.setPerformanceMode(true);
+      PerformanceModeState.setPerformanceMode(true);
     }
 
     function disablePerformanceMode() {
-      PowerProfileService.setPerformanceMode(false);
+      PerformanceModeState.setPerformanceMode(false);
     }
   }
 
@@ -970,7 +1049,6 @@ Singleton {
     }
     function set(name: string) {
       Settings.data.location.name = name;
-      LocationService.update();
     }
   }
 
@@ -980,72 +1058,6 @@ Singleton {
       root.screenDetector.withCurrentScreen(screen => {
                                               var panel = PanelService.getPanel("systemStatsPanel", screen);
                                               panel?.toggle(null, "SystemMonitor");
-                                            });
-    }
-  }
-
-  IpcHandler {
-    target: "plugin"
-    function openSettings(key: string) {
-      var manifest = PluginRegistry.getPluginManifest(key);
-      if (!manifest) {
-        Logger.w("IPC", "Plugin not found:", key);
-        return;
-      }
-      if (!manifest.entryPoints?.settings) {
-        Logger.w("IPC", "Plugin has no settings entry point:", key);
-        return;
-      }
-      root.screenDetector.withCurrentScreen(screen => {
-                                              BarService.openPluginSettings(screen, manifest);
-                                            });
-    }
-
-    function openPanel(key: string) {
-      var manifest = PluginRegistry.getPluginManifest(key);
-      if (!manifest) {
-        Logger.w("IPC", "Plugin not found:", key);
-        return;
-      }
-      if (!manifest.entryPoints?.panel) {
-        Logger.w("IPC", "Plugin has no panel entry point:", key);
-        return;
-      }
-      root.screenDetector.withCurrentScreen(screen => {
-                                              PluginService.openPluginPanel(key, screen, null);
-                                            });
-    }
-
-    function closePanel(key: string) {
-      var manifest = PluginRegistry.getPluginManifest(key);
-      if (!manifest) {
-        Logger.w("IPC", "Plugin not found:", key);
-        return;
-      }
-      if (!manifest.entryPoints?.panel) {
-        Logger.w("IPC", "Plugin has no panel entry point:", key);
-        return;
-      }
-      root.screenDetector.withCurrentScreen(screen => {
-                                              var api = PluginService.getPluginAPI(key);
-                                              if (api) {
-                                                api.closePanel(screen);
-                                              }
-                                            });
-    }
-
-    function togglePanel(key: string) {
-      var manifest = PluginRegistry.getPluginManifest(key);
-      if (!manifest) {
-        Logger.w("IPC", "Plugin not found:", key);
-        return;
-      }
-      if (!manifest.entryPoints?.panel) {
-        Logger.w("IPC", "Plugin has no panel entry point:", key);
-        return;
-      }
-      root.screenDetector.withCurrentScreen(screen => {
-                                              PluginService.togglePluginPanel(key, screen, null);
                                             });
     }
   }

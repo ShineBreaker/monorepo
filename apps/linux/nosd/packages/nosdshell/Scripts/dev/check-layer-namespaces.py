@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check every emitted layer-shell namespace is classified by the canonical
-niri rules in Scripts/docs/nosd/shell-layer-rules.kdl.
+niri rules in Scripts/docs/nosdshell-layer-rules.kdl.
 
 nosDshell namespaces all look like "nosdshell-<stem>-<output>" (a few have
 no suffix). The niri layer-rules that decide which surfaces get compositor
@@ -46,7 +46,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-RULES_FILE = ROOT / "Scripts/docs/nosd/shell-layer-rules.kdl"
+RULES_FILE = ROOT / "Scripts/docs/nosdshell-layer-rules.kdl"
 EXCLUDED_DIRS = {"references", "docs", ".git", "target", "node_modules", "__pycache__"}
 
 NS_RE = re.compile(r"WlrLayershell\.namespace:\s*(.+)")

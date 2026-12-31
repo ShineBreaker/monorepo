@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -12,37 +13,40 @@ import qs.Widgets.AudioSpectrum
 NBox {
   id: root
 
+  function _visibleInTree(item) {
+    for (var p = item; p; p = p.parent) {
+      if (p.visible === false)
+        return false;
+    }
+    return true;
+  }
+  readonly property bool _effectivelyVisible: _visibleInTree(root)
+
   // Track whether we have an active media player
   readonly property bool hasActivePlayer: MediaService.currentPlayer && MediaService.canPlay
 
-  // SpectrumService registration for visualizer
+  // 频谱订阅跟随实际可见性：控制中心启动时常驻隐藏，只有卡片真正显示
+  // 且启用了可视化类型时才订阅 audio.spectrum，避免隐藏面板挂住频谱采集。
+  // The gate is visibility only, never "a player is playing": a browser or any
+  // other non-MPRIS audio source must still get a live visualizer.
   readonly property bool needsSpectrum: Settings.data.audio.visualizerType !== "" && Settings.data.audio.visualizerType !== "none"
+  readonly property bool spectrumActive: root.visible && root.needsSpectrum
 
-  onNeedsSpectrumChanged: {
-    if (root.needsSpectrum) {
-      SpectrumService.registerComponent("mediacard");
-    } else {
-      SpectrumService.unregisterComponent("mediacard");
-    }
+  NosdSubscription {
+    topics: ["audio.spectrum"]
+    active: root.spectrumActive
   }
 
   Component.onCompleted: {
-    if (root.needsSpectrum) {
-      SpectrumService.registerComponent("mediacard");
-    }
     updateCachedWallpaper();
   }
 
-  Component.onDestruction: {
-    SpectrumService.unregisterComponent("mediacard");
-  }
-
-  property string wallpaper: WallpaperService.getWallpaper(screen.name)
+  property string wallpaper: WallpaperUi.getWallpaper(screen.name)
   property string cachedWallpaper: ""
 
   // External state management
   Connections {
-    target: WallpaperService
+    target: WallpaperUi
     function onWallpaperChanged(screenName, path) {
       if (screenName === screen.name) {
         wallpaper = path;
@@ -53,7 +57,7 @@ NBox {
 
   function updateCachedWallpaper() {
     // Handle solid color mode - no wallpaper to cache
-    if (Settings.data.wallpaper.useSolidColor || WallpaperService.isSolidColorPath(wallpaper)) {
+    if (Settings.data.wallpaper.useSolidColor || WallpaperUi.isSolidColorPath(wallpaper)) {
       cachedWallpaper = "";
       return;
     }
@@ -63,12 +67,12 @@ NBox {
       return;
     }
 
-    if (!ImageCacheService.initialized) {
+    if (!ImagingUi.initialized) {
       cachedWallpaper = wallpaper;
       return;
     }
 
-    ImageCacheService.getThumbnail(wallpaper, function (cachedPath, success) {
+    ImagingUi.getThumbnail(wallpaper, function (cachedPath, success) {
       if (!root)
         return;
       cachedWallpaper = success ? cachedPath : wallpaper;
@@ -78,7 +82,7 @@ NBox {
   // Wrapper - rounded rect clipper
   Item {
     anchors.fill: parent
-    layer.enabled: true
+    layer.enabled: root._effectivelyVisible && width > 0 && height > 0
     layer.smooth: true
     layer.effect: MultiEffect {
       maskEnabled: true
@@ -109,7 +113,7 @@ NBox {
       source: MediaService.trackArtUrl || (Settings.data.wallpaper.enabled && !Settings.data.wallpaper.useSolidColor ? root.cachedWallpaper : "")
       sourceSize: Qt.size(dim, dim)
       fillMode: Image.PreserveAspectCrop
-      layer.enabled: true
+      layer.enabled: visible && root._effectivelyVisible
       layer.smooth: true
       layer.effect: MultiEffect {
         blurEnabled: true
@@ -140,7 +144,7 @@ NBox {
     // Background visualizer on top of the artwork
     Loader {
       anchors.fill: parent
-      active: Settings.data.audio.visualizerType !== "" && Settings.data.audio.visualizerType !== "none"
+      active: root.visible && Settings.data.audio.visualizerType !== "" && Settings.data.audio.visualizerType !== "none"
 
       sourceComponent: {
         switch (Settings.data.audio.visualizerType) {
@@ -159,7 +163,7 @@ NBox {
         id: linearComponent
         NLinearSpectrum {
           anchors.fill: parent
-          values: SpectrumService.values
+          values: NosdCore.topic("audio.spectrum").spectrum.bars
           fillColor: Colors.mPrimary
           opacity: 0.8
           mirrored: Settings.data.audio.spectrumMirrored
@@ -170,7 +174,7 @@ NBox {
         id: mirroredComponent
         NMirroredSpectrum {
           anchors.fill: parent
-          values: SpectrumService.values
+          values: NosdCore.topic("audio.spectrum").spectrum.bars
           fillColor: Colors.mPrimary
           opacity: 0.8
           mirrored: Settings.data.audio.spectrumMirrored
@@ -181,7 +185,7 @@ NBox {
         id: waveComponent
         NWaveSpectrum {
           anchors.fill: parent
-          values: SpectrumService.values
+          values: NosdCore.topic("audio.spectrum").spectrum.bars
           fillColor: Colors.mPrimary
           opacity: 0.8
           mirrored: Settings.data.audio.spectrumMirrored
@@ -276,7 +280,7 @@ NBox {
     Column {
       anchors.centerIn: parent
       spacing: Style.marginS
-      visible: !root.hasActivePlayer && SpectrumService.isIdle
+      visible: !root.hasActivePlayer
 
       NIcon {
         anchors.horizontalCenter: parent.horizontalCenter

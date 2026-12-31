@@ -9,7 +9,7 @@ Singleton {
   id: root
 
   Connections {
-    target: WallpaperService
+    target: WallpaperUi
 
     // When the wallpaper changes, regenerate theme if necessary
     function onWallpaperChanged(screenName, path) {
@@ -79,13 +79,13 @@ Singleton {
       effectiveMonitor = Screen.name;
     }
 
-    const wp = WallpaperService.getWallpaper(effectiveMonitor);
+    const wp = WallpaperUi.getWallpaper(effectiveMonitor);
     if (!wp) {
       Logger.e("AppThemeService", "No wallpaper found for monitor:", effectiveMonitor);
       return;
     }
     const mode = Settings.data.colorSchemes.darkMode ? "dark" : "light";
-    TemplateProcessor.processWallpaperColors(wp, mode);
+    ThemeUi.processWallpaperColors(wp, mode);
   }
 
   function generateFromPredefinedScheme(schemeData) {
@@ -95,7 +95,7 @@ Singleton {
     if (effectiveMonitor === "" || effectiveMonitor === undefined) {
       effectiveMonitor = Screen.name;
     }
-    const wallpaperPath = WallpaperService.getWallpaper(effectiveMonitor) || "";
-    TemplateProcessor.processPredefinedScheme(schemeData, mode, wallpaperPath);
+    const wallpaperPath = WallpaperUi.getWallpaper(effectiveMonitor) || "";
+    ThemeUi.processPredefinedScheme(schemeData, mode, wallpaperPath);
   }
 }

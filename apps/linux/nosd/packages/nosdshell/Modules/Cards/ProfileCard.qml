@@ -1,10 +1,11 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import Quickshell.Widgets
 import qs.Commons
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -13,7 +14,16 @@ import qs.Widgets
 NBox {
   id: root
 
-  property string uptimeText: "--"
+  readonly property var hostInfo: NosdCore.topic("hardware.host").data
+  property double nowMs: Date.now()
+  readonly property string uptimeText: Time.formatVagueHumanReadableDuration(HardwareUi.hostUptimeSeconds(root.hostInfo, root.nowMs))
+
+  Timer {
+    interval: 60000
+    repeat: true
+    running: root.visible
+    onTriggered: root.nowMs = Date.now()
+  }
 
   RowLayout {
     anchors.left: parent.left
@@ -28,6 +38,10 @@ NBox {
       Layout.preferredHeight: Math.round(Style.baseWidgetSize * 1.25 * Style.uiScaleRatio)
       radius: Layout.preferredWidth / 2
       imagePath: Settings.preprocessPath(Settings.data.general.avatarImage)
+      sourceSize: {
+        const px = Math.ceil(Math.round(Style.baseWidgetSize * 1.25 * Style.uiScaleRatio) * (Screen.devicePixelRatio || 1));
+        return Qt.size(px, px);
+      }
       fallbackImagePath: Settings.ddeDefaultAvatar
       fallbackIcon: "person"
       borderColor: Colors.mPrimary
@@ -41,7 +55,7 @@ NBox {
       NText {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        text: HostService.displayName
+        text: HardwareUi.hostDisplayName(root.hostInfo)
         font.weight: Style.fontWeightBold
       }
       NText {
@@ -92,30 +106,7 @@ NBox {
     }
   }
 
-  // ----------------------------------
-  // Uptime
-  Timer {
-    interval: 60000
-    repeat: true
-    running: true
-    onTriggered: uptimeProcess.running = true
-  }
-
-  Process {
-    id: uptimeProcess
-    command: ["cat", "/proc/uptime"]
-    running: true
-
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var uptimeSeconds = parseFloat(this.text.trim().split(' ')[0]);
-        uptimeText = Time.formatVagueHumanReadableDuration(uptimeSeconds);
-        uptimeProcess.running = false;
-      }
-    }
-  }
-
   function updateSystemInfo() {
-    uptimeProcess.running = true;
+    root.nowMs = Date.now();
   }
 }

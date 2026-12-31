@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -6,7 +7,6 @@ import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
 import qs.Modules.Bar.Extras
-import qs.Services.Compositor
 import qs.Services.Keyboard
 import qs.Services.UI
 import qs.Widgets
@@ -87,7 +87,7 @@ Item {
     // When icon is disabled, always show the layout text
     forceOpen: !root.showIcon || root.displayMode === "forceOpen"
     forceClose: root.showIcon && root.displayMode === "alwaysHide"
-    onClicked: CompositorService.cycleKeyboardLayout()
+    onClicked: NosdCore.call("compositor.switch_keyboard_layout", { next: true })
     onRightClicked: {
       PanelService.showContextMenu(contextMenu, pill, screen);
     }

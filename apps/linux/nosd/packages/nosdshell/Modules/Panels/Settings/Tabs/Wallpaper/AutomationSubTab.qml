@@ -57,7 +57,7 @@ ColumnLayout {
         let newSec = value * 60;
         if (newSec !== Settings.data.wallpaper.randomIntervalSec) {
           Settings.data.wallpaper.randomIntervalSec = newSec;
-          WallpaperService.restartRandomWallpaperTimer();
+          WallpaperUi.restartRandomWallpaperTimer();
         }
       }
     }

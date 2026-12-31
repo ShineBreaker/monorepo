@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Limpiar historial del portapapeles",
       "clipboard-delete": "Borrar entrada del portapapeles",
       "clipboard-history-disabled": "Historial del portapapeles desactivado",
-      "clipboard-history-disabled-description": "Activa el historial del portapapeles en la configuración o instala cliphist",
       "clipboard-loading": "Cargando historial del portapapeles...",
       "clipboard-search-description": "Buscar en el historial del portapapeles",
       "command-description": "Ejecutar comandos de shell",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Conectar automáticamente dispositivos emparejados",
       "bluetooth-devices-unnamed": "Los dispositivos sin nombre no se muestran.",
       "bluetooth-discoverable": "Este dispositivo es detectable como <b>{hostName}</b> mientras esta pestaña de ajustes esté abierta.",
-      "bluetooth-rssi-polling-interval-label": "Intervalo de sondeo",
-      "bluetooth-rssi-polling-label": "Sondeo de señal Bluetooth",
       "hide-unnamed-devices-label": "Ocultar dispositivos sin nombre",
       "pin-instructions": "Por favor, introduce el código PIN que aparece en tu dispositivo.",
       "title": "Conexiones"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Habilitar iconos inteligentes",
       "settings-clip-wrap-text-label": "Ajustar texto del portapapeles",
       "settings-clipboard-history-label": "Activar historial del portapapeles",
-      "settings-clipboard-watch-image-label": "Comando de vigilancia de imágenes",
-      "settings-clipboard-watch-text-label": "Comando de vigilancia de texto",
       "settings-custom-launch-prefix-enabled-label": "Habilitar prefijo de lanzamiento personalizado",
       "settings-custom-launch-prefix-label": "Prefijo de lanzamiento personalizado",
       "settings-density-label": "Densidad",
@@ -973,59 +968,6 @@
       "types-title": "Eventos de activación OSD",
       "types-volume-description": "Mostrar el OSD cuando cambie el volumen de salida de audio.",
       "types-volume-label": "Volumen de salida"
-    },
-    "plugins": {
-      "auto-update": "Actualizar plugins automáticamente",
-      "available-no-plugins-label": "No hay plugins disponibles",
-      "check-for-updates": "Buscar actualizaciones",
-      "checking-for-updates": "Buscando actualizaciones...",
-      "collision-already-installed": "Este plugin ya está instalado",
-      "collision-custom-version-exists": "Ya hay instalada una versión personalizada de \"{source}\"",
-      "collision-official-version-exists": "La versión oficial de este plugin ya está instalada",
-      "development-disable": "Desactivar el modo de desarrollo para este complemento",
-      "development-enable": "Habilitar el modo de desarrollo para este plugin.",
-      "filter-downloaded": "Descargado",
-      "filter-not-downloaded": "No descargado",
-      "filter-tags-label": "Etiquetas",
-      "hot-reloaded": "Plugin recargado: {name}",
-      "install-error": "Error al instalar: {error}",
-      "install-success": "Se instaló {plugin} correctamente",
-      "installed-no-plugins-label": "No hay plugins instalados",
-      "installing": "Instalando {plugin}...",
-      "notify-updates": "Notificaciones de actualización de plugins",
-      "open-plugin-page": "Abrir página del plugin",
-      "open-plugins-tab": "Abrir la configuración de los plugins",
-      "plugin-settings-title": "Ajustes de {plugin}",
-      "refresh-refreshing": "Actualizando la lista de plugins...",
-      "refresh-tooltip": "Actualizar plugins disponibles",
-      "settings-error-not-loaded": "Plugin no cargado",
-      "settings-saved": "Ajustes del plugin guardados",
-      "settings-tooltip": "Ajustes del plugin",
-      "source-custom": "Fuente personalizada",
-      "sources-add-custom": "Añadir repositorio personalizado",
-      "sources-add-dialog-error": "Error al agregar la fuente del plugin",
-      "sources-add-dialog-name": "Nombre del repositorio",
-      "sources-add-dialog-name-placeholder": "Mis plugins personalizados",
-      "sources-add-dialog-success": "Fuente del plugin añadida con éxito",
-      "sources-add-dialog-title": "Añadir fuente del plugin",
-      "sources-add-dialog-url": "URL del repositorio",
-      "sources-remove-tooltip": "Eliminar fuente del plugin",
-      "title": "Plugins",
-      "translations-reloaded": "Traducciones recargadas: {name}",
-      "uninstall-dialog-description": "¿Está seguro de que quiere desinstalar {plugin}? Esto eliminará todos los datos del plugin.",
-      "uninstall-dialog-title": "Desinstalar plugin",
-      "uninstall-error": "Error al desinstalar: {error}",
-      "uninstall-success": "{plugin} desinstalado correctamente",
-      "uninstalling": "Desinstalando {plugin}...",
-      "update-all": "Actualizar todo ({count})",
-      "update-all-success": "Todos los plugins se actualizaron correctamente",
-      "update-available": "Nueva actualización de plugin disponible",
-      "update-available-plural": "Nuevas actualizaciones de plugins disponibles ({count})",
-      "update-error": "Error al actualizar el plugin: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (requiere nosDshell v{required})",
-      "update-success": "{plugin} actualizado a la versión {version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Actualizando..."
     },
     "region": {
       "title": "Región"
@@ -1201,18 +1143,8 @@
       "low": "Batería baja",
       "low-desc": "Batería al {percent}% — por favor, conecta el cargador"
     },
-    "bluetooth": {
-      "connect-failed": "Error al conectar con el dispositivo",
-      "disconnect-failed": "Error al desconectar del dispositivo",
-      "discoverable-change-failed": "Error al cambiar el estado de visibilidad",
-      "forget-failed": "Error al olvidar el dispositivo",
-      "pair-failed": "Error al emparejar el dispositivo",
-      "state-change-failed": "Error al cambiar el estado de Bluetooth"
-    },
     "clipboard": {
-      "long-text": "Texto largo",
-      "unavailable": "Historial del portapapeles no disponible",
-      "unavailable-desc": "La aplicación 'cliphist' no está instalada. Por favor, instálala para usar las funciones de historial del portapapeles"
+      "long-text": "Texto largo"
     },
     "custom-command-failed": {
       "description": "El comando falló: {command}\\nCódigo de salida: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Tormenta"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Elige entre una amplia gama de colores predefinidos.",
       "palette-label": "Paleta",
@@ -1468,5 +1401,20 @@
       "poor": "Malo",
       "weak": "Débil"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

@@ -1,13 +1,12 @@
 pragma Singleton
 
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../Helpers/QtObj2JS.js" as QtObj2JS
 import qs.Commons
-import qs.Commons.Migrations
 import qs.Modules.OSD
-import qs.Services.Plugins
 import qs.Services.UI
 
 Singleton {
@@ -26,6 +25,14 @@ Singleton {
   // file changes landing inside the window are the watcher echo of our own
   // writeAdapter and must not trigger a full external reload.
   property real suppressExternalReloadUntil: 0
+  // 启动迁移状态机：等待 Rust daemon 完成 settings.json 迁移，期间忽略外部热重载；
+  // 迁移没完成（失败、超时）或配置来自更高版本时进入只读：不升级 settingsVersion，
+  // 也不允许任何保存写回磁盘，旧配置原样留在文件里。
+  property bool _migrationPending: false
+  // 版本低于本 shell 且迁移尚未完成：daemon 连接/重连后重试迁移。
+  property bool _migrationNeeded: false
+  property bool _configReadOnly: false
+  property bool _readOnlySaveNotified: false
 
   /*
   Shell directories.
@@ -33,7 +40,7 @@ Singleton {
   - Default cache directory: ~/.cache/nosdshell
   */
   readonly property alias data: adapter  // Used to access via Settings.data.xxx.yyy
-  readonly property int settingsVersion: 85
+  readonly property int settingsVersion: 87
   // Effective debug flag: NOSD_DEBUG=1 forces it on before the settings file
   // is readable (boot forensics); the persisted toggle is the runtime switch.
   readonly property bool envDebug: Quickshell.env("NOSD_DEBUG") === "1"
@@ -61,15 +68,7 @@ Singleton {
     interval: 200
     onTriggered: {
       if (Date.now() < root.suppressExternalReloadUntil) {
-        // Watcher echo of our own write: the file on disk already matches
-        // the adapter, a reload would only re-parse what we just wrote.
-        // Fails open: if a slow filesystem delivers the echo after the
-        // window expires we just get one redundant reload, never a lost one
-        // (a real external change inside the window is caught by the next
-        // file change). The fresh-install write in onLoadFailed never opens
-        // this window on purpose: its reload is the only path that reaches
-        // onLoaded and completes the isLoaded gate (quickshell emits
-        // saved/saveFailed on write, never loaded).
+        // 自写通知无需重读。首装由写入完成回调显式加载。
         Logger.d("Settings", "Skipping reload, change is the echo of our own write");
         return;
       }
@@ -86,6 +85,64 @@ Singleton {
       return;
     }
     externalReloadTimer.restart();
+  }
+
+  NosdSubscription {
+    topics: ["config.state"]
+    active: true
+  }
+
+  // 等待 daemon 就绪再发起启动迁移的兜底轮询：最多等 5 秒，超时按现有文件加载。
+  Timer {
+    id: migrationWaitTimer
+    interval: 100
+    repeat: true
+    property int elapsedMs: 0
+    onTriggered: {
+      if (!root._migrationPending) {
+        stop();
+        return;
+      }
+      if (NosdCore.connected) {
+        stop();
+        root._runDaemonMigration();
+        return;
+      }
+      elapsedMs += interval;
+      if (elapsedMs >= 5000) {
+        stop();
+        root._failMigration("timed out waiting for nosd-daemon");
+      }
+    }
+  }
+
+  // daemon 的 config.state 变化驱动外部热重载（自写由抑制窗口过滤）。
+  Connections {
+    target: NosdCore.topic("config.state")
+    function onRevChanged() {
+      if (!root.isLoaded || root._migrationPending) {
+        return;
+      }
+      if (Date.now() < root.suppressExternalReloadUntil) {
+        Logger.d("Settings", "Skipping reload, config.state change is the echo of our own write");
+        return;
+      }
+      root.scheduleExternalReload();
+    }
+  }
+
+  // daemon 连接/重连：迁移没做完的配置重试迁移。断连期间的保存已经由
+  // FileView 本地写盘（见 saveImmediate），不需要重连后补发。
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (!NosdCore.connected) {
+        return;
+      }
+      if (root._migrationNeeded && !root._migrationPending) {
+        root._startMigrationInDaemon();
+      }
+    }
   }
 
   // Ensure directories exist before FileView tries to read files.
@@ -158,48 +215,65 @@ Singleton {
     watchChanges: true
     onAdapterUpdated: saveTimer.start()
 
+    // daemon 断连时的本地写回报：只有 FileView 真的写完才发 settingsSaved，
+    // 失败按保存失败提示，绝不提前报成功。
+    onSaved: root._onLocalWriteDone()
+    onSaveFailed: function (error) {
+      root._onLocalWriteFailed(error);
+    }
+
     onFileChanged: scheduleExternalReload()
 
-    // Trigger initial load when path changes from empty to actual path
-    onPathChanged: {
-      if (path !== "") {
-        reload();
-      }
-    }
+    // FileView 在 path 就绪后自动预载，避免并发发起第二次读取。
     onLoaded: function () {
-      if (!isLoaded) {
-        // Load raw JSON for migrations (adapter doesn't expose removed properties)
-        var rawJson = null;
-        try {
-          rawJson = JSON.parse(settingsFileView.text());
-        } catch (e) {
-          // quickshell reports a readable file as loaded regardless of its
-          // content: on invalid JSON the adapter silently keeps all defaults
-          // and the settingsVersion write below would overwrite the user's
-          // file with them 500 ms later via saveTimer. Treat unparseable
-          // content as corrupt: back the file up first, then restart the
-          // load as a fresh install. Upstream has no such guard.
-          handleCorruptSettings(e);
+      if (root._migrationPending) {
+        return;
+      }
+      // Load raw JSON for migrations (adapter doesn't expose removed properties)
+      var rawJson = null;
+      try {
+        rawJson = JSON.parse(settingsFileView.text());
+      } catch (e) {
+        if (root.isLoaded) {
+          // 已加载后的热重载读到无效内容：保持内存里的设置和磁盘上的文件，
+          // 等下一次有效内容再重载。
+          Logger.w("Settings", "Ignoring settings reload, file is not valid JSON (" + e + ")");
           return;
         }
+        // quickshell reports a readable file as loaded regardless of its
+        // content: on invalid JSON the adapter silently keeps all defaults
+        // and the settingsVersion write below would overwrite the user's
+        // file with them 500 ms later via saveTimer. Treat unparseable
+        // content as corrupt: back the file up first, then restart the
+        // load as a fresh install. Upstream has no such guard.
+        handleCorruptSettings(e);
+        return;
+      }
 
-        Logger.i("Settings", "Settings loaded");
+      Logger.i("Settings", "Settings loaded");
 
-        // Run versioned migrations immediately, don't move it in upgradeSettings
-        runVersionedMigrations(rawJson);
+      // Versioned migrations run in the Rust daemon (atomic persist). A normal
+      // boot whose file is already at settingsVersion completes without waiting.
+      // 已加载后的外部热重载同样要过版本门：更高或更低版本的内容都不能让
+      // saveTimer 把 adapter 里的快照写回文件。
+      const loadedVersion = (rawJson && typeof rawJson.settingsVersion === "number") ? rawJson.settingsVersion : 0;
+      if (rawJson && loadedVersion > settingsVersion) {
+        // 配置来自比本 shell 更新的版本：只读运行，既不降级 settingsVersion 也不回写文件。
+        root._enterReadOnly("settings.json is at v" + loadedVersion + ", newer than v" + settingsVersion);
+        return;
+      }
+      if (rawJson && loadedVersion < settingsVersion) {
+        root._startMigrationInDaemon();
+        return;
+      }
 
-        // Finally, update our local settings version
-        adapter.settingsVersion = settingsVersion;
-
-        // Emit the signal
-        root.isLoaded = true;
-        root.settingsLoaded();
-
-        upgradeSettings();
-      } else {
+      if (root.isLoaded) {
+        root.reloadSettings = false;
         Logger.d("Settings", "Settings reloaded from external file change");
         root.settingsReloaded();
+        return;
       }
+      root._completeSettingsLoad();
     }
     onLoadFailed: function (error) {
       if (reloadSettings) {
@@ -207,11 +281,9 @@ Singleton {
         return;
       }
       if (error.toString().includes("No such file") || error === 2) {
-        // File doesn't exist, create it with default values.
-        // No suppression window here on purpose: the watcher echo of this
-        // write is the only thing that reaches onLoaded and completes the
-        // isLoaded gate (quickshell never emits loaded from a write).
+        // 首次写入就使用当前版本，不能让下一次启动把新文件当作旧配置。
         root.isFreshInstall = true;
+        adapter.settingsVersion = settingsVersion;
         writeAdapter();
 
         // We started without settings, we should open the setupWizard —
@@ -239,6 +311,18 @@ Singleton {
     printErrors: false
     watchChanges: true
     onFileChanged: scheduleExternalReload()
+  }
+
+  // 断连期间的本地写走这里：它不带 adapter，写完成不会把 adapter 反序列化回
+  // 刚写出的快照（FileViewAdapter::onDataChanged 会把写盘期间的修改抹掉）。
+  FileView {
+    id: offlineSettingsSink
+    path: directoriesCreated ? settingsFile : ""
+    printErrors: false
+    onSaved: root._onLocalWriteDone()
+    onSaveFailed: function (error) {
+      root._onLocalWriteFailed(error);
+    }
   }
 
   // FileView to load default settings for comparison
@@ -519,7 +603,7 @@ Singleton {
       property bool useOriginalImages: false
       property real overviewBlur: 0.4
       property real overviewTint: 0.6
-      // nosd-blur sigma for pre-blurred wallpaper; 0 = auto (3% of the
+      // daemon pre-blur sigma for pre-blurred wallpaper; 0 = auto (3% of the
       // screen's short edge, DESIGN §4)
       property real blurSigma: 0
       // Wallhaven settings
@@ -549,8 +633,6 @@ Singleton {
       property bool clipboardWrapText: true
       property bool enableClipboardSmartIcons: true
       property bool enableClipboardChips: true
-      property string clipboardWatchTextCommand: "wl-paste --type text --watch cliphist store"
-      property string clipboardWatchImageCommand: "wl-paste --type image --watch cliphist store"
       // DDE launcher view: "fullscreen" | "mini" (DESIGN §3.4)
       property string mode: "fullscreen"
       // DDE launcher layout: "free" | "category"
@@ -717,7 +799,7 @@ Singleton {
           "id": "SessionMenu"
         },
         {
-          "id": "plugin:usb-drive-manager"
+          "id": "UsbDrive"
         },
         {
           "id": "Trash"
@@ -771,8 +853,6 @@ Singleton {
 
     // network
     property JsonObject network: JsonObject {
-      property bool bluetoothRssiPollingEnabled: false  // Opt-in Bluetooth RSSI polling (uses bluetoothctl)
-      property int bluetoothRssiPollIntervalMs: 60000 // Polling interval in milliseconds for RSSI queries
       property string networkPanelView: "wifi"
       property string wifiDetailsViewMode: "grid"   // "grid" or "list"
       property string ethernetDetailsViewMode: "grid"   // "grid" or "list"
@@ -934,12 +1014,6 @@ Singleton {
       property string startup: ""
       property string session: ""
       property string colorGeneration: ""
-    }
-
-    // plugins
-    property JsonObject plugins: JsonObject {
-      property bool autoUpdate: false
-      property bool notifyUpdates: true
     }
 
     // idle management
@@ -1371,14 +1445,85 @@ Singleton {
   // -----------------------------------------------------
   // Public function to trigger immediate settings saving
   function saveImmediate() {
+    // 加载未完成或迁移挂起时禁止落盘：此时 adapter 里还是旧版本内容（或还没读到文件），
+    // 写回会把旧配置标成新版本，也会盖掉 daemon 刚迁移好的文件。
+    if (!root.isLoaded || root._migrationPending)
+      return;
+    // 只读期间不写盘，并明确告知用户这次修改没有保存。
+    if (root._configReadOnly) {
+      notifyReadOnlySaveBlocked();
+      return;
+    }
     // Open the self-write suppression window: our own write triggers the
-    // file watchers, and the debounced reload of that echo would re-read
-    // and re-parse the exact content the adapter already holds (plus one
-    // settingsReloaded broadcast). 500 ms covers the 200 ms reload debounce
-    // with margin; see externalReloadTimer for the fail-open semantics.
+    // file watchers / config.state rev updates, and the debounced reload of
+    // that echo would re-read and re-parse the exact content the adapter
+    // already holds (plus one settingsReloaded broadcast). 500 ms covers the
+    // 200 ms reload debounce with margin; see externalReloadTimer for the
+    // fail-open semantics.
     suppressExternalReloadUntil = Date.now() + 500;
-    settingsFileView.writeAdapter();
-    root.settingsSaved(); // Emit signal after saving
+    if (!NosdCore.connected) {
+      // daemon 未连接：退回 FileView 的本地原子写（同目录临时文件 + rename），
+      // 断连期间的修改不会因为退出 shell 而丢失。写走不带 adapter 的
+      // offlineSettingsSink：绑定了 adapter 的 settingsFileView 写完时会把
+      // adapter 反序列化回刚写出的快照，写盘期间的修改当场丢失。
+      Logger.d("Settings", "nosd-daemon is not connected; saving settings through the local file view");
+      offlineSettingsSink.setText(JSON.stringify(QtObj2JS.qtObjectToPlainObject(adapter), null, 2));
+      return;
+    }
+    // Atomic write in the daemon (same-dir temp file + fsync + rename).
+    NosdCore.call("config.save", {
+                    "data": QtObj2JS.qtObjectToPlainObject(adapter)
+                  }, function (ok, _result, error) {
+                    if (!ok) {
+                      root.notifySaveFailed(error || "unknown error");
+                      return;
+                    }
+                    root.settingsSaved();
+                  });
+  }
+
+  // 本地写盘真的完成：只有 FileView 给出 saved 才发 settingsSaved，并把
+  // 自写抑制窗口按写完成时刻重新打开（文件监视的 echo 慢半拍落到窗口外时，
+  // 那次热重载会把 adapter 倒回磁盘旧内容）。
+  function _onLocalWriteDone() {
+    suppressExternalReloadUntil = Date.now() + 500;
+    if (root.isFreshInstall && !root.isLoaded) {
+      // saved 发出时 FileView 仍在写入中；下一轮再读，避免被当成重复操作。
+      Qt.callLater(function () {
+        if (root.isFreshInstall && !root.isLoaded)
+          settingsFileView.reload();
+      });
+    }
+    root.settingsSaved();
+  }
+
+  // 写盘失败：报错提示；首启写默认配置失败时同样没有 watcher echo 会把加载
+  // 闸门打开，直接以内存默认值启动，否则首启永久停在 isLoaded=false。
+  function _onLocalWriteFailed(error) {
+    root.notifySaveFailed("settings.json write failed (" + FileViewError.toString(error) + ")");
+    if (root.isFreshInstall && !root.isLoaded) {
+      Logger.e("Settings", "Fresh-install defaults could not be written; starting with in-memory defaults");
+      // 默认文件没能落盘：之后的加载一律走版本门，不能让 isFreshInstall 长期为 true。
+      root.isFreshInstall = false;
+      root.startWithInMemoryDefaults();
+    }
+  }
+
+  // 两条写入路径共用的保存失败提示：daemon 的 config.save 与断连时的本地写。
+  function notifySaveFailed(reason) {
+    Logger.e("Settings", "Saving settings failed: " + reason);
+    ToastService.showWarning(I18n.tr("toast.settings.not-saved"), I18n.tr("toast.settings.save-failed-description", {
+                                                                            "error": reason
+                                                                          }), 6000);
+  }
+
+  // 只读期间第一次被拦下的保存明确告知用户，之后本次只读周期不再重复弹。
+  function notifyReadOnlySaveBlocked() {
+    if (root._readOnlySaveNotified)
+      return;
+    root._readOnlySaveNotified = true;
+    Logger.w("Settings", "Settings change not saved: settings.json is read-only");
+    ToastService.showWarning(I18n.tr("toast.settings.not-saved"), I18n.tr("toast.settings.readonly-description"), 6000);
   }
 
   // -----------------------------------------------------
@@ -1445,61 +1590,94 @@ Singleton {
   }
 
   // -----------------------------------------------------
-  // Run versioned migrations using MigrationRegistry
-  // rawJson is the parsed JSON file content (before adapter filtering)
-  function runVersionedMigrations(rawJson) {
-    // Skip migrations on fresh installs (no prior settings file)
-    if (!rawJson || root.isFreshInstall) {
-      Logger.i("Settings", "Fresh install detected, skipping migrations");
+  // 启动迁移：daemon 的 ConfigStore 在 config.load 时从当前磁盘读取配置、
+  // 跑完整迁移链并原子落盘，因此这里不回传 QML 手里的旧快照——那会覆盖
+  // 读取之后写入的较新配置。daemon 未连接时先等，超时按失败处理。
+  function _startMigrationInDaemon() {
+    Logger.i("Settings", "Migrating settings from v" + (Settings.data.settingsVersion || 0) + " to v" + settingsVersion + " via nosd-daemon");
+    root._migrationNeeded = true;
+    root._migrationPending = true;
+    if (NosdCore.connected) {
+      _runDaemonMigration();
+    } else {
+      migrationWaitTimer.elapsedMs = 0;
+      migrationWaitTimer.restart();
+    }
+  }
+
+  function _runDaemonMigration() {
+    migrationWaitTimer.stop();
+    if (!root._migrationPending)
       return;
-    }
-
-    const currentVersion = adapter.settingsVersion;
-    const migrations = MigrationRegistry.migrations;
-
-    Logger.i("Settings", "adapter.settingsVersion:", adapter.settingsVersion);
-
-    // Get all migration versions and sort them
-    const versions = Object.keys(migrations).map(v => parseInt(v)).sort((a, b) => a - b);
-
-    // Run migrations in order for versions newer than current
-    for (var i = 0; i < versions.length; i++) {
-      const version = versions[i];
-
-      if (currentVersion < version) {
-        // Create migration instance and run it
-        const migrationComponent = migrations[version];
-        const migration = migrationComponent.createObject(root);
-
-        if (migration && typeof migration.migrate === "function") {
-          const success = migration.migrate(adapter, Logger, rawJson);
-          if (!success) {
-            Logger.e("Settings", "Migration to v" + version + " failed");
-          }
-        } else {
-          Logger.e("Settings", "Invalid migration for v" + version);
-        }
-
-        // Clean up migration instance
-        if (migration) {
-          migration.destroy();
-        }
+    NosdCore.call("config.load", {}, function (ok, result, error) {
+      if (!root._migrationPending)
+        return;
+      if (!ok) {
+        root._failMigration("config.load failed: " + (error || "unknown error"));
+        return;
       }
-    }
+      const version = (result && typeof result.settingsVersion === "number") ? result.settingsVersion : 0;
+      if (version > settingsVersion) {
+        // daemon 读到的配置比本 shell 更新：重试也迁移不了，只读运行。
+        root._migrationPending = false;
+        root._migrationNeeded = false;
+        root._enterReadOnly("settings.json is at v" + version + ", newer than v" + settingsVersion);
+        return;
+      }
+      if (version < settingsVersion) {
+        root._failMigration("nosd-daemon left settings at v" + version);
+        return;
+      }
+      root._migrationPending = false;
+      root._migrationNeeded = false;
+      root._configReadOnly = false;
+      root._readOnlySaveNotified = false;
+      Logger.i("Settings", "Settings migrated and saved by nosd-daemon");
+      // Reload through FileView so the adapter picks up the migrated JSON;
+      // a still-unloaded shell completes isLoaded/settingsLoaded in onLoaded.
+      root.reloadSettings = !root.isLoaded;
+      settingsFileView.reload();
+    });
+  }
+
+  // 迁移失败/超时：不改版本、不落盘，daemon 连接/重连后由 _migrationNeeded 重试。
+  function _failMigration(reason) {
+    root._migrationPending = false;
+    root._enterReadOnly("migration unavailable: " + reason);
+  }
+
+  // 只读运行：照旧放行启动闸门，但不动 settingsVersion，也不允许保存写盘。
+  function _enterReadOnly(reason) {
+    Logger.e("Settings", "Running with settings.json read-only (" + reason + "); the file is left untouched");
+    if (root._configReadOnly)
+      return;
+    root._configReadOnly = true;
+    // 进入只读时已经提示过用户：之后的 saveTimer 与 adapter 填充触发的保存同样被拦下，
+    // 但不重复弹同一句话。
+    root._readOnlySaveNotified = true;
+    ToastService.showWarning(I18n.tr("toast.settings.not-saved"), I18n.tr("toast.settings.readonly-description"), 6000);
+    startWithInMemoryDefaults();
+    upgradeSettings();
+  }
+
+  function _completeSettingsLoad() {
+    root.reloadSettings = false;
+    // Finally, update our local settings version
+    adapter.settingsVersion = settingsVersion;
+    // 默认文件已经在这次加载里生效：之后的加载和外部热重载一律走版本门。
+    root.isFreshInstall = false;
+
+    // Emit the signal
+    root.isLoaded = true;
+    root.settingsLoaded();
+
+    upgradeSettings();
   }
 
   // -----------------------------------------------------
   // If the settings structure has changed, ensure
   // backward compatibility by upgrading the settings
   function upgradeSettings() {
-    // Wait for PluginService to finish loading plugins first
-    // This prevents deleting plugin widgets during reload before plugins are registered
-    if (!PluginService.initialized || !PluginService.pluginsFullyLoaded) {
-      Logger.d("Settings", "Plugins not fully loaded yet, deferring upgrade");
-      Qt.callLater(upgradeSettings);
-      return;
-    }
-
     // Wait for BarWidgetRegistry to be ready
     if (!BarWidgetRegistry.widgets || Object.keys(BarWidgetRegistry.widgets).length === 0) {
       Logger.d("Settings", "BarWidgetRegistry not ready, deferring upgrade");

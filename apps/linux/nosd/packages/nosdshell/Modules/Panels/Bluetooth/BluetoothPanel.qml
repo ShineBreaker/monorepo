@@ -1,8 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Bluetooth
 import qs.Commons
 import qs.Modules.MainScreen
 import qs.Modules.Panels.Settings
@@ -12,6 +12,66 @@ import qs.Widgets
 
 SmartPanel {
   id: root
+
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
+  readonly property bool bluetoothEnabled: root.bluetoothState.enabled === true
+  readonly property bool bluetoothBlocked: root.bluetoothState.blocked === true
+  readonly property bool scanningActive: root.bluetoothState.scanningActive === true
+  readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
+  readonly property string discoveryOwner: BluetoothUi.newOwner("bluetooth-panel")
+  readonly property bool scanWanted: root.effectivelyVisible && root.bluetoothAvailable && root.bluetoothEnabled
+  property bool _discoveryHeld: false
+
+  BluetoothDeviceListModel {
+    id: connectedModel
+    group: "connected"
+  }
+
+  BluetoothDeviceListModel {
+    id: pairedModel
+    group: "paired"
+  }
+
+  BluetoothDeviceListModel {
+    id: availableModel
+    group: "available"
+    hideUnnamed: Settings.data.network.bluetoothHideUnnamedDevices === true
+  }
+
+  NosdSubscription {
+    topics: ["network.state", "bluetooth.state", "bluetooth.devices"]
+    active: root.effectivelyVisible
+  }
+
+  function _syncDiscovery() {
+    if (!root.bluetoothAvailable)
+      return;
+    if (root.scanWanted) {
+      NosdCore.call("bluetooth.start_discovery", {
+        owner: root.discoveryOwner
+      });
+      root._discoveryHeld = true;
+    } else if (root._discoveryHeld) {
+      root._discoveryHeld = false;
+      NosdCore.call("bluetooth.stop_discovery", {
+        owner: root.discoveryOwner
+      });
+    }
+  }
+
+  onScanWantedChanged: root._syncDiscovery()
+  Component.onCompleted: root._syncDiscovery()
+  Component.onDestruction: {
+    if (root._discoveryHeld && root.bluetoothAvailable) {
+      root._discoveryHeld = false;
+      NosdCore.call("bluetooth.stop_discovery", {
+        owner: root.discoveryOwner
+      });
+    }
+  }
 
   dimsBackground: false
 
@@ -23,43 +83,11 @@ SmartPanel {
     property real contentPreferredHeight: Math.min(Math.min(mainLayout.implicitHeight, Style.popupListMaxHeight) + Style.margin2M, (root.screen?.height ?? 1080) * 0.7)
 
     function disconnectDevice(device) {
-      if (device.blocked) {
-        device.blocked = false;
-      } else {
-        device.disconnect();
-      }
-    }
-
-    // Device lists — same filtering as BluetoothSubTab
-    readonly property var _allDevices: {
-      if (!BluetoothService.adapter || !BluetoothService.adapter.devices)
-        return [];
-      return BluetoothService.adapter.devices.values;
-    }
-
-    readonly property var connectedDevices: {
-      var filtered = _allDevices.filter(dev => dev && !dev.blocked && dev.connected);
-      return BluetoothService.sortDevices(BluetoothService.dedupeDevices(filtered));
-    }
-
-    readonly property var pairedDevices: {
-      var filtered = _allDevices.filter(dev => dev && !dev.blocked && !dev.connected && (dev.paired || dev.trusted));
-      return BluetoothService.sortDevices(BluetoothService.dedupeDevices(filtered));
-    }
-
-    readonly property var unnamedAvailableDevices: {
-      return _allDevices.filter(dev => dev && !dev.blocked && !dev.paired && !dev.trusted);
-    }
-
-    readonly property var availableDevices: {
-      var list = unnamedAvailableDevices;
-      if (Settings.data.network.bluetoothHideUnnamedDevices) {
-        list = list.filter(function (dev) {
-          var s = String(dev.name || dev.deviceName || "").trim().toLowerCase();
-          return s.length > 0 && s !== "unknown" && s !== "unnamed" && s !== "n/a" && s !== "na";
+      if (device?.address) {
+        NosdCore.call("bluetooth.disconnect", {
+          address: device.address
         });
       }
-      return list;
     }
 
     NScrollView {
@@ -79,7 +107,7 @@ SmartPanel {
           Layout.fillWidth: true
           Layout.preferredHeight: Style.quickPanelRowHeight
           Layout.topMargin: Style.marginS
-          visible: BluetoothService.bluetoothAvailable
+          visible: root.bluetoothAvailable
 
           RowLayout {
             anchors.fill: parent
@@ -90,7 +118,7 @@ SmartPanel {
             NIcon {
               icon: "bluetooth"
               pointSize: Style.fontSizeXL
-              color: BluetoothService.enabled ? Colors.accent : Colors.onShellSecondary
+              color: root.bluetoothEnabled ? Colors.accent : Colors.onShellSecondary
             }
 
             NText {
@@ -118,9 +146,11 @@ SmartPanel {
             NToggle {
               Layout.fillWidth: false
               label: ""
-              checked: BluetoothService.enabled
-              enabled: !NetworkService.airplaneModeEnabled && BluetoothService.bluetoothAvailable
-              onToggled: checked => BluetoothService.setBluetoothEnabled(checked)
+              checked: root.bluetoothEnabled
+              enabled: !root.airplaneModeEnabled && root.bluetoothAvailable && !root.bluetoothBlocked
+              onToggled: checked => NosdCore.call("bluetooth.set_enabled", {
+                                                     enabled: checked
+                                                   })
             }
           }
         }
@@ -129,7 +159,7 @@ SmartPanel {
           Layout.fillWidth: true
           Layout.leftMargin: Style.marginM
           Layout.rightMargin: Style.marginM
-          visible: !BluetoothService.bluetoothAvailable
+          visible: !root.bluetoothAvailable
           text: I18n.tr("bluetooth.panel.unavailable")
           pointSize: Style.fontSizeS
           color: Colors.onShellTertiary
@@ -139,16 +169,22 @@ SmartPanel {
         NPanelSection {
           text: I18n.tr("bluetooth.panel.connected-devices")
           Layout.fillWidth: true
-          visible: connectedDevices.length > 0
+          visible: connectedModel.count > 0
         }
 
-        Repeater {
-          // Model is index keys, not the entries: boxing the JS-array model
-          // turns the BluetoothDevice refs into raw pointers (CODING_STANDARDS
-          // "QML 规则"). The delegate resolves the live JS entry itself.
-          model: panelContent.connectedDevices.map((_, i) => i)
+        ListView {
+          id: connectedList
+          visible: connectedModel.count > 0
+          Layout.fillWidth: true
+          Layout.preferredHeight: contentHeight
+          clip: true
+          interactive: false
+          boundsBehavior: Flickable.StopAtBounds
+          spacing: Style.marginS
+          model: connectedModel
           delegate: BtDeviceRow {
-            devices: panelContent.connectedDevices
+            width: connectedList.width
+            height: Style.quickPanelRowHeight
             onDisconnectRequested: device => panelContent.disconnectDevice(device)
             onDetailsRequested: device => SettingsPanelService.openToTab(SettingsPanel.Tab.Connections, 1, screen)
           }
@@ -158,15 +194,22 @@ SmartPanel {
         NPanelSection {
           text: I18n.tr("bluetooth.panel.paired-devices")
           Layout.fillWidth: true
-          visible: pairedDevices.length > 0
+          visible: pairedModel.count > 0
         }
 
-        Repeater {
-          // Index-key model — see the comment on the connected-devices
-          // Repeater above (CODING_STANDARDS "QML 规则").
-          model: panelContent.pairedDevices.map((_, i) => i)
+        ListView {
+          id: pairedList
+          visible: pairedModel.count > 0
+          Layout.fillWidth: true
+          Layout.preferredHeight: contentHeight
+          clip: true
+          interactive: false
+          boundsBehavior: Flickable.StopAtBounds
+          spacing: Style.marginS
+          model: pairedModel
           delegate: BtDeviceRow {
-            devices: panelContent.pairedDevices
+            width: pairedList.width
+            height: Style.quickPanelRowHeight
             onDisconnectRequested: device => panelContent.disconnectDevice(device)
             onDetailsRequested: device => SettingsPanelService.openToTab(SettingsPanel.Tab.Connections, 1, screen)
           }
@@ -176,25 +219,32 @@ SmartPanel {
         NPanelSection {
           text: I18n.tr("bluetooth.panel.available-devices")
           Layout.fillWidth: true
-          visible: BluetoothService.enabled
+          visible: root.bluetoothEnabled
         }
 
         NText {
           Layout.fillWidth: true
           Layout.leftMargin: Style.marginM
           Layout.rightMargin: Style.marginM
-          visible: BluetoothService.enabled && panelContent.availableDevices.length === 0 && !BluetoothService.scanningActive
+          visible: root.bluetoothEnabled && availableModel.count === 0 && !root.scanningActive
           text: I18n.tr("bluetooth.panel.no-devices")
           pointSize: Style.fontSizeS
           color: Colors.onShellTertiary
         }
 
-        Repeater {
-          // Index-key model — see the comment on the connected-devices
-          // Repeater above (CODING_STANDARDS "QML 规则").
-          model: panelContent.availableDevices.map((_, i) => i)
+        ListView {
+          id: availableList
+          visible: availableModel.count > 0
+          Layout.fillWidth: true
+          Layout.preferredHeight: contentHeight
+          clip: true
+          interactive: false
+          boundsBehavior: Flickable.StopAtBounds
+          spacing: Style.marginS
+          model: availableModel
           delegate: BtDeviceRow {
-            devices: panelContent.availableDevices
+            width: availableList.width
+            height: Style.quickPanelRowHeight
             onDisconnectRequested: device => panelContent.disconnectDevice(device)
           }
         }

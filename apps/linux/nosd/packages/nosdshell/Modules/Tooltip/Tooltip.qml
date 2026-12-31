@@ -44,7 +44,7 @@ PopupWindow {
   }
 
   // Internal properties
-  property var targetItem: null
+  property alias targetItem: root.anchor.item
   property real anchorX: 0
   property real anchorY: 0
   property bool isPositioned: false
@@ -125,7 +125,6 @@ PopupWindow {
     item: tooltipContainer
   }
 
-  anchor.item: targetItem
   // anchorX/Y place the body; the compositor must not slide the window
   // (that would move the body by up to the inset).
   anchor.rect.x: anchorX - shadowInset
@@ -532,6 +531,8 @@ PopupWindow {
 
   function completeHide() {
     visible = false;
+    targetItem = null;
+    targetScreen = null;
     animatingOut = false;
     text = "";
     rows = null;
@@ -817,10 +818,6 @@ PopupWindow {
   }
 
   Component.onCompleted: {
-    reset();
-  }
-
-  Component.onDestruction: {
     reset();
   }
 }

@@ -1,7 +1,7 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Services.Compositor
 
 Item {
   id: root
@@ -37,6 +37,25 @@ Item {
         ];
   }
 
+  function _matchScore(text, needle) {
+    const lower = String(text || "").toLowerCase();
+    if (lower === needle)
+      return 100;
+    const idx = lower.indexOf(needle);
+    if (idx === 0)
+      return 90;
+    if (idx > 0)
+      return 70 - Math.min(idx, 20);
+    let pos = 0;
+    for (let i = 0; i < needle.length; i++) {
+      const found = lower.indexOf(needle[i], pos);
+      if (found < 0)
+        return -1;
+      pos = found + 1;
+    }
+    return 30;
+  }
+
   function getResults(query) {
     if (!query)
       return [];
@@ -61,30 +80,31 @@ Item {
 
     var items = [];
 
-    // Collect all windows from CompositorService
-    for (var i = 0; i < CompositorService.windows.count; i++) {
-      var win = CompositorService.windows.get(i);
-      items.push({
-                   "id": win.id,
-                   "title": win.title || "",
-                   "appId": win.appId || "",
-                   "workspaceId": win.workspaceId,
-                   "isFocused": win.isFocused,
-                   "searchText": (win.title + " " + win.appId).toLowerCase()
-                 });
+    // Collect all windows from compositor.windows
+    const windowsModel = NosdCore.listModel("compositor.windows");
+    const needle = trimmed.toLowerCase();
+    let matches = [];
+    for (var i = 0; i < windowsModel.count; i++) {
+      var win = windowsModel.get(i);
+      var title = win.title || "";
+      var appId = win.appId || "";
+      var score = Math.max(_matchScore(title, needle), _matchScore(appId, needle));
+      if (score < 0)
+        continue;
+      matches.push({
+        "win": win,
+        "title": title,
+        "appId": appId,
+        "score": score
+      });
     }
+    matches.sort((a, b) => b.score - a.score);
+    matches = matches.slice(0, 10);
 
-    // Fuzzy search on title and appId
-    var results = FuzzySort.go(trimmed, items, {
-                                 "keys": ["title", "appId"],
-                                 "limit": 10
-                               });
-
-    // Map to launcher items
     var launcherItems = [];
-    for (var j = 0; j < results.length; j++) {
-      var entry = results[j].obj;
-      var score = results[j].score;
+    for (var j = 0; j < matches.length; j++) {
+      var entry = matches[j].win;
+      var score = matches[j].score / 100;
 
       // Get icon name from DesktopEntry if available, otherwise use appId
       var iconName = entry.appId;
@@ -112,8 +132,9 @@ Item {
   function getAllWindows() {
     var launcherItems = [];
 
-    for (var i = 0; i < CompositorService.windows.count; i++) {
-      var win = CompositorService.windows.get(i);
+    const windowsModel = NosdCore.listModel("compositor.windows");
+    for (var i = 0; i < windowsModel.count; i++) {
+      var win = windowsModel.get(i);
 
       var iconName = win.appId;
       var appEntry = ThemeIcons.findAppEntry(win.appId);
@@ -145,14 +166,9 @@ Item {
         launcher.close();
 
       Qt.callLater(() => {
-                     // Find the actual window object to pass to focusWindow
-                     for (var i = 0; i < CompositorService.windows.count; i++) {
-                       var win = CompositorService.windows.get(i);
-                       if (win.id === windowEntry.id) {
-                         CompositorService.focusWindow(win);
-                         break;
-                       }
-                     }
+                     NosdCore.call("compositor.focus_window", {
+                       id: windowEntry.id
+                     });
                    });
     };
   }

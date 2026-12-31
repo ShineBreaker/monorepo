@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -19,14 +20,13 @@ import qs.Modules.Panels.ControlCenter
 import qs.Modules.Panels.Launcher
 import qs.Modules.Panels.Media
 import qs.Modules.Panels.Network
-import qs.Modules.Panels.Plugins
 import qs.Modules.Panels.SessionMenu
 import qs.Modules.Panels.Settings
 import qs.Modules.Panels.SetupWizard
 import qs.Modules.Panels.SystemStats
 import qs.Modules.Panels.Tray
+import qs.Modules.Panels.UsbDrive
 import qs.Modules.Panels.Wallpaper
-import qs.Services.Compositor
 import qs.Services.Debug
 import qs.Services.Power
 import qs.Services.UI
@@ -76,13 +76,6 @@ PanelWindow {
       // leaves the modal on screen. Yield so that surface can take the keys.
       if (PanelService.screenHasDialog(root.screen))
         return WlrKeyboardFocus.OnDemand;
-      // Hyprland's Exclusive captures ALL input globally (including pointer),
-      // preventing click-to-close from working on other monitors.
-      // Workaround: briefly use Exclusive when panel opens (for text input focus),
-      // then switch to OnDemand (for click-to-close on other screens).
-      if (CompositorService.isHyprland) {
-        return PanelService.isInitializingKeyboard ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand;
-      }
       return PanelService.openedPanel.exclusiveKeyboard ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand;
     }
     // Panel open on ANOTHER screen: OnDemand allows receiving pointer events for click-to-close
@@ -342,107 +335,171 @@ PanelWindow {
     }
 
     // ---------------------------------------
-    // All panels always exist
+    // All panels: lazy Loader slots (PanelService factories)
     // ---------------------------------------
-    AudioPanel {
-      id: audioPanel
-      objectName: "audioPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "audioPanel"
       screen: root.screen
+      panelComponent: Component {
+        AudioPanel {
+          objectName: "audioPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    MediaPlayerPanel {
-      id: mediaPlayerPanel
-      objectName: "mediaPlayerPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "mediaPlayerPanel"
       screen: root.screen
+      panelComponent: Component {
+        MediaPlayerPanel {
+          objectName: "mediaPlayerPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    BatteryPanel {
-      id: batteryPanel
-      objectName: "batteryPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "batteryPanel"
       screen: root.screen
+      panelComponent: Component {
+        BatteryPanel {
+          objectName: "batteryPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    BluetoothPanel {
-      id: bluetoothPanel
-      objectName: "bluetoothPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "bluetoothPanel"
       screen: root.screen
+      panelComponent: Component {
+        BluetoothPanel {
+          objectName: "bluetoothPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    BrightnessPanel {
-      id: brightnessPanel
-      objectName: "brightnessPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "brightnessPanel"
       screen: root.screen
+      panelComponent: Component {
+        BrightnessPanel {
+          objectName: "brightnessPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    ControlCenterPanel {
-      id: controlCenterPanel
-      objectName: "controlCenterPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "controlCenterPanel"
       screen: root.screen
+      panelComponent: Component {
+        ControlCenterPanel {
+          objectName: "controlCenterPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    ClockPanel {
-      id: clockPanel
-      objectName: "clockPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "clockPanel"
       screen: root.screen
+      panelComponent: Component {
+        ClockPanel {
+          objectName: "clockPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    SessionMenu {
-      id: sessionMenuPanel
-      objectName: "sessionMenuPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "sessionMenuPanel"
       screen: root.screen
+      panelComponent: Component {
+        SessionMenu {
+          objectName: "sessionMenuPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    SettingsPanel {
-      id: settingsPanel
-      objectName: "settingsPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "settingsPanel"
       screen: root.screen
+      panelComponent: Component {
+        SettingsPanel {
+          objectName: "settingsPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    SetupWizard {
-      id: setupWizardPanel
-      objectName: "setupWizardPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "setupWizardPanel"
       screen: root.screen
+      panelComponent: Component {
+        SetupWizard {
+          objectName: "setupWizardPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    TrayDrawerPanel {
-      id: trayDrawerPanel
-      objectName: "trayDrawerPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "trayDrawerPanel"
       screen: root.screen
+      panelComponent: Component {
+        TrayDrawerPanel {
+          objectName: "trayDrawerPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    WallpaperPanel {
-      id: wallpaperPanel
-      objectName: "wallpaperPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "wallpaperPanel"
       screen: root.screen
+      panelComponent: Component {
+        WallpaperPanel {
+          objectName: "wallpaperPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    NetworkPanel {
-      id: networkPanel
-      objectName: "networkPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "networkPanel"
       screen: root.screen
+      panelComponent: Component {
+        NetworkPanel {
+          objectName: "networkPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    SystemStatsPanel {
-      id: systemStatsPanel
-      objectName: "systemStatsPanel-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "systemStatsPanel"
       screen: root.screen
+      panelComponent: Component {
+        SystemStatsPanel {
+          objectName: "systemStatsPanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
-    // ----------------------------------------------
-    // Plugin panel slots
-    // ----------------------------------------------
-    PluginPanelSlot {
-      id: pluginPanel1
-      objectName: "pluginPanel1-" + (root.screen?.name || "unknown")
+    LazyPanelSlot {
+      panelName: "usbDrivePanel"
       screen: root.screen
-      slotNumber: 1
-    }
-
-    PluginPanelSlot {
-      id: pluginPanel2
-      objectName: "pluginPanel2-" + (root.screen?.name || "unknown")
-      screen: root.screen
-      slotNumber: 2
+      panelComponent: Component {
+        UsbDrivePanel {
+          objectName: "usbDrivePanel-" + (root.screen?.name || "unknown")
+          screen: root.screen
+        }
+      }
     }
 
     // ----------------------------------------------
@@ -472,7 +529,7 @@ PanelWindow {
 
       // A fullscreen window on this output covers the bar regardless of the
       // auto-hide mode — mirrors BarContentWindow.effectivelyHidden.
-      readonly property bool fullscreenCovered: screen ? CompositorService.outputHasFullscreen(screen.name) : false
+      readonly property bool fullscreenCovered: screen ? ((NosdCore.topic("compositor.state").data.fullscreenOutputs || []).indexOf(screen.name) !== -1) : false
       readonly property bool effectivelyHidden: isHidden || fullscreenCovered
 
       Connections {
@@ -651,12 +708,7 @@ PanelWindow {
     // having one per screen is more robust than picking a "primary" screen.
     IdleInhibitor {
       window: root
-      enabled: IdleInhibitorService.isInhibited
-
-      Component.onCompleted: {
-        IdleInhibitorService.nativeInhibitorAvailable = true;
-        Logger.d("IdleInhibitor", "Native IdleInhibitor active on screen:", root.screen?.name);
-      }
+      enabled: NosdCore.topic("hardware.inhibit").data.inhibited === true
     }
   }
 

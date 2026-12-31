@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Очистить историю буфера обмена",
       "clipboard-delete": "Удалить запись из буфера обмена",
       "clipboard-history-disabled": "История буфера обмена отключена",
-      "clipboard-history-disabled-description": "Включите историю буфера обмена в настройках или установите cliphist",
       "clipboard-loading": "Загрузка истории буфера обмена...",
       "clipboard-search-description": "Поиск в истории буфера обмена",
       "command-description": "Выполнять команды оболочки",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Автоматически подключать сопряженные устройства",
       "bluetooth-devices-unnamed": "Безымянные устройства не отображаются.",
       "bluetooth-discoverable": "Это устройство обнаруживаемо как <b>{hostName}</b>, пока открыта эта вкладка настроек.",
-      "bluetooth-rssi-polling-interval-label": "Интервал опроса",
-      "bluetooth-rssi-polling-label": "Опрос сигнала Bluetooth",
       "hide-unnamed-devices-label": "Скрывать безымянные устройства",
       "pin-instructions": "Пожалуйста, введите PIN-код, отображаемый на вашем устройстве.",
       "title": "Подключения"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Включить умные значки",
       "settings-clip-wrap-text-label": "Обернуть текст из буфера обмена",
       "settings-clipboard-history-label": "Включить историю буфера обмена",
-      "settings-clipboard-watch-image-label": "Команда Отслеживания Изображений",
-      "settings-clipboard-watch-text-label": "Команда наблюдения за текстом",
       "settings-custom-launch-prefix-enabled-label": "Включить пользовательский префикс запуска",
       "settings-custom-launch-prefix-label": "Пользовательский префикс запуска",
       "settings-density-label": "Плотность",
@@ -973,59 +968,6 @@
       "types-title": "События, запускающие уведомления (OSD)",
       "types-volume-description": "Показывать OSD при изменении громкости аудиовыхода.",
       "types-volume-label": "Выходная громкость"
-    },
-    "plugins": {
-      "auto-update": "Автоматическое обновление плагинов",
-      "available-no-plugins-label": "Нет доступных плагинов",
-      "check-for-updates": "Проверить обновления",
-      "checking-for-updates": "Проверка обновлений...",
-      "collision-already-installed": "Этот плагин уже установлен",
-      "collision-custom-version-exists": "Пользовательская версия из \"{source}\" уже установлена",
-      "collision-official-version-exists": "Официальная версия этого плагина уже установлена",
-      "development-disable": "Отключить режим разработки для этого плагина",
-      "development-enable": "Включить режим разработки для этого плагина.",
-      "filter-downloaded": "Скачано",
-      "filter-not-downloaded": "Не загружено",
-      "filter-tags-label": "Теги",
-      "hot-reloaded": "Перезагружен плагин: {name}",
-      "install-error": "Не удалось установить: {error}",
-      "install-success": "Успешно установлен {plugin}",
-      "installed-no-plugins-label": "Нет установленных плагинов",
-      "installing": "Установка {plugin}...",
-      "notify-updates": "Уведомления об обновлении плагинов",
-      "open-plugin-page": "Открыть страницу плагина",
-      "open-plugins-tab": "Открыть настройки плагинов",
-      "plugin-settings-title": "Настройки {plugin}",
-      "refresh-refreshing": "Обновление списка плагинов...",
-      "refresh-tooltip": "Обновить доступные плагины",
-      "settings-error-not-loaded": "Плагин не загружен",
-      "settings-saved": "Настройки плагина сохранены",
-      "settings-tooltip": "Настройки плагина",
-      "source-custom": "Пользовательский источник",
-      "sources-add-custom": "Добавить пользовательский репозиторий",
-      "sources-add-dialog-error": "Не удалось добавить источник плагина",
-      "sources-add-dialog-name": "Имя репозитория",
-      "sources-add-dialog-name-placeholder": "Мои пользовательские плагины",
-      "sources-add-dialog-success": "Источник плагина успешно добавлен",
-      "sources-add-dialog-title": "Добавить исходный код плагина",
-      "sources-add-dialog-url": "URL репозитория",
-      "sources-remove-tooltip": "Удалить исходный код плагина",
-      "title": "Плагины",
-      "translations-reloaded": "Переводы перезагружены: {name}",
-      "uninstall-dialog-description": "Вы уверены, что хотите удалить {plugin}? Это удалит все данные плагина.",
-      "uninstall-dialog-title": "Удалить плагин",
-      "uninstall-error": "Не удалось удалить: {error}",
-      "uninstall-success": "{plugin} успешно удалён",
-      "uninstalling": "Удаление {plugin}...",
-      "update-all": "Обновить все ({count})",
-      "update-all-success": "Все плагины успешно обновлены",
-      "update-available": "Доступно новое обновление плагина",
-      "update-available-plural": "Доступны новые обновления плагинов ({count})",
-      "update-error": "Не удалось обновить плагин: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (требуется nosDshell v{required})",
-      "update-success": "Плагин {plugin} обновлён до версии {version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Обновление..."
     },
     "region": {
       "title": "Регион"
@@ -1201,18 +1143,8 @@
       "low": "Низкий заряд батареи",
       "low-desc": "Батарея заряжена на {percent}% — пожалуйста, подключите зарядное устройство"
     },
-    "bluetooth": {
-      "connect-failed": "Не удалось подключиться к устройству",
-      "disconnect-failed": "Не удалось отключиться от устройства",
-      "discoverable-change-failed": "Не удалось изменить состояние видимости",
-      "forget-failed": "Не удалось удалить устройство",
-      "pair-failed": "Не удалось выполнить сопряжение устройства",
-      "state-change-failed": "Не удалось изменить состояние Bluetooth"
-    },
     "clipboard": {
-      "long-text": "Длинный текст",
-      "unavailable": "История буфера обмена недоступна",
-      "unavailable-desc": "Приложение 'cliphist' не установлено. Пожалуйста, установите его, чтобы использовать функции истории буфера обмена"
+      "long-text": "Длинный текст"
     },
     "custom-command-failed": {
       "description": "Команда не выполнена: {command}\\nКод выхода: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Гроза"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Выберите из широкого диапазона предопределённых цветов.",
       "palette-label": "Палитра",
@@ -1468,5 +1401,20 @@
       "poor": "Плохой",
       "weak": "Слабый"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

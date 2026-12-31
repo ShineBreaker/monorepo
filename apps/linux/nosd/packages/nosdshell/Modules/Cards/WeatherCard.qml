@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
@@ -6,21 +7,33 @@ import qs.Commons
 import qs.Services.Location
 import qs.Widgets
 
-// Weather overview card (live data from LocationService)
+// Weather overview card (live data from nosd-daemon weather.state)
 NBox {
   id: root
 
   property int forecastDays: 6
   property bool showLocation: true
   property bool showEffects: Settings.data.location.weatherShowEffects
-  readonly property bool weatherReady: Settings.data.location.weatherEnabled && (LocationService.data.weather !== null)
+  readonly property var weatherState: NosdCore.topic("weather.state").data
+  readonly property var weather: {
+    NosdCore.topic("weather.state").rev;
+    const w = root.weatherState.weather;
+    return (w !== undefined && w !== null) ? w : null;
+  }
+  readonly property bool locationConfigured: Settings.data.location.name !== "" || Settings.data.location.autoLocate
+  readonly property bool weatherReady: Settings.data.location.weatherEnabled && root.weather !== null
+
+  NosdSubscription {
+    topics: ["weather.state"]
+    active: root.visible
+  }
 
   // Test mode: set to "clear_day", "clear_night", "rain", "snow", "cloud" or "fog"
   property string testEffects: ""
 
   // Weather condition detection
-  readonly property int currentWeatherCode: weatherReady ? LocationService.data.weather.current_weather.weathercode : 0
-  readonly property bool isDayTime: weatherReady ? LocationService.data.weather.current_weather.is_day : true
+  readonly property int currentWeatherCode: weatherReady ? root.weather.current_weather.weathercode : 0
+  readonly property bool isDayTime: weatherReady ? root.weather.current_weather.is_day : true
   readonly property bool isRaining: testEffects === "rain" || (testEffects === "" && ((currentWeatherCode >= 51 && currentWeatherCode <= 67) || (currentWeatherCode >= 80 && currentWeatherCode <= 82)))
   readonly property bool isSnowing: testEffects === "snow" || (testEffects === "" && ((currentWeatherCode >= 71 && currentWeatherCode <= 77) || (currentWeatherCode >= 85 && currentWeatherCode <= 86)))
   readonly property bool isCloudy: testEffects === "cloud" || (testEffects === "" && (currentWeatherCode === 3))
@@ -35,7 +48,14 @@ NBox {
   Loader {
     id: weatherEffectLoader
     anchors.fill: parent
-    active: root.showEffects && (root.isRaining || root.isSnowing || root.isCloudy || root.isFoggy || root.isClearDay || root.isClearNight)
+    // Effective visibility (Item.visible is true only while the item and all
+    // its ancestors are shown): the control centre is instantiated at startup
+    // with keepContentAlive, so a hidden card used to keep the shader's
+    // infinite shaderTime animation and its ShaderEffectSource alive for the
+    // whole session — 60 Hz of animation ticks and scene-graph updates for a
+    // surface nobody was looking at. Dropping the Loader while hidden also
+    // skips building the ShaderEffect at all.
+    active: root.visible && root.showEffects && (root.isRaining || root.isSnowing || root.isCloudy || root.isFoggy || root.isClearDay || root.isClearNight)
 
     sourceComponent: Item {
       anchors.fill: parent
@@ -119,7 +139,7 @@ NBox {
 
           NIcon {
             anchors.centerIn: parent
-            icon: weatherReady ? LocationService.weatherSymbolFromCode(LocationService.data.weather.current_weather.weathercode) : ""
+            icon: weatherReady ? WeatherUi.weatherSymbolFromCode(root.weather.current_weather.weathercode, root.isDayTime) : ""
             pointSize: Style.fontSizeXXXL * 1.75
             color: Colors.mPrimary
           }
@@ -143,10 +163,10 @@ NBox {
               text: {
                 if (!weatherReady)
                   return "";
-                var temp = LocationService.data.weather.current_weather.temperature;
+                var temp = root.weather.current_weather.temperature;
                 var suffix = "C";
                 if (Settings.data.location.useFahrenheit) {
-                  temp = LocationService.celsiusToFahrenheit(temp);
+                  temp = WeatherUi.celsiusToFahrenheit(temp);
                   var suffix = "F";
                 }
                 temp = Math.round(temp);
@@ -157,10 +177,10 @@ NBox {
             }
 
             NText {
-              text: weatherReady ? `(${LocationService.data.weather.timezone_abbreviation})` : ""
+              text: weatherReady ? `(${root.weather.timezone_abbreviation})` : ""
               pointSize: Style.fontSizeXS
               color: Colors.mOnSurfaceVariant
-              visible: LocationService.data.weather && showLocation && !Settings.data.location.hideWeatherTimezone
+              visible: root.weather !== null && showLocation && !Settings.data.location.hideWeatherTimezone
             }
           }
         }
@@ -179,7 +199,7 @@ NBox {
       spacing: Style.marginM
 
       Repeater {
-        model: weatherReady ? Math.min(root.forecastDays, LocationService.data.weather.daily.time.length) : 0
+        model: weatherReady ? Math.min(root.forecastDays, root.weather.daily.time.length) : 0
         delegate: ColumnLayout {
           Layout.fillWidth: true
           spacing: Style.marginXS
@@ -189,7 +209,7 @@ NBox {
           NText {
             Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
             text: {
-              var weatherDate = new Date(LocationService.data.weather.daily.time[index].replace(/-/g, "/"));
+              var weatherDate = new Date(root.weather.daily.time[index].replace(/-/g, "/"));
               return I18n.locale.toString(weatherDate, "ddd");
             }
             color: Colors.mOnSurface
@@ -202,7 +222,7 @@ NBox {
 
             NIcon {
               anchors.centerIn: parent
-              icon: LocationService.weatherSymbolFromCode(LocationService.data.weather.daily.weathercode[index])
+              icon: WeatherUi.weatherSymbolFromCode(root.weather.daily.weathercode[index], root.isDayTime)
               pointSize: Style.fontSizeXXL * 1.6
               color: Colors.mPrimary
             }
@@ -210,11 +230,11 @@ NBox {
           NText {
             Layout.alignment: Qt.AlignHCenter
             text: {
-              var max = LocationService.data.weather.daily.temperature_2m_max[index];
-              var min = LocationService.data.weather.daily.temperature_2m_min[index];
+              var max = root.weather.daily.temperature_2m_max[index];
+              var min = root.weather.daily.temperature_2m_min[index];
               if (Settings.data.location.useFahrenheit) {
-                max = LocationService.celsiusToFahrenheit(max);
-                min = LocationService.celsiusToFahrenheit(min);
+                max = WeatherUi.celsiusToFahrenheit(max);
+                min = WeatherUi.celsiusToFahrenheit(min);
               }
               max = Math.round(max);
               min = Math.round(min);
@@ -234,11 +254,11 @@ NBox {
 
       NBusyIndicator {
         Layout.alignment: Qt.AlignCenter
-        visible: LocationService.locationConfigured
+        visible: root.locationConfigured
       }
 
       NText {
-        visible: !LocationService.locationConfigured
+        visible: !root.locationConfigured
         Layout.alignment: Qt.AlignCenter
         text: I18n.tr("common.weather-no-location")
         pointSize: Style.fontSizeS

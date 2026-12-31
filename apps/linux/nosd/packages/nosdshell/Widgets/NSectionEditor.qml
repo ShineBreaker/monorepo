@@ -2,13 +2,12 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import qs.Commons
-import qs.Services.Plugins
 import qs.Services.UI
 import qs.Widgets
 
 // Sectioned widget-layout editor — one zone is one titled SettingsGroup
 // (DESIGN §3.5.4 列表页): the zone name is the group's in-block head, every
-// installed widget is a row (name + plugin/cpu badges + settings gear), and
+// installed widget is a row (name + cpu badge + settings gear), and
 // the tail row is the "add widget" picker. Rows reorder by left-drag, move
 // across sibling zones by dropping on the target group, and right-click
 // offers move-to/remove. `editMode` hosts: the status bar and taskbar
@@ -49,7 +48,6 @@ Item {
     return "arrow-right"; // Default fallback icon
   }
 
-  property var pluginSettingsEntryPoints: ["settings"]
   property var widgetRegistry: null
   property string settingsDialogComponent: "invalid-settings-dialog"
   property var screen: null // Screen reference for per-screen widget settings
@@ -190,7 +188,6 @@ Item {
   signal moveWidget(string fromSection, int index, string toSection)
   signal dragPotentialStarted
   signal dragPotentialEnded
-  signal openPluginSettingsRequested(var pluginManifest, string settingsEntryPoint)
 
   Layout.fillWidth: true
   implicitHeight: group.implicitHeight
@@ -208,32 +205,17 @@ Item {
     return parts.join(" ");
   }
 
-  // Check if widget has settings (either core widget with metadata or plugin with settings entry point)
+  // Check if widget has settings
   function widgetHasSettings(widgetId) {
-    // Check if it's a plugin with settings
-    if (root.widgetRegistry && root.widgetRegistry.isPluginWidget(widgetId)) {
-      var pluginId = widgetId.replace("plugin:", "");
-      var manifest = PluginRegistry.getPluginManifest(pluginId);
-      if (!manifest?.entryPoints)
-        return false;
-      for (var i = 0; i < root.pluginSettingsEntryPoints.length; i++) {
-        if (manifest.entryPoints[root.pluginSettingsEntryPoints[i]] !== undefined)
-          return true;
-      }
-      return false;
-    }
-
-    // Check if it's a core widget with user settings
     if (root.widgetRegistry && root.widgetRegistry.widgetHasUserSettings(widgetId)) {
       return true;
     }
-
     return false;
   }
 
   function widgetDisplayName(widgetId) {
-    // Localised label from the registry (plugin ids resolve to the manifest
-    // name inside); falls back to the raw id when no display name exists.
+    // Localised label from the registry; falls back to the raw id when no
+    // display name exists.
     if (root.widgetRegistry && typeof root.widgetRegistry.widgetDisplayName === "function") {
       return root.widgetRegistry.widgetDisplayName(widgetId);
     }
@@ -242,37 +224,7 @@ Item {
 
   // Open settings for a widget
   function openWidgetSettings(index, widgetData) {
-    // Check if this is a plugin widget with a generic "settings" entry point
-    var isPlugin = root.widgetRegistry && root.widgetRegistry.isPluginWidget(widgetData.id);
-
-    if (isPlugin) {
-      var pluginId = widgetData.id.replace("plugin:", "");
-      var manifest = PluginRegistry.getPluginManifest(pluginId);
-
-      var settingsKey = null;
-      if (manifest?.entryPoints) {
-        for (var i = 0; i < root.pluginSettingsEntryPoints.length; i++) {
-          if (manifest.entryPoints[root.pluginSettingsEntryPoints[i]] !== undefined) {
-            settingsKey = root.pluginSettingsEntryPoints[i];
-            break;
-          }
-        }
-      }
-      if (!manifest || !settingsKey) {
-        Logger.e("NSectionEditor", "Plugin settings not found for:", pluginId);
-        return;
-      }
-
-      // "desktopWidgetSettings" is handled by the settingsDialogComponent
-      // (DesktopWidgetSettingsDialog) which passes widgetSettings/save properly.
-      // Only generic "settings" goes through the plugin settings popup.
-      if (settingsKey !== "desktopWidgetSettings") {
-        root.openPluginSettingsRequested(manifest, settingsKey);
-        return;
-      }
-    }
-
-    // Handle core widgets and plugin desktop widget settings
+    // Handle core widget settings
     {
       var component = Qt.createComponent(Qt.resolvedUrl(root.settingsDialogComponent));
 
@@ -390,17 +342,6 @@ Item {
           color: Colors.onShell
           elide: Text.ElideRight
           Layout.fillWidth: true
-          Layout.alignment: Qt.AlignVCenter
-        }
-
-        // Plugin indicator icon
-        NIcon {
-          visible: root.widgetRegistry && root.widgetRegistry.isPluginWidget(modelData.id)
-          icon: "plugin"
-          pointSize: Style.fontSizeXS
-          color: Colors.onShell
-          Layout.preferredWidth: visible ? Style.baseWidgetSize * 0.5 : 0
-          Layout.preferredHeight: Style.baseWidgetSize * 0.5
           Layout.alignment: Qt.AlignVCenter
         }
 

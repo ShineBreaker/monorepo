@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -9,6 +10,7 @@ import qs.Commons
 import qs.Modules.Bar.Extras
 import qs.Services.Compositor
 import qs.Services.Debug
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -82,9 +84,6 @@ Item {
   }
 
   readonly property var contentSegments: {
-    // Depend on the registry generation: plugin widgets register after this
-    // binding first evaluates, and hasWidget() alone is not a dependency.
-    var _gen = BarWidgetRegistry.generation;
     var segs = [];
     var run = null;
     function flush() {
@@ -319,7 +318,7 @@ Item {
       return;
     }
 
-    CompositorService.launchDesktopEntry(app);
+    CompositorUi.launchDesktopEntry(app);
   }
 
   // Volunteer this scene for DebugService dumps/destruction watches
@@ -548,7 +547,7 @@ Item {
 
           IconImage {
             anchors.fill: parent
-            source: launcherItem.launcherUseDistroLogo ? HostService.osLogo : ""
+            source: launcherItem.launcherUseDistroLogo ? HardwareUi.hostLogoSource(NosdCore.topic("hardware.host").data) : ""
             visible: source !== "" && launcherItem.launcherUseDistroLogo
             smooth: true
             asynchronous: true
@@ -695,7 +694,7 @@ Item {
               onCollapsingChanged: _dropIfDone()
               function _dropIfDone() {
                 if (collapsing && longLen_ <= 0)
-                  dockRoot._dropDockRow(rkey);
+                  Qt.callLater(() => dockRoot._dropDockRow(rkey));
               }
 
               // Lifecycle presentation (DESIGN §1.7 app-strip recipe, same as

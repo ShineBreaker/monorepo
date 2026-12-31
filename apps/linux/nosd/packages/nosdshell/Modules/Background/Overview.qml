@@ -8,7 +8,7 @@ import qs.Services.Power
 import qs.Services.UI
 
 Loader {
-  active: CompositorService.isNiri && Settings.data.wallpaper.enabled && Settings.data.wallpaper.overviewEnabled && (!PowerProfileService.performanceMode || !Settings.data.performance.disableWallpaper)
+  active: CompositorUi.isNiri && Settings.data.wallpaper.enabled && Settings.data.wallpaper.overviewEnabled && (!PerformanceModeState.performanceMode || !Settings.data.performance.disableWallpaper)
 
   sourceComponent: Variants {
     model: Quickshell.screens
@@ -38,7 +38,7 @@ Loader {
       // External state management - wait for wallpaper processing to complete
       // Reuses the same cached image as Background.qml for memory efficiency + GPU blur
       Connections {
-        target: WallpaperService
+        target: WallpaperUi
         function onWallpaperProcessingComplete(screenName, path, cachedPath) {
           if (screenName === modelData.name) {
             preprocessedWallpaper = cachedPath || "";
@@ -53,9 +53,9 @@ Loader {
           return;
 
         // Check if this is a solid color path
-        if (WallpaperService.isSolidColorPath(wallpaper)) {
+        if (WallpaperUi.isSolidColorPath(wallpaper)) {
           isSolidColor = true;
-          var colorStr = WallpaperService.getSolidColor(wallpaper);
+          var colorStr = WallpaperUi.getSolidColor(wallpaper);
           solidColor = colorStr;
           return;
         }
@@ -96,7 +96,7 @@ Loader {
         visible: !isSolidColor
         fillMode: Image.PreserveAspectCrop
         source: preprocessedWallpaper || wallpaper
-        sourceSize: ImageCacheService.wallpaperDecodeSize(modelData.name, panelWindow.width, panelWindow.height)
+        sourceSize: ImagingUi.wallpaperDecodeSize(modelData.name, panelWindow.width, panelWindow.height)
         smooth: true
         mipmap: false
         // Shares the texture with Background's currentWallpaper through the
@@ -105,7 +105,7 @@ Loader {
         cache: false
         asynchronous: true
 
-        layer.enabled: Settings.data.wallpaper.overviewBlur > 0 && !PowerProfileService.performanceMode
+        layer.enabled: panelWindow.visible && visible && Settings.data.wallpaper.overviewBlur > 0 && !PerformanceModeState.performanceMode
         layer.smooth: false
         layer.effect: MultiEffect {
           blurEnabled: true

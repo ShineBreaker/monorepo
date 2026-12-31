@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Șterge istoricul clipboard-ului",
       "clipboard-delete": "Șterge intrarea din clipboard",
       "clipboard-history-disabled": "Istoric clipboard dezactivat",
-      "clipboard-history-disabled-description": "Activează istoricul clipboard-ului în setări sau instalează cliphist",
       "clipboard-loading": "Se încarcă istoricul clipboard-ului...",
       "clipboard-search-description": "Caută istoric clipboard",
       "command-description": "Rulează comenzi shell",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Conectează automat dispozitivele asociate",
       "bluetooth-devices-unnamed": "Dispozitivele fără nume nu sunt afișate.",
       "bluetooth-discoverable": "Acest dispozitiv este detectabil ca <b>{hostName}</b> atâta timp cât această filă de setări este deschisă.",
-      "bluetooth-rssi-polling-interval-label": "Interval de interogare",
-      "bluetooth-rssi-polling-label": "Interogare semnal Bluetooth",
       "hide-unnamed-devices-label": "Ascunde dispozitivele fără nume",
       "pin-instructions": "Introduceți codul PIN afișat pe dispozitiv.",
       "title": "Conexiuni"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Activează pictogramele inteligente",
       "settings-clip-wrap-text-label": "Încadrează textul din clipboard",
       "settings-clipboard-history-label": "Activează istoricul clipboard",
-      "settings-clipboard-watch-image-label": "Comandă de Monitorizare Imagine",
-      "settings-clipboard-watch-text-label": "Comandă de monitorizare text",
       "settings-custom-launch-prefix-enabled-label": "Activează prefixul de lansare personalizat",
       "settings-custom-launch-prefix-label": "Prefix de lansare personalizat",
       "settings-density-label": "Densitate",
@@ -973,59 +968,6 @@
       "types-title": "Evenimente de declanșare OSD",
       "types-volume-description": "Afișează OSD când volumul de ieșire audio se modifică.",
       "types-volume-label": "Volum ieșire"
-    },
-    "plugins": {
-      "auto-update": "Actualizează automat pluginurile",
-      "available-no-plugins-label": "Niciun plugin disponibil",
-      "check-for-updates": "Verifică actualizările",
-      "checking-for-updates": "Se caută actualizări...",
-      "collision-already-installed": "Acest plugin este deja instalat",
-      "collision-custom-version-exists": "O versiune personalizată din „{source}” este deja instalată",
-      "collision-official-version-exists": "Versiunea oficială a acestui plugin este deja instalată",
-      "development-disable": "Dezactivează modul de dezvoltare pentru acest plugin",
-      "development-enable": "Activează modul de dezvoltare pentru acest plugin",
-      "filter-downloaded": "Descărcat",
-      "filter-not-downloaded": "Nedescărcat",
-      "filter-tags-label": "Etichete",
-      "hot-reloaded": "Plugin reîncărcat: {name}",
-      "install-error": "Instalare eșuată: {error}",
-      "install-success": "Instalat cu succes {plugin}",
-      "installed-no-plugins-label": "Niciun plugin instalat",
-      "installing": "Se instalează {plugin}...",
-      "notify-updates": "Notificări de actualizare a pluginurilor",
-      "open-plugin-page": "Deschide pagina pluginului",
-      "open-plugins-tab": "Deschide setările pluginurilor",
-      "plugin-settings-title": "{plugin} Setări",
-      "refresh-refreshing": "Se reîmprospătează lista de pluginuri...",
-      "refresh-tooltip": "Reîmprospătează plugin-urile disponibile",
-      "settings-error-not-loaded": "Pluginul nu este încărcat",
-      "settings-saved": "Setările pluginului salvate",
-      "settings-tooltip": "Setări plugin",
-      "source-custom": "Sursă personalizată",
-      "sources-add-custom": "Adaugă repozitoriu personalizat",
-      "sources-add-dialog-error": "Nu s-a putut adăuga sursa de plugin",
-      "sources-add-dialog-name": "Numele depozitului",
-      "sources-add-dialog-name-placeholder": "Plugin-urile Mele Personalizate",
-      "sources-add-dialog-success": "Sursă de plugin adăugată cu succes",
-      "sources-add-dialog-title": "Adaugă sursă plugin",
-      "sources-add-dialog-url": "URL depozit",
-      "sources-remove-tooltip": "Elimină sursa pluginului",
-      "title": "Pluginuri",
-      "translations-reloaded": "Traduceri reîncărcate: {name}",
-      "uninstall-dialog-description": "Ești sigur(ă) că vrei să dezinstalezi {plugin}? Aceasta va șterge toate datele pluginului.",
-      "uninstall-dialog-title": "Dezinstalează Modulul",
-      "uninstall-error": "Dezinstalare eșuată: {error}",
-      "uninstall-success": "Dezinstalat cu succes {plugin}",
-      "uninstalling": "Se dezinstalează {plugin}...",
-      "update-all": "Actualizează tot ({count})",
-      "update-all-success": "Toate plugin-urile actualizate cu succes",
-      "update-available": "O nouă actualizare de plugin este disponibilă",
-      "update-available-plural": "Actualizări de pluginuri disponibile ({count})",
-      "update-error": "Nu s-a putut actualiza pluginul: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (necesită nosDshell v{required})",
-      "update-success": "Actualizat {plugin} la v{version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Se actualizează..."
     },
     "region": {
       "title": "Regiune"
@@ -1201,18 +1143,8 @@
       "low": "Nivel baterie scăzut",
       "low-desc": "Bateria este la {percent}% — conectează încărcătorul"
     },
-    "bluetooth": {
-      "connect-failed": "Nu s-a putut conecta la dispozitiv",
-      "disconnect-failed": "Deconectarea de la dispozitiv a eșuat",
-      "discoverable-change-failed": "Nu s-a putut schimba starea de descoperire",
-      "forget-failed": "Nu s-a putut uita dispozitivul",
-      "pair-failed": "Asociere dispozitiv eșuată",
-      "state-change-failed": "Eșec la schimbarea stării Bluetooth"
-    },
     "clipboard": {
-      "long-text": "Text lung",
-      "unavailable": "Istoric clipboard indisponibil",
-      "unavailable-desc": "Aplicația 'cliphist' nu este instalată. Instalați-o pentru a folosi funcțiile de istoric al clipboard-ului."
+      "long-text": "Text lung"
     },
     "custom-command-failed": {
       "description": "Comanda a eșuat: {command}\nCod de ieșire: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Furtună"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Alege dintr-o gamă largă de culori predefinite.",
       "palette-label": "Paletă",
@@ -1468,5 +1401,20 @@
       "poor": "Slab",
       "weak": "Slab"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

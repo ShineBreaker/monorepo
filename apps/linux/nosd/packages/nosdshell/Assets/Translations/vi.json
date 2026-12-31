@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Xóa lịch sử bảng nhớ tạm",
       "clipboard-delete": "Xóa mục khỏi bảng nhớ tạm",
       "clipboard-history-disabled": "Lịch sử bảng nhớ tạm đã tắt",
-      "clipboard-history-disabled-description": "Bật bảng nhớ tạm trong phần cài đặt hoặc tải cliphist",
       "clipboard-loading": "Đang tải lịch sử bảng nhớ tạm...",
       "clipboard-search-description": "Tìm kiếm lịch sử bảng nhớ tạm",
       "command-description": "Chạy lệnh shell",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Tự động kết nối thiết bị đã ghép đôi",
       "bluetooth-devices-unnamed": "Các thiết bị không tên không hiển thị.",
       "bluetooth-discoverable": "Thiết bị này có thể được phát hiện là <b>{hostName}</b> khi tab cài đặt này đang mở.",
-      "bluetooth-rssi-polling-interval-label": "Chu kỳ kiểm tra",
-      "bluetooth-rssi-polling-label": "Kiểm tra tín hiệu Bluetooth định kỳ",
       "hide-unnamed-devices-label": "Ẩn các thiết bị không tên",
       "pin-instructions": "Vui lòng nhập mã PIN hiển thị trên thiết bị của bạn.",
       "title": "Các kết nối"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Bật Biểu tượng thông minh",
       "settings-clip-wrap-text-label": "Bọc văn bản đã sao chép",
       "settings-clipboard-history-label": "Bật lịch sử khay nhớ tạm",
-      "settings-clipboard-watch-image-label": "Lệnh theo dõi hình ảnh",
-      "settings-clipboard-watch-text-label": "Lệnh theo dõi văn bản",
       "settings-custom-launch-prefix-enabled-label": "Bật tiền tố khởi chạy tùy chỉnh",
       "settings-custom-launch-prefix-label": "Tiền Tố Khởi Chạy Tùy Chỉnh",
       "settings-density-label": "Mật độ",
@@ -973,59 +968,6 @@
       "types-title": "Sự kiện kích hoạt OSD",
       "types-volume-description": "Hiển thị OSD khi âm lượng đầu ra thay đổi.",
       "types-volume-label": "Âm lượng đầu ra"
-    },
-    "plugins": {
-      "auto-update": "Tự động cập nhật plugin",
-      "available-no-plugins-label": "Không có plugin nào khả dụng",
-      "check-for-updates": "Kiểm tra cập nhật",
-      "checking-for-updates": "Đang kiểm tra cập nhật...",
-      "collision-already-installed": "Plugin này đã được cài đặt",
-      "collision-custom-version-exists": "Một phiên bản tùy chỉnh từ \"{source}\" đã được cài đặt",
-      "collision-official-version-exists": "Phiên bản chính thức của plugin này đã được cài đặt",
-      "development-disable": "Tắt chế độ phát triển cho plugin này",
-      "development-enable": "Bật chế độ phát triển cho plugin này",
-      "filter-downloaded": "Đã tải xuống",
-      "filter-not-downloaded": "Chưa tải xuống",
-      "filter-tags-label": "Thẻ",
-      "hot-reloaded": "Đã tải lại tiện ích: {name}",
-      "install-error": "Không thể cài đặt: {error}",
-      "install-success": "Đã cài đặt thành công {plugin}",
-      "installed-no-plugins-label": "Chưa cài đặt plugin nào",
-      "installing": "Đang cài đặt {plugin}...",
-      "notify-updates": "Thông báo cập nhật tiện ích",
-      "open-plugin-page": "Mở trang tiện ích mở rộng",
-      "open-plugins-tab": "Mở cài đặt plugin",
-      "plugin-settings-title": "Cài đặt {plugin}",
-      "refresh-refreshing": "Đang làm mới danh sách plugin...",
-      "refresh-tooltip": "Làm mới các plugin có sẵn",
-      "settings-error-not-loaded": "Plugin chưa tải được",
-      "settings-saved": "Đã lưu cài đặt plugin",
-      "settings-tooltip": "Cài đặt Plugin",
-      "source-custom": "Nguồn tùy chỉnh",
-      "sources-add-custom": "Thêm kho lưu trữ tùy chỉnh",
-      "sources-add-dialog-error": "Không thể thêm nguồn plugin",
-      "sources-add-dialog-name": "Tên kho lưu trữ",
-      "sources-add-dialog-name-placeholder": "Các Plugin Tùy Chỉnh Của Tôi",
-      "sources-add-dialog-success": "Đã thêm nguồn plugin thành công",
-      "sources-add-dialog-title": "Thêm Nguồn Plugin",
-      "sources-add-dialog-url": "URL Kho lưu trữ",
-      "sources-remove-tooltip": "Gỡ bỏ nguồn plugin",
-      "title": "Plugin",
-      "translations-reloaded": "Đã tải lại bản dịch: {name}",
-      "uninstall-dialog-description": "Bạn có chắc chắn muốn gỡ cài đặt {plugin} không? Thao tác này sẽ xóa tất cả dữ liệu của plugin.",
-      "uninstall-dialog-title": "Gỡ cài đặt tiện ích mở rộng",
-      "uninstall-error": "Gỡ cài đặt thất bại: {error}",
-      "uninstall-success": "Đã gỡ cài đặt thành công {plugin}",
-      "uninstalling": "Đang gỡ cài đặt {plugin}...",
-      "update-all": "Cập nhật tất cả ({count})",
-      "update-all-success": "Tất cả plugin đã cập nhật thành công",
-      "update-available": "Có bản cập nhật plugin mới",
-      "update-available-plural": "Có {count} bản cập nhật Plugin",
-      "update-error": "Cập nhật plugin thất bại: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (yêu cầu nosDshell v{required})",
-      "update-success": "Đã cập nhật {plugin} lên v{version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Đang cập nhật..."
     },
     "region": {
       "title": "Vùng"
@@ -1201,18 +1143,8 @@
       "low": "Pin yếu",
       "low-desc": "Pin còn {percent}% — vui lòng kết nối bộ sạc"
     },
-    "bluetooth": {
-      "connect-failed": "Không thể kết nối với thiết bị",
-      "disconnect-failed": "Không thể ngắt kết nối khỏi thiết bị",
-      "discoverable-change-failed": "Không thể thay đổi trạng thái hiển thị",
-      "forget-failed": "Không thể quên thiết bị",
-      "pair-failed": "Ghép nối thiết bị thất bại",
-      "state-change-failed": "Không thể thay đổi trạng thái Bluetooth"
-    },
     "clipboard": {
-      "long-text": "Văn bản dài",
-      "unavailable": "Lịch sử khay nhớ tạm không khả dụng",
-      "unavailable-desc": "Ứng dụng 'cliphist' chưa được cài đặt. Vui lòng cài đặt nó để sử dụng tính năng lịch sử khay nhớ tạm."
+      "long-text": "Văn bản dài"
     },
     "custom-command-failed": {
       "description": "Lệnh thất bại: {command}\nMã thoát: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Bão"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Chọn từ nhiều màu sắc có sẵn.",
       "palette-label": "Bảng màu",
@@ -1468,5 +1401,20 @@
       "poor": "Kém",
       "weak": "Yếu"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

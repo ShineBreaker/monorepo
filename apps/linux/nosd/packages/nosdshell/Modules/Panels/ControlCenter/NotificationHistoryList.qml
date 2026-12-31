@@ -77,17 +77,18 @@ Item {
     const rows = [];
     for (var i = 0; m && i < m.count; i++) {
       const r = m.get(i);
+      const ts = r.timestamp instanceof Date ? r.timestamp : new Date(r.timestamp);
       rows.push({
                   "id": r.id,
                   "appName": r.appName,
                   "summary": r.summary,
-                  "summaryMarkdown": r.summaryMarkdown,
+                  "summaryMarkdown": r.summaryMarkdown || NotificationService.processNotificationMarkdown(r.summary || ""),
                   "body": r.body,
-                  "bodyMarkdown": r.bodyMarkdown,
+                  "bodyMarkdown": r.bodyMarkdown || NotificationService.processNotificationMarkdown(r.body || ""),
                   "actionsJson": r.actionsJson,
                   "cachedImage": r.cachedImage,
                   "originalImage": r.originalImage,
-                  "timestamp": r.timestamp,
+                  "timestamp": ts,
                   "urgency": r.urgency
                 });
     }
@@ -102,6 +103,9 @@ Item {
       root._rebuildHistoryRows();
     }
     function onDataChanged() {
+      root._rebuildHistoryRows();
+    }
+    function onModelReset() {
       root._rebuildHistoryRows();
     }
   }
@@ -708,11 +712,18 @@ Item {
                 spacing: Style.marginS
 
                 NImageRounded {
+                  // Anchor marker for verify scenes: the icon box geometry has
+                  // to come from the scene tree, not from guessed pixels.
+                  objectName: "notifIcon"
                   Layout.preferredWidth: delegateItem.iconSize
                   Layout.preferredHeight: delegateItem.iconSize
                   Layout.alignment: Qt.AlignTop
                   radius: Math.min(Style.radiusRow, width / 2)
                   imagePath: entry ? (entry.cachedImage || entry.originalImage || "") : ""
+                  sourceSize: {
+                    const px = Math.ceil(delegateItem.iconSize * (Screen.devicePixelRatio || 1));
+                    return Qt.size(px, px);
+                  }
                   symbolicColor: Colors.onShell
                   borderColor: "transparent"
                   borderWidth: 0
@@ -1053,6 +1064,10 @@ Item {
   Connections {
     target: NotificationService.historyModel
     function onCountChanged() {
+      if (root.focusIndex >= root.descriptors.length)
+        root.focusIndex = root.descriptors.length - 1;
+    }
+    function onModelReset() {
       if (root.focusIndex >= root.descriptors.length)
         root.focusIndex = root.descriptors.length - 1;
     }

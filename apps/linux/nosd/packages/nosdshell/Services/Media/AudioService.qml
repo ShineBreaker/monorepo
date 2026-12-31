@@ -52,6 +52,9 @@ Singleton {
     return Math.max(0, Math.min(root.maxVolume, vol));
   }
 
+  // wpctl 状态只在事件上刷新：sink/source 切换、PipeWire 的 volume/muted 信号、
+  // set-volume/set-mute 进程退出。不要加周期定时器——空闲时它每轮都会 fork 一个
+  // wpctl（Scripts/dev/check-polling-timers.py 拦截）。
   function refreshWpctlOutputState(): void {
     if (!wpctlAvailable || wpctlStateProcess.running) {
       return;
@@ -172,25 +175,25 @@ Singleton {
 
   // Filtered device nodes (non-stream sinks and sources)
   readonly property var deviceNodes: Pipewire.ready ? Pipewire.nodes.values.reduce((acc, node) => {
-                                                                                     if (!node.isStream) {
-                                                                                       // Filter out quickshell nodes (unlikely to be devices, but for consistency)
-                                                                                       const name = node.name || "";
-                                                                                       const mediaName = (node.properties && node.properties["media.name"]) || "";
-                                                                                       if (name === "quickshell" || mediaName === "quickshell") {
-                                                                                         return acc;
-                                                                                       }
+    if (!node.isStream) {
+      // Filter out quickshell nodes (unlikely to be devices, but for consistency)
+      const name = node.name || "";
+      const mediaName = (node.properties && node.properties["media.name"]) || "";
+      if (name === "quickshell" || mediaName === "quickshell") {
+        return acc;
+      }
 
-                                                                                       if (node.isSink) {
-                                                                                         acc.sinks.push(node);
-                                                                                       } else if (node.audio) {
-                                                                                         acc.sources.push(node);
-                                                                                       }
-                                                                                     }
-                                                                                     return acc;
-                                                                                   }, {
-                                                                                     "sources": [],
-                                                                                     "sinks": []
-                                                                                   }) : {
+      if (node.isSink) {
+        acc.sinks.push(node);
+      } else if (node.audio) {
+        acc.sources.push(node);
+      }
+    }
+    return acc;
+  }, {
+    "sources": [],
+    "sinks": []
+  }) : {
                                                         "sources": [],
                                                         "sinks": []
                                                       }
@@ -883,18 +886,6 @@ Singleton {
     }
   }
 
-  Timer {
-    id: wpctlPollTimer
-    // Safety net only; regular updates are event-driven from sink audio signals.
-    interval: 20000
-    running: root.wpctlAvailable
-    repeat: true
-    onTriggered: {
-      root.refreshWpctlOutputState();
-      root.refreshWpctlInputState();
-    }
-  }
-
   Process {
     id: wpctlAvailabilityProcess
     command: ["sh", "-c", "command -v wpctl"]
@@ -1033,11 +1024,11 @@ Singleton {
       if (vol > root.maxVolume) {
         root.isSettingOutputVolume = true;
         Qt.callLater(() => {
-                       if (root.sink?.audio && root.sink.audio.volume > root.maxVolume) {
-                         root.sink.audio.volume = root.maxVolume;
-                       }
-                       root.isSettingOutputVolume = false;
-                     });
+          if (root.sink?.audio && root.sink.audio.volume > root.maxVolume) {
+            root.sink.audio.volume = root.maxVolume;
+          }
+          root.isSettingOutputVolume = false;
+        });
       }
     }
 
@@ -1075,11 +1066,11 @@ Singleton {
       if (vol > root.maxVolume) {
         root.isSettingInputVolume = true;
         Qt.callLater(() => {
-                       if (root.source?.audio && root.source.audio.volume > root.maxVolume) {
-                         root.source.audio.volume = root.maxVolume;
-                       }
-                       root.isSettingInputVolume = false;
-                     });
+          if (root.source?.audio && root.source.audio.volume > root.maxVolume) {
+            root.source.audio.volume = root.maxVolume;
+          }
+          root.isSettingInputVolume = false;
+        });
       }
     }
 
@@ -1159,8 +1150,8 @@ Singleton {
 
     // Clear flag after a short delay to allow external changes to be detected
     Qt.callLater(() => {
-                   isSettingOutputVolume = false;
-                 });
+      isSettingOutputVolume = false;
+    });
   }
 
   function setOutputMuted(muted: bool) {
@@ -1264,8 +1255,8 @@ Singleton {
     source.audio.volume = clampedVolume;
 
     Qt.callLater(() => {
-                   isSettingInputVolume = false;
-                 });
+      isSettingInputVolume = false;
+    });
   }
 
   function playVolumeFeedback(currentVolume: real) {

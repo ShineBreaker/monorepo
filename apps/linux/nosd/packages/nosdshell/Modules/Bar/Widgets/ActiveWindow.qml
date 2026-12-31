@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -6,7 +7,6 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import qs.Commons
 import qs.Modules.Bar.Extras
-import qs.Services.Compositor
 import qs.Services.UI
 import qs.Widgets
 
@@ -59,11 +59,10 @@ Item {
   readonly property real barHeight: Style.getBarHeightForScreen(screenName)
   readonly property real capsuleHeight: Style.getCapsuleHeightForScreen(screenName)
   readonly property real barFontSize: Style.getBarFontSizeForScreen(screenName)
-  // Service-maintained properties: getFocusedWindow()/Title() read the live
-  // windows ListModel row proxy — calling them inside a binding captures a
-  // dying element on the next sync (DESIGN §1.7).
-  readonly property bool hasFocusedWindow: CompositorService.hasFocusedWindow
-  readonly property string windowTitle: CompositorService.focusedWindowTitle || "No active window"
+  // 直接绑定 compositor.state 的标量字段，避免读取列表行代理造成绑定不稳定。
+  readonly property var compositorState: NosdCore.topic("compositor.state").data
+  readonly property bool hasFocusedWindow: compositorState.hasFocusedWindow === true
+  readonly property string windowTitle: compositorState.focusedWindowTitle || "No active window"
   readonly property string fallbackIcon: "user-desktop"
 
   readonly property int iconSize: Style.toOdd(capsuleHeight * 0.75)
@@ -140,40 +139,18 @@ Item {
 
   function getAppIcon() {
     try {
-      // Try CompositorService first
-      const focusedWindow = CompositorService.getFocusedWindow();
-      if (focusedWindow && focusedWindow.appId) {
+      const focusedAppId = root.compositorState.focusedWindowAppId;
+      if (focusedAppId) {
         try {
-          const idValue = focusedWindow.appId;
-          const normalizedId = (typeof idValue === 'string') ? idValue : String(idValue);
+          const normalizedId = (typeof focusedAppId === 'string') ? focusedAppId : String(focusedAppId);
           const iconResult = ThemeIcons.iconForAppId(normalizedId);
           if (iconResult && iconResult !== "") {
             return iconResult;
           }
         } catch (iconError) {
-          Logger.w("ActiveWindow", "Error getting icon from CompositorService:", iconError);
+          Logger.w("ActiveWindow", "Error getting icon from compositor state:", iconError);
         }
       }
-
-      if (CompositorService.isHyprland) {
-        // Fallback to ToplevelManager
-        if (ToplevelManager && ToplevelManager.activeToplevel) {
-          try {
-            const activeToplevel = ToplevelManager.activeToplevel;
-            if (activeToplevel.appId) {
-              const idValue2 = activeToplevel.appId;
-              const normalizedId2 = (typeof idValue2 === 'string') ? idValue2 : String(idValue2);
-              const iconResult2 = ThemeIcons.iconForAppId(normalizedId2);
-              if (iconResult2 && iconResult2 !== "") {
-                return iconResult2;
-              }
-            }
-          } catch (fallbackError) {
-            Logger.w("ActiveWindow", "Error getting icon from ToplevelManager:", fallbackError);
-          }
-        }
-      }
-
       return ThemeIcons.iconFromName(fallbackIcon);
     } catch (e) {
       Logger.w("ActiveWindow", "Error in getAppIcon:", e);
@@ -370,22 +347,20 @@ Item {
     }
   }
 
+  property string _lastFocusedWindowId: ""
+
   Connections {
-    target: CompositorService
-    function onActiveWindowChanged() {
+    target: NosdCore.topic("compositor.state")
+    function onRevChanged() {
+      const focusedId = String(NosdCore.topic("compositor.state").data.focusedWindowId || "");
+      if (focusedId === root._lastFocusedWindowId)
+        return;
+      root._lastFocusedWindowId = focusedId;
       try {
         windowIcon.source = Qt.binding(getAppIcon);
         windowIconVertical.source = Qt.binding(getAppIcon);
       } catch (e) {
-        Logger.w("ActiveWindow", "Error in onActiveWindowChanged:", e);
-      }
-    }
-    function onWindowListChanged() {
-      try {
-        windowIcon.source = Qt.binding(getAppIcon);
-        windowIconVertical.source = Qt.binding(getAppIcon);
-      } catch (e) {
-        Logger.w("ActiveWindow", "Error in onWindowListChanged:", e);
+        Logger.w("ActiveWindow", "Error updating window icon:", e);
       }
     }
   }

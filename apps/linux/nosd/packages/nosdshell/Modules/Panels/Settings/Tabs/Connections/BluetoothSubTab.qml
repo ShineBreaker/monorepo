@@ -1,11 +1,12 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import Quickshell
-import Quickshell.Bluetooth
 
 import qs.Commons
+import qs.Modules.Panels.Bluetooth
 import qs.Services.Hardware
 import qs.Services.Networking
 import qs.Services.System
@@ -17,131 +18,122 @@ Item {
   Layout.fillWidth: true
   implicitHeight: mainLayout.implicitHeight
 
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
+  readonly property bool bluetoothEnabled: root.bluetoothState.enabled === true
+  readonly property bool bluetoothBlocked: root.bluetoothState.blocked === true
+  readonly property bool isDiscoverable: root.bluetoothState.discoverable === true
+  readonly property bool scanningActive: root.bluetoothState.scanningActive === true
+  readonly property bool pinRequired: root.bluetoothState.pinRequired === true
+  readonly property string pinDeviceAddress: root.bluetoothState.pinDeviceAddress || ""
+  // Combined visibility check: tab must be visible AND the window must be visible
+  readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
+  readonly property string discoveryOwner: BluetoothUi.newOwner("settings-bluetooth")
+  readonly property bool scanWanted: root.effectivelyVisible && !root.showOnlyLists && root.bluetoothAvailable && root.bluetoothEnabled
+
+  property bool _ownsDiscoverable: false
+  property bool _discoveryHeld: false
+
+  NosdSubscription {
+    topics: ["network.state", "bluetooth.state", "bluetooth.devices"]
+    active: root.effectivelyVisible
+  }
+
   // Configuration for shared use (e.g. by BluetoothPanel)
   property bool showOnlyLists: false
 
-  readonly property bool isDiscoverable: BluetoothService.discoverable
-
-  // Device lists with local filtering logic
-  readonly property var connectedDevices: {
-    if (!BluetoothService.adapter || !BluetoothService.adapter.devices)
-      return [];
-    var filtered = BluetoothService.adapter.devices.values.filter(dev => dev && !dev.blocked && dev.connected);
-    filtered = BluetoothService.dedupeDevices(filtered);
-    return BluetoothService.sortDevices(filtered);
+  BluetoothDeviceListModel {
+    id: connectedModel
+    group: "connected"
   }
-
-  readonly property var pairedDevices: {
-    if (!BluetoothService.adapter || !BluetoothService.adapter.devices)
-      return [];
-    var filtered = BluetoothService.adapter.devices.values.filter(dev => dev && !dev.blocked && !dev.connected && (dev.paired || dev.trusted));
-    filtered = BluetoothService.dedupeDevices(filtered);
-    return BluetoothService.sortDevices(filtered);
+  BluetoothDeviceListModel {
+    id: pairedModel
+    group: "paired"
   }
-
-  readonly property var unnamedAvailableDevices: {
-    if (!BluetoothService.adapter || !BluetoothService.adapter.devices)
-      return [];
-    return BluetoothService.adapter.devices.values.filter(dev => dev && !dev.blocked && !dev.paired && !dev.trusted);
-  }
-
-  readonly property var availableDevices: {
-    var list = root.unnamedAvailableDevices;
-
-    if (Settings.data.network.bluetoothHideUnnamedDevices) {
-      list = list.filter(function (dev) {
-        var dn = dev.name || dev.deviceName || "";
-        var s = String(dn).trim();
-        if (s.length === 0)
-          return false;
-        var lower = s.toLowerCase();
-        if (lower === "unknown" || lower === "unnamed" || lower === "n/a" || lower === "na")
-          return false;
-        var addr = dev.address || dev.bdaddr || dev.mac || "";
-        if (addr.length > 0) {
-          var normName = s.toLowerCase().replace(/[^0-9a-z]/g, "");
-          var normAddr = String(addr).toLowerCase().replace(/[^0-9a-z]/g, "");
-          if (normName.length > 0 && normName === normAddr)
-            return false;
-        }
-        var macRegexComb = /^(([0-9A-Fa-f]{2}[:\-]){5}[0-9A-Fa-f]{2}|([0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}|[0-9A-Fa-f]{12})$/;
-        if (macRegexComb.test(s)) {
-          return false;
-        }
-        return true;
-      });
-    }
-    list = BluetoothService.dedupeDevices(list);
-    return BluetoothService.sortDevices(list);
+  BluetoothDeviceListModel {
+    id: availableModel
+    group: "available"
+    hideUnnamed: Settings.data.network.bluetoothHideUnnamedDevices === true
   }
 
   // For managing expanded device details
   property string expandedDeviceKey: ""
 
-  // Combined visibility check: tab must be visible AND the window must be visible
-  readonly property bool effectivelyVisible: root.visible && Window.window && Window.window.visible
-
-  Connections {
-    target: BluetoothService
-    function onEnabledChanged() {
-      stateChangeDebouncer.restart();
-    }
-    function onDiscoverableChanged() {
-      stateChangeDebouncer.restart();
-    }
-  }
-
-  onEffectivelyVisibleChanged: stateChangeDebouncer.restart()
-
-  Timer {
-    id: stateChangeDebouncer
-    interval: 100 // 100ms debounce
-    repeat: false
-    onTriggered: root._updateScanningState()
-  }
-
-  // Scanning ownership lives in BluetoothService.startDiscovery/
-  // stopDiscovery (reference counted). Several BluetoothSubTab instances
-  // stay alive at once (keep-alive panels preload the settings view while
-  // hidden — the CC-embedded module view, the standalone settings window,
-  // per-screen panels); when each instance flipped setScanActive directly a
-  // hidden instance that tore down state it never owned just ping-ponged
-  // the adapter with the visible one (~1 Hz, jittering the page), and an
-  // owner-less scan had no stop path at all. Discoverable keeps its
-  // per-instance ownership here — no second surface toggles it.
-  property bool _ownsDiscoverable: false
-
-  function _updateScanningState() {
-    if (effectivelyVisible && BluetoothService.enabled && !showOnlyLists) {
+  // Scanning ownership lives in the daemon's bluetooth.start_discovery /
+  // stop_discovery reference counter (keyed by a stable owner string).
+  // Several BluetoothSubTab instances stay alive at once (keep-alive panels
+  // preload the settings view while hidden); each acquires while visible and
+  // releases when hidden or destroyed. Discoverable keeps its per-instance
+  // ownership here — no second surface toggles it.
+  function _syncScanningState() {
+    if (!root.bluetoothAvailable)
+      return;
+    if (root.scanWanted) {
       Logger.d("BluetoothPrefs", "Panel/tab active");
-      BluetoothService.startDiscovery(root);
-      if (!isDiscoverable) {
-        BluetoothService.setDiscoverable(true);
-        _ownsDiscoverable = true;
+      NosdCore.call("bluetooth.start_discovery", {
+        owner: root.discoveryOwner
+      });
+      root._discoveryHeld = true;
+      if (!root.isDiscoverable && !root._ownsDiscoverable) {
+        NosdCore.call("bluetooth.set_discoverable", {
+          enabled: true
+        });
+        root._ownsDiscoverable = true;
       }
     } else {
       Logger.d("BluetoothPrefs", "Panel/tab inactive");
-      // Read the live state before writing: BlueZ may already have stopped
-      // discovery on its own — a redundant stop is what "No discovery
-      // started" warnings look like.
-      BluetoothService.stopDiscovery(root);
-      if (_ownsDiscoverable) {
-        _ownsDiscoverable = false;
-        if (isDiscoverable)
-          BluetoothService.setDiscoverable(false);
+      if (root._discoveryHeld) {
+        root._discoveryHeld = false;
+        NosdCore.call("bluetooth.stop_discovery", {
+          owner: root.discoveryOwner
+        });
+      }
+      if (root._ownsDiscoverable) {
+        root._ownsDiscoverable = false;
+        if (root.isDiscoverable) {
+          NosdCore.call("bluetooth.set_discoverable", {
+            enabled: false
+          });
+        }
       }
     }
   }
 
+  onScanWantedChanged: root._syncScanningState()
+  onIsDiscoverableChanged: {
+    if (root.scanWanted && !root.isDiscoverable && root.bluetoothAvailable) {
+      NosdCore.call("bluetooth.set_discoverable", {
+        enabled: true
+      });
+      root._ownsDiscoverable = true;
+    }
+  }
+  Component.onCompleted: {
+    if (root.scanWanted)
+      root._syncScanningState();
+  }
+
   Component.onDestruction: {
-    // Release only what this instance owns; the service keeps scanning
+    // Release only what this instance owns; the daemon keeps scanning
     // alive while any other owner (sibling sub-tab, CC detail page) holds
     // its own reference.
-    BluetoothService.stopDiscovery(root);
-    if (_ownsDiscoverable) {
-      _ownsDiscoverable = false;
-      if (isDiscoverable)
-        BluetoothService.setDiscoverable(false);
+    if (root.bluetoothAvailable) {
+      if (root._discoveryHeld) {
+        root._discoveryHeld = false;
+        NosdCore.call("bluetooth.stop_discovery", {
+          owner: root.discoveryOwner
+        });
+      }
+      if (root._ownsDiscoverable) {
+        root._ownsDiscoverable = false;
+        if (root.isDiscoverable) {
+          NosdCore.call("bluetooth.set_discoverable", {
+            enabled: false
+          });
+        }
+      }
     }
     Logger.d("BluetoothPrefs", "Panel closed");
   }
@@ -158,74 +150,80 @@ Item {
       visible: !root.showOnlyLists
       Layout.fillWidth: true
       label: I18n.tr("common.bluetooth")
-      description: (BluetoothService.enabled && isDiscoverable) ? I18n.tr("panels.connections.bluetooth-discoverable", {
-                                                                            hostName: HostService.hostName
-                                                                          }) : ""
-      icon: BluetoothService.enabled ? "bluetooth" : "bluetooth-off"
-      checked: BluetoothService.enabled
-      enabled: !NetworkService.airplaneModeEnabled && BluetoothService.bluetoothAvailable && !BluetoothService.blocked
-      onToggled: checked => BluetoothService.setBluetoothEnabled(checked)
+      description: (root.bluetoothEnabled && root.isDiscoverable) ? I18n.tr("panels.connections.bluetooth-discoverable", {
+                                                                               hostName: (NosdCore.topic("hardware.host").data.hostName || "")
+                                                                             }) : ""
+      icon: root.bluetoothEnabled ? "bluetooth" : "bluetooth-off"
+      checked: root.bluetoothEnabled
+      enabled: !root.airplaneModeEnabled && root.bluetoothAvailable && !root.bluetoothBlocked
+      onToggled: checked => NosdCore.call("bluetooth.set_enabled", {
+                                             enabled: checked
+                                           })
     }
 
     // Device List [1] (Connected)
-    NSettingsGroup {
-      visible: root.connectedDevices.length > 0 && BluetoothService.enabled
+    ListView {
+      id: connectedList
+      visible: connectedModel.count > 0 && root.bluetoothEnabled
       Layout.fillWidth: true
-      title: I18n.tr("bluetooth.panel.connected-devices")
-
-      property var deviceList: root.connectedDevices
-
-      Repeater {
-        // Model is index keys, not the entries: boxing the JS-array model
-        // turns the BluetoothDevice refs into raw pointers (CODING_STANDARDS
-        // "QML 规则"). The delegate resolves the live JS entry via this
-        // group's deviceList.
-        model: root.connectedDevices.map((_, i) => i)
-        delegate: nboxDelegate
+      Layout.preferredHeight: contentHeight
+      clip: true
+      interactive: false
+      boundsBehavior: Flickable.StopAtBounds
+      spacing: Style.settingsGroupGap
+      model: connectedModel
+      header: NDccHead {
+        label: I18n.tr("bluetooth.panel.connected-devices")
+        width: connectedList.width
       }
+      delegate: nboxDelegate
     }
 
     // Devices List [2] (Paired)
-    NSettingsGroup {
-      visible: root.pairedDevices.length > 0 && BluetoothService.enabled
+    ListView {
+      id: pairedList
+      visible: pairedModel.count > 0 && root.bluetoothEnabled
       Layout.fillWidth: true
-      title: I18n.tr("bluetooth.panel.paired-devices")
-
-      property var deviceList: root.pairedDevices
-
-      Repeater {
-        // Index-key model — see the comment on the connected-devices
-        // Repeater above (CODING_STANDARDS "QML 规则").
-        model: root.pairedDevices.map((_, i) => i)
-        delegate: nboxDelegate
+      Layout.preferredHeight: contentHeight
+      clip: true
+      interactive: false
+      boundsBehavior: Flickable.StopAtBounds
+      spacing: Style.settingsGroupGap
+      model: pairedModel
+      header: NDccHead {
+        label: I18n.tr("bluetooth.panel.paired-devices")
+        width: pairedList.width
       }
+      delegate: nboxDelegate
     }
 
     // Device List [3] (Available)
     ColumnLayout {
-      visible: !root.showOnlyLists && root.unnamedAvailableDevices.length > 0 && BluetoothService.enabled
+      visible: !root.showOnlyLists && availableModel.groupCount > 0 && root.bluetoothEnabled
       Layout.fillWidth: true
       spacing: Style.marginS
 
-      NSettingsGroup {
+      ListView {
+        id: availableList
         Layout.fillWidth: true
-        title: I18n.tr("bluetooth.panel.available-devices")
-        // The head's right-edge note is the scanning indicator — the dcc
-        // header puts a widget there (settingsheaderitem.cpp:52).
-        titleNote: BluetoothService.scanningActive ? I18n.tr("bluetooth.panel.scanning") : ""
-
-        property var deviceList: root.availableDevices
-
-        Repeater {
-          // Index-key model — see the comment on the connected-devices
-          // Repeater above (CODING_STANDARDS "QML 规则").
-          model: root.availableDevices.map((_, i) => i)
-          delegate: nboxDelegate
+        Layout.preferredHeight: contentHeight
+        clip: true
+        interactive: false
+        boundsBehavior: Flickable.StopAtBounds
+        spacing: Style.settingsGroupGap
+        model: availableModel
+        header: NDccHead {
+          label: I18n.tr("bluetooth.panel.available-devices")
+          // The head's right-edge note is the scanning indicator — the dcc
+          // header puts a widget there (settingsheaderitem.cpp:52).
+          note: root.scanningActive ? I18n.tr("bluetooth.panel.scanning") : ""
+          width: availableList.width
         }
+        delegate: nboxDelegate
       }
 
       NText {
-        visible: root.availableDevices.length === 0 && root.unnamedAvailableDevices.length > 0
+        visible: availableModel.count === 0 && availableModel.groupCount > 0
         text: I18n.tr("panels.connections.bluetooth-devices-unnamed")
         pointSize: Style.fontSizeS
         color: Colors.onShellTertiary
@@ -236,7 +234,7 @@ Item {
 
     ColumnLayout {
       spacing: Style.settingsGroupGap
-      visible: !root.showOnlyLists && BluetoothService.enabled
+      visible: !root.showOnlyLists && root.bluetoothEnabled
       Layout.fillWidth: true
 
       NToggle {
@@ -250,25 +248,6 @@ Item {
         checked: Settings.data.network.bluetoothHideUnnamedDevices
         onToggled: checked => Settings.data.network.bluetoothHideUnnamedDevices = checked
       }
-
-      // RSSI Polling
-      NToggle {
-        label: I18n.tr("panels.connections.bluetooth-rssi-polling-label")
-        checked: Settings.data.network.bluetoothRssiPollingEnabled
-        onToggled: checked => Settings.data.network.bluetoothRssiPollingEnabled = checked
-      }
-      NSpinBox {
-        label: I18n.tr("panels.connections.bluetooth-rssi-polling-interval-label")
-        from: 10000
-        to: 120000
-        stepSize: 1000
-        value: Settings.data.network.bluetoothRssiPollIntervalMs
-        defaultValue: Settings.getDefaultValue("network.bluetoothRssiPollIntervalMs")
-        onValueChanged: Settings.data.network.bluetoothRssiPollIntervalMs = value
-        suffix: " ms"
-        Layout.alignment: Qt.AlignVCenter
-        visible: Settings.data.network.bluetoothRssiPollingEnabled
-      }
     }
   }
 
@@ -279,22 +258,64 @@ Item {
     NDccRow {
       id: device
 
-      required property int index
+      required property string key
+      required property string address
+      required property string name
+      required property string alias
+      required property string displayName
+      required property string deviceIcon
+      required property string signalIcon
+      required property int signalPercent
+      required property bool hasRssi
+      required property int rssi
+      required property int battery
+      required property bool paired
+      required property bool trusted
+      required property bool connected
+      required property bool blocked
+      required property bool connecting
+      required property bool disconnecting
+      required property bool pairing
+      required property bool busy
+      required property bool autoConnect
+      required property bool canConnect
+      required property bool canDisconnect
+      required property bool canPair
+      required property string group
 
-      // The section's device list is injected through the repeater's parent
-      // column (deviceList): an entries-array model would box each
-      // BluetoothDevice into a QVariant copy that loses QPointer tracking
-      // (CODING_STANDARDS "QML 规则"), so the model carries only index keys
-      // and the row resolves the live JS entry itself.
-      readonly property var entry: device.parent && device.parent.deviceList ? (device.parent.deviceList[device.index] ?? null) : null
+      readonly property var entry: ({
+                                      "key": key,
+                                      "address": address,
+                                      "name": name,
+                                      "alias": alias,
+                                      "displayName": displayName,
+                                      "deviceIcon": deviceIcon,
+                                      "signalIcon": signalIcon,
+                                      "signalPercent": signalPercent,
+                                      "rssi": hasRssi ? rssi : null,
+                                      "battery": battery,
+                                      "paired": paired,
+                                      "trusted": trusted,
+                                      "connected": connected,
+                                      "blocked": blocked,
+                                      "connecting": connecting,
+                                      "disconnecting": disconnecting,
+                                      "pairing": pairing,
+                                      "busy": busy,
+                                      "autoConnect": autoConnect,
+                                      "canConnect": canConnect,
+                                      "canDisconnect": canDisconnect,
+                                      "canPair": canPair,
+                                      "group": group
+                                    })
 
-      readonly property bool canConnect: BluetoothService.canConnect(entry)
-      readonly property bool canPair: BluetoothService.canPair(entry)
-      readonly property bool isBusy: BluetoothService.isDeviceBusy(entry)
-      readonly property bool isExpanded: root.expandedDeviceKey === BluetoothService.deviceKey(entry)
+      readonly property bool isBusy: busy
+      readonly property bool isExpanded: root.expandedDeviceKey === (entry?.key || entry?.address || "")
+      readonly property var batteryPercent: BluetoothUi.batteryPercent(entry)
 
       clip: true
-      Layout.fillWidth: true
+      width: ListView.view.width
+      height: implicitHeight
 
       ColumnLayout {
         id: deviceColumn
@@ -310,7 +331,7 @@ Item {
           NIcon {
             Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
             horizontalAlignment: Text.AlignLeft
-            icon: BluetoothService.getDeviceIcon(entry)
+            icon: entry?.deviceIcon || "bt-device-generic"
             pointSize: Style.fontSizeXXL
             color: Colors.onShell
           }
@@ -320,7 +341,7 @@ Item {
             spacing: Style.marginXXS
 
             NText {
-              text: entry?.name || entry?.deviceName || ""
+              text: BluetoothUi.displayName(entry)
               pointSize: Style.fontSizeM
               font.weight: entry?.connected ? Style.fontWeightSemiBold : Style.fontWeightMedium
               elide: Text.ElideRight
@@ -330,7 +351,7 @@ Item {
 
             NText {
               text: {
-                const k = BluetoothService.getStatusKey(entry);
+                const k = BluetoothUi.statusKey(entry);
                 if (k === "pairing")
                   return I18n.tr("common.pairing");
                 if (k === "blocked")
@@ -339,7 +360,7 @@ Item {
                   return I18n.tr("common.connecting");
                 if (k === "disconnecting")
                   return I18n.tr("common.disconnecting");
-                if (entry?.connected)
+                if (k === "connected")
                   return I18n.tr("common.connected");
                 return "";
               }
@@ -349,22 +370,16 @@ Item {
             }
 
             RowLayout {
-              visible: entry?.batteryAvailable ?? false
+              visible: device.batteryPercent !== null
               spacing: Style.marginS
               NIcon {
-                icon: {
-                  var b = BluetoothService.getBatteryPercent(entry);
-                  return BatteryService.getIcon(b !== null ? b : 0, false, false, b !== null);
-                }
+                icon: HardwareUi.batteryIcon(device.batteryPercent !== null ? device.batteryPercent : 0, false, false, device.batteryPercent !== null)
                 pointSize: Style.fontSizeXS
                 color: Colors.onShellTertiary
               }
               NText {
                 numeric: true
-                text: {
-                  var b = BluetoothService.getBatteryPercent(entry);
-                  return b === null ? "-" : (b + "%");
-                }
+                text: device.batteryPercent === null ? "-" : (device.batteryPercent + "%")
                 pointSize: Style.fontSizeXS
                 color: Colors.onShellTertiary
               }
@@ -376,7 +391,7 @@ Item {
           }
 
           NIcon {
-            visible: (entry?.connected ?? false) && entry?.state !== BluetoothDeviceState.Disconnecting
+            visible: (entry?.connected ?? false) && !(entry?.disconnecting ?? false)
             icon: "check"
             pointSize: Style.fontSizeXL
             color: Colors.accent
@@ -387,18 +402,16 @@ Item {
             spacing: Style.marginS
 
             NBusyIndicator {
-              visible: isBusy
+              visible: device.isBusy
               running: visible && root.effectivelyVisible
               color: Colors.onShell
               size: Style.baseWidgetSize * 0.5
             }
 
             // Secondary actions on the hovered row only, same rule as the
-            // Wi-Fi list (DESIGN §3.2 / §3.5.4). The accent check and the
-            // status line already say "connected"; a Connect pill on every
-            // row repeated that.
+            // Wi-Fi list (DESIGN §3.2 / §3.5.4).
             NIconButton {
-              visible: device.hovered && (entry?.connected ?? false) && entry?.state !== BluetoothDeviceState.Disconnecting
+              visible: device.hovered && (entry?.connected ?? false) && !(entry?.disconnecting ?? false)
               icon: "info"
               tooltipText: I18n.tr("common.info")
               baseSize: Style.baseWidgetSize * 0.75
@@ -407,13 +420,13 @@ Item {
               colorBorder: "transparent"
               colorBorderHover: "transparent"
               onClicked: {
-                const key = BluetoothService.deviceKey(entry);
+                const key = entry?.key || entry?.address || "";
                 root.expandedDeviceKey = (root.expandedDeviceKey === key) ? "" : key;
               }
             }
 
             NIconButton {
-              visible: device.hovered && !root.showOnlyLists && ((entry?.paired ?? false) || (entry?.trusted ?? false)) && !(entry?.connected ?? false) && !isBusy && !(entry?.blocked ?? false)
+              visible: device.hovered && !root.showOnlyLists && ((entry?.paired ?? false) || (entry?.trusted ?? false)) && !(entry?.connected ?? false) && !device.isBusy && !(entry?.blocked ?? false)
               icon: "trash"
               tooltipText: I18n.tr("common.unpair")
               baseSize: Style.baseWidgetSize * 0.75
@@ -421,16 +434,28 @@ Item {
               colorFg: Colors.alert
               colorBorder: "transparent"
               colorBorderHover: "transparent"
-              onClicked: BluetoothService.unpairDevice(entry)
+              onClicked: {
+                if (entry?.address) {
+                  NosdCore.call("bluetooth.forget", {
+                    address: entry.address
+                  });
+                }
+              }
             }
 
             NButton {
-              visible: device.hovered && (entry?.connected ?? false) && entry?.state !== BluetoothDeviceState.Disconnecting
+              visible: device.hovered && (entry?.connected ?? false) && !(entry?.disconnecting ?? false)
               text: I18n.tr("common.disconnect")
               fontSize: Style.fontSizeS
               backgroundColor: Colors.overlay("strong")
               textColor: Colors.onShell
-              onClicked: BluetoothService.disconnectDevice(entry)
+              onClicked: {
+                if (entry?.address) {
+                  NosdCore.call("bluetooth.disconnect", {
+                    address: entry.address
+                  });
+                }
+              }
             }
           }
         }
@@ -442,12 +467,17 @@ Item {
           acceptedButtons: Qt.LeftButton
           cursorShape: Qt.PointingHandCursor
           onTapped: {
-            if (!entry)
+            if (!entry?.address)
               return;
-            if (!root.showOnlyLists && device.canPair)
-              BluetoothService.pairDevice(entry);
-            else
-              BluetoothService.connectDeviceWithTrust(entry);
+            if (!root.showOnlyLists && device.canPair) {
+              NosdCore.call("bluetooth.pair", {
+                address: entry.address
+              });
+            } else {
+              NosdCore.call("bluetooth.connect", {
+                address: entry.address
+              });
+            }
           }
         }
 
@@ -478,12 +508,12 @@ Item {
               Layout.preferredWidth: 1
               spacing: Style.marginXS
               NIcon {
-                icon: BluetoothService.getSignalIcon(entry)
+                icon: entry?.signalIcon || "antenna-bars-off"
                 pointSize: Style.fontSizeXS
                 color: Colors.onShell
               }
               NText {
-                text: BluetoothService.getSignalStrength(entry)
+                text: BluetoothUi.signalStrengthText(entry)
                 pointSize: Style.fontSizeXS
                 color: Colors.onShell
                 Layout.fillWidth: true
@@ -496,19 +526,13 @@ Item {
               Layout.preferredWidth: 1
               spacing: Style.marginXS
               NIcon {
-                icon: {
-                  var b = BluetoothService.getBatteryPercent(entry);
-                  return BatteryService.getIcon(b !== null ? b : 0, false, false, b !== null);
-                }
+                icon: HardwareUi.batteryIcon(device.batteryPercent !== null ? device.batteryPercent : 0, false, false, device.batteryPercent !== null)
                 pointSize: Style.fontSizeXS
                 color: Colors.onShell
               }
               NText {
                 numeric: true
-                text: {
-                  var b = BluetoothService.getBatteryPercent(entry);
-                  return b === null ? "-" : (b + "%");
-                }
+                text: device.batteryPercent === null ? "-" : (device.batteryPercent + "%")
                 pointSize: Style.fontSizeXS
                 color: Colors.onShell
                 Layout.fillWidth: true
@@ -573,15 +597,22 @@ Item {
               spacing: Style.marginXS
               visible: Settings.data.network.bluetoothAutoConnect
               NIcon {
-                icon: BluetoothService.getDeviceAutoConnect(entry) ? "repeat" : "repeat-off"
+                icon: entry?.autoConnect ? "repeat" : "repeat-off"
                 pointSize: Style.fontSizeXS
               }
               NCheckbox {
                 label: I18n.tr("common.auto-connect")
                 labelSize: Style.fontSizeXS
                 baseSize: Style.baseWidgetSize * 0.5
-                checked: BluetoothService.getDeviceAutoConnect(entry)
-                onToggled: checked => BluetoothService.setDeviceAutoConnect(entry, checked)
+                checked: entry?.autoConnect === true
+                onToggled: checked => {
+                  if (entry?.address) {
+                    NosdCore.call("bluetooth.set_auto_connect", {
+                      address: entry.address,
+                      enabled: checked
+                    });
+                  }
+                }
               }
             }
           }
@@ -593,7 +624,7 @@ Item {
   // PIN Authentication Overlay (This part needs some love :P)
   Rectangle {
     id: pinOverlay
-    visible: !root.showOnlyLists && BluetoothService.pinRequired
+    visible: !root.showOnlyLists && root.pinRequired
     anchors.centerIn: parent
     width: Math.min(parent.width * 0.9, 400)
     height: pinCol.implicitHeight + Style.margin2L
@@ -651,7 +682,12 @@ Item {
         }
         inputItem.onEditingFinished: {
           if (text.length > 0) {
-            BluetoothService.submitPin(text);
+            if (root.pinDeviceAddress) {
+              NosdCore.call("bluetooth.submit_pin", {
+                address: root.pinDeviceAddress,
+                pin: text
+              });
+            }
             text = "";
           }
         }
@@ -662,7 +698,13 @@ Item {
         NButton {
           text: I18n.tr("common.cancel")
           icon: "x"
-          onClicked: BluetoothService.cancelPairing()
+          onClicked: {
+            if (root.pinDeviceAddress) {
+              NosdCore.call("bluetooth.cancel_pair", {
+                address: root.pinDeviceAddress
+              });
+            }
+          }
         }
         NButton {
           text: I18n.tr("common.confirm")
@@ -671,7 +713,12 @@ Item {
           textColor: Colors.onPrimary
           enabled: pinInput.text.length > 0
           onClicked: {
-            BluetoothService.submitPin(pinInput.text);
+            if (root.pinDeviceAddress) {
+              NosdCore.call("bluetooth.submit_pin", {
+                address: root.pinDeviceAddress,
+                pin: pinInput.text
+              });
+            }
             pinInput.text = "";
           }
         }

@@ -340,38 +340,29 @@
   {
     "labelKey": "bluetooth.panel.connected-devices",
     "descriptionKey": null,
-    "widget": "NSettingsGroup",
+    "widget": "NDccHead",
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
+    "subTabLabel": "common.bluetooth"
   },
   {
     "labelKey": "bluetooth.panel.paired-devices",
     "descriptionKey": null,
-    "widget": "NSettingsGroup",
+    "widget": "NDccHead",
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
+    "subTabLabel": "common.bluetooth"
   },
   {
     "labelKey": "bluetooth.panel.available-devices",
     "descriptionKey": null,
-    "widget": "NSettingsGroup",
+    "widget": "NDccHead",
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
+    "subTabLabel": "common.bluetooth"
   },
   {
     "labelKey": "panels.connections.bluetooth-auto-connect-label",
@@ -380,10 +371,7 @@
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
+    "subTabLabel": "common.bluetooth"
   },
   {
     "labelKey": "panels.connections.hide-unnamed-devices-label",
@@ -392,35 +380,7 @@
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
-  },
-  {
-    "labelKey": "panels.connections.bluetooth-rssi-polling-label",
-    "descriptionKey": null,
-    "widget": "NToggle",
-    "tab": 16,
-    "tabLabel": "panels.connections.title",
-    "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled"
-    ]
-  },
-  {
-    "labelKey": "panels.connections.bluetooth-rssi-polling-interval-label",
-    "descriptionKey": null,
-    "widget": "NSpinBox",
-    "tab": 16,
-    "tabLabel": "panels.connections.title",
-    "subTab": 1,
-    "subTabLabel": "common.bluetooth",
-    "visibleWhen": [
-      "BluetoothService.enabled",
-      "Settings.data.network.bluetoothRssiPollingEnabled"
-    ]
+    "subTabLabel": "common.bluetooth"
   },
   {
     "labelKey": "common.auto-connect",
@@ -444,43 +404,13 @@
     "subTabLabel": "common.wifi"
   },
   {
-    "labelKey": "common.connected",
-    "descriptionKey": null,
-    "widget": "NLabel",
-    "tab": 16,
-    "tabLabel": "panels.connections.title",
-    "subTab": 0,
-    "subTabLabel": "common.wifi"
-  },
-  {
-    "labelKey": "wifi.panel.known-networks",
-    "descriptionKey": null,
-    "widget": "NLabel",
-    "tab": 16,
-    "tabLabel": "panels.connections.title",
-    "subTab": 0,
-    "subTabLabel": "common.wifi"
-  },
-  {
-    "labelKey": "wifi.panel.available-networks",
-    "descriptionKey": null,
-    "widget": "NLabel",
-    "tab": 16,
-    "tabLabel": "panels.connections.title",
-    "subTab": 0,
-    "subTabLabel": "common.wifi"
-  },
-  {
     "labelKey": "toast.airplane-mode.title",
     "descriptionKey": null,
     "widget": "NToggle",
     "tab": 16,
     "tabLabel": "panels.connections.title",
     "subTab": 0,
-    "subTabLabel": "common.wifi",
-    "visibleWhen": [
-      "BluetoothService.bluetoothAvailable"
-    ]
+    "subTabLabel": "common.wifi"
   },
   {
     "labelKey": "common.ethernet",
@@ -1023,7 +953,7 @@
     "subTab": 1,
     "subTabLabel": "panels.bar.title",
     "visibleWhen": [
-      "CompositorService.isNiri"
+      "CompositorUi.isNiri"
     ]
   },
   {
@@ -1845,7 +1775,7 @@
     "subTab": 1,
     "subTabLabel": "common.clipboard",
     "visibleWhen": [
-      "Settings.data.appLauncher.enableClipboardHistory && ProgramCheckerService.wtypeAvailable"
+      "Settings.data.appLauncher.enableClipboardHistory && HardwareUi.hostWtypeAvailable(NosdCore.topic(\"hardware.host\").data)"
     ]
   },
   {
@@ -1864,30 +1794,6 @@
     "labelKey": "panels.launcher.settings-clip-chips-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 14,
-    "tabLabel": "panels.launcher.title",
-    "subTab": 1,
-    "subTabLabel": "common.clipboard",
-    "visibleWhen": [
-      "Settings.data.appLauncher.enableClipboardHistory"
-    ]
-  },
-  {
-    "labelKey": "panels.launcher.settings-clipboard-watch-text-label",
-    "descriptionKey": null,
-    "widget": "NTextInput",
-    "tab": 14,
-    "tabLabel": "panels.launcher.title",
-    "subTab": 1,
-    "subTabLabel": "common.clipboard",
-    "visibleWhen": [
-      "Settings.data.appLauncher.enableClipboardHistory"
-    ]
-  },
-  {
-    "labelKey": "panels.launcher.settings-clipboard-watch-image-label",
-    "descriptionKey": null,
-    "widget": "NTextInput",
     "tab": 14,
     "tabLabel": "panels.launcher.title",
     "subTab": 1,
@@ -2524,87 +2430,6 @@
     ]
   },
   {
-    "labelKey": "panels.plugins.filter-tags-label",
-    "descriptionKey": null,
-    "widget": "NTagFilter",
-    "tab": 18,
-    "tabLabel": "panels.plugins.title",
-    "subTab": 1,
-    "subTabLabel": "common.available"
-  },
-  {
-    "labelKey": "panels.plugins.available-no-plugins-label",
-    "descriptionKey": null,
-    "widget": "NLabel",
-    "tab": 18,
-    "tabLabel": "panels.plugins.title",
-    "subTab": 1,
-    "subTabLabel": "common.available"
-  },
-  {
-    "labelKey": "panels.plugins.auto-update",
-    "descriptionKey": null,
-    "widget": "NToggle",
-    "tab": 18,
-    "tabLabel": "panels.plugins.title",
-    "subTab": 0,
-    "subTabLabel": "common.installed"
-  },
-  {
-    "labelKey": "panels.plugins.notify-updates",
-    "descriptionKey": null,
-    "widget": "NToggle",
-    "tab": 18,
-    "tabLabel": "panels.plugins.title",
-    "subTab": 0,
-    "subTabLabel": "common.installed"
-  },
-  {
-    "labelKey": "panels.plugins.installed-no-plugins-label",
-    "descriptionKey": null,
-    "widget": "NLabel",
-    "tab": 18,
-    "tabLabel": "panels.plugins.title",
-    "subTab": 0,
-    "subTabLabel": "common.installed"
-  },
-  {
-    "labelKey": "panels.plugins.uninstall-dialog-title",
-    "descriptionKey": "panels.plugins.uninstall-dialog-description",
-    "widget": "NHeader",
-    "tab": 18,
-    "tabLabel": "panels.plugins.title",
-    "subTab": 0,
-    "subTabLabel": "common.installed"
-  },
-  {
-    "labelKey": "panels.plugins.sources-add-dialog-title",
-    "descriptionKey": null,
-    "widget": "NHeader",
-    "tab": 18,
-    "tabLabel": "panels.plugins.title",
-    "subTab": 2,
-    "subTabLabel": "common.sources"
-  },
-  {
-    "labelKey": "panels.plugins.sources-add-dialog-name",
-    "descriptionKey": null,
-    "widget": "NTextInput",
-    "tab": 18,
-    "tabLabel": "panels.plugins.title",
-    "subTab": 2,
-    "subTabLabel": "common.sources"
-  },
-  {
-    "labelKey": "panels.plugins.sources-add-dialog-url",
-    "descriptionKey": null,
-    "widget": "NTextInput",
-    "tab": 18,
-    "tabLabel": "panels.plugins.title",
-    "subTab": 2,
-    "subTabLabel": "common.sources"
-  },
-  {
     "labelKey": "panels.location.date-time-use-analog-label",
     "descriptionKey": null,
     "widget": "NToggle",
@@ -2740,7 +2565,7 @@
     "labelKey": "panels.session-menu.show-keybinds-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 19,
+    "tab": 18,
     "tabLabel": "session-menu.title",
     "subTab": 0,
     "subTabLabel": "common.general"
@@ -2749,7 +2574,7 @@
     "labelKey": "common.command",
     "descriptionKey": null,
     "widget": "NTextInput",
-    "tab": 19,
+    "tab": 18,
     "tabLabel": "session-menu.title",
     "subTab": null
   },
@@ -2757,7 +2582,7 @@
     "labelKey": "panels.session-menu.entry-settings-default-info-label",
     "descriptionKey": null,
     "widget": "NHeader",
-    "tab": 19,
+    "tab": 18,
     "tabLabel": "session-menu.title",
     "subTab": null
   },
@@ -2765,7 +2590,7 @@
     "labelKey": "common.keybind",
     "descriptionKey": null,
     "widget": "NKeybindRecorder",
-    "tab": 19,
+    "tab": 18,
     "tabLabel": "session-menu.title",
     "subTab": null
   },
@@ -2809,7 +2634,7 @@
     "labelKey": "panels.system-monitor.enable-dgpu-monitoring-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 0,
     "subTabLabel": "system-monitor.title"
@@ -2818,7 +2643,7 @@
     "labelKey": "panels.system-monitor.use-custom-highlight-colors-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 0,
     "subTabLabel": "system-monitor.title"
@@ -2827,7 +2652,7 @@
     "labelKey": "panels.system-monitor.external-monitor-label",
     "descriptionKey": null,
     "widget": "NTextInput",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 0,
     "subTabLabel": "system-monitor.title"
@@ -2836,7 +2661,7 @@
     "labelKey": "panels.system.performance-mode-disable-wallpaper-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 2,
     "subTabLabel": "common.performance"
@@ -2845,7 +2670,7 @@
     "labelKey": "panels.system.performance-mode-disable-desktop-widgets-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 2,
     "subTabLabel": "common.performance"
@@ -2854,7 +2679,7 @@
     "labelKey": "panels.system-monitor.threshold-warning",
     "descriptionKey": null,
     "widget": "NSettingsGroup",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 1,
     "subTabLabel": "common.thresholds"
@@ -2863,7 +2688,7 @@
     "labelKey": "bar.system-monitor.cpu-usage-label",
     "descriptionKey": null,
     "widget": "NSpinBox",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 1,
     "subTabLabel": "common.thresholds"
@@ -2872,7 +2697,7 @@
     "labelKey": "bar.system-monitor.cpu-temperature-label",
     "descriptionKey": null,
     "widget": "NSpinBox",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 1,
     "subTabLabel": "common.thresholds"
@@ -2881,19 +2706,19 @@
     "labelKey": "panels.system-monitor.gpu-section-label",
     "descriptionKey": null,
     "widget": "NSpinBox",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 1,
     "subTabLabel": "common.thresholds",
     "visibleWhen": [
-      "SystemStatService.gpuAvailable"
+      "sysstat.gpuAvailable === true"
     ]
   },
   {
     "labelKey": "bar.system-monitor.memory-usage-label",
     "descriptionKey": null,
     "widget": "NSpinBox",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 1,
     "subTabLabel": "common.thresholds"
@@ -2902,7 +2727,7 @@
     "labelKey": "bar.system-monitor.swap-usage-label",
     "descriptionKey": null,
     "widget": "NSpinBox",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 1,
     "subTabLabel": "common.thresholds"
@@ -2911,7 +2736,7 @@
     "labelKey": "panels.system-monitor.disk-section-label",
     "descriptionKey": null,
     "widget": "NSpinBox",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 1,
     "subTabLabel": "common.thresholds"
@@ -2920,7 +2745,7 @@
     "labelKey": "panels.system-monitor.disk-available-label",
     "descriptionKey": null,
     "widget": "NSpinBox",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 1,
     "subTabLabel": "common.thresholds"
@@ -2929,7 +2754,7 @@
     "labelKey": "panels.system-monitor.threshold-critical",
     "descriptionKey": null,
     "widget": "NSettingsGroup",
-    "tab": 20,
+    "tab": 19,
     "tabLabel": "panels.system.title",
     "subTab": 1,
     "subTabLabel": "common.thresholds"
@@ -2938,7 +2763,7 @@
     "labelKey": "panels.user-interface.tooltips-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -2947,7 +2772,7 @@
     "labelKey": "panels.user-interface.box-border-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -2956,7 +2781,7 @@
     "labelKey": "panels.user-interface.scrollbar-always-visible-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -2965,7 +2790,7 @@
     "labelKey": "panels.user-interface.shadows-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -2974,7 +2799,7 @@
     "labelKey": "panels.user-interface.blur-behind-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -2983,7 +2808,7 @@
     "labelKey": "panels.user-interface.translucent-widgets-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -2992,7 +2817,7 @@
     "labelKey": "panels.user-interface.scaling-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -3001,7 +2826,7 @@
     "labelKey": "panels.user-interface.box-border-radius-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -3010,7 +2835,7 @@
     "labelKey": "panels.user-interface.control-border-radius-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -3019,7 +2844,7 @@
     "labelKey": "panels.user-interface.row-height-scale-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -3028,7 +2853,7 @@
     "labelKey": "panels.user-interface.animation-disable-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance"
@@ -3037,7 +2862,7 @@
     "labelKey": "panels.user-interface.animation-speed-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 0,
     "subTabLabel": "common.appearance",
@@ -3049,7 +2874,7 @@
     "labelKey": "panels.user-interface.panels-attached-to-bar-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels"
@@ -3058,7 +2883,7 @@
     "labelKey": "panels.user-interface.allow-panels-without-bar-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels",
@@ -3070,7 +2895,7 @@
     "labelKey": "panels.user-interface.panel-background-opacity-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels"
@@ -3079,7 +2904,7 @@
     "labelKey": "panels.user-interface.dimmer-opacity-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels"
@@ -3088,7 +2913,7 @@
     "labelKey": "panels.user-interface.popup-opacity-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels"
@@ -3097,7 +2922,7 @@
     "labelKey": "panels.user-interface.transient-surface-label",
     "descriptionKey": null,
     "widget": "NComboBox",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels"
@@ -3106,7 +2931,7 @@
     "labelKey": "panels.user-interface.transient-opacity-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels"
@@ -3115,7 +2940,7 @@
     "labelKey": "panels.user-interface.border-emphasis-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels"
@@ -3124,7 +2949,7 @@
     "labelKey": "panels.user-interface.shadow-strength-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels"
@@ -3133,7 +2958,7 @@
     "labelKey": "panels.general.screen-corners-show-corners-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels"
@@ -3142,7 +2967,7 @@
     "labelKey": "panels.general.screen-corners-solid-black-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels",
@@ -3154,7 +2979,7 @@
     "labelKey": "panels.general.screen-corners-radius-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 21,
+    "tab": 20,
     "tabLabel": "panels.user-interface.title",
     "subTab": 1,
     "subTabLabel": "common.panels",
@@ -3166,7 +2991,7 @@
     "labelKey": "panels.wallpaper.automation-scheduled-change-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 2,
     "subTabLabel": "common.automation",
@@ -3178,7 +3003,7 @@
     "labelKey": "panels.wallpaper.automation-change-mode-label",
     "descriptionKey": null,
     "widget": "NComboBox",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 2,
     "subTabLabel": "common.automation",
@@ -3191,7 +3016,7 @@
     "labelKey": "panels.wallpaper.automation-interval-label",
     "descriptionKey": null,
     "widget": "NSpinBox",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 2,
     "subTabLabel": "common.automation",
@@ -3204,7 +3029,7 @@
     "labelKey": "panels.wallpaper.settings-enable-management-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general"
@@ -3213,7 +3038,7 @@
     "labelKey": "tooltips.wallpaper-selector",
     "descriptionKey": null,
     "widget": "NLabel",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3225,7 +3050,7 @@
     "labelKey": "panels.wallpaper.settings-view-mode-label",
     "descriptionKey": null,
     "widget": "NComboBox",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3237,7 +3062,7 @@
     "labelKey": "panels.wallpaper.settings-folder-label",
     "descriptionKey": null,
     "widget": "NTextInputButton",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3249,7 +3074,7 @@
     "labelKey": "panels.wallpaper.settings-monitor-specific-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3261,7 +3086,7 @@
     "labelKey": "panels.wallpaper.settings-use-original-images-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3273,7 +3098,7 @@
     "labelKey": "panels.wallpaper.settings-clear-cache-label",
     "descriptionKey": null,
     "widget": "NLabel",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3285,7 +3110,7 @@
     "labelKey": "panels.wallpaper.settings-show-hidden-files-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3297,7 +3122,7 @@
     "labelKey": "panels.wallpaper.settings-sort-order-label",
     "descriptionKey": null,
     "widget": "NComboBox",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3309,7 +3134,7 @@
     "labelKey": "panels.wallpaper.settings-set-all-monitors-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3321,7 +3146,7 @@
     "labelKey": "panels.wallpaper.settings-link-light-dark-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3333,24 +3158,24 @@
     "labelKey": "panels.wallpaper.settings-enable-overview-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
     "visibleWhen": [
-      "CompositorService.isNiri && Settings.data.wallpaper.enabled"
+      "CompositorUi.isNiri && Settings.data.wallpaper.enabled"
     ]
   },
   {
     "labelKey": "panels.wallpaper.settings-overview-blur-strength-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
     "visibleWhen": [
-      "CompositorService.isNiri && Settings.data.wallpaper.enabled",
+      "CompositorUi.isNiri && Settings.data.wallpaper.enabled",
       "Settings.data.wallpaper.overviewEnabled"
     ]
   },
@@ -3358,12 +3183,12 @@
     "labelKey": "panels.wallpaper.settings-overview-tint-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
     "visibleWhen": [
-      "CompositorService.isNiri && Settings.data.wallpaper.enabled",
+      "CompositorUi.isNiri && Settings.data.wallpaper.enabled",
       "Settings.data.wallpaper.overviewEnabled"
     ]
   },
@@ -3371,7 +3196,7 @@
     "labelKey": "panels.wallpaper.settings-blur-sigma-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
     "subTabLabel": "common.general",
@@ -3383,7 +3208,7 @@
     "labelKey": "panels.wallpaper.look-feel-fill-mode-label",
     "descriptionKey": null,
     "widget": "NComboBox",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 1,
     "subTabLabel": "common.look",
@@ -3395,7 +3220,7 @@
     "labelKey": "bar.audio-visualizer.color-name-label",
     "descriptionKey": null,
     "widget": "NLabel",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 1,
     "subTabLabel": "common.look",
@@ -3407,7 +3232,7 @@
     "labelKey": "panels.wallpaper.look-feel-transition-type-label",
     "descriptionKey": null,
     "widget": "NSettingsGroup",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 1,
     "subTabLabel": "common.look",
@@ -3419,7 +3244,7 @@
     "labelKey": "panels.wallpaper.look-feel-skip-startup-transition-label",
     "descriptionKey": null,
     "widget": "NToggle",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 1,
     "subTabLabel": "common.look",
@@ -3431,7 +3256,7 @@
     "labelKey": "panels.wallpaper.look-feel-transition-duration-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 1,
     "subTabLabel": "common.look",
@@ -3443,7 +3268,7 @@
     "labelKey": "panels.wallpaper.look-feel-edge-smoothness-label",
     "descriptionKey": null,
     "widget": "NValueSlider",
-    "tab": 22,
+    "tab": 21,
     "tabLabel": "common.wallpaper",
     "subTab": 1,
     "subTabLabel": "common.look",

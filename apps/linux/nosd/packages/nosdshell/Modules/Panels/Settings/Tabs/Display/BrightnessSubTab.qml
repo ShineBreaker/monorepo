@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -17,18 +18,34 @@ ColumnLayout {
   Repeater {
     model: Quickshell.screens || []
     delegate: NSettingsGroup {
+      id: monitorGroup
       Layout.fillWidth: true
 
-      property var brightnessMonitor: BrightnessService.getMonitorForScreen(modelData)
+      readonly property var brightnessState: NosdCore.topic("hardware.brightness").data
+      readonly property int brightnessRev: NosdCore.topic("hardware.brightness").rev
+      readonly property string outputName: modelData ? modelData.name : ""
+      readonly property var brightnessDevice: {
+        const rev = monitorGroup.brightnessRev;
+        if (rev < 0 || monitorGroup.outputName === "")
+          return null;
+        return HardwareUi.brightnessDeviceForScreen(NosdCore.listModel("hardware.brightness"), monitorGroup.brightnessState, monitorGroup.outputName, Settings.data.brightness.backlightDeviceMappings, Settings.data.brightness.enableDdcSupport);
+      }
+      readonly property var backlightDevices: {
+        const rev = monitorGroup.brightnessRev;
+        if (rev < 0)
+          return [];
+        return HardwareUi.brightnessRows(NosdCore.listModel("hardware.brightness"));
+      }
       property real localBrightness: 0.5
       property bool localBrightnessChanging: false
       readonly property string automaticOptionLabel: {
         var baseLabel = I18n.tr("panels.display.monitors-backlight-device-auto-option");
-        var autoDevicePath = (BrightnessService.availableBacklightDevices && BrightnessService.availableBacklightDevices.length > 0) ? BrightnessService.availableBacklightDevices[0] : "";
+        var first = monitorGroup.backlightDevices.length > 0 ? monitorGroup.backlightDevices[0] : null;
+        var autoDevicePath = first ? (first.path || first.device || "") : "";
         if (autoDevicePath === "")
           return baseLabel;
 
-        var autoDeviceName = BrightnessService.getBacklightDeviceName(autoDevicePath) || autoDevicePath;
+        var autoDeviceName = HardwareUi.getBacklightDeviceName(autoDevicePath) || autoDevicePath;
         return baseLabel + "(" + autoDeviceName + ")";
       }
       readonly property var backlightDeviceOptions: {
@@ -39,10 +56,11 @@ ColumnLayout {
               }
             ];
 
-        var devices = BrightnessService.availableBacklightDevices || [];
+        var devices = monitorGroup.backlightDevices;
         for (var i = 0; i < devices.length; i++) {
-          var devicePath = devices[i];
-          var deviceName = BrightnessService.getBacklightDeviceName(devicePath) || devicePath;
+          var row = devices[i];
+          var devicePath = row.path || row.device || "";
+          var deviceName = HardwareUi.getBacklightDeviceName(devicePath) || row.device || devicePath;
           options.push({
                          "key": devicePath,
                          "name": deviceName
@@ -51,26 +69,22 @@ ColumnLayout {
         return options;
       }
 
-      onBrightnessMonitorChanged: {
-        if (brightnessMonitor && !localBrightnessChanging)
-          localBrightness = brightnessMonitor.brightness || 0.5;
+      onBrightnessDeviceChanged: {
+        if (monitorGroup.brightnessDevice && !monitorGroup.localBrightnessChanging)
+          monitorGroup.localBrightness = monitorGroup.brightnessDevice.brightness || 0;
+      }
+      Component.onCompleted: {
+        if (monitorGroup.brightnessDevice && !monitorGroup.localBrightnessChanging)
+          monitorGroup.localBrightness = monitorGroup.brightnessDevice.brightness || 0;
       }
 
       Connections {
-        target: BrightnessService
-        function onMonitorBrightnessChanged(monitor, newBrightness) {
-          if (monitor === brightnessMonitor && !localBrightnessChanging) {
-            localBrightness = newBrightness;
-          }
-        }
-      }
-      Connections {
-        target: brightnessMonitor
-        ignoreUnknownSignals: true
-        function onBrightnessUpdated() {
-          if (brightnessMonitor && !localBrightnessChanging) {
-            localBrightness = brightnessMonitor.brightness || 0;
-          }
+        target: NosdCore.topic("hardware.brightness")
+        function onRevChanged() {
+          Qt.callLater(() => {
+            if (monitorGroup.brightnessDevice && !monitorGroup.localBrightnessChanging)
+              monitorGroup.localBrightness = monitorGroup.brightnessDevice.brightness || 0;
+          });
         }
       }
       Timer {
@@ -78,8 +92,11 @@ ColumnLayout {
         interval: 120
         repeat: false
         onTriggered: {
-          if (brightnessMonitor && brightnessMonitor.brightnessControlAvailable && Math.abs(localBrightness - brightnessMonitor.brightness) >= 0.005) {
-            brightnessMonitor.setBrightness(localBrightness);
+          if (monitorGroup.brightnessDevice && Math.abs(monitorGroup.localBrightness - monitorGroup.brightnessDevice.brightness) >= 0.005) {
+            NosdCore.call("hardware.set_brightness", {
+              "value": monitorGroup.localBrightness,
+              "device": monitorGroup.brightnessDevice.device
+            });
           }
         }
       }
@@ -94,7 +111,7 @@ ColumnLayout {
           spacing: Style.marginM
 
           NIcon {
-            icon: brightnessMonitor && brightnessMonitor.method == "internal" ? "device-laptop" : "device-desktop"
+            icon: monitorGroup.brightnessDevice && monitorGroup.brightnessDevice.method == "internal" ? "device-laptop" : "device-desktop"
             pointSize: Style.fontSizeXL
             color: Colors.onShell
             Layout.alignment: Qt.AlignVCenter
@@ -109,10 +126,7 @@ ColumnLayout {
 
           NText {
             Layout.fillWidth: true
-            readonly property real compositorScale: {
-              const info = CompositorService.displayScales[modelData.name];
-              return (info && info.scale) ? info.scale : 1.0;
-            }
+            readonly property real compositorScale: CompositorUi.getDisplayScale(modelData.name)
             text: {
               I18n.tr("system.monitor-description", {
                         "model": modelData.model,
@@ -133,26 +147,25 @@ ColumnLayout {
       NValueSlider {
         id: brightnessSlider
         Layout.fillWidth: true
-        visible: brightnessMonitor !== undefined && brightnessMonitor !== null
+        visible: monitorGroup.brightnessDevice !== null
         label: I18n.tr("common.brightness")
-        description: (brightnessMonitor && !brightnessMonitor.brightnessControlAvailable && !(brightnessMonitor.method === "internal" && brightnessMonitor.initInProgress)) ? (!Settings.data.brightness.enableDdcSupport ? I18n.tr("panels.display.monitors-brightness-unavailable-ddc-disabled") : I18n.tr("panels.display.monitors-brightness-unavailable-generic")) :
-                                                                                                                                                                              ""
-        text: brightnessMonitor ? Math.round(localBrightness * 100) + "%" : "N/A"
+        description: !monitorGroup.brightnessDevice ? (!Settings.data.brightness.enableDdcSupport ? I18n.tr("panels.display.monitors-brightness-unavailable-ddc-disabled") : I18n.tr("panels.display.monitors-brightness-unavailable-generic")) : ""
+        text: monitorGroup.brightnessDevice ? Math.round(monitorGroup.localBrightness * 100) + "%" : "N/A"
         from: 0
         to: 1
-        value: localBrightness
+        value: monitorGroup.localBrightness
         stepSize: 0.01
-        enabled: brightnessMonitor ? brightnessMonitor.brightnessControlAvailable : false
+        enabled: monitorGroup.brightnessDevice !== null
         onMoved: value => {
-          if (brightnessMonitor && brightnessMonitor.brightnessControlAvailable) {
-            localBrightness = value;
+          if (monitorGroup.brightnessDevice) {
+            monitorGroup.localBrightness = value;
             debounceTimer.restart();
           }
         }
         onPressedChanged: (pressed, value) => {
-          localBrightnessChanging = pressed;
-          if (brightnessMonitor && brightnessMonitor.brightnessControlAvailable) {
-            localBrightness = value;
+          monitorGroup.localBrightnessChanging = pressed;
+          if (monitorGroup.brightnessDevice) {
+            monitorGroup.localBrightness = value;
             debounceTimer.restart();
           }
         }
@@ -160,11 +173,13 @@ ColumnLayout {
 
       NComboBox {
         Layout.fillWidth: true
-        visible: brightnessMonitor && brightnessMonitor.method === "internal"
+        visible: monitorGroup.brightnessDevice && monitorGroup.brightnessDevice.method === "internal"
         label: I18n.tr("panels.display.monitors-backlight-device-label")
         model: backlightDeviceOptions
-        currentKey: BrightnessService.getMappedBacklightDevice(modelData.name) || ""
-        onSelected: key => BrightnessService.setMappedBacklightDevice(modelData.name, key)
+        currentKey: HardwareUi.mappedBacklightDevice(Settings.data.brightness.backlightDeviceMappings, monitorGroup.outputName) || ""
+        onSelected: key => {
+          Settings.data.brightness.backlightDeviceMappings = HardwareUi.updatedBacklightMappings(Settings.data.brightness.backlightDeviceMappings, monitorGroup.outputName, key);
+        }
       }
     }
   }

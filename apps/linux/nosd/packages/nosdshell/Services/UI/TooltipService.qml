@@ -3,7 +3,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Modules.Tooltip
 
 // TooltipService — one shared Tooltip popup for the whole shell.
 //
@@ -20,27 +19,13 @@ Singleton {
   // (SystemMonitorCard) to refresh the text of the tooltip they own.
   property var activeTooltip: null
 
-  property Component tooltipComponent: Component {
-    Tooltip {}
-  }
-
-  // The single shared instance, created lazily on first show.
+  // 只有界面根节点持有窗口，避免单例晚于界面上下文释放。
+  property bool requested: false
   property var _instance: null
 
   function _ensureInstance() {
-    if (!_instance) {
-      _instance = tooltipComponent.createObject(null);
-      if (_instance) {
-        _instance.visibleChanged.connect(() => {
-          if (!_instance.visible && activeTooltip === _instance) {
-            activeTooltip = null;
-          }
-        });
-      } else {
-        Logger.e("Tooltip", "Failed to create tooltip instance");
-      }
-    }
-    return _instance;
+    root.requested = true;
+    return root._instance;
   }
 
   function show(target, content, direction, delay, fontFamily) {

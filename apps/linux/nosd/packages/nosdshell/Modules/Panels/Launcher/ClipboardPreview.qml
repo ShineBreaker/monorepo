@@ -1,8 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import qs.Commons
-import qs.Services.Keyboard
 import qs.Widgets
 
 Item {
@@ -10,94 +10,112 @@ Item {
 
   property var currentItem: null
   property string fullContent: ""
-  property string imageDataUrl: ""
+  property string imageSource: ""
   property bool loadingFullContent: false
   property bool isImageContent: false
+  property string mime: ""
+  property int imageWidth: 0
+  property int imageHeight: 0
+  property int byteLen: 0
 
   implicitHeight: contentArea.implicitHeight + Style.margin2L
 
+  onCurrentItemChanged: loadContent()
+
+  function _fileUrl(path) {
+    if (!path) {
+      return "";
+    }
+    return "file://" + path;
+  }
+
+  function _formatBytes(bytes) {
+    const value = Number(bytes || 0);
+    if (value <= 0) {
+      return "";
+    }
+    if (value < 1024) {
+      return value + " B";
+    }
+    if (value < 1024 * 1024) {
+      return (value / 1024).toFixed(1) + " KiB";
+    }
+    return (value / (1024 * 1024)).toFixed(1) + " MiB";
+  }
+
+  readonly property string imageMetaText: {
+    let format = (mime || "image").split("/")[1] || "image";
+    format = format.toUpperCase();
+    const parts = [format];
+    if (imageWidth > 0 && imageHeight > 0) {
+      parts.push(`${imageWidth}×${imageHeight}`);
+    }
+    const size = _formatBytes(byteLen);
+    if (size) {
+      parts.push(size);
+    }
+    return parts.join(" • ");
+  }
+
   function loadContent() {
-    if (!currentItem || !currentItem.clipboardId)
+    fullContent = "";
+    imageSource = "";
+    loadingFullContent = false;
+    isImageContent = false;
+    mime = "";
+    imageWidth = 0;
+    imageHeight = 0;
+    byteLen = 0;
+
+    if (!currentItem || currentItem.clipboardId === undefined || currentItem.clipboardId === null) {
       return;
+    }
+
+    const requestedId = Number(currentItem.clipboardId);
+    isImageContent = currentItem.isImage === true;
+    mime = currentItem.mime || "";
+    imageWidth = Number(currentItem.imageWidth || 0);
+    imageHeight = Number(currentItem.imageHeight || 0);
+    byteLen = Number(currentItem.byteLen || 0);
 
     if (isImageContent) {
-      // For images, check cache first then decode
-      imageDataUrl = ClipboardService.getImageData(currentItem.clipboardId) || "";
-      loadingFullContent = !imageDataUrl;
-      if (!imageDataUrl && currentItem.mime) {
-        ClipboardService.decodeToDataUrl(currentItem.clipboardId, currentItem.mime, null);
-      }
+      imageSource = _fileUrl(currentItem.imagePath || currentItem.thumbnailPath || "");
+      loadingFullContent = imageSource === "";
     } else {
-      // For text, check sync cache first
-      const cached = ClipboardService.getContent(currentItem.clipboardId);
-      if (cached) {
-        fullContent = cached;
-        loadingFullContent = false;
-      } else {
-        // Show preview while loading full content
-        fullContent = currentItem.preview || "";
-        loadingFullContent = true;
-        // Async decode as fallback
-        var requestedId = currentItem.clipboardId;
-        ClipboardService.decode(requestedId, function (content) {
-          if (!previewPanel || !previewPanel.currentItem) {
-            return;
+      fullContent = currentItem.text || currentItem.preview || "";
+      loadingFullContent = typeof currentItem.text !== "string";
+    }
+
+    // Pull the authoritative record (full text and image cache path) from the daemon.
+    NosdCore.call("clipboard.get_item", {
+      "id": requestedId
+    }, function (ok, result) {
+      if (!previewPanel || !previewPanel.currentItem) {
+        return;
+      }
+      if (Number(previewPanel.currentItem.clipboardId) !== requestedId) {
+        return;
+      }
+      if (ok && result) {
+        previewPanel.mime = result.mime || previewPanel.mime;
+        previewPanel.imageWidth = Number(result.imageWidth || 0);
+        previewPanel.imageHeight = Number(result.imageHeight || 0);
+        previewPanel.byteLen = Number(result.byteLen || 0);
+        if (result.kind === "image") {
+          previewPanel.isImageContent = true;
+          const path = result.imagePath || result.thumbnailPath || "";
+          if (path !== "") {
+            previewPanel.imageSource = previewPanel._fileUrl(path);
           }
-          if (previewPanel.currentItem.clipboardId === requestedId) {
-            var trimmed = content ? content.trim() : "";
-            if (trimmed !== "") {
-              previewPanel.fullContent = trimmed;
-            }
-            previewPanel.loadingFullContent = false;
-          }
-        });
-      }
-    }
-  }
-
-  Connections {
-    target: previewPanel
-    function onCurrentItemChanged() {
-      fullContent = "";
-      imageDataUrl = "";
-      loadingFullContent = false;
-      isImageContent = currentItem && currentItem.isImage;
-
-      if (currentItem && currentItem.clipboardId) {
-        loadContent();
-      }
-    }
-  }
-
-  readonly property int _rev: ClipboardService.revision
-  on_RevChanged: {
-    // When cache updates, try to load content if we're still showing loading or preview
-    if (currentItem && currentItem.clipboardId && !isImageContent && loadingFullContent) {
-      const cached = ClipboardService.getContent(currentItem.clipboardId);
-      if (cached) {
-        fullContent = cached;
-        loadingFullContent = false;
-      }
-    }
-  }
-
-  Timer {
-    id: imageUpdateTimer
-    interval: 200
-    running: currentItem && currentItem.isImage && imageDataUrl === ""
-    repeat: currentItem && currentItem.isImage && imageDataUrl === ""
-
-    onTriggered: {
-      if (currentItem && currentItem.clipboardId) {
-        const newData = ClipboardService.getImageData(currentItem.clipboardId) || "";
-        if (newData !== imageDataUrl) {
-          imageDataUrl = newData;
-          if (newData) {
-            loadingFullContent = false;
+        } else {
+          previewPanel.isImageContent = false;
+          if (typeof result.text === "string") {
+            previewPanel.fullContent = result.text;
           }
         }
       }
-    }
+      previewPanel.loadingFullContent = false;
+    });
   }
 
   Item {
@@ -118,14 +136,18 @@ Item {
       anchors.fill: parent
       anchors.margins: Style.marginS
       spacing: Style.marginS
-      visible: isImageContent && !loadingFullContent && imageDataUrl !== ""
+      visible: isImageContent && !loadingFullContent && imageSource !== ""
 
       NImageRounded {
         id: previewImage
         Layout.fillWidth: true
         Layout.fillHeight: true
         radius: Style.marginS
-        imagePath: imageDataUrl
+        imagePath: previewPanel.imageSource
+        sourceSize: {
+          const dpr = Screen.devicePixelRatio || 1;
+          return Qt.size(Math.max(1, Math.ceil(width * dpr)), Math.max(1, Math.ceil(height * dpr)));
+        }
         imageFillMode: Image.PreserveAspectFit
       }
 
@@ -136,14 +158,7 @@ Item {
 
       NText {
         Layout.fillWidth: true
-        text: {
-          const meta = ClipboardService.parseImageMeta(currentItem?.preview);
-          if (meta)
-            return `${meta.fmt} • ${meta.w}×${meta.h} • ${meta.size}`;
-          // Fallback to basic info
-          const format = (currentItem?.mime || "image").split("/")[1]?.toUpperCase() || "Image";
-          return `${format} • ${previewImage.implicitWidth}×${previewImage.implicitHeight}`;
-        }
+        text: previewPanel.imageMetaText
         pointSize: Style.fontSizeS
         color: Colors.onWallpaperSecondary
       }
@@ -163,7 +178,7 @@ Item {
         horizontalPolicy: Settings.data.appLauncher.clipboardWrapText ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded
 
         NText {
-          text: fullContent
+          text: previewPanel.fullContent
           width: Settings.data.appLauncher.clipboardWrapText ? clipboardScrollView.availableWidth : implicitWidth
           wrapMode: Settings.data.appLauncher.clipboardWrapText ? Text.Wrap : Text.NoWrap
           textFormat: Text.PlainText

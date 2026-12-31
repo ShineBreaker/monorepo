@@ -44,7 +44,7 @@ fi
 # --- repo consistency checks ---------------------------------------------
 FAIL=0
 pushd "$REPO" > /dev/null
-for check in check-settings-keys check-translations check-popup-motion check-motion check-locale-format check-docs-sync check-groove-separators check-launch-path check-layer-namespaces check-wheel-accepted check-scrollview-content check-migration-registry check-settings-row-budget check-settings-construction check-raw-values check-on-signal-collision; do
+for check in check-settings-keys check-translations check-popup-motion check-motion check-locale-format check-docs-sync check-groove-separators check-launch-path check-layer-namespaces check-wheel-accepted check-scrollview-content check-migration-registry check-settings-row-budget check-settings-construction check-raw-values check-on-signal-collision check-polling-timers; do
   if ! python3 "$SCRIPT_DIR/$check.py"; then
     FAIL=1
   fi
@@ -57,6 +57,10 @@ fi
 if [ "$FAIL" -gt 0 ]; then
   popd > /dev/null
   exit 1
+fi
+# 图标表按静态引用裁剪，同时校验动态前缀和别名，不在 lint 中重写表。
+if ! python3 "$SCRIPT_DIR/trim-icons-tabler.py" --check; then
+  FAIL=1
 fi
 # The settings search index must match what the current sources generate
 # (lefthook's pre-commit rebuild is not available on this machine).
@@ -93,7 +97,12 @@ if [ -z "$QSQML" ]; then
   qspkg="${QS_PKG:-quickshell-nosd-git}"
   case "$(nosd_pkg_backend)" in
     guix)
-      d=$(guix build "$qspkg" 2>/dev/null | tail -1)/lib/qt6/qml
+      guix_load=()
+      modules="$(cd "$REPO/../../../../../modules" 2>/dev/null && pwd)" || modules=""
+      if [ -n "$modules" ] && [ -d "$modules/monorepo" ]; then
+        guix_load=(-L "$modules")
+      fi
+      d=$(guix build "${guix_load[@]}" "$qspkg" 2>/dev/null | tail -1)/lib/qt6/qml
       [ -d "$d" ] && QSQML="$d"
       ;;
     nix)
@@ -108,7 +117,9 @@ fi
 echo "qmllint=$QMLLINT  qsqml=${QSQML:-none}"
 
 # --- build mirror tree ---------------------------------------------------
-rm -rf "$MIRROR"; mkdir -p "$MIRROR/qs"
+rm -rf "$MIRROR"; mkdir -p "$MIRROR/qs" "$MIRROR/Nosd/Core"
+ln -sf "$REPO/bridge/qmldir" "$MIRROR/Nosd/Core/qmldir"
+ln -sf "$REPO/bridge/nosd_core.qmltypes" "$MIRROR/Nosd/Core/nosd_core.qmltypes"
 cd "$REPO"
 find . \( -name "*.qml" -o -name "*.js" -o -name "*.mjs" \) -not -path "./references/*" | while read -r f; do
   rel="${f#./}"; d=$(dirname "$rel")

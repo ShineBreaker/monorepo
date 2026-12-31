@@ -1,9 +1,11 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Widgets
 import qs.Commons
 import qs.Modules.Dock
 import qs.Modules.Panels.Settings
+import qs.Services.Hardware
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -144,7 +146,7 @@ NIconButton {
     height: width
     source: {
       if (useDistroLogo)
-        return HostService.osLogo;
+        return HardwareUi.hostLogoSource(NosdCore.topic("hardware.host").data);
       if (customIconPath !== "")
         return customIconPath.startsWith("file://") ? customIconPath : "file://" + customIconPath;
       return "";

@@ -266,7 +266,7 @@ ColumnLayout {
       Layout.fillWidth: true
       label: I18n.tr("panels.color-scheme.wallpaper-method-label")
       visible: Settings.data.colorSchemes.useWallpaperColors
-      model: TemplateProcessor.schemeTypes
+      model: ThemeUi.schemeTypes
       currentKey: Settings.data.colorSchemes.generationMethod
       onSelected: key => {
         Settings.data.colorSchemes.generationMethod = key;

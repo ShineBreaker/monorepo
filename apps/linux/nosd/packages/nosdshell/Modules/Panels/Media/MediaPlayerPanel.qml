@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -49,22 +50,9 @@ SmartPanel {
 
   readonly property bool needsSpectrum: root.showVisualizer && root.visualizerType !== "" && root.visualizerType !== "none" && root.isPanelOpen
 
-  onNeedsSpectrumChanged: {
-    if (root.needsSpectrum) {
-      SpectrumService.registerComponent("mediaplayerpanel");
-    } else {
-      SpectrumService.unregisterComponent("mediaplayerpanel");
-    }
-  }
-
-  Component.onCompleted: {
-    if (root.needsSpectrum) {
-      SpectrumService.registerComponent("mediaplayerpanel");
-    }
-  }
-
-  Component.onDestruction: {
-    SpectrumService.unregisterComponent("mediaplayerpanel");
+  NosdSubscription {
+    topics: ["audio.spectrum"]
+    active: root.needsSpectrum
   }
 
   panelContent: Item {
@@ -235,6 +223,10 @@ SmartPanel {
               Layout.preferredHeight: Style.mediaPanelArtSize
               radius: Style.radiusItem
               imagePath: MediaService.trackArtUrl
+              sourceSize: {
+                const px = Math.ceil(Style.mediaPanelArtSize * (Screen.devicePixelRatio || 1));
+                return Qt.size(px, px);
+              }
               imageFillMode: Image.PreserveAspectCrop
               fallbackIcon: "disc"
               fallbackIconSize: Style.fontSizeXXXL
@@ -448,7 +440,7 @@ SmartPanel {
     NLinearSpectrum {
       width: parent.width - Style.marginS
       height: Style.spectrumStripHeight
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: Colors.accent
       opacity: 0.4
       barPosition: Settings.getBarPositionForScreen(root.screen?.name)
@@ -460,7 +452,7 @@ SmartPanel {
     NMirroredSpectrum {
       width: parent.width - Style.marginS
       height: Style.spectrumStripHeight
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: Colors.accent
       opacity: 0.4
       mirrored: Settings.data.audio.spectrumMirrored
@@ -472,7 +464,7 @@ SmartPanel {
     NWaveSpectrum {
       width: parent.width - Style.marginS
       height: Style.spectrumStripHeight
-      values: SpectrumService.values
+      values: NosdCore.topic("audio.spectrum").spectrum.bars
       fillColor: Colors.accent
       opacity: 0.4
       mirrored: Settings.data.audio.spectrumMirrored

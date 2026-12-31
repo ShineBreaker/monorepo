@@ -4,7 +4,6 @@ import QtQuick.Layouts
 import Quickshell
 import qs.Commons
 import qs.Modules.Panels.Settings
-import qs.Services.Plugins
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -48,6 +47,10 @@ Item {
       Layout.alignment: Qt.AlignVCenter
       radius: Layout.preferredWidth / 2
       imagePath: Settings.preprocessPath(Settings.data.general.avatarImage)
+      sourceSize: {
+        const px = Math.ceil(Style.controlCenterAvatarSize * (Screen.devicePixelRatio || 1));
+        return Qt.size(px, px);
+      }
       fallbackImagePath: Settings.ddeDefaultAvatar
       fallbackIcon: "person"
       borderColor: "transparent"

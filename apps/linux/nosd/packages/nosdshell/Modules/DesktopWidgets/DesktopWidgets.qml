@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
@@ -5,8 +6,6 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import qs.Modules.Panels.Settings
-import qs.Services.Compositor
-import qs.Services.Plugins
 import qs.Services.Power
 import qs.Services.UI
 import qs.Widgets
@@ -17,18 +16,6 @@ Variants {
 
   // Direct binding to registry's widgets property for reactivity
   readonly property var registeredWidgets: DesktopWidgetRegistry.widgets
-
-  // Force reload counter - incremented when plugin widget registry changes
-  property int pluginReloadCounter: 0
-
-  Connections {
-    target: DesktopWidgetRegistry
-
-    function onPluginWidgetRegistryUpdated() {
-      root.pluginReloadCounter++;
-      Logger.d("DesktopWidgets", "Plugin widget registry updated, reload counter:", root.pluginReloadCounter);
-    }
-  }
 
   delegate: Loader {
     id: screenLoader
@@ -54,7 +41,7 @@ Variants {
 
     // Only create PanelWindow if enabled AND (screen has widgets OR in edit mode)
     // During compositor overview, show widgets only when overviewEnabled is true.
-    active: modelData && Settings.data.desktopWidgets.enabled && (screenWidgets.length > 0 || DesktopWidgetRegistry.editMode) && (!CompositorService.overviewActive || Settings.data.desktopWidgets.overviewEnabled) && (!PowerProfileService.performanceMode || !Settings.data.performance.disableDesktopWidgets) && !PanelService.lockScreen?.active
+    active: modelData && Settings.data.desktopWidgets.enabled && (screenWidgets.length > 0 || DesktopWidgetRegistry.editMode) && (!(NosdCore.topic("compositor.state").data.overviewActive === true) || Settings.data.desktopWidgets.overviewEnabled) && (!PerformanceModeState.performanceMode || !Settings.data.performance.disableDesktopWidgets) && !PanelService.lockScreen?.active
 
     sourceComponent: PanelWindow {
       id: window
@@ -337,13 +324,12 @@ Variants {
 
           delegate: Loader {
             id: widgetLoader
-            // Bind to registeredWidgets and pluginReloadCounter to re-evaluate when plugins register/unregister
-            active: (modelData.id in root.registeredWidgets) && (root.pluginReloadCounter >= 0)
+            // Bind to registeredWidgets to re-evaluate when the registry changes
+            active: modelData.id in root.registeredWidgets
 
             required property var modelData
             required property int index
             property var _maskRegion: null
-            readonly property bool _isPlugin: DesktopWidgetRegistry.isPluginWidget(modelData.id)
 
             // Blur contribution — declared, not created, so no unload
             // bookkeeping: a null inner item simply contributes nothing.
@@ -396,19 +382,11 @@ Variants {
                 "widgetIndex": index
               };
 
-              if (_isPlugin) {
-                var pluginId = widgetId.replace("plugin:", "");
-                var api = PluginService.getPluginAPI(pluginId);
-                if (api)
-                  props.pluginApi = api;
-                setSource(comp.url, props);
-              } else {
-                // Core widgets: use explicit URL (inline Component.url
-                // returns the registry file, not the widget file)
-                var url = DesktopWidgetRegistry.widgetUrls[widgetId];
-                if (url)
-                  setSource(url, props);
-              }
+              // Core widgets: use explicit URL (inline Component.url
+              // returns the registry file, not the widget file)
+              var url = DesktopWidgetRegistry.widgetUrls[widgetId];
+              if (url)
+                setSource(url, props);
             }
 
             onLoaded: {

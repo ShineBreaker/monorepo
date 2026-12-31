@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Panoya geçmişini temizle",
       "clipboard-delete": "Panodaki öğeyi sil",
       "clipboard-history-disabled": "Panoya geçmişi devre dışı",
-      "clipboard-history-disabled-description": "Panoya geçmişini ayarlarda etkinleştir veya cliphist kur",
       "clipboard-loading": "Panoya geçmişi yükleniyor...",
       "clipboard-search-description": "Panoya geçmişini ara",
       "command-description": "Kabuk komutlarını çalıştır",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Eşleştirilmiş cihazları otomatik bağla",
       "bluetooth-devices-unnamed": "Adlandırılmamış cihazlar gösterilmez.",
       "bluetooth-discoverable": "Bu ayarlar sekmesi açıkken bu cihaz <b>{hostName}</b> olarak keşfedilebilir.",
-      "bluetooth-rssi-polling-interval-label": "Yoklama Aralığı",
-      "bluetooth-rssi-polling-label": "Bluetooth sinyal yoklaması",
       "hide-unnamed-devices-label": "İsimsiz cihazları gizle",
       "pin-instructions": "Lütfen cihazınızda gösterilen PIN kodunu girin.",
       "title": "Bağlantılar"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Akıllı Simgeleri Etkinleştir",
       "settings-clip-wrap-text-label": "Panoyu metni kaydır",
       "settings-clipboard-history-label": "Pano geçmişini etkinleştir",
-      "settings-clipboard-watch-image-label": "Görüntü İzleme Komutu",
-      "settings-clipboard-watch-text-label": "Metin izleme komutu",
       "settings-custom-launch-prefix-enabled-label": "Özel başlatma ön ekini etkinleştir",
       "settings-custom-launch-prefix-label": "Özel başlatma ön eki",
       "settings-density-label": "Yoğunluk",
@@ -973,59 +968,6 @@
       "types-title": "OSD tetikleme olayları",
       "types-volume-description": "Ses çıkış düzeyi değiştiğinde OSD'yi göster.",
       "types-volume-label": "Çıkış sesi"
-    },
-    "plugins": {
-      "auto-update": "Eklentileri otomatik güncelle",
-      "available-no-plugins-label": "Kullanılabilir eklenti yok",
-      "check-for-updates": "Güncellemeleri kontrol et",
-      "checking-for-updates": "Güncellemeler kontrol ediliyor...",
-      "collision-already-installed": "Bu eklenti zaten yüklü",
-      "collision-custom-version-exists": "\"{source}\" kaynağından özel bir sürüm zaten yüklü",
-      "collision-official-version-exists": "Bu eklentinin resmi sürümü zaten yüklü",
-      "development-disable": "Bu eklenti için geliştirme modunu devre dışı bırak",
-      "development-enable": "Bu eklenti için geliştirme modunu etkinleştir.",
-      "filter-downloaded": "İndirildi",
-      "filter-not-downloaded": "İndirilmedi",
-      "filter-tags-label": "Etiketler",
-      "hot-reloaded": "Yeniden yüklenen eklenti: {name}",
-      "install-error": "Yükleme başarısız oldu: {error}",
-      "install-success": "{plugin} başarıyla kuruldu",
-      "installed-no-plugins-label": "Eklenti kurulu değil",
-      "installing": "{eklenti} kuruluyor...",
-      "notify-updates": "Eklenti güncelleme bildirimleri",
-      "open-plugin-page": "Eklenti sayfasını aç",
-      "open-plugins-tab": "Eklenti ayarlarına git",
-      "plugin-settings-title": "{plugin} ayarları",
-      "refresh-refreshing": "Eklenti listesi yenileniyor...",
-      "refresh-tooltip": "Mevcut eklentileri yenile",
-      "settings-error-not-loaded": "Eklenti yüklenmedi",
-      "settings-saved": "Eklenti ayarları kaydedildi",
-      "settings-tooltip": "Eklenti ayarları",
-      "source-custom": "Özel kaynak",
-      "sources-add-custom": "Özel depo ekle",
-      "sources-add-dialog-error": "Eklenti kaynağı eklenemedi",
-      "sources-add-dialog-name": "Depo adı",
-      "sources-add-dialog-name-placeholder": "Özel eklentilerim",
-      "sources-add-dialog-success": "Eklenti kaynağı başarıyla eklendi",
-      "sources-add-dialog-title": "Eklenti kaynağı ekle",
-      "sources-add-dialog-url": "Depo URL'si",
-      "sources-remove-tooltip": "Eklenti kaynağını kaldır",
-      "title": "Eklentiler",
-      "translations-reloaded": "Çeviriler yeniden yüklendi: {name}",
-      "uninstall-dialog-description": "{plugin} eklentisini kaldırmak istediğinizden emin misiniz? Bu, tüm eklenti verilerini kaldıracaktır.",
-      "uninstall-dialog-title": "Eklentiyi kaldır",
-      "uninstall-error": "Kaldırma başarısız oldu: {error}",
-      "uninstall-success": "{plugin} başarıyla kaldırıldı",
-      "uninstalling": "{plugin} kaldırılıyor...",
-      "update-all": "Tümünü güncelle ({count})",
-      "update-all-success": "Tüm eklentiler başarıyla güncellendi",
-      "update-available": "Yeni eklenti güncellemesi mevcut",
-      "update-available-plural": "Yeni eklenti güncellemeleri mevcut ({count})",
-      "update-error": "Eklenti güncellenemedi: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (nosDshell v{required} gerektirir)",
-      "update-success": "{plugin} v{version} sürümüne güncellendi",
-      "update-version": "v{current} → v{new}",
-      "updating": "Güncelleniyor..."
     },
     "region": {
       "title": "Bölge"
@@ -1201,18 +1143,8 @@
       "low": "Düşük batarya",
       "low-desc": "Pil {percent}% seviyesinde — lütfen şarj cihazını bağlayın"
     },
-    "bluetooth": {
-      "connect-failed": "Cihaza bağlanılamadı",
-      "disconnect-failed": "Cihazla bağlantı kesilemedi",
-      "discoverable-change-failed": "Keşfedilebilir durum değiştirilemedi",
-      "forget-failed": "Cihazı unutma başarısız oldu",
-      "pair-failed": "Cihaz eşleştirilemedi",
-      "state-change-failed": "Bluetooth durumu değiştirilemedi"
-    },
     "clipboard": {
-      "long-text": "Uzun metin",
-      "unavailable": "Panoya geçmişi kullanılamıyor",
-      "unavailable-desc": "'cliphist' uygulaması kurulu değil. Lütfen panoya geçmişi özelliklerini kullanmak için kurun"
+      "long-text": "Uzun metin"
     },
     "custom-command-failed": {
       "description": "Komut başarısız oldu: {command}\\nÇıkış kodu: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Fırtına"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Önceden tanımlı renkler geniş yelpazesinden seçin.",
       "palette-label": "Palet",
@@ -1468,5 +1401,20 @@
       "poor": "Kötü",
       "weak": "Zayıf"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

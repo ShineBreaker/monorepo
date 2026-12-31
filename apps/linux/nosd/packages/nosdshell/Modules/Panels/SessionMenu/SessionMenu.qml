@@ -352,7 +352,7 @@ PanelWindow {
 
   // DDE renders the shutdown form over a blurred wallpaper with black
   // underneath (widgets/fullscreenbackground.cpp). LockScreenBackground already
-  // owns wallpaper resolution and the nosd-blur / MultiEffect fallback, so
+  // owns wallpaper resolution and the daemon pre-blur / MultiEffect fallback, so
   // reuse it instead of duplicating that machinery. It fills this window, which
   // is anchored to all four edges, so the blurred wallpaper reaches every pixel
   // with no sharp band showing through.

@@ -68,9 +68,9 @@ Singleton {
       const identity = String(allPlayers[i].identity || "").toLowerCase();
       const dbusName = String(allPlayers[i].dbusName || "").toLowerCase();
       const match = blacklist.find(b => {
-                                     const s = String(b || "").toLowerCase();
-                                     return s && (identity.includes(s) || dbusName.includes(s));
-                                   });
+        const s = String(b || "").toLowerCase();
+        return s && (identity.includes(s) || dbusName.includes(s));
+      });
       if (match)
         continue;
       if (genericBrowsers.some(b => identity.includes(b))) {
@@ -329,18 +329,63 @@ Singleton {
     }
   }
 
-  Timer {
-    id: playerStateMonitor
-    interval: 2000 // Check every 2 seconds
-    repeat: true
-    running: true
-    onTriggered: {
-      //Logger.d("MediaService", "playerStateMonitor triggered. autoSwitchingPaused: " + root.autoSwitchingPaused)
-      if (autoSwitchingPaused)
+  // 自动换台的触发源：播放器列表与每个播放器的可切换字段。getAvailablePlayers()
+  // 与 findActivePlayer() 只读这些字段（playbackState / canPlay / identity /
+  // trackTitle），任一变化才可能改变选择结果，因此按事件重算，不再用常驻定时器
+  // 每 2 秒唤醒（空闲时也会醒）。
+  readonly property var playerPool: (Mpris.players && Mpris.players.values) ? Mpris.players.values : []
+
+  function refreshActivePlayerOnEvent(): void {
+    if (autoSwitchingPaused) {
       return;
-      // Only update if we don't have a playing player or if current player is paused
-      if (!currentPlayer || !currentPlayer.isPlaying || currentPlayer.playbackState !== MprisPlaybackState.Playing) {
-        updateCurrentPlayer();
+    }
+    // 与之前轮询的判定一致：只在当前播放器没有在放的时候重选。
+    if (!currentPlayer || !currentPlayer.isPlaying || currentPlayer.playbackState !== MprisPlaybackState.Playing) {
+      updateCurrentPlayer();
+    }
+  }
+
+  // 暂停期间的事件被丢掉，恢复自动切换时补算一次。
+  onAutoSwitchingPausedChanged: {
+    if (!autoSwitchingPaused) {
+      refreshActivePlayerOnEvent();
+    }
+  }
+
+  Item {
+    width: 0
+    height: 0
+    visible: false
+
+    Repeater {
+      // model 只给数量，条目按下标从持有数组的 property var 取：values 每次都
+      // 是新数组，数组直接作 model 会把 MprisPlayer 装箱成不受 QPointer 保护的
+      // 裸指针（CODING_STANDARDS「QML 规则」）。
+      model: root.playerPool.length
+
+      delegate: Item {
+        required property int index
+        readonly property var player: root.playerPool[index] ?? null
+
+        Connections {
+          target: player
+
+          function onPlaybackStateChanged() {
+            root.refreshActivePlayerOnEvent();
+          }
+          function onIsPlayingChanged() {
+            root.refreshActivePlayerOnEvent();
+          }
+          function onCanPlayChanged() {
+            root.refreshActivePlayerOnEvent();
+          }
+          function onIdentityChanged() {
+            root.refreshActivePlayerOnEvent();
+          }
+          function onTrackTitleChanged() {
+            root.refreshActivePlayerOnEvent();
+          }
+        }
       }
     }
   }

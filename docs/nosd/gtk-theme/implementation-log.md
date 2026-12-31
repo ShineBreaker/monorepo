@@ -35,7 +35,7 @@
 
 - `nosd.svg` 静态 accent：`#00bcd4/#007e8c/#005a64/#00c867 → #0c458e`（41 处），`#4db6ac → #a9caf1`（8 处）；中性色不动。
 - `nosd.svg.tpl`：同文件占位符版（`{{colors.primary.default.hex}}` ×41、`{{colors.primary_container.default.hex}}` ×8），已复制进 `nosDshell/Assets/Templates/kvantum-nosd.svg`。
-- `nosDshell/Services/Theming/TemplateRegistry.qml`：新增 `kvantum` entry，输出 `~/.config/Kvantum/nosd/nosd.svg`；`activeTemplates` 默认空 = 不主动写，需要 nosDshell 用户开。
+- `nosDshell/Services/Theming/ThemeCatalog.qml`：新增 `kvantum` entry，输出 `~/.config/Kvantum/nosd/nosd.svg`；`activeTemplates` 默认空 = 不主动写，需要 nosDshell 用户开。
 - 遗留：圆角改造（步骤 3）在子任务进行；`b74aff` 菜单阴影紫暂留（视觉验证后定去留）。
 
 ### 步骤 5 · GTK 变量化（完成，待视觉验收）
@@ -137,7 +137,7 @@
 - **环境**：容器内原本没有 Kvantum（`/gnu/store` 未挂载为空、pacman 也没有），补装 `kvantum` + `qt6ct`。验收用隔离的 `XDG_CONFIG_HOME`，主题目录取仓库 `kvantum/nosd` 的副本，不写仓库本体。
 - **链路**：调色板 `primary` → `nosd.svg.tpl` 的 41 个 `{{colors.primary.default.hex}}` 与 8 个 `{{colors.primary_container.default.hex}}` → `~/.config/Kvantum/nosd/nosd.svg` → Kvantum 绘制控件。
 - **A/B**：同一套控件，只改调色板 `primary`。基线 `#0c458e`（与仓库静态 SVG 同值），覆盖 `#ff00ff`。切换态按钮边缘像素 `(12,69,142)` = `#0c458e` → `(255,0,255)` = `#ff00ff`；六个页签（按压式按钮 / 工具按钮 / 单选复选 / 下拉调节输入 / 滑块滚动条进度 / 容器）的整图差异区域均非空，按钮组、单选复选组变化最明显。
-- **说明**：模板渲染由脚本按 `TemplateRegistry` 的同名占位符替换完成，没有跑 nosDshell 的 QML 渲染器（容器里没有 shell 会话）。替换的占位符、输出路径与 `TemplateRegistry` 的 kvantum 条目一致，所以验证的是链路本身，不是渲染器实现。
+- **说明**：模板渲染由脚本按 `ThemeCatalog` 的同名占位符替换完成，没有跑 nosDshell 的 QML 渲染器（容器里没有 shell 会话）。替换的占位符、输出路径与 `ThemeCatalog` 的 kvantum 条目一致，所以验证的是链路本身，不是渲染器实现。
 - **截图**（`screenshots/`，未入库，与 Reviewer 的验收图同样处理）：`kvantum-<页签>-light-{baseline,accent-magenta}.png` 共 12 张，并排对比 `kvantum-accent-ab-{buttons,inputs,radios}.png` 3 张。
 - **遗留**：容器内新装的 `kvantum`/`qt6ct` 属环境补充，不进仓库依赖；`accent_*` 阴影家族仍字面值（见上一节）。
 
@@ -161,8 +161,8 @@
 - **生成器**：`nosDshell/tools/nosd-theme` 新增 `shell_accent` 模块与 `--shell-accent-out/--theme-css/--accent` 三个参数。扫描主题 css，把含 `#5294E2`/`#5294e2`/`#2679db` 的规则**原样重声明**，值换成当前 accent 与 `L−10%` 派生色；选择器由扫描得出，不手抄。
   - 实测（accent 覆盖为 `#ff00ff`）：gnome-shell 51 条规则、cinnamon 31 条，选择器集合与主题 css 完全一致，输出残留原字面值 0，括号平衡。
 - **深色 accent 阴影族**：`scheme.rs` 新增 `derive_accent_family(primary)`（色相偏移 + 饱和比率 + 亮度余量），9 条在 `#106daa` 下逐位复现原值；`inject_accent_family` 在 main 出口统一注入，predefined scheme 与图片取色两条路径共用。单测另覆盖 `#ff00ff`/`#2ca7f8`/`#7fb069` 不塌白。
-- **模板与注册表**：`Assets/Templates/gtk{3,4}.css` 补 9 条 `accent_*` 引用；`TemplateRegistry` 新增 `shell-cinnamon`、`shell-gnome` 两条目，`post_hook` 调用生成器写两个主题目录。
-- **未验证（环境阻塞，如实记录）**：`TemplateRegistry` 的 QML 条目没有运行时验证（容器无 shell 会话）；`@import` 放文件末尾在真机 St 上的层叠行为是源码推断，非契约。
+- **模板与注册表**：`Assets/Templates/gtk{3,4}.css` 补 9 条 `accent_*` 引用；`ThemeCatalog` 新增 `shell-cinnamon`、`shell-gnome` 两条目，`post_hook` 调用生成器写两个主题目录。
+- **未验证（环境阻塞，如实记录）**：`ThemeCatalog` 的 QML 条目没有运行时验证（容器无 shell 会话）；`@import` 放文件末尾在真机 St 上的层叠行为是源码推断，非契约。
 
 ### 阶段 4 · 打包与发布链路验证（完成，含两处环境替代）
 
@@ -189,7 +189,7 @@
 - **施工图漏了三位 hex**：tpl 里还有 57 处 `fill:#fff` 与 1 处 `fill:#666`，映射表的统计口径是 `#[0-9a-fA-F]{6}`，三位写法没进表。首次按「字形→`on_surface`」映射时按钮出现黑边（白色高光描边被染成深灰），改为**全部 → `surface`**、`#666` → `on_surface_variant` 后正常。这条已回写进本节，映射表本身未改（属 Researcher 文档，交由下一轮修订）。
 - **三条设计差异已落实**：`#222d32` 深色标题栏 → `surface`（DDE 标题栏是窗口色）；`menuitem-toggled` 的浅灰悬停 → `primary`（DDE 菜单悬停是 accent 底）；`#dee0e1` 灰焦点环 → `primary`。
 - **静态 `nosd.svg`**：用 deepin 浅色调色板（`@window_bg_color #f9fcff`、`@accent_bg_color #2ca7f8`、`@window_fg_color #303030` 等）经模板渲染生成，随包分发时不再是 KvAdapta 配色。
-- **kvconfig 进模板管线**：新增 `nosd.kvconfig.tpl`（39 处颜色占位符），静态版同源渲染；`nosDshell/Assets/Templates/kvantum-nosd.kvconfig` + TemplateRegistry 新增 `kvantum-config` 条目输出 `~/.config/Kvantum/nosd/nosd.kvconfig`——原先 5 处 `text.focus.color=#0c458e` 永远停在旧 accent 的问题消解。
+- **kvconfig 进模板管线**：新增 `nosd.kvconfig.tpl`（39 处颜色占位符），静态版同源渲染；`nosDshell/Assets/Templates/kvantum-nosd.kvconfig` + ThemeCatalog 新增 `kvantum-config` 条目输出 `~/.config/Kvantum/nosd/nosd.kvconfig`——原先 5 处 `text.focus.color=#0c458e` 永远停在旧 accent 的问题消解。
 - **文本色**：`#000000xx` / `#ffffffxx` / `black` / `white` 全部改为 `on_surface`（带原 alpha 后缀）或 `on_primary`；`[MenuItem]` 补 `text.toggle.color={{colors.on_primary...}}`，深色下「浅底白字」的崩点消除。
 - **几何**（映射表已明确项）：`slider_handle_width` 18→15、`tickless_slider_handle_size` 16→15、`splitter_width` 4→1、`[PanelButtonCommand]` frame 4/4/4/4→2/2/6/6 且 text.margin 上下 2/4→0/0、`[LineEdit]` frame 左右 2→8。
 - **未做（如实记录）**：
@@ -295,7 +295,7 @@ GTK 的 `checkbox-*`/`radio-*`/`switch-*` PNG 把旧默认蓝 `#2ca7f8` 烘死�
 - 步骤 7：`build-deb` 真机验证；`icons/` 并入（deepin-icon-theme 尚未入仓，用户拍板不做）。
 - 步骤 8：上游 PR 暂缓（用户拍板不做）。
 - 图标主题：`icon_theme=Papirus-Dark` 未动。
-- 真机待验：Cinnamon/GNOME Shell `@import` 末尾层叠与换色渲染截图、CSD messagedialog 底角 8px 合成器截图、`TemplateRegistry` QML 条目运行时验证、`install-user` 真机全链路——均为容器无桌面会话的环境阻塞项，到真机窗口补。
+- 真机待验：Cinnamon/GNOME Shell `@import` 末尾层叠与换色渲染截图、CSD messagedialog 底角 8px 合成器截图、`ThemeCatalog` QML 条目运行时验证、`install-user` 真机全链路——均为容器无桌面会话的环境阻塞项，到真机窗口补。
 - PKGBUILD 建议加 `pkgver()`（`git describe`），版本号三处（debian/spec/PKGBUILD）现靠人工同步。
 
 ## 2026-XX 控件级圆角收敛（Kvantum 几何重构 + GTK 字段令牌对齐）

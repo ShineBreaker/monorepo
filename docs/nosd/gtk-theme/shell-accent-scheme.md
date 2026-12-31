@@ -33,7 +33,7 @@
 | `linuxmint/cinnamon` @ master，`src/st/st-theme-node.c`（121,760 B）、`src/st/st-theme.c` | 官方源码 | 同上 | 高 |
 | 同上 `js/ui/themeManager.js`、`js/ui/main.js` | 官方源码 | 同上 | 高 |
 | 本仓 `1a7cc23` 及其父提交的 `deepin-dark/{cinnamon,gnome-shell}/*.css` | 本仓 git | 2026-11-13 | 高 |
-| `nosDshell` `tools/nosd-theme/src/{renderer.rs,color.rs}`、`Services/Theming/{TemplateRegistry,TemplateProcessor}.qml` | 本团队源码 | 2026-11-13 | 高 |
+| `nosDshell` `tools/nosd-theme/src/{renderer.rs,color.rs}`、`Services/Theming/{ThemeCatalog,ThemeUi}.qml` | 本团队源码 | 2026-11-13 | 高 |
 
 > 检索通道说明：本轮 `web_search` 再次被污染（返回日本 navitime/翻译站，与主题无关），按既定做法**放弃搜索、直接读上游源码**。所有结论均可由上表 URL 复现。
 
@@ -137,7 +137,7 @@
 
 ### B2. nosDshell 侧（每次换色）
 
-1. 新增两个模板条目（`Services/Theming/TemplateRegistry.qml`），输出到用户主题目录：
+1. 新增两个模板条目（`Services/Theming/ThemeCatalog.qml`），输出到用户主题目录：
    - `~/.local/share/themes/nosd/cinnamon/nosd-accent.css`
    - `~/.local/share/themes/nosd-dark/gnome-shell/nosd-accent.css`（含 `nosd` 浅色与 `nosd-dark` 深色两条，按 `default-mode` 取）
 2. 模板内容：把主题 css 里**含 accent 字面值的声明**原样重声明一遍，值换成 `{{colors.primary.default.hex}}` 及其派生。覆盖文件很小（见下表），不必整表复制。

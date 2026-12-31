@@ -429,6 +429,10 @@ PopupWindow {
                   Layout.preferredWidth: Style.marginL
                   Layout.preferredHeight: Style.marginL
                   source: entry?.icon ?? ""
+                  sourceSize: {
+                    const px = Math.ceil(Style.marginL * (Screen.devicePixelRatio || 1));
+                    return Qt.size(px, px);
+                  }
                   visible: (entry?.icon ?? "") !== ""
                   fillMode: Image.PreserveAspectFit
                 }

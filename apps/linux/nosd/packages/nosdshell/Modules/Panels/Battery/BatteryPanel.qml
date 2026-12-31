@@ -1,8 +1,8 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Services.UPower
 import qs.Commons
 import qs.Modules.MainScreen
 import qs.Services.Hardware
@@ -19,37 +19,57 @@ SmartPanel {
 
   panelContent: Item {
     id: panelContent
+    objectName: "batteryPanelContent"
 
     property real contentPreferredHeight: Math.min(mainLayout.implicitHeight + Style.margin2M, (root.screen?.height ?? 1080) * 0.7)
 
     readonly property var batteryWidgetMetadata: BarWidgetRegistry.widgetMetadata["Battery"]
-    readonly property bool profilesAvailable: PowerProfileService.available
-    readonly property var powerProfiles: [PowerProfile.PowerSaver, PowerProfile.Balanced, PowerProfile.Performance]
-    property int profileIndex: profileToIndex(PowerProfileService.profile)
+    readonly property var batteryState: NosdCore.topic("hardware.battery").data
+    readonly property var batteryModel: NosdCore.listModel("hardware.battery")
+    readonly property var bluetoothModel: NosdCore.listModel("bluetooth.devices")
+    readonly property int batteryRev: NosdCore.topic("hardware.battery").rev
+    readonly property int bluetoothRev: NosdCore.topic("bluetooth.devices").rev
+    readonly property var profileData: NosdCore.topic("hardware.power_profile").data
+    readonly property int profileRev: NosdCore.topic("hardware.power_profile").rev
+    readonly property var laptopBatteries: {
+      const rev = panelContent.batteryRev;
+      if (rev < 0)
+        return [];
+      return HardwareUi.batteryLaptopDevices(panelContent.batteryModel);
+    }
+    readonly property var bluetoothBatteries: {
+      const rev = panelContent.bluetoothRev;
+      const bRev = panelContent.batteryRev;
+      if (rev < 0 || bRev < 0)
+        return [];
+      return HardwareUi.bluetoothBatteryDevices(panelContent.bluetoothModel, rev);
+    }
+    readonly property bool profilesAvailable: panelContent.profileData.available === true
+    readonly property var powerProfiles: ["power-saver", "balanced", "performance"]
+    property int profileIndex: {
+      const rev = panelContent.profileRev;
+      return HardwareUi.powerProfileIndex(rev >= 0 ? (panelContent.profileData.activeProfile || "") : "");
+    }
     readonly property bool showPowerProfiles: panelID ? panelID.showPowerProfiles : resolveWidgetSetting("showPowerProfiles", false)
     readonly property bool showPerformanceMode: panelID ? panelID.showPerformanceMode : resolveWidgetSetting("showPerformanceMode", false)
 
-    function profileToIndex(p) {
-      return powerProfiles.indexOf(p) ?? 1;
-    }
-
-    function indexToProfile(idx) {
-      return powerProfiles[idx] ?? PowerProfile.Balanced;
-    }
-
     function setProfileByIndex(idx) {
-      var prof = indexToProfile(idx);
       profileIndex = idx;
-      PowerProfileService.setProfile(prof);
+      NosdCore.call("hardware.set_power_profile", {
+        "profile": HardwareUi.powerProfileFromIndex(idx)
+      });
     }
 
     // Fallback for a panel opened without a widget (IPC, no instance injected):
     // resolve the first Battery entry across the effective widget lists — the
     // same objects the widget reads, so settings writes apply live without
-    // going through the BarService instance registry.
+    // going through the BarService instance registry. Search the dock plugin
+    // entries first: in fashion mode getBarWidgetsForScreen().right still
+    // carries the unused status-bar template, whose static Battery entry would
+    // otherwise shadow the live dock.plugins entry.
     function resolveWidgetSetting(key, defaultValue) {
       var widgets = Settings.getBarWidgetsForScreen(root.screen ? root.screen.name : "");
-      var lists = [widgets.left, widgets.center, widgets.right, widgets.dock];
+      var lists = [widgets.dock, widgets.left, widgets.center, widgets.right];
       for (var s = 0; s < lists.length; s++) {
         var list = lists[s];
         if (!list)
@@ -66,9 +86,9 @@ SmartPanel {
     }
 
     Connections {
-      target: PowerProfileService
-      function onProfileChanged() {
-        panelContent.profileIndex = panelContent.profileToIndex(PowerProfileService.profile);
+      target: NosdCore.topic("hardware.power_profile")
+      function onRevChanged() {
+        panelContent.profileIndex = HardwareUi.powerProfileIndex(panelContent.profileData.activeProfile || "");
       }
     }
 
@@ -89,25 +109,25 @@ SmartPanel {
           text: I18n.tr("common.battery")
           Layout.fillWidth: true
           Layout.topMargin: Style.marginM
-          visible: BatteryService.laptopBatteries.length > 0 || BatteryService.bluetoothBatteries.length > 0
+          visible: panelContent.laptopBatteries.length > 0 || panelContent.bluetoothBatteries.length > 0
         }
 
         Repeater {
           // Model is index keys, not the entries: boxing the JS-array model
           // turns the UPowerDevice refs into raw pointers (CODING_STANDARDS
           // "QML 规则"). The delegate resolves the live JS entry itself.
-          model: BatteryService.laptopBatteries.map((_, i) => i)
+          model: panelContent.laptopBatteries.map((_, i) => i)
           delegate: BatteryRow {
-            device: BatteryService.laptopBatteries[index]
+            device: panelContent.laptopBatteries[index]
           }
         }
 
         Repeater {
           // Index-key model — see the comment on the laptopBatteries Repeater
           // above (CODING_STANDARDS "QML 规则").
-          model: BatteryService.bluetoothBatteries.map((_, i) => i)
+          model: panelContent.bluetoothBatteries.map((_, i) => i)
           delegate: BatteryRow {
-            device: BatteryService.bluetoothBatteries[index]
+            device: panelContent.bluetoothBatteries[index]
           }
         }
 
@@ -116,7 +136,7 @@ SmartPanel {
           Layout.leftMargin: Style.marginM
           Layout.rightMargin: Style.marginM
           Layout.preferredHeight: Style.quickPanelRowHeight
-          visible: BatteryService.laptopBatteries.length === 0 && BatteryService.bluetoothBatteries.length === 0
+          visible: panelContent.laptopBatteries.length === 0 && panelContent.bluetoothBatteries.length === 0
           text: I18n.tr("battery.no-battery-detected")
           pointSize: Style.fontSizeM
           color: Colors.onShellSecondary
@@ -143,7 +163,7 @@ SmartPanel {
 
             NText {
               Layout.fillWidth: true
-              text: PowerProfileService.getName(panelContent.profileIndex)
+              text: HardwareUi.powerProfileName(HardwareUi.powerProfileFromIndex(panelContent.profileIndex), panelContent.profilesAvailable)
               pointSize: Style.fontSizeM
               elide: Text.ElideRight
             }
@@ -151,19 +171,19 @@ SmartPanel {
             NIcon {
               icon: "powersaver"
               pointSize: Style.fontSizeS
-              color: PowerProfileService.getIcon() === "powersaver" ? Colors.accent : Colors.onShellTertiary
+              color: HardwareUi.powerProfileIcon(panelContent.profileData.activeProfile || "", panelContent.profilesAvailable) === "powersaver" ? Colors.accent : Colors.onShellTertiary
             }
 
             NIcon {
               icon: "balanced"
               pointSize: Style.fontSizeS
-              color: PowerProfileService.getIcon() === "balanced" ? Colors.accent : Colors.onShellTertiary
+              color: HardwareUi.powerProfileIcon(panelContent.profileData.activeProfile || "", panelContent.profilesAvailable) === "balanced" ? Colors.accent : Colors.onShellTertiary
             }
 
             NIcon {
               icon: "performance"
               pointSize: Style.fontSizeS
-              color: PowerProfileService.getIcon() === "performance" ? Colors.accent : Colors.onShellTertiary
+              color: HardwareUi.powerProfileIcon(panelContent.profileData.activeProfile || "", panelContent.profilesAvailable) === "performance" ? Colors.accent : Colors.onShellTertiary
             }
           }
         }
@@ -206,9 +226,9 @@ SmartPanel {
             spacing: Style.marginS
 
             NIcon {
-              icon: PowerProfileService.performanceMode ? "rocket" : "rocket-off"
+              icon: PerformanceModeState.performanceMode ? "rocket" : "rocket-off"
               pointSize: Style.fontSizeXL
-              color: PowerProfileService.performanceMode ? Colors.accent : Colors.onShellTertiary
+              color: PerformanceModeState.performanceMode ? Colors.accent : Colors.onShellTertiary
             }
 
             NText {
@@ -220,8 +240,8 @@ SmartPanel {
 
             NToggle {
               Layout.fillWidth: false
-              checked: PowerProfileService.performanceMode
-              onToggled: checked => PowerProfileService.performanceMode = checked
+              checked: PerformanceModeState.performanceMode
+              onToggled: checked => PerformanceModeState.setPerformanceMode(checked)
             }
           }
         }
@@ -240,6 +260,8 @@ SmartPanel {
 
     spacing: Style.marginXXS
     Layout.fillWidth: true
+    readonly property real warningThreshold: Settings.data.systemMonitor.batteryWarningThreshold
+    readonly property real criticalThreshold: Settings.data.systemMonitor.batteryCriticalThreshold
 
     Item {
       Layout.fillWidth: true
@@ -252,14 +274,14 @@ SmartPanel {
         spacing: Style.marginS
 
         NIcon {
-          icon: BatteryService.getIcon(BatteryService.getPercentage(batteryRow.device), BatteryService.isCharging(batteryRow.device), BatteryService.isPluggedIn(batteryRow.device), BatteryService.isDeviceReady(batteryRow.device))
-          color: (BatteryService.isCharging(batteryRow.device) || BatteryService.isPluggedIn(batteryRow.device)) ? Colors.accent : (BatteryService.isCriticalBattery(batteryRow.device) || BatteryService.isLowBattery(batteryRow.device)) ? Colors.mError : Colors.onShell
+          icon: HardwareUi.batteryIcon(HardwareUi.batteryPercentage(batteryRow.device), HardwareUi.isBatteryCharging(batteryRow.device), HardwareUi.isBatteryPluggedIn(batteryRow.device), HardwareUi.isBatteryReady(batteryRow.device))
+          color: (HardwareUi.isBatteryCharging(batteryRow.device) || HardwareUi.isBatteryPluggedIn(batteryRow.device)) ? Colors.accent : (HardwareUi.isBatteryCritical(batteryRow.device, batteryRow.criticalThreshold) || HardwareUi.isBatteryLow(batteryRow.device, batteryRow.warningThreshold, batteryRow.criticalThreshold)) ? Colors.mError : Colors.onShell
           pointSize: Style.fontSizeXL
         }
 
         NText {
           Layout.fillWidth: true
-          text: BatteryService.getDeviceName(batteryRow.device) || I18n.tr("common.battery")
+          text: HardwareUi.batteryDeviceName(batteryRow.device, panelContent.laptopBatteries.length) || I18n.tr("common.battery")
           pointSize: Style.fontSizeM
           elide: Text.ElideRight
 
@@ -276,10 +298,10 @@ SmartPanel {
         }
 
         NText {
-          text: `${BatteryService.getPercentage(batteryRow.device)}%`
+          text: `${HardwareUi.batteryPercentage(batteryRow.device)}%`
           pointSize: Style.fontSizeS
           font.weight: Font.DemiBold
-          color: (BatteryService.isCharging(batteryRow.device) || BatteryService.isPluggedIn(batteryRow.device)) ? Colors.accent : Colors.onShellSecondary
+          color: (HardwareUi.isBatteryCharging(batteryRow.device) || HardwareUi.isBatteryPluggedIn(batteryRow.device)) ? Colors.accent : Colors.onShellSecondary
         }
       }
     }
@@ -298,12 +320,12 @@ SmartPanel {
           Layout.fillWidth: true
           Layout.preferredHeight: Style.progressTrackHeight
           orientation: Qt.Horizontal
-          ratio: Math.max(0, Math.min(1, BatteryService.getPercentage(batteryRow.device) / 100))
-          fillColor: (BatteryService.isCriticalBattery(batteryRow.device) || BatteryService.isLowBattery(batteryRow.device)) ? Colors.mError : Colors.accent
+          ratio: Math.max(0, Math.min(1, HardwareUi.batteryPercentage(batteryRow.device) / 100))
+          fillColor: (HardwareUi.isBatteryCritical(batteryRow.device, batteryRow.criticalThreshold) || HardwareUi.isBatteryLow(batteryRow.device, batteryRow.warningThreshold, batteryRow.criticalThreshold)) ? Colors.mError : Colors.accent
         }
 
         NText {
-          text: BatteryService.getTimeRemainingText(batteryRow.device)
+          text: HardwareUi.batteryTimeRemainingText(batteryRow.device)
           pointSize: Style.fontSizeXS
           color: Colors.onShellTertiary
         }

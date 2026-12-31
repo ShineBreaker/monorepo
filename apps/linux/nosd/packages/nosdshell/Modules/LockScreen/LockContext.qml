@@ -1,8 +1,10 @@
+import Nosd.Core 1.0
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pam
 import qs.Commons
+import qs.Services.Hardware
 import qs.Services.System
 
 Scope {
@@ -120,7 +122,7 @@ Scope {
     id: pam
     configDirectory: root.pamConfigDirectory
     config: root.pamConfig
-    user: HostService.username
+    user: HardwareUi.hostUsername(NosdCore.topic("hardware.host").data)
 
     onPamMessage: {
       Logger.i("LockContext", "PAM message:", message, "isError:", messageIsError, "responseRequired:", responseRequired);

@@ -1,0 +1,19 @@
+[workspace]
+members = [
+    "crates/nosd-protocol",
+    "crates/nosd-daemon",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+# nosdshell 是 Noctalia 的 GPL-3.0 分叉；nosd-daemon 整合了原 GPL-3.0-or-later
+# 的 nosd-helpers/nosd-theme，workspace 内新 crate 默认沿用 GPL-3.0-or-later。
+license = "GPL-3.0-or-later"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+strip = true
+codegen-units = 1

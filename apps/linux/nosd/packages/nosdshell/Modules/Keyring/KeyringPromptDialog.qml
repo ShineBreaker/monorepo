@@ -116,7 +116,7 @@ PanelWindow {
             Layout.preferredHeight: Style.dialogIconSize
             Layout.alignment: Qt.AlignTop
             imagePath: ""
-            fallbackIcon: "dialog-password"
+            fallbackIcon: "key"
             borderWidth: 0
           }
 

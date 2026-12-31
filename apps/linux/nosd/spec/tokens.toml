@@ -114,7 +114,7 @@ curve_easeout = "cubic-bezier(0, 0, 0.58, 1)"
 
 [color]
 # 默认 Deepin 静态调色板（与 Deepin.json / Colors.qml / 静态 GTK & Kvantum 主题一致）。
-# 运行时切换到其他配色方案或启用 ui.accentOverride 时，nosd-theme 通过模板注入覆盖本组色值。
+# 运行时切换到其他配色方案或启用 ui.accentOverride 时，主题渲染器通过模板注入覆盖本组色值。
 default_accent = "#2CA7F8"
 
 [color.static]

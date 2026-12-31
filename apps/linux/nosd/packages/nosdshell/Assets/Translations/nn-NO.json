@@ -440,7 +440,6 @@
       "clipboard-clear-history": "Tøm utklippsboka",
       "clipboard-delete": "Slett oppføring på utklippstavla",
       "clipboard-history-disabled": "Utklippsboka avslegen",
-      "clipboard-history-disabled-description": "Slå på utklippsboka i innstillingane eller installer cliphist",
       "clipboard-loading": "Lastar inn utklippsbok...",
       "clipboard-search-description": "Leita i utklippsboka",
       "command-description": "Køyr skalkommandoar",
@@ -638,8 +637,6 @@
       "authentication-required": "Krev autentisering",
       "bluetooth-devices-unnamed": "Einingar utan namn er ikkje viste.",
       "bluetooth-discoverable": "Ein kan finna eininga som <b>{hostName}</b> medan denne innstillingsfana er open.",
-      "bluetooth-rssi-polling-interval-label": "Spørjingsintervall",
-      "bluetooth-rssi-polling-label": "Bluetooth-dekningsspørjing",
       "hide-unnamed-devices-label": "Gøym einingar utan namn",
       "pin-instructions": "Skriv inn PIN-koden som eininga gjev deg.",
       "title": "Koplingar"
@@ -778,8 +775,6 @@
       "settings-clip-preview-label": "Slå på klippførebilete",
       "settings-clip-wrap-text-label": "Tekstbryting i utklipp",
       "settings-clipboard-history-label": "Slå på utklippsboka",
-      "settings-clipboard-watch-image-label": "Biletvaktskommando",
-      "settings-clipboard-watch-text-label": "Tekstvaktskommando",
       "settings-custom-launch-prefix-enabled-label": "Slå på eigendefinert startførefeste",
       "settings-custom-launch-prefix-label": "Eigendefinert startførefeste",
       "settings-density-label": "Tettleik",
@@ -884,58 +879,6 @@
       "types-title": "Skjermvisingshende",
       "types-volume-description": "Vis skjermvisinga med endring i utdataljodstyrke.",
       "types-volume-label": "Utdata-ljodstyrke"
-    },
-    "plugins": {
-      "auto-update": "Oppdater tillegg automatisk",
-      "available-no-plugins-label": "Ingen tilgjengelege tillegg",
-      "check-for-updates": "Leit etter oppdateringar",
-      "checking-for-updates": "Leitar etter oppdateringar...",
-      "collision-already-installed": "Dette tillegget er alt installert",
-      "collision-custom-version-exists": "Ein annan versjon frå \"{source}\" er alt installert",
-      "collision-official-version-exists": "Den ofisielle versjonen av dette tillegget er alt installert",
-      "development-disable": "Slå av utviklingsmodus for tillegget",
-      "development-enable": "Slå på utviklingsmodus for tillegget",
-      "filter-downloaded": "Nedlasta",
-      "filter-not-downloaded": "Ikkje nedlasta",
-      "filter-tags-label": "Taggar",
-      "hot-reloaded": "Lasta inn tillegg å nyo: {name}",
-      "install-error": "Kunne ikkje installera: {error}",
-      "install-success": "Installerte {plugin}",
-      "installed-no-plugins-label": "Ingen installerte tillegg",
-      "installing": "Installerer {plugin}...",
-      "open-plugin-page": "Opna tilleggsida",
-      "open-plugins-tab": "Opna tillegginnstillingar",
-      "plugin-settings-title": "{plugin}-innstillingar",
-      "refresh-refreshing": "Lastar inn tilleggslista å nyo...",
-      "refresh-tooltip": "Last inn tilgjengelege tillegg å nyo",
-      "settings-error-not-loaded": "Tillegg ikkje lasta inn",
-      "settings-saved": "Tillegginnstillingar lagra",
-      "settings-tooltip": "Tillegginnstillingar",
-      "source-custom": "Eigendefinert kjelde",
-      "sources-add-custom": "Legg til eigendefinert lager",
-      "sources-add-dialog-error": "Kunne ikkje leggja til tilleggkjelde",
-      "sources-add-dialog-name": "Lagernamn",
-      "sources-add-dialog-name-placeholder": "Mine eigne tillegg",
-      "sources-add-dialog-success": "La til tilleggkjelde",
-      "sources-add-dialog-title": "Legg til tilleggkjelde",
-      "sources-add-dialog-url": "Lageradresse",
-      "sources-remove-tooltip": "Slett tilleggkjelde",
-      "title": "Tillegg",
-      "translations-reloaded": "Lasta inn omsetjingar å nyo for {name}",
-      "uninstall-dialog-description": "Er du viss på at du vil desinstallera {plugin}? Dette slettar alt av tilleggdata.",
-      "uninstall-dialog-title": "Desinstaller tillegg",
-      "uninstall-error": "Kunne ikkje desinstallera: {error}",
-      "uninstall-success": "Desinstallerte {plugin}",
-      "uninstalling": "Desinstallerer {plugin}...",
-      "update-all": "Oppdater alle ({count})",
-      "update-all-success": "Klarte å oppdatere alle tillegga",
-      "update-available": "Ny tilleggoppdatering tilgjengeleg",
-      "update-available-plural": "Tilleggoppdateringar tilgjengelege ({count})",
-      "update-error": "Kunne ikkje oppdatera tillegg: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (krev nosDshell v{required})",
-      "update-success": "Oppdaterte {plugin} til v{version}",
-      "update-version": "v{current} → v{new}",
-      "updating": "Oppdaterer..."
     },
     "region": {
       "title": "Region"
@@ -1098,18 +1041,8 @@
       "low": "Lågt batteri",
       "low-desc": "Batterinivået er {percent} %. Du bør kopla til ladaren."
     },
-    "bluetooth": {
-      "connect-failed": "Mislukka tilkopling",
-      "disconnect-failed": "Mislukka fråkopling",
-      "discoverable-change-failed": "Kunne ikkje endra oppdagingstilstand",
-      "forget-failed": "Kunne ikkje gløyma eininga",
-      "pair-failed": "Kunne ikkje kopla til eininga",
-      "state-change-failed": "Kunne ikkje endra Bluetoothstatus"
-    },
     "clipboard": {
-      "long-text": "Lang tekst",
-      "unavailable": "Utklippsboka ikkje tilgjengeleg",
-      "unavailable-desc": "'cliphist' er ikkje installert. Du må installera han for å kunne bruka utklippsboka."
+      "long-text": "Lang tekst"
     },
     "do-not-disturb": {
       "disabled": "\"Ikkje forstyrr\" av",
@@ -1262,6 +1195,7 @@
     "thunderstorm": "Storm"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Vel frå mange ulike fargar.",
       "palette-label": "Palett",
@@ -1337,5 +1271,20 @@
       "good": "God",
       "poor": "Dåleg"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

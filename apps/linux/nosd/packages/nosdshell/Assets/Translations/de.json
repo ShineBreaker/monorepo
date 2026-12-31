@@ -456,7 +456,6 @@
       "clipboard-clear-history": "Zwischenablageverlauf löschen",
       "clipboard-delete": "Zwischenablageeintrag löschen",
       "clipboard-history-disabled": "Zwischenablageverlauf deaktiviert",
-      "clipboard-history-disabled-description": "Zwischenablageverlauf in den Einstellungen aktivieren oder cliphist installieren",
       "clipboard-loading": "Lade Zwischenablageverlauf...",
       "clipboard-search-description": "Zwischenablageverlauf durchsuchen",
       "command-description": "Shell-Befehle ausführen",
@@ -671,8 +670,6 @@
       "bluetooth-auto-connect-label": "Gekoppelte Geräte automatisch verbinden",
       "bluetooth-devices-unnamed": "Unbenannte Geräte werden nicht angezeigt.",
       "bluetooth-discoverable": "Dieses Gerät ist auffindbar als <b>{hostName}</b>, solange dieser Einstellungs-Tab geöffnet ist.",
-      "bluetooth-rssi-polling-interval-label": "Abfrageintervall",
-      "bluetooth-rssi-polling-label": "Bluetooth-Signalabfrage",
       "hide-unnamed-devices-label": "Unbenannte Geräte ausblenden",
       "pin-instructions": "Bitte geben Sie den auf Ihrem Gerät angezeigten PIN-Code ein.",
       "title": "Verbindungen"
@@ -850,8 +847,6 @@
       "settings-clip-smart-icons-label": "Intelligente Symbole aktivieren",
       "settings-clip-wrap-text-label": "Zwischenablage-Text umbrechen",
       "settings-clipboard-history-label": "Zwischenablageverlauf aktivieren",
-      "settings-clipboard-watch-image-label": "Bildüberwachungsbefehl",
-      "settings-clipboard-watch-text-label": "Textüberwachungsbefehl",
       "settings-custom-launch-prefix-enabled-label": "Benutzerdefiniertes Start-Präfix aktivieren",
       "settings-custom-launch-prefix-label": "Benutzerdefiniertes Start-Präfix",
       "settings-density-label": "Dichte",
@@ -973,59 +968,6 @@
       "types-title": "OSD-Auslöseereignisse",
       "types-volume-description": "OSD anzeigen, wenn sich die Ausgabelautstärke ändert.",
       "types-volume-label": "Ausgangslautstärke"
-    },
-    "plugins": {
-      "auto-update": "Plugins automatisch aktualisieren",
-      "available-no-plugins-label": "Keine Plugins verfügbar",
-      "check-for-updates": "Nach Updates suchen",
-      "checking-for-updates": "Prüfe auf Updates...",
-      "collision-already-installed": "Dieses Plugin ist bereits installiert",
-      "collision-custom-version-exists": "Eine benutzerdefinierte Version von \"{source}\" ist bereits installiert",
-      "collision-official-version-exists": "Die offizielle Version dieses Plugins ist bereits installiert",
-      "development-disable": "Entwicklungsmodus für dieses Plugin deaktivieren",
-      "development-enable": "Entwicklungsmodus für dieses Plugin aktivieren.",
-      "filter-downloaded": "Heruntergeladen",
-      "filter-not-downloaded": "Nicht heruntergeladen",
-      "filter-tags-label": "Schlagwörter",
-      "hot-reloaded": "Plugin neu geladen: {name}",
-      "install-error": "Installation fehlgeschlagen: {error}",
-      "install-success": "{plugin} erfolgreich installiert",
-      "installed-no-plugins-label": "Keine Plugins installiert",
-      "installing": "{plugin} wird installiert...",
-      "notify-updates": "Plugin-Update-Benachrichtigungen",
-      "open-plugin-page": "Plugin-Seite öffnen",
-      "open-plugins-tab": "Plugin-Einstellungen öffnen",
-      "plugin-settings-title": "{plugin} Einstellungen",
-      "refresh-refreshing": "Aktualisiere Plugin-Liste...",
-      "refresh-tooltip": "Verfügbare Plugins aktualisieren",
-      "settings-error-not-loaded": "Plugin nicht geladen",
-      "settings-saved": "Plugin-Einstellungen gespeichert",
-      "settings-tooltip": "Plugin-Einstellungen",
-      "source-custom": "Benutzerdefinierte Quelle",
-      "sources-add-custom": "Benutzerdefiniertes Repository hinzufügen",
-      "sources-add-dialog-error": "Fehler beim Hinzufügen der Plugin-Quelle",
-      "sources-add-dialog-name": "Repository-Name",
-      "sources-add-dialog-name-placeholder": "Meine benutzerdefinierten Plugins",
-      "sources-add-dialog-success": "Plugin-Quelle erfolgreich hinzugefügt",
-      "sources-add-dialog-title": "Plugin-Quelle hinzufügen",
-      "sources-add-dialog-url": "Repository-URL",
-      "sources-remove-tooltip": "Plugin-Quelle entfernen",
-      "title": "Plugins",
-      "translations-reloaded": "Übersetzungen neu geladen: {name}",
-      "uninstall-dialog-description": "Sind Sie sicher, dass Sie {plugin} deinstallieren möchten? Dadurch werden alle Plugin-Daten entfernt.",
-      "uninstall-dialog-title": "Plugin deinstallieren",
-      "uninstall-error": "Deinstallation fehlgeschlagen: {error}",
-      "uninstall-success": "{plugin} wurde erfolgreich deinstalliert",
-      "uninstalling": "{Plugin} wird deinstalliert...",
-      "update-all": "Alle aktualisieren ({count})",
-      "update-all-success": "Alle Plugins wurden erfolgreich aktualisiert",
-      "update-available": "Neues Plugin-Update verfügbar",
-      "update-available-plural": "Neue Plugin-Updates verfügbar ({count})",
-      "update-error": "Fehler beim Aktualisieren des Plugins: {plugin}: {error}",
-      "update-pending": "v{current} → v{new} (benötigt nosDshell v{required})",
-      "update-success": "{plugin} wurde auf v{version} aktualisiert",
-      "update-version": "v{current} → v{new}",
-      "updating": "Aktualisierung läuft..."
     },
     "region": {
       "title": "Region"
@@ -1201,18 +1143,8 @@
       "low": "Niedriger Akkustand",
       "low-desc": "Akku ist bei {percent}% — bitte das Ladegerät anschließen"
     },
-    "bluetooth": {
-      "connect-failed": "Verbindung mit dem Gerät fehlgeschlagen",
-      "disconnect-failed": "Trennen vom Gerät fehlgeschlagen",
-      "discoverable-change-failed": "Ändern des Sichtbarkeitsstatus fehlgeschlagen",
-      "forget-failed": "Entfernen des Geräts fehlgeschlagen",
-      "pair-failed": "Koppeln des Geräts fehlgeschlagen",
-      "state-change-failed": "Ändern des Bluetooth-Status fehlgeschlagen"
-    },
     "clipboard": {
-      "long-text": "Langer Text",
-      "unavailable": "Zwischenablageverlauf nicht verfügbar",
-      "unavailable-desc": "Die 'cliphist' Anwendung ist nicht installiert. Bitte installieren Sie sie, um Zwischenablageverlauf-Features zu nutzen"
+      "long-text": "Langer Text"
     },
     "custom-command-failed": {
       "description": "Befehl fehlgeschlagen: {command}\\nExit-Code: {code}",
@@ -1371,6 +1303,7 @@
     "thunderstorm": "Gewitter"
   },
   "widgets": {
+    "label-usb-drive": "USB Drive",
     "color-picker": {
       "palette-description": "Wählen Sie aus einer großen Auswahl vordefinierter Farben.",
       "palette-label": "Palette",
@@ -1468,5 +1401,20 @@
       "poor": "Schlecht",
       "weak": "Schwach"
     }
+  },
+  "usb-drive": {
+    "empty": "No removable drives detected",
+    "unavailable": "Storage service unavailable",
+    "mount": "Mount",
+    "unmount": "Unmount",
+    "eject": "Safely eject",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all",
+    "mounted-count": "{mounted} of {total} mounted",
+    "used": "{size} used",
+    "free": "{size} free",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed"
   }
 }

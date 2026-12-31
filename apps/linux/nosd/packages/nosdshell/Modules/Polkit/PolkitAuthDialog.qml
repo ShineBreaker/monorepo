@@ -181,6 +181,10 @@ PanelWindow {
             Layout.preferredHeight: Style.dialogIconSize
             Layout.alignment: Qt.AlignTop
             imagePath: (root.flow && root.flow.iconName) ? Quickshell.iconPath(root.flow.iconName) : ""
+            sourceSize: {
+              const px = Math.ceil(Style.dialogIconSize * (Screen.devicePixelRatio || 1));
+              return Qt.size(px, px);
+            }
             fallbackIcon: "lock"
             borderWidth: 0
           }

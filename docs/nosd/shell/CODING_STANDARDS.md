@@ -34,7 +34,7 @@
 
 1. `Assets/settings-default.json`
 2. `Commons/Settings.qml`
-3. 新建 `Commons/Migrations/MigrationNN.qml`，登记到 `Commons/Migrations/MigrationRegistry.qml`，并把 `Commons/Settings.qml` 的 `settingsVersion` 加一
+3. 在 `rust/crates/nosd-daemon/src/config/migrations.rs` 的 `MIGRATION_VERSIONS` 与 `apply_migration` 登记新版本迁移，并把 `LATEST_VERSION` 与 `Commons/Settings.qml` 的 `settingsVersion` 一起加一
 4. 重建设置搜索索引：`python3 Scripts/test/build-settings-search-index.py`（或 `just search-index`）
 
 用户能看到的新文字同时加翻译（见「界面文字」）。第 4 步和格式化在本机没有 hook 代劳，原因见 `AGENTS.md`「运行与校验」。
@@ -43,11 +43,11 @@
 
 设置键的三种合法状态（活跃、兼容、删除）定义在 `AGENTS.md`「业务保真」。迁移按变更类型写：
 
-- 新增键：用户配置里缺这个键时写入默认值。判断缺键读 `rawJson`，参考 `Migration75.qml`。
-- 改名或搬迁：把旧值搬到新键，再从 `rawJson` 删除旧键，参考 `Migration65.qml`。
-- 改默认值：只改仍等于旧默认值的配置，用户自己设过的值保留，参考 `Migration76.qml`。
-- 删除功能：从 `rawJson` 删除对应键，并在 `DESIGN.md` §6.1 登记移除项，参考 `Migration67.qml` 与 §6.1 的对应行。
-- 兼容数据：把值钉在 DDE 形态要求的取值上，并在 `Commons/Settings.qml` 的声明处注释原因，参考 `Migration72.qml`。
+- 新增键：用户配置里缺这个键时写入默认值。判断缺键读 `rawJson`，参考 `migrations.rs` 的 `migrate_75`。
+- 改名或搬迁：把旧值搬到新键，再从 `rawJson` 删除旧键，参考 `migrations.rs` 的 `migrate_65`。
+- 改默认值：只改仍等于旧默认值的配置，用户自己设过的值保留，参考 `migrations.rs` 的 `migrate_76`。
+- 删除功能：从 `rawJson` 删除对应键，并在 `DESIGN.md` §6.1 登记移除项，参考 `migrations.rs` 的 `migrate_67` 与 §6.1 的对应行（v86 的 `migrate_86` 同）。
+- 兼容数据：把值钉在 DDE 形态要求的取值上，并在 `Commons/Settings.qml` 的声明处注释原因，参考 `migrations.rs` 的 `migrate_72`。
 
 `Scripts/dev/check-settings-keys.py` 把这套规则固化成检查：默认值与声明必须同步，每个键必须代码里有读者（注释、迁移和生成的搜索索引不算），挂在 `lint.sh` 和 CI 里。注释里提到键名不算读者，迁移删掉的 `controlCenter.position` 就是被这条抓出来的。
 
@@ -80,6 +80,7 @@
 | `Modules/Bar/Extras/BarWidgetLoader.qml` | 加载挂件并经 `widgetProps` 向挂件注入属性（见「QML 规则」） |
 | `Modules/Bar/Extras/FashionTile.qml` | 时尚 dock 里放不下原内容的挂件共用的一格瓦片 |
 | `Commons/Settings.getWidgetSettings()` | 按屏幕、区段和序号解析挂件实例的设置 |
+| `Modules/Panels/Bluetooth/BluetoothDeviceListModel.qml` | `bluetooth.devices` 的按组过滤增量镜像 ListModel（按地址 `setProperty`/`insert`/`remove`/`move` 同步，保留委托） |
 | `Commons/AppIdMatcher.qml` | appId 归一化、驻留判定、desktop entry 解析 |
 | `Commons/SessionActions.qml` | 电源动作分发（锁定、关机、重启等） |
 | `Commons/WorkspaceQuery.js` | 筛选属于某块屏幕的工作区 |
@@ -94,7 +95,7 @@
 
 ## QML 规则
 
-- 向不受我们控制的组件注入属性时（第三方插件挂件尤其如此），先确认对方声明了该属性再赋值。`Loader.setSource` 的初始属性不做过滤，对方没有声明就会报 `Cannot assign to non-existent property`。挂件一律经 `BarWidgetLoader` 的 `widgetProps` 守卫式赋值，dock 侧的 `dockPresentation` 也走这条路（`DESIGN.md` §3.1.4）。
+- 向不同实现的挂件注入属性时，先确认对方声明了该属性再赋值。`Loader.setSource` 的初始属性不做过滤，对方没有声明就会报 `Cannot assign to non-existent property`。挂件一律经 `BarWidgetLoader` 的 `widgetProps` 守卫式赋值，dock 侧的 `dockPresentation` 也走这条路（`DESIGN.md` §3.1.4）。
 - `Item.visible` 读出的是有效可见性：自身和所有祖先都可见时才为 true。祖先一隐藏，子项读出的值就一直是 false。要判断某一项本身是否被设为隐藏，另存一个标志属性再读它，例如 `NSubTabsPane` 给页签按钮加的 `tabShown`。
 - JS 对象数组作为 `Repeater` 或 `ListView` 的 model 时会被 QVariant 包装，`modelData` 拿到的是副本，和原数组元素用 `===` 比较永远为 false。选中态和按引用查下标会静默失效（不报错，只是不高亮）。比较一律用稳定字段（`modelData.id === x.id`）；需要保存对象时，先换回原数组里的元素。
 - 同一层包装还会去掉 QObject 的生命周期跟踪。数组元素里嵌着的 QObject（`Toplevel`、`DesktopEntry`、媒体播放器、蓝牙设备这类由服务随时销毁的对象），进了 `modelData` 就变成不受 `QPointer` 保护的裸指针。对象销毁后、model 重建前，只要有绑定再读一次就是释放后使用：可能读到 null，可能读到别的对象，也可能直接段错误。条目里会带这类对象时，view 的 model 只给主键或下标（纯数据），委托里用 `owner.entries[index]` 从持有数组的 `property var` 取原 JS 元素。原数组里的 QObject 引用受跟踪：对象销毁后读到的是失效的包装（属性为 `undefined`），不会再解引用野指针，按存活列表过滤（例如 `ToplevelManager.toplevels.values.includes(t)`）就能剔除。例子见 `Modules/Dock/DockContent.qml` 的应用格。
@@ -109,7 +110,7 @@
 - 不经 `SmartPanel`、自己管理显隐的 `PanelWindow`（全屏启动器、会话菜单这类 overlay 表面），关闭时要在淡出结束后把窗口的 `visible` 置为 false。只把内容淡成透明而窗口仍映射时，这块表面看不见，却继续接收整屏的点击，独占键盘焦点时连按键也一起拿走。做法统一为：用 `NStateMachine` 建一个 closed → open → closing → closed 的生命周期，closing 态挂一个时长为淡出时长加 30 ms 的 timeout，窗口在 closing 期间保持映射，进 closed 才取消映射。例子见 `SessionMenu` 的 `lifecycle`。
 - 一组互相制约的旗标/计时器/相位字符串构成隐式状态机时，不要再往里面加第三个 bool：收敛成 `Commons/NStateMachine.qml`。规则是"一个相位、单一真源、派生投影"——`state` 是唯一可写的相位，外部要的老旗标写成 `readonly property bool foo: fsm.is("bar")` 投影，写方一律走 `transition()`。状态集只列真实相位，不列事件；`transitions` 声明合法边，非法边被拒绝并记日志而不是悄悄到达；按相位的计时（淡出后取消映射、倒计时、watchdog）写进 `timeouts`，离开相位自动撤防，取代手写的 `.stop()` 对子。`force` 自跃迁表示"重来一次"（重启计时、closeImmediately）。需要时给机器起稳定的名字（含屏幕名，`panel:xxx@eDP-1`），`state all` 快照就能读到活相位。反例同样明确：孤立的悬停/选中这类纯视觉 bool 不构成状态机，不要为它建机器。例子见 `SmartPanel` 的 `lifecycle`、`SessionMenu` 的 `lifecycle` 与 `countdown`、`OSD` 的 `lifecycle`。
 - 交给 Quickshell 组件（`IconImage` 等）的图片地址要写成 `file://` 开头的 URL。裸路径会按组件自己所在的 `qrc:` 位置解析，加载失败。仓库里的 QML 文件自己的 `Image` 不受影响，因为它们按 `file:` 位置解析。
-- 壁纸级尺寸的 `Image` 一律 `cache: false`（`Background`、`Overview`、`LockScreenBackground`、`LauncherBackground`）。`cache: true` 的语义是"无人引用后仍驻留纹理缓存"：壁纸自动化下每张显示过的壁纸都留在 QQuickPixmapCache 里不再释放，长期运行内存无界增长。多个表面共享同一张壁纸靠的是 pixmap cache 对同一 URL 的引用计数，与 cache 标志无关；重显示的代价只是一次异步重解码，持久层是 `ImageCacheService` 的磁盘缓存。小图标不受此规则约束（尺寸小、复用频繁，`cache: true` 合理）。
+- 壁纸级尺寸的 `Image` 一律 `cache: false`（`Background`、`Overview`、`LockScreenBackground`、`LauncherBackground`）。`cache: true` 的语义是"无人引用后仍驻留纹理缓存"：壁纸自动化下每张显示过的壁纸都留在 QQuickPixmapCache 里不再释放，长期运行内存无界增长。多个表面共享同一张壁纸靠的是 pixmap cache 对同一 URL 的引用计数，与 cache 标志无关；重显示的代价只是一次异步重解码，持久层是 `ImagingUi` 的磁盘缓存。小图标不受此规则约束（尺寸小、复用频繁，`cache: true` 合理）。
 
 ## 界面文字
 

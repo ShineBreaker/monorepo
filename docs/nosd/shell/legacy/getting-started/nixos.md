@@ -553,7 +553,7 @@ The complete settings reference, generated from nosDshell's `Assets/settings-def
 
 ```nix
 {
-  settingsVersion = 85;
+  settingsVersion = 87;
   bar = {
     enabled = false;
     barType = "simple";
@@ -755,8 +755,6 @@ The complete settings reference, generated from nosDshell's `Assets/settings-def
     clipboardWrapText = true;
     enableClipboardSmartIcons = true;
     enableClipboardChips = true;
-    clipboardWatchTextCommand = "wl-paste --type text --watch cliphist store";
-    clipboardWatchImageCommand = "wl-paste --type image --watch cliphist store";
     mode = "fullscreen";
     displayMode = "free";
     iconRatio = 0.5;
@@ -873,7 +871,7 @@ The complete settings reference, generated from nosDshell's `Assets/settings-def
       } {
         id = "SessionMenu";
       } {
-        id = "plugin:usb-drive-manager";
+        id = "UsbDrive";
       } {
         id = "Trash";
       } ];
@@ -905,8 +903,6 @@ The complete settings reference, generated from nosDshell's `Assets/settings-def
     };
   };
   network = {
-    bluetoothRssiPollingEnabled = false;
-    bluetoothRssiPollIntervalMs = 60000;
     networkPanelView = "wifi";
     wifiDetailsViewMode = "grid";
     ethernetDetailsViewMode = "grid";
@@ -1041,10 +1037,6 @@ The complete settings reference, generated from nosDshell's `Assets/settings-def
     startup = "";
     session = "";
     colorGeneration = "";
-  };
-  plugins = {
-    autoUpdate = false;
-    notifyUpdates = true;
   };
   idle = {
     enabled = false;

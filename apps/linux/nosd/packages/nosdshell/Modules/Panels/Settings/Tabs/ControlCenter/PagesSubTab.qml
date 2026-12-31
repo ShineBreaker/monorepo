@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Layouts
 import qs.Commons
@@ -8,6 +9,15 @@ import qs.Widgets
 
 ColumnLayout {
   id: root
+  readonly property bool hasVpnProfiles: NosdCore.topic("network.vpn").data.hasVpnProfiles === true
+  readonly property var bluetoothState: NosdCore.topic("bluetooth.state").data
+  readonly property bool bluetoothAvailable: root.bluetoothState.available === true
+
+  NosdSubscription {
+    topics: ["network.vpn", "bluetooth.state"]
+    active: true
+  }
+
   spacing: Style.marginL
   Layout.fillWidth: true
   Layout.fillHeight: true
@@ -78,9 +88,9 @@ ColumnLayout {
 
   readonly property var unavailableIds: {
     var ids = [];
-    if (!BluetoothService.bluetoothAvailable)
+    if (!root.bluetoothAvailable)
       ids.push("bluetooth");
-    if (!(VPNService.connections && Object.keys(VPNService.connections).length > 0))
+    if (!root.hasVpnProfiles)
       ids.push("vpn");
     return ids;
   }

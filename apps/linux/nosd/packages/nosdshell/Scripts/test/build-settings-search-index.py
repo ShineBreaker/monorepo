@@ -72,7 +72,6 @@ TAB_LABELS = {
     "Location": "panels.region.title",
     "Connections": "panels.connections.title",
     "Notifications": "common.notifications",
-    "Plugins": "panels.plugins.title",
     "SessionMenu": "session-menu.title",
     "System": "panels.system.title",
     "UserInterface": "panels.user-interface.title",
@@ -94,15 +93,14 @@ RE_SUBTAB_INST = re.compile(r"(\w+)\s*\{")
 # Prefixes that indicate externally-resolvable conditions (singleton services or globals).
 # Conditions referencing local variables (root., parent., model, index, etc.) are skipped.
 RESOLVABLE_PREFIXES = (
-    "CompositorService.",
+    "CompositorUi.",
     "Settings.",
     "Settings?.",
     "Quickshell.",
     "IdleService.",
-    "SystemStatService.",
+    "sysstat.",
     "SoundService.",
-    "BluetoothService.",
-    "LocationService.",
+    "WeatherUi.",
     "false",
 )
 

@@ -32,10 +32,7 @@ ColumnLayout {
 
       required property var modelData
       readonly property string screenName: modelData.name || "Unknown"
-      readonly property real compositorScale: {
-        const info = CompositorService.displayScales[screenName];
-        return (info && info.scale) ? info.scale : 1.0;
-      }
+      readonly property real compositorScale: CompositorUi.getDisplayScale(screenName)
       readonly property bool hasOverride: Settings.hasScreenOverride(screenName)
       readonly property bool overrideEnabled: Settings.isScreenOverrideEnabled(screenName)
       readonly property string effectivePosition: Settings.getTaskbarPositionForScreen(screenName)

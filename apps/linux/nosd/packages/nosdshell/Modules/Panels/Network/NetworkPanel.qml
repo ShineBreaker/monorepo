@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -13,6 +14,48 @@ import qs.Widgets
 
 SmartPanel {
   id: root
+
+  readonly property var networkState: NosdCore.topic("network.state").data
+  readonly property bool wifiEnabled: root.networkState.wifiEnabled === true
+  readonly property bool wifiAvailable: root.networkState.wifiAvailable === true
+  readonly property bool ethernetAvailable: root.networkState.ethernetAvailable === true
+  readonly property bool ethernetConnected: root.networkState.ethernetConnected === true
+  readonly property bool airplaneModeEnabled: root.networkState.airplaneModeEnabled === true
+  readonly property bool scanning: root.networkState.scanning === true
+  readonly property string lastError: root.networkState.lastError || ""
+  readonly property string connectivity: root.networkState.connectivity || "unknown"
+  readonly property int wifiCount: root.networkState.wifiCount || 0
+  readonly property var activeWifiDetails: root.networkState.activeWifiDetails ?? ({})
+  readonly property string activeWifiIf: root.networkState.activeWifiIf || ""
+  readonly property var activeEthernetDetails: root.networkState.activeEthernetDetails ?? ({})
+  readonly property string activeEthernetIf: root.networkState.activeEthernetIf || ""
+  readonly property var ethernetInterfaces: root.networkState.ethernetInterfaces ?? []
+  readonly property var sysstat: NosdCore.topic("sysstat").data
+  readonly property real rxSpeed: root.sysstat.rxSpeed || 0
+  readonly property real txSpeed: root.sysstat.txSpeed || 0
+
+  NosdSubscription {
+    topics: ["network.state", "network.wifi", "sysstat"]
+    active: root.effectivelyVisible
+  }
+
+  function currentIcon(forceEthernet) {
+    return NetworkUi.getIcon(root.networkState, root.wifiCount, forceEthernet);
+  }
+
+  function toggleEthernetInfo(ifname) {
+    if (root.activeEthernetIf !== ifname) {
+      return;
+    }
+    if (ethernetInfoExpanded) {
+      ethernetInfoExpanded = false;
+      return;
+    }
+    ethernetInfoExpanded = true;
+    NosdCore.call("network.refresh_details", {
+      kind: "ethernet"
+    });
+  }
 
   dimsBackground: false
 
@@ -35,13 +78,16 @@ SmartPanel {
     }
     if (panelViewMode === "wifi") {
       ethernetInfoExpanded = false;
-      if (NetworkService.wifiEnabled && !NetworkService.scanningActive) {
-        NetworkService.scan();
-        NetworkService.refreshActiveWifiDetails();
+      if (root.wifiEnabled && !root.scanning) {
+        NosdCore.call("network.refresh_details", {
+          kind: "wifi"
+        });
       }
     } else {
-      if (NetworkService.ethernetConnected) {
-        NetworkService.refreshActiveEthernetDetails();
+      if (root.ethernetConnected) {
+        NosdCore.call("network.refresh_details", {
+          kind: "ethernet"
+        });
       }
     }
   }
@@ -51,16 +97,16 @@ SmartPanel {
 
   onEffectivelyVisibleChanged: {
     if (effectivelyVisible) {
-      SystemStatService.registerComponent("network-panel");
-      if (NetworkService.wifiEnabled && !NetworkService.scanningActive) {
-        NetworkService.scan();
-        NetworkService.refreshActiveWifiDetails();
+      if (root.wifiEnabled && !root.scanning) {
+        NosdCore.call("network.refresh_details", {
+          kind: "wifi"
+        });
       }
-      if (NetworkService.ethernetConnected) {
-        NetworkService.refreshActiveEthernetDetails();
+      if (root.ethernetConnected) {
+        NosdCore.call("network.refresh_details", {
+          kind: "ethernet"
+        });
       }
-    } else {
-      SystemStatService.unregisterComponent("network-panel");
     }
   }
 
@@ -68,13 +114,13 @@ SmartPanel {
     // Restore last view if valid, otherwise choose what's available (prefer Wi‑Fi when both exist)
     if (Settings.data.network.networkPanelView) {
       const last = Settings.data.network.networkPanelView;
-      if (last === "ethernet" && NetworkService.ethernetAvailable) {
+      if (last === "ethernet" && root.ethernetAvailable) {
         panelViewMode = "ethernet";
       } else {
         panelViewMode = "wifi";
       }
     } else {
-      if (!NetworkService.wifiEnabled && NetworkService.ethernetAvailable) {
+      if (!root.wifiEnabled && root.ethernetAvailable) {
         panelViewMode = "ethernet";
       } else {
         panelViewMode = "wifi";
@@ -107,15 +153,15 @@ SmartPanel {
 
           NIcon {
             id: modeIcon
-            icon: panelViewMode === "wifi" ? (NetworkService.wifiEnabled ? "wifi" : "wifi-off") : (NetworkService.ethernetAvailable ? (NetworkService.ethernetConnected ? "ethernet" : "ethernet") : "ethernet-off")
+            icon: panelViewMode === "wifi" ? (root.wifiEnabled ? "wifi" : "wifi-off") : (root.ethernetAvailable ? (root.ethernetConnected ? "ethernet" : "ethernet") : "ethernet-off")
             pointSize: Style.fontSizeXL
-            color: (panelViewMode === "wifi" ? NetworkService.wifiEnabled : NetworkService.ethernetConnected) ? Colors.accent : Colors.onShellSecondary
+            color: (panelViewMode === "wifi" ? root.wifiEnabled : root.ethernetConnected) ? Colors.accent : Colors.onShellSecondary
             MouseArea {
               anchors.fill: parent
               hoverEnabled: true
               onClicked: {
                 if (panelViewMode === "wifi") {
-                  if (NetworkService.ethernetAvailable) {
+                  if (root.ethernetAvailable) {
                     panelViewMode = "ethernet";
                   } else {
                     TooltipService.show(parent, I18n.tr("wifi.panel.no-ethernet-devices"));
@@ -148,9 +194,11 @@ SmartPanel {
             id: wifiSwitch
             Layout.fillWidth: false
             visible: panelViewMode === "wifi"
-            checked: NetworkService.wifiEnabled
-            enabled: !NetworkService.airplaneModeEnabled && NetworkService.wifiAvailable
-            onToggled: checked => NetworkService.setWifiEnabled(checked)
+            checked: root.wifiEnabled
+            enabled: !root.airplaneModeEnabled && root.wifiAvailable
+            onToggled: checked => NosdCore.call("network.set_wifi_enabled", {
+                                                    enabled: checked
+                                                  })
             baseSize: Style.baseWidgetSize * 0.7
           }
         }
@@ -159,7 +207,7 @@ SmartPanel {
       // Mode switch (Wi‑Fi / Ethernet) — only when both are available
       NTabBar {
         id: modeTabBar
-        visible: NetworkService.ethernetAvailable && NetworkService.wifiAvailable
+        visible: root.ethernetAvailable && root.wifiAvailable
         margins: Style.marginS
         Layout.fillWidth: true
         Layout.leftMargin: Style.marginS
@@ -193,7 +241,7 @@ SmartPanel {
 
         // Error message
         Rectangle {
-          visible: panelViewMode === "wifi" && NetworkService.lastError.length > 0
+          visible: panelViewMode === "wifi" && root.lastError.length > 0
           Layout.fillWidth: true
           Layout.preferredHeight: errorRow.implicitHeight + Style.margin2M
           color: Qt.alpha(Colors.mError, 0.1)
@@ -214,7 +262,7 @@ SmartPanel {
             }
 
             NText {
-              text: NetworkService.lastError
+              text: root.lastError
               color: Colors.mError
               pointSize: Style.fontSizeS
               wrapMode: Text.Wrap
@@ -224,7 +272,7 @@ SmartPanel {
             NIconButton {
               icon: "close"
               baseSize: Style.baseWidgetSize * 0.6
-              onClicked: NetworkService.lastError = ""
+              onClicked: NosdCore.call("network.clear_error", {})
             }
           }
         }
@@ -252,7 +300,7 @@ SmartPanel {
             // Wi‑Fi disabled state (flat, no card)
             Item {
               id: disabledBox
-              visible: panelViewMode === "wifi" && !NetworkService.wifiEnabled
+              visible: panelViewMode === "wifi" && !root.wifiEnabled
               Layout.fillWidth: true
               Layout.preferredHeight: disabledColumn.implicitHeight + Style.margin2M
 
@@ -298,7 +346,7 @@ SmartPanel {
             // Scanning state (show when no networks and we haven't had any yet)
             Item {
               id: scanningBox
-              visible: panelViewMode === "wifi" && NetworkService.wifiEnabled && Object.keys(NetworkService.networks).length === 0 && NetworkService.scanningActive
+              visible: panelViewMode === "wifi" && root.wifiEnabled && root.wifiCount === 0 && root.scanning
               Layout.fillWidth: true
               Layout.preferredHeight: scanningColumn.implicitHeight + Style.margin2M
 
@@ -335,7 +383,7 @@ SmartPanel {
             // Empty state when no networks (only show after we've had networks before, meaning a real empty result)
             Item {
               id: emptyBox
-              visible: panelViewMode === "wifi" && NetworkService.wifiEnabled && Object.keys(NetworkService.networks).length === 0 && !NetworkService.scanningActive
+              visible: panelViewMode === "wifi" && root.wifiEnabled && root.wifiCount === 0 && !root.scanning
               Layout.fillWidth: true
               Layout.preferredHeight: emptyColumn.implicitHeight + Style.margin2M
 
@@ -372,8 +420,8 @@ SmartPanel {
             // Networks list container (Wi‑Fi)
             ColumnLayout {
               id: networksList
-              visible: panelViewMode === "wifi" && NetworkService.wifiEnabled && Object.keys(NetworkService.networks).length > 0
-              width: parent.width
+              visible: panelViewMode === "wifi" && root.wifiEnabled && root.wifiCount > 0
+              Layout.fillWidth: true
               spacing: Style.marginM
 
               WifiPrefs.WifiSubTab {
@@ -399,7 +447,7 @@ SmartPanel {
                 NPanelSection {
                   text: I18n.tr("wifi.panel.available-interfaces")
                   Layout.fillWidth: true
-                  visible: (NetworkService.ethernetInterfaces && NetworkService.ethernetInterfaces.length > 0)
+                  visible: root.ethernetInterfaces.length > 0
                 }
 
                 // Empty state when no Ethernet devices
@@ -409,7 +457,7 @@ SmartPanel {
                   Layout.fillWidth: true
                   Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
                   Layout.preferredHeight: emptyEthColumn.implicitHeight + Style.margin2M
-                  visible: !(NetworkService.ethernetInterfaces && NetworkService.ethernetInterfaces.length > 0)
+                  visible: root.ethernetInterfaces.length === 0
                   spacing: Style.marginL
 
                   Item {
@@ -438,12 +486,12 @@ SmartPanel {
                 // Interfaces list
                 ColumnLayout {
                   id: ethIfacesList
-                  visible: NetworkService.ethernetInterfaces && NetworkService.ethernetInterfaces.length > 0
+                  visible: root.ethernetInterfaces.length > 0
                   width: parent.width
                   spacing: Style.marginXS
 
                   Repeater {
-                    model: NetworkService.ethernetInterfaces || []
+                    model: root.ethernetInterfaces
                     delegate: NBox {
                       id: ethItem
 
@@ -476,7 +524,7 @@ SmartPanel {
                           NIcon {
                             Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                             horizontalAlignment: Text.AlignLeft
-                            icon: NetworkService.getIcon(true)
+                            icon: root.currentIcon(true)
                             pointSize: Style.fontSizeXXL
                             color: ethItem.getContentColors()[1]
                           }
@@ -502,7 +550,7 @@ SmartPanel {
                               NText {
                                 text: {
                                   if (modelData.connected) {
-                                    switch (NetworkService.networkConnectivity) {
+                                    switch (root.connectivity) {
                                     case "full":
                                       return I18n.tr("common.connected");
                                     case "limited":
@@ -511,7 +559,7 @@ SmartPanel {
                                     case "portal":
                                       return I18n.tr("wifi.panel.action-required");
                                     default:
-                                      return NetworkService.networkConnectivity;
+                                      return root.connectivity;
                                     }
                                   }
                                   return I18n.tr("common.disconnected");
@@ -522,42 +570,42 @@ SmartPanel {
 
                               // Network speed indicators (visible when connected and speed > 0)
                               RowLayout {
-                                visible: (modelData.connected && NetworkService.networkConnectivity === "full") && (SystemStatService.rxSpeed > 0 || SystemStatService.txSpeed > 0)
+                                visible: (modelData.connected && root.connectivity === "full") && (root.rxSpeed > 0 || root.txSpeed > 0)
                                 spacing: Style.marginXXS
                                 Layout.leftMargin: Style.marginXS
                                 Layout.fillWidth: false
 
                                 NIcon {
-                                  visible: SystemStatService.rxSpeed > 0
+                                  visible: root.rxSpeed > 0
                                   icon: "arrow-down"
                                   pointSize: Style.fontSizeXXS
                                   color: Qt.alpha(ethItem.getContentColors()[1], Style.opacityHeavy)
                                 }
 
                                 NText {
-                                  visible: SystemStatService.rxSpeed > 0
-                                  text: SystemStatService.formatSpeed(SystemStatService.rxSpeed)
+                                  visible: root.rxSpeed > 0
+                                  text: SysStatUi.formatSpeed(root.rxSpeed)
                                   pointSize: Style.fontSizeXXS
                                   color: Qt.alpha(ethItem.getContentColors()[1], Style.opacityHeavy)
                                   elide: Text.ElideNone
                                 }
 
                                 Item {
-                                  visible: SystemStatService.rxSpeed > 0 && SystemStatService.txSpeed > 0
+                                  visible: root.rxSpeed > 0 && root.txSpeed > 0
                                   width: Style.marginXS
                                   height: 1
                                 }
 
                                 NIcon {
-                                  visible: SystemStatService.txSpeed > 0
+                                  visible: root.txSpeed > 0
                                   icon: "arrow-up"
                                   pointSize: Style.fontSizeXXS
                                   color: Qt.alpha(ethItem.getContentColors()[1], Style.opacityHeavy)
                                 }
 
                                 NText {
-                                  visible: SystemStatService.txSpeed > 0
-                                  text: SystemStatService.formatSpeed(SystemStatService.txSpeed)
+                                  visible: root.txSpeed > 0
+                                  text: SysStatUi.formatSpeed(root.txSpeed)
                                   pointSize: Style.fontSizeXXS
                                   color: Qt.alpha(ethItem.getContentColors()[1], Style.opacityHeavy)
                                   elide: Text.ElideNone
@@ -576,43 +624,21 @@ SmartPanel {
                             colorBorder: "transparent"
                             colorBorderHover: "transparent"
                             enabled: true
-                            visible: NetworkService.ethernetConnected
-                            onClicked: {
-                              if (NetworkService.activeEthernetIf === modelData.ifname && ethernetInfoExpanded) {
-                                ethernetInfoExpanded = false;
-                                return;
-                              }
-                              if (NetworkService.activeEthernetIf !== modelData.ifname) {
-                                NetworkService.activeEthernetIf = modelData.ifname;
-                                NetworkService.activeEthernetDetailsTimestamp = 0;
-                              }
-                              ethernetInfoExpanded = true;
-                              NetworkService.refreshActiveEthernetDetails();
-                            }
+                            visible: root.ethernetConnected
+                            onClicked: root.toggleEthernetInfo(modelData.ifname)
                           }
                         }
 
                         // Click handling without anchors in a Layout-managed item
                         TapHandler {
                           target: ethHeaderRow
-                          onTapped: {
-                            if (NetworkService.activeEthernetIf === modelData.ifname && ethernetInfoExpanded) {
-                              ethernetInfoExpanded = false;
-                              return;
-                            }
-                            if (NetworkService.activeEthernetIf !== modelData.ifname) {
-                              NetworkService.activeEthernetIf = modelData.ifname;
-                              NetworkService.activeEthernetDetailsTimestamp = 0;
-                            }
-                            ethernetInfoExpanded = true;
-                            NetworkService.refreshActiveEthernetDetails();
-                          }
+                          onTapped: root.toggleEthernetInfo(modelData.ifname)
                         }
 
                         // Inline Ethernet details
                         Rectangle {
                           id: ethInfoInline
-                          visible: ethernetInfoExpanded && NetworkService.activeEthernetIf === modelData.ifname
+                          visible: ethernetInfoExpanded && root.activeEthernetIf === modelData.ifname
                           Layout.fillWidth: true
                           color: Colors.overlay("field")
                           radius: Style.radiusItem
@@ -672,7 +698,7 @@ SmartPanel {
                                 }
                               }
                               NText {
-                                text: (NetworkService.activeEthernetDetails.ifname && NetworkService.activeEthernetDetails.ifname.length > 0) ? NetworkService.activeEthernetDetails.ifname : (NetworkService.activeEthernetIf || "-")
+                                text: (root.activeEthernetDetails.ifname && root.activeEthernetDetails.ifname.length > 0) ? root.activeEthernetDetails.ifname : (root.activeEthernetIf || "-")
                                 pointSize: Style.fontSizeXS
                                 color: Colors.onShell
                                 Layout.fillWidth: true
@@ -686,15 +712,17 @@ SmartPanel {
                                 MouseArea {
                                   anchors.fill: parent
                                   // Guard against undefined by normalizing to empty strings
-                                  enabled: ((NetworkService.activeEthernetDetails.ifname || "").length > 0) || ((NetworkService.activeEthernetIf || "").length > 0)
+                                  enabled: ((root.activeEthernetDetails.ifname || "").length > 0) || ((root.activeEthernetIf || "").length > 0)
                                   hoverEnabled: true
                                   cursorShape: Qt.PointingHandCursor
                                   onEntered: TooltipService.show(parent, I18n.tr("tooltips.copy-address"))
                                   onExited: TooltipService.hide()
                                   onClicked: {
-                                    const value = (NetworkService.activeEthernetDetails.ifname && NetworkService.activeEthernetDetails.ifname.length > 0) ? NetworkService.activeEthernetDetails.ifname : (NetworkService.activeEthernetIf || "");
+                                    const value = (root.activeEthernetDetails.ifname && root.activeEthernetDetails.ifname.length > 0) ? root.activeEthernetDetails.ifname : (root.activeEthernetIf || "");
                                     if (value.length > 0) {
-                                      Quickshell.execDetached(["wl-copy", value]);
+                                      NosdCore.call("clipboard.copy_text", {
+                                        "text": value
+                                      });
                                       ToastService.showNotice(I18n.tr("common.ethernet"), I18n.tr("common.copied-to-clipboard"), "ethernet");
                                     }
                                   }
@@ -720,7 +748,7 @@ SmartPanel {
                                 }
                               }
                               NText {
-                                text: NetworkService.activeEthernetDetails.hwAddr || "-"
+                                text: root.activeEthernetDetails.hwAddr || "-"
                                 pointSize: Style.fontSizeXS
                                 color: Colors.onShell
                                 Layout.fillWidth: true
@@ -732,15 +760,17 @@ SmartPanel {
 
                                 MouseArea {
                                   anchors.fill: parent
-                                  enabled: (NetworkService.activeEthernetDetails.hwAddr || "").length > 0
+                                  enabled: (root.activeEthernetDetails.hwAddr || "").length > 0
                                   hoverEnabled: true
                                   cursorShape: Qt.PointingHandCursor
                                   onEntered: TooltipService.show(parent, I18n.tr("tooltips.copy-address"))
                                   onExited: TooltipService.hide()
                                   onClicked: {
-                                    const value = NetworkService.activeEthernetDetails.hwAddr || "";
+                                    const value = root.activeEthernetDetails.hwAddr || "";
                                     if (value.length > 0) {
-                                      Quickshell.execDetached(["wl-copy", value]);
+                                      NosdCore.call("clipboard.copy_text", {
+                                        "text": value
+                                      });
                                       ToastService.showNotice(I18n.tr("common.ethernet"), I18n.tr("common.copied-to-clipboard"), "ethernet");
                                     }
                                   }
@@ -766,7 +796,7 @@ SmartPanel {
                                 }
                               }
                               NText {
-                                text: (NetworkService.activeEthernetDetails.speed && NetworkService.activeEthernetDetails.speed.length > 0) ? NetworkService.activeEthernetDetails.speed : "-"
+                                text: (root.activeEthernetDetails.speed && root.activeEthernetDetails.speed.length > 0) ? root.activeEthernetDetails.speed : "-"
                                 pointSize: Style.fontSizeXS
                                 color: Colors.onShell
                                 Layout.fillWidth: true
@@ -800,7 +830,7 @@ SmartPanel {
                                 }
                               }
                               NText {
-                                text: root.ipVersion === 4 ? (NetworkService.activeEthernetDetails.ipv4 || "-") : ((NetworkService.activeEthernetDetails.ipv6 || []).join(", ") || "-")
+                                text: root.ipVersion === 4 ? (root.activeEthernetDetails.ipv4 || "-") : ((root.activeEthernetDetails.ipv6 || []).join(", ") || "-")
                                 pointSize: Style.fontSizeXS
                                 color: Colors.onShell
                                 Layout.fillWidth: true
@@ -813,15 +843,17 @@ SmartPanel {
                                 // Click-to-copy Ethernet IP address
                                 MouseArea {
                                   anchors.fill: parent
-                                  enabled: root.ipVersion === 4 ? (NetworkService.activeEthernetDetails.ipv4 || "").length > 0 : (NetworkService.activeEthernetDetails.ipv6 || []).length > 0
+                                  enabled: root.ipVersion === 4 ? (root.activeEthernetDetails.ipv4 || "").length > 0 : (root.activeEthernetDetails.ipv6 || []).length > 0
                                   hoverEnabled: true
                                   cursorShape: Qt.PointingHandCursor
                                   onEntered: TooltipService.show(parent, I18n.tr("tooltips.copy-address"))
                                   onExited: TooltipService.hide()
                                   onClicked: {
-                                    const value = root.ipVersion === 4 ? (NetworkService.activeEthernetDetails.ipv4 || "") : ((NetworkService.activeEthernetDetails.ipv6 || []).join(", ") || "");
+                                    const value = root.ipVersion === 4 ? (root.activeEthernetDetails.ipv4 || "") : ((root.activeEthernetDetails.ipv6 || []).join(", ") || "");
                                     if (value.length > 0) {
-                                      Quickshell.execDetached(["wl-copy", value]);
+                                      NosdCore.call("clipboard.copy_text", {
+                                        "text": value
+                                      });
                                       ToastService.showNotice(I18n.tr("common.ethernet"), I18n.tr("common.copied-to-clipboard"), "ethernet");
                                     }
                                   }
@@ -851,7 +883,7 @@ SmartPanel {
                                 }
                               }
                               NText {
-                                text: root.ipVersion === 4 ? ((NetworkService.activeEthernetDetails.dns4 || []).join(", ") || "-") : ((NetworkService.activeEthernetDetails.dns6 || []).join(", ") || "-")
+                                text: root.ipVersion === 4 ? ((root.activeEthernetDetails.dns4 || []).join(", ") || "-") : ((root.activeEthernetDetails.dns6 || []).join(", ") || "-")
                                 pointSize: Style.fontSizeXS
                                 color: Colors.onShell
                                 Layout.fillWidth: true
@@ -864,15 +896,17 @@ SmartPanel {
                                 // Click-to-copy Ethernet DNS
                                 MouseArea {
                                   anchors.fill: parent
-                                  enabled: root.ipVersion === 4 ? (NetworkService.activeEthernetDetails.dns4 || []).length > 0 : (NetworkService.activeEthernetDetails.dns6 || []).length > 0
+                                  enabled: root.ipVersion === 4 ? (root.activeEthernetDetails.dns4 || []).length > 0 : (root.activeEthernetDetails.dns6 || []).length > 0
                                   hoverEnabled: true
                                   cursorShape: Qt.PointingHandCursor
                                   onEntered: TooltipService.show(parent, I18n.tr("tooltips.copy-address"))
                                   onExited: TooltipService.hide()
                                   onClicked: {
-                                    const value = root.ipVersion === 4 ? ((NetworkService.activeEthernetDetails.dns4 || []).join(", ") || "") : ((NetworkService.activeEthernetDetails.dns6 || []).join(", ") || "");
+                                    const value = root.ipVersion === 4 ? ((root.activeEthernetDetails.dns4 || []).join(", ") || "") : ((root.activeEthernetDetails.dns6 || []).join(", ") || "");
                                     if (value.length > 0) {
-                                      Quickshell.execDetached(["wl-copy", value]);
+                                      NosdCore.call("clipboard.copy_text", {
+                                        "text": value
+                                      });
                                       ToastService.showNotice(I18n.tr("common.ethernet"), I18n.tr("common.copied-to-clipboard"), "ethernet");
                                     }
                                   }
@@ -902,7 +936,7 @@ SmartPanel {
                                 }
                               }
                               NText {
-                                text: root.ipVersion === 4 ? (NetworkService.activeEthernetDetails.gateway4 || "-") : ((NetworkService.activeEthernetDetails.gateway6 || []).join(", ") || "-")
+                                text: root.ipVersion === 4 ? (root.activeEthernetDetails.gateway4 || "-") : ((root.activeEthernetDetails.gateway6 || []).join(", ") || "-")
                                 pointSize: Style.fontSizeXS
                                 color: Colors.onShell
                                 Layout.fillWidth: true
@@ -915,15 +949,17 @@ SmartPanel {
                                 // Click-to-copy Ethernet Gateway
                                 MouseArea {
                                   anchors.fill: parent
-                                  enabled: root.ipVersion === 4 ? (NetworkService.activeEthernetDetails.gateway4 || "").length > 0 : (NetworkService.activeEthernetDetails.gateway6 || []).length > 0
+                                  enabled: root.ipVersion === 4 ? (root.activeEthernetDetails.gateway4 || "").length > 0 : (root.activeEthernetDetails.gateway6 || []).length > 0
                                   hoverEnabled: true
                                   cursorShape: Qt.PointingHandCursor
                                   onEntered: TooltipService.show(parent, I18n.tr("tooltips.copy-address"))
                                   onExited: TooltipService.hide()
                                   onClicked: {
-                                    const value = root.ipVersion === 4 ? (NetworkService.activeEthernetDetails.gateway4 || "") : ((NetworkService.activeEthernetDetails.gateway6 || []).join(", ") || "");
+                                    const value = root.ipVersion === 4 ? (root.activeEthernetDetails.gateway4 || "") : ((root.activeEthernetDetails.gateway6 || []).join(", ") || "");
                                     if (value.length > 0) {
-                                      Quickshell.execDetached(["wl-copy", value]);
+                                      NosdCore.call("clipboard.copy_text", {
+                                        "text": value
+                                      });
                                       ToastService.showNotice(I18n.tr("common.ethernet"), I18n.tr("common.copied-to-clipboard"), "ethernet");
                                     }
                                   }

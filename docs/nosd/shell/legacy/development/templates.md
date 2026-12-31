@@ -41,7 +41,7 @@ For complete template syntax documentation (colors, formats, filters, blocks), s
 
 ## Step 2: Register the Template
 
-Open **`Services/Theming/TemplateRegistry.qml`** and add your template.
+Open **`Services/Theming/ThemeCatalog.qml`** and add your template.
 
 ### For Terminal Emulators
 

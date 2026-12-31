@@ -1,3 +1,4 @@
+import Nosd.Core 1.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -18,7 +19,18 @@ Rectangle {
 
   // Internal state
   readonly property var now: Time.now
-  readonly property bool weatherReady: Settings.data.location.weatherEnabled && (LocationService.data.weather !== null)
+  readonly property var weatherState: NosdCore.topic("weather.state").data
+  readonly property bool locationConfigured: Settings.data.location.name !== "" || Settings.data.location.autoLocate
+  readonly property var weatherData: {
+    const w = root.weatherState.weather;
+    return (w !== undefined && w !== null) ? w : null;
+  }
+  readonly property bool weatherReady: Settings.data.location.weatherEnabled && root.weatherData !== null
+
+  NosdSubscription {
+    topics: ["weather.state"]
+    active: root.visible
+  }
 
   // Expose current month/year for potential synchronization with CalendarMonthCard
   readonly property int currentMonth: now.getMonth()
@@ -82,7 +94,7 @@ Rectangle {
             text: {
               if (!Settings.data.location.weatherEnabled)
                 return "";
-              if (!LocationService.locationConfigured)
+              if (!root.locationConfigured)
                 return I18n.tr("common.weather-no-location");
               if (!root.weatherReady)
                 return I18n.tr("common.weather-loading");
@@ -98,7 +110,7 @@ Rectangle {
           }
 
           NText {
-            text: root.weatherReady && !Settings.data.location.hideWeatherTimezone ? `${Settings.data.location.hideWeatherCityName ? "" : " "}(${LocationService.data.weather.timezone_abbreviation})` : ""
+            text: root.weatherReady && !Settings.data.location.hideWeatherTimezone ? `${Settings.data.location.hideWeatherCityName ? "" : " "}(${root.weatherData.timezone_abbreviation})` : ""
             pointSize: Style.fontSizeXS
             color: Qt.alpha(Colors.mOnPrimary, 0.7)
           }

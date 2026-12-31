@@ -28,7 +28,13 @@
 #   "suspendTimeout":0,"fadeDuration":1}} — exits non-zero if screenOff fires
 #   while inhibited, or never fires after the inhibitor is released.
 #   dark-mode-system is off the default set too: it needs NOSD_FAKE_PORTAL=1
-#   to fake the xdg desktop portal's colour-scheme response.
+#   to fake the xdg desktop portal's colour-scheme response and a seed with
+#   {"colorSchemes":{"schedulingMode":"system"}} so DarkModeService reads
+#   and watches the portal; see the scene comment for a ready command.
+#   notification-cache is off the default set (own history seed): it seeds
+#   history rows that share one cached notification PNG, and cc-notif-groups
+#   clicks clear-all, which would wipe them before the scene ran. Run it on its
+#   own:  ./verify.sh <run> --scenes notification-cache
 #   plus settings-tab scenes (open the settings panel on a specific tab,
 #   names follow the openTab alias map in ControlCenterModules.qml):
 #   settings-general, settings-userinterface, settings-audio,
@@ -36,7 +42,7 @@
 #   settings-wallpaper, settings-notifications, settings-osd,
 #   settings-about, settings-advanced, settings-connections, settings-controlcenter, 
 #   settings-desktopwidgets, settings-display, settings-hooks, settings-idle,
-#   settings-lockscreen, settings-plugins, settings-sessionmenu,
+#   settings-lockscreen, settings-sessionmenu,
 #   settings-system, settings-systemmonitor
 #   (tab names per IPCService _settingsTabMap; settings openTab <tab>)
 #   settings-subpage is off the default set (needs its own seed — see the
@@ -53,7 +59,7 @@
 #   lockScreen, brightness, monitors, darkMode, nightLight, colorScheme,
 #   volume, sessionMenu, controlCenter, dock, wallpaper, wifi, network,
 #   bluetooth, airplaneMode, battery, powerProfile, media, state,
-#   desktopWidgets, location, systemMonitor, plugin
+#   desktopWidgets, location, systemMonitor
 #
 # Runs under the nosDshell fork by default because the shell imports the
 # fork-only `Quickshell.Services.Keyring` module. Set QS_PKG=quickshell for an
@@ -77,7 +83,8 @@
 #   NOSD_AUTOSTART_AUTH=1    seed general.autoStartAuth=true
 #   NOSD_FAKE_PORTAL=1       dark-mode-system scene: fake the xdg desktop
 #                            portal response so the colour-scheme setting can
-#                            flip without a real portal
+#                            flip without a real portal (pair with a
+#                            schedulingMode=system seed, see the scene)
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -128,19 +135,25 @@ export XDG_CACHE_HOME="$WORK/cache"
 export XDG_STATE_HOME="$WORK/state"
 export XDG_DATA_HOME="$WORK/data"
 export XDG_RUNTIME_DIR="$WORK/runtime"
+# IPC 路径不能超过 107 字节。长目录使用私有短路径；不复用其他会话的 runtime。
+if [ "$(printf %s "$XDG_RUNTIME_DIR/quickshell/by-id/000000000/ipc.sock" | wc -c)" -ge 108 ]; then
+  SHORT_RUNTIME=$(mktemp -d /tmp/nosd-verify.XXXXXXXX) || exit 1
+  export XDG_RUNTIME_DIR="$SHORT_RUNTIME"
+  trap 'if ! mountpoint -q "$SHORT_RUNTIME/doc"; then rm -rf -- "$SHORT_RUNTIME"; fi' EXIT
+fi
 export NOSD_CONFIG_DIR="$WORK/config/nosdshell/"
 export NOSD_CACHE_DIR="$WORK/cache/nosdshell/"
 mkdir -p "$NOSD_CONFIG_DIR" "$NOSD_CACHE_DIR"
 
-# Prefer this checkout's helpers over whatever is installed: the shell
-# resolves `nosd-helpers` via PATH first, and verify must exercise the
-# working tree's daemon — an installed binary may predate CLI additions
-# (e.g. `portal scheduler`), which would silently no-op the flag writes
-# dark-mode-flag asserts. Same release-then-debug order as the vinput
+# Prefer this checkout's nosd-daemon over whatever is installed: the shell
+# resolves helper subcommands through `nosd-daemon` on PATH first, and verify
+# must exercise the working tree's daemon — an installed binary may predate CLI
+# additions (e.g. `portal scheduler`), which would silently no-op the flag
+# writes dark-mode-flag asserts. Same release-then-debug order as the vinput
 # scenes below.
 for _b in release debug; do
-  if [ -x "$REPO/tools/nosd-helpers/target/$_b/nosd-helpers" ]; then
-    export PATH="$REPO/tools/nosd-helpers/target/$_b:$PATH"
+  if [ -x "$REPO/rust/target/$_b/nosd-daemon" ]; then
+    export PATH="$REPO/rust/target/$_b:$PATH"
     break
   fi
 done
@@ -184,7 +197,7 @@ output * resolution 1920x1080 position 0 0
 output * bg #1d2430 solid_color
 EOF
 
-PKGS="${QS_PKG:-quickshell-nosd-git} sway grim dbus imagemagick libnotify pipewire wireplumber
+PKGS="${QS_PKG:-quickshell-nosd-git} nosd-daemon nosd-qml-bridge sway grim dbus imagemagick libnotify pipewire wireplumber
 font-google-noto font-google-noto-sans-cjk papirus-icon-theme adwaita-icon-theme
 qtwayland qtmultimedia qt5compat qtimageformats python python-dbus python-pygobject python-pillow foot
 coreutils findutils grep gawk procps"
@@ -195,6 +208,18 @@ cat > "$INNER" <<'INNEREOF'
 #!/usr/bin/env bash
 set -uo pipefail
 cd "$WORK"
+
+# 在 guix shell 内部（它会重排 PATH/QML_IMPORT_PATH）优先使用本检出的
+# nosd-daemon 和 bridge 插件，避免测到旧构建的 Guix 包。
+for _b in release debug; do
+  if [ -x "$REPO/rust/target/$_b/nosd-daemon" ]; then
+    export PATH="$REPO/rust/target/$_b:$PATH"
+    break
+  fi
+done
+if [ -f "$REPO/bridge/build/qml/Nosd/Core/libnosd_core_plugin.so" ]; then
+  export QML_IMPORT_PATH="$REPO/bridge/build/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+fi
 
 SCENES_ORDER="idle taskbar launcher launcher-search launcher-category launcher-mini launcher-dismiss launcher-modeswap launcher-handoff
 control-center cc-switch cc-page cc-slider cc-notifications cc-notif-focus cc-notif-groups cc-quick-wifi
@@ -207,7 +232,7 @@ settings-general settings-userinterface settings-audio settings-colorscheme
 settings-dock settings-launcher settings-wallpaper settings-notifications
 settings-osd settings-about settings-advanced settings-connections
 settings-controlcenter settings-desktopwidgets settings-display settings-hooks
-settings-idle settings-lockscreen settings-plugins settings-sessionmenu
+settings-idle settings-lockscreen settings-sessionmenu
 settings-system settings-systemmonitor notification-actions notification-icon notification-long notification-resave osd-overdrive toast \
 wallpaper wallpaper-panel dock dock-menu dock-submenu dock-widget-menu bar-widget-menu notification-shadow dark-mode-flag settings-tree lockscreen"
 if [ -n "$SCENES_ARG" ]; then
@@ -223,7 +248,7 @@ if [ -n "$SCENES_ARG" ]; then
   # pass any requested ones through in the order given.
   for s in $WANTED; do
     case "$s" in
-      settings-*/*|settings-scroll-*|settings-themeswitch|settings-search|settings-combo|settings-combo-scheme|settings-subpage|settings-templates|settings-reset|dock-fullscreen|dock-battery-wheel|dock-context-menu|dock-widget-settings|taskbar-settings-write|taskbar-add-widgets|efficient-taskbar|fashion-dock|dark-mode-system|idle-inhibit|usb-panel|motion-*) [[ " $SELECTED " == *" $s "* ]] || SELECTED="$SELECTED $s" ;;
+      settings-*/*|settings-scroll-*|settings-themeswitch|settings-search|settings-combo|settings-combo-scheme|settings-subpage|settings-templates|settings-reset|dock-fullscreen|dock-battery-wheel|dock-context-menu|dock-widget-settings|taskbar-settings-write|taskbar-add-widgets|efficient-taskbar|fashion-dock|dark-mode-system|idle-inhibit|usb-panel|notification-cache|motion-*) [[ " $SELECTED " == *" $s "* ]] || SELECTED="$SELECTED $s" ;;
     esac
   done
 else
@@ -319,7 +344,7 @@ open(os.environ["NOSD_CACHE_DIR"].rstrip("/")+"/shell-state.json","w").write(
               "notificationsState":{"lastSeenTs":0}}))
 PYEOF
 
-# Seed the wallpaper directory before the shell starts — WallpaperService
+# Seed the wallpaper directory before the shell starts — WallpaperUi
 # scans once at startup, so files added mid-run are invisible to the strip.
 # Unique hues per index so a strip scroll is visible as a positional change.
 mkdir -p "$WORK/home/Pictures/Wallpapers"
@@ -332,67 +357,41 @@ for i in range(1, 15):
 PYEOF
 cp "$REPO/Assets/Wallpaper/deepin15-desktop.jpg" "$WORK/home/Pictures/Wallpapers/deepin15-desktop.jpg" 2>/dev/null || true
 
-# Plugin fixture for the settings-reset scene. PluginRegistry scans the plugin
-# dir once at startup, so the manifest/settings must exist before qs launches.
-# The seeded settings.json carries non-default values plus a stale key — the
-# reset must restore manifest.metadata.defaultSettings and drop the stale key.
-case " $SELECTED " in
-  *" settings-reset "*)
-    PDIR="$NOSD_CONFIG_DIR/plugins/testreset"
-    mkdir -p "$PDIR"
-    cat > "$PDIR/manifest.json" <<'PLUGINEOF'
-{"id":"testreset","name":"TestReset","version":"1.0.0","author":"verify","description":"reset fixture","entryPoints":{"settings":"Settings.qml"},"metadata":{"defaultSettings":{"accent":"red","level":1,"notes":"default-note"}}}
-PLUGINEOF
-    cat > "$PDIR/Settings.qml" <<'PLUGINEOF'
-import QtQuick
-Item {
-  property var pluginApi
-  implicitWidth: 420
-  implicitHeight: 40
-  function saveSettings() { pluginApi.saveSettings() }
-  Text {
-    color: "white"
-    text: "accent=" + (pluginApi.pluginSettings.accent || "?") + " level=" + pluginApi.pluginSettings.level
-  }
-}
-PLUGINEOF
-    cat > "$PDIR/settings.json" <<'PLUGINEOF'
-{"accent":"blue","level":9,"notes":"user-changed","staleKey":"x"}
-PLUGINEOF
-    cat > "$NOSD_CONFIG_DIR/plugins.json" <<'PLUGINEOF'
-{"version":2,"states":{"testreset":{"enabled":true,"sourceUrl":""}},"sources":[]}
-PLUGINEOF
-    ;;
-  # Bundled usb-drive-manager: force its dock widget visible with zero USB
-  # devices so the scene can click it and shoot the empty-state panel. The
-  # plugin ships builtin+enabled; only the widget's hideWhenEmpty must flip.
-  *" usb-panel "*)
-    mkdir -p "$NOSD_CONFIG_DIR/plugins/usb-drive-manager"
-    cat > "$NOSD_CONFIG_DIR/plugins/usb-drive-manager/settings.json" <<'PLUGINEOF'
-{"hideWhenEmpty":false}
-PLUGINEOF
-    ;;
-esac
-
 dbus-run-session -- bash <<'DBUSEOF'
 set -uo pipefail
 
 # Scrub compositor-detection env inherited from the invoking session: a stray
-# NIRI_SOCKET/HYPRLAND signature makes CompositorService connect to the user's
+# NIRI_SOCKET/HYPRLAND signature makes nosd-daemon connect to the user's
 # real compositor and leak its windows into "isolated" shots.
 unset NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE LABWC_PID
 export XDG_CURRENT_DESKTOP=sway
 
 SWAY_PID=""; QS_PID=""; PW_PID=""; WP_PID=""
 FOOT_PIDS=""; FPORTAL_PID=""; VHOLD_PID=""
+NOTIF_SRC_DIR=""
+LOCK_SCENE=0
 cleanup() {
-  [ -n "$QS_PID" ]   && { qs -p "$REPO" kill 2>/dev/null; kill "$QS_PID" 2>/dev/null; }
+  # 锁屏场景在最后。结束整个私有会话，不向锁屏客户端发送退出或解锁指令。
+  if [ "$LOCK_SCENE" = 1 ] && [ -n "$SWAY_PID" ]; then
+    kill "$SWAY_PID" 2>/dev/null || true
+    wait "$SWAY_PID" 2>/dev/null || true
+    SWAY_PID=""
+  elif [ -n "$QS_PID" ]; then
+    qs -p "$REPO" kill 2>/dev/null || kill "$QS_PID" 2>/dev/null
+  fi
+  if [ -n "$QS_PID" ]; then
+    for _ in {1..40}; do kill -0 "$QS_PID" 2>/dev/null || break; sleep 0.05; done
+    kill "$QS_PID" 2>/dev/null || true
+    wait "$QS_PID" 2>/dev/null || true
+  fi
   [ -n "$VHOLD_PID" ] && kill "$VHOLD_PID" 2>/dev/null
   [ -n "$WP_PID" ]   && kill "$WP_PID" 2>/dev/null
   [ -n "$PW_PID" ]   && kill "$PW_PID" 2>/dev/null
   [ -n "$SWAY_PID" ] && { swaymsg exit 2>/dev/null; kill "$SWAY_PID" 2>/dev/null; }
   [ -n "$FPORTAL_PID" ] && kill "$FPORTAL_PID" 2>/dev/null
   for P in $FOOT_PIDS; do kill "$P" 2>/dev/null; done
+  # Notification source images seeded under /tmp for the cache scene.
+  [ -n "$NOTIF_SRC_DIR" ] && rm -rf "$NOTIF_SRC_DIR"
 }
 trap cleanup EXIT
 
@@ -422,7 +421,7 @@ done
 # wl_pointer, and the next click races the shell's get_pointer: a shell busy
 # rendering (a panel just opened) binds the new pointer after the press went
 # out and sees only the release, i.e. the click is lost.
-VINPUT_BIN="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
+VINPUT_BIN="$REPO/rust/target/release/nosd-daemon"
 if [ -x "$VINPUT_BIN" ]; then
   "$VINPUT_BIN" vinput hold 2>>"$WORK/logs/vinput.log" &
   VHOLD_PID=$!
@@ -448,10 +447,51 @@ fi
 # (Scripts/test/fake-portal.py). NOSD_FAKE_PORTAL sets the initial value
 # (1 = prefer-dark, 2 = prefer-light); the scene flips it via the Emit method.
 if [ -n "${NOSD_FAKE_PORTAL:-}" ]; then
+  rm -f "$WORK/logs/fake-portal.log"
   python3 "$REPO/Scripts/test/fake-portal.py" "$NOSD_FAKE_PORTAL" \
       > "$WORK/logs/fake-portal.log" 2>&1 &
   FPORTAL_PID=$!
+  # Wait until it owns both bus names; otherwise quickshell can race it
+  # to org.freedesktop.portal.Desktop and activate the real portal.
+  for _ in $(seq 1 50); do
+    grep -q '\[fakeportal\] ready' "$WORK/logs/fake-portal.log" 2>/dev/null && break
+    kill -0 "$FPORTAL_PID" 2>/dev/null || {
+      echo "FATAL: fake portal exited early" >&2
+      cat "$WORK/logs/fake-portal.log" >&2
+      exit 1
+    }
+    sleep 0.1
+  done
+  grep -q '\[fakeportal\] ready' "$WORK/logs/fake-portal.log" 2>/dev/null || {
+    echo "FATAL: fake portal did not become ready" >&2
+    exit 1
+  }
   echo "NOSD_FAKE_PORTAL set: initial color-scheme=$NOSD_FAKE_PORTAL"
+fi
+
+# --- notification history seed (NOSD_NOTIF_HISTORY_FILE) ------------------
+# NotificationService reads its persistence file once at startup (Services/
+# System/NotificationService.qml), so a run can only seed ONE history. Two scene
+# groups need rows notify-send cannot produce:
+#   cc-notif-groups / cc-notif-focus: multi-day, multi-app rows for the day
+#     buckets and per-app grouping. cc-notif-groups clicks clear-all, which
+#     wipes the model and rewrites the file.
+#   notification-cache: two rows sharing one cached PNG (aged past the 15-day
+#     prune), one row whose cachedImage file is gone, plus an unreferenced stale
+#     file and an over-cap trigger for the cache prunes.
+# The cache seed therefore only touches NOSD_NOTIF_HISTORY_FILE in a run that
+# does NOT include the grouping scenes, and asking for both fails fast instead
+# of silently handing cc-notif-groups the wrong history (its clear-all would
+# also wipe the cache rows before the cache scene ran).
+NOTIF_GROUP_SCENES=0
+NOTIF_CACHE_SCENES=0
+[[ " $SELECTED " == *" cc-notif-groups "* || " $SELECTED " == *" cc-notif-focus "* ]] && NOTIF_GROUP_SCENES=1
+[[ " $SELECTED " == *" notification-cache "* ]] && NOTIF_CACHE_SCENES=1
+if [ "$NOTIF_GROUP_SCENES" = 1 ] && [ "$NOTIF_CACHE_SCENES" = 1 ]; then
+  echo "FATAL: notification-cache needs its own history seed and cannot share a run with cc-notif-groups/cc-notif-focus (their clear-all wipes the seeded cache rows). Run them separately:" >&2
+  echo "  verify.sh <run> --scenes notification-cache" >&2
+  echo "  verify.sh <run>   # default suite" >&2
+  exit 2
 fi
 
 # cc-notif-groups: the page's day buckets and per-app grouping need history
@@ -459,7 +499,7 @@ fi
 # several app names). Seed the persistence file the service reads via
 # NOSD_NOTIF_HISTORY_FILE (Services/System/NotificationService.qml) before
 # qs starts, with times relative to launch.
-if [[ " $SELECTED " == *" cc-notif-groups "* || " $SELECTED " == *" cc-notif-focus "* ]]; then
+if [ "$NOTIF_GROUP_SCENES" = 1 ]; then
   export NOSD_NOTIF_HISTORY_FILE="$WORK/notification-history.json"
   python3 - "$NOSD_NOTIF_HISTORY_FILE" <<'PYEOF'
 import json,sys,time
@@ -488,13 +528,88 @@ PYEOF
   echo "cc-notif-groups: seeded $NOSD_NOTIF_HISTORY_FILE"
 fi
 
+# notification-cache: notification images are keyed by sha256 of their source
+# (daemon keys sha256 of the source URI), so several notifications really
+# do share ONE <hash>.png in the notifications cache directory. Seed two
+# history rows that point at the same cached PNG and age it past the 15-day
+# cache prune, so the eviction path runs deterministically at boot; a second,
+# unreferenced stale file proves the prune itself still happens; a third row
+# carries a cachedImage whose file is gone (a persisted path that outlived its
+# PNG) with a real original image behind it. The scene also drives the
+# production pipeline (notify-send -> queueImage) for the clear path.
+if [ "$NOTIF_CACHE_SCENES" = 1 ]; then
+  export NOSD_NOTIF_HISTORY_FILE="$WORK/notification-history-cache.json"
+  # Canonical single-slash path: Settings.cacheDir already ends with "/", so
+  # ImagingUi.notificationsDir is "$WORK/cache/nosdshell/images/notifications/".
+  NOTIF_CACHE_DIR="$WORK/cache/nosdshell/images/notifications"
+  mkdir -p "$NOTIF_CACHE_DIR"
+  # The notification source images must live under /tmp: ImagingUi only
+  # caches temporary paths (isTemporaryPath), so a source inside a custom
+  # NOSD_VERIFY_DIR outside /tmp would be served as-is and never cached. Removed
+  # by the cleanup trap.
+  NOTIF_SRC_DIR=$(mktemp -d /tmp/nosd-notif-src-XXXXXX)
+  SHARED_SRC="$NOTIF_SRC_DIR/shared.png"
+  LIVE_SRC="$NOTIF_SRC_DIR/live.png"
+  FALLBACK_SRC="$NOTIF_SRC_DIR/fallback.png"
+  # Pillow, not `convert`: the harness ships python-pillow and must not assume
+  # an ImageMagick 6 binary name (IM 7 has only `magick`).
+  python3 - "$SHARED_SRC" "$LIVE_SRC" "$FALLBACK_SRC" <<'PYEOF'
+import sys
+from PIL import Image
+for path, rgb in zip(sys.argv[1:], [(0x3b, 0x6e, 0xa5), (0xa5, 0x3b, 0x3b), (0x2f, 0x8f, 0x46)]):
+    Image.new("RGB", (64, 64), rgb).save(path)
+PYEOF
+  # Keys are sha256 of the notification image URI: a file:// source keeps
+  # Quickshell's notification image a file URI (a bare path is rewritten to
+  # image://icon/<path>), so the production cache key is sha256("file://" + path).
+  SHARED_HASH=$(printf '%s' "$SHARED_SRC" | sha256sum | cut -d' ' -f1)
+  LIVE_URI="file://$LIVE_SRC"
+  LIVE_HASH=$(printf '%s' "$LIVE_URI" | sha256sum | cut -d' ' -f1)
+  DEAD_HASH=$(printf '%s' "file://$NOTIF_SRC_DIR/dead.png" | sha256sum | cut -d' ' -f1)
+  ORPHAN_HASH=$(printf '%s' "$WORK/notif-cache-orphan.png" | sha256sum | cut -d' ' -f1)
+  cp "$SHARED_SRC" "$NOTIF_CACHE_DIR/$SHARED_HASH.png"
+  cp "$SHARED_SRC" "$NOTIF_CACHE_DIR/$ORPHAN_HASH.png"
+  touch -d '20 days ago' "$NOTIF_CACHE_DIR/$SHARED_HASH.png" "$NOTIF_CACHE_DIR/$ORPHAN_HASH.png"
+  # A sparse blob over the 2 GiB cap makes pruneCacheBySize run on the same
+  # boot: that sweep must not unlink the aged notification PNG a history row
+  # still renders. Sparse, so it costs no disk.
+  mkdir -p "$NOSD_CACHE_DIR/images/wallpapers/large"
+  truncate -s 2300M "$NOSD_CACHE_DIR/images/wallpapers/large/prune-trigger.png"
+  python3 - "$NOSD_NOTIF_HISTORY_FILE" "$NOTIF_CACHE_DIR/$SHARED_HASH.png" \
+    "$NOTIF_CACHE_DIR/$DEAD_HASH.png" "file://$FALLBACK_SRC" <<'PYEOF'
+import json,sys,time
+now=int(time.time()*1000)
+cached="file://"+sys.argv[2]
+dead="file://"+sys.argv[3]
+fallback=sys.argv[4]
+def row(i,app,s,b,ts,cached_image,original):
+    return {"id":"cache-shared-%d" % i if i < 3 else "cache-dead-1",
+            "summary":s,"body":b,"appName":app,
+            "urgency":1,"timestamp":ts,"originalImage":original,
+            "cachedImage":cached_image,"actionsJson":"[]","originalId":i}
+# Distinct app names keep the rows ungrouped, so every icon renders. Row 3
+# keeps a cachedImage whose PNG does not exist: the row must fall back to its
+# original image instead of persisting a dead file path.
+items=[row(1,"verify-alpha","Shared cache A","Two rows share one cached PNG.",now-60000,cached,""),
+       row(2,"verify-beta","Shared cache B","The second row still renders that file.",now-120000,cached,""),
+       row(3,"verify-gamma","Dead cache path","Its cached PNG was cleared by a build.",now-180000,dead,fallback)]
+json.dump({"notifications":items},open(sys.argv[1],"w"))
+PYEOF
+  echo "notification-cache: seeded shared=$SHARED_HASH live=$LIVE_HASH dead=$DEAD_HASH orphan=$ORPHAN_HASH"
+fi
+
 QT_LOGGING_RULES="${NOSD_QT_LOGGING:-}" qs -p "$REPO" > "$LOG" 2>&1 &
 QS_PID=$!
+IPC_READY=0
 for i in $(seq 1 60); do
-  qs -p "$REPO" ipc call state all >/dev/null 2>&1 && break
+  if qs -p "$REPO" ipc call state all >/dev/null 2>&1; then
+    IPC_READY=1
+    break
+  fi
   kill -0 "$QS_PID" 2>/dev/null || { echo "qs exited early — see $LOG"; exit 1; }
   sleep 0.5
 done
+[ "$IPC_READY" = 1 ] || { echo "FAIL: shell IPC unavailable — see $LOG" >&2; exit 1; }
 sleep 6
 
 shot() { grim "$OUT/$1.png" && echo "saved $1.png"; }
@@ -593,8 +708,8 @@ PYEOF
 motion_dismiss() { $VIN click 300 300 > /dev/null 2>&1; }
 # Pointer injector for the motion and margin-click checks. Named apart from
 # VINPUT, which many scenes reassign to the bare binary path.
-VIN="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-[ -x "$VIN" ] || VIN="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+VIN="$REPO/rust/target/release/nosd-daemon"
+[ -x "$VIN" ] || VIN="$REPO/rust/target/debug/nosd-daemon"
 VIN="$VIN vinput"
 
 # --- real windows so the dock shows running/active apps --------------------
@@ -676,6 +791,19 @@ print(ns[0]['id'] if ns else '')
 }
 spawn_verify_windows
 
+# Software-rendered startup can stall the QML thread for tens of seconds on a
+# cold shader cache (first frame + delayed init). Probe again now that the
+# windows exist: an IPC call made during the stall blocks until the QML thread
+# is responsive, then the settle guarantees scenes do not shoot a
+# pre-first-frame shell. (An immediate probe can win the race before the
+# delayed-init timer fires, which is why the wait above is not sufficient.)
+for _i in $(seq 1 60); do
+  qs -p "$REPO" ipc call state all >/dev/null 2>&1 && break
+  kill -0 "$QS_PID" 2>/dev/null || { echo "qs exited early — see $LOG"; exit 1; }
+  sleep 0.5
+done
+sleep 4
+
 # dock strip rectangle "<x>,<y> <w>x<h>" for imagemagick, from DOCK_POSITION.
 # Screen is 1920x1080 (sway config + swaymsg create_output above).
 crop_range() {
@@ -706,14 +834,15 @@ run_scene() {
                           call launcher setSearchText "fire" 1.2; shot launcher-search-app
                           call launcher setSearchText ">" 1.2;      shot launcher-search-cmd
                           call launcher setSearchText "2+2*8" 1.2;  shot launcher-search-calc
+                          call launcher setSearchText ">emoji smile" 1.2; shot launcher-search-emoji
                           call launcher setSearchText "" 0.5;      call launcher toggle 0.5 ;;
     # Category mode: nav column + filtered grid; a re-click on the active nav
     # row deselects back to "all" (vinput real click on the 网络 row).
     launcher-category)    call launcher toggle 1.5; shot launcher-category-free
                           call launcher switchDisplayMode 0.6; shot launcher-category-open
                           call launcher selectCategory "Internet" 1.2; shot launcher-category-internet
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           "$VINPUT" vinput click 80 100 2>>"$WORK/logs/vinput.log" || true
                           sleep 1.0; shot launcher-category-deselect
                           call launcher switchDisplayMode 0.6
@@ -726,8 +855,8 @@ run_scene() {
                           call launcher toggle 1.5; shot launcher-mini-open
                           call launcher setSearchText "chr" 1.2; shot launcher-mini-search
                           call launcher setSearchText "" 0.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           "$VINPUT" vinput click 750 990 2>>"$WORK/logs/vinput.log" || true
                           sleep 1.0; shot launcher-mini-categories
                           "$VINPUT" vinput click 750 620 2>>"$WORK/logs/vinput.log" || true
@@ -745,8 +874,8 @@ run_scene() {
     # field must be empty on reopen when clearSearchOnClose is on (default).
     launcher-dismiss)     call launcher switchMode mini 1
                           call launcher toggle 1.5; shot launcher-dismiss-open
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # first app row (~y620 in the 1920x1080 mini window)
                           "$VINPUT" vinput click 800 620 2>>"$WORK/logs/vinput.log" || true
                           sleep 1.2; shot launcher-dismiss-appclick
@@ -772,15 +901,28 @@ run_scene() {
     # power buttons must close the launcher BEFORE their target panel opens,
     # otherwise the new controls sit under an exclusive keyboard grab.
     launcher-handoff)     call launcher toggle 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
-                          # settings gear, top-right (1920x1080: ~1827,33)
-                          "$VINPUT" vinput click 1827 33 2>>"$WORK/logs/vinput.log" || true
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
+                          # Locate the live top-right buttons through the scene
+                          # root; hard-coded coordinates go stale when the
+                          # search row moves.
+                          read -r GEARX GEARY < <(item_centre launcher-full-HEADLESS-1 launcher-settings-button)
+                          if [ -z "${GEARX:-}" ]; then
+                            echo "FAIL launcher-handoff: settings button not found"
+                            SCENE_FAIL=1
+                          else
+                            "$VINPUT" vinput click "$GEARX" "$GEARY" 2>>"$WORK/logs/vinput.log" || true
+                          fi
                           sleep 1.5; shot launcher-handoff-settings
                           call settings toggle 0.8
                           call launcher toggle 1.5
-                          # power button, top-right (~1877,33)
-                          "$VINPUT" vinput click 1877 33 2>>"$WORK/logs/vinput.log" || true
+                          read -r POWERX POWERY < <(item_centre launcher-full-HEADLESS-1 launcher-power-button)
+                          if [ -z "${POWERX:-}" ]; then
+                            echo "FAIL launcher-handoff: power button not found"
+                            SCENE_FAIL=1
+                          else
+                            "$VINPUT" vinput click "$POWERX" "$POWERY" 2>>"$WORK/logs/vinput.log" || true
+                          fi
                           sleep 1.2; shot launcher-handoff-session
                           call sessionMenu toggle 1
                           session_unmapped launcher-handoff ;;
@@ -800,7 +942,7 @@ run_scene() {
     # turned on, then click again to restore. Performance mode is in-memory
     # state with no hardware behind it, so the click is the only variable.
     cc-switch)            call controlCenter quickPage basic 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
                           SW=quickSwitch-PerformanceMode
                           swhot() { qs -p "$REPO" ipc call debug get cc-HEADLESS-1 "$SW" hot 2>&1; }
                           read -r SWX SWY < <(item_centre cc-HEADLESS-1 "$SW")
@@ -828,8 +970,8 @@ run_scene() {
     # NIconButtonHot positions instead of hardcoding x. On 1920x1080 the
     # indicator row sits at y≈1058, centred on the panel at x≈1716.
     cc-page)              call controlCenter toggle 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           shot cc-page-0
                           NEXT_X="" PREV_X=""
                           for x in $(seq 1730 4 1900); do
@@ -855,8 +997,8 @@ run_scene() {
     # Volume + brightness slider drags. 1920x1080: volume groove y≈895 (knob
     # starts ~0.4 → x≈1682), brightness groove y≈942 (knob ~1.0 → x≈1885).
     cc-slider)            call controlCenter toggle 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           qs -p "$REPO" ipc call debug hit opened 1685 895 > "$WORK/logs/cc-slider-hit.txt" 2>&1 || true
                           qs -p "$REPO" ipc call debug hit opened 1885 942 >> "$WORK/logs/cc-slider-hit.txt" 2>&1 || true
                           shot cc-slider-0
@@ -899,8 +1041,8 @@ run_scene() {
     # (notifCard / notifMore / notifClearAll); debug findAll prints global
     # coords, so their centres are direct click points.
     cc-notif-groups)      call controlCenter notifications 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           notif_pos() {
                             python3 - "$WORK/logs/cc-notif-tree.txt" "$1" "${2:-centre}" <<'PYEOF'
 import re,sys
@@ -1006,8 +1148,8 @@ PYEOF
     # corner for the plain NIconButton (the page chevrons are
     # NIconButtonHot) like cc-page does; on 1920x1080 it lands ~x1900,y1058.
     cc-collapse)          call controlCenter open 1.5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           COLLAPSE_X=""
                           for x in $(seq 1900 -4 1840); do
                             qs -p "$REPO" ipc call debug hit opened "$x" 1058 2>/dev/null \
@@ -1027,7 +1169,7 @@ PYEOF
     settings)             call settings open 2; shot settings; call settings toggle 0.5 ;;
     # Forensics: open the all-settings page in the frame, dump the paint-order
     # scene tree, then inject REAL pointer events (zwlr_virtual_pointer via
-    # tools/nosd-helpers vinput) at the rail column: hit-test probe -> click ->
+    # nosd-daemon vinput) at the rail column: hit-test probe -> click ->
     # jitter-click -> screenshot. If a click lands, the scrolled module header
     # in settings-click.png differs from settings-tree.png.
     settings-tree)        call settings openTab general 5
@@ -1036,35 +1178,27 @@ PYEOF
                           qs -p "$REPO" ipc call debug list > "$WORK/logs/cc-roots.txt" 2>&1
                           qs -p "$REPO" ipc call debug opened 16 > "$WORK/logs/cc-tree.txt" 2>&1
                           echo "tree → $WORK/logs/cc-tree.txt"
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
                           if [ -x "$VINPUT" ]; then
-                            for y in 105 159 213 267 321; do
-                              qs -p "$REPO" ipc call debug hit opened 1540 "$y" >> "$WORK/logs/cc-hit.txt" 2>&1 || true
-                            done
-                            # The rail delegates are 56x34 cells on a ~54 px
-                            # stride — the old fixed row (105/159/…) lands in
-                            # the 20 px gaps between cells and never reaches a
-                            # delegate. Probe down the column, collect every
-                            # delegate-centre hit, and click a mid-list module
-                            # (idx 8, sound): idx 0 would be a no-op — it is
-                            # already the selected module at scroll top.
-                            RAIL_HITS=()
-                            for y in $(seq 64 2 1040); do
-                              HIT_OUT=$(qs -p "$REPO" ipc call debug hit opened 1540 "$y" 2>/dev/null || true)
-                              echo "$HIT_OUT" >> "$WORK/logs/cc-hit.txt"
-                              echo "$HIT_OUT" | tail -1 | grep -q 'QQuickMouseArea.*56x34' && RAIL_HITS+=("$y")
-                            done
-                            # One centre per cell: hits repeat along a cell's
-                            # height, so dedupe by stepping across each run.
-                            RAIL_CENTERS=()
-                            prev=-99
-                            for y in "${RAIL_HITS[@]}"; do
-                              [ $((y - prev)) -gt 10 ] && RAIL_CENTERS+=("$((y + 14))")
-                              prev=$y
-                            done
-                            RAIL_Y="${RAIL_CENTERS[8]:-${RAIL_CENTERS[-1]:-267}}"
-                            echo "rail delegate hit at y: $RAIL_Y (centers: ${RAIL_CENTERS[*]})" >> "$WORK/logs/cc-hit.txt"
-                            "$VINPUT" vinput click 1540 "$RAIL_Y" 2>>"$WORK/logs/vinput.log" || true
+                            # Rail delegates are 56x32 cells; read their
+                            # centres from the live scene tree instead of
+                            # probing hit-test text (which stops at graphics
+                            # children painted over the cell and hard-codes
+                            # the cell height).
+                            RAIL_XY=()
+                            RAIL_LINES=$(qs -p "$REPO" ipc call debug findAll cc-HEADLESS-1 settingsRailItem 2>/dev/null || true)
+                            while IFS= read -r RL; do
+                              read -r RW RH RX RY < <(echo "$RL" | sed -n 's/.* \([0-9][0-9]*\)x\([0-9][0-9]*\) @\([0-9][0-9]*\),\([0-9][0-9]*\).*/\1 \2 \3 \4/p')
+                              [ -n "${RX:-}" ] && RAIL_XY+=("$((RX + RW / 2)) $((RY + RH / 2))")
+                            done <<< "$RAIL_LINES"
+                            if [ "${#RAIL_XY[@]}" -lt 3 ]; then
+                              echo "FAIL settings-tree: rail delegates not found (${#RAIL_XY[@]})"
+                              SCENE_FAIL=1
+                            fi
+                            # idx 8 (sound) is mid-list: idx 0 is already the
+                            # selected module at scroll top.
+                            read -r RAIL_X RAIL_Y < <(echo "${RAIL_XY[8]:-${RAIL_XY[2]:-1540 267}}")
+                            "$VINPUT" vinput click "$RAIL_X" "$RAIL_Y" 2>>"$WORK/logs/vinput.log" || true
                             sleep 1.2
                             shot settings-click
                             # Guard against select-but-never-scroll: the rail
@@ -1076,12 +1210,11 @@ PYEOF
                             # settings page with many tabs loaded overflows the
                             # IPC socket and the grep then saw nothing.
                             RAIL_CY=$(qs -p "$REPO" ipc call debug get cc-HEADLESS-1 settingsContentScroll contentItem.contentY 2>&1)
-                            echo "settings-tree: contentY after rail click: $RAIL_CY" >> "$WORK/logs/cc-hit.txt"
                             if ! awk -v y="$RAIL_CY" 'BEGIN { exit !(y + 0 >= 100) }'; then
                               echo "FAIL settings-tree: rail click did not scroll content (contentY=$RAIL_CY)"
                               SCENE_FAIL=1
                             fi
-                            python3 - "$OUT/settings-tree.png" "$OUT/settings-click.png" >> "$WORK/logs/cc-hit.txt" 2>&1 <<'PYEOF' || SCENE_FAIL=1
+                            python3 - "$OUT/settings-tree.png" "$OUT/settings-click.png" <<'PYEOF' || SCENE_FAIL=1
 from PIL import Image, ImageChops
 import sys
 # Region = module content only (below the banner zone, right of the rail).
@@ -1095,29 +1228,28 @@ if n < 5000:
     print("FAIL settings-tree: content identical after rail click")
     sys.exit(1)
 PYEOF
-                            "$VINPUT" vinput jclick 1540 "${RAIL_CENTERS[2]:-105}" 2 2 2>>"$WORK/logs/vinput.log" || true
+                            read -r RAIL_JX RAIL_JY < <(echo "${RAIL_XY[2]:-1540 105}")
+                            "$VINPUT" vinput jclick "$RAIL_JX" "$RAIL_JY" 2 2 2>>"$WORK/logs/vinput.log" || true
                             sleep 1.2
                             shot settings-jclick
                             # Branch test: click outside the panel. If the
                             # panel closes the whole injection path works and
                             # the rail alone is broken; if it stays open the
                             # injector itself is at fault.
-                            qs -p "$REPO" ipc call debug hit opened 400 400 >> "$WORK/logs/cc-hit.txt" 2>&1 || true
-                            qs -p "$REPO" ipc call debug hit main-HEADLESS-1 400 400 >> "$WORK/logs/cc-hit.txt" 2>&1 || true
                             "$VINPUT" vinput click 400 400 2>>"$WORK/logs/vinput.log" || true
                             sleep 1
                             shot settings-outside-click
                             qs -p "$REPO" ipc call debug opened 1 > "$WORK/logs/cc-after-outside.txt" 2>&1 || true
                           else
-                            echo "vinput binary missing: cargo build --release --manifest-path tools/nosd-helpers/Cargo.toml"
+                            echo "vinput binary missing: just daemon"
                           fi
                           call settings toggle 0.5 ;;
     # settings-scroll-<tab>: page-long tabs don't fit the ~980 px viewport —
     # inject real wheel scrolls through the module view and shot each step.
     settings-scroll-*)    local tab="${1#settings-scroll-}"
                           call settings openTab "$tab" 5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           shot "settings-scroll-${tab}-0"
                           # Wheel over row padding (x 1600), not at x 1750 —
                           # that lands on combo/spin fields which eat the axis.
@@ -1183,9 +1315,14 @@ PYEOF
                           qs -p "$REPO" ipc call debug set cc-HEADLESS-1 settingsSearchInput text 夜间 >> "$WORK/logs/search.log" 2>&1
                           sleep 0.5
                           shot settings-search-results
+                          qs -p "$REPO" ipc call debug set cc-HEADLESS-1 settingsSearchInput text night >> "$WORK/logs/search.log" 2>&1
+                          sleep 0.5
+                          shot settings-search-en
+                          qs -p "$REPO" ipc call debug set cc-HEADLESS-1 settingsSearchInput text 夜间 >> "$WORK/logs/search.log" 2>&1
+                          sleep 0.5
                           qs -p "$REPO" ipc call debug hit cc-HEADLESS-1 1700 115 >> "$WORK/logs/search.log" 2>&1 || true
                           qs -p "$REPO" ipc call debug hit cc-HEADLESS-1 1700 150 >> "$WORK/logs/search.log" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
                           if [ -x "$VINPUT" ]; then
                             "$VINPUT" vinput click 1700 115 2>>"$WORK/logs/vinput.log" || true
                             sleep 1.2
@@ -1202,8 +1339,8 @@ PYEOF
     # shoot the popup — the menu surface must stay opaque over page text and
     # rows must not clip.
     settings-combo)       call settings openTab colorscheme 3
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           shot settings-combo-page
                           COMBO_Y=$(python3 - "$OUT/settings-combo-page.png" 2>>"$WORK/logs/caret-scan.log" <<'PYEOF'
 from PIL import Image
@@ -1230,8 +1367,8 @@ PYEOF
     # (调色板生成方法) — a combo near the bottom of a scrolled module view is
     # where popup placement/width bugs show up.
     settings-combo-scheme) call settings openTab colorscheme 8
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # No manual scrolls here: the module view stacks ALL
                           # modules in one column and openTab already scrolls to
                           # the colorscheme section — extra scrolls overshoot
@@ -1353,8 +1490,8 @@ PYEOF
     # it shift with the host's installed apps, so shots are for eyeballing,
     # assertions only check structure.
     settings-templates)  call settings openTab colorscheme 3
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           SROOT=cc-HEADLESS-1
                           tfind() { qs -p "$REPO" ipc call debug find "$SROOT" "$1" 2>/dev/null; }
                           # tready <objectName>: prints describe() when the item
@@ -1476,8 +1613,8 @@ PYEOF
                           qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 4 > "$WORK/logs/dock-fs-tree.txt" 2>&1 || true
                           qs -p "$REPO" ipc call debug hit dock-HEADLESS-1 960 1050 >> "$WORK/logs/dock-fs-hit.txt" 2>&1 || true
                           qs -p "$REPO" ipc call debug hit main-HEADLESS-1 960 1050 >> "$WORK/logs/dock-fs-hit.txt" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           if [ -x "$VINPUT" ]; then
                             "$VINPUT" vinput click 960 1050 2>>"$WORK/logs/vinput.log" || true
                             sleep 1.0
@@ -1491,8 +1628,8 @@ PYEOF
     settings-launcher)    call settings openTab launcher 5
                           shot settings-launcher ;;
     settings-cc-pages)    call settings openTab controlcenter 5
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           for i in 1 2 3 4; do
                             "$VINPUT" vinput scroll 1700 540 60 2>>"$WORK/logs/vinput.log" || true
                             sleep 0.6
@@ -1510,8 +1647,8 @@ PYEOF
     #   ./verify.sh <run> --settings <seed>.json --scenes settings-subpage
     settings-subpage)    call settings openTab dock/1 5
                          shot settings-subpage-row
-                         VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                         [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                         VINPUT="$REPO/rust/target/release/nosd-daemon"
+                         [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                          SROOT=cc-HEADLESS-1
                          # `debug find` walks the whole subtree by objectName
                          # (no depth cap, no coordinate probing) and returns
@@ -1568,19 +1705,16 @@ PYEOF
                          call settings toggle 0.5 ;;
     # settings-reset — the "重置为默认值" button every settings dialog now
     # carries (common.reset-to-default), driven over four storage paths:
-    #   1. dock plugin instance   dock/3 gear → BarWidgetSettingsDialog
+    #   1. dock widget instance   dock/3 gear → BarWidgetSettingsDialog
     #      (setDockPluginSettings replace — the seed value must not survive)
     #   2. bar widget instance    dock/1 → nextPage → left-section gear
     #      (same dialog, section write path)
-    #   3. plugin-owned settings  plugins/0 gear → NPluginSettingsPopup →
-    #      plugins/testreset/settings.json must equal manifest defaults
-    #      exactly (stale seeded keys dropped, not merged)
-    #   4. desktop widget         desktopwidgets gear →
+    #   3. desktop widget         desktopwidgets gear →
     #      DesktopWidgetSettingsDialog → monitorWidgets entry rebuilt as
     #      {id,x,y,scale} + metadata defaults (geometry preserved)
+    #   4. control-center shortcut widget → controlCenter.shortcuts.left entry
     # Off the default set — needs a seed putting non-default Clock values on
-    # the three settings.json paths; the testreset plugin fixture is written
-    # by this script before qs starts (PluginRegistry scans plugins once):
+    # the three settings.json paths:
     #   {"bar":{"enabled":true,
     #           "widgets":{"left":[{"id":"Launcher"},
     #                      {"id":"Clock","clockColor":"primary","lineSpacing":9}]}},
@@ -1590,8 +1724,8 @@ PYEOF
     #                  "clockStyle":"analog","clockColor":"primary",
     #                  "staleKey":"x"}]}]}}
     #   ./verify.sh <run> --settings <seed>.json --scenes settings-reset
-    settings-reset)      VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                         [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+    settings-reset)      VINPUT="$REPO/rust/target/release/nosd-daemon"
+                         [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                          SROOT=cc-HEADLESS-1
                          SF="$(echo "$NOSD_CONFIG_DIR" | sed 's:/$::')/settings.json"
                          fxy() { # <objectName> → "cx cy" screen centre, or ""
@@ -1649,24 +1783,6 @@ PYEOF
                            echo "FAIL settings-reset: Clock entry not reset on disk ($1)"
                            SCENE_FAIL=1
                          }
-                         # Plugin-owned settings live in their own file — assert
-                         # it ends up exactly equal to the manifest defaults
-                         # (stale keys dropped, not merged).
-                         plugin_assert() {
-                           local i pf="$(echo "$NOSD_CONFIG_DIR" | sed 's:/$::')/plugins/testreset/settings.json"
-                           for i in 1 2 3 4 5 6; do
-                             python3 - "$pf" <<'PYEOF' && return 0
-import json,sys
-e=json.load(open(sys.argv[1]))
-want={"accent":"red","level":1,"notes":"default-note"}
-print("settings-reset plugin entry: %s" % json.dumps(e))
-sys.exit(0 if e==want else 1)
-PYEOF
-                             sleep 1
-                           done
-                           echo "FAIL settings-reset: plugin settings not reset on disk"
-                           SCENE_FAIL=1
-                         }
                          dialog_reset() { # <gearName> <resetName> <closeName> <label>
                            local gname="$1" rname="$2" cname="$3" tag="$4" gx gy bx by cx cy i
                            # Delegates incubate lazily — retry the find.
@@ -1695,7 +1811,7 @@ PYEOF
                            [ -n "${cx:-}" ] && "$VINPUT" vinput click "$cx" "$cy" 2>>"$WORK/logs/vinput.log" || true
                            sleep 0.6
                          }
-                         # Path 1: dock plugin instance (PluginsSubTab gear →
+                         # Path 1: dock widget instance (PluginsSubTab gear →
                          # BarWidgetSettingsDialog; both modes now use the
                          # sectioned editor whose plugins zone is "right", the
                          # write still lands on dock.plugins).
@@ -1709,17 +1825,12 @@ PYEOF
                          sleep 1.2
                          dialog_reset widgetGear-left-Clock widgetSettingsReset widgetSettingsClose bar
                          reset_assert bar || SCENE_FAIL=1
-                         # Path 3: plugin-owned settings (installed-plugin gear →
-                         # NPluginSettingsPopup → plugins/<id>/settings.json).
-                         call settings openTab plugins/0 5
-                         dialog_reset pluginSettingsGear-testreset pluginSettingsReset pluginSettingsClose plugin
-                         plugin_assert || SCENE_FAIL=1
-                         # Path 4: desktop widget instance — settings fields go
+                         # Path 3: desktop widget instance — settings fields go
                          # back to metadata defaults while x/y/scale survive.
                          call settings openTab desktopwidgets 5
                          dialog_reset widgetGear-HEADLESS-1-Clock widgetSettingsReset widgetSettingsClose desktop
                          reset_assert desktop || SCENE_FAIL=1
-                         # Path 5: control-center shortcut widget (CustomButton)
+                         # Path 4: control-center shortcut widget (CustomButton)
                          # → controlCenter.shortcuts.left entry.
                          call settings openTab controlcenter/1 5
                          dialog_reset widgetGear-left-CustomButton widgetSettingsReset widgetSettingsClose cc
@@ -1749,7 +1860,23 @@ PYEOF
                           sleep 0.8; shot notification-icon-art ;;
     osd-volume)           call volume increase 0.4; call volume increase 0.4
                           call volume increase 0.4; shot osd-volume ;;
-    osd-brightness)       call brightness increase 0.4; shot osd-brightness ;;
+    osd-brightness)
+                          # 先把背光置于中段再增加，避免上一轮测试把真实背光留在 100%
+                          # 导致数值不变、无 patch/OSD；截图后恢复原始亮度。
+                          BL_DIR=""
+                          for _d in /sys/class/backlight/*; do
+                            if [ -r "$_d/brightness" ] && [ -r "$_d/max_brightness" ]; then BL_DIR="$_d"; break; fi
+                          done
+                          BL_FRAC=""
+                          if [ -n "$BL_DIR" ]; then
+                            BL_RAW=$(cat "$BL_DIR/brightness" 2>/dev/null || echo 0)
+                            BL_MAX=$(cat "$BL_DIR/max_brightness" 2>/dev/null || echo 0)
+                            BL_FRAC=$(python3 -c "m=float('$BL_MAX' or 0); r=float('$BL_RAW' or 0); print(max(0.0,min(1.0,r/m)) if m>0 else 0.0)")
+                          fi
+                          call brightness set 0.4 0.3
+                          call brightness increase 0.4
+                          shot osd-brightness
+                          if [ -n "$BL_FRAC" ]; then call brightness set "$BL_FRAC" 0.4; fi ;;
     osd-overdrive)        call volume increase 0.4
                           call volume increase 0.4; call volume increase 0.4
                           call volume increase 0.4; shot osd-overdrive ;;
@@ -1818,15 +1945,17 @@ if content_h is not None and content_h > 320 and sv_h >= content_h:
 print(f"network-panel geometry ok: viewport {sv_h}px (flickable {fl_h}, content {content_h})")
 PYEOF
                           call network togglePanel 0.3
+                          # Depth 8 still reaches the list NScrollView/Flickable while
+                          # keeping the tree dump below the IPC socket message cap.
                           for _ in $(seq 1 15); do
-                            qs -p "$REPO" ipc call debug opened 24 > "$WORK/logs/network-panel-early.txt" 2>/dev/null || true
+                            qs -p "$REPO" ipc call debug opened 8 > "$WORK/logs/network-panel-early.txt" 2>/dev/null || true
                             grep -q "NScrollView" "$WORK/logs/network-panel-early.txt" && break
                             sleep 0.4
                           done
                           python3 "$WORK/netgeom.py" "$WORK/logs/network-panel-early.txt" || SCENE_FAIL=1
                           sleep 1.2
                           shot network-panel
-                          qs -p "$REPO" ipc call debug opened 24 > "$WORK/logs/network-panel-settled.txt" 2>&1 || true
+                          qs -p "$REPO" ipc call debug opened 8 > "$WORK/logs/network-panel-settled.txt" 2>&1 || true
                           python3 "$WORK/netgeom.py" "$WORK/logs/network-panel-settled.txt" || SCENE_FAIL=1
                           call network togglePanel 0.5 ;;
     bluetooth-panel)      toggle bluetooth togglePanel 1.5 bluetooth-panel ;;
@@ -1839,9 +1968,9 @@ PYEOF
     # panel's opt-in sections never appeared. Round-trip the two opt-in
     # toggles through the real settings UI and assert the panel follows.
     battery-panel-toggles)
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
-                          if [ ! -x "$VINPUT" ]; then echo "battery-panel-toggles: nosd-helpers missing"; SCENE_FAIL=1
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
+                          if [ ! -x "$VINPUT" ]; then echo "battery-panel-toggles: nosd-daemon missing"; SCENE_FAIL=1
                           else
                           SF="$(echo "$NOSD_CONFIG_DIR" | sed 's:/$::')/settings.json"
                           # Widget host root: fashion dock carries plugins under
@@ -1873,9 +2002,30 @@ PYEOF
                           # also lands on the shared "ctxmenu" root.
                           call settings openTab dock/3 5
                           GX=""; GY=""
-                          for _i in 1 2 3 4 5 6; do
+                          # The dock page is long and the all-settings view only
+                          # snaps to the target tab once the dock tab reports
+                          # ready (7-9 s here). Its rows outside the viewport
+                          # still read visible, but their centre y is outside
+                          # the surface, so clicking there lands on nothing.
+                          # Scroll the content with real wheel events until the
+                          # gear is on screen, then click it.
+                          SCR_H=$(qs -p "$REPO" ipc call debug get cc-HEADLESS-1 "" height 2>/dev/null)
+                          case "$SCR_H" in "" | *[!0-9]*) SCR_H=1080 ;; esac
+                          SCR_W=$(qs -p "$REPO" ipc call debug get cc-HEADLESS-1 "" width 2>/dev/null)
+                          case "$SCR_W" in "" | *[!0-9]*) SCR_W=1920 ;; esac
+                          for _i in 1 2 3 4 5 6 7 8; do
                             read -r GX GY < <(item_centre cc-HEADLESS-1 widgetGear-right-Battery)
-                            [ -n "${GX:-}" ] && break || sleep 1
+                            [ -n "${GX:-}" ] && [ "${GY:-$SCR_H}" -lt "$SCR_H" ] && break
+                            GX=""; sleep 1
+                          done
+                          GSIGN=600
+                          for _i in $(seq 1 24); do
+                            read -r GX GY < <(item_centre cc-HEADLESS-1 widgetGear-right-Battery)
+                            [ -n "${GX:-}" ] || break
+                            { [ "$GY" -ge 0 ] && [ "$GY" -lt "$SCR_H" ]; } && break
+                            [ "$GY" -lt 0 ] && GSIGN=-600
+                            "$VINPUT" vinput scroll $((SCR_W - 220)) $((SCR_H / 2)) "$GSIGN" 2>>"$WORK/logs/vinput.log" || true
+                            sleep 0.3
                           done
                           if [ -z "${GX:-}" ]; then echo "FAIL battery-panel-toggles: widgetGear-right-Battery not found"; SCENE_FAIL=1
                           else
@@ -1911,21 +2061,19 @@ PYEOF
                           grep -q '"showPerformanceMode": true' "$SF" || { echo "FAIL battery-panel-toggles: showPerformanceMode not persisted"; SCENE_FAIL=1; }
                           LIVE=$(qs -p "$REPO" ipc call debug get "$WROOT" batteryWidget "widgetSettings.showPerformanceMode" 2>&1)
                           [ "$LIVE" = true ] || { echo "FAIL battery-panel-toggles: live widgetSettings still stale ($LIVE)"; SCENE_FAIL=1; }
-                          # 5. Reopen the panel: both sections render. panelID is
-                          # the live Battery widget instance, so its
-                          # showPowerProfiles/showPerformanceMode projections are
-                          # the resolved flags. The profile slider also gates on
-                          # PowerProfileService (no power-profiles-daemon in the
-                          # sandbox): enabled=availability, so visible must equal
-                          # enabled once the switch is on.
+                          # 5. Reopen the panel: both sections render. The
+                          # live widget carries panelID when a click opened
+                          # the panel; the IPC path resolves the same flags
+                          # through the dock.plugins fallback. The profile
+                          # slider also gates on hardware.power_profile (no
+                          # power-profiles-daemon in the sandbox):
+                          # enabled=availability, so visible must equal enabled
+                          # once the switch is on.
                           call battery togglePanel 1.5
                           PP1=$(qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPowerProfileSlider visible 2>&1)
                           PM1=$(qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPerformanceModeRow visible 2>&1)
-                          PSP=$(qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPanel-HEADLESS-1 "panelID.showPowerProfiles" 2>&1)
+                          PSP=$(qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPanelContent showPowerProfiles 2>&1)
                           PAVAIL=$(qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPowerProfileSlider enabled 2>&1)
-                          qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPanel-HEADLESS-1 "panelID.showPowerProfiles" > "$WORK/logs/batt-diag.txt" 2>&1 || true
-                          qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPanel-HEADLESS-1 "panelID.showPerformanceMode" >> "$WORK/logs/batt-diag.txt" 2>&1 || true
-                          qs -p "$REPO" ipc call debug get "$WROOT" batteryWidget "section" >> "$WORK/logs/batt-diag.txt" 2>&1 || true
                           shot battery-toggles-on
                           call battery togglePanel 0.5
                           [ "$PSP" = true ] || { echo "FAIL battery-panel-toggles: showPowerProfiles flag not applied ($PSP)"; SCENE_FAIL=1; }
@@ -1938,12 +2086,168 @@ PYEOF
     media-panel)          toggle media toggle 1.5 media-panel ;;
     system-monitor)       toggle systemMonitor toggle 1.5 system-monitor ;;
     notification-history) toggle notifications toggleHistory 1.5 notification-history ;;
+    # Shared notification image cache lifecycle (own seed, see the bootstrap
+    # block above). The seeded history holds two rows sharing ONE cached PNG
+    # (aged past the 15-day prune) and one row whose cachedImage file is gone;
+    # an unreferenced stale file and an over-cap trigger drive both cache
+    # prunes. Every deletion path — cache eviction, single-row removal, history
+    # clear — must keep a PNG while a history row, a live popup or an in-flight
+    # cache request still needs it, and the last consumer leaving must unlink
+    # it. Icon boxes come from the scene tree (debug findAll notifIcon), never
+    # from guessed pixel coordinates.
+    notification-cache)
+                          # 0. A cachedImage whose file is gone must not stay on
+                          # the persisted row: NotificationService falls back to
+                          # the original image and persists that fallback.
+                          DEAD_ROWS=$(qs -p "$REPO" ipc call notifications getHistory 2>/dev/null \
+                            | python3 -c "import json,sys; print(sum(1 for r in json.load(sys.stdin) if r.get('cachedImage','').endswith('$DEAD_HASH.png')))" \
+                            2>/dev/null || echo "?")
+                          echo "notification-cache: rows still pointing at the missing $DEAD_HASH.png=$DEAD_ROWS"
+                          [ "$DEAD_ROWS" = 0 ] \
+                            || { echo "FAIL notification-cache: persisted history still carries a cachedImage path whose file does not exist (rows=$DEAD_ROWS)"; SCENE_FAIL=1; }
+                          DEAD_WARNS=$(grep -c "$DEAD_HASH.png" "$LOG" 2>/dev/null || true)
+                          echo "notification-cache: log lines naming the missing $DEAD_HASH.png=$DEAD_WARNS"
+                          [ "${DEAD_WARNS:-0}" -eq 0 ] \
+                            || { echo "FAIL notification-cache: a row tried to load the missing cached image ($DEAD_WARNS log lines)"; SCENE_FAIL=1; }
+                          # 1. cache eviction: the stale orphan goes and the
+                          # 2.3 GiB trigger is pruned; the shared PNG two history
+                          # rows still render has to survive both.
+                          for _ in $(seq 1 30); do
+                            [ ! -e "$NOTIF_CACHE_DIR/$ORPHAN_HASH.png" ] \
+                              && [ ! -e "$NOSD_CACHE_DIR/images/wallpapers/large/prune-trigger.png" ] && break
+                            sleep 0.5
+                          done
+                          [ ! -e "$NOTIF_CACHE_DIR/$ORPHAN_HASH.png" ] \
+                            || { echo "FAIL notification-cache: stale cache prune never ran (orphan $ORPHAN_HASH.png still on disk)"; SCENE_FAIL=1; }
+                          [ ! -e "$NOSD_CACHE_DIR/images/wallpapers/large/prune-trigger.png" ] \
+                            || { echo "FAIL notification-cache: size prune never ran (2.3 GiB trigger still on disk)"; SCENE_FAIL=1; }
+                          [ -e "$NOTIF_CACHE_DIR/$SHARED_HASH.png" ] \
+                            || { echo "FAIL notification-cache: cache eviction deleted $SHARED_HASH.png while two history rows still reference it"; SCENE_FAIL=1; }
+                          call notifications toggleHistory 1.5
+                          sleep 1
+                          shot notification-cache-history
+                          qs -p "$REPO" ipc call debug findAll cc-HEADLESS-1 notifIcon \
+                            > "$WORK/logs/notification-cache-tree.txt" 2>&1
+                          ICON_BOXES=$(python3 - "$WORK/logs/notification-cache-tree.txt" <<'PYEOF'
+import re, sys
+boxes = []
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    if "hidden" in line:
+        continue
+    m = re.search(r" (\d+)x(\d+) @(-?\d+),(-?\d+)", line)
+    if m:
+        boxes.append("%sx%s+%s+%s" % (m.group(1), m.group(2), m.group(3), m.group(4)))
+print(" ".join(boxes))
+PYEOF
+)
+                          [ -n "$ICON_BOXES" ] \
+                            || { echo "FAIL notification-cache: no notifIcon item in the open history list"; SCENE_FAIL=1; }
+                          # Pixels with Pillow, not ImageMagick: the harness ships
+                          # python-pillow and must not assume an ImageMagick 6
+                          # `convert` binary name (IM 7 only has `magick`).
+                          # #3b6ea5 = shared cached PNG both rows render,
+                          # #2f8f46 = original image the row with the missing
+                          # cached file falls back to, magenta = Quickshell's
+                          # missing-pixmap checkerboard.
+                          python3 - "$OUT/notification-cache-history.png" $ICON_BOXES \
+                            > "$WORK/logs/notification-cache-icons.txt" <<'PYEOF'
+import re, sys
+from PIL import Image
+shot = Image.open(sys.argv[1]).convert("RGB")
+def near(px, rgb, tol=40):
+    return all(abs(px[i] - rgb[i]) <= tol for i in range(3))
+shared = fallback = magenta = 0
+for box in sys.argv[2:]:
+    m = re.match(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)$", box)
+    if not m:
+        continue
+    w, h, x, y = (int(v) for v in m.groups())
+    pixels = list(shot.crop((x, y, x + w, y + h)).getdata())
+    if not pixels:
+        continue
+    total = float(len(pixels))
+    f_shared = sum(1 for p in pixels if near(p, (0x3b, 0x6e, 0xa5))) / total
+    f_fallback = sum(1 for p in pixels if near(p, (0x2f, 0x8f, 0x46))) / total
+    f_magenta = sum(1 for p in pixels if p[0] > 180 and p[2] > 180 and p[1] < 90) / total
+    print("notification-cache: icon %s shared=%.3f fallback=%.3f magenta=%.3f"
+          % (box, f_shared, f_fallback, f_magenta))
+    if f_shared >= 0.4:
+        shared += 1
+    if f_fallback >= 0.4:
+        fallback += 1
+    if f_magenta > 0.05:
+        magenta += 1
+print("notification-cache: summary shared_icons=%d fallback_icons=%d magenta_icons=%d" % (shared, fallback, magenta))
+PYEOF
+                          cat "$WORK/logs/notification-cache-icons.txt"
+                          SHARED_ICONS=$(sed -n 's/.*shared_icons=\([0-9][0-9]*\).*/\1/p' "$WORK/logs/notification-cache-icons.txt" | tail -1)
+                          FALLBACK_ICONS=$(sed -n 's/.*fallback_icons=\([0-9][0-9]*\).*/\1/p' "$WORK/logs/notification-cache-icons.txt" | tail -1)
+                          MAGENTA_ICONS=$(sed -n 's/.*magenta_icons=\([0-9][0-9]*\).*/\1/p' "$WORK/logs/notification-cache-icons.txt" | tail -1)
+                          [ "${MAGENTA_ICONS:-0}" -eq 0 ] \
+                            || { echo "FAIL notification-cache: $MAGENTA_ICONS history icon(s) rendered a magenta checkerboard"; SCENE_FAIL=1; }
+                          [ "${SHARED_ICONS:-0}" -ge 2 ] \
+                            || { echo "FAIL notification-cache: the two history rows sharing $SHARED_HASH.png are not both rendering it (matching icons=${SHARED_ICONS:-0})"; SCENE_FAIL=1; }
+                          [ "${FALLBACK_ICONS:-0}" -ge 1 ] \
+                            || { echo "FAIL notification-cache: the row whose cached PNG is gone is not rendering its original image (matching icons=${FALLBACK_ICONS:-0})"; SCENE_FAIL=1; }
+                          # 2. single-row removal while a second row shares the
+                          # file. Restore the PNG first if the eviction step
+                          # above already unlinked it, so this check judges the
+                          # removal path on its own.
+                          [ -e "$NOTIF_CACHE_DIR/$SHARED_HASH.png" ] \
+                            || cp "$SHARED_SRC" "$NOTIF_CACHE_DIR/$SHARED_HASH.png"
+                          call notifications removeFromHistory cache-shared-1 0.8
+                          [ -e "$NOTIF_CACHE_DIR/$SHARED_HASH.png" ] \
+                            || { echo "FAIL notification-cache: removing one of two rows unlinked the shared $SHARED_HASH.png"; SCENE_FAIL=1; }
+                          # 3. last consumer gone -> the file is released.
+                          call notifications removeFromHistory cache-shared-2 0.8
+                          for _ in $(seq 1 10); do
+                            [ ! -e "$NOTIF_CACHE_DIR/$SHARED_HASH.png" ] && break
+                            sleep 0.3
+                          done
+                          [ ! -e "$NOTIF_CACHE_DIR/$SHARED_HASH.png" ] \
+                            || { echo "FAIL notification-cache: last referencing row removed but $SHARED_HASH.png is still cached"; SCENE_FAIL=1; }
+                          # 4. production pipeline: two notifications carrying
+                          # the same image share ONE cached PNG under the
+                          # sha256 key; the history clear that follows must not
+                          # unlink the file the live popup still renders.
+                          notify-send -a nosdshell-verify -h "string:image-path:$LIVE_URI" -t 60000 \
+                            "Live cache A" "Popup and history share one cached PNG." 2>/dev/null
+                          sleep 0.8
+                          notify-send -a nosdshell-verify -h "string:image-path:$LIVE_URI" -t 60000 \
+                            "Live cache B" "Both rows resolve to the same cache key." 2>/dev/null
+                          for _ in $(seq 1 20); do
+                            [ -e "$NOTIF_CACHE_DIR/$LIVE_HASH.png" ] && break
+                            sleep 0.3
+                          done
+                          [ -e "$NOTIF_CACHE_DIR/$LIVE_HASH.png" ] \
+                            || { echo "FAIL notification-cache: production image pipeline did not cache $LIVE_HASH.png"; SCENE_FAIL=1; }
+                          sleep 1
+                          LIVE_ROWS=$(qs -p "$REPO" ipc call notifications getHistory 2>/dev/null \
+                            | python3 -c "import json,sys; print(sum(1 for r in json.load(sys.stdin) if r.get('cachedImage','').endswith('$LIVE_HASH.png')))" \
+                            2>/dev/null || echo 0)
+                          echo "notification-cache: live cachedImage rows=$LIVE_ROWS"
+                          [ "${LIVE_ROWS:-0}" -ge 2 ] \
+                            || { echo "FAIL notification-cache: both production notifications should share the cached $LIVE_HASH.png (rows=${LIVE_ROWS:-0})"; SCENE_FAIL=1; }
+                          shot notification-cache-live
+                          call notifications clear 1.0
+                          [ -e "$NOTIF_CACHE_DIR/$LIVE_HASH.png" ] \
+                            || { echo "FAIL notification-cache: clearHistory unlinked $LIVE_HASH.png while the live popup row still renders it"; SCENE_FAIL=1; }
+                          # 5. the last consumer (the popup) goes away -> released.
+                          call notifications dismissAll 1.0
+                          for _ in $(seq 1 10); do
+                            [ ! -e "$NOTIF_CACHE_DIR/$LIVE_HASH.png" ] && break
+                            sleep 0.3
+                          done
+                          [ ! -e "$NOTIF_CACHE_DIR/$LIVE_HASH.png" ] \
+                            || { echo "FAIL notification-cache: last consumer dismissed but $LIVE_HASH.png is still cached"; SCENE_FAIL=1; }
+                          shot notification-cache-dismissed
+                          call controlCenter toggle 0.5 ;;
     wallpaper)            call wallpaper set "$REPO/Assets/Wallpaper/nosdshell.png" HEADLESS-1 2
                           shot wallpaper ;;
     wallpaper-panel)      call wallpaper toggle 2
                           shot wallpaper-panel
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # Wheel down on the strip scrolls right — the left
                           # chevron should appear and thumbs should shift.
                           # The thumbnail band sits ~y890-970 on 1080p; aim at
@@ -2013,8 +2317,8 @@ PYEOF2
     # real pointer event, then verify the menu rows render — the trailing
     # "widget-settings" entry must be there (DESIGN §3.3, cua P2).
     dock-widget-menu)     qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 12 > "$WORK/logs/dock-tree.txt" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # Tree coords are window-local; the dock window is a
                           # strip flush to the docked edge, so the cross axis
                           # maps via DOCK_POSITION (bottom/top here).
@@ -2064,13 +2368,16 @@ PYEOF
                           else
                             echo "clock widget not found in dock tree"
                           fi ;;
-    # Bundled usb-drive-manager: widget is hidden by default with zero
-    # devices (hideWhenEmpty) — the seed above forces it visible. Click it
-    # to open the panel on the empty state, then assert the panel is a
+    # Built-in UsbDrive hides itself with zero devices; force the widget
+    # visible (debug set breaks the visibility binding), then click it to open
+    # the built-in UsbDrivePanel on the empty state and assert the panel is a
     # bounded popup (viewport never follows content past popupListMaxHeight).
-    usb-panel)            qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 14 > "$WORK/logs/usb-dock-tree.txt" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+    usb-panel)            qs -p "$REPO" ipc call debug set dock-HEADLESS-1 usbDriveWidget visible true > "$WORK/logs/usb-force-visible.txt" 2>&1 || true
+                          qs -p "$REPO" ipc call debug set dock-HEADLESS-1 usbDriveButton visible true >> "$WORK/logs/usb-force-visible.txt" 2>&1 || true
+                          sleep 0.5
+                          qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 14 > "$WORK/logs/usb-dock-tree.txt" 2>&1 || true
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           USB_POS=$(DOCK_POSITION="$DOCK_POSITION" python3 - "$WORK/logs/usb-dock-tree.txt" <<'PYEOF'
 import json,os,re,subprocess,sys
 pos = os.environ.get("DOCK_POSITION","bottom")
@@ -2085,7 +2392,7 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
         continue
     if dock_h == 0:
         dock_w, dock_h = int(w.group(1)), int(w.group(2))  # DockContent root
-    if "BarWidget_QML" in line and widget is None:
+    if "usbDriveWidget" in line and widget is None:
         cx, cy = int(m.group(1)) + int(w.group(1)) // 2, int(m.group(2)) + int(w.group(2)) // 2
         if pos == "bottom":
             cy += scr["height"] - dock_h
@@ -2105,20 +2412,24 @@ PYEOF
                             python3 - "$WORK/logs/usb-opened.txt" <<'PYEOF' || SCENE_FAIL=1
 import re,sys
 lines = open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()
-# The panel card (Panel_QMLTYPE), not the fullscreen PluginPanelSlot host.
+# The opened panel must be the built-in UsbDrivePanel.
+head = lines[0] if lines else ""
+if "usbDrivePanel-HEADLESS-1" not in head or "isPanelOpen=true" not in head:
+    print(f"FAIL usb-panel: opened panel is not UsbDrivePanel: {head}"); sys.exit(1)
+# The panel card is contentLoader (same geometry as panelBackground); the
+# empty state must be a real card, bounded (0.7*1080 = 756 ceiling).
 for l in lines:
-    if "Panel_QMLTYPE" not in l:
+    if '"contentLoader"' not in l:
         continue
-    g = re.search(r" (-?\d+)x(-?\d+) @", l)
+    g = re.search(r" (-?\d+)x(-?\d+) ", l)
     if not g:
         continue
     w, h = int(g.group(1)), int(g.group(2))
-    # Empty state must be a real card, bounded (0.7*1080 = 756 ceiling).
-    if h <= 40 or h > 756:
+    if w <= 0 or h <= 40 or h > 756:
         print(f"FAIL usb-panel: panel {w}x{h} outside bounds"); sys.exit(1)
     break
 else:
-    print("FAIL usb-panel: no Panel_QMLTYPE card in opened tree"); sys.exit(1)
+    print("FAIL usb-panel: no contentLoader card in opened tree"); sys.exit(1)
 PYEOF
                             "$VINPUT" vinput click 300 300 2>>"$WORK/logs/vinput.log" || true
                             sleep 0.6
@@ -2135,8 +2446,8 @@ PYEOF
                             echo "bar-widget-menu: skipped (no bar window in this config)"
                             return 0
                           fi
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # Tree coords are window-local; the bar window is a
                           # strip flush to BAR_POSITION (see getBarPositionForScreen).
                           CLOCK_POS=$(BAR_POSITION="$BAR_POSITION" python3 - "$WORK/logs/bar-tree.txt" <<'PYEOF'
@@ -2317,8 +2628,8 @@ print(f"FAIL efficient-taskbar: workspace switch snapped — no in-flight size i
 sys.exit(1)
 PYEOF
                           swaymsg "workspace 1" >/dev/null 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           # Window-local tree coords → screen coords: the
                           # efficient taskbar is a full-width strip on
                           # DOCK_POSITION (default bottom).
@@ -2658,8 +2969,8 @@ PYEOF
     # drive the OSD. Scene name is passed through like dock-fullscreen:
     #   ./verify.sh <run> --settings <seed>.json --scenes dock-battery-wheel
     dock-battery-wheel)   qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 12 > "$WORK/logs/battery-dock-tree.txt" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           BAT_POS=$(DOCK_POSITION="$DOCK_POSITION" python3 - "$WORK/logs/battery-dock-tree.txt" <<'PYEOF'
 import json,os,re,subprocess,sys
 pos = os.environ.get("DOCK_POSITION","bottom")
@@ -2706,8 +3017,8 @@ PYEOF
     # must size to its longest label — short CJK labels used to elide because
     # calculateWidth never counted the 2x20px row padding.
     dock-context-menu)    qs -p "$REPO" ipc call debug tree dock-HEADLESS-1 12 > "$WORK/logs/menu-dock-tree.txt" 2>&1 || true
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                           BELL_POS=$(DOCK_POSITION="$DOCK_POSITION" python3 - "$WORK/logs/menu-dock-tree.txt" <<'PYEOF'
 import json,os,re,subprocess,sys
 pos = os.environ.get("DOCK_POSITION","bottom")
@@ -2751,9 +3062,9 @@ PYEOF
     # Needs a seed with a Workspace entry in dock.plugins (defaults carry
     # none): {"dock":{"plugins":[{"id":"Tray"},{"id":"Workspace"},{"id":"Clock"}]}}
     dock-widget-settings)
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
-                          if [ ! -x "$VINPUT" ]; then echo "dock-widget-settings: nosd-helpers missing"; SCENE_FAIL=1
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
+                          if [ ! -x "$VINPUT" ]; then echo "dock-widget-settings: nosd-daemon missing"; SCENE_FAIL=1
                           else
                           # Fashion mode puts Workspace under dock-*; in
                           # efficient mode the taskbar is the bar root. Layer
@@ -2832,9 +3143,9 @@ PYEOF
                             echo "taskbar-settings-write: skipped (dock.mode=$DOCK_MODE, needs --settings dock.mode=fashion)"
                             return 0
                           fi
-                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
-                          if [ ! -x "$VINPUT" ]; then echo "taskbar-settings-write: nosd-helpers missing"; SCENE_FAIL=1
+                          VINPUT="$REPO/rust/target/release/nosd-daemon"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
+                          if [ ! -x "$VINPUT" ]; then echo "taskbar-settings-write: nosd-daemon missing"; SCENE_FAIL=1
                           else
                           SF="$(echo "$NOSD_CONFIG_DIR" | sed 's:/$::')/settings.json"
                           call settings openTab dock/3 5
@@ -2910,7 +3221,7 @@ PYEOF
                               || qs -p "$REPO" ipc call debug tree bar-HEADLESS-1 1 >/dev/null 2>&1
                           }
                           for ZONE in center plugins; do
-                          for WID in ActiveWindow Workspace SystemMonitor MediaMini SessionMenu KeepAwake ShowDesktop Trash Taskbar Spacer plugin:usb-drive-manager plugin:niri-overview-launcher; do
+                          for WID in ActiveWindow Workspace SystemMonitor MediaMini SessionMenu KeepAwake ShowDesktop Trash Taskbar Spacer UsbDrive; do
                             python3 - "$SF" "$ZONE" "$WID" <<'PYEOF'
 import json,sys
 p,zone,wid=sys.argv[1],sys.argv[2],sys.argv[3]
@@ -2977,10 +3288,10 @@ PYEOF
     #   ./verify.sh <run> --scenes dark-mode-flag                 # expect 0
     #   ./verify.sh <run> --settings seed.json --scenes dark-mode-flag
     # with seed {"colorSchemes":{"schedulingMode":"system"}}      # expect 1
-    # Skips when nosd-helpers is not resolvable (flag never written).
-    dark-mode-flag)       if command -v nosd-helpers >/dev/null 2>&1 \
-                            || [ -x "$REPO/tools/nosd-helpers/target/release/nosd-helpers" ] \
-                            || [ -x "$REPO/tools/nosd-helpers/target/debug/nosd-helpers" ]; then
+    # Skips when nosd-daemon is not resolvable (flag never written).
+    dark-mode-flag)       if command -v nosd-daemon >/dev/null 2>&1 \
+                            || [ -x "$REPO/rust/target/release/nosd-daemon" ] \
+                            || [ -x "$REPO/rust/target/debug/nosd-daemon" ]; then
                             read DM_MODE < <(python3 - "$USER_SETTINGS" <<'PYEOF'
 import json,os,sys
 base=json.load(open(os.environ["REPO"]+"/Assets/settings-default.json"))
@@ -3010,7 +3321,7 @@ PYEOF
                               echo "dark-mode-flag: flag=$EXPECT ok (schedulingMode=$DM_MODE)"
                             fi
                           else
-                            echo "dark-mode-flag: nosd-helpers not built — SKIP (just tools)"
+                            echo "dark-mode-flag: nosd-daemon not built — SKIP (just daemon)"
                           fi
                           shot dark-mode-flag ;;
     # Keep Awake vs the shell's own idle actions (upstream #2418): while
@@ -3050,8 +3361,8 @@ PYEOF
                          fi
                          qs -p "$REPO" ipc call idleInhibitor disable || true
                          MARK=$(wc -l < "$LOG")
-                         VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
-                         [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                         VINPUT="$REPO/rust/target/release/nosd-daemon"
+                         [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
                          "$VINPUT" vinput move 960 540 2>>"$WORK/logs/vinput.log" || true
                          "$VINPUT" vinput move 970 545 2>>"$WORK/logs/vinput.log" || true
                          sleep $(( IDLE_TO + IDLE_FADE + 6 ))
@@ -3064,13 +3375,14 @@ PYEOF
                          # screenOff ran `swaymsg output * dpms off`; power the outputs
                          # back so any scene scheduled after this one isn't poisoned.
                          swaymsg "output * dpms on" >/dev/null 2>&1 || true ;;
-    lockscreen)           call lockScreen lock 2.5; shot lockscreen ;;
+    lockscreen)           call lockScreen lock 2.5; LOCK_SCENE=1; shot lockscreen ;;
     # Requires NOSD_PAM_BAD=1 (separate verify run): LockContext then uses a
     # nonexistent PAM service, so pam.start() errors out and LockContext lands
     # in showFailure — the DDE error tooltip (white card, alert text, arrow up).
     lockscreen-error)
       if [ -n "${NOSD_PAM_BAD:-}" ]; then
         call lockScreen lock 3
+        LOCK_SCENE=1
         # autoStartAuth + a dead PAM service ⇒ onError ⇒ showFailure
         sleep 2; shot lockscreen-error
       else
@@ -3174,8 +3486,15 @@ nosd_pkg_run "$PKGS" bash "$INNER"
 STATUS=$?
 
 echo "================ error summary ($LOG) ================"
-grep -nE "ReferenceError|TypeError|is not defined|Cannot assign|Unable to|qml.*error|\.qml:[0-9]+" "$LOG" 2>/dev/null | head -60
-COUNT=$(grep -cE "ReferenceError|TypeError|is not defined|Cannot assign|Unable to|Error" "$LOG" 2>/dev/null)
+[ -s "$LOG" ] || { echo "FAIL: missing shell log ($LOG)" >&2; exit 1; }
+# 先去掉 Qt 日志中的 ANSI 颜色再匹配，保留原始日志及行号。
+RUNTIME_ERRORS='^[[:space:]]*ERROR([[:space:]]|:)|ReferenceError:|TypeError:|Binding loop detected for property|\.qml(:|\[)[0-9]+.*(Unable to assign|Cannot assign|is not defined|Cannot find member)'
+ERROR_LINES=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG" | grep -nE "$RUNTIME_ERRORS")
+COUNT=0
+if [ -n "$ERROR_LINES" ]; then
+  COUNT=$(printf '%s\n' "$ERROR_LINES" | wc -l)
+  printf '%s\n' "$ERROR_LINES" | head -60
+fi
 echo "---- total matching lines: $COUNT"
 ls -la "$OUT"
 
@@ -3192,6 +3511,11 @@ fi
 if grep -q "Quickshell has crashed" "$LOG"; then
   echo "FAIL: quickshell crashed during the run (report under \$XDG_CACHE_HOME/quickshell/crashes):" >&2
   grep "Quickshell has crashed" "$LOG" | sed 's/\x1b\[[0-9;]*m//g' >&2
+  exit 1
+fi
+# 绑定错误不会让 qs 退出，截图也可能正常生成。以实际运行日志判定。
+if [ "$COUNT" -ne 0 ]; then
+  echo "FAIL: shell runtime error or invalid binding ($LOG)" >&2
   exit 1
 fi
 [ "$STATUS" -ne 0 ] && exit "$STATUS"
