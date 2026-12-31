@@ -19,7 +19,7 @@
 ```sh
 # nix 已装好时跳过这步（/nix 存在、`nix --version` 有输出）
 curl -L https://nixos.org/nix/install | sh -s -- --no-daemon
-cargo build --release --manifest-path tools/nosd-helpers/Cargo.toml   # vinput 和守护进程，just tools 的一部分
+just tools                                              # 构建 nosd-daemon（rust/target/release）与 Nosd.Core QML 插件
 Scripts/dev/lint.sh                                                    # 第一次运行会构建 nix 环境
 Scripts/test/verify.sh probe --scenes idle,control-center              # 确认能出图
 ```
@@ -34,6 +34,16 @@ Scripts/test/verify.sh probe --scenes idle,control-center              # 确认�
 - `Logger.d` 只在 `Settings.isDebug` 为真时输出。验证环境默认不开调试，临时探针要么改用 `Logger.i`，要么用 `--settings` 打开 `debug.enabled`。日志里没有输出，先确认是不是这道门挡住了，再判断代码没执行。
 - `debug.modules` 是 `Logger.d` 的模块白名单，逗号分隔，例如 `"Dock,Tray"`。留空表示全部放行。
 - `debug.logLevel` 设为 `"warn"` 时，调试关闭状态下 `Logger.i` 也不输出，只保留警告和错误。
+
+## 守护进程实时排障（nosdctl）
+
+QML 经 `Nosd.Core 1.0` 连接 `nosd-daemon`，默认 socket 为 `$XDG_RUNTIME_DIR/nosdshell/daemon.sock`（`NOSD_DAEMON_SOCKET` 或 `--socket` 可覆盖；隔离跑 `verify.sh`/`bench.sh` 时用该轮 `$XDG_RUNTIME_DIR` 下的 socket）。`nosdctl` 是 `nosd-daemon` 的 argv0 调用名（Guix 包安装 `bin/nosdctl` 软链），本地构建后可用 `rust/target/release/nosd-daemon ctl` 等价调用。
+
+- `nosd-daemon ctl ping`：握手并确认 daemon 存活；`status` 看版本与能力；`topics` 列出当前有订阅者的 topic。
+- `nosd-daemon ctl sub <topic>... [--count N]`：订阅并打印快照/增量事件，例如 `sub compositor.state --count 1` 直接看 `backend`、`blurSupported` 等当前状态。
+- `nosd-daemon ctl call <method> [json_args]`：同步 RPC，例如 `call search.query '{"scope":"apps","query":"Firefox","limit":5}'`。
+- 所有命令支持 `--socket PATH` 与 `--trace`（每条协议消息以单行 JSON 印到 stderr）；`--help` 给出完整命令与选项。
+- shell 日志里的 `NosdCore Connected to nosd-daemon ...` / `Cannot connect to nosd-daemon` 可确认 QML 侧连接；daemon 自身的 RSS/Swap 直接读 `/proc/<pid>/status` 的 `VmRSS`/`VmSwap`。
 
 ## 场景取证
 
@@ -54,7 +64,7 @@ Scripts/test/verify.sh probe --scenes idle,control-center              # 确认�
 
 ## 真指针注入
 
-`tools/nosd-helpers/target/release/nosd-helpers vinput click|jclick|scroll <x> <y> [...]` 通过 `zwlr_virtual_pointer_v1` 注入指针事件，进程存活期间虚拟指针一直有效。`verify.sh` 的隔离 sway 和 `Scripts/test/niri/` 的嵌套 niri 都支持该协议（把 `WAYLAND_DISPLAY` 指向对应 socket 即可）；用户的真实会话不要注入。`verify.sh` 的 `settings-tree` 场景是一个完整示例：先做命中探测，再注入点击，最后点外部关闭面板。
+`rust/target/release/nosd-daemon vinput click|jclick|scroll <x> <y> [...]`（`just daemon` 产出；也可用装载在 `PATH` 中的 `nosd-daemon`）通过 `zwlr_virtual_pointer_v1` 注入指针事件，进程存活期间虚拟指针一直有效。`verify.sh` 的隔离 sway 和 `Scripts/test/niri/` 的嵌套 niri 都支持该协议（把 `WAYLAND_DISPLAY` 指向对应 socket 即可）；用户的真实会话不要注入。`verify.sh` 的 `settings-tree` 场景是一个完整示例：先做命中探测，再注入点击，最后点外部关闭面板。
 
 点击坐标不要写死。`verify.sh` 的 `item_centre <根> <objectName>` 经 `debug find` 取可见 item 的中心，布局一变，写死的坐标就会落到别的控件上（`cc-switch` 曾经因此一直点在媒体卡片上）。要点的控件没有 objectName 就给它加一个，重复的委托用带区分后缀的名字，例如快捷开关格的 `quickSwitch-<widgetId>`。
 
@@ -101,7 +111,7 @@ core 验尸要设置 `QS_DISABLE_CRASH_HANDLER=1` 并执行 `ulimit -c unlimited
 
 改动动效时，在基线提交的 worktree 和改动后各跑一次，再用 `Scripts/test/motion-compare.sh <基线 shots 目录> <改动后 shots 目录> <输出目录>` 把两次的胶片和曲线上下拼在一起，逐段看。场景定义在 `verify.sh` 的 `motion-*` 分支里，截取区域按默认的底部时尚模式任务栏写死；新增场景时同时写开、合两段，并保证截取区域内没有别的东西在动。`motion_settle` 会先等屏幕静止再开拍，避免壁纸解码这类后台变化混进曲线。
 
-`nosd-helpers vinput click` 加环境变量 `VINPUT_PRESS_MS` 可以按住指定的毫秒数再松开，用来拍按压态。
+`nosd-daemon vinput click` 加环境变量 `VINPUT_PRESS_MS` 可以按住指定的毫秒数再松开，用来拍按压态。
 
 ## 内存取证
 

@@ -259,7 +259,7 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
 ### 1.8 背景与模糊壁纸
 
 - 全屏启动器、关机界面和锁屏都画预先模糊好的当前壁纸，按 cover 方式（等比放大后居中裁切）缩放到屏幕尺寸，最底下先铺一层纯黑（`fullscreenbackground.cpp:142,259-275`）。
-- 模糊图由 Rust 工具 `nosd-blur` 生成并缓存（对应 deepin 的 `com.deepin.daemon.ImageBlur`，见 §4）。缓存图还没生成好时，先用 `MultiEffect` 实时模糊顶替。
+- 模糊图由 `nosd-daemon` 的成像域在进程内生成并缓存（对应 deepin 的 `com.deepin.daemon.ImageBlur`，见 §4）。缓存图还没生成好或 daemon 未连接时，先用 `MultiEffect` 实时模糊顶替。
 - 启动器上下两端各有 60 px 的渐隐带（`GradientLabel`，`constants.h:41`）。
 
 ### 1.9 图标
@@ -794,23 +794,24 @@ Noctalia 卡片的对应关系：
 
 ---
 
-## 4. 工具：`nosd-blur`（Rust）
+## 4. 守护进程与工具：`nosd-daemon`（Safe Rust）
 
-- 作用：对应 deepin 的 `com.deepin.daemon.ImageBlur`，为全屏界面生成预模糊壁纸。QML 的 `MultiEffect` 最大模糊半径只有 64，强度不够，而且每帧全屏实时模糊太耗资源。
-- 位置：`tools/nosd-blur/`（Cargo 项目）。
-- 命令行：`nosd-blur <src> <dst> --width W --height H [--sigma S]`。
-  - 处理流程：先按 cover 方式缩放并居中裁切，再做三次 box blur 近似高斯模糊，最后写出 PNG 或 JPEG。
-  - 进程退出码 0 表示成功。
-- 调用方式：由 `ImagingUi` 调用。
-  - 缓存键是源路径、修改时间、尺寸和 sigma 的哈希；缓存目录为 `Settings.cacheDir + "blur/"`。
-  - 找不到 `nosd-blur` 时，退回 `MultiEffect` 实时模糊，并输出一次警告日志。
+旧 `tools/nosd-blur`、`tools/nosd-helpers`、`tools/nosd-theme` 三个独立工具已下线，统一收编进 `rust/` 工作区（`nosd-protocol` 零依赖 RFC 8949 CBOR 协议库 + `nosd-daemon` 统一守护进程与 `nosdctl` CLI，全线 `#![forbid(unsafe_code)]`）和极薄的 Qt6 C++20 QML 桥 `Nosd.Core 1.0`（`bridge/`，零业务逻辑）。守护进程经 UDS 提供 13 个原生域，QML 用 `NosdCore.topic(...)` / `NosdCore.listModel(...)` / `NosdCore.call(...)` 直连；构建、依赖与验证见 [`TOOLS.md`](TOOLS.md)。
+
+### 4.0 成像域：预模糊与图像缓存（原 `nosd-blur`）
+
+- 作用：对应 deepin 的 `com.deepin.daemon.ImageBlur`，为全屏界面与锁屏生成预模糊壁纸，并统一承担缩略图、大图与通知图标缓存。QML 的 `MultiEffect` 最大模糊半径只有 64，强度不够，而且每帧全屏实时模糊太耗资源。
+- 位置：`rust/crates/nosd-daemon/src/imaging/`（原 `nosd-blur` 的 cover 缩放 + 三次 box blur 近似高斯算法并入 `ImageCache`，在 daemon 进程内完成，不 fork 外部进程）。
+- 调用方式：`ImagingUi` 经 `NosdCore.call("imaging.blur", {"path", "width", "height", "sigma"})` 调用；缩略图、缓存清理等走同域的 `imaging.thumbnail`、`imaging.prune_cache`、`imaging.clear_cache` 等 RPC。
+  - 缓存键是源路径、修改时间、尺寸和 sigma 的哈希；缓存根为 `$XDG_CACHE_HOME/nosdshell/images`（缺省 `$HOME/.cache/nosdshell/images`）。
+  - daemon 未连接或调用失败时，`ImagingUi.getBlurred` 返回失败并输出一次警告日志，QML 退回 `MultiEffect` 实时模糊。
 - sigma：默认取屏幕短边的 3%（1080p 约为 32）〔派生〕。`wallpaper.blurSigma`（默认 0，表示自动）为正数时改用这个固定值〔演进〕。deepin 原版 `image-blur-helper` 的参数不在参考仓库里。
 
-### 4.1 `nosd-helpers wl-probe`
+### 4.1 `nosd-daemon wl-probe`
 
 - 作用：探测当前 Wayland 合成器公布的全局接口，供 §1.2 判断合成器是否支持模糊。QML 拿不到 Wayland 注册表，Quickshell 在不支持时只打印一行警告。
-- 命令行：`nosd-helpers wl-probe`，向 stdout 输出一行 JSON：`{"compositor_blur": true|false, "globals": ["wl_compositor", ...]}`；`compositor_blur` 为真当且仅当存在 `ext_background_effect_manager_v1`。连不上 Wayland 时退出码非 0。
-- 调用方式：合成器域迁入 nosd-daemon 后由 `compositor.state.blurSupported` 发布（当前 niri/sway 后端默认 `true`），`Colors.blurActive` 读 `CompositorUi.blurSupported`。`nosd-helpers wl-probe` 仍保留为独立探测工具，后续阶段再接回守护进程。
+- 命令行：`nosd-daemon wl-probe`，向 stdout 输出一行 JSON：`{"compositor_blur": true|false, "globals": ["wl_compositor", ...]}`；`compositor_blur` 为真当且仅当存在 `ext_background_effect_manager_v1`。连不上 Wayland 时退出码非 0。
+- 调用方式：合成器域已迁入 `nosd-daemon`，正常状态由 `compositor.state.blurSupported` 发布（当前 niri/sway 后端默认 `true`），`Colors.blurActive` 读 `CompositorUi.blurSupported`。`nosd-daemon wl-probe` 保留为独立诊断命令。
 
 ### 4.2 合成器侧规则（niri）
 
@@ -818,16 +819,26 @@ Noctalia 卡片的对应关系：
 - **同样绝不**给发布会话区域或填充蒙版的表面钉 `blur false`：niri 的 `blur false` 连客户端 `ext-background-effect` 区域一起强制关闭，蒙版下透出的是清晰内容——2026-10 的 popupmenu 对话框事故即此。`blur false` 只许用于不画任何蒙版的表面。
 - **绝不**在 nosdshell 面的 surface 级规则里写 `blur true`：niri 会按整个面（含透明区）施加模糊，而 `nosdshell-background`、`popupmenu`、`notifications`、`toast` 等大多是全屏面，这就是 2026-10 的巨型模糊事故。整面 `blur true` 只许写在 `popups {}` 里（xdg_popup 天然内容尺寸）。
 - 三档取舍（性能由低到高：无模糊 < xray < 真模糊）：Tier 2 真模糊（`xray false`）只给大块、会盖住任意窗口的发布面（`background`、`popupmenu`、`polkit`、`keyring`、`launcher-mini`）。`dock`、`notifications`、`toast`、`osd` 面积小或寿命短，用 xray：观感接近，非 xray 是合成器侧的主要开销，而且 niri 在开合动画期间会丢掉非 xray。Tier 1 xray 给底下只有壁纸的面（`launcher-full` 要的就是"模糊壁纸"观感，`desktop-widgets` 在 `WlrLayer.Bottom` 同理；xray 本就是 layer 面的默认，这条规则用来把 namespace 归类）。Tier 0 给其余（壁纸面是模糊源本身、overview/关机界面/向导自画预模糊、`bar-content` 透传已模糊区域、`fade-overlay` 是压暗纱幕不是玻璃、辅助面不可见）。不要给所有应用窗口写 `blur true`：不透明窗口也付非 xray 的代价，而且和「只糊客户端发布的区域」矛盾。
-- 规则集的仓库内唯一事实源是 `Scripts/docs/nosd/shell-layer-rules.kdl`，`check-layer-namespaces.py` 校验全部发射的 namespace 被归类且阻止 surface 级 `blur true` 回归；该文件经 `vendor-legacy-docs.py` 注入 docs 站的 niri 页。
+- 规则集的仓库内唯一事实源是 `Scripts/docs/nosdshell-layer-rules.kdl`，`check-layer-namespaces.py` 校验全部发射的 namespace 被归类且阻止 surface 级 `blur true` 回归；该文件经 `vendor-legacy-docs.py` 注入 docs 站的 niri 页。
 
-### 4.3 `nosd-helpers portal`
+### 4.3 主题后端：`nosd-daemon portal`
 
 - 作用：深色/浅色模式的对外权威面。单进程、单连接同时持有 `org.freedesktop.impl.portal.desktop.nosdshell`（portal Settings 后端：`Read`/`ReadAll`/`Version=1`/`SettingChanged`）、`nl.whynothugo.darkman`（darkman 兼容 API：可写 `Mode` 属性 + `ModeChanged` 信号）与 `org.freedesktop.impl.portal.desktop.darkman`（存量 `darkman.portal` 描述符的零配置别名）。`darkman get|set|toggle`、Emacs `self-theme` 等既有消费者无需改动；`~/.local/share/{dark,light}-mode.d/` 钩子目录语义与 darkman 一致。
-- 命令行：`nosd-helpers portal <run|get|set|toggle|hooks|scheduler>`；状态持久化于 `~/.local/state/nosdshell/color-scheme`；`~/.config/darkman/config.yaml` 的 `lat`/`lng` 启用 NOAA 日出日落调度（`usegeoclue` 不支持，`dbusserver`/`portal` 可分别关掉对应总线名）。
+- 命令行：`nosd-daemon portal <run|get|set|toggle|hooks|scheduler>`；状态持久化于 `~/.local/state/nosdshell/color-scheme`；`~/.config/darkman/config.yaml` 的 `lat`/`lng` 启用 NOAA 日出日落调度（`usegeoclue` 不支持，`dbusserver`/`portal` 可分别关掉对应总线名）。
 - 调度权的单一所有者：任何时刻只有一个调度器能主动断言 color-scheme。`schedulingMode == "system"` 时 daemon 的太阳计时器是所有者（shell 跟随 portal）；其余模式（`off`/`manual`/`location`）shell 的所有者，daemon 只透传收到的写入，绝不自行断言。`DarkModeService` 经 `portal scheduler on|off` 把该选择写进 `~/.local/state/nosdshell/solar-scheduler` 标志文件（本地写，daemon 未起也生效；缺失 = on，保持独立 `portal run` 的 darkman 语义），并经 `RefreshScheduler` 总线方法即时唤醒调度循环。daemon 的太阳断言只在真正跨过日出/日落边界时发生：边界之间的 `darkman set` 手动覆盖一直保持到下个事件，与上游 darkman 一致。
-- 调用方式：`DarkModeService` 在每次 `darkMode` 变化时执行 `portal set`，并在 helpers 就绪时幂等拉起 `portal run`（进程内 flock + 总线名占有检查保证单实例）。portal 反方向（外部 `set`/`toggle`、太阳计时器）经 `SettingChanged` 广播，`schedulingMode: "system"` 的既有跟随逻辑天然接住，其他模式下由 daemon 侧 `nosdshell ipc call darkMode` 兜底写入。
+- 调用方式：`DarkModeService` 在每次 `darkMode` 变化时执行 `nosd-daemon portal set`，并在 `NosdHelpers` 解析到二进制后幂等拉起 `nosd-daemon portal run`（进程内 flock + 总线名占有检查保证单实例）。portal 反方向（外部 `set`/`toggle`、太阳计时器）经 `SettingChanged` 广播，`schedulingMode: "system"` 的既有跟随逻辑天然接住，其他模式下由 daemon 侧 `nosdshell ipc call darkMode` 兜底写入。
 - `.d` 钩子开关：设置里的 `colorSchemes.runDarkmanHooks` 由 `DarkModeService` 经 `portal hooks on|off` 写成 `~/.local/state/nosdshell/darkman-hooks` 标志文件（本地写，不等守护进程在线）；daemon 在每次 transition 时重读，0/off/false 即跳过钩子目录（其余状态/信号/转发不受影响）。文件缺失等于开，保持 darkman 默认行为。
 - 工具缺失时 `pushPortal` 输出一次 `Logger.w` 并跳过；shell 自身主题切换不受影响，仅 portal 订阅者（GTK4/Electron 等）收不到通知。
+
+### 4.4 其他同步子命令
+
+`nosd-daemon` 还提供原 `nosd-helpers` / `nosd-theme` 的其余同步子命令（QML 经 `Services/System/NosdHelpers.qml` 解析 `PATH` 中的 `nosd-daemon` 或 `rust/target/{release,debug}/nosd-daemon` 后调用）：
+
+- `theme ...`：原 `nosd-theme` CLI 的进程内移植，复用 `imaging::theme_engine` 渲染调色板与模板（`nosd-daemon theme --help`）。
+- `vinput click|rclick|mclick|jclick|scroll|hold ...`：经 `zwlr_virtual_pointer_v1` 注入指针事件，供 `verify.sh` 与真指针调试使用；`VINPUT_PRESS_MS` 控制按压时长。
+- `apply`、`gtk-refresh`、`kde-apply` / `kde-apply-scheme`、`vscode-themes`：主题落地与客户端钩子。
+- `eds`（`check|calendars|events`）及 `eds-check` / `eds-calendars` / `eds-events`、`khal-events`：日历后端查询。
+- 某个子命令不可用时，对应调用方输出一次 `Logger.w` 并跳过，shell 自身主题切换不受影响。
 
 ---
 
@@ -838,7 +849,7 @@ Noctalia 卡片的对应关系：
   - 浅色：强调色相同；`mSurface #F8F8F8`、`mOnSurface #303030`、`mSurfaceVariant #EBEBEB`、`mOnSurfaceVariant #6B6B6B`、`mOutline #D5D5D5`、`mShadow #000000`。
   - 方案中的颜色一律不透明，因为 GTK、终端等模板要直接使用这些颜色，尚未改造的组件也会把 `mSurfaceVariant` 当作实色来画。DDE 的半透明表面只从 §1.2 和 §1.3 的令牌获得。
 - **表面令牌读取配色方案的表面角色**〔演进：原来只看明暗模式〕：蒙版取 `mSurface`，弹出层取 `mSurfaceVariant`，描边取 `mOutline`，外壳前景和叠加阶梯取 `mOnSurface`，`alert` 取 `mError`，禁用文字按 MD3 规则取 `onSurface` × 0.38。切换方案或用壁纸取色时，表面色调、文字色相、状态层和错误色都随方案变化。Deepin 方案的这些角色特意设成 DDE 15 的值（`#181818`、`#2A2A2A`、`#3A3A3A`、`#FFFFFF`、`#F9704F`），所以默认观感不变。以下颜色固定，不随方案变化：壁纸面的恒白阶梯、强制使用相反形态时瞬时面的经典值、浅色菜单的固定浅色调色板（`popupLight*`）、分隔槽的一对刻线，以及下一条的强调色覆盖。
-- **`ui.accentOverride`**（默认空）〔演进〕：值为合法颜色时，`Color.mPrimary`、`mSecondary`、`mTertiary`、`mHover` 四个强调色角色都取这个颜色，对应的 `mOn*` 按它的亮度取白色或 `#303030`。`accent`、`accentAlt`、`accentAction`、`onPrimary` 是这些 `m*` 角色的别名，所以直接读 `mPrimary` 的组件（进度环、滑块、勾选态）也会跟着变。`mError` 和表面类令牌不受影响。`ThemeUi` 同时把该覆盖色通过 `--accent-override` 透传给 `nosd-theme`，使 GTK3/GTK4/Kvantum 等模板输出同步跟随。设置页"当前方案"的预览条显示生效的颜色（即覆盖色），各方案的候选色板仍显示方案自带的颜色。
+- **`ui.accentOverride`**（默认空）〔演进〕：值为合法颜色时，`Color.mPrimary`、`mSecondary`、`mTertiary`、`mHover` 四个强调色角色都取这个颜色，对应的 `mOn*` 按它的亮度取白色或 `#303030`。`accent`、`accentAlt`、`accentAction`、`onPrimary` 是这些 `m*` 角色的别名，所以直接读 `mPrimary` 的组件（进度环、滑块、勾选态）也会跟着变。`mError` 和表面类令牌不受影响。`ThemeUi` 同时把该覆盖色通过 `theme.render_templates` 的 `accentOverride` 参数交给 `nosd-daemon` 的进程内渲染器，使 GTK3/GTK4/Kvantum 等模板输出同步跟随。设置页"当前方案"的预览条显示生效的颜色（即覆盖色），各方案的候选色板仍显示方案自带的颜色。
 - 模板功能（GTK、终端等配色文件的生成）照常使用当前方案的完整颜色。
 
 ---
@@ -951,7 +962,7 @@ GTK 3/4（含 libadwaita）与 Qt/Kvantum 应用不是 DDE 界面，但它们呈
 **唯一视觉权威是 `nosDshell`**（不再以 `adw-gtk3` 或上游 `Colloid` 形状为豁免基准）：
 - GTK 侧使用自研的 `nosd`（浅色）/ `nosd-dark`（深色），**完整支持 GTK 3 与 GTK 4 / libadwaita**（含 `:root` CSS 变量与原生 CSD）。
 - Kvantum 侧使用自研的 `nosd`（浅色）/ `nosdDark`（深色，置于 `nosd/` 目录内，Kvantum 主题名 `nosd`），全面替代原 `KvLibadwaita` / `Colloid`。
-- 静态默认调色板与 `Deepin.json` / `Colors.qml` 严格一致；运行时由 `nosd-theme` 经 `Assets/Templates/{gtk3,gtk4}.css` 与 `Assets/Templates/kvantum-nosd{,-dark}.{svg,kvconfig}` 注入配色方案、`darkMode` 与 `ui.accentOverride`。
+- 静态默认调色板与 `Deepin.json` / `Colors.qml` 严格一致；运行时由 `nosd-daemon` 的成像域经 `theme.render_templates` 进程内渲染 `Assets/Templates/{gtk3,gtk4}.css` 与 `Assets/Templates/kvantum-nosd{,-dark}.{svg,kvconfig}`，注入配色方案、`darkMode` 与 `ui.accentOverride`。
 
 ### 8.1 表面模型、圆角与间距嵌套
 

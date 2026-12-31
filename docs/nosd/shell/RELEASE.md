@@ -48,7 +48,7 @@ nav_exclude: true
 | --- | --- | --- |
 | `Commons/Version.qml` | `baseVersion` | 新版号（如 `"1.7.7.4"`） |
 | `Commons/Version.qml` | `isDevelopment` | 发版提交里设为 `false`，CI 在 reopen job 里改回 `true` |
-| `tools/*/Cargo.toml` | 各工具的 `version` | 独立版本，按需修改，不跟随 shell 版号 |
+| `rust/Cargo.toml`（`rust/crates/*/Cargo.toml` 继承） | `[workspace.package].version` | 独立版本，按需修改，不跟随 shell 版号 |
 
 `Modules/Panels/Settings/Tabs/About/VersionSubTab.qml` 用正则从 store 名 `nosdshell-<version>_<commit>` 里提取 commit，适用于任何版号，改版号时不用动它。
 

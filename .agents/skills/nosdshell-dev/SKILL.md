@@ -14,17 +14,17 @@ metadata:
 
 ## When to Use
 
-Any task in the nosDshell repo (`~/Projects/Desktop/nosDshell` or a `p<N>` phase worktree): porting a module to the DDE 15 session UI, fixing QML that renders blank, black, or overlapping, syncing settings and migrations, or running the verify harness.
+Any task in the nosDshell repo (`apps/linux/nosd/packages/nosdshell` in a monorepo worktree, e.g. `~/Projects/monorepo/.agents/workfile/nosd`): porting a module to the DDE 15 session UI, fixing QML that renders blank, black, or overlapping, syncing settings and migrations, or running the verify harness.
 
 Work in this fork of Noctalia rewritten to the DDE 15 session UI. Constants come from `references/gxde-session-ui/` (map in `references/dde-reference-map.md`). The rules below are the ones that cost time when skipped.
 
 ## Always-on
 
-- Read `AGENTS.md` and `DESIGN.md` before editing anything. `DESIGN.md` §3.x is binding per module, not advisory.
+- Read `AGENTS.md` and `docs/nosd/shell/DESIGN.md` before editing anything. `DESIGN.md` §3.x is binding per module, not advisory.
 - Reference sources are read-only: take numbers and structure, never copy code, assets, or fonts.
-- Work only in the phase worktree you were given (`nosDshell-p<N>`). The main checkout and sibling phase worktrees belong to other agents.
+- Work only in the worktree you were given (e.g. `~/Projects/monorepo/.agents/workfile/nosd`). The main checkout and sibling worktrees belong to other agents.
 - Do not commit unless the brief says so. Before reporting "no commits", run `git log` — a concurrent agent may have committed your uncommitted tree mid-edit, which is a fact to report, not to hide.
-- Verify only inside an isolated work dir: `NOSD_VERIFY_DIR=/tmp/nosd-verify-<phase> Scripts/dev/verify.sh ...` and the same for `Scripts/dev/lint.sh`. Never run `qs` against the user's live session.
+- Verify only inside an isolated work dir: `NOSD_VERIFY_DIR=/tmp/nosd-verify-<phase> Scripts/test/verify.sh ...` and the same for `Scripts/dev/lint.sh`. Never run `qs` against the user's live session.
 - Kill leaked processes by exact PID. A pattern-based `pkill` that matches the shared harness name takes down other phases' runs.
 
 ## Procedure
@@ -81,7 +81,7 @@ input they need, rather than implying the feature is verified.
 
 ## Verify harness
 
-- Invocation: `Scripts/dev/verify.sh <run-name> --scenes <comma-list>`; screenshots under `$WORK/shots/<run>/`, logs under `$WORK/logs/<run>.log`.
+- Invocation: `Scripts/test/verify.sh <run-name> --scenes <comma-list>`; screenshots under `$WORK/shots/<run>/`, logs under `$WORK/logs/<run>.log`.
 - `notify-send -A` blocks waiting for the notification server to answer. Background it, capture `$!`, take the shot, then `kill` and `wait` by that PID. A leaked one holds the D-Bus connection and every later run stalls after a few scenes.
 - Scene selection word-splits on whitespace. When two scene names share a prefix (`lockscreen` / `lockscreen-error`), strip the longer one first, otherwise the shorter substitution leaves a stray fragment as the scene name.
 - Compare runs by counting error-class lines (`ReferenceError|TypeError|is not defined|Cannot assign`) in the logs against the baseline, not by re-reading whole logs.
@@ -96,11 +96,11 @@ input they need, rather than implying the feature is verified.
 
 ## Guix-configs 侧的同步点（跨仓库契约）
 
-本仓库跑在 Guix-configs 维护的会话里，三处是跨仓库契约；改对应部件时同步检查系统侧（`~/Projects/Config/Guix-configs`，改动需在该仓库跑 `blue home` 才落到 `$HOME`）：
+本仓库跑在 Guix-configs 维护的会话里，三处是跨仓库契约；改对应部件时同步检查系统侧（`~/Projects/dotfiles/guix/Guix-configs`，改动需在该仓库跑 `blue home` 才落到 `$HOME`）：
 
-- **niri 层规则**：canonical 副本 `Scripts/docs/nosd/shell-layer-rules.kdl` ↔ 系统侧 `dotfiles/immutable/nosdshell/.config/niri/settings/special.kdl`。改 Tier 划分或 namespace 集合后两边 diff 一遍（系统侧多出头部装配行，其余应逐条一致）。
+- **niri 层规则**：canonical 副本 `Scripts/docs/nosdshell-layer-rules.kdl` ↔ 系统侧 `dotfiles/immutable/nosdshell/.config/niri/settings/special.kdl`。改 Tier 划分或 namespace 集合后两边 diff 一遍（系统侧多出头部装配行，其余应逐条一致）。
 - **主题模板管线**：`activeTemplates` 生成的 `~/.config/{kitty/themes,foot/themes}/nosdshell*` 是终端配色的唯一来源；系统侧 foot.ini / kitty.conf 只 include 该路径。改模板变量集时确认系统侧仍读同一路径。
-- **主题切换后端**：`nosd-helpers portal`（`run|get|set|toggle|hooks|scheduler`）持有 portal 后端名与 darkman 兼容总线名；调度策略单一所有者规则见 `DESIGN.md` §4.3（shell 只在 `schedulingMode=system` 时经 `portal scheduler on` 把太阳调度交给 daemon，其余模式 `off`，状态落在 `~/.local/state/nosdshell/solar-scheduler`）；`~/.config/darkman/`、`~/.local/state/darkman/` 是沿用的兼容路径约定，别按「已废弃」清掉。
+- **主题切换后端**：`nosd-daemon portal`（`run|get|set|toggle|hooks|scheduler`）持有 portal 后端名与 darkman 兼容总线名；调度策略单一所有者规则见 `DESIGN.md` §4.3（shell 只在 `schedulingMode=system` 时经 `portal scheduler on` 把太阳调度交给 daemon，其余模式 `off`，状态落在 `~/.local/state/nosdshell/solar-scheduler`）；`~/.config/darkman/`、`~/.local/state/darkman/` 是沿用的兼容路径约定，别按「已废弃」清掉。
 
 系统侧部署与验证走 `blue home`（本仓库的 verify/lint 不覆盖系统侧文件）。
 

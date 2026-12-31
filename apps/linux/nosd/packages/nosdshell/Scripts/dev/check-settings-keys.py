@@ -43,7 +43,7 @@ WORKSPACE = ROOT.parents[4]
 DEFAULTS = ROOT / "Assets" / "settings-default.json"
 SETTINGS_QML = ROOT / "Commons" / "Settings.qml"
 
-SOURCE_GLOBS = ["**/*.qml", "**/*.js", "**/*.py", "**/*.sh", "tools/*/src/**/*.rs"]
+SOURCE_GLOBS = ["**/*.qml", "**/*.js", "**/*.py", "**/*.sh", "rust/crates/*/src/**/*.rs"]
 EXCLUDED_DIRS = {"references", "docs", ".git", "target", "node_modules", "Migrations", "__pycache__"}
 EXCLUDED_FILES = {Path("Scripts/dev/check-settings-keys.py")}
 
