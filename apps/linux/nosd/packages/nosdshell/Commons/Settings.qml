@@ -225,7 +225,7 @@ Singleton {
 
     // daemon 断连时的本地写回报：只有 FileView 真的写完才发 settingsSaved，
     // 失败按保存失败提示，绝不提前报成功。
-    onSaved: root.settingsSaved()
+    onSaved: root._onLocalWriteDone()
     onSaveFailed: function (error) {
       root.notifySaveFailed("settings.json write failed (" + FileViewError.toString(error) + ")");
     }
@@ -326,6 +326,18 @@ Singleton {
     printErrors: false
     watchChanges: true
     onFileChanged: scheduleExternalReload()
+  }
+
+  // 断连期间的本地写走这里：它不带 adapter，写完成不会把 adapter 反序列化回
+  // 刚写出的快照（FileViewAdapter::onDataChanged 会把写盘期间的修改抹掉）。
+  FileView {
+    id: offlineSettingsSink
+    path: directoriesCreated ? settingsFile : ""
+    printErrors: false
+    onSaved: root._onLocalWriteDone()
+    onSaveFailed: function (error) {
+      root.notifySaveFailed("settings.json write failed (" + FileViewError.toString(error) + ")");
+    }
   }
 
   // FileView to load default settings for comparison
@@ -1466,10 +1478,11 @@ Singleton {
     suppressExternalReloadUntil = Date.now() + 500;
     if (!NosdCore.connected) {
       // daemon 未连接：退回 FileView 的本地原子写（同目录临时文件 + rename），
-      // 断连期间的修改不会因为退出 shell 而丢失。成功与失败由 FileView 的
-      // saved/saveFailed 信号回报，这里不提前发 settingsSaved。
+      // 断连期间的修改不会因为退出 shell 而丢失。写走不带 adapter 的
+      // offlineSettingsSink：绑定了 adapter 的 settingsFileView 写完时会把
+      // adapter 反序列化回刚写出的快照，写盘期间的修改当场丢失。
       Logger.d("Settings", "nosd-daemon is not connected; saving settings through the local file view");
-      settingsFileView.writeAdapter();
+      offlineSettingsSink.setText(JSON.stringify(QtObj2JS.qtObjectToPlainObject(adapter), null, 2));
       return;
     }
     // Atomic write in the daemon (same-dir temp file + fsync + rename).
@@ -1482,6 +1495,14 @@ Singleton {
                     }
                     root.settingsSaved();
                   });
+  }
+
+  // 本地写盘真的完成：只有 FileView 给出 saved 才发 settingsSaved，并把
+  // 自写抑制窗口按写完成时刻重新打开（文件监视的 echo 慢半拍落到窗口外时，
+  // 那次热重载会把 adapter 倒回磁盘旧内容）。
+  function _onLocalWriteDone() {
+    suppressExternalReloadUntil = Date.now() + 500;
+    root.settingsSaved();
   }
 
   // 两条写入路径共用的保存失败提示：daemon 的 config.save 与断连时的本地写。
