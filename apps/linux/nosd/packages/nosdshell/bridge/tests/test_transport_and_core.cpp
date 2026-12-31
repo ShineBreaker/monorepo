@@ -211,6 +211,7 @@ private slots:
     void transportReconnectsAfterMissingSocket();
     void ringSeriesAndSpectrum();
     void coreProtocolFlow();
+    void topicSignalsSeeCurrentFrame();
     void coreSubscriptionsCallsAndCleanup();
     void subscriptionAndQmlPlugin();
 };
@@ -697,6 +698,121 @@ void TestTransportAndCore::coreProtocolFlow()
     QCOMPARE(topicEventSpy.at(0).at(0).toString(), QStringLiteral("alert"));
     QCOMPARE(topicEventSpy.at(0).at(1).toMap().value(QStringLiteral("msg")).toString(),
              QStringLiteral("hi"));
+}
+
+void TestTransportAndCore::topicSignalsSeeCurrentFrame()
+{
+    const QString path = uniqueSocketPath();
+    MockDaemon mock;
+    QVERIFY(mock.listen(path));
+
+    const QString topicName = QStringLiteral("compositor.state");
+    NosdCore core;
+    core.setSocketPath(path);
+    QTRY_VERIFY_WITH_TIMEOUT(core.connected(), 2000);
+    core.acquireTopics({topicName});
+    QTRY_VERIFY_WITH_TIMEOUT(
+        hasTopicsMessage(mock, 0, QStringLiteral("sub"), QStringList{topicName}), 2000);
+
+    NosdTopicState *state = core.topic(topicName);
+    NosdListModel *list = state->list();
+
+    // QML 在 onRevChanged/onReadyChanged 回调里同步读取本帧数据
+    // （Modules/Bar/Widgets/Taskbar.qml:561），观察点必须记录回调当时看到的状态。
+    struct Frame
+    {
+        quint64 rev = 0;
+        bool ready = false;
+        QString focused;
+        QStringList rows;
+        bool staleVisible = false;
+    };
+    auto capture = [state, list] {
+        Frame frame;
+        frame.rev = state->rev();
+        frame.ready = state->ready();
+        frame.focused = state->data()->value(QStringLiteral("focusedWindowId")).toString();
+        frame.staleVisible = state->data()->value(QStringLiteral("stale")).isValid();
+        for (int i = 0; i < list->rowCount(); ++i)
+            frame.rows.append(list->get(i).value(QStringLiteral("key")).toString());
+        return frame;
+    };
+    QList<Frame> revFrames;
+    QList<Frame> readyFrames;
+    QObject::connect(state, &NosdTopicState::revChanged, state,
+                     [&] { revFrames.append(capture()); });
+    QObject::connect(state, &NosdTopicState::readyChanged, state,
+                     [&] { readyFrames.append(capture()); });
+    QSignalSpy resetSpy(list, &QAbstractItemModel::modelReset);
+
+    auto row = [](const QString &key) {
+        return QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("val"), key}};
+    };
+    auto sendSnapshot = [&mock, &topicName](quint64 rev, const QVariantMap &snapshotState) {
+        return mock.send(QVariantMap{{QStringLiteral("type"), QStringLiteral("snapshot")},
+                                     {QStringLiteral("topic"), topicName},
+                                     {QStringLiteral("rev"), QVariant::fromValue<quint64>(rev)},
+                                     {QStringLiteral("state"), snapshotState}});
+    };
+
+    // 首快照：rev 与 ready 的回调都必须已经看到本帧的字段和列表。
+    QVERIFY(sendSnapshot(1, QVariantMap{{QStringLiteral("focusedWindowId"), QStringLiteral("w1")},
+                                        {QStringLiteral("stale"), QStringLiteral("gone")},
+                                        {QStringLiteral("rows"),
+                                         QVariantList{row(QStringLiteral("a")),
+                                                      row(QStringLiteral("b"))}}}));
+    QTRY_VERIFY_WITH_TIMEOUT(revFrames.size() == 1 && readyFrames.size() == 1, 2000);
+    for (const Frame &frame : {revFrames.last(), readyFrames.last()}) {
+        QCOMPARE(frame.rev, quint64(1));
+        QCOMPARE(frame.focused, QStringLiteral("w1"));
+        QCOMPARE(frame.rows, (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
+        QVERIFY(frame.staleVisible);
+        QVERIFY(frame.ready);
+    }
+    QCOMPARE(resetSpy.count(), 1);
+
+    const QVariantMap opUpsert{{QStringLiteral("op"), QStringLiteral("upsert")},
+                              {QStringLiteral("key"), QStringLiteral("c")},
+                              {QStringLiteral("row"), row(QStringLiteral("c"))}};
+    const QVariantMap opRemove{{QStringLiteral("op"), QStringLiteral("remove")},
+                               {QStringLiteral("key"), QStringLiteral("b")}};
+    QVERIFY(mock.send(QVariantMap{{QStringLiteral("type"), QStringLiteral("list_delta")},
+                                  {QStringLiteral("topic"), topicName},
+                                  {QStringLiteral("rev"), QVariant::fromValue<quint64>(2)},
+                                  {QStringLiteral("ops"), QVariantList{opUpsert, opRemove}}}));
+    QTRY_VERIFY_WITH_TIMEOUT(revFrames.size() == 2, 2000);
+    QCOMPARE(revFrames.last().rev, quint64(2));
+    QCOMPARE(revFrames.last().rows, (QStringList{QStringLiteral("a"), QStringLiteral("c")}));
+    QCOMPARE(resetSpy.count(), 1);
+
+    QVERIFY(mock.send(QVariantMap{{QStringLiteral("type"), QStringLiteral("patch")},
+                                  {QStringLiteral("topic"), topicName},
+                                  {QStringLiteral("rev"), QVariant::fromValue<quint64>(3)},
+                                  {QStringLiteral("fields"),
+                                   QVariantMap{{QStringLiteral("focusedWindowId"),
+                                                QStringLiteral("w2")}}}}));
+    QTRY_VERIFY_WITH_TIMEOUT(revFrames.size() == 3, 2000);
+    QCOMPARE(revFrames.last().rev, quint64(3));
+    QCOMPARE(revFrames.last().focused, QStringLiteral("w2"));
+    QCOMPARE(revFrames.last().rows, (QStringList{QStringLiteral("a"), QStringLiteral("c")}));
+
+    // 重连后新 daemon 的首快照 rev 与断线前相同，观察者仍必须收到一次通知。
+    const int subFrom = int(mock.messages.size());
+    mock.dropClient();
+    QTRY_VERIFY_WITH_TIMEOUT(!core.connected(), 1500);
+    QTRY_VERIFY_WITH_TIMEOUT(mock.connectionCount() == 2, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(core.connected(), 2000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        hasTopicsMessage(mock, subFrom, QStringLiteral("sub"), QStringList{topicName}), 3000);
+
+    QVERIFY(sendSnapshot(3, QVariantMap{{QStringLiteral("focusedWindowId"),
+                                         QStringLiteral("w9")}}));
+    QTRY_VERIFY_WITH_TIMEOUT(revFrames.size() == 4, 2000);
+    QCOMPARE(revFrames.last().rev, quint64(3));
+    QCOMPARE(revFrames.last().focused, QStringLiteral("w9"));
+    QVERIFY(revFrames.last().rows.isEmpty());
+    QVERIFY(!revFrames.last().staleVisible);
+    QCOMPARE(readyFrames.size(), 1);
 }
 
 void TestTransportAndCore::coreSubscriptionsCallsAndCleanup()

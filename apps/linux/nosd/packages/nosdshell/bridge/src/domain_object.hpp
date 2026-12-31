@@ -43,8 +43,7 @@ signals:
     void eventReceived(const QString &name, const QVariant &payload);
 
 private:
-    void setRev(quint64 rev);
-    void markReady();
+    void publish(quint64 rev, bool notifySameRev);
     void updateScalar(const QString &key, const QVariant &value);
     void applySpecial(const QVariantMap &fields, bool snapshot);
 

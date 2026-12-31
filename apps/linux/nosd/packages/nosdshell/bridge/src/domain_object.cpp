@@ -22,20 +22,19 @@ NosdTopicState::NosdTopicState(const QString &topic, QObject *parent)
 {
 }
 
-void NosdTopicState::setRev(quint64 rev)
+void NosdTopicState::publish(quint64 rev, bool notifySameRev)
 {
-    if (m_rev == rev)
-        return;
+    // 字段和列表都已经落地才走到这里：QML 在 onRevChanged/onReadyChanged 回调里
+    // 同步读取 data/list（见 Modules/Bar/Widgets/Taskbar.qml:561），必须看到本帧。
+    // rev 与 ready 在同一批写入，两个回调里读到的取值才互相一致。
+    const bool revNeedsNotify = notifySameRev || m_rev != rev;
+    const bool readyNeedsNotify = !m_ready;
     m_rev = rev;
-    emit revChanged();
-}
-
-void NosdTopicState::markReady()
-{
-    if (m_ready)
-        return;
     m_ready = true;
-    emit readyChanged();
+    if (revNeedsNotify)
+        emit revChanged();
+    if (readyNeedsNotify)
+        emit readyChanged();
 }
 
 void NosdTopicState::updateScalar(const QString &key, const QVariant &value)
@@ -74,8 +73,6 @@ void NosdTopicState::applySpecial(const QVariantMap &fields, bool snapshot)
 
 void NosdTopicState::applySnapshot(quint64 rev, const QVariantMap &state)
 {
-    setRev(rev);
-    markReady();
     applySpecial(state, true);
 
     QSet<QString> nextKeys;
@@ -90,12 +87,14 @@ void NosdTopicState::applySnapshot(quint64 rev, const QVariantMap &state)
             m_data->clear(key);
     }
     m_dataKeys = nextKeys;
+
+    // 快照是订阅/重连后的权威状态：新 daemon 的 rev 可能和断线前相同，
+    // 仍然通知一次，否则观察者看不到重连后的第一帧。
+    publish(rev, true);
 }
 
 void NosdTopicState::applyPatch(quint64 rev, const QVariantMap &fields)
 {
-    setRev(rev);
-    markReady();
     applySpecial(fields, false);
 
     for (auto it = fields.cbegin(); it != fields.cend(); ++it) {
@@ -104,13 +103,13 @@ void NosdTopicState::applyPatch(quint64 rev, const QVariantMap &fields)
         updateScalar(it.key(), it.value());
         m_dataKeys.insert(it.key());
     }
+    publish(rev, false);
 }
 
 void NosdTopicState::applyListDelta(quint64 rev, const QVariantList &ops)
 {
-    setRev(rev);
-    markReady();
     m_list->applyOps(ops);
+    publish(rev, false);
 }
 
 void NosdTopicState::deliverEvent(const QString &name, const QVariant &payload)
