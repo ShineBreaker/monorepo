@@ -135,6 +135,20 @@ div[class$="_bottomRow"],
 div[class$="_composerSeat"] {
   background: none !important;
 }
+/* 粘性页头在实色主题里用 bg-base 盖住滚动内容，透明外壳下会露出一条不透明黑块：
+   插件管理器页头与展开的思考行直接去掉底色；dsh-market 的吸顶条走它公开的
+   --dshm-sticky-bg（未吸顶）与 --dshm-stuck-bg（吸顶时）变量契约。 */
+[data-plugin-bar],
+[data-variant="think"][data-expanded] [data-disclosure-header] {
+  background: transparent !important;
+}
+body {
+  --dshm-sticky-bg: transparent !important;
+  --dshm-stuck-bg: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--base00, #ffffff))) __LIGHT__%, transparent) !important;
+}
+body[data-ds-dark-theme] {
+  --dshm-stuck-bg: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsw-specific-sidebar-fill, var(--base00, #151517))) __DARK__%, transparent) !important;
+}
 span[class*="_scrollFade"] { background: none !important; }"#;
 
 /// 用户配置的透明度映射为页面外壳背景不透明度：亮色留得更厚保障深色文字对比度，
@@ -1419,6 +1433,18 @@ mod tests {
         }
     }
 
+    /// 透明外壳下粘性页头不能保留实色底：插件管理器页头、展开的思考行与
+    /// dsh-market 的吸顶条（走 --dshm-sticky-bg / --dshm-stuck-bg 契约）。
+    #[test]
+    fn the_transparent_sheet_clears_sticky_header_backgrounds() {
+        let sheet = super::transparent_css(0.9);
+        assert!(sheet.contains("[data-plugin-bar],"));
+        assert!(sheet.contains(r#"[data-variant="think"][data-expanded] [data-disclosure-header]"#));
+        assert!(sheet.contains("--dshm-sticky-bg: transparent !important;"));
+        assert!(sheet.contains("var(--base00, #151517))) 56%, transparent) !important;"));
+        assert!(sheet.contains("var(--base00, #ffffff))) 86%, transparent) !important;"));
+    }
+
     /// 壳层握手脚本固定声明 shell 标记、透明度/透明开关对象与背景透明度变量。
     #[test]
     fn the_shell_marker_script_announces_opacity_and_transparency() {
@@ -1599,8 +1625,10 @@ mod tests {
             let panel = selector.contains(r#"data-dsh-glance-fullpanel-host="1""#)
                 && selector.contains(r#"[class$="_panel"]"#);
             let sidebar = selector.contains(r#"div[class$="_sidebarCol"]"#);
+            let market_sticky = matches!(selector.trim(), "body" | "body[data-ds-dark-theme]")
+                && block.contains("--dshm-stuck-bg");
             assert!(
-                frame || panel || sidebar,
+                frame || panel || sidebar || market_sticky,
                 "unexpected tinted block: {block}"
             );
             assert!(

@@ -11,6 +11,7 @@ All notable changes to dsh-glance are documented in this file.
 ### Fixed
 
 - Disabled `text-autospace` in the WebKit compatibility stylesheet: WebKitGTK 2.50.3 inserts spacing only before CJK glyphs, so CJK–Latin text such as the running timer「2分38秒」rendered as「2 分38 秒」.
+- Sticky header surfaces no longer appear as opaque black blocks over the translucent shell: the DSH plugin-manager bar, expanded reasoning headers, and dsh-market sticky rows now follow the shell surface (`--dshm-sticky-bg` / `--dshm-stuck-bg`).
 
 ## [2.0.2] - 2026-12-31
 
