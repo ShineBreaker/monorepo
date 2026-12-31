@@ -3,6 +3,7 @@
 //! - 写盘：自动建父目录，同目录临时文件 → `sync_all` → `rename` 覆盖目标；
 //! - 监控：`rustix::fs::inotify` 以纯 Safe Rust 监听配置目录的
 //!   `CLOSE_WRITE | MOVED_TO | CREATE`，只关注 settings.json 本身；
+//!   线程用 `poll(2)` 同时等 inotify 与停机 eventfd，无事件时完全阻塞；
 //! - 回声抑制：记录最近一次自身写入/看到的字节内容，事件触发后内容一致即忽略；
 //! - Topic `config.state` 与 RPC：`config.load` / `config.save` /
 //!   `config.migrate` / `config.get` / `config.patch`。
@@ -15,12 +16,12 @@ use std::mem::MaybeUninit;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
 
 use nosd_protocol::{Call, Reply, Value as ProtocolValue};
+use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags};
 use rustix::fs::inotify;
 use serde_json::{Map, Value};
 
@@ -93,7 +94,8 @@ impl StoreState {
 }
 
 struct WatcherHandle {
-    stop: Arc<AtomicBool>,
+    /// 停机 eventfd：写入即唤醒阻塞在 `poll` 的监听线程。
+    wake: Arc<OwnedFd>,
     join: Option<JoinHandle<()>>,
 }
 
@@ -426,16 +428,19 @@ impl ConfigStore {
         )
         .map_err(|err| format!("inotify_add_watch {}: {err}", parent.display()))?;
 
-        let stop = Arc::new(AtomicBool::new(false));
-        let thread_stop = Arc::clone(&stop);
+        let wake = Arc::new(
+            eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)
+                .map_err(|err| format!("eventfd: {err}"))?,
+        );
+        let thread_wake = Arc::clone(&wake);
         let store = Arc::downgrade(self);
         let join = thread::Builder::new()
             .name("nosd-config-watch".to_owned())
-            .spawn(move || watch_loop(inotify_fd, file_name, store, thread_stop))
+            .spawn(move || watch_loop(inotify_fd, thread_wake, file_name, store))
             .map_err(|err| format!("spawn config watcher: {err}"))?;
         let mut guard = self.watcher.lock().unwrap_or_else(|err| err.into_inner());
         *guard = Some(WatcherHandle {
-            stop,
+            wake,
             join: Some(join),
         });
         Ok(())
@@ -532,7 +537,8 @@ impl Drop for ConfigStore {
             Err(err) => err.into_inner(),
         };
         if let Some(mut handle) = guard.take() {
-            handle.stop.store(true, Ordering::SeqCst);
+            // 写入停机 eventfd 唤醒阻塞在 `poll` 的监听线程，再等它退出。
+            let _ = rustix::io::write(&*handle.wake, &1u64.to_ne_bytes());
             if let Some(join) = handle.join.take() {
                 let _ = join.join();
             }
@@ -540,11 +546,29 @@ impl Drop for ConfigStore {
     }
 }
 
-fn watch_loop(fd: OwnedFd, file_name: OsString, store: Weak<ConfigStore>, stop: Arc<AtomicBool>) {
+/// 阻塞等待父目录的 inotify 事件或停机唤醒。
+///
+/// inotify fd 与停机 eventfd 由 `poll` 同时等待：空闲时线程完全阻塞，没有定时
+/// 轮询；被唤醒后把已到达的事件读到 `EAGAIN` 为止再回到阻塞。事件仍按文件名
+/// 过滤，只关注 settings.json 自身。
+fn watch_loop(fd: OwnedFd, wake: Arc<OwnedFd>, file_name: OsString, store: Weak<ConfigStore>) {
     let target = file_name.as_bytes().to_vec();
     let mut buffer = [MaybeUninit::<u8>::uninit(); 4096];
     loop {
-        if stop.load(Ordering::SeqCst) {
+        let mut fds = [
+            PollFd::new(&fd, PollFlags::IN),
+            PollFd::new(&*wake, PollFlags::IN),
+        ];
+        match poll(&mut fds, None) {
+            Ok(_) => {}
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(_) => break,
+        }
+        if fds[1].revents().contains(PollFlags::IN) {
+            break;
+        }
+        if !fds[0].revents().contains(PollFlags::IN) {
+            // inotify fd 已不可读（POLLERR/POLLNVAL），没有可等待的事件源。
             break;
         }
         let mut matched = false;
@@ -559,12 +583,9 @@ fn watch_loop(fd: OwnedFd, file_name: OsString, store: Weak<ConfigStore>, stop: 
                             }
                         }
                     }
-                    Err(err) => {
-                        if err == rustix::io::Errno::INTR {
-                            continue;
-                        }
-                        break;
-                    }
+                    Err(rustix::io::Errno::INTR) => continue,
+                    // EAGAIN：本轮事件已读空，回到 `poll` 阻塞等待。
+                    Err(_) => break,
                 }
             }
         }
@@ -572,8 +593,6 @@ fn watch_loop(fd: OwnedFd, file_name: OsString, store: Weak<ConfigStore>, stop: 
             if let Some(store) = store.upgrade() {
                 let _ = store.reload_from_external();
             }
-        } else {
-            thread::sleep(Duration::from_millis(10));
         }
     }
 }

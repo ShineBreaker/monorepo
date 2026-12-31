@@ -1316,6 +1316,72 @@ fn store_suppresses_echo_of_own_atomic_write() {
 }
 
 #[test]
+fn store_watcher_drop_wakes_and_joins_idle_thread() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("settings.json");
+    fs::write(&path, r#"{"settingsVersion":87}"#).unwrap();
+
+    let hub = Arc::new(Hub::new("test".to_owned(), vec!["core".to_owned()]));
+    let store = ConfigStore::attach(&hub, &path);
+
+    // 没有任何文件事件时，drop 必须靠停机 eventfd 唤醒阻塞线程并 join 成功，
+    // 不允许依赖轮询或超时退出。
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let joiner = std::thread::spawn(move || {
+        drop(store);
+        let _ = done_tx.send(());
+    });
+    done_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("config watcher drop must stop the idle poll thread");
+    joiner.join().expect("joiner thread");
+}
+
+#[test]
+fn store_watcher_ignores_unrelated_parent_events_and_keeps_watching() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("settings.json");
+    fs::write(&path, r#"{"settingsVersion":87,"keep":"initial"}"#).unwrap();
+
+    let hub = Arc::new(Hub::new("test".to_owned(), vec!["core".to_owned()]));
+    let store = ConfigStore::attach(&hub, &path);
+    let server = RunningServer::start(hub.clone(), false, 64);
+
+    let mut subscriber = TestClient::connect(server.socket_path());
+    subscriber.handshake();
+    subscriber.sub(&[TOPIC_CONFIG_STATE]);
+    let (initial_rev, _) = recv_snapshot(&mut subscriber);
+
+    // 父目录事件仍然监听，但与 settings.json 无关的文件改动必须被忽略。
+    fs::write(dir.path().join("unrelated.json"), r#"{"x":1}"#).unwrap();
+    subscriber
+        .stream
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    match subscriber.try_read() {
+        Err(nosd_protocol::ProtocolError::Io(err))
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ) => {}
+        other => panic!("unrelated parent event must not publish: {other:?}"),
+    }
+    subscriber
+        .stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    assert_eq!(hub.cached_state(TOPIC_CONFIG_STATE).unwrap().0, initial_rev);
+
+    // 忽略无关事件后监听线程继续阻塞等待，settings.json 自身的写入仍被处理。
+    fs::write(&path, r#"{"settingsVersion":87,"keep":"after-unrelated"}"#).unwrap();
+    let (rev, state) = recv_snapshot(&mut subscriber);
+    assert!(rev > initial_rev);
+    assert_eq!(state["data"]["keep"], json!("after-unrelated"));
+
+    drop(store);
+}
+
+#[test]
 fn config_rpc_surface_load_save_get_patch_migrate() {
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("settings.json");
