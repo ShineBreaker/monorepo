@@ -169,8 +169,10 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
         hub.clone(),
         nosd_daemon::notifications::NotificationConfig::default(),
     );
-    // 原生剪贴板域在 UDS 绑定之后挂载：无 WAYLAND_DISPLAY 或合成器不支持
-    // data-control 时优雅降级为 available=false；句柄随 daemon 生命周期持有。
+    // 原生剪贴板域在 UDS 绑定之后挂载：默认不采集选区与复制内容，由 shell 按
+    // appLauncher.enableClipboardHistory 下发 clipboard.configure 打开；无
+    // WAYLAND_DISPLAY 或合成器不支持 data-control 时降级为 available=false；
+    // 句柄随 daemon 生命周期持有。
     let _clipboard = nosd_daemon::clipboard::start(
         &hub,
         nosd_daemon::clipboard::ClipboardOptions::default(),

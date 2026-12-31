@@ -42,7 +42,8 @@ pub struct ClipboardOptions {
     pub max_items: usize,
     /// 缓存目录，默认 `$XDG_CACHE_HOME/nosdshell/clipboard/`。
     pub cache_dir: Option<PathBuf>,
-    /// 是否自动捕获选区变化。
+    /// 是否自动捕获选区变化。默认关闭：用户没开剪贴板历史时 daemon 既不读取选区内容也不记录，
+    /// 由 shell 按设置下发 `clipboard.configure` 打开。
     pub enabled: bool,
     /// 单次选区读取超时。
     pub read_timeout: Duration,
@@ -55,7 +56,7 @@ impl Default for ClipboardOptions {
         Self {
             max_items: 100,
             cache_dir: None,
-            enabled: true,
+            enabled: false,
             read_timeout: Duration::from_secs(2),
             max_capture_bytes: store::MAX_ITEM_BYTES,
         }
@@ -327,11 +328,16 @@ impl Inner {
         self.stop_requested.load(Ordering::SeqCst)
     }
 
+    pub(crate) fn capture_enabled(&self) -> bool {
+        *self.enabled.lock().expect("clipboard enabled lock poisoned")
+    }
+
     pub(crate) fn ingest_selection(&self, mime: &str, bytes: Vec<u8>) {
         if bytes.is_empty() {
             return;
         }
-        if !*self.enabled.lock().expect("clipboard enabled lock poisoned") {
+        // 在途读取可能跨越开关切换：入库前再查一次，关闭后一律不写历史。
+        if !self.capture_enabled() {
             return;
         }
         let hash = store::content_hash(&bytes);
@@ -464,30 +470,44 @@ impl Inner {
         if !self.is_available() {
             return error_reply(call, "clipboard is not available");
         }
-        let outcome = match self.mutate(|store| {
-            store.push_text_with_mime(text, "text/plain;charset=utf-8")
-        }) {
-            Ok(outcome) => outcome,
-            Err(err) => return error_reply(call, err),
-        };
-        let id = match outcome {
-            IngestOutcome::Inserted(id) | IngestOutcome::Deduped(id) => id,
-            IngestOutcome::Skipped(reason) => {
-                return error_reply(call, format!("text rejected: {}", skip_reason_str(reason)));
-            }
-        };
+        // 先写选区：历史关闭时复制本身仍要生效，选区写失败也不会留下历史条目。
         let kind = store::classify_text(text);
         if let Err(err) = self.set_text_selection(text, kind) {
             return error_reply(call, err);
         }
+        let record = match self.record_copy_text(text) {
+            Ok(record) => record,
+            Err(err) => return error_reply(call, err),
+        };
+        let (id, recorded) = match record {
+            Some(id) => (id, true),
+            None => (0, false),
+        };
         ok_reply(
             call,
             Value::object([
                 ("id", Value::from(id)),
                 ("key", Value::from(id.to_string())),
                 ("copied", Value::Bool(true)),
+                ("recorded", Value::Bool(recorded)),
             ]),
         )
+    }
+
+    /// 显式复制的历史入库：历史关闭时不写 store，返回 `None`。
+    fn record_copy_text(&self, text: &str) -> Result<Option<u64>, String> {
+        if !self.capture_enabled() {
+            return Ok(None);
+        }
+        let outcome = self.mutate(|store| {
+            store.push_text_with_mime(text, "text/plain;charset=utf-8")
+        })?;
+        match outcome {
+            IngestOutcome::Inserted(id) | IngestOutcome::Deduped(id) => Ok(Some(id)),
+            IngestOutcome::Skipped(reason) => {
+                Err(format!("text rejected: {}", skip_reason_str(reason)))
+            }
+        }
     }
 
     fn rpc_copy_item(&self, call: &Call) -> Reply {
@@ -875,5 +895,108 @@ fn arg_id(call: &Call) -> Result<u64, String> {
             .parse::<u64>()
             .map_err(|_| "argument id must be an unsigned integer".to_owned()),
         _ => Err("argument id must be an unsigned integer".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 直接拼一个可用的 Inner：不连 Wayland（不碰真实合成器），store 用临时目录。
+    fn test_inner(options: &ClipboardOptions) -> (Arc<Inner>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = ClipboardStore::new(dir.path().to_path_buf(), options.max_items);
+        let inner = Arc::new(Inner {
+            hub: Arc::new(Hub::new("test".to_owned(), vec!["core".to_owned()])),
+            store: Mutex::new(store),
+            enabled: Mutex::new(options.enabled),
+            available: AtomicBool::new(true),
+            protocol: Mutex::new("ext".to_owned()),
+            last_error: Mutex::new(String::new()),
+            controller: Mutex::new(None),
+            own_selection: Mutex::new(Vec::new()),
+            sources: Arc::new(Mutex::new(Vec::new())),
+            self_write: Mutex::new(None),
+            state_rev: AtomicU64::new(1),
+            items_rev: AtomicU64::new(1),
+            mutation_lock: Mutex::new(()),
+            read_timeout: options.read_timeout,
+            max_capture_bytes: options.max_capture_bytes,
+            active_readers: AtomicUsize::new(0),
+            stop_requested: AtomicBool::new(false),
+        });
+        (inner, dir)
+    }
+
+    fn item_count(inner: &Inner) -> usize {
+        let store = inner.store.lock().expect("clipboard store lock");
+        store.len()
+    }
+
+    fn configure(inner: &Inner, enabled: bool) {
+        let call = Call {
+            id: 1,
+            method: "clipboard.configure".to_owned(),
+            args: Value::object([("enabled", Value::Bool(enabled))]),
+        };
+        let reply = inner.dispatch(&call);
+        assert!(reply.ok, "configure failed: {:?}", reply.error);
+    }
+
+    #[test]
+    fn default_options_keep_capture_off() {
+        let options = ClipboardOptions::default();
+        assert!(!options.enabled, "clipboard capture must default to off");
+        let (inner, _dir) = test_inner(&options);
+        assert!(!inner.capture_enabled());
+        assert_eq!(
+            inner.state_fields().as_bool("active"),
+            Some(false),
+            "state must not claim capture is active while disabled"
+        );
+    }
+
+    #[test]
+    fn selection_capture_follows_configure_toggles() {
+        let (inner, _dir) = test_inner(&ClipboardOptions::default());
+        let mime = "text/plain;charset=utf-8";
+
+        // 默认关闭：外部复制不落历史。
+        inner.ingest_selection(mime, b"first".to_vec());
+        assert_eq!(item_count(&inner), 0);
+
+        // 打开后无需重启即可采集。
+        configure(&inner, true);
+        inner.ingest_selection(mime, b"second".to_vec());
+        assert_eq!(item_count(&inner), 1);
+
+        // 关闭后（含关闭前已发起、关闭后才读完的在途读取）不再写入。
+        configure(&inner, false);
+        inner.ingest_selection(mime, b"in-flight".to_vec());
+        inner.ingest_selection(mime, b"third".to_vec());
+        assert_eq!(item_count(&inner), 1);
+    }
+
+    #[test]
+    fn explicit_copy_records_only_while_history_is_enabled() {
+        let (inner, _dir) = test_inner(&ClipboardOptions::default());
+
+        // 历史关闭：显式复制不记录。
+        assert_eq!(inner.record_copy_text("copied while off").expect("record"), None);
+        assert_eq!(item_count(&inner), 0);
+
+        // 历史打开：显式复制入库并返回条目 id。
+        configure(&inner, true);
+        let id = inner
+            .record_copy_text("copied while on")
+            .expect("record")
+            .expect("recorded id");
+        assert!(id > 0);
+        assert_eq!(item_count(&inner), 1);
+
+        // 再次关闭后不新增。
+        configure(&inner, false);
+        assert_eq!(inner.record_copy_text("copied while off again").expect("record"), None);
+        assert_eq!(item_count(&inner), 1);
     }
 }

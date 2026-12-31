@@ -262,6 +262,12 @@ impl WaylandState {
             let _ = conn.flush();
             return;
         };
+        // 历史关闭时连字节都不读：等 configure 打开后，下一次选区变化才开始采集。
+        if !self.inner.capture_enabled() {
+            offer.destroy();
+            let _ = conn.flush();
+            return;
+        }
         let Some(mime) = pick_mime(&mimes) else {
             offer.destroy();
             let _ = conn.flush();
@@ -298,6 +304,12 @@ impl WaylandState {
             let _ = conn.flush();
             return;
         };
+        // 与 ext 路径一致：关闭期间不读取选区内容。
+        if !self.inner.capture_enabled() {
+            offer.destroy();
+            let _ = conn.flush();
+            return;
+        }
         let Some(mime) = pick_mime(&mimes) else {
             offer.destroy();
             let _ = conn.flush();

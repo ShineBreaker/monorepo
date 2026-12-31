@@ -297,12 +297,6 @@ Item {
     updateResults();
   }
 
-  function syncClipboardConfig() {
-    NosdCore.call("clipboard.configure", {
-      "enabled": Settings.data.appLauncher.enableClipboardHistory
-    });
-  }
-
   function pasteClipboardText(text) {
     if (!text)
       return;
@@ -316,19 +310,6 @@ Item {
       Quickshell.execDetached(["wtype", "-M", "ctrl", "-M", "shift", "v"]);
     });
   }
-
-  Component.onCompleted: {
-    root.syncClipboardConfig();
-  }
-
-  Connections {
-    target: NosdCore
-    function onConnectedChanged() {
-      if (NosdCore.connected)
-        root.syncClipboardConfig();
-    }
-  }
-
 
   // ---------------------------------------------------------------
   // Selection
@@ -469,7 +450,6 @@ Item {
   Connections {
     target: Settings.data.appLauncher
     function onEnableClipboardHistoryChanged() {
-      root.syncClipboardConfig();
       root.syncClipboardProvider();
     }
     // These settings feed getResults()/_updateResultsNow() directly and used

@@ -61,6 +61,9 @@ ShellRoot {
   property bool _powerProfilePrimed: false
   property string _lastPowerProfileName: ""
   property var _batteryNotified: ({})
+  // 剪贴板历史上一次成功下发给 daemon 的取值（null = 尚未下发）：只在取值变化、
+  // 首次连上或断开重连后重新下发，避免设置加载与重连路径互相重复配置。
+  property var _clipboardHistoryApplied: null
 
   Component.onCompleted: {
     Logger.i("Shell", "---------------------------");
@@ -90,6 +93,7 @@ ShellRoot {
     target: Settings ? Settings : null
     function onSettingsLoaded() {
       settingsLoaded = true;
+      shellRoot._configureClipboard();
     }
   }
 
@@ -160,7 +164,7 @@ ShellRoot {
   // Exercises the bridge subscription lifecycle for the shell's lifetime;
   // NosdCore resends the sub after reconnects and releases it on exit.
   NosdSubscription {
-    topics: ["core.lifecycle", "compositor.state", "compositor.workspaces", "compositor.windows", "hardware.host", "hardware.battery", "hardware.brightness", "hardware.power_profile", "hardware.inhibit", "hardware.storage", "bluetooth.devices", "wallpaper.state", "wallpaper.list", "theme.state", "imaging", "search.apps"]
+    topics: ["compositor.state", "compositor.workspaces", "compositor.windows", "hardware.host", "hardware.battery", "hardware.brightness", "hardware.power_profile", "hardware.inhibit", "hardware.storage", "bluetooth.devices", "wallpaper.state", "wallpaper.list", "theme.state", "imaging", "search.apps"]
     active: true
   }
 
@@ -259,7 +263,10 @@ ShellRoot {
         Qt.callLater(shellRoot._handleCoreConnected);
       } else {
         shellRoot._daemonHandshakeLogged = false;
+        // daemon 重启后回到“默认不采集”，重连时必须重新下发剪贴板开关。
+        shellRoot._clipboardHistoryApplied = null;
       }
+      shellRoot._configureClipboard();
     }
     function onLastErrorChanged() {
       if (NosdCore.connected || NosdCore.lastError === "") {
@@ -303,6 +310,33 @@ ShellRoot {
     }
     shellRoot._configureWeather();
     shellRoot._configureSpectrum();
+  }
+
+  // 剪贴板历史由常驻 shell 按设置下发：daemon 默认不采集，打开历史不需要先打开启动器。
+  function _configureClipboard() {
+    if (!shellRoot.settingsLoaded || !NosdCore.connected)
+      return;
+    const want = Settings.data.appLauncher.enableClipboardHistory === true;
+    if (shellRoot._clipboardHistoryApplied === want)
+      return;
+    shellRoot._clipboardHistoryApplied = want;
+    NosdCore.call("clipboard.configure", {
+      "enabled": want
+    }, function (ok, _result, error) {
+      if (ok)
+        return;
+      // 下发失败时清掉去重记录，让下一次触发（重连、设置变更）重试。
+      if (shellRoot._clipboardHistoryApplied === want)
+        shellRoot._clipboardHistoryApplied = null;
+      Logger.w("Shell", "clipboard.configure failed: " + (error || "unknown error"));
+    });
+  }
+
+  Connections {
+    target: Settings ? Settings.data.appLauncher : null
+    function onEnableClipboardHistoryChanged() {
+      shellRoot._configureClipboard();
+    }
   }
 
   function _configureWeather() {
