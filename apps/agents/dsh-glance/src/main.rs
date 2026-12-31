@@ -396,9 +396,7 @@ fn activate(application: &gtk4::Application) {
     CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
     file_watch::install(
         Rc::new(reload_configuration),
-        Rc::new(|| {
-            request_connection();
-        }),
+        Rc::new(on_credentials_changed),
     );
     start_status_receiver();
     ensure_main_window(application, &config);
@@ -503,6 +501,13 @@ fn request_connection() {
             let _ = sender.send_blocking(status);
         }
     });
+}
+
+/// 凭据文件变化：只有连接桥已经放弃或停在缺凭据状态才重连。已连接时不能重连：
+/// 连接成功会写 `session`，文件监视又会把它当成凭据更新，重连一次写一次就成了死循环。
+fn on_credentials_changed() {
+    let status = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone());
+    file_watch::retry_bridge_after_credentials(status.as_ref(), &request_connection);
 }
 
 fn refresh_plugin_in_background(dsh_home: PathBuf) {
