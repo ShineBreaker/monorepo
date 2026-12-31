@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+适配 dsh 0.4.0-rc.2：此前兼容区间停在 0.3.x，升到新运行时后整个插件被跳过，健康度摘要、记忆注入、完成信号与写入工具全部静默失效。
+
+---
+
+### Changed
+
+- 兼容 cohort 抬到 dsh 0.4.0-rc.2：`peerDependencies["@deepseek-ai/dsh"]` 与 `dsh.engines.dsh` 同步改为 `^0.4.0-rc.2`，并在顶层补 `engines.dsh` 作为 DSH 兼容校验的单一判据。
+
 ## [0.3.0] - 2026-12-25
 
 npm 包改名为 `@agenote/dsh`，旧的无 scope `dsh-agenote` 已弃用；DSH 安装命令为 `dsh plugin --profile <p> add @agenote/dsh@<版本>`。
