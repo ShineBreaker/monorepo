@@ -8,6 +8,10 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+### Added
+
+- DS-Bot API endpoint and masked API token inputs in the DSH advanced settings, so the token can be entered without editing `config.toml`; DS-Bot binding now picks the bound bot from the live bot list (graphical picker with a "native sessions" option and refresh) instead of a raw Bot ID text input.
+
 ## [1.0.2] - 2026-12-31
 
 ### Changed

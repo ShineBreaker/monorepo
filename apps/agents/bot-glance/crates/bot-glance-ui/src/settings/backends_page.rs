@@ -12,6 +12,7 @@ use super::{
     SettingsEditor, ALMA_ICON_PNG, DSH_ICON_PNG,
 };
 use crate::icons::{self, Icon};
+use bot_glance_backend_api::BotProfile;
 use bot_glance_core::backend::{BackendDetection, BackendId, PluginState};
 use bot_glance_core::i18n;
 use bot_glance_shared::ipc::{BackendCommandDto, BackendStatusDto, UiRequestKind, UiStateSnapshot};
@@ -38,7 +39,113 @@ struct BackendCardHandles {
     switch: Switch,
     resync_btn: Button,
     uninstall_row: GtkBox,
+    ds_bot: Option<Rc<DsBotPicker>>,
     syncing: Cell<bool>,
+}
+
+/// DS-Bot 绑定的图形化 Bot 选择器：列表来自后端实时 Bot 列表（与快捷输入目标同源）。
+struct DsBotPicker {
+    trigger: Button,
+    popover: Popover,
+    list: GtkBox,
+    error_label: Label,
+    client: SettingsEditor,
+    page_error: Label,
+    bots: RefCell<Vec<BotProfile>>,
+}
+
+impl DsBotPicker {
+    fn refresh(self: &Rc<Self>, bots: &[BotProfile], bots_error: Option<&str>) {
+        *self.bots.borrow_mut() = bots.to_vec();
+        self.error_label.set_visible(bots_error.is_some());
+        if let Some(error) = bots_error {
+            self.error_label.set_label(error);
+        }
+        self.render();
+    }
+
+    fn render(self: &Rc<Self>) {
+        let bound = self.client.config().pet.ds_bot_id.trim().to_owned();
+        let bots = self.bots.borrow();
+        let ds_bots: Vec<&BotProfile> = bots
+            .iter()
+            .filter(|bot| bot.backend == BackendId::Dsh && bot.bot_id != "workspace")
+            .collect();
+
+        // 触发按钮：当前绑定 Bot 名称（列表不可用时兜底显示已保存的 ID）
+        let current_name = ds_bots
+            .iter()
+            .find(|bot| bot.bot_id == bound)
+            .map(|bot| bot.name.clone())
+            .or_else(|| (!bound.is_empty()).then(|| bound.clone()));
+        let trigger_row = GtkBox::new(Orientation::Horizontal, 6);
+        trigger_row.set_valign(Align::Center);
+        trigger_row.append(&icons::widget(Icon::Bot, 14));
+        let trigger_lbl =
+            Label::new(Some(&current_name.clone().unwrap_or_else(|| {
+                i18n::t("wt.settings.assistant_ds_bot_id_placeholder")
+            })));
+        trigger_lbl.set_hexpand(true);
+        trigger_lbl.set_halign(Align::Start);
+        trigger_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        if current_name.is_none() {
+            trigger_lbl.add_css_class("bg-secondary");
+        }
+        trigger_row.append(&trigger_lbl);
+        trigger_row.append(&icons::widget(Icon::ChevronDown, 13));
+        self.trigger.set_child(Some(&trigger_row));
+
+        // 列表：不绑定（原生会话）+ 各 DS-Bot 的 Bot 名称
+        while let Some(child) = self.list.first_child() {
+            self.list.remove(&child);
+        }
+        self.list.append(&self.list_item(
+            &i18n::t("wt.settings.assistant_ds_bot_none"),
+            None,
+            bound.is_empty(),
+        ));
+        for bot in ds_bots {
+            self.list
+                .append(&self.list_item(&bot.name, Some(&bot.bot_id), bot.bot_id == bound));
+        }
+    }
+
+    fn list_item(self: &Rc<Self>, text: &str, chosen: Option<&str>, selected: bool) -> Button {
+        let btn = Button::new();
+        btn.add_css_class("bg-btn-ghost");
+        btn.add_css_class("bg-menu-row");
+        let row = GtkBox::new(Orientation::Horizontal, 8);
+        let lbl = Label::new(Some(text));
+        lbl.set_xalign(0.0);
+        lbl.set_hexpand(true);
+        lbl.set_single_line_mode(true);
+        lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        row.append(&lbl);
+        if selected {
+            row.append(&icons::widget(Icon::Check, 14));
+        }
+        btn.set_child(Some(&row));
+        let weak = Rc::downgrade(self);
+        let value = chosen.map(str::to_owned);
+        btn.connect_clicked(move |_| {
+            let Some(picker) = weak.upgrade() else {
+                return;
+            };
+            let bound = value.clone().unwrap_or_default();
+            match save_config_update(&picker.client, |c| c.pet.ds_bot_id = bound.clone()) {
+                Ok(_) => {
+                    picker.page_error.set_visible(false);
+                    picker.popover.popdown();
+                    picker.render();
+                }
+                Err(msg) => {
+                    picker.page_error.set_label(&msg);
+                    picker.page_error.set_visible(true);
+                }
+            }
+        });
+        btn
+    }
 }
 
 fn backend_icon_widget(id: BackendId, px: i32) -> gtk4::Widget {
@@ -535,6 +642,7 @@ fn build_backend_card(
     enabled_body.append(&actions_row);
 
     // DSH 专属会话默认项（已拍板归入连接页 DSH 卡片，停用时自动收起）
+    let mut ds_bot: Option<Rc<DsBotPicker>> = None;
     if id == BackendId::Dsh {
         let cfg = client.config();
         let sep = Separator::new(Orientation::Horizontal);
@@ -542,6 +650,11 @@ fn build_backend_card(
         enabled_body.append(&sep);
 
         let dsh_box = GtkBox::new(Orientation::Vertical, 10);
+
+        let sep = Separator::new(Orientation::Horizontal);
+        sep.add_css_class("bg-divider");
+        dsh_box.append(&sep);
+
         let dsh_title = Label::new(Some(&i18n::t("wt.settings.assistant_dsh_section_title")));
         dsh_title.add_css_class("bg-secondary");
         dsh_title.set_halign(Align::Start);
@@ -720,37 +833,102 @@ fn build_backend_card(
         });
         dsh_box.append(&custom_row);
 
-        // DS-Bot 绑定（开启后才展开 ID 输入，支持失焦保存）
+        // DS-Bot 绑定（开启后才展开图形化 Bot 选择，列表与在线 Bot 胶囊同源）
         let ds_bot_switch = Switch::new();
         ds_bot_switch.add_css_class("bg-switch");
         ds_bot_switch.set_active(cfg.pet.ds_bot_enabled);
 
-        let ds_bot_id_row = GtkBox::new(Orientation::Horizontal, 8);
-        let ds_bot_id_entry = Entry::new();
-        ds_bot_id_entry.add_css_class("bg-entry");
-        ds_bot_id_entry.set_hexpand(true);
-        ds_bot_id_entry.set_text(&cfg.pet.ds_bot_id);
-        ds_bot_id_entry.set_placeholder_text(Some(&i18n::t(
-            "wt.settings.assistant_ds_bot_id_placeholder",
-        )));
-        bind_blur_save_entry(&ds_bot_id_entry, error_banner, {
-            let client = client.clone();
-            move |val| {
-                save_config_update(&client, |c| c.pet.ds_bot_id = val.clone())?;
-                Ok(val)
+        let ds_bot_row = GtkBox::new(Orientation::Horizontal, 8);
+        let ds_bot_trigger = Button::new();
+        ds_bot_trigger.add_css_class("bg-btn-secondary");
+        ds_bot_trigger.set_hexpand(true);
+        let ds_bot_popover = Popover::new();
+        ds_bot_popover.add_css_class("bg-popover");
+        ds_bot_popover.set_parent(&ds_bot_trigger);
+        let ds_bot_list = GtkBox::new(Orientation::Vertical, 2);
+        ds_bot_popover.set_child(Some(&ds_bot_list));
+        ds_bot_trigger.connect_clicked({
+            let pop = ds_bot_popover.clone();
+            move |_| {
+                pop.popup();
             }
         });
-        ds_bot_id_row.append(&ds_bot_id_entry);
-        ds_bot_id_row.set_visible(cfg.pet.ds_bot_enabled);
+        let ds_bot_refresh = icons::icon_button(
+            Icon::Refresh,
+            14,
+            &i18n::t("wt.settings.assistant_ds_bot_refresh"),
+            "bg-btn-ghost",
+        );
+        ds_bot_refresh.add_css_class("bg-btn-icon");
+        ds_bot_refresh.connect_clicked({
+            let client = client.clone();
+            let fb = error_banner.clone();
+            move |_| {
+                let fb = fb.clone();
+                client.ipc.request(
+                    UiRequestKind::BackendCommand {
+                        command: BackendCommandDto::ListAllBots,
+                    },
+                    move |res| {
+                        if let Some(msg) = res.error {
+                            fb.set_label(&msg);
+                            fb.set_visible(true);
+                        } else {
+                            fb.set_visible(false);
+                        }
+                    },
+                );
+            }
+        });
+        ds_bot_row.append(&ds_bot_trigger);
+        ds_bot_row.append(&ds_bot_refresh);
+        ds_bot_row.set_visible(cfg.pet.ds_bot_enabled);
+
+        let ds_bot_error = Label::new(None);
+        ds_bot_error.add_css_class("bg-banner-err");
+        ds_bot_error.set_halign(Align::Fill);
+        ds_bot_error.set_xalign(0.0);
+        ds_bot_error.set_wrap(true);
+        ds_bot_error.set_visible(false);
+
+        let ds_bot_picker = Rc::new(DsBotPicker {
+            trigger: ds_bot_trigger,
+            popover: ds_bot_popover,
+            list: ds_bot_list,
+            error_label: ds_bot_error.clone(),
+            client: client.clone(),
+            page_error: error_banner.clone(),
+            bots: RefCell::new(Vec::new()),
+        });
+        ds_bot_picker.refresh(&[], None);
+        ds_bot = Some(Rc::clone(&ds_bot_picker));
+
+        let ds_bot_id_label = Label::new(Some(&i18n::t("wt.settings.assistant_ds_bot_id_label")));
+        ds_bot_id_label.add_css_class("bg-secondary");
+        ds_bot_id_label.set_halign(Align::Start);
+        ds_bot_id_label.set_visible(cfg.pet.ds_bot_enabled);
+
+        let ds_bot_note = Label::new(Some(&i18n::t("wt.settings.assistant_ds_bot_note")));
+        ds_bot_note.add_css_class("bg-secondary");
+        ds_bot_note.set_halign(Align::Start);
+        ds_bot_note.set_wrap(true);
+        ds_bot_note.set_xalign(0.0);
+        ds_bot_note.set_visible(cfg.pet.ds_bot_enabled);
 
         ds_bot_switch.connect_state_set({
             let client = client.clone();
-            let id_row = ds_bot_id_row.clone();
+            let id_row = ds_bot_row.clone();
+            let error_row = ds_bot_error.clone();
+            let id_label = ds_bot_id_label.clone();
+            let note = ds_bot_note.clone();
             let fb = error_banner.clone();
             move |_, active| {
                 match save_config_update(&client, |c| c.pet.ds_bot_enabled = active) {
                     Ok(_) => {
                         id_row.set_visible(active);
+                        error_row.set_visible(active && !error_row.text().is_empty());
+                        id_label.set_visible(active);
+                        note.set_visible(active);
                         fb.set_visible(false);
                     }
                     Err(msg) => {
@@ -765,7 +943,10 @@ fn build_backend_card(
             &i18n::t("wt.settings.assistant_ds_bot_switch"),
             &ds_bot_switch,
         ));
-        dsh_box.append(&ds_bot_id_row);
+        dsh_box.append(&ds_bot_id_label);
+        dsh_box.append(&ds_bot_row);
+        dsh_box.append(&ds_bot_error);
+        dsh_box.append(&ds_bot_note);
 
         enabled_body.append(&dsh_box);
     }
@@ -984,6 +1165,58 @@ fn build_backend_card(
             launch_row.append(&launch_entry);
             launch_row.append(&launch_save);
             adv_box.append(&launch_row);
+
+            let sep = Separator::new(Orientation::Horizontal);
+            sep.add_css_class("bg-divider");
+            adv_box.append(&sep);
+
+            let endpoint_lbl = Label::new(Some(&i18n::t("wt.settings.ds_bot_endpoint_label")));
+            endpoint_lbl.add_css_class("bg-secondary");
+            endpoint_lbl.set_halign(Align::Start);
+            adv_box.append(&endpoint_lbl);
+
+            let endpoint_row = GtkBox::new(Orientation::Horizontal, 8);
+            let endpoint_entry = Entry::new();
+            endpoint_entry.add_css_class("bg-entry");
+            endpoint_entry.set_hexpand(true);
+            endpoint_entry.set_text(&cfg.pet.ds_bot_endpoint);
+            endpoint_entry
+                .set_placeholder_text(Some(&i18n::t("wt.settings.ds_bot_endpoint_placeholder")));
+            bind_blur_save_entry(&endpoint_entry, error_banner, {
+                let client = client.clone();
+                move |val| {
+                    let val = val.trim().to_owned();
+                    save_config_update(&client, |c| c.pet.ds_bot_endpoint = val.clone())?;
+                    Ok(val)
+                }
+            });
+            endpoint_row.append(&endpoint_entry);
+            adv_box.append(&endpoint_row);
+
+            let token_lbl = Label::new(Some(&i18n::t("wt.settings.ds_bot_token_label")));
+            token_lbl.add_css_class("bg-secondary");
+            token_lbl.set_halign(Align::Start);
+            adv_box.append(&token_lbl);
+
+            let token_row = GtkBox::new(Orientation::Horizontal, 8);
+            let token_entry = Entry::new();
+            token_entry.add_css_class("bg-entry");
+            token_entry.set_hexpand(true);
+            token_entry.set_visibility(false);
+            token_entry.set_input_purpose(gtk4::InputPurpose::Password);
+            token_entry.set_text(&cfg.pet.ds_bot_token);
+            token_entry
+                .set_placeholder_text(Some(&i18n::t("wt.settings.ds_bot_token_placeholder")));
+            bind_blur_save_entry(&token_entry, error_banner, {
+                let client = client.clone();
+                move |val| {
+                    let val = val.trim().to_owned();
+                    save_config_update(&client, |c| c.pet.ds_bot_token = val.clone())?;
+                    Ok(val)
+                }
+            });
+            token_row.append(&token_entry);
+            adv_box.append(&token_row);
         }
         BackendId::Other(_) => {}
     }
@@ -1014,6 +1247,7 @@ fn build_backend_card(
         switch: switch.clone(),
         resync_btn: resync_btn.clone(),
         uninstall_row,
+        ds_bot,
         syncing: Cell::new(false),
     });
 
@@ -1201,6 +1435,10 @@ fn apply_card_status(card: &BackendCardHandles, status: &BackendStatusDto) {
     }
     card.bots_flow
         .set_visible(status.enabled && !status.bots.is_empty());
+
+    if let Some(picker) = &card.ds_bot {
+        picker.refresh(&status.bots, status.bots_error.as_deref());
+    }
 
     let plugin_text = match status.plugin_state {
         PluginState::NotInstalled => i18n::t("wt.settings.plugin_not_installed"),
