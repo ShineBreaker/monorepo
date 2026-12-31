@@ -10,14 +10,13 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use nosd_protocol::{Call, Reply, Value};
 
-use crate::hub::{Hub, TopicEvent};
+use crate::hub::{Hub, LifecycleGuard, TopicEvent};
 use crate::rpc::{error_reply, ok_reply, RpcContext};
 use crate::support::{
     args_to_json, atomic_write, epoch_secs, json_to_proto, shell_cache_dir,
@@ -26,7 +25,6 @@ use crate::support::{
 use self::client::{Endpoints, WeatherClient};
 
 pub const TOPIC: &str = "weather.state";
-const LIFECYCLE_POLL_MS: u64 = 100;
 
 #[derive(Debug, Clone)]
 pub struct WeatherConfig {
@@ -158,6 +156,9 @@ struct Inner {
 pub struct WeatherController {
     inner: Arc<Inner>,
     threads: Mutex<Vec<JoinHandle<()>>>,
+
+    /// 生命周期订阅注销凭证：停机时先注销以唤醒阻塞在 `recv` 的监听线程。
+    lifecycle: Option<LifecycleGuard>,
 }
 
 impl WeatherController {
@@ -196,7 +197,7 @@ impl WeatherController {
             register_method(&hub, &inner, method);
         }
 
-        let lifecycle_rx = hub.subscribe_lifecycle();
+        let (lifecycle_rx, lifecycle_guard) = hub.subscribe_lifecycle_guarded();
         let watcher_inner = inner.clone();
         let watcher = thread::Builder::new()
             .name("nosd-weather-lifecycle".to_owned())
@@ -211,6 +212,7 @@ impl WeatherController {
         Self {
             inner,
             threads: Mutex::new(vec![watcher, worker]),
+            lifecycle: Some(lifecycle_guard),
         }
     }
 
@@ -243,6 +245,10 @@ impl Drop for WeatherController {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::SeqCst);
         self.inner.wake();
+        // 先注销生命周期订阅唤醒生命周期线程，再 join。
+        if let Some(lifecycle) = self.lifecycle.take() {
+            lifecycle.unregister();
+        }
         let threads: Vec<JoinHandle<()>> = self
             .threads
             .lock()
@@ -808,12 +814,10 @@ fn parse_configure(json: &serde_json::Value) -> Result<WeatherConfigure, String>
 }
 
 fn watcher_loop(inner: &Arc<Inner>, rx: std::sync::mpsc::Receiver<TopicEvent>) {
-    loop {
-        if inner.stop.load(Ordering::SeqCst) {
-            break;
-        }
-        match rx.recv_timeout(Duration::from_millis(LIFECYCLE_POLL_MS)) {
-            Ok(TopicEvent::Activated(topic)) if topic == TOPIC => {
+    // 阻塞等待生命周期事件：无事件不醒，停机由注销订阅触发 `Disconnected`。
+    while let Ok(event) = rx.recv() {
+        match event {
+            TopicEvent::Activated(topic) if topic == TOPIC => {
                 {
                     let mut sched = inner.schedule.lock().expect("weather schedule lock poisoned");
                     sched.subscribed = true;
@@ -821,14 +825,12 @@ fn watcher_loop(inner: &Arc<Inner>, rx: std::sync::mpsc::Receiver<TopicEvent>) {
                 }
                 inner.publish();
             }
-            Ok(TopicEvent::Deactivated(topic)) if topic == TOPIC => {
+            TopicEvent::Deactivated(topic) if topic == TOPIC => {
                 let mut sched = inner.schedule.lock().expect("weather schedule lock poisoned");
                 sched.subscribed = false;
                 inner.cv.notify_all();
             }
-            Ok(_) => {}
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
+            _ => {}
         }
     }
 }

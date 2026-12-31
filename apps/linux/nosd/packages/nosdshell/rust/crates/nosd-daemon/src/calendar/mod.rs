@@ -7,7 +7,6 @@ pub mod khal;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -15,7 +14,7 @@ use std::time::{Duration, Instant};
 use chrono::{SecondsFormat, Utc};
 use nosd_protocol::{Call, Reply, Value};
 
-use crate::hub::{Hub, TopicEvent};
+use crate::hub::{Hub, LifecycleGuard, TopicEvent};
 use crate::rpc::{error_reply, ok_reply, RpcContext};
 use crate::support::{args_to_json, atomic_write, epoch_secs, json_to_proto};
 
@@ -23,7 +22,6 @@ pub const TOPIC: &str = "calendar.state";
 const DEFAULT_DAYS_BEHIND: u32 = 14;
 const DEFAULT_DAYS_AHEAD: u32 = 31;
 const MAX_DAYS: u32 = 3650;
-const LIFECYCLE_POLL_MS: u64 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderPreference {
@@ -117,6 +115,8 @@ struct Inner {
 pub struct CalendarController {
     inner: Arc<Inner>,
     threads: Mutex<Vec<JoinHandle<()>>>,
+    /// 生命周期订阅注销凭证：停机时先注销以唤醒阻塞在 `recv` 的监听线程。
+    lifecycle: Option<LifecycleGuard>,
 }
 
 impl CalendarController {
@@ -164,7 +164,7 @@ impl CalendarController {
             register_method(&hub, &inner, method);
         }
 
-        let lifecycle_rx = hub.subscribe_lifecycle();
+        let (lifecycle_rx, lifecycle_guard) = hub.subscribe_lifecycle_guarded();
         let watcher_inner = inner.clone();
         let watcher = thread::Builder::new()
             .name("nosd-calendar-lifecycle".to_owned())
@@ -179,6 +179,7 @@ impl CalendarController {
         Self {
             inner,
             threads: Mutex::new(vec![watcher, worker]),
+            lifecycle: Some(lifecycle_guard),
         }
     }
 
@@ -228,6 +229,10 @@ impl Drop for CalendarController {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::SeqCst);
         self.inner.cv.notify_all();
+        // 先注销生命周期订阅唤醒生命周期线程，再 join。
+        if let Some(lifecycle) = self.lifecycle.take() {
+            lifecycle.unregister();
+        }
         let threads: Vec<JoinHandle<()>> = self
             .threads
             .lock()
@@ -658,12 +663,10 @@ fn arg_u32(
 }
 
 fn watcher_loop(inner: &Arc<Inner>, rx: std::sync::mpsc::Receiver<TopicEvent>) {
-    loop {
-        if inner.stop.load(Ordering::SeqCst) {
-            break;
-        }
-        match rx.recv_timeout(Duration::from_millis(LIFECYCLE_POLL_MS)) {
-            Ok(TopicEvent::Activated(topic)) if topic == TOPIC => {
+    // 阻塞等待生命周期事件：无事件不醒，停机由注销订阅触发 `Disconnected`。
+    while let Ok(event) = rx.recv() {
+        match event {
+            TopicEvent::Activated(topic) if topic == TOPIC => {
                 {
                     let mut sched = inner.schedule.lock().expect("calendar schedule lock poisoned");
                     sched.subscribed = true;
@@ -678,7 +681,7 @@ fn watcher_loop(inner: &Arc<Inner>, rx: std::sync::mpsc::Receiver<TopicEvent>) {
                 // 立即发布内存中的缓存快照，避免初次订阅在网络探测期间空白。
                 inner.publish();
             }
-            Ok(TopicEvent::Deactivated(topic)) if topic == TOPIC => {
+            TopicEvent::Deactivated(topic) if topic == TOPIC => {
                 let mut sched = inner.schedule.lock().expect("calendar schedule lock poisoned");
                 sched.subscribed = false;
                 sched.due = None;
@@ -686,9 +689,7 @@ fn watcher_loop(inner: &Arc<Inner>, rx: std::sync::mpsc::Receiver<TopicEvent>) {
                 drop(sched);
                 inner.cv.notify_all();
             }
-            Ok(_) => {}
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
+            _ => {}
         }
     }
 }

@@ -11,20 +11,17 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
 
 use nosd_protocol::{Call, Reply, Value};
 
-use crate::hub::{Hub, TopicEvent};
+use crate::hub::{Hub, LifecycleGuard, TopicEvent};
 use crate::rpc::{error_reply, ok_reply, RpcContext};
 use crate::support::json_to_proto;
 
 pub const TOPIC: &str = "fonts.state";
 const MAX_SCAN_DEPTH: usize = 16;
-const LIFECYCLE_POLL_MS: u64 = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FontEntry {
@@ -253,6 +250,8 @@ struct Inner {
 pub struct FontsController {
     inner: Arc<Inner>,
     watcher: Mutex<Option<JoinHandle<()>>>,
+    /// 生命周期订阅注销凭证：停机时先注销以唤醒阻塞在 `recv` 的监听线程。
+    lifecycle: Option<LifecycleGuard>,
 }
 
 impl FontsController {
@@ -277,7 +276,7 @@ impl FontsController {
                 ok_reply(call, inner.snapshot_proto())
             },
         );
-        let lifecycle_rx = hub.subscribe_lifecycle();
+        let (lifecycle_rx, lifecycle_guard) = hub.subscribe_lifecycle_guarded();
         let watcher_inner = inner.clone();
         let watcher = thread::Builder::new()
             .name("nosd-fonts-lifecycle".to_owned())
@@ -286,6 +285,7 @@ impl FontsController {
         Self {
             inner,
             watcher: Mutex::new(Some(watcher)),
+            lifecycle: Some(lifecycle_guard),
         }
     }
 
@@ -306,6 +306,10 @@ impl FontsController {
 impl Drop for FontsController {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::SeqCst);
+        // 先注销生命周期订阅唤醒生命周期线程，再 join。
+        if let Some(lifecycle) = self.lifecycle.take() {
+            lifecycle.unregister();
+        }
         if let Some(handle) = self
             .watcher
             .lock()
@@ -361,17 +365,13 @@ impl Inner {
 }
 
 fn watcher_loop(inner: &Arc<Inner>, rx: std::sync::mpsc::Receiver<TopicEvent>) {
-    loop {
-        if inner.stop.load(Ordering::SeqCst) {
-            break;
-        }
-        match rx.recv_timeout(Duration::from_millis(LIFECYCLE_POLL_MS)) {
-            Ok(TopicEvent::Activated(topic)) if topic == TOPIC => {
+    // 阻塞等待生命周期事件：无事件不醒，停机由注销订阅触发 `Disconnected`。
+    while let Ok(event) = rx.recv() {
+        match event {
+            TopicEvent::Activated(topic) if topic == TOPIC => {
                 inner.scan_and_publish(false);
             }
-            Ok(_) => {}
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
+            _ => {}
         }
     }
 }

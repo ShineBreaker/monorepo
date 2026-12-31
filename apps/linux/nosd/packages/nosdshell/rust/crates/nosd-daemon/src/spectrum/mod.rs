@@ -11,14 +11,14 @@ pub mod pulse;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use nosd_protocol::{Call, Reply, Value};
 
-use crate::hub::{Hub, TopicEvent};
+use crate::hub::{Hub, LifecycleGuard, TopicEvent};
 use crate::rpc::{error_reply, ok_reply};
 
 use dsp::{encode_bars_f32le, SilenceState, SpectrumAnalyzer};
@@ -38,7 +38,6 @@ const MAX_READ_TIMEOUT: Duration = Duration::from_millis(25);
 const MIN_READ_TIMEOUT: Duration = Duration::from_millis(1);
 /// 建流后等待首个 PCM 包的上限。
 const FIRST_PACKET_TIMEOUT: Duration = Duration::from_millis(500);
-const WATCHER_POLL: Duration = Duration::from_millis(50);
 
 /// 频谱引擎配置。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,6 +167,8 @@ pub struct SpectrumController {
     control: Arc<Control>,
     collector: Option<JoinHandle<()>>,
     watcher: Option<JoinHandle<()>>,
+    /// 生命周期订阅注销凭证：停机时先注销以唤醒阻塞在 `recv` 的唤醒线程。
+    lifecycle: Option<LifecycleGuard>,
 }
 
 impl SpectrumController {
@@ -211,7 +212,7 @@ impl SpectrumController {
             });
         }
 
-        let lifecycle = hub.subscribe_lifecycle();
+        let (lifecycle, lifecycle_guard) = hub.subscribe_lifecycle_guarded();
         let watcher_ctl = control.clone();
         let watcher = thread::Builder::new()
             .name("nosd-spectrum-wake".to_owned())
@@ -228,6 +229,7 @@ impl SpectrumController {
             control,
             collector: Some(collector),
             watcher: Some(watcher),
+            lifecycle: Some(lifecycle_guard),
         }
     }
 
@@ -254,6 +256,10 @@ impl Drop for SpectrumController {
         {
             let _gate = self.control.gate.lock().expect("spectrum gate lock poisoned");
             self.control.cv.notify_all();
+        }
+        // 先注销生命周期订阅唤醒唤醒线程，再 join。
+        if let Some(lifecycle) = self.lifecycle.take() {
+            lifecycle.unregister();
         }
         if let Some(handle) = self.collector.take() {
             let _ = handle.join();
@@ -321,26 +327,18 @@ fn handle_configure(control: &Control, call: &Call) -> Reply {
 }
 
 fn lifecycle_watcher(control: &Control, lifecycle: &Receiver<TopicEvent>) {
-    loop {
-        if control.stop.load(Ordering::SeqCst) {
-            break;
+    // 阻塞等待生命周期事件：无事件不醒，停机由注销订阅触发 `Disconnected`。
+    while let Ok(event) = lifecycle.recv() {
+        let is_target = match &event {
+            TopicEvent::Activated(topic) | TopicEvent::Deactivated(topic) => topic == TOPIC,
+        };
+        if !is_target {
+            continue;
         }
-        match lifecycle.recv_timeout(WATCHER_POLL) {
-            Ok(event) => {
-                let is_target = match &event {
-                    TopicEvent::Activated(topic) | TopicEvent::Deactivated(topic) => topic == TOPIC,
-                };
-                if !is_target {
-                    continue;
-                }
-                // 持锁递增唤醒序号并通知，与采集线程“持锁检查条件后 wait”配合避免丢失唤醒。
-                let _gate = control.gate.lock().expect("spectrum gate lock poisoned");
-                control.wake_seq.fetch_add(1, Ordering::SeqCst);
-                control.cv.notify_all();
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
-        }
+        // 持锁递增唤醒序号并通知，与采集线程“持锁检查条件后 wait”配合避免丢失唤醒。
+        let _gate = control.gate.lock().expect("spectrum gate lock poisoned");
+        control.wake_seq.fetch_add(1, Ordering::SeqCst);
+        control.cv.notify_all();
     }
 }
 

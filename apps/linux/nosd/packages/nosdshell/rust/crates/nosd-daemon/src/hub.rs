@@ -58,13 +58,47 @@ struct HubInner {
     sinks: HashMap<u64, ClientSink>,
     /// 已完成 Hello/Welcome 握手的客户端。
     welcomed: HashSet<u64>,
-    /// 生命周期事件监听者。
-    lifecycle: Vec<Sender<TopicEvent>>,
+}
+
+/// 一条生命周期监听登记。
+struct LifecycleEntry {
+    id: u64,
+    tx: Sender<TopicEvent>,
+}
+
+/// 生命周期监听登记表。独立加锁，使注销凭证不必回持 `Hub`（含其 `inner` 锁）。
+type LifecycleRegistry = Arc<Mutex<Vec<LifecycleEntry>>>;
+
+/// 生命周期订阅的注销凭证。
+///
+/// 注销（或 drop）会移除对应发送端，令阻塞在 `recv` 上的监听线程立即收到
+/// `Disconnected` 并退出，因此域停机不必靠超时轮询，也不会牵连其它订阅者。
+pub struct LifecycleGuard {
+    registry: LifecycleRegistry,
+    id: u64,
+}
+
+impl LifecycleGuard {
+    /// 注销本订阅；重复调用无副作用。
+    pub fn unregister(&self) {
+        let mut entries = self
+            .registry
+            .lock()
+            .expect("hub lifecycle registry lock poisoned");
+        entries.retain(|entry| entry.id != self.id);
+    }
+}
+
+impl Drop for LifecycleGuard {
+    fn drop(&mut self) {
+        self.unregister();
+    }
 }
 
 /// 订阅/扇出内核。通常以 `Arc<Hub>` 在线程间共享。
 pub struct Hub {
     inner: Mutex<HubInner>,
+    lifecycle: LifecycleRegistry,
     next_id: AtomicU64,
     version: String,
     capabilities: Value,
@@ -82,8 +116,8 @@ impl Hub {
                 states: BTreeMap::new(),
                 sinks: HashMap::new(),
                 welcomed: HashSet::new(),
-                lifecycle: Vec::new(),
             }),
+            lifecycle: Arc::new(Mutex::new(Vec::new())),
             next_id: AtomicU64::new(1),
             version,
             capabilities: caps,
@@ -152,19 +186,42 @@ impl Hub {
         id
     }
 
-    /// 注册生命周期事件监听者。
+    /// 注册生命周期事件监听者（进程内常驻监听，无注销凭证）。
     pub fn subscribe_lifecycle(&self) -> Receiver<TopicEvent> {
+        self.register_lifecycle().0
+    }
+
+    /// 注册可注销的生命周期事件监听者。
+    ///
+    /// 返回接收端与注销凭证：监听线程可以阻塞在 `recv` 上，凭证注销（或 drop）
+    /// 会移除对应发送端，让它立即收到 `Disconnected` 并退出，无需超时轮询。
+    pub fn subscribe_lifecycle_guarded(&self) -> (Receiver<TopicEvent>, LifecycleGuard) {
+        let (rx, id) = self.register_lifecycle();
+        (
+            rx,
+            LifecycleGuard {
+                registry: Arc::clone(&self.lifecycle),
+                id,
+            },
+        )
+    }
+
+    /// 把一条监听登记进生命周期表，返回接收端与登记 id。
+    fn register_lifecycle(&self) -> (Receiver<TopicEvent>, u64) {
         let (tx, rx) = mpsc::channel();
-        let mut inner = self.inner.lock().expect("hub lock poisoned");
-        inner.lifecycle.push(tx);
-        rx
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        self.lifecycle
+            .lock()
+            .expect("hub lifecycle registry lock poisoned")
+            .push(LifecycleEntry { id, tx });
+        (rx, id)
     }
 
     /// 连接断开时清理其全部订阅与队列，返回并广播归零的 topic。
     pub fn remove_client(&self, client: u64) -> SubscriptionChange {
         let mut inner = self.inner.lock().expect("hub lock poisoned");
         let change = remove_client_locked(&mut inner, client);
-        emit_change_locked(&mut inner, &change);
+        emit_change(&self.lifecycle, &change);
         change
     }
 
@@ -178,7 +235,7 @@ impl Hub {
             change.activated.extend(removed.activated);
             change.deactivated.extend(removed.deactivated);
         }
-        emit_change_locked(&mut inner, &change);
+        emit_change(&self.lifecycle, &change);
         change
     }
 
@@ -201,7 +258,7 @@ impl Hub {
                     change.deactivated.extend(removed.deactivated);
                     change.activated.extend(removed.activated);
                 }
-                emit_change_locked(&mut inner, &change);
+                emit_change(&self.lifecycle, &change);
                 Ok(change)
             }
             Message::Sub(Topics { topics }) => {
@@ -236,7 +293,7 @@ impl Hub {
                         }
                     }
                 }
-                emit_change_locked(&mut inner, &change);
+                emit_change(&self.lifecycle, &change);
                 Ok(change)
             }
             Message::Unsub(Topics { topics }) => {
@@ -255,7 +312,7 @@ impl Hub {
                         change.deactivated.push(topic);
                     }
                 }
-                emit_change_locked(&mut inner, &change);
+                emit_change(&self.lifecycle, &change);
                 Ok(change)
             }
             Message::Call(call) => {
@@ -270,7 +327,7 @@ impl Hub {
                     change.deactivated.extend(removed.deactivated);
                     change.activated.extend(removed.activated);
                 }
-                emit_change_locked(&mut inner, &change);
+                emit_change(&self.lifecycle, &change);
                 Ok(change)
             }
             // 以下消息是 daemon -> client 方向，客户端无权发送。
@@ -306,7 +363,7 @@ impl Hub {
             rev,
             state,
         });
-        fanout_locked(&mut inner, topic, &msg);
+        fanout_locked(&mut inner, &self.lifecycle, topic, &msg);
     }
 
     /// 发布标量字段 patch：合并进缓存后扇出。
@@ -333,7 +390,7 @@ impl Hub {
                 fields,
             })
         };
-        fanout_locked(&mut inner, topic, &msg);
+        fanout_locked(&mut inner, &self.lifecycle, topic, &msg);
         Ok(())
     }
 
@@ -356,7 +413,7 @@ impl Hub {
                 ops,
             })
         };
-        fanout_locked(&mut inner, topic, &msg);
+        fanout_locked(&mut inner, &self.lifecycle, topic, &msg);
         Ok(())
     }
 
@@ -368,7 +425,7 @@ impl Hub {
             payload,
         });
         let mut inner = self.inner.lock().expect("hub lock poisoned");
-        fanout_locked(&mut inner, topic, &msg);
+        fanout_locked(&mut inner, &self.lifecycle, topic, &msg);
     }
 
     /// 当前某 topic 的全局订阅者数量。
@@ -444,7 +501,12 @@ fn send_to_locked(
 }
 
 /// 向某 topic 的全部订阅者扇出；慢/死客户端在入队失败时被移除并广播失活。
-fn fanout_locked(inner: &mut HubInner, topic: &str, msg: &Message) {
+fn fanout_locked(
+    inner: &mut HubInner,
+    lifecycle: &LifecycleRegistry,
+    topic: &str,
+    msg: &Message,
+) {
     let Ok(frame) = encode_message(msg) else {
         return;
     };
@@ -475,7 +537,7 @@ fn fanout_locked(inner: &mut HubInner, topic: &str, msg: &Message) {
         change.activated.extend(removed.activated);
         change.deactivated.extend(removed.deactivated);
     }
-    emit_change_locked(inner, &change);
+    emit_change(lifecycle, &change);
 }
 
 fn remove_client_locked(inner: &mut HubInner, client: u64) -> SubscriptionChange {
@@ -497,10 +559,13 @@ fn remove_client_locked(inner: &mut HubInner, client: u64) -> SubscriptionChange
     change
 }
 
-fn emit_change_locked(inner: &mut HubInner, change: &SubscriptionChange) {
+fn emit_change(lifecycle: &LifecycleRegistry, change: &SubscriptionChange) {
     if change.activated.is_empty() && change.deactivated.is_empty() {
         return;
     }
+    let mut entries = lifecycle
+        .lock()
+        .expect("hub lifecycle registry lock poisoned");
     for event in change
         .activated
         .iter()
@@ -508,7 +573,7 @@ fn emit_change_locked(inner: &mut HubInner, change: &SubscriptionChange) {
         .map(TopicEvent::Activated)
         .chain(change.deactivated.iter().cloned().map(TopicEvent::Deactivated))
     {
-        inner.lifecycle.retain(|tx| tx.send(event.clone()).is_ok());
+        entries.retain(|entry| entry.tx.send(event.clone()).is_ok());
     }
 }
 

@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
+use std::time::Duration;
 
 use common::{
     empty_args, expect_no_lifecycle, recv_lifecycle, recv_sink_message, welcomed_direct_client,
@@ -691,4 +692,38 @@ fn rpc_router_supports_exact_prefix_and_unknown_methods() {
         }
         other => panic!("expected error reply, got {other:?}"),
     }
+}
+
+#[test]
+fn guarded_lifecycle_unregister_wakes_blocked_receiver_and_keeps_others() {
+    let hub = Arc::new(Hub::new("v".to_owned(), Vec::new()));
+    let other = hub.subscribe_lifecycle();
+    let (guarded_rx, guard) = hub.subscribe_lifecycle_guarded();
+
+    // 监听线程阻塞在 recv 上：无事件不醒，只能被注销唤醒。
+    let waiter = std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        let result = guarded_rx.recv();
+        (result, started.elapsed())
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    guard.unregister();
+    let (result, elapsed) = waiter.join().expect("waiter thread");
+    assert!(result.is_err(), "unregistered receiver must disconnect");
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "unregister must wake blocked recv, waited {elapsed:?}"
+    );
+
+    // 注销只移除自己那条登记，其它订阅者照常收到生命周期事件。
+    let (c1, _rx1) = welcomed_direct_client(&hub, 64);
+    hub.handle(
+        c1,
+        Message::Sub(Topics {
+            topics: vec!["t".to_owned()],
+        }),
+    )
+    .expect("sub");
+    hub.remove_client(c1);
+    recv_lifecycle(&other);
 }
