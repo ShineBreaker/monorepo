@@ -91,8 +91,16 @@ nosd_pkg_run() {
       if [ -d "$modules/monorepo" ]; then
         guix_load=(-L "$(cd "$modules" && pwd)")
       fi
-      # shellcheck disable=SC2086 # the package list is word-split on purpose
-      guix shell "${guix_load[@]}" $pkgs -- "$@"
+      # guix shell 会合入插件文件，但不一定设置 QML_IMPORT_PATH。只补当前
+      # profile 的桥；verify/bench 内层仍会把本地 bridge/build 放在它前面。
+      # shellcheck disable=SC2086,SC2016
+      guix shell "${guix_load[@]}" $pkgs -- bash -c '
+        qml="${GUIX_ENVIRONMENT:?}/lib/qt6/qml"
+        if [ -f "$qml/Nosd/Core/libnosd_core_plugin.so" ]; then
+          export QML_IMPORT_PATH="$qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+        fi
+        exec "$@"
+      ' nosd-pkgenv "$@"
       ;;
     nix)
       local env
