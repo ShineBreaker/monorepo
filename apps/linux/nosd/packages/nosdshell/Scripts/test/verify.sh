@@ -135,6 +135,12 @@ export XDG_CACHE_HOME="$WORK/cache"
 export XDG_STATE_HOME="$WORK/state"
 export XDG_DATA_HOME="$WORK/data"
 export XDG_RUNTIME_DIR="$WORK/runtime"
+# IPC 路径不能超过 107 字节。长目录使用私有短路径；不复用其他会话的 runtime。
+if [ "$(printf %s "$XDG_RUNTIME_DIR/quickshell/by-id/000000000/ipc.sock" | wc -c)" -ge 108 ]; then
+  SHORT_RUNTIME=$(mktemp -d /tmp/nosd-verify.XXXXXXXX) || exit 1
+  export XDG_RUNTIME_DIR="$SHORT_RUNTIME"
+  trap 'if ! mountpoint -q "$SHORT_RUNTIME/doc"; then rm -rf -- "$SHORT_RUNTIME"; fi' EXIT
+fi
 export NOSD_CONFIG_DIR="$WORK/config/nosdshell/"
 export NOSD_CACHE_DIR="$WORK/cache/nosdshell/"
 mkdir -p "$NOSD_CONFIG_DIR" "$NOSD_CACHE_DIR"
@@ -363,8 +369,21 @@ export XDG_CURRENT_DESKTOP=sway
 SWAY_PID=""; QS_PID=""; PW_PID=""; WP_PID=""
 FOOT_PIDS=""; FPORTAL_PID=""; VHOLD_PID=""
 NOTIF_SRC_DIR=""
+LOCK_SCENE=0
 cleanup() {
-  [ -n "$QS_PID" ]   && { qs -p "$REPO" kill 2>/dev/null; kill "$QS_PID" 2>/dev/null; }
+  # 锁屏场景在最后。结束整个私有会话，不向锁屏客户端发送退出或解锁指令。
+  if [ "$LOCK_SCENE" = 1 ] && [ -n "$SWAY_PID" ]; then
+    kill "$SWAY_PID" 2>/dev/null || true
+    wait "$SWAY_PID" 2>/dev/null || true
+    SWAY_PID=""
+  elif [ -n "$QS_PID" ]; then
+    qs -p "$REPO" kill 2>/dev/null || kill "$QS_PID" 2>/dev/null
+  fi
+  if [ -n "$QS_PID" ]; then
+    for _ in {1..40}; do kill -0 "$QS_PID" 2>/dev/null || break; sleep 0.05; done
+    kill "$QS_PID" 2>/dev/null || true
+    wait "$QS_PID" 2>/dev/null || true
+  fi
   [ -n "$VHOLD_PID" ] && kill "$VHOLD_PID" 2>/dev/null
   [ -n "$WP_PID" ]   && kill "$WP_PID" 2>/dev/null
   [ -n "$PW_PID" ]   && kill "$PW_PID" 2>/dev/null
@@ -581,11 +600,16 @@ fi
 
 QT_LOGGING_RULES="${NOSD_QT_LOGGING:-}" qs -p "$REPO" > "$LOG" 2>&1 &
 QS_PID=$!
+IPC_READY=0
 for i in $(seq 1 60); do
-  qs -p "$REPO" ipc call state all >/dev/null 2>&1 && break
+  if qs -p "$REPO" ipc call state all >/dev/null 2>&1; then
+    IPC_READY=1
+    break
+  fi
   kill -0 "$QS_PID" 2>/dev/null || { echo "qs exited early — see $LOG"; exit 1; }
   sleep 0.5
 done
+[ "$IPC_READY" = 1 ] || { echo "FAIL: shell IPC unavailable — see $LOG" >&2; exit 1; }
 sleep 6
 
 shot() { grim "$OUT/$1.png" && echo "saved $1.png"; }
@@ -3351,13 +3375,14 @@ PYEOF
                          # screenOff ran `swaymsg output * dpms off`; power the outputs
                          # back so any scene scheduled after this one isn't poisoned.
                          swaymsg "output * dpms on" >/dev/null 2>&1 || true ;;
-    lockscreen)           call lockScreen lock 2.5; shot lockscreen ;;
+    lockscreen)           call lockScreen lock 2.5; LOCK_SCENE=1; shot lockscreen ;;
     # Requires NOSD_PAM_BAD=1 (separate verify run): LockContext then uses a
     # nonexistent PAM service, so pam.start() errors out and LockContext lands
     # in showFailure — the DDE error tooltip (white card, alert text, arrow up).
     lockscreen-error)
       if [ -n "${NOSD_PAM_BAD:-}" ]; then
         call lockScreen lock 3
+        LOCK_SCENE=1
         # autoStartAuth + a dead PAM service ⇒ onError ⇒ showFailure
         sleep 2; shot lockscreen-error
       else
@@ -3461,8 +3486,15 @@ nosd_pkg_run "$PKGS" bash "$INNER"
 STATUS=$?
 
 echo "================ error summary ($LOG) ================"
-grep -nE "ReferenceError|TypeError|is not defined|Cannot assign|Unable to|qml.*error|\.qml:[0-9]+" "$LOG" 2>/dev/null | head -60
-COUNT=$(grep -cE "ReferenceError|TypeError|is not defined|Cannot assign|Unable to|Error" "$LOG" 2>/dev/null)
+[ -s "$LOG" ] || { echo "FAIL: missing shell log ($LOG)" >&2; exit 1; }
+# 先去掉 Qt 日志中的 ANSI 颜色再匹配，保留原始日志及行号。
+RUNTIME_ERRORS='^[[:space:]]*ERROR([[:space:]]|:)|ReferenceError:|TypeError:|Binding loop detected for property|\.qml(:|\[)[0-9]+.*(Unable to assign|Cannot assign|is not defined|Cannot find member)'
+ERROR_LINES=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG" | grep -nE "$RUNTIME_ERRORS")
+COUNT=0
+if [ -n "$ERROR_LINES" ]; then
+  COUNT=$(printf '%s\n' "$ERROR_LINES" | wc -l)
+  printf '%s\n' "$ERROR_LINES" | head -60
+fi
 echo "---- total matching lines: $COUNT"
 ls -la "$OUT"
 
@@ -3481,9 +3513,9 @@ if grep -q "Quickshell has crashed" "$LOG"; then
   grep "Quickshell has crashed" "$LOG" | sed 's/\x1b\[[0-9;]*m//g' >&2
   exit 1
 fi
-# 控制中心的电源开关依赖具体布尔值，绑定到外层对象会让按钮静默失效。
-if grep -Eq 'ControlCenter/Widgets/(KeepAwake|PowerProfile)\.qml.*Unable to assign .* to bool' "$LOG"; then
-  echo "FAIL: invalid control-center power switch binding" >&2
+# 绑定错误不会让 qs 退出，截图也可能正常生成。以实际运行日志判定。
+if [ "$COUNT" -ne 0 ]; then
+  echo "FAIL: shell runtime error or invalid binding ($LOG)" >&2
   exit 1
 fi
 [ "$STATUS" -ne 0 ] && exit "$STATUS"
