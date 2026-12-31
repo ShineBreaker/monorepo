@@ -319,7 +319,9 @@ class MirrorBridge {
     this.launching = true
     try {
       const adapter = this.manager.registry.preferred(this.manager.config.mirror?.backend)
-      const env = { ...this.manager.env, ATELIER_CONTROL: this.manager.controlPath, ATELIER_GRACE: String(this.manager.graceSeconds), ATELIER_SESSION: this.sessionId }
+      // Only the extras: backends merge this on top of their own environment,
+      // and nex passes each entry as one `--env` argument.
+      const env = { ATELIER_CONTROL: this.manager.controlPath, ATELIER_GRACE: String(this.manager.graceSeconds), ATELIER_SESSION: this.sessionId }
       const command = [process.execPath, this.manager.proxyPath, '--session', this.sessionId]
       if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'
       const labels = { 'atelier.session': this.sessionId, 'atelier.title': this.title }

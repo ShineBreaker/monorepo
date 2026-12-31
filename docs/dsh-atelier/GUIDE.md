@@ -79,4 +79,8 @@ agent+model。
 
 - DSH 0.4.x（社区实测 0.4.0-rc.1；本插件在 0.4.0-rc.1/rc.2 的接口上编写）。
 - herdr-core `hc` ≥ 0.1.23（`hello` generation 1）。
-- nex：`rex` CLI（`neutral` 地按 `REX_SERVER` / nexd 的 endpoint 文件找服务）。
+- nex 0.4.0（`api_revision 37`，实测）：`rex` 只在 Nex pane 的 PATH 首位，插件依次找
+  `REX_BIN` → PATH → `~/.local/bin/rex` → nex 自己的垫片 `~/.local/share/nex/bin/rex`。
+- nex 限制：rex CLI 不暴露 activity（`peer_list` 里 nex 对端 `state: unknown`）；
+  `peer_wait` / `subagent_atelier` 的等待以「程序退出」为准（无 turn 完成信号）；
+  `peer_close` 用 ctrl+c、ctrl+d 分两次发送。

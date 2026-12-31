@@ -46,13 +46,23 @@ src/reverse/proxy.js    跑在后端终端里的 thin proxy
 
 ## NexBackend：rex CLI
 
-- `whoami --json` 判可用；`block ls -A --json` 列 block（`block_id` / `label` / `program` / `cwd`）。
+- `whoami --json` 判可用（实测 Nex 0.4.0，`api_revision 37`）；`block ls -A --json` 列 block
+  （`block_id` / `label` / `program` / `cwd`）。
 - `run --json --focus=false [--label L] [-c DIR] [--env K=V] [--split D] -- <cmd…>` → `block_ids[0]`。
 - `send [-b ID] [--submit] -- <text>`；`capture -b ID --trim --format text`；
   `wait --json --for Ns <block-id>`（内部轮询 `nex.block_status`）；
-  `send-key -b ID <keys…>`；`interrupt` = `send-key escape`；`close` = `send-key ctrl+c ctrl+d`。
-- 限制：rex CLI 没有实时状态词（`state: unknown`）与 `block.close`；`wait` 只等程序退出。
+  `send-key -b ID <keys…>`；`interrupt` = `send-key escape`。
+- `close`：rex CLI 没有 `block.close`，用 `ctrl+c`、`ctrl+d` 分**两次** `send-key` 调用（间隔
+  200ms）——一次 input 里连发两键不会让 shell 退出。
+- `rex` 只在 Nex pane 的 PATH 首位；插件按 显式 `rexPath` → `REX_BIN` → `PATH` →
+  `~/.local/bin/rex` → nex 自己的垫片 `$XDG_DATA_HOME/nex/bin/rex`（`~/.local/share/nex/bin/rex`）查找。
+- 限制：rex CLI 不暴露 activity 状态（`view_block` 无 activity，`nex.block_status` 只有
+  running/exited/unknown）→ `peer_list` 的 nex 对端 `state: unknown`；`wait` 只等程序退出，
+  因此 nex 上无法判断「一轮结束」——`subagent_atelier` 用 nex 时要让 agent 进程自行退出
+  （或把 subagent 后端留在 herdr）。
 - 每个调用一个子进程（`detached:true`，超时按进程组 kill——DSH 沙箱会在 shell 退出时回收直接子进程）。
+- 镜像（第 2 层）在 nex 上可用：`rex run` 建 block 跑 proxy（`--env ATELIER_CONTROL=…`），
+  `rex send --submit` 的输入经 control socket 变成 steer prompt（集成测试覆盖）。
 
 ## 状态映射（OSC 7501）
 

@@ -16,6 +16,10 @@ test:
 test-herdr:
     ATELIER_IT=1 node --test test/herdr-integration.test.mjs
 
+# Real nex integration (uses the running Nex server; blocks labelled atelier-it-*).
+test-nex:
+    ATELIER_IT=1 node --test test/nex-integration.test.mjs
+
 ci:
     just build
     just test

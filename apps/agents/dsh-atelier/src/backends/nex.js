@@ -21,7 +21,7 @@ function executable(path) {
   }
 }
 
-/** Find `rex`: explicit → REX_BIN → PATH. */
+/** Find `rex`: explicit → REX_BIN → PATH → ~/.local/bin → nex's own shim (outside Nex panes). */
 export function resolveRexPath(explicit, env = process.env) {
   const candidates = []
   if (explicit) candidates.push(explicit)
@@ -29,6 +29,9 @@ export function resolveRexPath(explicit, env = process.env) {
   for (const dir of String(env.PATH ?? '').split(delimiter).filter(Boolean)) candidates.push(join(dir, 'rex'))
   const home = env.HOME || homedir()
   candidates.push(join(home, '.local', 'bin', 'rex'))
+  // Nex writes its rex shim under its data dir and only puts it on PATH inside panes.
+  const dataHome = env.XDG_DATA_HOME || join(home, '.local', 'share')
+  candidates.push(join(dataHome, 'nex', 'bin', 'rex'))
   for (const candidate of candidates) if (candidate && executable(candidate)) return candidate
   return null
 }
@@ -223,10 +226,17 @@ export class NexBackend {
 
   /**
    * The rex CLI has no `block close`; the usual keys end the block's program,
-   * and a block closes when its program ends.
+   * and a block closes when its program ends. ctrl+c and ctrl+d must be two
+   * separate calls with a gap: sent in one input they do not end a shell.
    */
   async close(ref) {
-    try { await this.keys(ref, ['ctrl+c', 'ctrl+d']) } catch (error) { this.log(`nex close: ${error.message}`) }
+    try {
+      await this.keys(ref, ['ctrl+c'])
+      await new Promise(resolve => setTimeout(resolve, 200))
+      await this.keys(ref, ['ctrl+d'])
+    } catch (error) {
+      this.log(`nex close: ${error.message}`)
+    }
     return { closed: true }
   }
 }

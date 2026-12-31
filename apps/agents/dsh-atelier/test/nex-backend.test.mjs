@@ -68,12 +68,6 @@ test('nex backend: wait timeout is a check-in', async () => {
 test('nex backend: available is false without a rex binary', async () => {
   const b = new NexBackend({ rexPath: '/nonexistent/rex', env: { PATH: '/nonexistent' } })
   assert.equal(b.resolvedPath, '/nonexistent/rex')
-  const prev = process.env.PATH
-  try {
-    process.env.PATH = '/nonexistent'
-    const b2 = new NexBackend({ env: { PATH: '/nonexistent' } })
-    assert.equal(await b2.available(), false)
-  } finally {
-    process.env.PATH = prev
-  }
+  const b2 = new NexBackend({ env: { PATH: '/nonexistent', HOME: '/nonexistent-home' } })
+  assert.equal(await b2.available(), false)
 })
