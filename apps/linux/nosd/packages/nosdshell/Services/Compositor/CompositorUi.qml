@@ -3,11 +3,13 @@ pragma Singleton
 import Nosd.Core 1.0
 import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import qs.Commons
 
 /**
- * 合成器域的纯 UI 派生与启动辅助：不持有状态、不轮询、不开进程、不连 socket。
- * 合成器状态、工作区/窗口列表与动作全部由 Nosd.Core 的 compositor.* topic / RPC 提供。
+ * 合成器域的纯 UI 派生与启动辅助：不轮询、不开进程、不连 socket。
+ * 合成器状态、工作区/窗口列表与动作来自 Nosd.Core 的 compositor.* topic / RPC；
+ * 这里只做绑定友好的列表镜像与 ext-foreign-toplevel 全屏状态合并（niri IPC 不暴露全屏字段）。
  */
 Singleton {
   id: root
@@ -16,6 +18,118 @@ Singleton {
   readonly property bool isNiri: compositorState.isNiri === true
   readonly property bool isSway: compositorState.isSway === true
   readonly property bool blurSupported: compositorState.blurSupported !== false
+
+  // Plain-dict mirrors for binding-side joins. Live ListModel row proxies must
+  // never be read or stored from a binding (DESIGN §1.7).
+  property var _windowRows: []
+  property var _workspaceRows: []
+  property int _toplevelRevision: 0
+
+  // Outputs covered by a fullscreen window. Sway reports fullscreen_mode
+  // through the daemon; niri's IPC Window has no fullscreen field, so merge
+  // ext-foreign-toplevel state joined to the active workspace by appId+title
+  // (focused workspace as fallback for the activated toplevel).
+  readonly property var fullscreenOutputs: {
+    root._toplevelRevision;
+    const outs = {};
+    const backend = (root.compositorState && root.compositorState.fullscreenOutputs) || [];
+    for (let i = 0; i < backend.length; i++)
+      outs[backend[i]] = true;
+    const values = (typeof ToplevelManager !== "undefined" && ToplevelManager.toplevels && ToplevelManager.toplevels.values) ? ToplevelManager.toplevels.values : [];
+    for (let k = 0; k < values.length; k++) {
+      const toplevel = values[k];
+      if (!toplevel || toplevel.fullscreen !== true)
+        continue;
+      const appId = toplevel.appId || "";
+      const title = String(toplevel.title || "").replace(/[\r\n]/g, "");
+      const output = root._fullscreenToplevelOutput(appId, title, toplevel.activated === true, root._windowRows, root._workspaceRows);
+      if (output)
+        outs[output] = true;
+    }
+    return Object.keys(outs);
+  }
+
+  function _fullscreenToplevelOutput(appId, title, activated, windows, workspaces) {
+    for (let i = 0; i < windows.length; i++) {
+      const win = windows[i];
+      if (win.appId !== appId || win.title !== title)
+        continue;
+      for (let j = 0; j < workspaces.length; j++) {
+        const ws = workspaces[j];
+        if (ws.id === win.workspaceId && ws.isActive && ws.output)
+          return ws.output;
+      }
+    }
+    if (activated) {
+      for (let k = 0; k < workspaces.length; k++) {
+        const ws = workspaces[k];
+        if (ws.isFocused && ws.output)
+          return ws.output;
+      }
+    }
+    return "";
+  }
+
+  function outputHasFullscreen(outputName) {
+    return outputName ? root.fullscreenOutputs.indexOf(outputName) !== -1 : false;
+  }
+
+  function _syncCompositorRows() {
+    const windowsModel = NosdCore.listModel("compositor.windows");
+    const workspacesModel = NosdCore.listModel("compositor.workspaces");
+    const workspaces = [];
+    if (workspacesModel) {
+      for (let i = 0; i < workspacesModel.count; i++) {
+        const row = workspacesModel.get(i);
+        if (!row)
+          continue;
+        workspaces.push({
+                          "id": row.id === undefined || row.id === null ? "" : String(row.id),
+                          "output": row.output || "",
+                          "isActive": row.isActive === true,
+                          "isFocused": row.isFocused === true
+                        });
+      }
+    }
+    const windows = [];
+    if (windowsModel) {
+      for (let i = 0; i < windowsModel.count; i++) {
+        const row = windowsModel.get(i);
+        if (!row)
+          continue;
+        windows.push({
+                       "appId": row.appId || "",
+                       "title": row.title || "",
+                       "workspaceId": row.workspaceId === undefined || row.workspaceId === null ? "" : String(row.workspaceId)
+                     });
+      }
+    }
+    root._workspaceRows = workspaces;
+    root._windowRows = windows;
+  }
+
+  Connections {
+    target: NosdCore.topic("compositor.windows")
+    function onRevChanged() {
+      root._syncCompositorRows();
+    }
+  }
+
+  Connections {
+    target: NosdCore.topic("compositor.workspaces")
+    function onRevChanged() {
+      root._syncCompositorRows();
+    }
+  }
+
+  Connections {
+    target: ToplevelManager ? ToplevelManager.toplevels : null
+    function onValuesChanged() {
+      root._toplevelRevision++;
+    }
+  }
+
+  Component.onCompleted: _syncCompositorRows()
 
   function getDisplayInfo(displayName) {
     if (!displayName)

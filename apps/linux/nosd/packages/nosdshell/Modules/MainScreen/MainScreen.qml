@@ -27,6 +27,7 @@ import qs.Modules.Panels.SystemStats
 import qs.Modules.Panels.Tray
 import qs.Modules.Panels.UsbDrive
 import qs.Modules.Panels.Wallpaper
+import qs.Services.Compositor
 import qs.Services.Debug
 import qs.Services.Power
 import qs.Services.UI
@@ -529,7 +530,7 @@ PanelWindow {
 
       // A fullscreen window on this output covers the bar regardless of the
       // auto-hide mode — mirrors BarContentWindow.effectivelyHidden.
-      readonly property bool fullscreenCovered: screen ? ((NosdCore.topic("compositor.state").data.fullscreenOutputs || []).indexOf(screen.name) !== -1) : false
+      readonly property bool fullscreenCovered: screen ? CompositorUi.outputHasFullscreen(screen.name) : false
       readonly property bool effectivelyHidden: isHidden || fullscreenCovered
 
       Connections {

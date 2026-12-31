@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import qs.Modules.Bar
+import qs.Services.Compositor
 import qs.Services.UI
 import qs.Widgets
 
@@ -61,7 +62,7 @@ PanelWindow {
 
   // A fullscreen window on this output covers the bar regardless of the
   // auto-hide mode (DDE keeps the taskbar hidden under fullscreen apps).
-  readonly property bool fullscreenCovered: screen ? ((NosdCore.topic("compositor.state").data.fullscreenOutputs || []).indexOf(screen.name) !== -1) : false
+  readonly property bool fullscreenCovered: screen ? CompositorUi.outputHasFullscreen(screen.name) : false
   readonly property bool effectivelyHidden: isHidden || fullscreenCovered
 
   // Hover tracking

@@ -7,6 +7,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
 import qs.Commons
+import qs.Services.Compositor
 import qs.Services.System
 import qs.Services.UI
 import qs.Widgets
@@ -63,7 +64,7 @@ Loader {
       // A fullscreen window on this output covers the dock regardless of
       // hideMode (DDE keeps the dock hidden under fullscreen apps): slides
       // fully off the edge with no hover sliver.
-      readonly property bool fullscreenCovered: liveScreen ? ((NosdCore.topic("compositor.state").data.fullscreenOutputs || []).indexOf(liveScreen.name) !== -1) : false
+      readonly property bool fullscreenCovered: liveScreen ? CompositorUi.outputHasFullscreen(liveScreen.name) : false
 
       property bool _smartHideWarned: false
       Component.onCompleted: {
