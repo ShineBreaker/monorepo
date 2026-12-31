@@ -38,7 +38,7 @@ pub fn install(hub: &SharedHub, runtime: &Arc<Runtime>) {
     let runtime_bg = runtime.clone();
     runtime.spawn(async move {
         let runtime_probe = runtime_bg.clone();
-        let ready = match tokio::task::spawn_blocking(move || {
+        let ready = tokio::task::spawn_blocking(move || {
             let connection = runtime_probe.system_connection()?;
             let backend = Backend::new(connection);
             if !backend.probe() {
@@ -47,10 +47,7 @@ pub fn install(hub: &SharedHub, runtime: &Arc<Runtime>) {
             backend.fetch().ok().map(|initial| (backend, initial))
         })
         .await
-        {
-            Ok(value) => value,
-            Err(_) => None,
-        };
+        .unwrap_or_default();
         if let Some((backend, initial)) = ready {
             start_available(&hub_bg, &runtime_bg, backend, initial, tx, rx);
         } else {

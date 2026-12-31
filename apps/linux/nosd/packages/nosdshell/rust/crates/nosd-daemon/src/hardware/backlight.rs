@@ -267,7 +267,7 @@ fn write_logind(bus: Option<&str>, device: &str, raw: u32) -> Result<(), String>
             "/org/freedesktop/login1",
             Some("org.freedesktop.login1.Manager"),
             "GetSessionByPID",
-            &(u32::from(std::process::id()),),
+            &(std::process::id(),),
         )
         .map_err(|err| err.to_string())?
         .body()
@@ -516,7 +516,7 @@ impl BacklightService {
         let updated = {
             let inner = self.inner.lock().expect("backlight lock poisoned");
             resolve_device(&inner.snapshot, Some(&target.name))
-                .map(Clone::clone)
+                .cloned()
                 .ok()
         };
         let (brightness, percent) = updated

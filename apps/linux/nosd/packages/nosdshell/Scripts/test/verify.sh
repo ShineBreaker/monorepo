@@ -28,7 +28,9 @@
 #   "suspendTimeout":0,"fadeDuration":1}} — exits non-zero if screenOff fires
 #   while inhibited, or never fires after the inhibitor is released.
 #   dark-mode-system is off the default set too: it needs NOSD_FAKE_PORTAL=1
-#   to fake the xdg desktop portal's colour-scheme response.
+#   to fake the xdg desktop portal's colour-scheme response and a seed with
+#   {"colorSchemes":{"schedulingMode":"system"}} so DarkModeService reads
+#   and watches the portal; see the scene comment for a ready command.
 #   notification-cache is off the default set (own history seed): it seeds
 #   history rows that share one cached notification PNG, and cc-notif-groups
 #   clicks clear-all, which would wipe them before the scene ran. Run it on its
@@ -81,7 +83,8 @@
 #   NOSD_AUTOSTART_AUTH=1    seed general.autoStartAuth=true
 #   NOSD_FAKE_PORTAL=1       dark-mode-system scene: fake the xdg desktop
 #                            portal response so the colour-scheme setting can
-#                            flip without a real portal
+#                            flip without a real portal (pair with a
+#                            schedulingMode=system seed, see the scene)
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -425,9 +428,25 @@ fi
 # (Scripts/test/fake-portal.py). NOSD_FAKE_PORTAL sets the initial value
 # (1 = prefer-dark, 2 = prefer-light); the scene flips it via the Emit method.
 if [ -n "${NOSD_FAKE_PORTAL:-}" ]; then
+  rm -f "$WORK/logs/fake-portal.log"
   python3 "$REPO/Scripts/test/fake-portal.py" "$NOSD_FAKE_PORTAL" \
       > "$WORK/logs/fake-portal.log" 2>&1 &
   FPORTAL_PID=$!
+  # Wait until it owns both bus names; otherwise quickshell can race it
+  # to org.freedesktop.portal.Desktop and activate the real portal.
+  for _ in $(seq 1 50); do
+    grep -q '\[fakeportal\] ready' "$WORK/logs/fake-portal.log" 2>/dev/null && break
+    kill -0 "$FPORTAL_PID" 2>/dev/null || {
+      echo "FATAL: fake portal exited early" >&2
+      cat "$WORK/logs/fake-portal.log" >&2
+      exit 1
+    }
+    sleep 0.1
+  done
+  grep -q '\[fakeportal\] ready' "$WORK/logs/fake-portal.log" 2>/dev/null || {
+    echo "FATAL: fake portal did not become ready" >&2
+    exit 1
+  }
   echo "NOSD_FAKE_PORTAL set: initial color-scheme=$NOSD_FAKE_PORTAL"
 fi
 
@@ -860,13 +879,26 @@ run_scene() {
     launcher-handoff)     call launcher toggle 1.5
                           VINPUT="$REPO/rust/target/release/nosd-daemon"
                           [ -x "$VINPUT" ] || VINPUT="$REPO/rust/target/debug/nosd-daemon"
-                          # settings gear, top-right (1920x1080: ~1827,33)
-                          "$VINPUT" vinput click 1827 33 2>>"$WORK/logs/vinput.log" || true
+                          # Locate the live top-right buttons through the scene
+                          # root; hard-coded coordinates go stale when the
+                          # search row moves.
+                          read -r GEARX GEARY < <(item_centre launcher-full-HEADLESS-1 launcher-settings-button)
+                          if [ -z "${GEARX:-}" ]; then
+                            echo "FAIL launcher-handoff: settings button not found"
+                            SCENE_FAIL=1
+                          else
+                            "$VINPUT" vinput click "$GEARX" "$GEARY" 2>>"$WORK/logs/vinput.log" || true
+                          fi
                           sleep 1.5; shot launcher-handoff-settings
                           call settings toggle 0.8
                           call launcher toggle 1.5
-                          # power button, top-right (~1877,33)
-                          "$VINPUT" vinput click 1877 33 2>>"$WORK/logs/vinput.log" || true
+                          read -r POWERX POWERY < <(item_centre launcher-full-HEADLESS-1 launcher-power-button)
+                          if [ -z "${POWERX:-}" ]; then
+                            echo "FAIL launcher-handoff: power button not found"
+                            SCENE_FAIL=1
+                          else
+                            "$VINPUT" vinput click "$POWERX" "$POWERY" 2>>"$WORK/logs/vinput.log" || true
+                          fi
                           sleep 1.2; shot launcher-handoff-session
                           call sessionMenu toggle 1
                           session_unmapped launcher-handoff ;;
@@ -1124,33 +1156,25 @@ PYEOF
                           echo "tree → $WORK/logs/cc-tree.txt"
                           VINPUT="$REPO/rust/target/release/nosd-daemon"
                           if [ -x "$VINPUT" ]; then
-                            for y in 105 159 213 267 321; do
-                              qs -p "$REPO" ipc call debug hit opened 1540 "$y" >> "$WORK/logs/cc-hit.txt" 2>&1 || true
-                            done
-                            # The rail delegates are 56x34 cells on a ~54 px
-                            # stride — the old fixed row (105/159/…) lands in
-                            # the 20 px gaps between cells and never reaches a
-                            # delegate. Probe down the column, collect every
-                            # delegate-centre hit, and click a mid-list module
-                            # (idx 8, sound): idx 0 would be a no-op — it is
-                            # already the selected module at scroll top.
-                            RAIL_HITS=()
-                            for y in $(seq 64 2 1040); do
-                              HIT_OUT=$(qs -p "$REPO" ipc call debug hit opened 1540 "$y" 2>/dev/null || true)
-                              echo "$HIT_OUT" >> "$WORK/logs/cc-hit.txt"
-                              echo "$HIT_OUT" | tail -1 | grep -q 'QQuickMouseArea.*56x34' && RAIL_HITS+=("$y")
-                            done
-                            # One centre per cell: hits repeat along a cell's
-                            # height, so dedupe by stepping across each run.
-                            RAIL_CENTERS=()
-                            prev=-99
-                            for y in "${RAIL_HITS[@]}"; do
-                              [ $((y - prev)) -gt 10 ] && RAIL_CENTERS+=("$((y + 14))")
-                              prev=$y
-                            done
-                            RAIL_Y="${RAIL_CENTERS[8]:-${RAIL_CENTERS[-1]:-267}}"
-                            echo "rail delegate hit at y: $RAIL_Y (centers: ${RAIL_CENTERS[*]})" >> "$WORK/logs/cc-hit.txt"
-                            "$VINPUT" vinput click 1540 "$RAIL_Y" 2>>"$WORK/logs/vinput.log" || true
+                            # Rail delegates are 56x32 cells; read their
+                            # centres from the live scene tree instead of
+                            # probing hit-test text (which stops at graphics
+                            # children painted over the cell and hard-codes
+                            # the cell height).
+                            RAIL_XY=()
+                            RAIL_LINES=$(qs -p "$REPO" ipc call debug findAll cc-HEADLESS-1 settingsRailItem 2>/dev/null || true)
+                            while IFS= read -r RL; do
+                              read -r RW RH RX RY < <(echo "$RL" | sed -n 's/.* \([0-9][0-9]*\)x\([0-9][0-9]*\) @\([0-9][0-9]*\),\([0-9][0-9]*\).*/\1 \2 \3 \4/p')
+                              [ -n "${RX:-}" ] && RAIL_XY+=("$((RX + RW / 2)) $((RY + RH / 2))")
+                            done <<< "$RAIL_LINES"
+                            if [ "${#RAIL_XY[@]}" -lt 3 ]; then
+                              echo "FAIL settings-tree: rail delegates not found (${#RAIL_XY[@]})"
+                              SCENE_FAIL=1
+                            fi
+                            # idx 8 (sound) is mid-list: idx 0 is already the
+                            # selected module at scroll top.
+                            read -r RAIL_X RAIL_Y < <(echo "${RAIL_XY[8]:-${RAIL_XY[2]:-1540 267}}")
+                            "$VINPUT" vinput click "$RAIL_X" "$RAIL_Y" 2>>"$WORK/logs/vinput.log" || true
                             sleep 1.2
                             shot settings-click
                             # Guard against select-but-never-scroll: the rail
@@ -1162,12 +1186,11 @@ PYEOF
                             # settings page with many tabs loaded overflows the
                             # IPC socket and the grep then saw nothing.
                             RAIL_CY=$(qs -p "$REPO" ipc call debug get cc-HEADLESS-1 settingsContentScroll contentItem.contentY 2>&1)
-                            echo "settings-tree: contentY after rail click: $RAIL_CY" >> "$WORK/logs/cc-hit.txt"
                             if ! awk -v y="$RAIL_CY" 'BEGIN { exit !(y + 0 >= 100) }'; then
                               echo "FAIL settings-tree: rail click did not scroll content (contentY=$RAIL_CY)"
                               SCENE_FAIL=1
                             fi
-                            python3 - "$OUT/settings-tree.png" "$OUT/settings-click.png" >> "$WORK/logs/cc-hit.txt" 2>&1 <<'PYEOF' || SCENE_FAIL=1
+                            python3 - "$OUT/settings-tree.png" "$OUT/settings-click.png" <<'PYEOF' || SCENE_FAIL=1
 from PIL import Image, ImageChops
 import sys
 # Region = module content only (below the banner zone, right of the rail).
@@ -1181,15 +1204,14 @@ if n < 5000:
     print("FAIL settings-tree: content identical after rail click")
     sys.exit(1)
 PYEOF
-                            "$VINPUT" vinput jclick 1540 "${RAIL_CENTERS[2]:-105}" 2 2 2>>"$WORK/logs/vinput.log" || true
+                            read -r RAIL_JX RAIL_JY < <(echo "${RAIL_XY[2]:-1540 105}")
+                            "$VINPUT" vinput jclick "$RAIL_JX" "$RAIL_JY" 2 2 2>>"$WORK/logs/vinput.log" || true
                             sleep 1.2
                             shot settings-jclick
                             # Branch test: click outside the panel. If the
                             # panel closes the whole injection path works and
                             # the rail alone is broken; if it stays open the
                             # injector itself is at fault.
-                            qs -p "$REPO" ipc call debug hit opened 400 400 >> "$WORK/logs/cc-hit.txt" 2>&1 || true
-                            qs -p "$REPO" ipc call debug hit main-HEADLESS-1 400 400 >> "$WORK/logs/cc-hit.txt" 2>&1 || true
                             "$VINPUT" vinput click 400 400 2>>"$WORK/logs/vinput.log" || true
                             sleep 1
                             shot settings-outside-click
@@ -1994,21 +2016,19 @@ PYEOF
                           grep -q '"showPerformanceMode": true' "$SF" || { echo "FAIL battery-panel-toggles: showPerformanceMode not persisted"; SCENE_FAIL=1; }
                           LIVE=$(qs -p "$REPO" ipc call debug get "$WROOT" batteryWidget "widgetSettings.showPerformanceMode" 2>&1)
                           [ "$LIVE" = true ] || { echo "FAIL battery-panel-toggles: live widgetSettings still stale ($LIVE)"; SCENE_FAIL=1; }
-                          # 5. Reopen the panel: both sections render. panelID is
-                          # the live Battery widget instance, so its
-                          # showPowerProfiles/showPerformanceMode projections are
-                          # the resolved flags. The profile slider also gates on
-                          # hardware.power_profile (no power-profiles-daemon in the
-                          # sandbox): enabled=availability, so visible must equal
-                          # enabled once the switch is on.
+                          # 5. Reopen the panel: both sections render. The
+                          # live widget carries panelID when a click opened
+                          # the panel; the IPC path resolves the same flags
+                          # through the dock.plugins fallback. The profile
+                          # slider also gates on hardware.power_profile (no
+                          # power-profiles-daemon in the sandbox):
+                          # enabled=availability, so visible must equal enabled
+                          # once the switch is on.
                           call battery togglePanel 1.5
                           PP1=$(qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPowerProfileSlider visible 2>&1)
                           PM1=$(qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPerformanceModeRow visible 2>&1)
-                          PSP=$(qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPanel-HEADLESS-1 "panelID.showPowerProfiles" 2>&1)
+                          PSP=$(qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPanelContent showPowerProfiles 2>&1)
                           PAVAIL=$(qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPowerProfileSlider enabled 2>&1)
-                          qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPanel-HEADLESS-1 "panelID.showPowerProfiles" > "$WORK/logs/batt-diag.txt" 2>&1 || true
-                          qs -p "$REPO" ipc call debug get main-HEADLESS-1 batteryPanel-HEADLESS-1 "panelID.showPerformanceMode" >> "$WORK/logs/batt-diag.txt" 2>&1 || true
-                          qs -p "$REPO" ipc call debug get "$WROOT" batteryWidget "section" >> "$WORK/logs/batt-diag.txt" 2>&1 || true
                           shot battery-toggles-on
                           call battery togglePanel 0.5
                           [ "$PSP" = true ] || { echo "FAIL battery-panel-toggles: showPowerProfiles flag not applied ($PSP)"; SCENE_FAIL=1; }

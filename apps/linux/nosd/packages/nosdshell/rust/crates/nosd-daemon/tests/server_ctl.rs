@@ -37,6 +37,7 @@ fn bind_creates_private_paths_cleans_stale_and_rejects_active_socket() {
     let reply = client.call_reply("core.ping", empty_args());
     assert!(reply.ok);
     server.stop().expect("stop stale server");
+    assert!(wait_until(|| !stale.exists(), Duration::from_secs(2)));
     assert!(!stale.exists());
 
     let fresh = dir
@@ -73,11 +74,15 @@ fn bind_creates_private_paths_cleans_stale_and_rejects_active_socket() {
     client2.handshake();
     assert!(client2.call_reply("core.ping", empty_args()).ok);
     server2.stop().expect("stop fresh server");
+    // Wait for the stopped server thread to finish unlinking before rebinding
+    // the same path; otherwise a scheduling gap shows up as AddrInUse.
+    assert!(wait_until(|| !fresh.exists(), Duration::from_secs(2)));
     assert!(!fresh.exists());
 
     let hub3 = Arc::new(Hub::new("v".to_owned(), Vec::new()));
     let mut server3 = RunningServer::start_at(fresh.clone(), hub3, false, 16, None);
     server3.stop().expect("stop rebound server");
+    assert!(wait_until(|| !fresh.exists(), Duration::from_secs(2)));
     assert!(!fresh.exists());
 
     let drop_socket = dir.path().join("drop.sock");

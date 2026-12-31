@@ -266,7 +266,7 @@ fn f32le_packing_matches_nosd_spectrum_set_bytes() {
     // bridge/src/ring_series.cpp 的 NosdSpectrum::setBytes：
     // bits = p[0] | p[1]<<8 | p[2]<<16 | p[3]<<24; std::bit_cast<float>(bits)
     let decoded: Vec<f32> = bytes
-        .chunks_exact(4)
+        .as_chunks::<4>().0.iter()
         .map(|chunk| {
             let bits = u32::from(chunk[0])
                 | (u32::from(chunk[1]) << 8)
@@ -725,16 +725,13 @@ fn pulse_client_handshake_pcm_and_delete_against_mock_server() {
     let mut peak = 0.0f32;
     let deadline = Instant::now() + Duration::from_secs(2);
     while total_samples < MOCK_PACKET_SAMPLES * 4 && Instant::now() < deadline {
-        match stream.read_pcm(Duration::from_millis(500)).expect("read pcm") {
-            Some(samples) => {
-                assert_eq!(samples.len(), MOCK_PACKET_SAMPLES);
-                total_samples += samples.len();
-                for sample in samples {
-                    assert!(sample.is_finite());
-                    peak = peak.max(sample.abs());
-                }
+        if let Some(samples) = stream.read_pcm(Duration::from_millis(500)).expect("read pcm") {
+            assert_eq!(samples.len(), MOCK_PACKET_SAMPLES);
+            total_samples += samples.len();
+            for sample in samples {
+                assert!(sample.is_finite());
+                peak = peak.max(sample.abs());
             }
-            None => {}
         }
     }
     assert!(total_samples >= MOCK_PACKET_SAMPLES * 4);
@@ -815,7 +812,7 @@ fn subscribe_spectrum(hub: &Hub, capacity: usize) -> (u64, Receiver<Vec<u8>>) {
 fn decode_bars(state: &Value) -> Vec<f32> {
     match state.get("bars") {
         Some(Value::Bytes(bytes)) => bytes
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|chunk| {
                 let bits = u32::from(chunk[0])
                     | (u32::from(chunk[1]) << 8)

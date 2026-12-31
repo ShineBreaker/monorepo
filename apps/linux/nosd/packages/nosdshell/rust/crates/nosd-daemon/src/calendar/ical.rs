@@ -32,6 +32,8 @@ use std::sync::OnceLock;
 use chrono::{DateTime, Datelike, Months, NaiveDate, NaiveDateTime, TimeZone, Timelike};
 use chrono_tz::Tz;
 
+type TimeRange = (Option<i64>, Option<i64>);
+
 /// One parsed VEVENT (any component block, like the python comp path).
 #[derive(Debug, Default, Clone)]
 pub struct Component {
@@ -293,7 +295,7 @@ pub fn expand_recurrent(
     spec: &Recur,
     zone: Tz,
     end_time: i64,
-) -> Result<Vec<(Option<i64>, Option<i64>)>, String> {
+) -> Result<Vec<TimeRange>, String> {
     // `if freq:` — SECONDLY (0) is falsy and yields zero occurrences.
     if spec.freq == 0 {
         return Ok(Vec::new());
@@ -316,7 +318,7 @@ pub fn expand_recurrent(
 
     let mut occurrences = Vec::new();
     match spec.freq {
-        1 | 2 | 3 | 4 => {
+        1..=4 => {
             // MINUTELY..WEEKLY via fixed steps, exactly like the timedeltas.
             let step: i64 = match spec.freq {
                 1 => 60 * interval,

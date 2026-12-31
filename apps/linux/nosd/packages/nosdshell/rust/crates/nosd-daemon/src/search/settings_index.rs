@@ -329,10 +329,8 @@ fn flatten_translations(value: &JsonValue, prefix: &str, out: &mut HashMap<Strin
                 flatten_translations(child, &full_key, out);
             }
         }
-        JsonValue::String(text) => {
-            if !prefix.is_empty() {
-                out.insert(prefix.to_owned(), text.clone());
-            }
+        JsonValue::String(text) if !prefix.is_empty() => {
+            out.insert(prefix.to_owned(), text.clone());
         }
         _ => {}
     }

@@ -356,14 +356,9 @@ fn handle_connection(hub: SharedHub, stream: UnixStream, capacity: usize) {
 }
 
 fn read_loop(hub: &Hub, client_id: u64, stream: &mut UnixStream) {
-    loop {
-        match nosd_protocol::read_message(stream) {
-            Ok(message) => {
-                if hub.handle(client_id, message).is_err() {
-                    break;
-                }
-            }
-            Err(_) => break,
+    while let Ok(message) = nosd_protocol::read_message(stream) {
+        if hub.handle(client_id, message).is_err() {
+            break;
         }
     }
 }

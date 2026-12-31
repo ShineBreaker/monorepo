@@ -19,6 +19,7 @@ SmartPanel {
 
   panelContent: Item {
     id: panelContent
+    objectName: "batteryPanelContent"
 
     property real contentPreferredHeight: Math.min(mainLayout.implicitHeight + Style.margin2M, (root.screen?.height ?? 1080) * 0.7)
 
@@ -62,10 +63,13 @@ SmartPanel {
     // Fallback for a panel opened without a widget (IPC, no instance injected):
     // resolve the first Battery entry across the effective widget lists — the
     // same objects the widget reads, so settings writes apply live without
-    // going through the BarService instance registry.
+    // going through the BarService instance registry. Search the dock plugin
+    // entries first: in fashion mode getBarWidgetsForScreen().right still
+    // carries the unused status-bar template, whose static Battery entry would
+    // otherwise shadow the live dock.plugins entry.
     function resolveWidgetSetting(key, defaultValue) {
       var widgets = Settings.getBarWidgetsForScreen(root.screen ? root.screen.name : "");
-      var lists = [widgets.left, widgets.center, widgets.right, widgets.dock];
+      var lists = [widgets.dock, widgets.left, widgets.center, widgets.right];
       for (var s = 0; s < lists.length; s++) {
         var list = lists[s];
         if (!list)

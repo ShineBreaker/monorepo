@@ -565,7 +565,7 @@ fn build_entry(
     if parsed
         .name
         .get("")
-        .map_or(true, |name| name.trim().is_empty())
+        .is_none_or(|name| name.trim().is_empty())
     {
         return None;
     }

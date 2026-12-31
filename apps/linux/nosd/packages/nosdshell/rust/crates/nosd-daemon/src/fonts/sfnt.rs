@@ -83,7 +83,7 @@ pub fn parse_font_file(path: &Path) -> Vec<FontFace> {
         return Vec::new();
     }
     let mut faces = Vec::new();
-    for chunk in offsets.chunks_exact(4) {
+    for chunk in offsets.as_chunks::<4>().0.iter() {
         let face_offset = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as usize;
         if let Some(face) = parse_face_file(&file, file_len, face_offset) {
             faces.push(face);
@@ -151,7 +151,7 @@ fn parse_face_file(file: &File, file_len: usize, base: usize) -> Option<FontFace
     let family = parse_name_table(&name_buffer, 0, name_length)?;
     let is_fixed_pitch = match post_table {
         Some((offset, length))
-            if length >= 16 && offset.checked_add(16).map_or(false, |end| end <= file_len) =>
+            if length >= 16 && offset.checked_add(16).is_some_and(|end| end <= file_len) =>
         {
             let mut buffer = [0u8; 16];
             file.read_exact_at(&mut buffer, offset as u64).ok()?;
@@ -161,7 +161,7 @@ fn parse_face_file(file: &File, file_len: usize, base: usize) -> Option<FontFace
     };
     let panose_monospace = match os2_table {
         Some((offset, length))
-            if length >= 36 && offset.checked_add(36).map_or(false, |end| end <= file_len) =>
+            if length >= 36 && offset.checked_add(36).is_some_and(|end| end <= file_len) =>
         {
             let mut buffer = [0u8; 36];
             file.read_exact_at(&mut buffer, offset as u64).ok()?;
@@ -308,7 +308,7 @@ fn parse_name_table(data: &[u8], table_offset: usize, table_length: usize) -> Op
         if language == 0x0409 || language == 0 {
             score += 2;
         }
-        if best.as_ref().map_or(true, |(current, _)| score > *current) {
+        if best.as_ref().is_none_or(|(current, _)| score > *current) {
             best = Some((score, trimmed.to_string()));
         }
     }
@@ -316,11 +316,13 @@ fn parse_name_table(data: &[u8], table_offset: usize, table_length: usize) -> Op
 }
 
 fn decode_utf16be(bytes: &[u8]) -> Option<String> {
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return None;
     }
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
         .collect();
     char::decode_utf16(units)

@@ -215,11 +215,11 @@ pub fn generate_normal_light(palette: &[Color]) -> Scheme {
     let error = find_error_color(palette);
 
     let (h, s, l) = primary.to_hsl();
-    let primary_adjusted = Color::from_hsl(h, s.max(0.7), l.min(0.45).max(0.25));
+    let primary_adjusted = Color::from_hsl(h, s.max(0.7), l.clamp(0.25, 0.45));
     let (h, s, l) = secondary.to_hsl();
-    let secondary_adjusted = Color::from_hsl(h, s.max(0.6), l.min(0.40).max(0.22));
+    let secondary_adjusted = Color::from_hsl(h, s.max(0.6), l.clamp(0.22, 0.40));
     let (h, s, l) = tertiary.to_hsl();
-    let tertiary_adjusted = Color::from_hsl(h, s.max(0.5), l.min(0.35).max(0.20));
+    let tertiary_adjusted = Color::from_hsl(h, s.max(0.5), l.clamp(0.20, 0.35));
 
     let primary_container = make_container_light(primary_adjusted);
     let secondary_container = make_container_light(secondary_adjusted);

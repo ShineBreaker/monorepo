@@ -547,20 +547,11 @@ fn missing_provider_message(preference: ProviderPreference) -> &'static str {
     }
 }
 
+#[derive(Default)]
 struct Cached {
     calendars: Vec<serde_json::Value>,
     events: Vec<serde_json::Value>,
     last_update: Option<String>,
-}
-
-impl Default for Cached {
-    fn default() -> Self {
-        Self {
-            calendars: Vec::new(),
-            events: Vec::new(),
-            last_update: None,
-        }
-    }
 }
 
 fn load_cache(path: &Path) -> Cached {

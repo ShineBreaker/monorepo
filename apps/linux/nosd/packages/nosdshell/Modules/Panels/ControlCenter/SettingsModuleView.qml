@@ -696,6 +696,7 @@ Item {
 
               delegate: Item {
                 id: railDelegate
+                objectName: "settingsRailItem"
                 required property var modelData
                 required property int index
 

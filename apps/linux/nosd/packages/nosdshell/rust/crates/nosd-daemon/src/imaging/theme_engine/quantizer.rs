@@ -135,9 +135,16 @@ fn box_variance(mo: &Moments, c: &Cube) -> f64 {
         xx - (hyp as f64) / (vol as f64)
     }
 
+#[derive(Clone, Copy)]
+struct Volumes {
+    r: i64,
+    g: i64,
+    b: i64,
+    w: i64,
+}
+
 fn maximize(
-    mo: &Moments, c: &Cube, dir: usize, first: usize, last: usize,
-    whole_r: i64, whole_g: i64, whole_b: i64, whole_w: i64,
+    mo: &Moments, c: &Cube, dir: usize, first: usize, last: usize, whole: Volumes,
 ) -> (i64, f64) {
     let bottom_r = bottom(c, dir, &mo.mr);
     let bottom_g = bottom(c, dir, &mo.mg);
@@ -157,10 +164,10 @@ fn maximize(
                 + half_g as u128 * half_g as u128
                 + half_b as u128 * half_b as u128;
             let mut temp = (num as f64) / (half_w as f64);
-            let hr = whole_r - half_r;
-            let hg = whole_g - half_g;
-            let hb = whole_b - half_b;
-            let hw = whole_w - half_w;
+            let hr = whole.r - half_r;
+            let hg = whole.g - half_g;
+            let hb = whole.b - half_b;
+            let hw = whole.w - half_w;
             if hw == 0 {
                 continue;
             }
@@ -176,13 +183,15 @@ fn maximize(
     }
 
 fn cut(mo: &Moments, one: &mut Cube, two: &mut Cube) -> bool {
-    let whole_r = volume_i64(one, &mo.mr);
-    let whole_g = volume_i64(one, &mo.mg);
-    let whole_b = volume_i64(one, &mo.mb);
-    let whole_w = volume_i64(one, &mo.weights);
-    let (rcut, rv) = maximize(mo, one, DIR_RED, one.r0 + 1, one.r1, whole_r, whole_g, whole_b, whole_w);
-    let (gcut, gv) = maximize(mo, one, DIR_GREEN, one.g0 + 1, one.g1, whole_r, whole_g, whole_b, whole_w);
-    let (bcut, bv) = maximize(mo, one, DIR_BLUE, one.b0 + 1, one.b1, whole_r, whole_g, whole_b, whole_w);
+    let whole = Volumes {
+        r: volume_i64(one, &mo.mr),
+        g: volume_i64(one, &mo.mg),
+        b: volume_i64(one, &mo.mb),
+        w: volume_i64(one, &mo.weights),
+    };
+    let (rcut, rv) = maximize(mo, one, DIR_RED, one.r0 + 1, one.r1, whole);
+    let (gcut, gv) = maximize(mo, one, DIR_GREEN, one.g0 + 1, one.g1, whole);
+    let (bcut, bv) = maximize(mo, one, DIR_BLUE, one.b0 + 1, one.b1, whole);
         let (direction, location) = if rv >= gv && rv >= bv {
             if rcut < 0 {
                 return false;
@@ -310,9 +319,9 @@ fn wu(counts: &IndexMap<u32, usize>, max_colors: usize) -> Vec<u32> {
         }
         next_box = 0;
         let mut temp = variance[0];
-        for j in 1..=i {
-            if variance[j] > temp {
-                temp = variance[j];
+        for (j, &value) in variance.iter().enumerate().take(i + 1).skip(1) {
+            if value > temp {
+                temp = value;
                 next_box = j;
             }
         }
@@ -323,8 +332,7 @@ fn wu(counts: &IndexMap<u32, usize>, max_colors: usize) -> Vec<u32> {
         i += 1;
     }
     let mut colors = Vec::new();
-    for k in 0..generated.min(cubes.len()) {
-        let cube = cubes[k];
+    for &cube in cubes.iter().take(generated.min(cubes.len())) {
         let weight = volume_i64(&cube, &mo.weights);
         if weight > 0 {
             let r = (volume_i64(&cube, &mo.mr) as f64 / weight as f64) as u8;
@@ -356,8 +364,8 @@ impl JavaRandom {
     }
     fn next_range(&mut self, range: i64) -> i64 {
         // Power of two: (range & -range) == range, wrapping like Java longs.
-        if (range & range.wrapping_neg()) == range {
-            return ((range * self.next(31)) >> 31) as i64;
+        if range.isolate_lowest_one() == range {
+            return (range * self.next(31)) >> 31;
         }
         loop {
             let bits = self.next(31);
@@ -512,10 +520,8 @@ pub fn score_colors(map: &[(u32, usize)], desired: usize, fallback: u32, filter:
     for (argb, hct) in &with_hct {
         let hue = sanitize_degrees_int(crate::imaging::theme_engine::color::py_round(hct.hue) as i64);
         let proportion = excited[hue];
-        if filter {
-            if hct.chroma < 5.0 || proportion <= 0.01 {
-                continue;
-            }
+        if filter && (hct.chroma < 5.0 || proportion <= 0.01) {
+            continue;
         }
         let proportion_score = proportion * 100.0 * 0.7;
         let w = if hct.chroma < 48.0 { 0.1 } else { 0.3 };

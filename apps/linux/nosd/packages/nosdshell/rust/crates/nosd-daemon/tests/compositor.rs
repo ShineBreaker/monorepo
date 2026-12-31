@@ -334,9 +334,35 @@ fn niri_machine_replays_event_stream_without_reset_and_normalizes_null_name() {
     ));
     let windows_event = format!(
         r#"{{"WindowsChanged":{{"windows":[{},{},{}]}}}}"#,
-        niri_window_json(10, "Terminal", "foot", 4242, 1, true, false, false, false, 0),
-        niri_window_json(11, "Editor\\nX", "helix", 4243, 1, false, false, false, false, 1),
-        niri_window_json(12, "Browser", "firefox", 4244, 2, false, true, true, false, 9),
+        niri_window_json(&NiriWindow {
+            id: 10,
+            title: "Terminal",
+            app_id: "foot",
+            pid: 4242,
+            workspace_id: 1,
+            is_focused: true,
+            ..Default::default()
+        }),
+        niri_window_json(&NiriWindow {
+            id: 11,
+            title: "Editor\\nX",
+            app_id: "helix",
+            pid: 4243,
+            workspace_id: 1,
+            pos_x: 1,
+            ..Default::default()
+        }),
+        niri_window_json(&NiriWindow {
+            id: 12,
+            title: "Browser",
+            app_id: "firefox",
+            pid: 4244,
+            workspace_id: 2,
+            is_floating: true,
+            is_fullscreen: true,
+            pos_x: 9,
+            ..Default::default()
+        }),
     );
     machine.apply_event(&json(&windows_event));
 
@@ -519,7 +545,16 @@ fn niri_machine_replays_event_stream_without_reset_and_normalizes_null_name() {
     let prev_windows = machine.windows().to_vec();
     let updated = format!(
         r#"{{"WindowOpenedOrChanged":{{"window":{}}}}}"#,
-        niri_window_json(11, "Editor Pro", "helix", 4243, 1, true, false, false, false, 1)
+        niri_window_json(&NiriWindow {
+            id: 11,
+            title: "Editor Pro",
+            app_id: "helix",
+            pid: 4243,
+            workspace_id: 1,
+            is_focused: true,
+            pos_x: 1,
+            ..Default::default()
+        })
     );
     machine.apply_event(&json(&updated));
     let ops = diff_rows(&prev_windows, machine.windows());
@@ -552,7 +587,14 @@ fn niri_machine_replays_event_stream_without_reset_and_normalizes_null_name() {
     let prev_windows = machine.windows().to_vec();
     let opened = format!(
         r#"{{"WindowOpenedOrChanged":{{"window":{}}}}}"#,
-        niri_window_json(13, "New", "app", 5000, 3, false, false, false, false, 0)
+        niri_window_json(&NiriWindow {
+            id: 13,
+            title: "New",
+            app_id: "app",
+            pid: 5000,
+            workspace_id: 3,
+            ..Default::default()
+        })
     );
     machine.apply_event(&json(&opened));
     let ops = diff_rows(&prev_windows, machine.windows());
@@ -594,10 +636,11 @@ fn niri_machine_replays_event_stream_without_reset_and_normalizes_null_name() {
     assert!(machine.take_outputs_refresh());
 }
 
-fn niri_window_json(
+#[derive(Default)]
+struct NiriWindow<'a> {
     id: u64,
-    title: &str,
-    app_id: &str,
+    title: &'a str,
+    app_id: &'a str,
     pid: i64,
     workspace_id: u64,
     is_focused: bool,
@@ -605,9 +648,21 @@ fn niri_window_json(
     is_fullscreen: bool,
     is_urgent: bool,
     pos_x: u64,
-) -> String {
+}
+
+fn niri_window_json(w: &NiriWindow<'_>) -> String {
     format!(
-        r#"{{"id":{id},"title":"{title}","app_id":"{app_id}","pid":{pid},"workspace_id":{workspace_id},"is_focused":{is_focused},"is_floating":{is_floating},"is_fullscreen":{is_fullscreen},"is_urgent":{is_urgent},"layout":{{"pos_in_scrolling_layout":[{pos_x},0]}}}}"#
+        r#"{{"id":{id},"title":"{title}","app_id":"{app_id}","pid":{pid},"workspace_id":{workspace_id},"is_focused":{is_focused},"is_floating":{is_floating},"is_fullscreen":{is_fullscreen},"is_urgent":{is_urgent},"layout":{{"pos_in_scrolling_layout":[{pos_x},0]}}}}"#,
+        id = w.id,
+        title = w.title,
+        app_id = w.app_id,
+        pid = w.pid,
+        workspace_id = w.workspace_id,
+        is_focused = w.is_focused,
+        is_floating = w.is_floating,
+        is_fullscreen = w.is_fullscreen,
+        is_urgent = w.is_urgent,
+        pos_x = w.pos_x,
     )
 }
 
@@ -1054,9 +1109,35 @@ fn niri_mock_socket_end_to_end() {
     );
     let windows_event = format!(
         r#"{{"WindowsChanged":{{"windows":[{},{},{}]}}}}"#,
-        niri_window_json(10, "Terminal", "foot", 4242, 1, true, false, false, false, 0),
-        niri_window_json(11, "Editor", "helix", 4243, 1, false, false, false, false, 1),
-        niri_window_json(12, "Browser", "firefox", 4244, 2, false, true, true, false, 9),
+        niri_window_json(&NiriWindow {
+            id: 10,
+            title: "Terminal",
+            app_id: "foot",
+            pid: 4242,
+            workspace_id: 1,
+            is_focused: true,
+            ..Default::default()
+        }),
+        niri_window_json(&NiriWindow {
+            id: 11,
+            title: "Editor",
+            app_id: "helix",
+            pid: 4243,
+            workspace_id: 1,
+            pos_x: 1,
+            ..Default::default()
+        }),
+        niri_window_json(&NiriWindow {
+            id: 12,
+            title: "Browser",
+            app_id: "firefox",
+            pid: 4244,
+            workspace_id: 2,
+            is_floating: true,
+            is_fullscreen: true,
+            pos_x: 9,
+            ..Default::default()
+        }),
     );
     let initial_events = vec![
         r#"{"WorkspacesChanged":{"workspaces":[{"id":1,"idx":1,"name":null,"output":"eDP-1","is_urgent":false,"is_active":true,"is_focused":true,"active_window_id":10},{"id":2,"idx":2,"name":"web","output":"eDP-1","is_urgent":false,"is_active":false,"is_focused":false,"active_window_id":null}]}}"#

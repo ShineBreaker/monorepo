@@ -149,8 +149,10 @@ fn run_daemon(args: &[String]) -> Result<(), String> {
         hub.clone(),
         nosd_daemon::spectrum::SpectrumConfig::default(),
     );
-    let mut calendar_config = nosd_daemon::calendar::CalendarConfig::default();
-    calendar_config.cache_file = Some(nosd_daemon::calendar::shell_cache_file());
+    let calendar_config = nosd_daemon::calendar::CalendarConfig {
+        cache_file: Some(nosd_daemon::calendar::shell_cache_file()),
+        ..Default::default()
+    };
     let _calendar = nosd_daemon::calendar::CalendarController::spawn(
         hub.clone(),
         calendar_config,

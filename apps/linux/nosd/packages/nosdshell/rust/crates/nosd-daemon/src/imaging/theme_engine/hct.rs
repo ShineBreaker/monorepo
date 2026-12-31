@@ -320,7 +320,7 @@ fn bisect_to_limit(y: f64, target_hue: f64) -> [f64; 3] {
                     break;
                 }
                 // `int()` truncates toward zero, like `as` casts.
-                let mut m_plane = ((l_plane + r_plane) / 2) as i64;
+                let mut m_plane = (l_plane + r_plane) / 2;
                 m_plane = m_plane.clamp(0, LAB_PLANES.len() as i64 - 1);
                 let mid = set_coordinate(left, LAB_PLANES[m_plane as usize], right, axis);
                 let mid_hue = hue_of(mid);

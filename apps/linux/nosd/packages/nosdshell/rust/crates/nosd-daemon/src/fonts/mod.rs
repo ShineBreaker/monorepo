@@ -340,10 +340,8 @@ impl Inner {
 
     fn scan_and_publish(&self, force: bool) {
         let _guard = self.scan_lock.lock().expect("fonts scan lock poisoned");
-        if !force {
-            if self.state.lock().expect("fonts state lock poisoned").loaded {
-                return;
-            }
+        if !force && self.state.lock().expect("fonts state lock poisoned").loaded {
+            return;
         }
         {
             let mut state = self.state.lock().expect("fonts state lock poisoned");

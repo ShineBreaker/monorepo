@@ -327,10 +327,10 @@ impl SpectrumAnalyzer {
         let df = self.sample_rate as f32 / n as f32;
         // 预计算每个 bin 的幅度（只保留 1..=half，排除 DC）。
         let mut mags = vec![0.0f32; half + 1];
-        for k in 1..=half {
+        for (k, mag) in mags.iter_mut().enumerate().take(half + 1).skip(1) {
             let re = self.re[k];
             let im = self.im[k];
-            mags[k] = (re * re + im * im).sqrt() * scale;
+            *mag = (re * re + im * im).sqrt() * scale;
         }
         let mut raw = vec![0.0f32; self.bar_count];
 
@@ -340,13 +340,13 @@ impl SpectrumAnalyzer {
             let f1 = MIN_FREQ_HZ * ratio.powf((bar + 1) as f32 / self.bar_count as f32);
             let mut weighted_sum = 0.0f32;
             let mut weight_total = 0.0f32;
-            for k in 1..=half {
+            for (k, &mag) in mags.iter().enumerate().take(half + 1).skip(1) {
                 let center = k as f32 * df;
                 let low = (center - 0.5 * df).max(f0);
                 let high = (center + 0.5 * df).min(f1);
                 let overlap = high - low;
                 if overlap > 0.0 {
-                    weighted_sum += mags[k] * overlap;
+                    weighted_sum += mag * overlap;
                     weight_total += overlap;
                 }
             }

@@ -50,8 +50,10 @@ impl RfkillEvent {
 /// 解析连续事件字节流，尾部不完整的片段直接忽略。
 pub fn decode_events(bytes: &[u8]) -> Vec<RfkillEvent> {
     bytes
-        .chunks_exact(RFKILL_EVENT_SIZE)
-        .filter_map(RfkillEvent::decode)
+        .as_chunks::<RFKILL_EVENT_SIZE>()
+        .0
+        .iter()
+        .filter_map(|chunk| RfkillEvent::decode(chunk))
         .collect()
 }
 

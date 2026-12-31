@@ -213,10 +213,7 @@ fn ghostty_has_theme(line: &str) -> bool {
     let t = &line[ws_star(line, 0)..];
     let Some(r) = t.strip_prefix("theme") else { return false };
     let i = ws_star(r, 0);
-    match r[i..].strip_prefix('=') {
-        Some(_) => true,
-        None => false,
-    }
+    r[i..].strip_prefix('=').is_some()
 }
 
 fn apply_ghostty() -> i32 {

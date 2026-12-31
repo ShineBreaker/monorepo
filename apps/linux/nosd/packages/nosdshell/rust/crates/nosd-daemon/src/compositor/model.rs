@@ -191,11 +191,12 @@ impl Default for CompositorState {
 
 impl CompositorState {
     pub fn for_backend(backend: &str) -> Self {
-        let mut state = Self::default();
-        state.backend = backend.to_owned();
-        state.is_niri = backend == "niri";
-        state.is_sway = backend == "sway";
-        state
+        Self {
+            backend: backend.to_owned(),
+            is_niri: backend == "niri",
+            is_sway: backend == "sway",
+            ..Self::default()
+        }
     }
 
     pub fn to_value(&self) -> Value {
@@ -282,7 +283,7 @@ pub fn value_field_diff(previous: &Value, next: &Value, skip: &[&str]) -> Option
         let Value::Text(key) = key_value else {
             continue;
         };
-        if skip.iter().any(|skipped| *skipped == key.as_str()) {
+        if skip.contains(&key.as_str()) {
             continue;
         }
         let old_value = old_entries

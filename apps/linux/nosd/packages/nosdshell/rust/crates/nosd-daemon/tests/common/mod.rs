@@ -27,18 +27,24 @@ pub struct TempDir {
 
 impl TempDir {
     pub fn new(tag: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0);
-        let path = env::temp_dir().join(format!(
-            "nosd-daemon-test-{tag}-{}-{}-{nanos}",
-            std::process::id(),
-            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).expect("create temp dir");
-        Self { path }
+        // Exclusive create_dir: never reuse or delete a directory another test
+        // process may still own (a remove-then-create pair is a TOCTOU race).
+        loop {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0);
+            let path = env::temp_dir().join(format!(
+                "nosd-daemon-test-{tag}-{}-{}-{nanos}",
+                std::process::id(),
+                NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self { path },
+                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(err) => panic!("create temp dir {}: {err}", path.display()),
+            }
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -105,8 +111,7 @@ impl RunningServer {
         if let Some(join) = self.join.take() {
             match join.join() {
                 Ok(result) => result,
-                Err(_) => Err(io::Error::new(
-                    io::ErrorKind::Other,
+                Err(_) => Err(io::Error::other(
                     "server thread panicked",
                 )),
             }

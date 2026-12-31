@@ -801,7 +801,7 @@ fn build_sfnt(
         data[record + 12..record + 16].copy_from_slice(&(table.len() as u32).to_be_bytes());
         data.extend_from_slice(table);
         cursor = data.len();
-        while cursor % 4 != 0 {
+        while !cursor.is_multiple_of(4) {
             data.push(0);
             cursor += 1;
         }

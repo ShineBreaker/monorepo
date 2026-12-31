@@ -271,7 +271,7 @@ impl NiriMachine {
                         Value::Array(items) => Some(items.as_slice()),
                         _ => None,
                     })
-                    .or_else(|| match payload {
+                    .or(match payload {
                         Value::Array(items) => Some(items.as_slice()),
                         _ => None,
                     })
@@ -293,7 +293,7 @@ impl NiriMachine {
                         Value::Array(items) => Some(items.as_slice()),
                         _ => None,
                     })
-                    .or_else(|| match payload {
+                    .or(match payload {
                         Value::Array(items) => Some(items.as_slice()),
                         _ => None,
                     })
@@ -748,10 +748,7 @@ impl NiriLineStream {
 
     fn take_lines(&mut self) -> Vec<String> {
         let mut lines = Vec::new();
-        loop {
-            let Some(position) = self.buffer.iter().position(|byte| *byte == b'\n') else {
-                break;
-            };
+        while let Some(position) = self.buffer.iter().position(|byte| *byte == b'\n') {
             let mut raw: Vec<u8> = self.buffer.drain(..=position).collect();
             raw.pop();
             if raw.last() == Some(&b'\r') {
@@ -986,7 +983,7 @@ pub fn spawn_action(args: &Value) -> Result<Value, String> {
 
 fn to_action_variant(name: &str) -> String {
     let mut out = String::new();
-    for part in name.split(|ch| ch == '-' || ch == '_') {
+    for part in name.split(['-', '_']) {
         if part.is_empty() {
             continue;
         }

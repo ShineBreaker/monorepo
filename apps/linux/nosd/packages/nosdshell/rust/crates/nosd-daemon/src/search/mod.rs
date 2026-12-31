@@ -1025,7 +1025,7 @@ fn settings_value(score: u64, row: &SettingsRow) -> Value {
         (
             "subTab",
             item.sub_tab
-                .map_or(Value::Null, |value| Value::Unsigned(value)),
+                .map_or(Value::Null, Value::Unsigned)
         ),
         ("subTabLabel", optional_text_value(item.sub_tab_label.as_deref())),
         (

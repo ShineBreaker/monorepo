@@ -260,7 +260,7 @@ impl AutoConnectStore {
             serde_json::Value::Object(settings),
         );
         let text = serde_json::to_string_pretty(&serde_json::Value::Object(root))
-            .map_err(|err| io::Error::new(io::ErrorKind::Other, err))?;
+            .map_err(io::Error::other)?;
         if let Some(parent) = self.path.parent() {
             if !parent.as_os_str().is_empty() {
                 fs::create_dir_all(parent)?;

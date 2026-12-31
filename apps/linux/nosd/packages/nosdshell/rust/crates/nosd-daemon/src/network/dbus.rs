@@ -368,7 +368,7 @@ fn rate_label(bitrate_kbit: u32) -> String {
     if bitrate_kbit == 0 {
         return String::new();
     }
-    if bitrate_kbit % 1000 == 0 {
+    if bitrate_kbit.is_multiple_of(1000) {
         format!("{} Mbit/s", bitrate_kbit / 1000)
     } else {
         format!("{:.1} Mbit/s", f64::from(bitrate_kbit) / 1000.0)

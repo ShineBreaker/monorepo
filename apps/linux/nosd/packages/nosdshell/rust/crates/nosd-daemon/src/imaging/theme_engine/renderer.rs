@@ -178,7 +178,7 @@ pub struct TemplateRenderer {
     scheme_type: String,
     current_file: Option<String>,
     error_count: usize,
-    colors_map: Option<Vec<(String, Vec<(String, String)>)>>,
+    colors_map: Option<ThemeData>,
 }
 
 impl TemplateRenderer {
@@ -242,7 +242,7 @@ impl TemplateRenderer {
 
     // --- Colors map ---
 
-    fn build_colors_map(&mut self) -> Vec<(String, Vec<(String, String)>)> {
+    fn build_colors_map(&mut self) -> ThemeData {
         if let Some(m) = &self.colors_map {
             return m.clone();
         }
@@ -404,10 +404,10 @@ impl TemplateRenderer {
             part = part[4..].trim().to_string();
         }
         // re.match(r'\{\{(.+?)\}\}'): anchored at start, first "}}".
-        let cond = if part.starts_with("{{") {
-            match part[2..].find("}}") {
-                Some(i) => part[2..2 + i].trim().to_string(),
-                None => part,
+        let cond = if let Some(stripped) = part.strip_prefix("{{") {
+            match stripped.find("}}") {
+                Some(i) => stripped[..i].trim().to_string(),
+                None => part.clone(),
             }
         } else {
             part
@@ -526,11 +526,8 @@ impl TemplateRenderer {
         if let Some(name) = expr.strip_prefix("palettes.") {
             return Some(Items::Singles(self.palette_entries(name)));
         }
-        if let Some(v) = scope.get(expr) {
-            match v {
-                Value::Dict(items) => return Some(Items::Pairs(items)),
-                _ => {}
-            }
+        if let Some(Value::Dict(items)) = scope.get(expr) {
+            return Some(Items::Pairs(items));
         }
         self.log_warning(&format!("Unknown iterable: {expr}"));
         None
@@ -731,8 +728,7 @@ impl TemplateRenderer {
                 self.log_warning(&format!("Unknown filter '{fname}'"));
             }
         }
-        let fmt = self.format_color(&color, &format);
-        fmt
+        self.format_color(&color, &format)
     }
 
     fn color_alias(name: &str) -> &str {
@@ -893,7 +889,7 @@ impl TemplateRenderer {
         if s.len() < 6 || !s.as_bytes()[..6].iter().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
-        let hex = format!("#{}", &s[..6].to_lowercase());
+        let hex = format!("#{}", s[..6].to_lowercase());
         let mut rest = s[6..].trim_start();
         if rest.starts_with('"') || rest.starts_with('\'') {
             rest = rest[1..].trim_start();

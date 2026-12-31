@@ -7,7 +7,7 @@ pub mod sway;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -267,17 +267,12 @@ fn drain_niri_commands(
     publisher: &mut Publisher,
     rx: &Receiver<BackendCommand>,
 ) {
-    loop {
-        match rx.try_recv() {
-            Ok(BackendCommand::RefreshOutputs { reply }) => {
-                let result = niri::query_outputs(path).map(|outputs| {
-                    machine.apply_outputs(&outputs);
-                    publisher.publish(machine.state(), machine.workspaces(), machine.windows());
-                });
-                let _ = reply.send(result);
-            }
-            Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
-        }
+    while let Ok(BackendCommand::RefreshOutputs { reply }) = rx.try_recv() {
+        let result = niri::query_outputs(path).map(|outputs| {
+            machine.apply_outputs(&outputs);
+            publisher.publish(machine.state(), machine.workspaces(), machine.windows());
+        });
+        let _ = reply.send(result);
     }
 }
 
@@ -377,17 +372,12 @@ fn drain_sway_commands(
     rx: &Receiver<BackendCommand>,
     client: &sway::SwayClient,
 ) {
-    loop {
-        match rx.try_recv() {
-            Ok(BackendCommand::RefreshOutputs { reply }) => {
-                let result = client.query_value(sway::IPC_GET_OUTPUTS).map(|outputs| {
-                    machine.apply_outputs(&outputs);
-                    publisher.publish(machine.state(), machine.workspaces(), machine.windows());
-                });
-                let _ = reply.send(result);
-            }
-            Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
-        }
+    while let Ok(BackendCommand::RefreshOutputs { reply }) = rx.try_recv() {
+        let result = client.query_value(sway::IPC_GET_OUTPUTS).map(|outputs| {
+            machine.apply_outputs(&outputs);
+            publisher.publish(machine.state(), machine.workspaces(), machine.windows());
+        });
+        let _ = reply.send(result);
     }
 }
 
@@ -563,10 +553,12 @@ fn sway_command(runtime: &Runtime, command: &str) -> Result<(), String> {
     client.run_command(command)
 }
 
+type SwayWorkspaceArgs = (Option<u64>, Option<String>, Option<String>);
+
 fn resolve_sway_workspace_args(
     runtime: &Runtime,
     args: &Value,
-) -> Result<(Option<u64>, Option<String>, Option<String>), String> {
+) -> Result<SwayWorkspaceArgs, String> {
     let idx = match args.get("idx").filter(|value| !matches!(value, Value::Null)) {
         Some(value) => Some(parse_u64_arg(value, "idx")?),
         None => None,
@@ -604,9 +596,7 @@ fn resolve_sway_workspace_args(
         .find(|row| row.id.key() == id_key)
         .ok_or_else(|| format!("unknown workspace id: {id_key}"))?;
     let resolved_idx = if row.idx > 0 { Some(row.idx) } else { None };
-    let resolved_name = if resolved_idx.is_some() {
-        None
-    } else if row.name.is_empty() {
+    let resolved_name = if resolved_idx.is_some() || row.name.is_empty() {
         None
     } else {
         Some(row.name.clone())

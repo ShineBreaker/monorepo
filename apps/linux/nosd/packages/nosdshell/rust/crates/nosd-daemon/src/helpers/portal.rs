@@ -562,6 +562,7 @@ fn take_lock() -> Result<fs::File, String> {
     let path = runtime_dir().join("nosd-portal.lock");
     let file = fs::File::options()
         .create(true)
+        .truncate(false)
         .write(true)
         .open(&path)
         .map_err(|e| format!("open {}: {e}", path.display()))?;
@@ -765,6 +766,72 @@ async fn client_scheduler(enabled: bool) -> Result<(), String> {
     Ok(())
 }
 
+async fn serve() -> Result<(), String> {
+    // Single instance: the lockfile serialises startup so two concurrent
+    // activations cannot split the two bus names between processes.
+    let _lock = take_lock()?;
+
+    let cfg = load_config();
+    if cfg.usegeoclue {
+        eprintln!("nosd-daemon portal: usegeoclue is not supported; configure lat/lng in config.yaml");
+    }
+    if !cfg.dbusserver && !cfg.portal {
+        return Err("config.yaml disables both dbusserver and portal; nothing to serve".into());
+    }
+
+    let conn = zbus::Connection::session()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Startup mode: persisted state wins (survives daemon restarts), then the
+    // configured solar position, then light. No signals are emitted here —
+    // subscribers do an initial Read; hooks only fire on real transitions.
+    let initial = load_state()
+        .or_else(|| cfg.lat.zip(cfg.lng).and_then(|(la, ln)| expected_mode(la, ln, Local::now())))
+        .unwrap_or(Mode::Light);
+    persist(initial);
+
+    let daemon = Arc::new(Daemon {
+        mode: Mutex::new(initial),
+        conn: conn.clone(),
+        hooks: true,
+        forward: true,
+        sched_kick: tokio::sync::Notify::new(),
+    });
+
+    conn.object_server()
+        .at(PORTAL_PATH, PortalSettings { d: daemon.clone() })
+        .await
+        .map_err(|e| e.to_string())?;
+    conn.object_server()
+        .at(DARKMAN_PATH, DarkmanApi { d: daemon.clone() })
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if cfg.portal {
+        own_name(&conn, PORTAL_NAME, true).await?;
+        own_name(&conn, PORTAL_NAME_LEGACY, false).await?;
+    }
+    if cfg.dbusserver {
+        own_name(&conn, DARKMAN_NAME, true).await?;
+    }
+
+    eprintln!(
+        "nosd-daemon portal: serving mode={} (portal={}, darkman-api={})",
+        daemon.mode().name(),
+        cfg.portal,
+        cfg.dbusserver
+    );
+
+    if let (Some(lat), Some(lng)) = (cfg.lat, cfg.lng) {
+        let d = daemon.clone();
+        tokio::spawn(async move { scheduler(d, lat, lng).await });
+    }
+
+    std::future::pending::<()>().await;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -868,70 +935,4 @@ mod tests {
         assert!(cfg.dbusserver && cfg.portal);
         assert!(!cfg.usegeoclue);
     }
-}
-
-async fn serve() -> Result<(), String> {
-    // Single instance: the lockfile serialises startup so two concurrent
-    // activations cannot split the two bus names between processes.
-    let _lock = take_lock()?;
-
-    let cfg = load_config();
-    if cfg.usegeoclue {
-        eprintln!("nosd-daemon portal: usegeoclue is not supported; configure lat/lng in config.yaml");
-    }
-    if !cfg.dbusserver && !cfg.portal {
-        return Err("config.yaml disables both dbusserver and portal; nothing to serve".into());
-    }
-
-    let conn = zbus::Connection::session()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    // Startup mode: persisted state wins (survives daemon restarts), then the
-    // configured solar position, then light. No signals are emitted here —
-    // subscribers do an initial Read; hooks only fire on real transitions.
-    let initial = load_state()
-        .or_else(|| cfg.lat.zip(cfg.lng).and_then(|(la, ln)| expected_mode(la, ln, Local::now())))
-        .unwrap_or(Mode::Light);
-    persist(initial);
-
-    let daemon = Arc::new(Daemon {
-        mode: Mutex::new(initial),
-        conn: conn.clone(),
-        hooks: true,
-        forward: true,
-        sched_kick: tokio::sync::Notify::new(),
-    });
-
-    conn.object_server()
-        .at(PORTAL_PATH, PortalSettings { d: daemon.clone() })
-        .await
-        .map_err(|e| e.to_string())?;
-    conn.object_server()
-        .at(DARKMAN_PATH, DarkmanApi { d: daemon.clone() })
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if cfg.portal {
-        own_name(&conn, PORTAL_NAME, true).await?;
-        own_name(&conn, PORTAL_NAME_LEGACY, false).await?;
-    }
-    if cfg.dbusserver {
-        own_name(&conn, DARKMAN_NAME, true).await?;
-    }
-
-    eprintln!(
-        "nosd-daemon portal: serving mode={} (portal={}, darkman-api={})",
-        daemon.mode().name(),
-        cfg.portal,
-        cfg.dbusserver
-    );
-
-    if let (Some(lat), Some(lng)) = (cfg.lat, cfg.lng) {
-        let d = daemon.clone();
-        tokio::spawn(async move { scheduler(d, lat, lng).await });
-    }
-
-    std::future::pending::<()>().await;
-    Ok(())
 }

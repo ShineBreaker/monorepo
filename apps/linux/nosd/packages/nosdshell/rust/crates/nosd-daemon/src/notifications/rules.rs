@@ -361,11 +361,7 @@ impl Parser {
                                 'n' => '\n',
                                 'r' => '\r',
                                 't' => '\t',
-                                other if matches!(
-                                    other,
-                                    'd' | 'D' | 'w' | 'W' | 's' | 'S'
-                                ) =>
-                                {
+                                'd' | 'D' | 'w' | 'W' | 's' | 'S' => {
                                     return Err(RegexError::new(
                                         "invalid character class range endpoint",
                                     ));
@@ -528,7 +524,13 @@ impl Regex {
         let mut visited = vec![0u32; size];
         let mut generation: u32 = 0;
         let mut raw: Vec<usize> = vec![0];
-        for pos in 0..=len {
+        for (pos, ch) in chars
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, c)| (i, Some(c)))
+            .chain(std::iter::once((len, None)))
+        {
             generation = generation.wrapping_add(1);
             if generation == 0 {
                 visited.fill(0);
@@ -552,15 +554,13 @@ impl Regex {
             if matched {
                 return true;
             }
-            if pos == len {
-                break;
-            }
-            let ch = chars[pos];
-            raw.clear();
-            for &pc in &current {
-                if let Some(Inst::Char(class)) = self.program.get(pc) {
-                    if class.matches(ch) {
-                        raw.push(pc + 1);
+            if let Some(ch) = ch {
+                raw.clear();
+                for &pc in &current {
+                    if let Some(Inst::Char(class)) = self.program.get(pc) {
+                        if class.matches(ch) {
+                            raw.push(pc + 1);
+                        }
                     }
                 }
             }

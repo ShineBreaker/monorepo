@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Widgets
 
 import qs.Commons
+import qs.Services.Debug
 import qs.Services.UI
 import qs.Widgets
 
@@ -358,6 +359,7 @@ Item {
 
       // Settings (settings_{normal,hover,press}_24px.svg)
       LauncherImageButton {
+        objectName: "launcher-settings-button"
         Layout.preferredWidth: Style.launcherSearchButtonSizeAlt
         Layout.preferredHeight: Style.launcherSearchButtonSizeAlt
         iconSize: Style.launcherSearchButtonSizeAlt
@@ -374,6 +376,7 @@ Item {
 
       // Power (poweroff_{normal,hover,press}.png)
       LauncherImageButton {
+        objectName: "launcher-power-button"
         Layout.preferredWidth: Style.launcherSearchButtonSizeAlt
         Layout.preferredHeight: Style.launcherSearchButtonSizeAlt
         iconSize: Style.launcherSearchButtonSizeAlt
@@ -575,9 +578,31 @@ Item {
   // ---- section tracking (DESIGN §3.4.1) ----
   // The grid already shows one category's apps, so the pinned title follows
   // the active DDE category; the nav column owns selection.
-  Component.onCompleted: Qt.callLater(() => {
-    mainContainer.forceActiveFocus();
-  })
+
+  // Scene forensics: `debug find launcher-full-<screen> ...` locates the
+  // top-right handoff buttons without hard-coded screen coordinates.
+  property string _dbgName: ""
+  function _registerDebugRoot() {
+    if (root._dbgName !== "")
+      DebugService.unregisterRoot(root._dbgName);
+    if (root.screen && root.screen.name) {
+      root._dbgName = "launcher-full-" + root.screen.name;
+      DebugService.registerRoot(root._dbgName, root);
+    } else {
+      root._dbgName = "";
+    }
+  }
+  Component.onCompleted: {
+    _registerDebugRoot();
+    Qt.callLater(() => {
+      mainContainer.forceActiveFocus();
+    });
+  }
+  Component.onDestruction: {
+    if (root._dbgName !== "")
+      DebugService.unregisterRoot(root._dbgName);
+  }
+  onScreenChanged: _registerDebugRoot()
 
   Item {
     id: mainContainer

@@ -67,7 +67,7 @@ pub fn kmeans_cluster(colors: &[Rgb], k: usize, iterations: usize) -> Vec<(Rgb, 
             assignments[idx] = best_i;
         }
         let mut next = Vec::with_capacity(k);
-        for i in 0..k {
+        for (i, cent) in centroids.iter().enumerate().take(k) {
             let mut sl = 0.0;
             let mut sa = 0.0;
             let mut sb = 0.0;
@@ -83,7 +83,7 @@ pub fn kmeans_cluster(colors: &[Rgb], k: usize, iterations: usize) -> Vec<(Rgb, 
             if n > 0 {
                 next.push((sl / n as f64, sa / n as f64, sb / n as f64));
             } else {
-                next.push(centroids[i]);
+                next.push(*cent);
             }
         }
         centroids = next;
@@ -105,7 +105,7 @@ pub fn kmeans_cluster(colors: &[Rgb], k: usize, iterations: usize) -> Vec<(Rgb, 
         }
     }
     // Stable sort by count descending.
-    results.sort_by(|a, b| b.2.cmp(&a.2));
+    results.sort_by_key(|row| std::cmp::Reverse(row.2));
     results
 }
 
@@ -186,7 +186,7 @@ fn score_count(pairs: &[(Rgb, usize)]) -> Vec<(Color, f64)> {
     }
     let mut totals: Vec<(usize, usize)> =
         fams.iter().map(|(f, v)| (*f, v.iter().map(|e| e.3).sum())).collect();
-    totals.sort_by(|a, b| b.1.cmp(&a.1));
+    totals.sort_by_key(|row| std::cmp::Reverse(row.1));
     let mut out = Vec::new();
     for (fam, _) in &totals {
         let mut members = fams.iter().find(|(f, _)| f == fam).unwrap().1.clone();
@@ -211,7 +211,7 @@ fn score_dysfunctional(pairs: &[(Rgb, usize)]) -> Vec<(Color, f64)> {
     }
     let mut totals: Vec<(usize, usize)> =
         fams.iter().map(|(f, v)| (*f, v.iter().map(|e| e.3).sum())).collect();
-    totals.sort_by(|a, b| b.1.cmp(&a.1));
+    totals.sort_by_key(|row| std::cmp::Reverse(row.1));
     let dominant = totals[0].0;
     let dominant_center = family_center(dominant);
     let total_colorful: usize = totals.iter().map(|(_, c)| c).sum();
@@ -283,8 +283,8 @@ fn score_population(pairs: &[(Rgb, usize)], total_pixels: usize) -> Vec<(Color, 
         return out;
     }
     let mut excited = [0.0f64; 360];
-    for hue in 0..360 {
-        let proportion = hue_pop[hue] as f64 / pop_sum as f64;
+    for (hue, &pop) in hue_pop.iter().enumerate() {
+        let proportion = pop as f64 / pop_sum as f64;
         for offset in -14..=15 {
             let n = (hue as i64 + offset).rem_euclid(360) as usize;
             excited[n] += proportion;

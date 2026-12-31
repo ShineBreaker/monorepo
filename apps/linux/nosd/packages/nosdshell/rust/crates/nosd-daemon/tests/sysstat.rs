@@ -913,12 +913,11 @@ fn refresh_rpc_samples_immediately_even_when_idle() {
                 assert!(reply.ok, "active refresh failed: {:?}", reply.error);
                 break;
             }
-            Message::Snapshot(snapshot) if snapshot.topic == TOPIC_SYSSTAT => {
-                if f64_field(&snapshot.state, "loadAvg1") == 2.34 {
+            Message::Snapshot(snapshot) if snapshot.topic == TOPIC_SYSSTAT
+                && f64_field(&snapshot.state, "loadAvg1") == 2.34 => {
                     assert_eq!(f64_field(&snapshot.state, "cpuUsage"), 75.0);
                     saw_refreshed_snapshot = true;
                 }
-            }
             _ => {}
         }
     }

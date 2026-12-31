@@ -1029,7 +1029,7 @@ Categories=Network;WebBrowser;
     assert!(!items.is_empty() && items.len() <= 3);
     assert!(items
         .iter()
-        .any(|item| item.as_str("labelKey").map_or(false, |key| key.contains("debug"))));
+        .any(|item| item.as_str("labelKey").is_some_and(|key| key.contains("debug"))));
 
     let result = caller.call_ok(
         "search.settings",

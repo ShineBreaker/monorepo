@@ -245,7 +245,7 @@ pub(crate) fn score_field_slices(
                 continue;
             };
             let weighted = u64::from(raw_score) * u64::from(meta.weight) / 1000;
-            if best.map_or(true, |current| weighted > current) {
+            if best.is_none_or(|current| weighted > current) {
                 best = Some(weighted);
             }
         }
@@ -289,7 +289,7 @@ pub fn score_fields(query: &Query, fields: &[Field]) -> Option<u64> {
                 continue;
             };
             let weighted = u64::from(raw_score) * u64::from(field.weight) / 1000;
-            if best.map_or(true, |current| weighted > current) {
+            if best.is_none_or(|current| weighted > current) {
                 best = Some(weighted);
             }
         }
@@ -309,7 +309,7 @@ pub fn score_text(query: &str, text: &str) -> Option<u64> {
 
 /// 按得分降序取前 `limit` 个候选；同分保持输入顺序（调用方可先做 tie-break 预排序）。
 pub fn top_k<T>(mut candidates: Vec<(u64, T)>, limit: usize) -> Vec<(u64, T)> {
-    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.sort_by_key(|row| std::cmp::Reverse(row.0));
     candidates.truncate(limit);
     candidates
 }
@@ -395,9 +395,9 @@ fn ascii_term_score(term: &[u8], raw_str: &str, lower_str: &str) -> Option<u32> 
     let mut sub_first: Option<u32> = None;
     let mut prev_match_idx: Option<u32> = None;
     let mut streak = 0u32;
-    let mut idx = 0u32;
 
     for i in 0..total {
+        let idx = i as u32;
         let byte = bytes[i];
         let raw_byte = raw[i];
         let prev_raw = if i == 0 { None } else { Some(raw[i - 1]) };
@@ -412,15 +412,17 @@ fn ascii_term_score(term: &[u8], raw_str: &str, lower_str: &str) -> Option<u32> 
             }
         }
 
-        if !acronym_done && byte == term[ac_idx] {
-            if raw_byte.is_ascii_alphanumeric() && is_ascii_word_boundary(prev_raw, raw_byte) {
-                if acronym_first.is_none() {
-                    acronym_first = Some(idx);
-                }
-                ac_idx += 1;
-                if ac_idx == tlen {
-                    acronym_done = true;
-                }
+        if !acronym_done
+            && byte == term[ac_idx]
+            && raw_byte.is_ascii_alphanumeric()
+            && is_ascii_word_boundary(prev_raw, raw_byte)
+        {
+            if acronym_first.is_none() {
+                acronym_first = Some(idx);
+            }
+            ac_idx += 1;
+            if ac_idx == tlen {
+                acronym_done = true;
             }
         }
         if plain.is_none() && !acronym_done && !sub_done && byte == term[sub_idx] {
@@ -445,7 +447,6 @@ fn ascii_term_score(term: &[u8], raw_str: &str, lower_str: &str) -> Option<u32> 
             }
         }
 
-        idx += 1;
         let remaining = total - i - 1;
         if plain.is_some() || acronym_done {
             if remaining < tlen {
@@ -527,18 +528,20 @@ fn fuzzy_score_unicode(term: &str, raw: &str, lower: &str) -> Option<u32> {
     let mut streak = 0u32;
 
     let mut prev_raw: Option<char> = None;
-    let mut idx = 0u32;
-    for (raw_ch, lower_ch) in raw.chars().zip(lower.chars()) {
+    for (idx, (raw_ch, lower_ch)) in raw.chars().zip(lower.chars()).enumerate() {
+        let idx = idx as u32;
         let boundary = is_word_boundary(prev_raw, Some(raw_ch));
-        if !acronym_done && raw_ch.is_alphanumeric() && boundary {
-            if raw_ch.to_ascii_lowercase() == ac_want {
-                if acronym_first.is_none() {
-                    acronym_first = Some(idx);
-                }
-                match ac_chars.next() {
-                    Some(next) => ac_want = next,
-                    None => acronym_done = true,
-                }
+        if !acronym_done
+            && raw_ch.is_alphanumeric()
+            && boundary
+            && raw_ch.to_ascii_lowercase() == ac_want
+        {
+            if acronym_first.is_none() {
+                acronym_first = Some(idx);
+            }
+            match ac_chars.next() {
+                Some(next) => ac_want = next,
+                None => acronym_done = true,
             }
         }
         if !sub_done && lower_ch == sub_want {
@@ -563,7 +566,6 @@ fn fuzzy_score_unicode(term: &str, raw: &str, lower: &str) -> Option<u32> {
             }
         }
         prev_raw = Some(raw_ch);
-        idx += 1;
         if acronym_done {
             break;
         }
@@ -608,7 +610,7 @@ fn is_word_boundary(prev: Option<char>, cur: Option<char>) -> bool {
     match prev {
         None => true,
         Some(p) if is_separator(p) => true,
-        Some(p) => cur.map_or(false, |c| {
+        Some(p) => cur.is_some_and(|c| {
             c.is_uppercase() && (p.is_lowercase() || p.is_ascii_digit())
         }),
     }

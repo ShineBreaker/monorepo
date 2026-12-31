@@ -276,7 +276,7 @@ fn ensure_object<'a>(settings: &'a mut Value, key: &str) -> &'a mut Map<String, 
 }
 
 fn field_is_missing(settings: &Value, section: &str, key: &str) -> bool {
-    object_ref(settings, section).map_or(true, |map| !map.contains_key(key))
+    object_ref(settings, section).is_none_or(|map| !map.contains_key(key))
 }
 
 /// JS 真值语义（迁移判断沿用 QML 的 `if (value)` 行为）。
@@ -284,7 +284,7 @@ fn js_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(flag) => *flag,
-        Value::Number(number) => number.as_f64().map_or(false, |v| v != 0.0 && !v.is_nan()),
+        Value::Number(number) => number.as_f64().is_some_and(|v| v != 0.0 && !v.is_nan()),
         Value::String(text) => !text.is_empty(),
         Value::Array(_) | Value::Object(_) => true,
     }

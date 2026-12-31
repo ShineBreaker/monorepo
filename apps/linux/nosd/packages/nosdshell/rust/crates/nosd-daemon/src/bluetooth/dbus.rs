@@ -875,14 +875,12 @@ async fn connect_flow_inner(
     trust_first: bool,
 ) -> Result<(), String> {
     let conn = service.connection().ok_or_else(|| UNAVAILABLE_ERROR.to_owned())?;
-    if trust_first {
-        if set_device_bool(&conn, path, "Trusted", true).await.is_ok() {
-            service.mutate(|state| {
-                if let Some(row) = state.devices.iter_mut().find(|row| row.address == address) {
-                    row.trusted = true;
-                }
-            });
-        }
+    if trust_first && set_device_bool(&conn, path, "Trusted", true).await.is_ok() {
+        service.mutate(|state| {
+            if let Some(row) = state.devices.iter_mut().find(|row| row.address == address) {
+                row.trusted = true;
+            }
+        });
     }
     let proxy = open_proxy(&conn, path, DEVICE_INTERFACE)
         .await
@@ -1058,9 +1056,7 @@ pub(crate) fn cancel_pair(service: &Arc<CoreService>, address: &str) -> Result<(
         broker.cancel_for(&address);
     }
     let path = service.mutate(|state| {
-        let Some(row) = state.devices.iter_mut().find(|row| row.address == address) else {
-            return None;
-        };
+        let row = state.devices.iter_mut().find(|row| row.address == address)?;
         row.pairing = false;
         if row.path.is_empty() {
             None

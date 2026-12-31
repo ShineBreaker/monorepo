@@ -103,7 +103,7 @@ pub fn apply_list_ops(state: &mut Value, ops: &[ListOp]) -> Result<()> {
                     Some(i) => {
                         rows[i] = row.clone();
                         if let Some(target) = index {
-                            move_to(rows, i, (*target as usize).min(usize::MAX));
+                            move_to(rows, i, *target as usize);
                         }
                     }
                     None => {
@@ -121,7 +121,7 @@ pub fn apply_list_ops(state: &mut Value, ops: &[ListOp]) -> Result<()> {
             }
             ListOp::Move { key, index } => {
                 if let Some(i) = find_row_index(rows, key) {
-                    move_to(rows, i, (*index as usize).min(usize::MAX));
+                    move_to(rows, i, *index as usize);
                 }
             }
             ListOp::Patch { key, fields } => {

@@ -601,7 +601,7 @@ fn host_tools_detect_from_path_and_home_without_subprocess() {
     make_exec(&bin.join("gnome-calendar"));
     // 非可执行同名文件不算可用。
     write_file(&bin.join("wtype"), "#!/bin/sh\n");
-    fs::set_permissions(&bin.join("wtype"), fs::Permissions::from_mode(0o644)).expect("chmod");
+    fs::set_permissions(bin.join("wtype"), fs::Permissions::from_mode(0o644)).expect("chmod");
     fs::create_dir_all(home.join(".config/vesktop")).expect("mkdir");
     fs::create_dir_all(home.join(".config/Equicord")).expect("mkdir");
     fs::create_dir_all(home.join(".vscode-oss")).expect("mkdir");
@@ -630,7 +630,12 @@ fn storage_pure_model_filter_decode_diff_and_statvfs() {
     let usage = storage::statvfs_usage(&mount_dir).expect("statvfs temp dir");
     assert!(usage.total_bytes > 0);
     assert!(usage.used_bytes <= usage.total_bytes);
+    assert!(usage.available_bytes <= usage.total_bytes);
     assert!(usage.used_percent <= 100);
+    let expected_percent = ((usage.used_bytes as f64 / usage.total_bytes as f64) * 100.0)
+        .round()
+        .clamp(0.0, 100.0) as u32;
+    assert_eq!(usage.used_percent, expected_percent);
     assert!(storage::statvfs_usage(&dir.path().join("missing")).is_none());
 
     let usb_drive = "/org/freedesktop/UDisks2/drives/USB1";
@@ -821,15 +826,24 @@ fn storage_pure_model_filter_decode_diff_and_statvfs() {
     assert!(row_p1.mounted);
     assert!(row_p1.can_eject);
     assert_eq!(row_p1.mount_point, mount_dir.to_string_lossy());
-    assert_eq!(row_p1.size_bytes, usage.total_bytes);
-    assert_eq!(row_p1.used_bytes, usage.used_bytes);
-    assert_eq!(row_p1.available_bytes, usage.available_bytes);
-    assert_eq!(row_p1.used_percent, usage.used_percent);
+    // parse_rows() 会对同一个实时挂载点再次调用 statvfs；测试期间宿主磁盘的
+    // 写入让 used/available 变动几十 KB，因此这里校验不变量与容差，而不是
+    // 要求两次采样逐字节相等（那会偶发失败）。
+    assert!(row_p1.size_bytes > 0);
+    assert!(row_p1.used_bytes <= row_p1.size_bytes);
+    assert!(row_p1.available_bytes <= row_p1.size_bytes);
+    assert!(row_p1.used_percent <= 100);
+    let byte_tolerance = usage.total_bytes / 1000 + 1_048_576;
+    assert!(row_p1.size_bytes.abs_diff(usage.total_bytes) <= byte_tolerance);
+    assert!(row_p1.used_bytes.abs_diff(usage.used_bytes) <= byte_tolerance);
+    assert!(row_p1.available_bytes.abs_diff(usage.available_bytes) <= byte_tolerance);
+    assert!(row_p1.used_percent.abs_diff(usage.used_percent) <= 1);
     let row_value = row_p1.to_value();
     assert_eq!(row_value.as_str("key"), Some(p1));
     assert_eq!(row_value.as_str("drivePath"), Some(usb_drive));
     assert_eq!(row_value.as_bool("mounted"), Some(true));
-    assert_eq!(row_value.as_u64("sizeBytes"), Some(usage.total_bytes));
+    assert_eq!(row_value.as_u64("sizeBytes"), Some(row_p1.size_bytes));
+    assert_eq!(row_value.as_u64("usedBytes"), Some(row_p1.used_bytes));
 
     let row_p2 = rows.iter().find(|row| row.key == p2).expect("p2 row");
     assert_eq!(row_p2.size_bytes, 500_000_000);
