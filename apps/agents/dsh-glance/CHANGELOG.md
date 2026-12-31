@@ -4,6 +4,8 @@ All notable changes to dsh-glance are documented in this file.
 
 ## [Unreleased]
 
+## [2.0.3] - 2027-01-01
+
 ### Added
 
 - Crash reports for Rust panics and fatal signals (SIGSEGV / SIGBUS / SIGILL / SIGFPE / SIGABRT), and always-on reports for WebKit process termination. Reports include panic backtraces or raw signal backtraces plus `/proc/self/maps`, the environment summary, and redacted recent logs; logs now persist to `dsh-glance.log` with rotation.
