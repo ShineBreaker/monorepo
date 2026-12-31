@@ -1318,6 +1318,11 @@
     "month-year-format": "MMMM yyyy"
   },
   "toast": {
+    "settings": {
+      "not-saved": "Settings not saved",
+      "readonly-description": "settings.json is not writable right now (migration pending or written by a newer version), so changes only last for this session.",
+      "save-failed-description": "Writing settings.json failed: {error}"
+    },
     "airplane-mode": {
       "title": "Airplane Mode"
     },

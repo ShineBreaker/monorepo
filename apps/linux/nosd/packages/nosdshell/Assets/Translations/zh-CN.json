@@ -1318,6 +1318,11 @@
     "month-year-format": "yyyy年M月"
   },
   "toast": {
+    "settings": {
+      "not-saved": "设置未保存",
+      "readonly-description": "settings.json 当前不可写（迁移未完成，或文件由更新的版本写入），改动只在本次会话有效。",
+      "save-failed-description": "写入 settings.json 失败：{error}"
+    },
     "airplane-mode": {
       "title": "飞行模式"
     },

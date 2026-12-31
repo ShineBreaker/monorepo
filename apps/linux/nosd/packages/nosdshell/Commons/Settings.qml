@@ -25,10 +25,16 @@ Singleton {
   // file changes landing inside the window are the watcher echo of our own
   // writeAdapter and must not trigger a full external reload.
   property real suppressExternalReloadUntil: 0
-  // 启动迁移状态机：等待 Rust daemon 完成 settings.json 迁移（config.migrate），
-  // 期间忽略外部热重载；完成后 reload FileView 走正常加载收尾。
+  // 启动迁移状态机：等待 Rust daemon 完成 settings.json 迁移，期间忽略外部热重载；
+  // 迁移没完成（失败、超时）或配置来自更高版本时进入只读：不升级 settingsVersion，
+  // 也不允许任何保存写回磁盘，旧配置原样留在文件里。
   property bool _migrationPending: false
-  property var _pendingMigrationJson: null
+  // 版本低于本 shell 且迁移尚未完成：daemon 连接/重连后重试迁移。
+  property bool _migrationNeeded: false
+  property bool _configReadOnly: false
+  // 被拦下的保存（未连接或只读期间），重连后补发一次。
+  property bool _savePending: false
+  property bool _readOnlySaveNotified: false
 
   /*
   Shell directories.
@@ -115,10 +121,7 @@ Singleton {
       elapsedMs += interval;
       if (elapsedMs >= 5000) {
         stop();
-        Logger.w("Settings", "Timed out waiting for nosd-daemon to migrate settings; loading existing file without migration");
-        root._migrationPending = false;
-        root._pendingMigrationJson = null;
-        root._completeSettingsLoad();
+        root._failMigration("timed out waiting for nosd-daemon");
       }
     }
   }
@@ -135,6 +138,23 @@ Singleton {
         return;
       }
       root.scheduleExternalReload();
+    }
+  }
+
+  // daemon 连接/重连：迁移没做完的配置重试迁移，被拦下的保存补发一次。
+  Connections {
+    target: NosdCore
+    function onConnectedChanged() {
+      if (!NosdCore.connected) {
+        return;
+      }
+      if (root._migrationNeeded && !root._migrationPending) {
+        root._startMigrationInDaemon();
+        return;
+      }
+      if (root._savePending) {
+        root.saveImmediate();
+      }
     }
   }
 
@@ -218,6 +238,7 @@ Singleton {
     }
     onLoaded: function () {
       if (root.isLoaded) {
+        root.reloadSettings = false;
         Logger.d("Settings", "Settings reloaded from external file change");
         root.settingsReloaded();
         return;
@@ -245,8 +266,13 @@ Singleton {
       // Versioned migrations run in the Rust daemon (atomic persist). A normal
       // boot whose file is already at settingsVersion completes without waiting.
       const loadedVersion = (rawJson && typeof rawJson.settingsVersion === "number") ? rawJson.settingsVersion : 0;
+      if (!root.isFreshInstall && rawJson && loadedVersion > settingsVersion) {
+        // 配置来自比本 shell 更新的版本：只读运行，既不降级 settingsVersion 也不回写文件。
+        root._enterReadOnly("settings.json is at v" + loadedVersion + ", newer than v" + settingsVersion);
+        return;
+      }
       if (!root.isFreshInstall && rawJson && loadedVersion < settingsVersion) {
-        root._startMigrationInDaemon(rawJson);
+        root._startMigrationInDaemon();
         return;
       }
 
@@ -1412,6 +1438,15 @@ Singleton {
   // -----------------------------------------------------
   // Public function to trigger immediate settings saving
   function saveImmediate() {
+    // 加载未完成或迁移挂起时禁止落盘：此时 adapter 里还是旧版本内容（或还没读到文件），
+    // 写回会把旧配置标成新版本，也会盖掉 daemon 刚迁移好的文件。
+    if (!root.isLoaded || root._migrationPending)
+      return;
+    // 只读期间不写盘，并明确告知用户这次修改没有保存。
+    if (root._configReadOnly) {
+      notifyReadOnlySaveBlocked();
+      return;
+    }
     // Open the self-write suppression window: our own write triggers the
     // file watchers / config.state rev updates, and the debounced reload of
     // that echo would re-read and re-parse the exact content the adapter
@@ -1419,16 +1454,38 @@ Singleton {
     // 200 ms reload debounce with margin; see externalReloadTimer for the
     // fail-open semantics.
     suppressExternalReloadUntil = Date.now() + 500;
-    if (NosdCore.connected) {
-      // Atomic write in the daemon (same-dir temp file + fsync + rename).
-      NosdCore.call("config.save", {
-        "data": QtObj2JS.qtObjectToPlainObject(adapter)
-      });
-    } else {
-      // Fallback while the daemon is not connected yet: direct FileView write.
-      settingsFileView.writeAdapter();
+    if (!NosdCore.connected) {
+      // 未连接时不盲写文件（写的是可能过期的 adapter 全量内容），留待重连后补发。
+      if (!root._savePending) {
+        root._savePending = true;
+        Logger.w("Settings", "nosd-daemon is not connected; settings save deferred until reconnect");
+      }
+      return;
     }
-    root.settingsSaved(); // Emit signal after saving
+    root._savePending = false;
+    // Atomic write in the daemon (same-dir temp file + fsync + rename).
+    NosdCore.call("config.save", {
+      "data": QtObj2JS.qtObjectToPlainObject(adapter)
+    }, function (ok, _result, error) {
+      if (!ok) {
+        const reason = error || "unknown error";
+        Logger.e("Settings", "Saving settings failed: " + reason);
+        ToastService.showWarning(I18n.tr("toast.settings.not-saved"), I18n.tr("toast.settings.save-failed-description", {
+          "error": reason
+        }), 6000);
+        return;
+      }
+      root.settingsSaved();
+    });
+  }
+
+  // 只读期间第一次被拦下的保存明确告知用户，之后本次只读周期不再重复弹。
+  function notifyReadOnlySaveBlocked() {
+    if (root._readOnlySaveNotified)
+      return;
+    root._readOnlySaveNotified = true;
+    Logger.w("Settings", "Settings change not saved: settings.json is read-only");
+    ToastService.showWarning(I18n.tr("toast.settings.not-saved"), I18n.tr("toast.settings.readonly-description"), 6000);
   }
 
   // -----------------------------------------------------
@@ -1495,13 +1552,13 @@ Singleton {
   }
 
   // -----------------------------------------------------
-  // 启动迁移：把原始 JSON 交给 Rust daemon 跑完整 v27..v87 迁移链并原子落盘，
-  // 迁移完成后 reload FileView 让 adapter 读到迁移后的值。daemon 尚未连接时
-  // 轮询等待（最多 5 秒），超时则按现有文件直接加载。
-  function _startMigrationInDaemon(rawJson) {
-    Logger.i("Settings", "Migrating settings from v" + (rawJson.settingsVersion || 0) + " to v" + settingsVersion + " via nosd-daemon");
+  // 启动迁移：daemon 的 ConfigStore 在 config.load 时从当前磁盘读取配置、
+  // 跑完整迁移链并原子落盘，因此这里不回传 QML 手里的旧快照——那会覆盖
+  // 读取之后写入的较新配置。daemon 未连接时先等，超时按失败处理。
+  function _startMigrationInDaemon() {
+    Logger.i("Settings", "Migrating settings from v" + (Settings.data.settingsVersion || 0) + " to v" + settingsVersion + " via nosd-daemon");
+    root._migrationNeeded = true;
     root._migrationPending = true;
-    root._pendingMigrationJson = rawJson;
     if (NosdCore.connected) {
       _runDaemonMigration();
     } else {
@@ -1512,30 +1569,58 @@ Singleton {
 
   function _runDaemonMigration() {
     migrationWaitTimer.stop();
-    const rawJson = root._pendingMigrationJson;
-    NosdCore.call("config.migrate", {
-      "data": rawJson,
-      "persist": true
-    }, function (ok, result, error) {
-      if (!root._migrationPending) {
+    if (!root._migrationPending)
+      return;
+    NosdCore.call("config.load", {}, function (ok, result, error) {
+      if (!root._migrationPending)
+        return;
+      if (!ok) {
+        root._failMigration("config.load failed: " + (error || "unknown error"));
+        return;
+      }
+      const version = (result && typeof result.settingsVersion === "number") ? result.settingsVersion : 0;
+      if (version > settingsVersion) {
+        // daemon 读到的配置比本 shell 更新：重试也迁移不了，只读运行。
+        root._migrationPending = false;
+        root._migrationNeeded = false;
+        root._enterReadOnly("settings.json is at v" + version + ", newer than v" + settingsVersion);
+        return;
+      }
+      if (version < settingsVersion) {
+        root._failMigration("nosd-daemon left settings at v" + version);
         return;
       }
       root._migrationPending = false;
-      root._pendingMigrationJson = null;
-      if (!ok) {
-        Logger.e("Settings", "Settings migration in nosd-daemon failed (" + error + "), loading file as-is");
-        root._completeSettingsLoad();
-        return;
-      }
+      root._migrationNeeded = false;
+      root._configReadOnly = false;
+      root._readOnlySaveNotified = false;
       Logger.i("Settings", "Settings migrated and saved by nosd-daemon");
       // Reload through FileView so the adapter picks up the migrated JSON;
-      // the next onLoaded pass completes isLoaded/settingsLoaded.
-      root.reloadSettings = true;
+      // a still-unloaded shell completes isLoaded/settingsLoaded in onLoaded.
+      root.reloadSettings = !root.isLoaded;
       settingsFileView.reload();
     });
   }
 
+  // 迁移失败/超时：不改版本、不落盘，daemon 连接/重连后由 _migrationNeeded 重试。
+  function _failMigration(reason) {
+    root._migrationPending = false;
+    root._enterReadOnly("migration unavailable: " + reason);
+  }
+
+  // 只读运行：照旧放行启动闸门，但不动 settingsVersion，也不允许保存写盘。
+  function _enterReadOnly(reason) {
+    Logger.e("Settings", "Running with settings.json read-only (" + reason + "); the file is left untouched");
+    if (root._configReadOnly)
+      return;
+    root._configReadOnly = true;
+    ToastService.showWarning(I18n.tr("toast.settings.not-saved"), I18n.tr("toast.settings.readonly-description"), 6000);
+    startWithInMemoryDefaults();
+    upgradeSettings();
+  }
+
   function _completeSettingsLoad() {
+    root.reloadSettings = false;
     // Finally, update our local settings version
     adapter.settingsVersion = settingsVersion;
 

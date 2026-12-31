@@ -1145,6 +1145,21 @@ fn store_load_migrates_and_persists_migrated_file() {
 }
 
 #[test]
+fn store_load_leaves_future_version_settings_untouched() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("settings.json");
+    let original = r#"{"settingsVersion":99,"futureOnly":{"flag":true}}"#;
+    fs::write(&path, original).unwrap();
+    let store = ConfigStore::new(&path);
+    store.load().expect("load future version");
+    let data = store.get(None).expect("get all");
+    assert_eq!(data["settingsVersion"], json!(99));
+    assert_eq!(data["futureOnly"]["flag"], json!(true));
+    // 未来版本既不降级也不重写磁盘（config.load 是 QML 迁移入口）。
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+}
+
+#[test]
 fn store_load_rejects_malformed_json_and_preserves_last_good_data() {
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("settings.json");
