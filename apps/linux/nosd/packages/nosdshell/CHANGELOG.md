@@ -10,6 +10,8 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2027-01-01
+
 nosDshell 现由 Quickshell 和 Safe Rust 守护进程 `nosd-daemon` 协作，借助 Qt6 桥 `Nosd.Core 1.0` 同步状态。支持 Niri 和 Sway，原来的两个随附插件改为内置功能。
 
 ---
