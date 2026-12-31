@@ -32,8 +32,6 @@ Singleton {
   // 版本低于本 shell 且迁移尚未完成：daemon 连接/重连后重试迁移。
   property bool _migrationNeeded: false
   property bool _configReadOnly: false
-  // 被拦下的保存（未连接或只读期间），重连后补发一次。
-  property bool _savePending: false
   property bool _readOnlySaveNotified: false
 
   /*
@@ -141,7 +139,8 @@ Singleton {
     }
   }
 
-  // daemon 连接/重连：迁移没做完的配置重试迁移，被拦下的保存补发一次。
+  // daemon 连接/重连：迁移没做完的配置重试迁移。断连期间的保存已经由
+  // FileView 本地写盘（见 saveImmediate），不需要重连后补发。
   Connections {
     target: NosdCore
     function onConnectedChanged() {
@@ -150,10 +149,6 @@ Singleton {
       }
       if (root._migrationNeeded && !root._migrationPending) {
         root._startMigrationInDaemon();
-        return;
-      }
-      if (root._savePending) {
-        root.saveImmediate();
       }
     }
   }
@@ -228,6 +223,13 @@ Singleton {
     watchChanges: true
     onAdapterUpdated: saveTimer.start()
 
+    // daemon 断连时的本地写回报：只有 FileView 真的写完才发 settingsSaved，
+    // 失败按保存失败提示，绝不提前报成功。
+    onSaved: root.settingsSaved()
+    onSaveFailed: function (error) {
+      root.notifySaveFailed("settings.json write failed (" + FileViewError.toString(error) + ")");
+    }
+
     onFileChanged: scheduleExternalReload()
 
     // Trigger initial load when path changes from empty to actual path
@@ -237,12 +239,6 @@ Singleton {
       }
     }
     onLoaded: function () {
-      if (root.isLoaded) {
-        root.reloadSettings = false;
-        Logger.d("Settings", "Settings reloaded from external file change");
-        root.settingsReloaded();
-        return;
-      }
       if (root._migrationPending) {
         return;
       }
@@ -251,6 +247,12 @@ Singleton {
       try {
         rawJson = JSON.parse(settingsFileView.text());
       } catch (e) {
+        if (root.isLoaded) {
+          // 已加载后的热重载读到无效内容：保持内存里的设置和磁盘上的文件，
+          // 等下一次有效内容再重载。
+          Logger.w("Settings", "Ignoring settings reload, file is not valid JSON (" + e + ")");
+          return;
+        }
         // quickshell reports a readable file as loaded regardless of its
         // content: on invalid JSON the adapter silently keeps all defaults
         // and the settingsVersion write below would overwrite the user's
@@ -265,6 +267,8 @@ Singleton {
 
       // Versioned migrations run in the Rust daemon (atomic persist). A normal
       // boot whose file is already at settingsVersion completes without waiting.
+      // 已加载后的外部热重载同样要过版本门：更高或更低版本的内容都不能让
+      // saveTimer 把 adapter 里的快照写回文件。
       const loadedVersion = (rawJson && typeof rawJson.settingsVersion === "number") ? rawJson.settingsVersion : 0;
       if (!root.isFreshInstall && rawJson && loadedVersion > settingsVersion) {
         // 配置来自比本 shell 更新的版本：只读运行，既不降级 settingsVersion 也不回写文件。
@@ -276,6 +280,12 @@ Singleton {
         return;
       }
 
+      if (root.isLoaded) {
+        root.reloadSettings = false;
+        Logger.d("Settings", "Settings reloaded from external file change");
+        root.settingsReloaded();
+        return;
+      }
       root._completeSettingsLoad();
     }
     onLoadFailed: function (error) {
@@ -1455,28 +1465,31 @@ Singleton {
     // fail-open semantics.
     suppressExternalReloadUntil = Date.now() + 500;
     if (!NosdCore.connected) {
-      // 未连接时不盲写文件（写的是可能过期的 adapter 全量内容），留待重连后补发。
-      if (!root._savePending) {
-        root._savePending = true;
-        Logger.w("Settings", "nosd-daemon is not connected; settings save deferred until reconnect");
-      }
+      // daemon 未连接：退回 FileView 的本地原子写（同目录临时文件 + rename），
+      // 断连期间的修改不会因为退出 shell 而丢失。成功与失败由 FileView 的
+      // saved/saveFailed 信号回报，这里不提前发 settingsSaved。
+      Logger.d("Settings", "nosd-daemon is not connected; saving settings through the local file view");
+      settingsFileView.writeAdapter();
       return;
     }
-    root._savePending = false;
     // Atomic write in the daemon (same-dir temp file + fsync + rename).
     NosdCore.call("config.save", {
-      "data": QtObj2JS.qtObjectToPlainObject(adapter)
-    }, function (ok, _result, error) {
-      if (!ok) {
-        const reason = error || "unknown error";
-        Logger.e("Settings", "Saving settings failed: " + reason);
-        ToastService.showWarning(I18n.tr("toast.settings.not-saved"), I18n.tr("toast.settings.save-failed-description", {
-          "error": reason
-        }), 6000);
-        return;
-      }
-      root.settingsSaved();
-    });
+                    "data": QtObj2JS.qtObjectToPlainObject(adapter)
+                  }, function (ok, _result, error) {
+                    if (!ok) {
+                      root.notifySaveFailed(error || "unknown error");
+                      return;
+                    }
+                    root.settingsSaved();
+                  });
+  }
+
+  // 两条写入路径共用的保存失败提示：daemon 的 config.save 与断连时的本地写。
+  function notifySaveFailed(reason) {
+    Logger.e("Settings", "Saving settings failed: " + reason);
+    ToastService.showWarning(I18n.tr("toast.settings.not-saved"), I18n.tr("toast.settings.save-failed-description", {
+                                                                            "error": reason
+                                                                          }), 6000);
   }
 
   // 只读期间第一次被拦下的保存明确告知用户，之后本次只读周期不再重复弹。
@@ -1614,6 +1627,9 @@ Singleton {
     if (root._configReadOnly)
       return;
     root._configReadOnly = true;
+    // 进入只读时已经提示过用户：之后的 saveTimer 与 adapter 填充触发的保存同样被拦下，
+    // 但不重复弹同一句话。
+    root._readOnlySaveNotified = true;
     ToastService.showWarning(I18n.tr("toast.settings.not-saved"), I18n.tr("toast.settings.readonly-description"), 6000);
     startWithInMemoryDefaults();
     upgradeSettings();
@@ -1623,6 +1639,8 @@ Singleton {
     root.reloadSettings = false;
     // Finally, update our local settings version
     adapter.settingsVersion = settingsVersion;
+    // 默认文件已经在这次加载里生效：之后的加载和外部热重载一律走版本门。
+    root.isFreshInstall = false;
 
     // Emit the signal
     root.isLoaded = true;
