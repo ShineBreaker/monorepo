@@ -32,6 +32,7 @@ import qs.Modules.Panels.Launcher
 import qs.Modules.Panels.Settings
 import qs.Modules.Polkit
 import qs.Modules.Toast
+import qs.Modules.Tooltip
 import qs.Services.Control
 import qs.Services.Hardware
 import qs.Services.Keyring
@@ -46,6 +47,18 @@ import qs.Services.UI
 
 ShellRoot {
   id: shellRoot
+
+  // 首次悬停时同步创建，此后复用，随 ShellRoot 而非全局单例销毁。
+  Loader {
+    active: TooltipService.requested
+    sourceComponent: Tooltip {
+      Component.onCompleted: TooltipService._instance = this
+      onVisibleChanged: {
+        if (!visible && TooltipService.activeTooltip === this)
+          TooltipService.activeTooltip = null;
+      }
+    }
+  }
 
   property bool i18nLoaded: false
   property bool settingsLoaded: false
