@@ -646,6 +646,7 @@ Item {
 
           ColumnLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: Style.marginXXS
 
             NText {
@@ -655,9 +656,11 @@ Item {
               elide: Text.ElideRight
               color: Colors.onShell
               Layout.fillWidth: true
+              Layout.minimumWidth: 0
             }
 
             RowLayout {
+              Layout.fillWidth: true
               spacing: Style.marginXS
 
               NIcon {
@@ -691,6 +694,9 @@ Item {
                 }
                 pointSize: Style.fontSizeXXS
                 color: Colors.onShellTertiary
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
               }
 
               // Network speed indicators (visible when connected and speed > 0)
@@ -737,10 +743,6 @@ Item {
                 }
               }
             }
-          }
-
-          Item {
-            Layout.fillWidth: true
           }
 
           NIcon {
@@ -796,13 +798,16 @@ Item {
               onClicked: root.requestForget(ssid)
             }
 
-            NButton {
+            NIconButton {
               id: disconnectButton
               visible: networkItem.hovered && connected && root.disconnectingFrom !== ssid
-              text: I18n.tr("common.disconnect")
-              fontSize: Style.fontSizeS
-              backgroundColor: Colors.overlay("strong")
-              textColor: Colors.onShell
+              icon: "plug-connected-x"
+              tooltipText: I18n.tr("common.disconnect")
+              baseSize: Style.baseWidgetSize * 0.75
+              colorBg: Colors.overlay("field")
+              colorFg: Colors.onShell
+              colorBorder: "transparent"
+              colorBorderHover: "transparent"
               onClicked: NosdCore.call("network.disconnect", {
                                             ssid: ssid
                                           })

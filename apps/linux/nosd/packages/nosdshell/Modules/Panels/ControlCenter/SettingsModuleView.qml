@@ -131,21 +131,23 @@ Item {
     _popAllPages();
     root._loadedMap = ({});
     root._pendingSnap = null;
+    root._neighborsRequested = false;
     snapQuietTimer.stop();
+    idleFillTimer.stop();
     const i = moduleIndex(module);
-    if (i >= 0) {
+    if (i >= 0)
       _ensureLoaded(i);
-      idleFillTimer.start();
-    }
   }
 
   implicitWidth: Style.settingsRailWidth + root.contentWidth
   implicitHeight: sectionsColumn.implicitHeight
 
-  // ---- staged tab loading (DESIGN §3.5.3 perf): the target module and its
-  // neighbours load at once, the rest fills in on idle outward from the
-  // target (below-first: loading above the viewport shifts content down);
-  // unloaded tabs keep an estimated-height placeholder so headers stay put.
+  // ---- staged tab loading (DESIGN §3.5.3 perf): the target module loads
+  // first, then its neighbours, and only then does the rest fill in on idle
+  // outward from the target (below-first: loading above the viewport shifts
+  // content down); unloaded tabs keep an estimated-height placeholder so
+  // headers stay put.
+  property bool _neighborsRequested: false
   property var _loadedMap: ({})
   property double _openStamp: 0
   property int _targetSec: -1
@@ -160,7 +162,7 @@ Item {
   }
 
   function _markLoaded(idx) {
-    if (root._loadedMap[idx] === true)
+    if (idx < 0 || idx >= modules.length || root._loadedMap[idx] === true)
       return;
     const m = Object.assign({}, root._loadedMap);
     m[idx] = true;
@@ -168,11 +170,23 @@ Item {
   }
 
   function _ensureLoaded(idx) {
-    for (var k = idx - 1; k <= idx + 1; k++) {
-      if (k >= 0 && k < modules.length)
-        _markLoaded(k);
-    }
+    _markLoaded(idx);
     _rebuildFillQueue(idx);
+  }
+
+  function _sectionReady(idx) {
+    if (idx < 0 || idx >= modules.length)
+      return true;
+    const t = sectionsRepeater.itemAt(idx);
+    return !!(t && t.tabsReady && t.tabsReady());
+  }
+
+  function _hasUnloaded() {
+    for (var i = 0; i < modules.length; i++) {
+      if (root._loadedMap[i] !== true)
+        return true;
+    }
+    return false;
   }
 
   // Order module indices by distance from the navigation target so the
@@ -198,6 +212,14 @@ Item {
   }
 
   function _fillNext() {
+    // Keep only one background module incubating at a time. Marking every
+    // module in quick succession used to fill the async Loader queue; a
+    // later navigation target that was already active then sat behind the
+    // whole backlog for seconds.
+    for (var a = 0; a < modules.length; a++) {
+      if (root._loadedMap[a] === true && !_sectionReady(a))
+        return;
+    }
     const q = root._fillQueue;
     for (var k = 0; k < q.length; k++) {
       const qi = q[k];
@@ -387,11 +409,30 @@ Item {
   // Flickable clamps contentY down) must still find the target waiting.
   function _onTabLoaded(secIdx) {
     // Open-latency probe, independent of the re-snap lifecycle.
-    if (secIdx === root._targetSec && !root._snapLogged) {
-      const t = sectionsRepeater.itemAt(secIdx);
-      if (t && t.tabsReady && t.tabsReady()) {
+    if (root._targetSec >= 0 && Math.abs(secIdx - root._targetSec) <= 1) {
+      const targetReady = _sectionReady(root._targetSec);
+      if (secIdx === root._targetSec && targetReady && !root._snapLogged) {
         root._snapLogged = true;
         Logger.i("SettingsModule", "all-settings open: target ready in", (Date.now() - root._openStamp) + "ms");
+      }
+      // Only pad the remaining modules once the target is usable: Qt runs
+      // asynchronous Loader incubators LIFO, so starting the idle fill first
+      // made the target (activated earliest) instantiate last.
+      if (targetReady) {
+        if (!root._neighborsRequested) {
+          root._neighborsRequested = true;
+          _markLoaded(root._targetSec - 1);
+          _markLoaded(root._targetSec + 1);
+        }
+        let neighborsReady = true;
+        for (let k = root._targetSec - 1; k <= root._targetSec + 1; k++) {
+          if (k >= 0 && k < modules.length && !_sectionReady(k)) {
+            neighborsReady = false;
+            break;
+          }
+        }
+        if (neighborsReady && !idleFillTimer.running && root._hasUnloaded())
+          idleFillTimer.start();
       }
     }
     const snap = root._pendingSnap;
@@ -457,9 +498,10 @@ Item {
     root._openStamp = Date.now();
     root._snapLogged = false;
     root._targetSec = idx;
+    root._neighborsRequested = false;
     module = modules[idx];
+    idleFillTimer.stop();
     _ensureLoaded(idx);
-    idleFillTimer.start();
     snapQuietTimer.start();
     Qt.callLater(() => _scrollToSection(idx, subTab, inner, animated !== false));
   }
@@ -1070,6 +1112,7 @@ Item {
                           if (readyConn.target && readyConn.target.initialized) {
                             tabSlot._contentReady = true;
                             readyConn.enabled = false;
+                            root._onTabLoaded(sectionIndex);
                           }
                         }
                       }
@@ -1357,13 +1400,7 @@ Item {
     }
   }
 
-  // Keep-alive panels preload this view while hidden (SmartPanel
-  // contentLoader): start the staged tab fill at creation too, so the first
-  // open lands on settled rows instead of a 3 s placeholder sweep.
-  Component.onCompleted: {
-    if (module === null && modules.length > 0) {
-      _ensureLoaded(0);
-      idleFillTimer.start();
-    }
-  }
+  // No creation-time preload: opening the control center home page must not
+  // instantiate every settings tab behind the scenes. openModuleAt loads the
+  // target; _onTabLoaded then pulls in its neighbours and starts the idle fill.
 }

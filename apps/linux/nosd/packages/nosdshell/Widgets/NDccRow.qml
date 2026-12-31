@@ -151,8 +151,13 @@ Rectangle {
   property bool _autoIsFirst: true
   property bool _autoIsLast: true
 
-  readonly property var _siblings: parent ? parent.children : null
+  // Plain rows never draw group corners (headRow/tailRow force false), so
+  // they skip the sibling bookkeeping entirely. Large flat lists (Wi-Fi,
+  // Bluetooth) otherwise paid O(n^2) scans and deferred callbacks on open.
+  readonly property var _siblings: root.plain ? null : (parent ? parent.children : null)
   readonly property int _index: {
+    if (root.plain)
+      return -1;
     const kids = root._siblings;
     if (!kids)
       return -1;
@@ -163,36 +168,50 @@ Rectangle {
     return -1;
   }
 
-  // Reads every sibling's visibility so a hidden/shown row refires the scan —
-  // _siblings alone only changes on reparent, not on visible toggles.
-  readonly property int _visTick: {
+  // Reads every sibling's visible/isDccRow state so a hidden/shown/plain row
+  // refires the scan — _siblings alone only changes on reparent. The string
+  // keeps every bit distinct (no hash collisions), and including isDccRow
+  // also covers async incubation: a sibling created with a default plain
+  // value notifies here when its real binding evaluates, so earlier rows
+  // self-heal without an O(n^2) completion callback storm.
+  readonly property string _visSig: {
+    if (root.plain)
+      return "";
     const kids = root._siblings;
     if (!kids)
-      return 0;
-    let h = 0;
-    for (let i = 0; i < kids.length; i++)
-      if (kids[i])
-        h += (kids[i].visible !== false) ? (i + 1) : 0;
-    return h;
+      return "";
+    let sig = "";
+    for (let i = 0; i < kids.length; i++) {
+      const sibling = kids[i];
+      if (!sibling) {
+        sig += "-;";
+        continue;
+      }
+      sig += (sibling.visible !== false ? "v" : "h") + (sibling.isDccRow === true ? "r" : "p") + ";";
+    }
+    return sig;
   }
 
-  on_SiblingsChanged: Qt.callLater(_updateHeadTail)
-  on_VisTickChanged: Qt.callLater(_updateHeadTail)
+  on_SiblingsChanged: {
+    if (!root.plain)
+      Qt.callLater(_updateHeadTail);
+  }
+  on_VisSigChanged: {
+    if (!root.plain)
+      Qt.callLater(_updateHeadTail);
+  }
   Component.onCompleted: {
+    if (root.plain)
+      return;
     Qt.callLater(_updateHeadTail);
-    // A newly completed row means earlier scans may have read this row
-    // half-built; settle the whole run now that everyone can be trusted.
-    const kids = root._siblings;
-    if (kids) {
-      for (let i = 0; i < kids.length; i++) {
-        const s = kids[i];
-        if (s && s !== root && typeof s._updateHeadTail === "function")
-          Qt.callLater(s._updateHeadTail);
-      }
-    }
   }
 
   function _updateHeadTail() {
+    if (root.plain) {
+      _autoIsFirst = true;
+      _autoIsLast = true;
+      return;
+    }
     const kids = root._siblings;
     const idx = root._index;
     if (!kids || idx < 0) {
