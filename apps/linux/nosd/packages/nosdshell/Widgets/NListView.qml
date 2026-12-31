@@ -250,6 +250,16 @@ Item {
   implicitWidth: Style.viewImplicitSize
   implicitHeight: Style.viewImplicitSize
 
+  // 视图可能在弹窗卸载时继续调整大小。由外层组件持有连接，
+  // 避免内部视图在外层上下文释放后再调用滚动函数。
+  Connections {
+    target: listView
+    function onContentHeightChanged() { root._wheelTargetY = root.clampScrollY(root._wheelTargetY); }
+    function onHeightChanged() { root._wheelTargetY = root.clampScrollY(root._wheelTargetY); }
+    function onContentWidthChanged() { root._wheelTargetX = root.clampScrollX(root._wheelTargetX); }
+    function onWidthChanged() { root._wheelTargetX = root.clampScrollX(root._wheelTargetX); }
+  }
+
   Component.onCompleted: {
     _wheelTargetY = listView.contentY;
     _wheelTargetX = listView.contentX;
@@ -313,11 +323,6 @@ Item {
         root._wheelTargetX = contentX;
       }
     }
-
-    onContentHeightChanged: root._wheelTargetY = root.clampScrollY(root._wheelTargetY)
-    onHeightChanged: root._wheelTargetY = root.clampScrollY(root._wheelTargetY)
-    onContentWidthChanged: root._wheelTargetX = root.clampScrollX(root._wheelTargetX)
-    onWidthChanged: root._wheelTargetX = root.clampScrollX(root._wheelTargetX)
 
     ScrollBar.vertical: ScrollBar {
       parent: root
