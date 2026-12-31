@@ -270,6 +270,10 @@ PanelWindow {
               width: Style.setupLogoSize
               height: Style.setupLogoSize
               source: Qt.resolvedUrl(Quickshell.shellDir + "/Assets/nosdshell.svg")
+              sourceSize: {
+                const px = Math.ceil(Style.setupLogoSize * (Screen.devicePixelRatio || 1));
+                return Qt.size(px, px);
+              }
               fillMode: Image.PreserveAspectFit
               smooth: true
 

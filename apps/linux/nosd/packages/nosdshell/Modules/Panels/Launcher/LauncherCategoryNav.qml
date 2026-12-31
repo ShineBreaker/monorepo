@@ -116,6 +116,10 @@ Item {
         smooth: true
         asynchronous: true
         cache: true
+        sourceSize: {
+          const dpr = Screen.devicePixelRatio || 1;
+          return Qt.size(Math.ceil(width * dpr), Math.ceil(height * dpr));
+        }
         source: {
           const name = root.categoryIcons[modelData] || "others";
           const state = isCurrent ? "active" : (navItemMouseArea.containsMouse ? "hover" : "normal");

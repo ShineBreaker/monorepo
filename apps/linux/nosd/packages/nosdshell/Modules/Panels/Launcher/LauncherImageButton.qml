@@ -57,6 +57,10 @@ Item {
     width: root.iconSize
     height: root.iconSize
     source: root._currentSource
+    sourceSize: {
+      const dpr = Screen.devicePixelRatio || 1;
+      return Qt.size(Math.ceil(width * dpr), Math.ceil(height * dpr));
+    }
     visible: source !== ""
     fillMode: Image.PreserveAspectFit
     smooth: true

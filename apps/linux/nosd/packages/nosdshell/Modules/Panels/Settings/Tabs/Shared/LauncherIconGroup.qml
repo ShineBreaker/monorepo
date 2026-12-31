@@ -64,6 +64,10 @@ NSettingsGroup {
         width: parent.width * 0.62
         height: width
         source: HardwareUi.hostLogoSource(NosdCore.topic("hardware.host").data)
+        sourceSize: {
+          const dpr = Screen.devicePixelRatio || 1;
+          return Qt.size(Math.ceil(width * dpr), Math.ceil(height * dpr));
+        }
         fillMode: Image.PreserveAspectFit
         smooth: true
         asynchronous: true

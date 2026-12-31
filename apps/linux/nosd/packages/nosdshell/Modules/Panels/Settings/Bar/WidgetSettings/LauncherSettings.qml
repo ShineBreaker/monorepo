@@ -80,6 +80,10 @@ ColumnLayout {
       Layout.alignment: Qt.AlignVCenter
       radius: Math.min(Style.radiusWindow, Layout.preferredWidth / 2)
       imagePath: valueCustomIconPath
+      sourceSize: {
+        const px = Math.ceil(Style.fontSizeXL * 2 * (Screen.devicePixelRatio || 1));
+        return Qt.size(px, px);
+      }
       symbolicColor: Colors.onShell
       visible: valueCustomIconPath !== "" && !valueUseDistroLogo
     }

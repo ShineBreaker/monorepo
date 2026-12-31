@@ -47,6 +47,10 @@ ColumnLayout {
       anchors.fill: parent
       visible: previewCachedPath !== ""
       imagePath: previewCachedPath
+      sourceSize: {
+        const dpr = Screen.devicePixelRatio || 1;
+        return Qt.size(Math.max(1, Math.ceil(width * dpr)), Math.max(1, Math.ceil(height * dpr)));
+      }
       radius: Style.radiusWindow
       borderColor: previewCachedPath !== "" ? Colors.mPrimary : Colors.mOutline
       borderWidth: previewCachedPath !== "" ? 2 : 1
@@ -149,7 +153,10 @@ ColumnLayout {
         readonly property int baseHeight: galleryGrid.thumbHeight
         readonly property int thumbRadius: Style.radiusPopup
         property string cachedPath: ""
-        readonly property size decodeSize: cachedPath !== "" && cachedPath !== modelData ? Qt.size(baseHeight, baseHeight) : Qt.size(0, 0)
+        readonly property size decodeSize: {
+          const px = Math.ceil(baseHeight * (Screen.devicePixelRatio || 1));
+          return Qt.size(px, px);
+        }
 
         width: baseWidth
         height: galleryGrid.height

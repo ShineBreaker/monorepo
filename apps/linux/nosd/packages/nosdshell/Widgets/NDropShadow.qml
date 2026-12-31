@@ -76,9 +76,19 @@ Item {
   onSourceChanged: _checkSourcePlacement()
   Component.onCompleted: _checkSourcePlacement()
 
-  // Gate on the internals, not on `visible`: callers bind visible
-  // themselves (e.g. DesktopMediaPlayer hides it while scaling).
-  readonly property bool _active: Settings.data.general.enableShadows && !PerformanceModeState.performanceMode && !_insideSource && !!source
+  // Gate on the internals plus effective visibility: callers bind `visible`
+  // themselves (e.g. DesktopMediaPlayer hides it while scaling), and a shadow
+  // whose source or outer container is invisible/zero-sized must not keep an
+  // idle full-screen FBO alive.
+  function _visibleInTree(item) {
+    for (var p = item; p; p = p.parent) {
+      if (p.visible === false)
+        return false;
+    }
+    return true;
+  }
+
+  readonly property bool _active: Settings.data.general.enableShadows && !PerformanceModeState.performanceMode && !_insideSource && !!source && source.width > 0 && source.height > 0 && _visibleInTree(source) && _visibleInTree(root)
 
   ShaderEffectSource {
     id: padded

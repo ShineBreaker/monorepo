@@ -77,7 +77,7 @@ Item {
     antialiasing: true
     visible: source !== "" && !usePreBlurred
 
-    readonly property bool usePreBlurred: preBlurAvailable && Settings.data.general.enableBlurBehind && !PerformanceModeState.performanceMode
+    readonly property bool usePreBlurred: root.resolvedBlurredPath !== "" && preBlurAvailable && Settings.data.general.enableBlurBehind && !PerformanceModeState.performanceMode
 
     layer.enabled: visible && Settings.data.general.enableBlurBehind && !PerformanceModeState.performanceMode
     layer.smooth: false
@@ -94,6 +94,7 @@ Item {
     anchors.fill: parent
     fillMode: Image.PreserveAspectCrop
     source: liveImage.usePreBlurred ? root.resolvedBlurredPath : ""
+    sourceSize: ImagingUi.wallpaperDecodeSize(screen.name, width, height)
     cache: false
     asynchronous: true
     smooth: true

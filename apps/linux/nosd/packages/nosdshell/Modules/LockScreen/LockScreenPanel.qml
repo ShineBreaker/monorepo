@@ -141,6 +141,10 @@ Item {
           Layout.bottomMargin: Style.lockNameGap
           radius: width / 2
           imagePath: Settings.preprocessPath(Settings.data.general.avatarImage)
+          sourceSize: {
+            const px = Math.ceil(Style.lockAvatarSize * (Screen.devicePixelRatio || 1));
+            return Qt.size(px, px);
+          }
           fallbackImagePath: Settings.ddeDefaultAvatar
           fallbackIcon: "person"
           fallbackIconSize: Math.round(Style.fontSizeXXXL * Style.uiScaleRatio)

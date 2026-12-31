@@ -48,11 +48,21 @@ Item {
 
     // When not using separate bar opacity, use unified approach (original behavior)
     Item {
+      id: unifiedLayer
       anchors.fill: parent
       visible: !Settings.data.bar.useSeparateOpacity && !root.efficientMode
 
-      // Enable layer caching to prevent continuous re-rendering
-      layer.enabled: true
+      // Only paint when this branch really has something on screen: the
+      // status bar (including its auto-hide fade-out tail) or a panel slot.
+      // Otherwise the layer kept a full-screen FBO alive per screen even in
+      // fashion mode where the status bar is disabled.
+      readonly property bool hasActiveContent: visible && (_barNeedsPaint || unifiedSlot0.assignedPanel !== null || unifiedSlot1.assignedPanel !== null)
+      readonly property bool _barNeedsPaint: root.bar !== null && root.windowRoot && root.windowRoot.barShouldShow && (!root.bar.effectivelyHidden || unifiedBarBackground.opacityFactor > 0)
+
+      // Enable layer caching only while there is content and group opacity is
+      // actually needed (opacity >= 0.999 renders the shape directly; the
+      // shadow samples the shape, not this wrapper).
+      layer.enabled: hasActiveContent && opacity < 0.999
       opacity: Style.effectivePanelOpacity
 
       Shape {
@@ -65,7 +75,7 @@ Item {
         // synchronous update as the panel hide — an asynchronous Shape can
         // otherwise keep compositing its last tessellated geometry (a ghost
         // rect) until a frame the render loop may starve on arrives.
-        visible: root.bar !== null || unifiedSlot0.assignedPanel !== null || unifiedSlot1.assignedPanel !== null
+        visible: unifiedLayer.hasActiveContent
 
         Component.onCompleted: {
           Logger.d("AllBackgrounds", "AllBackgrounds initialized");
@@ -75,6 +85,7 @@ Item {
         *  Bar
         */
         BarBackground {
+          id: unifiedBarBackground
           bar: root.bar
           shapeContainer: unifiedBackgroundsShape
           windowRoot: root.windowRoot
@@ -117,6 +128,7 @@ Item {
       NDropShadow {
         anchors.fill: parent
         source: unifiedBackgroundsShape
+        visible: unifiedLayer.hasActiveContent
 
         readonly property var shadow: {
           var p = PanelService.backgroundSlotAssignments[0];
@@ -131,23 +143,27 @@ Item {
 
     // When using separate bar opacity (or efficient mode), separate the rendering
     Item {
+      id: separateLayer
       anchors.fill: parent
       visible: Settings.data.bar.useSeparateOpacity || root.efficientMode
 
       // Panel backgrounds with panel opacity
       Item {
+        id: panelLayer
         anchors.fill: parent
         // Gate on the slots so an emptied panel background stops painting
         // (shape and shadow together) with the same synchronous update as
         // the panel hide — see the arrow-popup branch note below.
         visible: panelSlot0.assignedPanel !== null || panelSlot1.assignedPanel !== null
+        readonly property bool hasActiveContent: separateLayer.visible && visible
 
-        layer.enabled: true
+        layer.enabled: hasActiveContent && opacity < 0.999
         opacity: Style.effectivePanelOpacity
 
         Shape {
           id: panelBackgroundsShape
           anchors.fill: parent
+          visible: panelLayer.hasActiveContent
           preferredRendererType: Shape.CurveRenderer
           asynchronous: true
           enabled: false
@@ -189,6 +205,7 @@ Item {
         NDropShadow {
           anchors.fill: parent
           source: panelBackgroundsShape
+          visible: panelLayer.hasActiveContent
 
           readonly property var shadow: {
             var p = PanelService.backgroundSlotAssignments[0];
@@ -203,19 +220,27 @@ Item {
 
       // Bar background with separate opacity
       Item {
+        id: barLayer
         anchors.fill: parent
+        // Efficient mode slides the placeholder off-screen; non-efficient
+        // auto-hide fades its path alpha, so keep painting through the fade.
+        readonly property bool hasActiveContent: separateLayer.visible && root.bar !== null && root.windowRoot && root.windowRoot.barShouldShow && (root.efficientMode ? (root.bar.x + root.bar.width > 0 && root.bar.x < root.width && root.bar.y + root.bar.height > 0 && root.bar.y < root.height) : (!root.bar.effectivelyHidden || separateBarBackground.opacityFactor > 0))
 
-        layer.enabled: true
+        // Efficient mode has opacity 1 and no shadow, so the full-screen
+        // layer is pure waste there; skip it when opacity is already 1 too.
+        layer.enabled: hasActiveContent && !root.efficientMode && opacity < 0.999
         opacity: root.efficientMode ? 1.0 : Style.effectiveBarOpacity
 
         Shape {
           id: barBackgroundShape
           anchors.fill: parent
+          visible: barLayer.hasActiveContent
           preferredRendererType: Shape.CurveRenderer
           asynchronous: true
           enabled: false
 
           BarBackground {
+            id: separateBarBackground
             bar: root.bar
             shapeContainer: barBackgroundShape
             windowRoot: root.windowRoot
@@ -227,7 +252,7 @@ Item {
         NDropShadow {
           anchors.fill: parent
           source: barBackgroundShape
-          visible: !root.efficientMode
+          visible: barLayer.hasActiveContent && !root.efficientMode
         }
       }
     }
@@ -237,11 +262,13 @@ Item {
     // layer — same treatment as the efficient-mode bar, otherwise the alpha
     // would be multiplied twice.
     Item {
+      id: ownAlphaLayer
       anchors.fill: parent
       visible: ownAlphaSlot0.assignedPanel !== null || ownAlphaSlot1.assignedPanel !== null
 
       Shape {
         id: ownAlphaPanelShape
+        visible: ownAlphaLayer.visible
         objectName: "ownAlphaPanelShape"
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
@@ -274,6 +301,7 @@ Item {
       NDropShadow {
         anchors.fill: parent
         source: ownAlphaPanelShape
+        visible: ownAlphaLayer.visible
 
         readonly property var shadow: {
           var p = PanelService.backgroundSlotAssignments[0];
@@ -290,6 +318,7 @@ Item {
     // panel-opacity layer so the popupShell alpha is not multiplied by
     // Style.effectivePanelOpacity, with their own shadowPopup shadow.
     Item {
+      id: arrowPopupLayer
       anchors.fill: parent
       // When the last slot detaches, hide the whole branch synchronously
       // with the panel hide. Without the gate, the asynchronous Shape can
@@ -305,6 +334,7 @@ Item {
       Item {
         id: arrowPopupShape
         anchors.fill: parent
+        visible: arrowPopupLayer.visible
 
         Shape {
           anchors.fill: parent
@@ -375,6 +405,7 @@ Item {
         anchors.fill: parent
         source: arrowPopupShape
         shadow: Style.shadowPopup
+        visible: arrowPopupLayer.visible
       }
     }
   }

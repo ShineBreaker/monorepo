@@ -105,7 +105,7 @@ Loader {
         cache: false
         asynchronous: true
 
-        layer.enabled: Settings.data.wallpaper.overviewBlur > 0 && !PerformanceModeState.performanceMode
+        layer.enabled: panelWindow.visible && visible && Settings.data.wallpaper.overviewBlur > 0 && !PerformanceModeState.performanceMode
         layer.smooth: false
         layer.effect: MultiEffect {
           blurEnabled: true

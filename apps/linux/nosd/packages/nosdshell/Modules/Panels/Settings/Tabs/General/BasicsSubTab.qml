@@ -99,6 +99,10 @@ ColumnLayout {
         Layout.preferredHeight: width
         radius: width / 2
         imagePath: Settings.preprocessPath(Settings.data.general.avatarImage)
+        sourceSize: {
+          const px = Math.ceil(56 * Style.uiScaleRatio * (Screen.devicePixelRatio || 1));
+          return Qt.size(px, px);
+        }
         fallbackIcon: "person"
         borderColor: Colors.accent
         borderWidth: Style.borderM

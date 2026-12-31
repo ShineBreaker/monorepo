@@ -720,6 +720,10 @@ Item {
                   Layout.alignment: Qt.AlignTop
                   radius: Math.min(Style.radiusRow, width / 2)
                   imagePath: entry ? (entry.cachedImage || entry.originalImage || "") : ""
+                  sourceSize: {
+                    const px = Math.ceil(delegateItem.iconSize * (Screen.devicePixelRatio || 1));
+                    return Qt.size(px, px);
+                  }
                   symbolicColor: Colors.onShell
                   borderColor: "transparent"
                   borderWidth: 0

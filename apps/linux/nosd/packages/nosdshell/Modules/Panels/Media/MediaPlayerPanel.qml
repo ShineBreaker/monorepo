@@ -223,6 +223,10 @@ SmartPanel {
               Layout.preferredHeight: Style.mediaPanelArtSize
               radius: Style.radiusItem
               imagePath: MediaService.trackArtUrl
+              sourceSize: {
+                const px = Math.ceil(Style.mediaPanelArtSize * (Screen.devicePixelRatio || 1));
+                return Qt.size(px, px);
+              }
               imageFillMode: Image.PreserveAspectCrop
               fallbackIcon: "disc"
               fallbackIconSize: Style.fontSizeXXXL

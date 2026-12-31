@@ -685,6 +685,10 @@ SmartPanel {
             radius: Style.radiusPopup
             visible: !thumb.isDirectory
             imagePath: thumb.cachedPath
+            sourceSize: {
+              const dpr = Screen.devicePixelRatio || 1;
+              return Qt.size(Math.ceil(Style.wallpaperStripThumbWidth * dpr), Math.ceil(Style.wallpaperStripThumbHeight * dpr));
+            }
           }
 
           NIcon {

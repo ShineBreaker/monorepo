@@ -143,7 +143,7 @@ Item {
     mipmap: false
     antialiasing: true
 
-    layer.enabled: Settings.data.general.lockScreenBlur > 0 && !PerformanceModeState.performanceMode
+    layer.enabled: visible && Settings.data.general.lockScreenBlur > 0 && !PerformanceModeState.performanceMode
     layer.smooth: false
     layer.effect: MultiEffect {
       blurEnabled: true
@@ -166,6 +166,7 @@ Item {
     anchors.fill: parent
     fillMode: Image.PreserveAspectCrop
     source: root.resolvedBlurredPath
+    sourceSize: screen ? ImagingUi.wallpaperDecodeSize(screen.name, width, height) : Qt.size(0, 0)
     cache: false
     asynchronous: true
     smooth: true

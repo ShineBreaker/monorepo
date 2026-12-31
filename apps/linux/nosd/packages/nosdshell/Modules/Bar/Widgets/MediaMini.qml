@@ -299,6 +299,10 @@ Item {
             anchors.margins: showProgressRing ? root.progressWidth * 2 : 0
             radius: width / 2
             imagePath: MediaService.trackArtUrl
+            sourceSize: {
+              const px = Math.ceil(root.artSize * (Screen.devicePixelRatio || 1));
+              return Qt.size(px, px);
+            }
             borderWidth: 0
             imageFillMode: Image.PreserveAspectCrop
           }
@@ -358,6 +362,10 @@ Item {
           anchors.margins: showProgressRing ? root.progressWidth * 2 : 0
           radius: width / 2
           imagePath: MediaService.trackArtUrl
+          sourceSize: {
+            const px = Math.ceil(root.verticalSize * (Screen.devicePixelRatio || 1));
+            return Qt.size(px, px);
+          }
           borderWidth: 0
           imageFillMode: Image.PreserveAspectCrop
         }

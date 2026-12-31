@@ -144,6 +144,10 @@ Item {
         Layout.fillHeight: true
         radius: Style.marginS
         imagePath: previewPanel.imageSource
+        sourceSize: {
+          const dpr = Screen.devicePixelRatio || 1;
+          return Qt.size(Math.max(1, Math.ceil(width * dpr)), Math.max(1, Math.ceil(height * dpr)));
+        }
         imageFillMode: Image.PreserveAspectFit
       }
 

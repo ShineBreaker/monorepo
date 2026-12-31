@@ -38,6 +38,10 @@ NBox {
       Layout.preferredHeight: Math.round(Style.baseWidgetSize * 1.25 * Style.uiScaleRatio)
       radius: Layout.preferredWidth / 2
       imagePath: Settings.preprocessPath(Settings.data.general.avatarImage)
+      sourceSize: {
+        const px = Math.ceil(Math.round(Style.baseWidgetSize * 1.25 * Style.uiScaleRatio) * (Screen.devicePixelRatio || 1));
+        return Qt.size(px, px);
+      }
       fallbackImagePath: Settings.ddeDefaultAvatar
       fallbackIcon: "person"
       borderColor: Colors.mPrimary

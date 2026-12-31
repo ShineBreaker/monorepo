@@ -69,7 +69,7 @@ DraggableDesktopWidget {
     z: 0
     clip: true
     active: needsSpectrum
-    layer.enabled: true
+    layer.enabled: active && root.visible
     layer.smooth: true
     layer.effect: MultiEffect {
       maskEnabled: root.roundedCorners
@@ -197,6 +197,10 @@ DraggableDesktopWidget {
         anchors.fill: parent
         radius: Math.round(Style.radiusPopup * widgetScale)
         imagePath: MediaService.trackArtUrl
+        sourceSize: {
+          const px = Math.ceil(Math.round(48 * widgetScale) * (Screen.devicePixelRatio || 1));
+          return Qt.size(px, px);
+        }
         imageFillMode: Image.PreserveAspectCrop
         fallbackIcon: isPlaying ? "media-pause" : "media-play"
         fallbackIconSize: Math.round(20 * widgetScale)

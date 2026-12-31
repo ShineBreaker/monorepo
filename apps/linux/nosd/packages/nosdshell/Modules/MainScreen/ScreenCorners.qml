@@ -18,8 +18,10 @@ Item {
   Item {
     anchors.fill: parent
 
-    // Cache the Shape to a texture to prevent continuous re-tessellation
-    layer.enabled: true
+    // Cache the Shape only while the corners are actually painted; the
+    // setting disables them by default and an idle full-screen FBO is wasted
+    // GPU memory. The fade-out keeps the layer until the color reaches 0.
+    layer.enabled: root.visible && cornersShape.visible
 
     Shape {
       id: cornersShape
@@ -28,7 +30,7 @@ Item {
       preferredRendererType: Shape.CurveRenderer
       asynchronous: true
       enabled: false // Disable mouse input
-      visible: cornersPath.cornerRadius > 0 && width > 0 && height > 0
+      visible: (cornersPath.shouldShow || cornersPath.fillColor.a > 0) && cornersPath.cornerRadius > 0 && width > 0 && height > 0
 
       ShapePath {
         id: cornersPath

@@ -13,6 +13,15 @@ import qs.Widgets.AudioSpectrum
 NBox {
   id: root
 
+  function _visibleInTree(item) {
+    for (var p = item; p; p = p.parent) {
+      if (p.visible === false)
+        return false;
+    }
+    return true;
+  }
+  readonly property bool _effectivelyVisible: _visibleInTree(root)
+
   // Track whether we have an active media player
   readonly property bool hasActivePlayer: MediaService.currentPlayer && MediaService.canPlay
 
@@ -73,7 +82,7 @@ NBox {
   // Wrapper - rounded rect clipper
   Item {
     anchors.fill: parent
-    layer.enabled: true
+    layer.enabled: root._effectivelyVisible && width > 0 && height > 0
     layer.smooth: true
     layer.effect: MultiEffect {
       maskEnabled: true
@@ -104,7 +113,7 @@ NBox {
       source: MediaService.trackArtUrl || (Settings.data.wallpaper.enabled && !Settings.data.wallpaper.useSolidColor ? root.cachedWallpaper : "")
       sourceSize: Qt.size(dim, dim)
       fillMode: Image.PreserveAspectCrop
-      layer.enabled: true
+      layer.enabled: visible && root._effectivelyVisible
       layer.smooth: true
       layer.effect: MultiEffect {
         blurEnabled: true

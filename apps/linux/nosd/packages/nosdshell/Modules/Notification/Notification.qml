@@ -552,6 +552,10 @@ Variants {
                 height: Style.bubbleIconSize
                 radius: Style.radiusRow
                 imagePath: originalImage || ""
+                sourceSize: {
+                  const px = Math.ceil(Style.bubbleIconSize * (Screen.devicePixelRatio || 1));
+                  return Qt.size(px, px);
+                }
                 symbolicColor: Colors.onTransient
                 borderColor: "transparent"
                 borderWidth: 0
