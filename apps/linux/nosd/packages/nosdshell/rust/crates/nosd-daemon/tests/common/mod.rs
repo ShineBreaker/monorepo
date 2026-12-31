@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use nosd_daemon::hub::{Hub, TopicEvent};
 use nosd_daemon::server::{Server, ServerConfig, ServerHandle};
@@ -26,16 +26,14 @@ pub struct TempDir {
 }
 
 impl TempDir {
-    pub fn new(tag: &str) -> Self {
+    pub fn new(_tag: &str) -> Self {
         // Exclusive create_dir: never reuse or delete a directory another test
         // process may still own (a remove-then-create pair is a TOCTOU race).
         loop {
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|duration| duration.as_nanos())
-                .unwrap_or(0);
+            // Unix socket 路径包含整个临时目录。用进程号和序号缩短目录名；
+            // 碰到旧目录仍由独占创建失败分支换号，绝不复用。
             let path = env::temp_dir().join(format!(
-                "nosd-daemon-test-{tag}-{}-{}-{nanos}",
+                "nd-{:x}-{:x}",
                 std::process::id(),
                 NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
             ));
