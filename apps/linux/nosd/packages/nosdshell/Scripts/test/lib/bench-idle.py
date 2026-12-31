@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """bench.sh 的空闲窗口采样器。
 
-每次调用采样一个正在运行的 shell 及其整个进程树，在 stdout 输出七行
+每次调用采样一个正在运行的 shell 及其整个进程树，在 stdout 输出十行
 key=value 指标（诊断信息写 stderr）。只被动读取 /proc 和 shell 自己的日志，
 采样期间从不触碰 shell 进程。
 
@@ -16,10 +16,22 @@ key=value 指标（诊断信息写 stderr）。只被动读取 /proc 和 shell �
   基线重新开始，不继承旧基线。
 - 缺失或读不到的文件一律省略，绝不记成 0 ns。shell 自己的进程读不到、变成
   僵尸或内存文件消失时，整轮失败，而不是报一个偏低的好看数字。
+- 内存分两组：主进程读数（idle_rss_mb / idle_pss_mb / idle_swap_mb，语义
+  与旧版相同）与整树合计（idle_tree_rss_mb / idle_tree_pss_mb /
+  idle_tree_swap_mb，主进程加全部后代进程）。daemon、helper 这类子进程的
+  内存只体现在整树一组里，只看主进程会把整机占用读低。两组都在窗口结束时
+  各读一次（不是窗口内平均）：每个进程取 status 的 VmRSS/VmSwap 与
+  smaps_rollup 的 Pss（共享页按使用方均摊）。
+- 整树合计只累加三个读数都齐全的进程：某个子进程读不全（典型情况是扫描与
+  读取之间退出）就整条不计入，并把它的 pid 作为诊断写 stderr，绝不拿 0 MB
+  顶替它缺失的那一项。僵尸/死亡进程已释放地址空间，直接跳过，不算缺失。
+  主进程任一读数缺失或消失则整轮失败。
 - 观察边界（所有空闲指标共用）：两次轮询之间启动又退出的线程/进程不可见；
   首次采样之后才被观察到的任务，丢失它启动到首次采样之间的 CPU；两次采样
   之间退出的任务，丢失退出前最后一段区间。child_proc_count 是各采样时刻
-  观测到的最大值（下界），不是精确的 fork 计数。
+  观测到的最大值，是下界而不是 fork 计数：读到 0 不能证明窗口内没有 fork，
+  只能说明每次快照都没撞上。内存是窗口结束时的一次瞬时快照，同样不能用来
+  断言窗口内没有短命子进程。
 - 窗口从基线样本之后开始计时：基线扫描（读取整棵 /proc）的耗时不计入分母，
   而基线样本本身仍参与 samples 与 child_proc_count 的观测。
 - qml_warn_count 统计窗口起止字节偏移之间 shell 日志里完整的 WARN 行（先
@@ -234,6 +246,71 @@ def read_kb(path, key):
     return None
 
 
+def read_pid_mem(proc_root, pid):
+    """读取单个进程的 (rss_mb, pss_mb, swap_mb)；三项里有任何一项读不到返回 None。
+
+    三项要么齐、要么整条作废：RSS 读到而 PSS 读不全时只把 RSS 记进合计，
+    会把整树 PSS 悄悄读低（缺的那项既不是 0 也不该被忽略）。
+    """
+    base = os.path.join(proc_root, str(pid))
+    status = os.path.join(base, "status")
+    rss = read_kb(status, "VmRSS:")
+    swap = read_kb(status, "VmSwap:")
+    pss = read_kb(os.path.join(base, "smaps_rollup"), "Pss:")
+    if rss is None or swap is None or pss is None:
+        return None
+    return rss, pss, swap
+
+
+def read_tree_memory(proc_root, root_pid):
+    """窗口结束时读一次主进程与整棵进程树的内存（MB）。
+
+    返回的 root_* 是主进程自己的读数（与旧版 idle_*_mb 同义），rss/pss/swap
+    是主进程加全部后代进程的合计。主进程读不到直接抛 MeasurementError；
+    子进程读不全则不计入合计，并记进 unmeasured 供 stderr 诊断——缺失读数
+    不会被当成 0 MB。
+    """
+    procs = scan_processes(proc_root)
+    root = procs.get(root_pid)
+    if root is None:
+        raise MeasurementError("在 %s 下读不到 shell pid %d" % (proc_root, root_pid))
+    if root["state"] in DEAD_STATES:
+        raise MeasurementError("shell pid %d 在空闲窗口内退出了" % root_pid)
+    root_mem = read_pid_mem(proc_root, root_pid)
+    if root_mem is None:
+        raise MeasurementError(
+            "shell pid %d 内存读回失败（VmRSS/VmSwap/Pss 读不全）" % root_pid
+        )
+    rss, pss, swap = root_mem
+    children = []
+    unmeasured = []
+    for pid in descendants(procs, root_pid):
+        info = procs.get(pid)
+        if info is None:
+            continue
+        if info["state"] in DEAD_STATES:
+            # 僵尸/死亡进程已经释放地址空间：它的贡献确实是 0，不算缺失读数。
+            continue
+        mem = read_pid_mem(proc_root, pid)
+        if mem is None:
+            unmeasured.append(pid)
+            continue
+        children.append(info["comm"])
+        rss += mem[0]
+        pss += mem[1]
+        swap += mem[2]
+    return {
+        "root_rss": root_mem[0],
+        "root_pss": root_mem[1],
+        "root_swap": root_mem[2],
+        "rss": rss,
+        "pss": pss,
+        "swap": swap,
+        "children": sorted(children),
+        "unmeasured": unmeasured,
+    }
+
+
 def count_warnings(log_path, start_offset, end_offset):
     """统计日志字节区间 [start, end) 内完整的 QML WARN 行数。"""
     if end_offset < start_offset:
@@ -317,29 +394,25 @@ def measure_idle_window(
         raise MeasurementError("无法获取 shell 日志 %s 的大小：%s" % (log_path, exc))
     warns = count_warnings(log_path, log_off, log_end)
 
-    status = os.path.join(proc_root, str(root_pid), "status")
-    smaps = os.path.join(proc_root, str(root_pid), "smaps_rollup")
-    rss = read_kb(status, "VmRSS:")
-    swap = read_kb(status, "VmSwap:")
-    pss = read_kb(smaps, "Pss:")
-    if rss is None or swap is None or pss is None:
-        raise MeasurementError(
-            "shell pid %d 内存读回失败（rss=%s swap=%s pss=%s）"
-            % (root_pid, rss, swap, pss)
-        )
+    mem = read_tree_memory(proc_root, root_pid)
 
     pct = lambda ns: ns / (elapsed * 1e9) * 100.0
     return {
         "idle_cpu_pct": pct(accumulator.main_ns),
         "idle_tree_cpu_pct": pct(accumulator.tree_ns),
-        "idle_rss_mb": rss,
-        "idle_pss_mb": pss,
-        "idle_swap_mb": swap,
+        "idle_rss_mb": mem["root_rss"],
+        "idle_pss_mb": mem["root_pss"],
+        "idle_swap_mb": mem["root_swap"],
+        "idle_tree_rss_mb": mem["rss"],
+        "idle_tree_pss_mb": mem["pss"],
+        "idle_tree_swap_mb": mem["swap"],
         "child_proc_count": max_children,
         "qml_warn_count": warns,
         "samples": samples,
         "poll_interval_s": poll_interval,
         "child_names": child_names,
+        "mem_child_names": mem["children"],
+        "mem_unmeasured_pids": mem["unmeasured"],
     }
 
 
@@ -348,8 +421,11 @@ def format_metrics(result):
         "idle_cpu_pct=%.2f" % result["idle_cpu_pct"],
         "idle_tree_cpu_pct=%.2f" % result["idle_tree_cpu_pct"],
         "idle_rss_mb=%.1f" % result["idle_rss_mb"],
+        "idle_tree_rss_mb=%.1f" % result["idle_tree_rss_mb"],
         "idle_pss_mb=%.1f" % result["idle_pss_mb"],
+        "idle_tree_pss_mb=%.1f" % result["idle_tree_pss_mb"],
         "idle_swap_mb=%.1f" % result["idle_swap_mb"],
+        "idle_tree_swap_mb=%.1f" % result["idle_tree_swap_mb"],
         "child_proc_count=%d" % result["child_proc_count"],
         "qml_warn_count=%d" % result["qml_warn_count"],
     ]
@@ -367,8 +443,17 @@ def main(argv=None):
         print("空闲采样失败：%s" % exc, file=sys.stderr)
         return 1
     print(
-        "空闲窗口内子进程数最大值：%d %s"
+        "空闲窗口内子进程数最大值：%d %s（子进程名是取到最大值那次采样的快照；"
+        "这是采样下界，0 不代表窗口内没有 fork）"
         % (result["child_proc_count"], " ".join(result["child_names"])),
+        file=sys.stderr,
+    )
+    print(
+        "窗口结束时整树内存计入的子进程：%s；读数不全未计入：%s"
+        % (
+            " ".join(result["mem_child_names"]) or "<无>",
+            " ".join(str(pid) for pid in result["mem_unmeasured_pids"]) or "<无>",
+        ),
         file=sys.stderr,
     )
     print(
@@ -378,6 +463,9 @@ def main(argv=None):
         % (result["poll_interval_s"], result["samples"]),
         file=sys.stderr,
     )
+    if result["mem_unmeasured_pids"]:
+        print("整树内存采样不完整，本轮作废", file=sys.stderr)
+        return 1
     for line in format_metrics(result):
         print(line)
     return 0

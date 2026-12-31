@@ -98,15 +98,22 @@ class FakeProcTree:
 
 def build_example_tree(root: Path) -> FakeProcTree:
     """根进程 100（主线程 11 ms，工作线程 29 ms）-> 子进程 200（7 ms）
-    -> 孙进程 300（线程 301 13 ms）：进程树合计 60 ms，主进程 40 ms。"""
+    -> 孙进程 300（线程 301 13 ms）：进程树合计 60 ms，主进程 40 ms。
+
+    内存：主进程 RSS 2048 kB / PSS 1024 kB / Swap 0，子进程 200 为
+    512/256/1024 kB，孙进程 300 为 3072/1536/0 kB——整树合计
+    5632/2816/1024 kB = 5.5/2.75/1.0 MB，只看主进程会漏掉 3.5 MB RSS。"""
     tree = FakeProcTree(str(root))
     tree.add(
         100, 1, "quickshell", 5000,
         {100: 11 * MS, 101: 29 * MS},
         rss_kb=2048, pss_kb=1024,
     )
-    tree.add(200, 100, "helper", 5001, {200: 7 * MS})
-    tree.add(300, 200, "grand", 5002, {300: 0, 301: 13 * MS})
+    tree.add(200, 100, "helper", 5001, {200: 7 * MS}, rss_kb=512, pss_kb=256, swap_kb=1024)
+    tree.add(
+        300, 200, "grand", 5002, {300: 0, 301: 13 * MS},
+        rss_kb=3072, pss_kb=1536,
+    )
     return tree
 
 
@@ -221,6 +228,62 @@ class AccumulatorTests(unittest.TestCase):
             self.assertEqual(acc.tree_ns, 5 * MS)
 
 
+class TreeMemoryTests(unittest.TestCase):
+    """整树内存：只读主进程会漏算 daemon/helper，缺失读数不得当成 0 MB。"""
+
+    def test_tree_memory_sums_root_and_descendants(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = build_example_tree(Path(tmp))
+            mem = BENCH.read_tree_memory(str(tree.root), 100)
+            # 主进程单独的值不变，整树合计把子进程 200 与孙进程 300 算进去。
+            self.assertEqual((mem["root_rss"], mem["root_pss"], mem["root_swap"]), (2.0, 1.0, 0.0))
+            self.assertEqual((mem["rss"], mem["pss"], mem["swap"]), (5.5, 2.75, 1.0))
+            self.assertEqual(sorted(mem["children"]), ["grand", "helper"])
+            self.assertEqual(mem["unmeasured"], [])
+
+    def test_missing_child_reading_is_not_counted_as_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = build_example_tree(Path(tmp))
+            # 只缺 smaps_rollup（PSS 读不到）：整个进程都不计入合计，
+            # 不能拿它的 RSS 顶进去，也不能把 PSS 补成 0。
+            (tree.root / "300" / "smaps_rollup").unlink()
+            mem = BENCH.read_tree_memory(str(tree.root), 100)
+            self.assertEqual((mem["rss"], mem["pss"], mem["swap"]), (2.5, 1.25, 1.0))
+            self.assertEqual(mem["unmeasured"], [300])
+            self.assertEqual(mem["children"], ["helper"])
+
+            # 整个 status 读不到（进程在扫描与读取之间退出）：同样不计入。
+            (tree.root / "200" / "status").unlink()
+            mem = BENCH.read_tree_memory(str(tree.root), 100)
+            self.assertEqual((mem["rss"], mem["pss"], mem["swap"]), (2.0, 1.0, 0.0))
+            self.assertEqual(mem["unmeasured"], [200, 300])
+            self.assertEqual(mem["children"], [])
+
+    def test_zombie_child_contributes_nothing_and_is_not_unmeasured(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = FakeProcTree(tmp)
+            tree.add(100, 1, "quickshell", 5000, {100: 0}, rss_kb=2048, pss_kb=1024)
+            # 僵尸已经释放地址空间：贡献确实是 0，不是缺失读数。
+            tree.add(200, 100, "defunct", 5001, {200: 0}, state="Z")
+            mem = BENCH.read_tree_memory(str(tree.root), 100)
+            self.assertEqual((mem["rss"], mem["pss"], mem["swap"]), (2.0, 1.0, 0.0))
+            self.assertEqual(mem["unmeasured"], [])
+            self.assertEqual(mem["children"], [])
+
+    def test_root_memory_must_be_readable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = build_example_tree(Path(tmp))
+            (tree.root / "100" / "smaps_rollup").unlink()
+            with self.assertRaises(BENCH.MeasurementError):
+                BENCH.read_tree_memory(str(tree.root), 100)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = build_example_tree(Path(tmp))
+            tree.drop_process(100)
+            with self.assertRaises(BENCH.MeasurementError):
+                BENCH.read_tree_memory(str(tree.root), 100)
+
+
 class WarningCountTests(unittest.TestCase):
     def test_sgr_normalization_and_window_edges(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -300,6 +363,9 @@ class MeasureTests(unittest.TestCase):
             self.assertEqual(result["idle_rss_mb"], 2.0)
             self.assertEqual(result["idle_pss_mb"], 1.0)
             self.assertEqual(result["idle_swap_mb"], 0.0)
+            self.assertEqual(result["idle_tree_rss_mb"], 5.5)
+            self.assertEqual(result["idle_tree_pss_mb"], 2.75)
+            self.assertEqual(result["idle_tree_swap_mb"], 1.0)
             self.assertEqual(result["child_proc_count"], 2)
             self.assertEqual(result["qml_warn_count"], 2)
             self.assertEqual(result["samples"], 3)
@@ -309,8 +375,11 @@ class MeasureTests(unittest.TestCase):
                     "idle_cpu_pct=4.00",
                     "idle_tree_cpu_pct=6.00",
                     "idle_rss_mb=2.0",
+                    "idle_tree_rss_mb=5.5",
                     "idle_pss_mb=1.0",
+                    "idle_tree_pss_mb=2.8",
                     "idle_swap_mb=0.0",
+                    "idle_tree_swap_mb=1.0",
                     "child_proc_count=2",
                     "qml_warn_count=2",
                 ],

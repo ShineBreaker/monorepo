@@ -5,6 +5,12 @@
 #   Scripts/test/bench.sh            # run one round, print the metric lines
 #   NOSD_BENCH_DIR=/tmp/x Scripts/test/bench.sh
 #   NOSD_BENCH_IDLE_WINDOW=5 Scripts/test/bench.sh   # idle window seconds
+#   NOSD_BENCH_REPO=/path/to/old-shell-source Scripts/test/bench.sh
+#       # 对照组：种子（settingsVersion）与 `qs -p` 取该目录的 shell 源码，
+#       # 采样器（lib/bench-idle.py）、夹具测试与本脚本的其它辅助仍取本脚本
+#       # 所在仓库，两面口径因此完全一致。旧版布局里的额外二进制
+#       # （tools/*/target/release 之类）由调用者自己加进 PATH；本脚本只按被测
+#       # 仓库里存在与否补 PATH 与 QML_IMPORT_PATH，不猜旧布局。
 #
 # stdout carries EXACTLY the machine-parseable metric lines (written last, from
 # a file, so dbus-activated helper processes that inherit stdout cannot pollute
@@ -15,8 +21,11 @@
 #   metric: idle_cpu_pct = <float>
 #   metric: idle_tree_cpu_pct = <float>
 #   metric: idle_rss_mb = <float>
+#   metric: idle_tree_rss_mb = <float>
 #   metric: idle_pss_mb = <float>
+#   metric: idle_tree_pss_mb = <float>
 #   metric: idle_swap_mb = <float>
+#   metric: idle_tree_swap_mb = <float>
 #   metric: child_proc_count = <int>
 #   metric: qml_warn_count = <int>
 #
@@ -92,10 +101,21 @@
 #                        shell 的真实占用，而不是把每个共享 Qt 页按映射各算
 #                        一次的数字。
 #     idle_swap_mb       窗口结束时主进程的 VmSwap。
+#     idle_tree_rss_mb   窗口结束时 shell 进程树（主进程加全部后代）的 VmRSS
+#     idle_tree_pss_mb   之和 / Pss 之和 / VmSwap 之和，单位与上面三个主进程
+#     idle_tree_swap_mb  指标相同。只看主进程会把 daemon、helper 这类子进程的
+#                        内存漏掉；RSS 会重复计算共享页，PSS 按使用者分摊。
+#                        主进程三个读数（旧指标语义完全不变）之外，每个进程要
+#                        VmRSS、VmSwap、Pss 三项齐全才计入合计：读不全的子进程
+#                        将 pid 写进 stderr 并放弃整轮，不报偏低的合计。
+#                        僵尸已释放地址空间，跳过而非算缺失。内存是窗口结束时
+#                        的一次瞬时快照，和 child_proc_count 一样不能用来断言
+#                        窗口内没有 fork。
 #     child_proc_count   各采样时刻观测到的 shell 存活后代数（不含 shell 自身
 #                        与僵尸，线程不算进程），取采样最大值：循环重启的子进程
 #                        躲不过相邻两次采样，但完全活在两次轮询之间的子进程观测
-#                        不到。它是采样下界，不是 fork 计数。
+#                        不到。它是采样下界，不是 fork 计数：0 只说明每次快照都
+#                        没撞上，不能证明没有 fork。子进程名打在 stderr 上作诊断。
 #     qml_warn_count     窗口起止字节偏移之间 shell 日志里 QML 层发出的完整
 #                        WARN 行：`WARN scene:`、`WARN qml:`（我们的 Logger.w）、
 #                        `WARN: qs:@/qs/…` 和 `WARN: Process failed to start`
@@ -131,7 +151,16 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# 本脚本所在仓库：采样器、夹具测试与 lib/* 始终取这里，对照旧 shell 时两边的
+# 测量口径才是同一套。
+SCRIPT_REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# 被测 shell 源目录：种子（Commons/Settings.qml 的 settingsVersion）与
+# `qs -p` 取它。默认是本仓库，可用 NOSD_BENCH_REPO 指向只读旧 shell 源树。
+REPO="${NOSD_BENCH_REPO:-$SCRIPT_REPO}"
+if [ ! -f "$REPO/Commons/Settings.qml" ]; then
+  echo "refusing to run: 被测 shell 源目录 '$REPO' 里没有 Commons/Settings.qml（NOSD_BENCH_REPO?）" >&2; exit 2
+fi
+REPO="$(cd "$REPO" && pwd)" || exit 2
 WORK="${NOSD_BENCH_DIR:-/tmp/nosd-bench}"
 LOG="$WORK/logs/bench.log"
 METRICS="$WORK/metrics.txt"
@@ -195,8 +224,9 @@ cat > "$INNER" <<'INNEREOF'
 set -uo pipefail
 cd "$WORK"
 
-# 在 guix shell 内部（它会重排 PATH/QML_IMPORT_PATH）优先使用本检出的
-# nosd-daemon 和 bridge 插件，避免测到旧构建的 Guix 包。
+# 在 guix shell 内部（它会重排 PATH/QML_IMPORT_PATH）优先使用被测 shell 检出
+# 的 nosd-daemon 和 bridge 插件，避免测到旧构建的 Guix 包。路径按被测仓库
+# 是否存在来探测；旧布局的 tools/*/target/release 由调用者自己加进 PATH。
 for _b in release debug; do
   if [ -x "$REPO/rust/target/$_b/nosd-daemon" ]; then
     export PATH="$REPO/rust/target/$_b:$PATH"
@@ -209,8 +239,9 @@ fi
 
 # 每轮基准开始前在私有 guix 包环境（nosd_pkg_run）里跑一次采样器夹具测试：
 # 采样逻辑或边界退化时直接失败退出，本轮不产出任何指标行，不依赖人工记忆，
-# 也不改 lint / just 门禁。
-python3 "$REPO/Scripts/test/test-bench-idle.py" >&2 \
+# 也不改 lint / just 门禁。夹具取自本脚本所在仓库（SCRIPT_REPO），不随
+# NOSD_BENCH_REPO 换版本。
+python3 "$SCRIPT_REPO/Scripts/test/test-bench-idle.py" >&2 \
   || { echo "FATAL: bench-idle 采样器夹具测试失败，本轮不产出指标" >&2; exit 1; }
 
 dbus-run-session -- bash <<'DBUSEOF'
@@ -307,7 +338,8 @@ sleep 6
 # spread. Echo whatever the caller set so a comparison run documents itself.
 echo "allocator env: MALLOC_CONF=${MALLOC_CONF:-<unset>} MALLOC_ARENA_MAX=${MALLOC_ARENA_MAX:-<unset>} MALLOC_MMAP_THRESHOLD_=${MALLOC_MMAP_THRESHOLD_:-<unset>}" >&2
 IDLE_WINDOW="${NOSD_BENCH_IDLE_WINDOW:-5}"
-python3 "$REPO/Scripts/test/lib/bench-idle.py" \
+# 采样器同样取自 SCRIPT_REPO：对照组只换被测 shell，不换测量口径。
+python3 "$SCRIPT_REPO/Scripts/test/lib/bench-idle.py" \
   "$QS_PID" "$IDLE_WINDOW" "$LOG" > "$WORK/idle-metrics.txt" \
   || { echo "FATAL: 空闲采样失败" >&2; exit 1; }
 echo "idle window ${IDLE_WINDOW}s: $(tr '\n' ' ' < "$WORK/idle-metrics.txt")" >&2
@@ -383,7 +415,7 @@ echo "panel_toggle samples(ms): $(printf '%s' "$SAMPLES" | tr '\n' ' ')median=$M
 # --- metrics land in a file; the outer script owns stdout --------------------
 # All-or-nothing: an incomplete idle sample aborts the round instead of
 # emitting a partial metric set that a caller could read as a real result.
-[ "$(wc -l < "$WORK/idle-metrics.txt" 2>/dev/null || echo 0)" -eq 7 ] \
+[ "$(wc -l < "$WORK/idle-metrics.txt" 2>/dev/null || echo 0)" -eq 10 ] \
   || { echo "FATAL: idle metrics incomplete — see $WORK/idle-metrics.txt" >&2; exit 1; }
 {
   printf 'metric: startup_ms = %s\nmetric: panel_toggle_ms = %s\n' "$STARTUP_MS" "$MEDIAN"
@@ -396,7 +428,7 @@ DBUSEOF
 INNEREOF
 chmod +x "$INNER"
 
-export WORK REPO LOG METRICS
+export WORK SCRIPT_REPO REPO LOG METRICS
 # stdout is reserved for the metric lines re-emitted below; everything the
 # inner run prints (including dbus-activated helpers) already goes to stderr
 # or log files.
