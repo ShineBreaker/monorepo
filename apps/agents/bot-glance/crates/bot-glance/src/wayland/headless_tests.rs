@@ -71,11 +71,70 @@ fn pet_config() -> Config {
     std::fs::write(root.join("webm/idle.webm"), []).unwrap();
     std::fs::write(
         root.join("config.jsonc"),
-        serde_json::json!({
+        r#"{
+            "whisperPrompt": "persona",
+            "sleepRefuseTexts": ["refuse"],
+            "sleepStartTexts": ["sleep"],
+            "sleepEndTexts": ["wake"],
+            "chatMemoryRounds": 10,
+            "memory": {"provider": "local", "powercontext": {"endpoint": "http://127.0.0.1:9000", "token": "t", "optimizeQuery": false}},
+            "whisperModel": {"provider": "", "model": ""},
+            "chatModel": {"provider": "", "model": ""},
+            "whisperImageEnabled": true,
+            "chatImageEnabled": true,
+            "chatAnimationEnabled": true,
+            "chatImageLimit": 20,
+            "notePanelScale": 1,
+            "memes": {"a": "desc"},
+            "notificationsEnabled": true,
+            "notifyWhenFocused": false,
             "clickSoundEnabled": false,
-            "pets": [{"id":"main","name":"test","display":"desktop","size":240,"fixedEnabled":false}],
-            "animations": {"idle":["idle"],"moves":{"default":{},"actions":[]},"events":{},"categories":[]}
-        }).to_string(),
+            "nameTooltipEnabled": true,
+            "automationSilent": false,
+            "confineToScreen": false,
+            "trayEnabled": true,
+            "environmentCity": "",
+            "revealScheme": "dsh",
+            "voiceEnabled": false,
+            "voiceName": "",
+            "voiceVolume": 1,
+            "voiceWhisperEnabled": false,
+            "voiceTodoEnabled": false,
+            "voiceNotifyEnabled": false,
+            "speechProvider": "dsh",
+            "balanceProvider": "",
+            "workStatusTexts": [["think"], ["do"], ["look"], ["wait"], ["done"], ["error"]],
+            "physics": {
+                "gravity": 1400, "restitution": 0.78, "groundFriction": 2.5,
+                "ceilingBounce": true, "throwPower": 1.0, "petCollision": true,
+                "hapticEnabled": true, "impactAnimEnabled": true, "tiltGravity": true,
+                "shakeThrow": true, "dragSpring": true, "flightTilt": true
+            },
+            "font": {"family": "candy", "size": 21, "followPet": true},
+            "pets": [{
+                "name": "test", "id": "main", "size": 240,
+                "balanceEnabled": false, "whisperEnabled": false,
+                "workStatusEnabled": false, "fixedEnabled": false,
+                "display": "desktop",
+                "position": {"corner": "top-right", "marginX": 24, "marginY": 100}
+            }],
+            "menu": [],
+            "animations": {
+                "idle": ["idle"], "turn": ["idle"], "drag": ["idle"], "clicks": ["idle"],
+                "impacts": ["idle"],
+                "moves": {
+                    "default": {"minDist": 60, "maxDist": 240, "margin": 20, "leadSec": 2, "tailSec": 2},
+                    "actions": []
+                },
+                "categories": [],
+                "events": {
+                    "balance": ["idle"], "whisper": ["idle"],
+                    "workStatus": ["idle"], "sleepTalk": ["idle"]
+                }
+            },
+            "eventsRefreshSec": {"balance": 1800, "whisper": 300, "sleepTalk": 60},
+            "animationWeights": {"idle": 10, "turn": 5, "move": 5}
+        }"#,
     )
     .unwrap();
     let mut config = Config::default();
@@ -507,4 +566,46 @@ async fn bubble_reshown_after_hide_keeps_following_pet() {
         "重显后的气泡应跟随宠物居中：偏差 {}",
         bubble_center_offset(&rt)
     );
+}
+
+#[tokio::test]
+#[ignore = "需要私有双输出 Sway、隔离的 HOME 和运行目录"]
+async fn hidden_bubble_survives_config_reload_without_protocol_error() {
+    let config = pet_config();
+    let mut rt = connect(&config);
+    pump(&mut rt);
+    {
+        let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+            unreachable!()
+        };
+        assert!(world.say("main", "正在处理任务呢".into(), None, Some(200), false));
+    }
+    pump(&mut rt);
+    assert!(pet(&rt).bubble_surface.visible, "气泡应先显示");
+    tick_frames(&mut rt, 100, 8).await;
+    pump(&mut rt);
+    assert!(!pet(&rt).bubble_surface.visible, "短命气泡应已隐藏");
+
+    // 落定后写回位置会触发配置热重载，重装 layer 时不能对已隐藏的气泡裸提交。
+    {
+        let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+            unreachable!()
+        };
+        world.apply_config(&config);
+    }
+    pump(&mut rt);
+    assert!(
+        rt.describe().contains("companion: pet"),
+        "连接断掉会退回无桌宠"
+    );
+    assert!(!pet(&rt).bubble_surface.visible, "隐藏的气泡不应被错误显示");
+    // 重载后气泡仍能按完整 layer 状态重新显示。
+    {
+        let Some(NativeCompanion::Pet(world)) = &mut rt.state.companion else {
+            unreachable!()
+        };
+        assert!(world.say("main", "重载后仍在".into(), None, None, false));
+    }
+    pump(&mut rt);
+    assert!(pet(&rt).bubble_surface.visible, "重载后气泡应能重新显示");
 }

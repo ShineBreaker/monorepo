@@ -19,6 +19,8 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 ### Fixed
 
 - Quick Prompt, Big Bang, toasts and pet context menus now follow the companion layer (`pet.layer` in pet mode, `widget.layer` in badge mode) instead of always using the overlay layer.
+- Keep the desktop pet after a throw lands: the landing position save triggered a config reload, and relaying the unchanged layer onto the hidden bubble committed a layer surface whose cached anchors/size had been reset by unmap, so niri/smithay closed the Wayland connection and left the daemon headless. Layer changes are now skipped when unchanged and deferred to `prepare_present` while the surface is unmapped.
+- Keep re-shown bubbles above windows: niri/smithay resets a layer surface's pending layer to Background on unmap, so the remap after the first hide landed the bubble in the Background layer behind normal windows (the pet stayed on Top). `prepare_present` now re-sends the full layer state including the configured layer before every remap.
 
 ## [1.0.2] - 2026-12-31
 

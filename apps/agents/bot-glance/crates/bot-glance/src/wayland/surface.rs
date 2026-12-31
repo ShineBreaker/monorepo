@@ -23,6 +23,20 @@ fn parse_wl_layer(layer: &str) -> zwlr_layer_shell_v1::Layer {
     }
 }
 
+/// 层变更是否需要立即提交：层未变化时不必提交；未映射表面在 unmap 后协议会清空缓存的
+/// 锚点/尺寸，此时裸提交 `set_layer` 会触发 "width 0 requested without setting left and
+/// right anchors" 并断开整个 Wayland 连接，正确做法是把 layer 留在 pending 状态，
+/// 等 `prepare_present` 连同完整 layer 状态一起提交。
+fn layer_change_needs_commit(
+    current: &str,
+    next: &str,
+    visible: bool,
+    configured: bool,
+    awaiting_configure: bool,
+) -> bool {
+    parse_wl_layer(current) != parse_wl_layer(next) && (visible || configured || awaiting_configure)
+}
+
 /// 重发 layer surface 的完整请求状态。smithay（niri）在 null commit 取消映射后会丢失锚点、
 /// 尺寸与边距等状态：重新映射或改尺寸时只发锚点会得到 width=0 且无左右锚点的协议错误。
 fn request_layer_state(
@@ -334,9 +348,15 @@ impl LayerSurface {
         if !self.configured || size_changed {
             // `zwlr_layer_shell_v1` 要求在 unmap（attach null）后或尺寸变化时先提交空/状态帧
             // 拿到新 `configure` 并 `ack_configure`，才能附加新尺寸缓冲。
+            // 另外 smithay（niri）会在 unmap 时把 layer surface 的 pending 状态整体重置为默认
+            // （layer 回到 Background、锚点/尺寸清空），所以重显时还必须连 layer 一起重发，
+            // 否则气泡重新显示后会落到底层、被普通窗口盖住。
             if !self.awaiting_configure || size_changed || pos_changed {
                 self.configured = false;
                 self.awaiting_configure = true;
+                if self.layer_surface.version() >= 2 {
+                    self.layer_surface.set_layer(parse_wl_layer(&self.layer));
+                }
                 request_layer_state(&self.layer_surface, w, h, left, top);
                 self.surface.commit();
             }
@@ -441,10 +461,23 @@ impl LayerSurface {
     }
 
     pub fn set_layer(&mut self, layer: &str) {
+        let next = parse_wl_layer(layer);
+        if parse_wl_layer(&self.layer) == next {
+            return;
+        }
+        let commit = layer_change_needs_commit(
+            &self.layer,
+            layer,
+            self.visible,
+            self.configured,
+            self.awaiting_configure,
+        );
         self.layer = layer.to_owned();
         if self.layer_surface.version() >= 2 {
-            self.layer_surface.set_layer(parse_wl_layer(layer));
-            self.surface.commit();
+            self.layer_surface.set_layer(next);
+            if commit {
+                self.surface.commit();
+            }
         }
     }
 }
@@ -492,7 +525,7 @@ impl LayerSurfaceEvent {
 
 #[cfg(test)]
 mod tests {
-    use super::configured_size;
+    use super::{configured_size, layer_change_needs_commit};
 
     #[test]
     fn clamped_configure_only_shrinks_buffer_extent_not_requested_size() {
@@ -503,5 +536,25 @@ mod tests {
         // 0 表示由客户端自选尺寸：沿用请求值，与旧行为一致。
         assert_eq!(configured_size(462, 260, 0, 0), (462, 260));
         assert_eq!(configured_size(120, 120, 0, 80), (120, 80));
+    }
+
+    #[test]
+    fn layer_change_only_commits_for_mapped_or_pending_surfaces() {
+        // 层未变化：配置热重载不应产生额外 commit。
+        assert!(!layer_change_needs_commit("top", "top", true, true, true));
+        // 隐藏中的未映射气泡：留待 prepare_present 与完整 layer 状态一起提交。
+        assert!(!layer_change_needs_commit(
+            "top", "overlay", false, false, false
+        ));
+        // 已显示、已 configure 或等待首次 configure 的表面可以立即提交。
+        assert!(layer_change_needs_commit(
+            "top", "overlay", true, false, false
+        ));
+        assert!(layer_change_needs_commit(
+            "top", "overlay", false, true, false
+        ));
+        assert!(layer_change_needs_commit(
+            "top", "overlay", false, false, true
+        ));
     }
 }
