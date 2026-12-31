@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-31
+
 适配 dsh 0.4.0-rc.2：此前兼容区间停在 0.3.x，升到新运行时后整个插件被跳过，健康度摘要、记忆注入、完成信号与写入工具全部静默失效。
 
 ---
