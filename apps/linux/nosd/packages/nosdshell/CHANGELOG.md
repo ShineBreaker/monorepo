@@ -10,7 +10,7 @@
 
 ## [Unreleased]
 
-nosDshell 的运行时内核迁入 Safe Rust：统一守护进程 `nosd-daemon` 经 UDS 承接系统状态采集、搜索、成像、主题渲染与配置迁移，QML 经极薄 Qt6 C++ 桥 `Nosd.Core 1.0` 直连原生状态与列表；同步完成 QML 懒加载、列表虚拟化、FBO 瘦身与第三方插件框架大清洗。隔离无头 Sway（llvmpipe 软件渲染，3 轮中位数）实测空载 CPU 从 1.64% 降到 0.15%，空闲 RSS 从 628.8–659.6 MB 降到 245.2 MB，常驻子进程从 3+ 降到 1。
+nosDshell 现由 Quickshell 和 Safe Rust 守护进程 `nosd-daemon` 协作，借助 Qt6 桥 `Nosd.Core 1.0` 同步状态。支持 Niri 和 Sway，原来的两个随附插件改为内置功能。
 
 ---
 
@@ -19,14 +19,20 @@ nosDshell 的运行时内核迁入 Safe Rust：统一守护进程 `nosd-daemon` 
 - **Safe Rust 内核与 Qt 桥**：新增零依赖 RFC 8949 CBOR 协议库 `nosd-protocol` 与统一守护进程 `nosd-daemon`（13 个原生域 + `nosdctl` 诊断 CLI + `theme`/helper 子命令），全线 `#![forbid(unsafe_code)]`；新增 Qt6 C++20 QML 插件 `Nosd.Core 1.0`（`NosdCore.topic` / `listModel` / `call`），QML 直接绑定原生状态与增量列表模型。
 - **原生系统服务**：Wi-Fi/VPN 改由 NetworkManager D-Bus 原生交互，蓝牙改由 BlueZ D-Bus 原生交互，合成器收敛为 Niri + Sway 原生状态机；系统监控、硬件/电源/存储、日历（EDS/Khal）、天气、字体、通知、剪贴板历史（Wayland data-control）与音频频谱（Pulse）均由 `nosd-daemon` 原生域提供。
 - **成像、搜索与主题**：壁纸索引、缩略图/预模糊缓存、通知图标缓存、应用/设置/Emoji 搜索、配色提取与模板渲染（`theme.render_templates`）全部在 daemon 进程内完成，不再 fork 外部图像/搜索/主题工具。
-- **配置迁移与国际化**：原 QML 设置迁移链（v27–v87）迁至 `rust/crates/nosd-daemon/src/config/migrations.rs`，配置经 daemon 原子落盘并 inotify 热重载；i18n 翻译包由 daemon 提供。
-- **QML 渲染层瘦身**：主屏面板懒加载并在关闭后卸载重型面板；动态列表改用 `ListView` / `GridView` 虚拟化直绑 `NosdListModel`；空闲 FBO 层门控与 `Image.sourceSize` 有界化；`IconsTabler.qml` 从 6,206 行（209 KB）裁剪到 615 行（19 KB），`lint.sh` 覆盖文件从 489+ 降到 414。
+- **配置迁移与国际化**：原 QML 设置迁移链（v27–v87）迁至 `rust/crates/nosd-daemon/src/config/migrations.rs`，配置由 daemon 原子写入并通过 inotify 监听，已加载的兼容版本在断连期间可以本地保存；i18n 翻译包由 daemon 提供。
+- **QML 渲染层瘦身**：主屏面板懒加载并在关闭后卸载重型面板；多处动态列表改用 `ListView` / `GridView`，部分直绑 `NosdListModel`；空闲 FBO 层门控与 `Image.sourceSize` 有界化；`IconsTabler.qml` 从 6,206 行（209 KB）裁剪到 615 行（19 KB），`lint.sh` 覆盖文件从 489+ 降到 414。
+
+### 修复
+
+- 剪贴板历史默认关闭，显式复制不再绕过开关。启动器首次打开前和重连后均同步设置（`47dbef80`）。
+- 迁移失败和未来版本保护原文件；断连保存不会用旧快照覆盖后续修改（`eaaf9426`、`d157cad7`、`6c39ff67`）。
+- Qt 桥先更新列表和标量，再通知任务栏等观察者；重连时接受相同版本号的新快照（`94a37573`）。
+- 回收异步启动的会话命令，报告主题钩子的非零退出状态（`18658f80`）。
 
 ### 性能
 
-- 隔离无头 Sway（llvmpipe 软件渲染；`Scripts/test/bench.sh` 3 轮中位数）：空载 CPU 1.64% → **0.15%**（shell 进程树 0.45%）；空闲 RSS 628.8–659.6 MB → **245.2 MB**（-61% 至 -63%）；空闲 PSS 522.0–552.8 MB → **181.8 MB**（-65% 至 -67%）；空闲 Swap **0.0 MB**；启动耗时 1637 ms → **1323 ms**（-19.2%）；面板开合 234 ms → **216 ms**；常驻子进程 3+ → **1**（仅 `nosd-daemon`，0 后台轮询 fork）；QML 告警数 **0**。
-- `nosd-daemon` 独立资源与延迟（隔离实测）：空载 `VmRSS` **14.7 MiB**（`VmSwap=0`），活跃查询后 **15.8 MiB**；`nosdctl` 端到端中位数（含 1.23 ms CLI 进程启动）：`core.ping` **1.58 ms**、`search.query` **1.67 ms**（净查询+IPC ~0.44 ms）、`sysstat` 首条快照 **1.65 ms**。
-- Guix 闭包（`guix size nosdshell`）：3294.3 MiB / 562 项 → **3177.8 MiB / 535 项**（-116.5 MiB，-27 项），并移除 16 项废弃输入/wrapper `PATH`（含 `nmcli`、`bluetoothctl`、`brightnessctl`、`cava`、`cliphist`、`wl-clipboard`、`convert`、`fc-list`、`elogind-inhibit`、`python3`、`which` 等）。
+- 配置、合成器和订阅监听改为阻塞等待事件；取消周期性的音量查询、媒体选源和回收站命令（`412b9b92`、`e2e9a72a`、`d9c05a25`、`e109be68`、`c0f68196`）。
+- 基准新增进程树内存和同脚本跨检出对照（`7c549267`）。隔离无头 Sway 下整树 RSS 中位数下降 53.7%，启动和启动器切换耗时分别下降 10.3% 和 14.5%。旧版在无系统总线时反复重启网络监控，不能据此推算日常桌面的 CPU 收益。详见[计划复核 §8](../../../../../docs/nosd/shell/plans/rust-core-100x-plan.md)。
 
 ### 移除
 
@@ -38,7 +44,7 @@ nosDshell 的运行时内核迁入 Safe Rust：统一守护进程 `nosd-daemon` 
 
 ### 验证
 
-- Rust workspace `cargo test --offline --locked --workspace` 346 passed / 0 failed / 1 ignored，`cargo clippy --workspace --all-targets -- -D warnings` 0 error / 0 warning；Qt6 桥 CTest 4/4 passed；`Scripts/dev/lint.sh` 414 files / 0 errors；隔离 Sway `verify.sh` 全矩阵 0 FAIL、`motion.sh` 19/19 `monotonic:true`；隔离嵌套 Niri 协议链验证通过（`compositor.state backend="niri"`，`niri msg` fork = 0）；`guix build -L modules nosd-daemon nosd-qml-bridge nosdshell` 全绿。
+- Rust 工作区 360 项通过；默认忽略的 Pulse 握手用例在私有音频服务中单独通过。Qt 桥 CTest 4/4，QML 全量 lint 414 文件、0 错误。修复 Guix 测试环境的桥导入和并发用例互相覆盖配置目录的问题（`7b522912`、`80e3a659`）。
 
 ## [1.8.4] - 2026-12-27
 
