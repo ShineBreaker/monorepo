@@ -242,6 +242,54 @@
       "item": "main",
       "rule": "rust.english",
       "reason": "CLI --version 输出协议行，不是界面文案"
+    },
+    {
+      "file": "src/logging.rs",
+      "item": "write_crash_report_in",
+      "rule": "rust.english",
+      "reason": "崩溃报告文件头与字段只写入状态目录，不是界面文案"
+    },
+    {
+      "file": "src/crash.rs",
+      "item": "write_panic_report",
+      "rule": "rust.english",
+      "reason": "崩溃报告标题只写入状态目录，不是界面文案"
+    },
+    {
+      "file": "src/crash.rs",
+      "item": "panic_details",
+      "rule": "rust.english",
+      "reason": "panic 现场只写入崩溃报告文件，不是界面文案"
+    },
+    {
+      "file": "src/crash.rs",
+      "item": "install_signal_state",
+      "rule": "rust.english",
+      "reason": "信号处理器安装失败诊断只写入日志，不是界面文案"
+    },
+    {
+      "file": "src/crash.rs",
+      "item": "signal_handler",
+      "rule": "rust.english",
+      "reason": "致命信号报告正文只写入崩溃报告文件，不是界面文案"
+    },
+    {
+      "file": "src/crash.rs",
+      "item": "write_signal_header",
+      "rule": "rust.english",
+      "reason": "致命信号报告字段只写入崩溃报告文件，不是界面文案"
+    },
+    {
+      "file": "src/crash.rs",
+      "item": "copy_file_tail",
+      "rule": "rust.english",
+      "reason": "日志缺失占位只写入崩溃报告文件，不是界面文案"
+    },
+    {
+      "file": "src/crash.rs",
+      "item": "write_backtrace",
+      "rule": "rust.english",
+      "reason": "回溯缺失占位只写入崩溃报告文件，不是界面文案"
     }
   ]
 }

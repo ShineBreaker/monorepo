@@ -4,6 +4,10 @@ All notable changes to dsh-glance are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Crash reports for Rust panics and fatal signals (SIGSEGV / SIGBUS / SIGILL / SIGFPE / SIGABRT), and always-on reports for WebKit process termination. Reports include panic backtraces or raw signal backtraces plus `/proc/self/maps`, the environment summary, and redacted recent logs; logs now persist to `dsh-glance.log` with rotation.
+
 ### Fixed
 
 - Disabled `text-autospace` in the WebKit compatibility stylesheet: WebKitGTK 2.50.3 inserts spacing only before CJK glyphs, so CJK–Latin text such as the running timer「2分38秒」rendered as「2 分38 秒」.

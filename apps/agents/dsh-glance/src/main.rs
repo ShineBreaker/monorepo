@@ -2,6 +2,7 @@ pub mod auth;
 pub mod blur;
 pub mod config;
 pub mod connection;
+pub mod crash;
 pub mod debug;
 pub mod dsh_client;
 pub mod dsh_link;
@@ -330,6 +331,7 @@ fn main() -> glib::ExitCode {
     sanitize_guix_locpath();
     debug::init_from_env();
     logging::init();
+    crash::init();
     let config_path = config::config_path().unwrap_or_default();
     let env_lookup = |key: &str| std::env::var(key).ok();
     i18n::set_active(i18n::resolve_process_locale(&env_lookup, &config_path));

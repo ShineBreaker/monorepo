@@ -931,11 +931,12 @@ impl MainWindow {
                     }
                     let _ = writeln!(details, "{}", crate::logging::environment_summary());
                     log::debug!("web process terminated details:\n{details}");
-                    if crate::debug::flags().log {
-                        if let Some(path) =
-                            crate::logging::write_crash_report("web process terminated", &details)
-                        {
+                    match crate::logging::write_crash_report("web process terminated", &details) {
+                        Some(path) => {
                             log::error!("crash report written: {}", path.display());
+                        }
+                        None => {
+                            log::error!("cannot write crash report: state directory unavailable");
                         }
                     }
                     when_page_is_current(&this, &current, |main| {
