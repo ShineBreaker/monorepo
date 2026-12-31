@@ -86,10 +86,13 @@ export class MirrorManager {
     this.disposers.push(this.ctx.on('user-questions/request', (req, next) =>
       this.observeAsk('question', req, next, r => (r?.questions ?? []).map(q => q?.question ?? q?.header ?? '').join(' / ') || 'question'), { prepend: true }))
 
-    // After a reload, mirror sessions that are already running.
+    // After a reload, mirror sessions that are already running. `agents` is not
+    // part of this manager's injected services, so read it through the root
+    // context (a scoped ctx throws on undeclared services).
     const timer = setTimeout(() => {
       try {
-        for (const agent of this.ctx?.agents?.list?.() ?? []) {
+        const agents = this.ctx.get?.('agents')
+        for (const agent of agents?.list?.() ?? []) {
           if (agent?.status === 'running' && !isSubagent(agent)) this.bridgeFor(agent.session.id, agent.session.header?.cwd).launch()
         }
       } catch (error) { this.log(`mirror re-scan: ${error.message}`) }
