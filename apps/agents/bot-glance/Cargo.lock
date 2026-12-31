@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "bot-glance"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "async-channel",
  "base64",
@@ -122,7 +122,7 @@ dependencies = [
 
 [[package]]
 name = "bot-glance-alma-adapter"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "async-channel",
  "bot-glance-backend-api",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "bot-glance-backend-api"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "async-channel",
  "futures-util",
@@ -153,7 +153,7 @@ dependencies = [
 
 [[package]]
 name = "bot-glance-backend-testkit"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "async-channel",
  "bot-glance-backend-api",
@@ -163,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "bot-glance-core"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "async-channel",
  "bot-glance-backend-api",
@@ -179,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "bot-glance-dsh-adapter"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "async-channel",
  "base64",
@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "bot-glance-shared"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "bot-glance-alma-adapter",
  "bot-glance-backend-api",
@@ -218,7 +218,7 @@ dependencies = [
 
 [[package]]
 name = "bot-glance-ui"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "async-channel",
  "bot-glance-alma-adapter",
