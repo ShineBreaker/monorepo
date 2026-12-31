@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-31
+
 修好 0.3.1 的挂载行名：0.3.0 改 npm 包名时漏改 `cordis.patch.yml` 的 `name`，DSH 找不到 `dsh-agenote` 模块，整行无法导入。
 
 ---
