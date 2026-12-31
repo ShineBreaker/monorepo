@@ -67,21 +67,22 @@ Singleton {
       Quickshell.execDetached(cmd);
   }
 
-  Connections {
-    target: NosdHelpers
-    function onHelpersBinChanged() {
-      root.pushSchedulerFlag();
-      root.startPortal();
-      root.pushHooksFlag();
-    }
-  }
-  // NosdHelpers may resolve helpers before this singleton is
-  // instantiated, in which case no change signal fires.
-  Component.onCompleted: {
+  // 探测异步完成后统一同步。若先于本服务完成，则在初始化时补一次。
+  function syncPortal() {
+    if (NosdHelpers.helpersBin === "")
+      return;
     root.pushSchedulerFlag();
     root.startPortal();
     root.pushHooksFlag();
   }
+
+  Connections {
+    target: NosdHelpers
+    function onHelpersBinChanged() {
+      root.syncPortal();
+    }
+  }
+  Component.onCompleted: root.syncPortal()
 
   // The settings toggle reaches the daemon as a flag file — `portal hooks`
   // writes it locally, so it lands even before the daemon starts; the daemon
