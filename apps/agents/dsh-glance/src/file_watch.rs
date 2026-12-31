@@ -139,14 +139,14 @@ mod tests {
 
         retry_bridge_after_credentials(
             Some(&BridgeSnapshot::Failed(LocalizedMessage::new(
-                "wt.toast.status_error",
+                "mw.error.bridge_failed",
             ))),
             &retry,
         );
         assert_eq!(attempted.get(), 1);
         retry_bridge_after_credentials(
             Some(&BridgeSnapshot::NeedsSetup(LocalizedMessage::new(
-                "wt.toast.status_needs_input",
+                "mw.auth.not_found",
             ))),
             &retry,
         );

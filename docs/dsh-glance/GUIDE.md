@@ -24,4 +24,4 @@ dsh-glance dsh://session/<id>    # 打开窗口并直达指定 DSH 会话
 - 粘贴 `dsh web` 输出的启动行（也可由插件自动写入 `~/.config/dsh-glance/launch-url`）；
 - 打开 `~/.config/dsh-glance` 配置目录。
 
-外观（透明度、模糊、主题配色等）在 DSH 通用设置 / DS Bot 外观设置的主题三开关下方「界面样式」中调整，或直接编辑 `~/.config/dsh-glance/config.toml`。
+外观（透明度、模糊、主题配色等）在 DSH 通用设置的主题三开关下方「界面样式」中调整，或直接编辑 `~/.config/dsh-glance/config.toml`。bot 连接与 DS Bot 适配归 `bot-glance`。

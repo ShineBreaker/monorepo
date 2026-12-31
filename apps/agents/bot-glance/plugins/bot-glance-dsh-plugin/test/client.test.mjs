@@ -74,6 +74,7 @@ async function loadPlugin(extraWindow = {}, extras = {}) {
 test('客户端以包名注册，只导出一个无宿主依赖的 web 插件', async () => {
   const { loaded } = await loadPlugin();
   assert.equal(loaded.id, 'bot-glance-dsh-plugin');
+  assert.deepEqual([...loaded.deps], ['./client.dsbot.js'], '声明 DS Bot 外观分块');
   assert.equal(typeof loaded.factory, 'function');
   const plugin = loaded.factory();
   assert.equal(plugin.name, 'bot-glance-dsh-plugin');
@@ -81,14 +82,14 @@ test('客户端以包名注册，只导出一个无宿主依赖的 web 插件', 
   assert.equal(typeof plugin.apply, 'function');
 });
 
-test('普通浏览器（无壳层标记）不注入样式也不安装观察器', async () => {
+test('普通浏览器（无壳层标记）只挂 DS Bot 外观桥接，不注入壳层样式也不装观察器', async () => {
   const fake = fakeDocument();
   const { loaded } = await loadPlugin({}, { document: fake.document });
   const plugin = loaded.factory();
   const cleanups = [];
   plugin.apply({ effect(fn) { cleanups.push(fn); } });
   assert.equal(fake.headNodes.length, 0);
-  assert.equal(cleanups.length, 0);
+  assert.equal(cleanups.length, 1, '只注册外观桥接的清理');
   assert.equal(fake.root.hasAttribute(plugin.PANEL_ATTR), false);
 });
 

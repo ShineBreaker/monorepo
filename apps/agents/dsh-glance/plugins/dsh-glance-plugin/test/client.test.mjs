@@ -5,10 +5,8 @@ import vm from 'node:vm';
 import { THEME_PALETTES, defaultConfig, schemaEntries } from '../lib/schema.js';
 import { messagesFor } from '../lib/i18n.js';
 
-// 宿主先送达入口 deps 里声明的分块，再送达入口；两者都注册到 dsh-glance-plugin 名下。
 async function loadClient(extraGlobals = {}) {
   const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
-  const chunkCode = await readFile(new URL('../lib/client.dsbot.js', import.meta.url), 'utf8');
   const registrations = [];
   const { window: windowExtras = {}, ...globals } = extraGlobals;
   const context = vm.createContext({
@@ -24,12 +22,10 @@ async function loadClient(extraGlobals = {}) {
     URL,
     ...globals,
   });
-  new vm.Script(chunkCode, { filename: 'lib/client.dsbot.js' }).runInContext(context);
   new vm.Script(code, { filename: 'lib/client.js' }).runInContext(context);
-  const chunk = registrations.find(info => info.chunk);
   const loaded = registrations.find(info => !info.chunk);
-  assert.ok(chunk && loaded, '应当注册分块与入口');
-  return { loaded, chunk, context, code };
+  assert.ok(loaded, '应当注册入口');
+  return { loaded, context, code };
 }
 
 function simpleReactStub() {
@@ -41,20 +37,6 @@ function simpleReactStub() {
   };
 }
 
-// DS Bot 分块的替身：只记录主入口下发的东西，大多数用例不关心 DS Bot。
-function dsBotStub() {
-  const calls = { set: [], cleared: 0 };
-  return {
-    calls,
-    setTheme(input) {
-      calls.set.push(input);
-    },
-    clearTheme() {
-      calls.cleared += 1;
-    },
-  };
-}
-
 // DSH 自带菜单组件的替身：Menu 渲染成一个可识别的节点，胶囊按钮原样留在 props.anchor 里。
 function primitivesStub() {
   return {
@@ -63,17 +45,16 @@ function primitivesStub() {
   };
 }
 
-// 宿主模块系统给插件工厂的 require：React、DSH 界面组件包、同包的 DS Bot 分块各给一份。
-function hostRequire(react, primitives = primitivesStub(), dsBot = dsBotStub()) {
+// 宿主模块系统给插件工厂的 require：React 与 DSH 界面组件包。
+function hostRequire(react, primitives = primitivesStub()) {
   const requested = [];
   const require = specifier => {
     requested.push(specifier);
-    if (specifier === './client.dsbot.js') return dsBot;
     if (specifier === '@deepseek-ai/dsh-client-ui-primitives') return primitives;
     assert.equal(specifier, 'react');
     return react;
   };
-  return { require, requested, dsBot };
+  return { require, requested };
 }
 
 function registerPlugin(loaded, react) {
@@ -99,7 +80,7 @@ function registerPlugin(loaded, react) {
   plugin.apply(ctx);
   const iterator = injectedCallback();
   iterator.next();
-  return { plugin, requested, injectedKey, injectedCallback, registration, ctx, dsBot: host.dsBot };
+  return { plugin, requested, injectedKey, injectedCallback, registration, ctx };
 }
 
 // 极简的钩子运行器：每个组件实例（按它在树里的位置）有自己的一组钩子槽位，
@@ -271,29 +252,19 @@ async function waitFor(predicate, label = 'condition') {
   assert.fail(`等待超时：${label}`);
 }
 
-test('入口声明同包分块，工厂导出与「外观」扩展项注册形状符合 DSH 契约', async () => {
-  const { loaded, chunk, code } = await loadClient();
+test('工厂导出与「外观」扩展项注册形状符合 DSH 契约，且不再携带 DS Bot 分块', async () => {
+  const { loaded, code } = await loadClient();
   assert.equal(loaded.id, 'dsh-glance-plugin');
   assert.equal(typeof loaded.factory, 'function');
-  // DS Bot 的适配是 DSH 官方的包内分块：入口声明依赖，分块注册到同一个包名下。
-  assert.deepEqual([...loaded.deps], ['./client.dsbot.js']);
-  assert.equal(chunk.id, 'dsh-glance-plugin');
-  assert.equal(chunk.chunk, 'client.dsbot.js');
-  assert.deepEqual(Object.keys(chunk.factory()).sort(), [
-    'BUILT_IN_THEME_IDS',
-    'HIDE_CSS',
-    'accentInk',
-    'clearTheme',
-    'dsBotThemeCss',
-    'setTheme',
-    'toDsBotTheme',
-  ]);
+  assert.equal(loaded.deps, undefined, '不再声明 DS Bot 分块依赖');
+  assert.equal(code.includes('client.dsbot.js'), false);
+  assert.equal(code.includes('window.dshBot'), false);
 
   const { plugin, requested, injectedKey, injectedCallback, registration } = registerPlugin(
     loaded,
     simpleReactStub(),
   );
-  assert.deepEqual(requested, ['react', './client.dsbot.js']);
+  assert.deepEqual(requested, ['react']);
   assert.equal(plugin.name, 'dsh-glance-plugin');
   assert.deepEqual([...plugin.inject], ['slots', 'theme']);
   assert.equal(typeof plugin.apply, 'function');
@@ -353,69 +324,67 @@ test('apply 预取 /i18n 带语言请求头', async () => {
   assert.equal(calls[0].headers['X-Dsh-Glance-Locale'], 'en-US,zh-CN');
 });
 
-test('加载器给不出同包分块时降级为「DS Bot 不在场」：设置页照常注册、配色照常下发，不抛错', async () => {
-  const { loaded } = await loadClient({
-    document: { baseURI: 'http://example.test/', head: null, getElementById: () => null },
-    navigator: { languages: ['zh-CN'] },
-    setTimeout,
-    clearTimeout,
-    fetch: async () => ({ ok: false, status: 404, json: async () => null }),
+test('配色应用后对外发布外观快照：有效配色发主题名/坡道/双强调色，DSH 默认与卸载时回退', async () => {
+  const events = [];
+  const { loaded, context } = await loadClient({
+    window: {
+      dispatchEvent: event => {
+        events.push(event.detail);
+        return true;
+      },
+    },
+    CustomEvent: class {
+      constructor(type, init) {
+        this.type = type;
+        this.detail = init && init.detail;
+      }
+    },
   });
-  const warnings = [];
-  const originalWarn = console.warn;
-  console.warn = (...args) => warnings.push(args.join(' '));
-  try {
-    for (const chunk of ['throws', undefined, { setTheme: true }]) {
-      const plugin = loaded.factory(specifier => {
-        if (specifier === './client.dsbot.js') {
-          if (chunk === 'throws') throw new Error('no such chunk');
-          return chunk;
-        }
-        return hostRequire(simpleReactStub()).require(specifier);
-      });
-      const overrides = [];
-      const cleanups = [];
-      let registration = null;
-      let injected = null;
-      plugin.apply({
-        theme: {
-          overrideTokens(source, tokens) {
-            overrides.push({ source, tokens });
-            return () => {};
-          },
-        },
-        effect(fn) {
-          cleanups.push(fn());
-        },
-        slots: {
-          inject(_key, callback) {
-            injected = callback;
-            return callback;
-          },
-          register(descriptor) {
-            registration = descriptor;
-            return () => {};
-          },
-        },
-      });
-      injected().next();
-      assert.equal(
-        registration.id,
-        'appearance',
-        `chunk=${JSON.stringify(chunk)}：外观项照常注册`,
-      );
-      plugin.applyTheme({ palette: 'nord', variant: 'base24', custom_colors: '' }, schemaEntries());
-      assert.equal(overrides.length, 1, '配色照常下发');
-      for (const cleanup of cleanups) cleanup();
-    }
-  } finally {
-    console.warn = originalWarn;
-  }
-  assert.equal(warnings.length, 1, '只有抛错那一种情形记一条告警');
-  assert.match(warnings[0], /DS Bot chunk unavailable \(no such chunk\)/);
+  const plugin = loaded.factory(hostRequire(simpleReactStub()).require);
+  const overrides = [];
+  const cleanups = [];
+  plugin.apply({
+    theme: {
+      overrideTokens(source, tokens) {
+        overrides.push({ source, tokens });
+        return () => {};
+      },
+    },
+    effect(fn) {
+      cleanups.push(fn());
+    },
+    slots: {
+      inject(_key, callback) {
+        callback().next();
+        return callback;
+      },
+      register() {
+        return () => {};
+      },
+    },
+  });
+  plugin.applyTheme({ palette: 'nord', variant: 'base24', custom_colors: '' }, schemaEntries());
+  assert.equal(overrides.length, 1, '配色覆盖层照常下发');
+  const published = JSON.parse(JSON.stringify(context.window.__dshGlanceAppearance));
+  assert.equal(published.defaultLook, false);
+  assert.equal(published.name, 'nord');
+  assert.ok(Array.isArray(published.ramp) && published.ramp.length > 0, '发布由暗到亮的灰阶坡道');
+  assert.match(published.accentLight, /^#[0-9a-f]{6}$/i);
+  assert.match(published.accentDark, /^#[0-9a-f]{6}$/i);
+  assert.deepEqual(JSON.parse(JSON.stringify(events.at(-1))), published, '同一次快照同步派发事件');
+
+  plugin.applyTheme({ palette: 'dsh', variant: 'base24', custom_colors: '' }, schemaEntries());
+  assert.deepEqual(JSON.parse(JSON.stringify(context.window.__dshGlanceAppearance)), {
+    defaultLook: true,
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(events.at(-1))), { defaultLook: true });
+
+  for (const cleanup of cleanups) cleanup();
+  assert.equal(context.window.__dshGlanceAppearance, undefined, '卸载时撤掉全局快照');
+  assert.equal(events.at(-1), null, '卸载时通知消费方恢复默认观感');
 });
 
-test('外观项原位扩展 DSH 主题项：保留三个明暗开关，读写主题服务，首子节点留给 DS Bot 隐藏标题', async () => {
+test('外观项原位扩展 DSH 主题项：保留三个明暗开关，读写主题服务，首子节点留给宿主壳层隐藏标题', async () => {
   const messages = messagesFor('zh-CN');
   const fetchStub = async url => {
     if (url.endsWith('/api/dsh-glance/i18n')) {
@@ -703,7 +672,7 @@ test('外观项中性壳、重试加载与外观自动保存', async () => {
 });
 
 // 挂起一个中文设置页：钩子走 createHookHarness，React 经代理转发到同一套钩子实现。
-async function mountZhSettingsPage(fetchStub, dsBot = dsBotStub()) {
+async function mountZhSettingsPage(fetchStub) {
   const { loaded } = await loadClient({
     document: { baseURI: 'http://example.test/', head: null, getElementById: () => null },
     navigator: { languages: ['zh-CN'] },
@@ -720,7 +689,7 @@ async function mountZhSettingsPage(fetchStub, dsBot = dsBotStub()) {
     useCallback: (...args) => harness.ReactImpl.useCallback(...args),
     useRef: (...args) => harness.ReactImpl.useRef(...args),
   };
-  const plugin = loaded.factory(hostRequire(ReactProxy, primitivesStub(), dsBot).require);
+  const plugin = loaded.factory(hostRequire(ReactProxy, primitivesStub()).require);
   plugin.apply({
     slots: {
       inject(_key, callback) {
@@ -840,9 +809,7 @@ test('外观项初始挂载在字典未就绪时只渲染无文字骨架与三�
     useRef: (...args) => activeReactImpl.useRef(...args),
   };
   let captured = null;
-  loaded
-    .factory(specifier => (specifier === './client.dsbot.js' ? dsBotStub() : ReactProxy))
-    .apply({
+  loaded.factory(() => ReactProxy).apply({
       slots: {
         inject(_key, callback) {
           const iterator = callback();

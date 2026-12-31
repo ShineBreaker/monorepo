@@ -2,12 +2,14 @@
   "rustLocalesDir": "src/i18n/locales",
   "rustSourceRoots": ["src"],
   "rustConfig": "src/config.rs",
+  "rustGroups": ["core", "main_window"],
+  "rustGroupPrefix": {
+    "core": null,
+    "main_window": "mw."
+  },
   "pluginDir": "plugins/dsh-glance-plugin/lib",
   "brands": ["dsh-glance", "dsh-glance-plugin"],
   "ownership": {
-    "rawFiles": {
-      "pb": ["src/status.rs", "src/pet_assets.rs", "src/pet.rs"]
-    },
     "normalize": ["^crates\\/dsh-glance-core\\/src\\/", "^crates\\/dsh-glance\\/src\\/"],
     "files": {
       "core": [
@@ -20,25 +22,20 @@
         "src/logging.rs",
         "src/blur.rs",
         "src/blur/wayland.rs",
-        "src/style.rs"
+        "src/style.rs",
+        "src/connection.rs"
       ],
       "mw": [
         "src/onboarding.rs",
         "src/retry.rs",
         "src/auth.rs",
         "src/dsh_client.rs",
-        "src/session_tracker.rs",
-        "src/window_types.rs",
-        "src/main_window_stub.rs"
-      ],
-      "wt": ["src/tray.rs", "src/file_watch.rs", "src/backend_runtime.rs"],
-      "pa": ["src/pet/mod.rs", "src/pet/menu.rs", "src/pet/bubble.rs"]
+        "src/file_watch.rs",
+        "src/window_types.rs"
+      ]
     },
     "prefixes": {
-      "src/main_window/": "mw",
-      "src/widget/": "wt",
-      "src/settings/": "wt",
-      "src/pet/": "pb"
+      "src/main_window/": "mw"
     },
     "default": "core"
   }

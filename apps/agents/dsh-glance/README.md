@@ -4,7 +4,7 @@
 
 - 原生窗口承载 DSH WebUI，支持 Wayland 毛玻璃与主题注入；
 - 注册 `dsh://` 深链（`dsh://open`、`dsh://session/<id>`），由 `bot-glance` 等入口调用；
-- 随包附带纯 JS 的 DSH 设置插件 `dsh-glance-plugin`（并入 DSH/DS Bot 外观设置的外观项、`config.toml` 读写、`launch-url` 同步）；
+- 随包附带纯 JS 的 DSH 设置插件 `dsh-glance-plugin`（并入 DSH 通用设置的外观项、`config.toml` 读写、`launch-url` 同步）；
 - 独立配置命名空间 `~/.config/dsh-glance/`。
 
 ## 文档

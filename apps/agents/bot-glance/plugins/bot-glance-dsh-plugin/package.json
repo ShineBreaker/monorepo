@@ -2,7 +2,7 @@
   "name": "bot-glance-dsh-plugin",
   "version": "1.0.0",
   "license": "SEE LICENSE IN LICENSE",
-  "description": "BOT Glance 的 DSH 插件：DS Bot 设置面板全屏，搜索阶段保留窗口背景",
+  "description": "BOT Glance 的 DSH 插件：DS Bot 主题接管、设置面板全屏与侧栏适配，以及驱动宿主入口",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

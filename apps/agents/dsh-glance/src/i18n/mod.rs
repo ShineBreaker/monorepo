@@ -5,25 +5,16 @@ use std::sync::OnceLock;
 
 use dsh_i18n::{Catalog, CatalogSource};
 
-const ZH_CN_GROUPS: [(&str, &str); 5] = [
+const ZH_CN_GROUPS: [(&str, &str); 2] = [
     ("core", include_str!("locales/zh-CN/core.json")),
     (
         "main_window",
         include_str!("locales/zh-CN/main_window.json"),
     ),
-    (
-        "widget_tray",
-        include_str!("locales/zh-CN/widget_tray.json"),
-    ),
-    ("pet_a", include_str!("locales/zh-CN/pet_a.json")),
-    ("pet_b", include_str!("locales/zh-CN/pet_b.json")),
 ];
-const EN_GROUPS: [(&str, &str); 5] = [
+const EN_GROUPS: [(&str, &str); 2] = [
     ("core", include_str!("locales/en/core.json")),
     ("main_window", include_str!("locales/en/main_window.json")),
-    ("widget_tray", include_str!("locales/en/widget_tray.json")),
-    ("pet_a", include_str!("locales/en/pet_a.json")),
-    ("pet_b", include_str!("locales/en/pet_b.json")),
 ];
 
 /// 环境变量名：按方案覆盖配置里的界面语言。
@@ -174,9 +165,6 @@ mod tests {
         match group {
             "core" => None,
             "main_window" => Some("mw."),
-            "widget_tray" => Some("wt."),
-            "pet_a" => Some("pa."),
-            "pet_b" => Some("pb."),
             other => panic!("unexpected locale group {other}"),
         }
     }

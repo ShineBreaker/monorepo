@@ -55,7 +55,6 @@
   "ui.blur.preview_on": "模糊预览 · {radius}px",
   "ui.blur.radius_label": "模糊程度",
   "ui.blur.radius_note": "拖动即生效（需开启背景模糊）。",
-  "ui.dsbot.managed_note": "颜色由下方「界面样式」的配色方案统一管理",
   "ui.error.field_format": "{field}：{message}",
   "ui.error.invalid_response": "服务器返回了无效响应",
   "ui.error.load_title": "加载配置失败",

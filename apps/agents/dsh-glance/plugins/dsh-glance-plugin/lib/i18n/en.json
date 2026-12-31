@@ -55,7 +55,6 @@
   "ui.blur.preview_on": "Blur preview · {radius}px",
   "ui.blur.radius_label": "Blur intensity",
   "ui.blur.radius_note": "Applies immediately when background blur is enabled.",
-  "ui.dsbot.managed_note": "Colors follow the color scheme in Interface style below",
   "ui.error.field_format": "{field}: {message}",
   "ui.error.invalid_response": "Server returned an invalid response",
   "ui.error.load_title": "Failed to load settings",

@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { schemaEntries } from '../lib/schema.js';
-import { messagesFor } from '../lib/i18n.js';
 
 const RAMP = ['#000000', '#111111', '#222222', '#333333', '#666666', '#999999', '#cccccc', '#ffffff'];
 const NOTE = { text: '颜色说明' };
@@ -280,7 +278,7 @@ test('setTheme：DS Bot 已在场时立即把同一个主题注册到 5 个内�
   );
   assert.deepEqual(new Set(themesOf(hub).map(theme => theme.label)), new Set(['Nord']));
   assert.equal(browser.document.head.children.length, 1);
-  assert.equal(browser.document.head.children[0].attrs['data-plugin-css'], 'dsh-glance-dsbot');
+  assert.equal(browser.document.head.children[0].attrs['data-plugin-css'], 'bot-glance-dsbot');
   assert.equal(browser.document.head.children[0].textContent, dsBot.HIDE_CSS);
   assert.deepEqual(
     browser.observers.map(observer => observer.target),
@@ -338,7 +336,7 @@ test('setTheme：相同的输入不重复注册，输入变了才整批换成新
 });
 
 // 搭出设置弹窗里的外观页：主题区块（里面是主题网格）后面紧跟「颜色」区块。
-function mountAppearancePage(browser) {
+function mountAppearancePage(browser, container = browser.document.body) {
   const dialog = new FakeElement('div');
   dialog.className = 'bt-settings';
   const page = new FakeElement('div');
@@ -363,11 +361,33 @@ function mountAppearancePage(browser) {
   nav.appendChild(item);
   dialog.appendChild(page);
   dialog.appendChild(nav);
-  browser.document.body.appendChild(dialog);
+  container.appendChild(dialog);
   return { dialog, theme, item, label };
 }
 
-const notesIn = browser => browser.document.body.querySelectorAll('[data-dsh-glance-dsbot-note]');
+const notesIn = browser => browser.document.body.querySelectorAll('[data-bot-glance-dsbot-note]');
+
+test('指引：设置壳先在同一个遮罩里显示意图搜索框、随后才换成完整面板时也能插入', async () => {
+  const browser = fakeBrowser();
+  const portal = new FakeElement('div');
+  portal.className = 'bt-ui-dialog-mask';
+  const intent = new FakeElement('div');
+  intent.className = 'bt-ui-dialog bt-intent';
+  portal.appendChild(intent);
+  browser.document.body.appendChild(portal);
+  const { dsBot } = await loadChunk(browser.globals, { dshBot: fakeHub() });
+  dsBot.setTheme(schemeInput());
+  assert.equal(notesIn(browser).length, 0, '意图搜索阶段还没有主题区块');
+  const portalObserver = browser.observers.find(observer => observer.target === portal);
+  assert.ok(portalObserver, '遮罩出现后开始观察它的内部');
+
+  // 同一个遮罩里换成完整设置面板：body 不再新增子节点，只有遮罩内部变化。
+  const page = mountAppearancePage(browser, portal);
+  browser.fire(portal);
+  assert.equal(notesIn(browser).length, 1);
+  assert.equal(notesIn(browser)[0].previousElementSibling, page.theme);
+  assert.ok(browser.observers.some(observer => observer.target === page.dialog));
+});
 
 test('指引：设置弹窗出现后插在「主题」区块后面，只带文案；重复同步不重复插入', async () => {
   const browser = fakeBrowser();
@@ -466,158 +486,180 @@ test('clearTheme：注销全部主题、撤掉样式与指引、停止观察，�
   assert.equal(notesIn(browser).length, 0);
 });
 
-// 主入口 + 真实分块 + 假 DS Bot：校验主入口交给分块的东西。
-async function loadPlugin(browser, { dshBot, withTheme = true } = {}) {
+// bot-glance 主入口 + 真实分块 + 假 DS Bot：外观快照在 dsh-glance 与 DS Bot 之间的桥接。
+async function loadBridge(browser, { dshBot, snapshot } = {}) {
   const entry = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
   const chunk = await readFile(CHUNK_URL, 'utf8');
   const registrations = [];
+  const listeners = new Map();
+  const window = {
+    __ModuleLoader__: {
+      load(info) {
+        registrations.push(info);
+      },
+    },
+  };
+  if (dshBot !== undefined) window.dshBot = dshBot;
+  if (snapshot !== undefined) window.__dshGlanceAppearance = snapshot;
+  window.addEventListener = (type, listener) => {
+    if (!listeners.has(type)) listeners.set(type, []);
+    listeners.get(type).push(listener);
+  };
+  window.removeEventListener = (type, listener) => {
+    const list = listeners.get(type);
+    if (!list) return;
+    const index = list.indexOf(listener);
+    if (index !== -1) list.splice(index, 1);
+  };
+  window.dispatchEvent = event => {
+    for (const listener of [...(listeners.get(event.type) || [])]) listener(event);
+    return true;
+  };
+  window.listenerCount = type => (listeners.get(type) || []).length;
   const context = vm.createContext({
     console,
     URL,
     setTimeout,
     clearTimeout,
     ...browser.globals,
-    window: {
-      ...browser.window,
-      __ModuleLoader__: {
-        load(info) {
-          registrations.push(info);
-        },
-      },
-    },
+    window,
   });
   new vm.Script(chunk, { filename: 'lib/client.dsbot.js' }).runInContext(context);
   new vm.Script(entry, { filename: 'lib/client.js' }).runInContext(context);
-  const dsBotModule = registrations.find(info => info.chunk).factory();
-  const react = {
-    createElement: () => null,
-    useState: initial => [initial, () => {}],
-    useEffect: () => {},
-    useCallback: fn => fn,
-  };
+  assert.equal(registrations.length, 2, '应当注册分块与入口');
+  assert.deepEqual(
+    [...registrations.find(info => !info.chunk).deps],
+    ['./client.dsbot.js'],
+    '入口声明同包分块',
+  );
+  const chunkModule = registrations.find(info => info.chunk).factory();
   const plugin = registrations
     .find(info => !info.chunk)
-    .factory(specifier => (specifier === './client.dsbot.js' ? dsBotModule : react));
-  const overrides = [];
+    .factory(specifier => (specifier === './client.dsbot.js' ? chunkModule : undefined));
   const cleanups = [];
   plugin.apply({
-    theme: withTheme
-      ? {
-          overrideTokens(source, tokens) {
-            overrides.push({ source, tokens });
-            return () => {};
-          },
-        }
-      : undefined,
     effect(fn) {
       cleanups.push(fn());
     },
-    slots: {
-      inject(_key, callback) {
-        const iterator = callback();
-        iterator.next();
-        return callback;
-      },
-      register() {
-        return () => {};
-      },
-    },
   });
-  return { plugin, overrides, cleanups };
+  return { plugin, window, cleanups };
 }
 
-test('主入口把配色方案交给分块：坡道由暗到亮，深色界面的强调色只在 base24 暗色方案下取亮色变体', async () => {
+test('主入口桥接外观快照：五个内置主题随快照更新，defaultLook 与注销各自回退', async () => {
   const hub = fakeHub();
-  const browser = fakeBrowser({ dshBot: hub });
-  const { plugin, overrides } = await loadPlugin(browser);
-  const onedark = plugin.SCHEMES.onedark.colors;
-  plugin.applyTheme({ palette: 'onedark', variant: 'base24', custom_colors: '' }, schemaEntries());
+  const browser = fakeBrowser();
+  browser.document.documentElement = { lang: 'zh-CN' };
+  const snapshot = {
+    defaultLook: false,
+    name: 'Nord',
+    ramp: RAMP,
+    accentLight: '#4176e6',
+    accentDark: '#7aaaff',
+  };
+  const { window, cleanups } = await loadBridge(browser, { dshBot: hub, snapshot });
   assert.equal(hub.registrations.length, 5);
   const [theme] = themesOf(hub);
-  // 字典还没到：主题名先落方案 id。
-  assert.equal(theme.label, 'onedark');
-  assert.equal(theme.dark.bg, onedark[17], 'base24 多出来的最深一档是深色界面的画布');
-  assert.equal(theme.light.text, onedark[17], 'base24 多出来的最深一档在浅色界面里当墨色');
-  assert.equal(theme.dark.accent, onedark[22], '深色界面用亮色变体');
-  assert.equal(theme.light.accent, onedark[13]);
-  assert.equal(overrides.length, 1, 'DSH 调色板的覆盖层照常下发');
+  assert.equal(theme.label, 'Nord');
+  assert.equal(theme.dark.bg, RAMP[0]);
+  assert.equal(theme.light.bg.startsWith('#'), true);
 
-  plugin.applyTheme({ palette: 'onedark', variant: 'base16', custom_colors: '' }, schemaEntries());
-  assert.equal(hub.registrations.length, 10);
-  const base16 = themesOf(hub)[5];
-  assert.equal(base16.dark.bg, onedark[0], 'base16 只用经典 16 色');
-  assert.equal(base16.dark.accent, onedark[13]);
-
-  plugin.applyTheme({ palette: 'solarized-light', variant: 'base24', custom_colors: '' }, schemaEntries());
-  assert.equal(
-    themesOf(hub)[10].dark.accent,
-    plugin.SCHEMES['solarized-light'].colors[13],
-    '浅色方案不套用亮色变体',
-  );
-});
-
-test('主入口每个分支都下发：「DSH 默认」、无效自定义配色、读不到配置都让 DS Bot 显示默认观感；没有主题服务时照样接管', async () => {
-  const hub = fakeHub();
-  const browser = fakeBrowser({ dshBot: hub });
-  const { plugin, overrides } = await loadPlugin(browser, { withTheme: false });
-  assert.equal(overrides.length, 0);
-  for (const theme of [
-    { palette: 'dsh', variant: 'base24', custom_colors: '' },
-    { palette: 'custom', custom_colors: '{bad json' },
-    null,
-  ]) {
-    plugin.applyTheme(theme);
-  }
-  assert.deepEqual(new Set(themesOf(hub).map(theme => theme.label)), new Set(['DeepSeek']));
-  assert.equal(themesOf(hub)[0].light.bg, '#fcfcfc');
-  assert.equal(hub.registrations.length, 5, '默认观感只注册一次');
-});
-
-test('字典到达后主入口重新下发：主题名换成方案名，指引换成翻译后的文案；停用时把 DS Bot 的内置主题放回去', async () => {
-  const hub = fakeHub();
-  const browser = fakeBrowser({ dshBot: hub });
-  // 配置先回、字典晚 15ms：启动时的真实顺序。
-  Object.assign(browser.globals, {
-    navigator: { languages: ['zh-CN'] },
-    fetch: async url => {
-      if (!url.endsWith('/api/dsh-glance/i18n')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            ok: true,
-            config: { theme: { palette: 'nord', variant: 'base24', custom_colors: '' } },
-            schema: schemaEntries(),
-          }),
-        };
-      }
-      await new Promise(resolve => setTimeout(resolve, 15));
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ ok: true, locale: 'zh-CN', messages: messagesFor('zh-CN') }),
-      };
-    },
-  });
-  const { cleanups } = await loadPlugin(browser);
-  await new Promise(resolve => setTimeout(resolve, 5));
-  assert.deepEqual(new Set(themesOf(hub).map(theme => theme.label)), new Set(['nord']), '字典到达前先落方案 id');
-
-  await new Promise(resolve => setTimeout(resolve, 40));
-  assert.equal(themesOf(hub).length, 10, '字典到达后整批重新下发');
-  assert.deepEqual(new Set(themesOf(hub).slice(5).map(theme => theme.label)), new Set(['Nord']));
-
-  const messages = messagesFor('zh-CN');
   const page = mountAppearancePage(browser);
   browser.fire(browser.document.body);
   const [note] = notesIn(browser);
-  assert.equal(note.children[0].textContent, messages['ui.dsbot.managed_note']);
-  assert.equal(note.children.length, 1, '外观项已就地嵌入主题分区，不再需要跳转按钮');
+  assert.equal(note.children[0].textContent, '颜色由下方「界面样式」的配色方案统一管理');
 
-  for (const cleanup of cleanups) cleanup();
+  window.dispatchEvent({ type: 'dsh-glance:appearance', detail: { defaultLook: true } });
+  assert.equal(hub.registrations.length, 10);
+  assert.deepEqual(new Set(themesOf(hub).slice(5).map(entry => entry.label)), new Set(['DeepSeek']));
+  assert.equal(notesIn(browser).length, 1, '默认观感仍保留同一条指引');
+
+  window.dispatchEvent({ type: 'dsh-glance:appearance', detail: null });
   assert.ok(hub.registrations.every(record => record.released));
+  assert.equal(notesIn(browser).length, 0);
   assert.equal(browser.document.head.children.length, 0);
-  assert.ok(browser.observers.every(observer => observer.disconnected));
+  for (const cleanup of cleanups) cleanup();
+  assert.equal(window.listenerCount('dsh-glance:appearance'), 0);
+});
+
+test('未收到 dsh-glance 快照时不接管 DS Bot 主题；收到后按快照接管', async () => {
+  const hub = fakeHub();
+  const browser = fakeBrowser();
+  const { window } = await loadBridge(browser, { dshBot: hub });
+  assert.equal(hub.registrations.length, 0);
+  assert.equal(browser.document.head.children.length, 0);
+
+  window.dispatchEvent({
+    type: 'dsh-glance:appearance',
+    detail: {
+      defaultLook: false,
+      name: 'One Dark',
+      ramp: RAMP,
+      accentLight: '#4176e6',
+      accentDark: '#7aaaff',
+    },
+  });
+  assert.equal(hub.registrations.length, 5);
+  assert.deepEqual(new Set(themesOf(hub).map(entry => entry.label)), new Set(['One Dark']));
+  assert.equal(browser.document.head.children.length, 1);
+});
+
+test('分块缺失时降级：桥接照常挂上但不抛错，快照事件保持沉默', async () => {
+  const entry = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+  const browser = fakeBrowser();
+  const registrations = [];
+  const list = [];
+  const window = {
+    __ModuleLoader__: {
+      load(info) {
+        registrations.push(info);
+      },
+    },
+    addEventListener(type, listener) {
+      if (type === 'dsh-glance:appearance') list.push(listener);
+    },
+    removeEventListener(type, listener) {
+      for (let i = list.length - 1; i >= 0; i -= 1) if (list[i] === listener) list.splice(i, 1);
+    },
+    dispatchEvent(event) {
+      for (const listener of [...list]) listener(event);
+      return true;
+    },
+  };
+  const context = vm.createContext({
+    console,
+    URL,
+    setTimeout,
+    clearTimeout,
+    ...browser.globals,
+    window,
+  });
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    new vm.Script(entry, { filename: 'lib/client.js' }).runInContext(context);
+    const plugin = registrations[0].factory(specifier => {
+      if (specifier === './client.dsbot.js') throw new Error('no such chunk');
+      return undefined;
+    });
+    const cleanups = [];
+    plugin.apply({
+      effect(fn) {
+        cleanups.push(fn());
+      },
+    });
+    window.dispatchEvent({
+      type: 'dsh-glance:appearance',
+      detail: { defaultLook: false, name: 'Nord', ramp: RAMP, accentLight: '#4176e6', accentDark: '#7aaaff' },
+    });
+    window.dispatchEvent({ type: 'dsh-glance:appearance', detail: null });
+    for (const cleanup of cleanups) cleanup();
+    assert.equal(list.length, 0);
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /DS Bot chunk unavailable \(no such chunk\)/);
 });
 
 test('DS Bot 设置壳的 settings-theme 样式：主题切换、弹窗重开都同步成当前主题，停用时恢复默认主题', async () => {

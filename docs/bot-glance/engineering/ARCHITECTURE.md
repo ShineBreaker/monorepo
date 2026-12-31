@@ -68,7 +68,7 @@ Workspace 边界：`bot-glance-backend-api` 唯一持有共享 Port / 领域类�
 - `crates/bot-glance-core/src/ui_state.rs` 只持有伴侣提示的一次性 `ui-state` 标记；DSH 前端窗口和连接向导归 `apps/agents/dsh-glance/`。`crates/bot-glance/src/pet/download.rs` 负责 Rust 侧原生下载与原子替换，并在下载后即时切换原生桌宠；首次连上后仍触发一次性悬浮窗提示。
 - `crates/bot-glance/src/config.rs` 以 `bot-glance` 命名空间读写本体配置；它保留 DSH/Alma 专用节，并通过 `[backends.<id>]` / `BackendsConfig.additional` 支持扩展项与未知 TOML 字段。`Config::save_full` 保留未知节与既有位置。Alma URL 仅允许 loopback `http://` 并规范化尾斜杠；`UiConfig::default` 的语言默认值为 `zh-CN`，`ui.language` 仅接受 `zh-CN`/`en`/`auto`。
 - `crates/bot-glance-core/src/backend/` 持有通用管理器与注册；唯一领域契约归 `bot-glance-backend-api`，DSH 与 Alma 协议适配分别归独立 crate。管理器只按 `BackendPort` 分派；应用运行时的 DSH 外部 frontend 和 Alma 会话窗口操作仍包含内置后端集成。Alma 不提供 approvals/questions（`respond_action` 返回 `Unavailable`），取消运行经 WS `stop_generation`。
-- `apps/agents/dsh-glance/plugins/` 拥有 DSH 外观与 DS-Bot 页面插件；`apps/agents/bot-glance/plugins/bot-glance-alma-plugin/` 是随本体发布的零第三方依赖 Alma 桥接插件，`pet_notify` / `pet_express` 映射为 core `PetAction::{Say, Emote, Remind}`，由 `AlmaBackend::enable_backend()` 通过 Alma API 安装/更新/启停。
+- `apps/agents/dsh-glance/plugins/` 拥有 DSH 外观插件（只服务 DSH 前端）；`apps/agents/bot-glance/plugins/bot-glance-dsh-plugin/` 负责 DS Bot 主题与界面适配（bot 的链接归 bot-glance），消费 DSH 外观插件发布的外观快照；`apps/agents/bot-glance/plugins/bot-glance-alma-plugin/` 是随本体发布的零第三方依赖 Alma 桥接插件，`pet_notify` / `pet_express` 映射为 core `PetAction::{Say, Emote, Remind}`，由 `AlmaBackend::enable_backend()` 通过 Alma API 安装/更新/启停。
 
 ## 后端能力与降级
 

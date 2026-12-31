@@ -8,6 +8,10 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 ## [Unreleased]
 
+### Changed
+
+- Bot-side linking now owns the DS Bot appearance bridge: `bot-glance-dsh-plugin` consumes the appearance snapshot published by `dsh-glance-plugin` (`window.__dshGlanceAppearance` / `dsh-glance:appearance`) and takes over DS Bot themes, settings-panel layout and sidebar styling via `lib/client.dsbot.js`. `dsh-glance` no longer knows about DS Bot.
+
 ## [1.0.0] - 2026-12-30
 
 ### Added

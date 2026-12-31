@@ -35,8 +35,9 @@ Rules:
   (`modules/monorepo/packages/bot-glance.scm` in the monorepo root) reads the
   version from `Cargo.toml`'s `[workspace.package]`, so it carries no copy.
 - The bundled `bot-glance-alma-plugin` follows the application version and has no
-  independent release cadence. DSH appearance and DS-Bot UI plugins belong to
-  the standalone `dsh-glance` project.
+  independent release cadence. The DSH appearance plugin belongs to the standalone
+  `dsh-glance` project; DS Bot theme and UI adaptation ships in bot-glance's
+  `bot-glance-dsh-plugin`.
 - Tags are immutable once pushed. Never delete, move or force-push a released
   tag; publish a new patch (or pre-release) version instead.
 - `v1.0.0` was the first stable release of the pre-split line (promoted from

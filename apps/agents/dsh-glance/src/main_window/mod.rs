@@ -594,7 +594,7 @@ impl MainWindow {
     }
 
     /// 已安装的设置插件刚被换掉：DSH 客户端模块系统对已打开的页面不推送更新，页面会一直
-    /// 停在旧版插件上，新的配色映射、DS Bot 接管都不会生效。这里重挂一次 WebView，让它
+    /// 停在旧版插件上，新的配色映射与外观快照都不会生效。这里重挂一次 WebView，让它
     /// 按新插件重新加载。页面没挂上时什么都不做，下次挂载自然会用新的副本。
     pub fn reload_after_plugin_update(&self) {
         if !self.has_webview() {

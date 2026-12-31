@@ -1,23 +1,6 @@
 ;(() => {
-  // 分块拿不到时 DS Bot 保持原样：入口自己不能跟着失效，设置页与配色照常。
-  const NO_DS_BOT = {
-    setTheme() {},
-    clearTheme() {},
-  };
-  // 旧版 DSH 的加载器可能不认同包分块：抛错或给出空结果都按「DS Bot 不在场」处理。
-  function loadDsBotChunk(require) {
-    try {
-      const chunk = require('./client.dsbot.js');
-      return chunk && typeof chunk.setTheme === 'function' ? chunk : NO_DS_BOT;
-    } catch (error) {
-      console.warn(`dsh-glance: DS Bot chunk unavailable (${error && error.message ? error.message : error})`);
-      return NO_DS_BOT;
-    }
-  }
-
   window.__ModuleLoader__.load({
     id: 'dsh-glance-plugin',
-    deps: ['./client.dsbot.js'],
     factory: makeFactory(),
   });
 
@@ -26,8 +9,6 @@
       const React = require('react');
       const h = React.createElement;
       const { useState, useEffect, useCallback, useRef } = React;
-      // DS Bot 的适配单独成一个包内分块：这里只把算好的配色交给它，不关心 DS Bot 的细节。
-      const dsBot = loadDsBotChunk(require);
 
       // 配色方案（base16 / base24，槽位语义遵循 tinted-theming 规范）：base00..07 是由背景到前景的灰阶，
       // base08..0F 是强调色；base24 追加 base10/11（比 base00 更靠背景的两级）与 base12..17（亮色强调变体）。
@@ -331,8 +312,8 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
         }
         applyPaused();
 
-        // 只认宿主官方设置面板；DS Bot 的设置意图对话框也带 data-shortcut-modal，
-        // 但不以 _panel 结尾，它的全屏与背景保留由 bot-glance-dsh-plugin 适配。
+        // 只认宿主官方设置面板；其他带 data-shortcut-modal 的意图对话框不以 _panel 结尾，
+        // 它们的宿主适配不归本插件。
         const FULL_PANEL_SELECTOR = "[data-shortcut-modal='settings'][class$='_panel']";
         const resolveFullPanelHost = node => {
           if (!node) return null;
@@ -647,8 +628,8 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
               currentMessages = data.messages;
               currentLocale = typeof data.locale === 'string' ? data.locale : null;
               messagesState = 'ready';
-              // 字典是异步到的，界面语言也可能中途切换：DS Bot 那边的主题名和指引文案要跟着重来一遍。
-              refreshDsBotLabels();
+              // 字典是异步到的，界面语言也可能中途切换：对外发布的外观主题名要跟着重来一遍。
+              refreshAppearance();
             }
             return {
               ok: true,
@@ -737,25 +718,41 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
       let appliedTheme;
       let appliedSchema = null;
 
-      // 交给 DS Bot 分块的东西：主题名、由暗到亮的灰阶坡道、浅色与深色界面各一个强调色，以及指引文案。
+      // 对外发布当前外观快照：主题名、由暗到亮的灰阶坡道与浅、深两个强调色；拿不到有效配色
+      // 时只发 defaultLook。DS Bot 等 bot 侧适配由 bot-glance 的插件消费这份快照，本插件不认识它们。
       // 强调色的取法与上面 DSH 调色板的映射一致：深色界面下，base24 的暗色方案改用亮色变体。
-      function dsBotInput(theme, colors) {
-        const note = {
-          // 字典没到（或加载失败）时不显示指引，免得把键名原样摆出来。
-          text: currentMessages !== null ? t('ui.dsbot.managed_note') : '',
-        };
-        if (!colors) return { defaultLook: true, note };
+      const APPEARANCE_EVENT = 'dsh-glance:appearance';
+
+      function appearanceSnapshot(theme, colors) {
+        if (!colors) return { defaultLook: true };
         const useBase24 = theme.variant !== 'base16';
         const schemeIsDark = theme.palette === 'custom' || SCHEMES[theme.palette].variant === 'dark';
         const paletteEntry = appliedSchema && appliedSchema.find(entry => entry.key === 'theme.palette');
         const optionKeys = paletteEntry ? paletteEntry.optionKeys : null;
         return {
+          defaultLook: false,
           name: optionKeys && currentMessages !== null ? t(optionKeys[theme.palette]) : theme.palette,
           ramp: grayRamp(colors, useBase24).map(entry => colors[Number.parseInt(entry.name.slice(6), 16)]),
           accentLight: colors[13],
           accentDark: colors[useBase24 && schemeIsDark ? BRIGHT_SLOTS[13] : 13],
-          note,
         };
+      }
+
+      function publishAppearance(theme, colors) {
+        if (typeof window === 'undefined') return;
+        const snapshot = appearanceSnapshot(theme, colors);
+        window.__dshGlanceAppearance = snapshot;
+        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+          window.dispatchEvent(new CustomEvent(APPEARANCE_EVENT, { detail: snapshot }));
+        }
+      }
+
+      function clearAppearance() {
+        if (typeof window === 'undefined') return;
+        delete window.__dshGlanceAppearance;
+        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+          window.dispatchEvent(new CustomEvent(APPEARANCE_EVENT, { detail: null }));
+        }
       }
 
       function applyTheme(theme, schema) {
@@ -781,14 +778,14 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
             themeDisposer = null;
           }
         }
-        // DS Bot 那边始终接管：拿不到有效配色（含「DSH 默认」）时让它显示自己的默认观感。
-        dsBot.setTheme(dsBotInput(theme, colors));
+        // 拿不到有效配色（含「DSH 默认」）时也发布 defaultLook，消费方据此恢复默认观感。
+        publishAppearance(theme, colors);
       }
 
-      // 拿最近一次套用的配色重新下发一遍，DS Bot 那边就换上新字典里的主题名与指引文案。
-      function refreshDsBotLabels() {
+      // 拿最近一次套用的配色重新发布一遍：字典到达后主题名跟着本地化。
+      function refreshAppearance() {
         if (appliedTheme === undefined) return;
-        dsBot.setTheme(dsBotInput(appliedTheme, activeSchemeColors(appliedTheme)));
+        publishAppearance(appliedTheme, activeSchemeColors(appliedTheme));
       }
 
       // DSH 的主题样式表可能比插件晚装上：读不到调色板原值就稍后重试，免得配色要等设置页打开才生效。
@@ -1318,8 +1315,7 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
           [persist],
         );
 
-        // 外观项的第一个子节点是标题：DSH 原生外观行在 DS Bot 里会把首子节点隐藏（那里由「主题」
-        // 分组标题承担），所以标题放在首位，DSH 通用设置页与 DS Bot 外观页都能得到正确的标题。
+        // 外观项的第一个子节点是标题，放在首位可供宿主壳层按需隐藏。
         const appearanceTitle = currentMessages !== null ? t('ui.appearance.title') : '';
         const rootTitle = h('h3', { className: 'dsh-glance-appearance-title' }, appearanceTitle);
         const cubeRow = h(
@@ -1905,7 +1901,7 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
               if (themeDisposer) themeDisposer();
               themeDisposer = null;
               themeRuntime = null;
-              dsBot.clearTheme();
+              clearAppearance();
             },
             'dsh-glance: theme layer',
           );
@@ -1933,7 +1929,7 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
         }
         // 扩展 DSH 自带的「外观」项（id: appearance）：以更低的 priority 遮蔽原注册，
         // 保留浅色/深色/跟随系统三开关，并在其后接上 dsh-glance 的界面样式与配色方案。
-        // 这样 DSH 通用设置页与 DS Bot 外观页的「主题」分区（只渲染 appearance 项）都会带上它。
+        // 这样 DSH 通用设置页（以及其他只渲染 appearance 项的宿主设置页）都会带上它。
         // 另用 preference 源把 DSH 主题偏好同步到三个开关；停用本插件时遮蔽自动解除。
         const preferenceSource = {
           getSnapshot: () => {

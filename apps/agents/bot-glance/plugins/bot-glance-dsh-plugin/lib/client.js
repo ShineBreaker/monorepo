@@ -1,6 +1,8 @@
 ;(() => {
-  // BOT Glance 的 DSH 插件（DS Bot 界面适配）。只在原生壳层里生效（壳层启动脚本会挂上
-  // window.__dshGlanceShell 与 html[data-dsh-glance-shell]）；普通浏览器访问 dsh web 时什么都不做。
+  // BOT Glance 的 DSH 插件：bot 侧的链接适配。两部分互相独立——
+  // 1. DS Bot 主题接管：任何页面都可用，监听 dsh-glance 插件发布的外观快照（window 上的
+  //    dsh-glance:appearance 事件 / __dshGlanceAppearance），经同包分块 client.dsbot.js 写进 DS Bot 主题；
+  // 2. 原生壳层里的 DS Bot 设置面板全屏与侧栏透明适配：只在 window.__dshGlanceShell 存在时生效。
   //
   // DS Bot 0.4.16 把「设置」改成意图搜索：点设置先出现 .bt-intent 搜索框，点「全部设置」
   // 才展开真正的 .bt-intent-sheet.bt-settings 设置面板。两者都带着 data-shortcut-modal="settings"，
@@ -11,12 +13,88 @@
   const KEEP_ATTR = 'data-bot-glance-dsh-keep';
   const SKIN_ATTR = 'data-bot-glance-dsh-skin';
   const SHEET_SELECTOR = '.bt-intent-sheet.bt-settings';
+  const APPEARANCE_EVENT = 'dsh-glance:appearance';
+  const DSBOT_NOTE = {
+    zh: '颜色由下方「界面样式」的配色方案统一管理',
+    en: 'Colors follow the color scheme in Interface style below',
+  };
   const ALPHA_VARS = [
     '--bot-glance-dsh-light-alpha',
     '--bot-glance-dsh-dark-alpha',
     '--bot-glance-dsh-sidebar-light-alpha',
     '--bot-glance-dsh-sidebar-dark-alpha',
   ];
+
+  // 分块拿不到时保持原样：入口自己不能跟着失效，壳层适配照常。
+  const NO_DS_BOT = { setTheme() {}, clearTheme() {} };
+
+  function loadDsBotChunk(require) {
+    if (typeof require !== 'function') return NO_DS_BOT;
+    try {
+      const chunk = require('./client.dsbot.js');
+      return chunk && typeof chunk.setTheme === 'function' ? chunk : NO_DS_BOT;
+    } catch (error) {
+      console.warn(`bot-glance: DS Bot chunk unavailable (${error && error.message ? error.message : error})`);
+      return NO_DS_BOT;
+    }
+  }
+
+  function dsBotNoteText() {
+    let language = '';
+    if (typeof document !== 'undefined' && document.documentElement && typeof document.documentElement.lang === 'string') {
+      language = document.documentElement.lang;
+    }
+    if (!language && typeof navigator !== 'undefined') {
+      language = Array.isArray(navigator.languages) ? navigator.languages[0] : navigator.language;
+    }
+    return typeof language === 'string' && language.toLowerCase().startsWith('zh')
+      ? DSBOT_NOTE.zh
+      : DSBOT_NOTE.en;
+  }
+
+  // 把 dsh-glance 发布的外观快照换算成 DS Bot 主题输入。
+  function dsBotThemeInput(snapshot, noteText = dsBotNoteText()) {
+    const note = { text: noteText };
+    if (!snapshot || snapshot.defaultLook) return { defaultLook: true, note };
+    return {
+      name: snapshot.name,
+      ramp: snapshot.ramp,
+      accentLight: snapshot.accentLight,
+      accentDark: snapshot.accentDark,
+      note,
+    };
+  }
+
+  // 监听 dsh-glance 的外观快照并同步给 DS Bot；dsh-glance 插件不在场时保持沉默。
+  function installDsBotAppearance(dsBot, win) {
+    if (!win) return () => {};
+    let appearance =
+      win.__dshGlanceAppearance && typeof win.__dshGlanceAppearance === 'object'
+        ? win.__dshGlanceAppearance
+        : null;
+    const apply = snapshot => {
+      if (!snapshot) {
+        dsBot.clearTheme();
+        return;
+      }
+      dsBot.setTheme(dsBotThemeInput(snapshot));
+    };
+    const onAppearance = event => {
+      const detail = event && event.detail;
+      appearance = detail && typeof detail === 'object' ? detail : null;
+      apply(appearance);
+    };
+    if (typeof win.addEventListener === 'function') {
+      win.addEventListener(APPEARANCE_EVENT, onAppearance);
+    }
+    if (appearance) apply(appearance);
+    return () => {
+      if (typeof win.removeEventListener === 'function') {
+        win.removeEventListener(APPEARANCE_EVENT, onAppearance);
+      }
+      dsBot.clearTheme();
+    };
+  }
 
   // 透明度与 dsh-glance 主窗口保持一致：亮色更厚、暗色更透；没有壳层标记时退回默认 0.9。
   // 侧栏列叠在 DSH 框架底色之上，第二层按「净不透明度比主画布高 8%（亮）/ 14%（暗）」
@@ -238,19 +316,30 @@ html[${PANEL_ATTR}="1"][${VEIL_ATTR}="1"] body[data-ds-dark-theme] .bt-intent-sh
 
   window.__ModuleLoader__.load({
     id: 'bot-glance-dsh-plugin',
-    factory: () => {
+    deps: ['./client.dsbot.js'],
+    factory: require => {
+      const dsBot = loadDsBotChunk(require);
       // 附加属性仅供单测与壳层排查；DSH 只消费 name / inject / apply。
       return {
         name: 'bot-glance-dsh-plugin',
         inject: [],
         apply(ctx) {
           if (typeof document === 'undefined' || typeof window === 'undefined') return;
+          // bot 侧链接：主题接管不依赖原生壳层，普通浏览器里的 DS Bot 也一样生效。
+          const bridge = installDsBotAppearance(dsBot, window);
+          if (ctx && typeof ctx.effect === 'function') {
+            ctx.effect(() => bridge, 'bot-glance-dsh: DS Bot appearance bridge');
+          }
           if (!shellOf()) return;
           const dispose = install(document);
           if (ctx && typeof ctx.effect === 'function') {
             ctx.effect(() => dispose, 'bot-glance-dsh: full-bleed settings');
           }
         },
+        installDsBotAppearance: win => installDsBotAppearance(dsBot, win || window),
+        dsBotNoteText,
+        dsBotThemeInput,
+        loadDsBotChunk,
         install,
         CSS,
         PANEL_ATTR,
@@ -258,6 +347,7 @@ html[${PANEL_ATTR}="1"][${VEIL_ATTR}="1"] body[data-ds-dark-theme] .bt-intent-sh
         KEEP_ATTR,
         SKIN_ATTR,
         SHEET_SELECTOR,
+        APPEARANCE_EVENT,
       };
     },
   });

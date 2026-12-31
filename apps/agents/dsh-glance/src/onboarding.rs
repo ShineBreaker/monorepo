@@ -82,48 +82,33 @@ pub fn save_state_to(path: &Path, state: &UiState) -> Result<(), String> {
     written
 }
 
-/// 引导清单里的项目：随包附带的 DSH 外观插件，以及推荐安装的 DS Bot。
+/// 引导清单里的项目：随包附带的 DSH 外观插件。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PluginId {
     Glance,
-    DsBot,
 }
 
 impl PluginId {
-    pub const ALL: [Self; 2] = [Self::Glance, Self::DsBot];
+    pub const ALL: [Self; 1] = [Self::Glance];
 
     pub const fn package(self) -> &'static str {
         match self {
             Self::Glance => "dsh-glance-plugin",
-            Self::DsBot => "ds-bot",
         }
     }
 
     pub fn title(self) -> LocalizedMessage {
         match self {
             Self::Glance => LocalizedMessage::new("mw.plugin.glance_title"),
-            Self::DsBot => LocalizedMessage::new("mw.plugin.dsbot_title"),
         }
     }
 
     pub fn description(self) -> LocalizedMessage {
         match self {
             Self::Glance => LocalizedMessage::new("mw.plugin.glance_description"),
-            Self::DsBot => LocalizedMessage::new("mw.plugin.dsbot_description"),
-        }
-    }
-
-    fn index(self) -> usize {
-        match self {
-            Self::Glance => 0,
-            Self::DsBot => 1,
         }
     }
 }
-
-/// DS Bot 0.4.15 在 DSH 0.4 上缺少 Cordis 4.2 的冒号服务名注入修复；
-/// 0.4.16-alpha.11 是当前已验证可用的 DSH 0.4 版本，等上游稳定版跟上后再换回稳定通道。
-const DS_BOT_INSTALL_SPEC: &str = "ds-bot@0.4.16-alpha.11";
 
 /// 单个插件在 DSH web profile 里的状态。
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -143,7 +128,7 @@ pub struct Environment {
     /// 已列入 bundles 但本地 `link:`/`file:` 目标已损坏的插件名。
     /// DSH 的 `dsh plugin add` 在 reconcile 时会对它们抛异常，必须先修复或移除。
     pub broken_bundles: Vec<String>,
-    statuses: [PluginProbe; 2],
+    status: PluginProbe,
 }
 
 impl Environment {
@@ -181,9 +166,7 @@ impl Environment {
                     .join("package.json")
                     .is_file(),
         };
-        let glance_status = plugin_probe(PluginId::Glance.package());
-        let dsbot_status = plugin_probe(PluginId::DsBot.package());
-        let statuses = [glance_status, dsbot_status];
+        let status = plugin_probe(PluginId::Glance.package());
         let mut broken_bundles: Vec<String> = manifest
             .as_ref()
             .and_then(|value| value.get("dependencies"))
@@ -217,12 +200,12 @@ impl Environment {
             dsh_binary,
             glance_bundle,
             broken_bundles,
-            statuses,
+            status,
         }
     }
 
-    pub fn status(&self, id: PluginId) -> PluginProbe {
-        self.statuses[id.index()]
+    pub fn status(&self, _id: PluginId) -> PluginProbe {
+        self.status
     }
 
     /// `dsh plugin add` 参数；桌宠素材改为直接下载，不走这个参数。
@@ -233,16 +216,12 @@ impl Environment {
                 .as_ref()
                 .map(|bundle| format!("file:{}", bundle.display()))
                 .ok_or_else(|| LocalizedMessage::new("mw.plugin.glance_dir_missing")),
-            PluginId::DsBot => Ok(DS_BOT_INSTALL_SPEC.to_owned()),
         }
     }
 
     /// 能否对该项发起安装/下载。
     pub fn can_install(&self, id: PluginId) -> bool {
-        match id {
-            PluginId::Glance => self.dsh_binary.is_some() && self.install_argument(id).is_ok(),
-            PluginId::DsBot => self.dsh_binary.is_some(),
-        }
+        self.dsh_binary.is_some() && self.install_argument(id).is_ok()
     }
 }
 

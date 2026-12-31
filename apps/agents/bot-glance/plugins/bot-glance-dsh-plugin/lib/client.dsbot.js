@@ -1,13 +1,13 @@
 ;(function () {
-  // dsh-glance-plugin 的包内分块：把 dsh-glance 的配色方案注册成 DS Bot 的主题，并隐藏 DS Bot 自带的主题设置。
-  // 主题经 window.dshBot 公开注册口（ds-bot 0.4.13+）；设置壳的 settings-theme 样式表在 0.4.15 不随注册表
-  // 更新，这里按同一份变量表同步它。DS Bot 不在场时什么都不做。
-  // 文案一律由主入口传进来：i18n 静态检查只把 client.js 当客户端形式。
+  // bot-glance-dsh-plugin 的包内分块：把 dsh-glance 的外观配色注册成 DS Bot 的主题，并隐藏 DS Bot 自带的主题设置。
+  // 「bot 的链接」归 bot-glance：主入口把 dsh-glance 发布的外观快照换算成主题交给本分块，
+  // dsh-glance 本体不感知 DS Bot。主题经 window.dshBot 公开注册口（ds-bot 0.4.13+）；设置壳的
+  // settings-theme 样式表在 0.4.15 不随注册表更新，这里按同一份变量表同步它。DS Bot 不在场时什么都不做。
 
   // DS Bot 的 5 个内置主题 id。接管 = 把同一个主题注册到这些 id 上：无论它的偏好指向哪个内置主题，
-  // 显示的都是 dsh-glance 的配色方案。不改它的任何偏好，本插件停用后自动恢复。
+  // 显示的都是 dsh-glance 的外观配色。不改它的任何偏好，本插件停用后自动恢复。
   const BUILT_IN_THEME_IDS = ['deepseek', 'mono', 'paper', 'moonlight', 'fei'];
-  // ds-bot 0.4.13 内置 DeepSeek 主题的原值：dsh-glance 选「DSH 默认」时原样注册，等于不换肤。
+  // ds-bot 0.4.13 内置 DeepSeek 主题的原值：外观快照为 defaultLook 时原样注册，等于不换肤。
   const DS_BOT_DEFAULT = {
     label: 'DeepSeek',
     light: { bg: '#fcfcfc', sidebar: '#f7f7f7', bubble: '#eeeeee', card: '#ffffff', text: '#141414', user: '#070707', userText: '#fcfcfc', accent: '#4d6bfe' },
@@ -15,8 +15,8 @@
   };
   // DS Bot 给强调色配文字色时用的墨色，公式照抄它的 accentInk。
   const DARK_INK = '#141414';
-  const NOTE_ATTR = 'data-dsh-glance-dsbot-note';
-  const NOTE_CLASS = 'dsh-glance-dsbot-note';
+  const NOTE_ATTR = 'data-bot-glance-dsbot-note';
+  const NOTE_CLASS = 'bot-glance-dsbot-note';
   // 隐藏规则带 !important：DS Bot 每次重挂外壳都会把自己的样式重新追加到 head 末尾，不能靠出现先后分胜负。
   // 「颜色」区块按只出现在它里面的强调色行来认：「窗口背景」选纯色时用的也是同一个颜色输入组件。
   const HIDE_CSS = `
@@ -32,6 +32,8 @@
   let releases = [];
   let style = null;
   let bodyObserver = null;
+  let portalObserver = null;
+  let watchedPortal = null;
   let dialogObserver = null;
   let watchedDialog = null;
   let headObserver = null;
@@ -221,6 +223,18 @@
     if (bodyObserver || typeof MutationObserver !== 'function') return;
     const sync = () => {
       syncSettingsTheme();
+      // DS Bot 0.4.16 先在 body 下的同一个遮罩里显示意图搜索框，随后才替换成完整的 `.bt-settings`
+      // 面板；body 的 childList 此时不再变化，所以出现遮罩后再盯着它为寻找完整面板。
+      const portal = typeof document.querySelector === 'function' ? document.querySelector('.bt-ui-dialog-mask') : null;
+      if (portal !== watchedPortal) {
+        if (portalObserver) portalObserver.disconnect();
+        watchedPortal = portal;
+        portalObserver = null;
+        if (portal) {
+          portalObserver = new MutationObserver(sync);
+          portalObserver.observe(portal, { childList: true, subtree: true });
+        }
+      }
       const dialog = document.querySelector('.bt-settings');
       if (dialog === watchedDialog) return;
       if (dialogObserver) dialogObserver.disconnect();
@@ -264,7 +278,7 @@
   function ensureStyle() {
     if (style) return;
     style = document.createElement('style');
-    style.setAttribute('data-plugin-css', 'dsh-glance-dsbot');
+    style.setAttribute('data-plugin-css', 'bot-glance-dsbot');
     style.textContent = HIDE_CSS;
     document.head.appendChild(style);
   }
@@ -275,6 +289,9 @@
     headObserver = null;
     if (bodyObserver) bodyObserver.disconnect();
     bodyObserver = null;
+    if (portalObserver) portalObserver.disconnect();
+    portalObserver = null;
+    watchedPortal = null;
     if (dialogObserver) dialogObserver.disconnect();
     dialogObserver = null;
     watchedDialog = null;
@@ -292,7 +309,7 @@
   }
 
   window.__ModuleLoader__.load({
-    id: 'dsh-glance-plugin',
+    id: 'bot-glance-dsh-plugin',
     chunk: 'client.dsbot.js',
     // 附加属性仅供单测直接校验映射与选择器；主入口只消费 setTheme 与 clearTheme。
     factory: () => ({ setTheme, clearTheme, toDsBotTheme, dsBotThemeCss, accentInk, BUILT_IN_THEME_IDS, HIDE_CSS }),

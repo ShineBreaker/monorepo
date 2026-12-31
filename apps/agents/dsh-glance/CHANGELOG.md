@@ -9,6 +9,11 @@ All notable changes to dsh-glance are documented in this file.
 - The standalone「桌面伴侣」settings page is gone: `dsh-glance-plugin` now extends the host appearance item (`settings.general.item`, id `appearance`) so its interface-style and color-scheme controls sit right below the existing light/dark/system switches in DSH General settings and DS Bot's Appearance page.
 - Fixed the connection-status flicker: a successful login writes `session`, and the credential file watcher used to reconnect unconditionally, looping write → reconnect → new cookie → write. It now reconnects only after the bridge gave up or needs setup.
 
+### Removed
+
+- DS Bot theme takeover and its `client.dsbot.js` chunk moved out of `dsh-glance-plugin`; the plugin now publishes a generic appearance snapshot (`window.__dshGlanceAppearance` / `dsh-glance:appearance`) that `bot-glance`'s `bot-glance-dsh-plugin` consumes. DS Bot is bot linking, not DSH frontend.
+- The first-run plugin checklist now installs only `dsh-glance-plugin`; the DS Bot recommendation/installation and the legacy tray/pet/quick-prompt locale groups were removed from dsh-glance.
+
 ## [2.0.1] - 2026-12-29
 
 ### Removed

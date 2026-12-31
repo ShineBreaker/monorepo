@@ -22,12 +22,12 @@ flowchart TD
         CORE["crates/bot-glance-core<br/>BackendManager · app services · i18n"]
         TESTKIT["crates/bot-glance-backend-testkit<br/>black-box conformance assertions"]
         APP["crates/bot-glance<br/>GTK4 · Layer-Shell · GStreamer<br/>桌宠/徽章 · Quick Prompt · One Step · Big Bang · Toast · 托盘<br/>原生设置中心 · DSH dsh:// launcher"]
-        PLUGINS["plugins/<br/>Alma 桥接与宠物工具插件"]
+        PLUGINS["plugins/<br/>Alma 桥接插件 · bot-glance-dsh-plugin<br/>（驱动宿主 + DS Bot 界面/主题适配）"]
         DSH["bot-glance-dsh-adapter<br/>DSH / DS-Bot protocol translation"]
         ALMA["bot-glance-alma-adapter<br/>Alma HTTP / WS / socket translation"]
         ROUTER["BackendWindowRouter<br/>generic window targets + registered launchers"]
     end
-    DSH_FRONTEND["apps/agents/dsh-glance/<br/>WebKit workspace · DSH/DS-Bot plugins"]
+    DSH_FRONTEND["apps/agents/dsh-glance/<br/>WebKit workspace · DSH 外观插件"]
     TUI["apps/agents/dsh-tui/ (独立顶层项目)<br/>ratatui · crossterm · 零 GUI 依赖 · 零 bot-glance 依赖"]
     APP --> CORE
     APP --> API
@@ -53,8 +53,8 @@ flowchart TD
 | `apps/agents/bot-glance/crates/bot-glance-core` | `bot-glance-core`（lib） | `BackendManager`、共享文件与领域服务；管理器只接受对象安全 Port，不依赖具体 adapter。禁止持有后端协议、认证与会话实现。禁止依赖 GTK、WebKit、GStreamer、ratatui。 | Workspace 内部库，随 `bot-glance` 版本发布 |
 | `apps/agents/bot-glance/crates/bot-glance-dsh-adapter`、`bot-glance-alma-adapter` | 独立 backend adapters（lib） | 分别翻译 DSH / DS-Bot 与 Alma 协议，提供所属后端 config schema，依赖 API 与现存 core 服务；互不依赖。 | Workspace 内部库，随 `bot-glance` 版本发布 |
 | `apps/agents/bot-glance/crates/bot-glance` | `bot-glance`（bin） | GTK4 + Layer-Shell + GStreamer 桌宠本体；应用配置、原生设置中心、后端管理、DSH 外部前端 launcher。具体 adapter 只在应用组装入口注册，常用操作通过 core Port 分派。 | `tooling/project-matrix.toml`：`ci_profile = "rust-desktop"`，`release_profile = "bot-glance"`，`release_prefixes = ["bot-glance-v"]` |
-| `apps/agents/bot-glance/plugins/` | 随包附带的纯 JS/TS 插件 | 仅 `bot-glance-alma-plugin`（Alma 桥接与宠物工具）；与 bot-glance 同版本发布 | 打包进 Guix、`.deb`、`.rpm`、`.AppImage` 与对应源目录 |
-| `apps/agents/dsh-glance/` | 独立 DSH WebKit 前端 | DSH 外观插件、DS-Bot UI 插件、主窗口与连接向导；不由 bot-glance 后端安装或管理 | 独立项目、版本与 CI/release 入口 |
+| `apps/agents/bot-glance/plugins/` | 随包附带的纯 JS/TS 插件 | `bot-glance-alma-plugin`（Alma 桥接与宠物工具）与 `bot-glance-dsh-plugin`（驱动宿主；DS Bot 界面与主题适配）；Alma 插件与 bot-glance 同版本发布 | 打包进 Guix、`.deb`、`.rpm`、`.AppImage` 与对应源目录 |
+| `apps/agents/dsh-glance/` | 独立 DSH WebKit 前端 | DSH 外观插件、主窗口与连接向导；只服务 DSH 前端，不含 DS Bot 适配；不由 bot-glance 后端安装或管理 | 独立项目、版本与 CI/release 入口 |
 | `apps/agents/dsh-tui/` | `dsh-tui`（bin） | 独立自包含的 DSH Workspace + DS-Bot Bot 纯终端客户端；保留现有 TUI 输入、渲染、OSC 7501、审批/提问与测试。零 GTK/WebKit/GStreamer，零 `bot-glance` 依赖。 | 独立 `justfile`；`ci_profile = "rust"`（不装桌面系统库）；`release_prefixes = ["dsh-tui-v"]`；独立 release profile 与源码归档 |
 
 阶段 1–4 已完成：`bot-glance` Cargo Workspace 与独立 `dsh-tui` 已登记；共享后端契约、adapter crate、conformance testkit、schema 验证、窗口目标路由与模块依赖检查已落地。DSH WebKit 应用继续作为独立 `apps/agents/dsh-glance/` 存在并管理自身前端与插件。根级注册落地于 `tooling/project-matrix.toml`、`tooling/release.py`、`.github/workflows/{monorepo-ci,release}.yml`、`modules/monorepo/packages/`、`site/` 与 `.github/dependabot.yml`；历史 `dsh-glance-v*` tag 保留。
@@ -95,7 +95,7 @@ flowchart TD
 | --- | --- | --- |
 | **A. `bot-glance` 原生设置中心** | 桌宠开关/选宠/图层/素材下载管理、徽章尺寸/透明度/图标、Quick Prompt 默认目录与自动轮换、长按拖动阈值、Toast 停留时长、界面语言、DSH 前端启动开关、助手交互默认项 | 已从 `bot-glance-dsh-plugin` 完整迁出；不依赖任何后端即可配置桌宠。日常配置统一走 `--open-settings` 的六页原生设置中心；DSH 的 WebKit 主窗口及首次连接向导由独立 `dsh-glance` 所有。 |
 | **B. `bot-glance` 后端管理页（原生）** | DSH / Alma 与已注册扩展后端的状态、一键启停、连接诊断、默认 Bot 选择、适配器专属端点/凭据、插件修复/重装 | 已作为原生设置中心「后端与插件」页落地；共同操作经注册表调度，扩展后端只需新增适配器并在组合入口注册，专属设置由该适配器实现。 |
-| **C. DSH 外观插件（瘦身保留在 DSH 内）** | `theme.palette`、`theme.variant`、`theme.custom_colors`、`main_window.opacity`、`main_window.blur`、`main_window.blur_radius`、`main_window.inject_transparent_css`；DS-Bot 侧栏毛玻璃适配由独立 DS-Bot 外观插件承担 | 已实施：`lib/schema.js` 只保留这 7 个外观字段（默认值与 `config.rs` 一致，热重载）；不再维护跨语言 26 字段全量配置 UI/契约。保留 `webserver/entry-url` 监听写 `launch-url`（`0600`）的自动登录同步与损坏 bundle 清理 |
+| **C. DSH 外观插件（瘦身保留在 DSH 内）** | `theme.palette`、`theme.variant`、`theme.custom_colors`、`main_window.opacity`、`main_window.blur`、`main_window.blur_radius`、`main_window.inject_transparent_css`（归 `dsh-glance`）；DS-Bot 主题接管与侧栏毛玻璃适配由 `bot-glance-dsh-plugin` 承担（消费 DSH 外观插件发布的外观快照） | 已实施：`lib/schema.js` 只保留这 7 个外观字段（默认值与 `config.rs` 一致，热重载）；不再维护跨语言 26 字段全量配置 UI/契约。保留 `webserver/entry-url` 监听写 `launch-url`（`0600`）的自动登录同步与损坏 bundle 清理 |
 
 配置写入继续遵守既有的独占创建、`0600`、原子 rename、失败清理契约；DSH 外观插件只读写外观字段，未知键保留。
 
@@ -120,7 +120,8 @@ flowchart TD
 
 ## 7. 插件所有权与生命周期
 
-- **DSH 外观插件与 DS-Bot UI 插件**：源文件归 `apps/agents/dsh-glance/plugins/`，由独立 DSH frontend 项目构建、安装与升级；bot-glance 不再内置它们、查找其 bundle、自动刷新或实现其设置 schema。
+- **DSH 外观插件**：源文件归 `apps/agents/dsh-glance/plugins/`，由独立 DSH frontend 项目构建、安装与升级；只服务 DSH 前端与外观设置项，不再包含 DS Bot 适配；bot-glance 不管理其 bundle 或设置 schema。
+- **DS Bot 界面与主题适配**：`bot-glance` 专注 bot 的链接，DS Bot 相关适配归 `apps/agents/bot-glance/plugins/bot-glance-dsh-plugin/`（同包分块 `lib/client.dsbot.js`）：主题接管、设置壳与 `.bt-` 选择器适配都在这里；它消费 `dsh-glance` 插件通过 `window.__dshGlanceAppearance` / `dsh-glance:appearance` 发布的外观快照，不反向依赖其实现。
 - **Alma 工具插件**：`apps/agents/bot-glance/plugins/bot-glance-alma-plugin/` 由 `AlmaBackend::enable_backend()` 通过 Alma API 安装/启用/刷新，随 bot-glance 同版本发布。
 - **后端生命周期契约**：UI 通过 manager 调用通用方法；插件管理属于 adapter 的可选实现能力，不得将“每个后端都有随包插件”当成公共假设。
 

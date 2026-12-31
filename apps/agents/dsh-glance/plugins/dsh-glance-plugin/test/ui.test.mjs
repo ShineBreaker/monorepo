@@ -6,12 +6,19 @@ import { messagesFor } from '../lib/i18n.js';
 test('外观项原位扩展 DSH 主题项：保留明暗三开关与 7 个外观字段，旧独立设置页已移除', async () => {
   const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
 
-  for (const removed of ['ui.center_hint', 'ui.nav.label', 'ui.page.title', 'ui.dsbot.managed_go']) {
+  for (const removed of [
+    'ui.center_hint',
+    'ui.nav.label',
+    'ui.page.title',
+    'ui.dsbot.managed_go',
+    'ui.dsbot.managed_note',
+  ]) {
     assert.equal(removed in messagesFor('zh-CN'), false, `${removed} 应随独立设置页一起移除`);
     assert.equal(removed in messagesFor('en'), false, `${removed} 应随独立设置页一起移除`);
   }
   assert.equal(code.includes("t('ui.center_hint')"), false, '不再有旧设置页顶部说明');
   assert.equal(code.includes("'data-glance-center-hint': ''"), false);
+  assert.equal(code.includes('ui.dsbot'), false, 'DS Bot 侧适配属于 bot-glance 插件');
   assert.equal(code.includes("ctx.slots.inject('settings.section'"), false, '不再注册独立设置页');
   assert.equal(code.includes('function SettingsSection'), false);
   assert.ok(code.includes("name: 'settings.general.item'"), '注册在通用设置的外观项里');
