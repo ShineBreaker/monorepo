@@ -22,19 +22,19 @@
 
 ## About
 
-Wayland compositors like Niri, Hyprland, and Sway handle windows fast, but turning them into a complete desktop usually means wiring together separate tools for your bar, launcher, notifications, lock screen, wallpaper, Polkit prompts, and dark-mode switching.
+Wayland compositors like Niri and Sway handle windows fast, but turning them into a complete desktop usually means wiring together separate tools for your bar, launcher, notifications, lock screen, wallpaper, Polkit prompts, and dark-mode switching.
 
-**nosDshell** replaces that patchwork with one cohesive shell. Built on [Quickshell](https://quickshell.outfoxxed.me) and forked from [Noctalia](https://github.com/noctalia-dev/noctalia-shell) v4, it keeps the entire Noctalia v4 feature set and redraws every surface in the **deepin 15 (DDE 15)** visual language: dark and light frosted glass, crisp hairline borders, a signature `#2CA7F8` accent color, and consistent behavior across every panel.
+**nosDshell** replaces that patchwork with two processes: a QML shell built on [Quickshell](https://quickshell.outfoxxed.me) (via the `quickshell-nosd` fork) that talks over the thin Qt6 QML bridge `Nosd.Core 1.0` to the Safe Rust `nosd-daemon`, which owns system state, search, imaging, theme rendering, and config migrations. Forked from [Noctalia](https://github.com/noctalia-dev/noctalia-shell) v4, it keeps the entire Noctalia v4 feature set and redraws every surface in the **deepin 15 (DDE 15)** visual language: dark and light frosted glass, crisp hairline borders, a signature `#2CA7F8` accent color, and consistent behavior across every panel.
 
 ---
 
 ## Why nosDshell
 
 - **Pixel-accurate DDE 15 design.** Sizes, opacities, corner radii, and animation curves come directly from the [GXDE-OS](https://github.com/GXDE-OS) source code (the community-maintained DDE 15) and are cited by file and line number in [`docs/nosd/shell/DESIGN.md`](../../../../../docs/nosd/shell/DESIGN.md). Deliberate modern refinements, such as hairline borders, softer drop shadows, and theme-aware notification tiles, are marked 〔演进〕 (evolved) in the spec.
-- **One shell instead of a dozen daemons.** Taskbar, optional top status bar, fullscreen and mini app launchers, slide-out control center, grouped notification center, volume and brightness OSD, wallpaper manager, lock screen, fullscreen shutdown screen, and a native Polkit authentication agent all run in one process.
+- **One shell process instead of a dozen daemons.** Taskbar, optional top status bar, fullscreen and mini app launchers, slide-out control center, grouped notification center, volume and brightness OSD, wallpaper manager, lock screen, fullscreen shutdown screen, and a native Polkit authentication agent all run in one shell process, backed by `nosd-daemon` for system state and services.
 - **Two taskbar modes plus an optional status bar.** Switch at any time between Fashion mode, a centered floating dock, and Efficient mode, a full-width edge bar with customizable left, center, and right widget zones. Both work on all four screen edges. In Fashion mode, you can also enable an independent macOS-style top status bar.
 - **Desktop-wide light and dark themes.** Frosted glass surfaces and `*-symbolic` monochrome icons adapt to light and dark modes, or pull a palette from your current wallpaper to theme GTK, terminals, and editors. A built-in `darkman` and `xdg-desktop-portal` daemon keeps GTK4, Qt, Electron apps, and `~/.local/share/{dark,light}-mode.d/` hook scripts in sync.
-- **Six Wayland compositors and built-in plugins.** Supports Niri, Hyprland, Sway, Scroll, Labwc, and MangoWC with multi-monitor layouts, per-display overrides, desktop widgets, and automatic settings migrations. Ships with a taskbar USB drive manager (mount, check capacity, and safely power off drives) and a Niri overview listener that opens the launcher as soon as you start typing in overview mode.
+- **Two Wayland compositors and built-in modules.** Supports Niri and Sway with multi-monitor layouts, per-display overrides, desktop widgets, and automatic settings migrations. Ships with a built-in USB drive manager (mount, check capacity, and safely power off drives) and a built-in Niri overview listener that opens the launcher as soon as you start typing in overview mode. The third-party plugin framework has been removed.
 - **No telemetry or brand clutter.** Upstream telemetry, update checks, and sponsor banners are removed, along with lock-screen, session-menu, and panel layout options that have no DDE counterpart. See [`docs/nosd/shell/DESIGN.md`](../../../../../docs/nosd/shell/DESIGN.md) §6.1 for the complete removal registry.
 
 ---
@@ -79,10 +79,12 @@ Wayland compositors like Niri, Hyprland, and Sway handle windows fast, but turni
 
 ### Requirements
 
-- **Wayland compositor**: Niri, Hyprland, Sway, Scroll, Labwc, or MangoWC
+- **Wayland compositor**: Niri or Sway
 - **[quickshell-nosd fork](https://github.com/ShineBreaker/quickshell-nosd)**: 0.3.x; the shipped runtime must use the fork's `Quickshell.Services.Keyring` module. Upstream `quickshell` is only for an explicit compatibility check.
+- **`nosd-daemon`**: the Safe Rust core daemon, started automatically by the shell (socket at `$XDG_RUNTIME_DIR/nosdshell/daemon.sock`); the shell cannot connect without it — a hard dependency
+- **QML bridge `Nosd.Core 1.0`**: the Qt6 plugin built from `bridge/`, also required. Guix/Nix packages install it to `lib/qt6/qml/Nosd/Core`; a local build puts it in `bridge/build/qml/Nosd/Core`, so add `bridge/build/qml` to `QML_IMPORT_PATH`
 - **Icon theme**: Papirus or deepin recommended
-- **Optional CLI tools** (a missing tool only disables its feature): `brightnessctl`, `ddcutil`, `wlsunset`, `power-profiles-daemon`, `udisksctl`. See [`CREDITS.md`](../../../../../docs/nosd/shell/CREDITS.md) for what each tool provides.
+- **Optional CLI tools** (a missing tool only disables its feature): `ddcutil` (external monitor brightness), `wlsunset` (night light), `fastfetch` (About page summary), `khal` (Khal calendars), `wtype` (clipboard paste); optional D-Bus services: `power-profiles-daemon` (power profiles), UDisks2 (USB storage). See [`CREDITS.md`](../../../../../docs/nosd/shell/CREDITS.md) for what each tool provides.
 
 ### Installation
 
@@ -90,7 +92,7 @@ Wayland compositors like Niri, Hyprland, and Sway handle windows fast, but turni
 |---|---|
 | Guix | [nosd-pkgs](https://github.com/nosDshell/nosd-pkgs) channel (`guix install nosdshell`) |
 | Nix / NixOS | [nosd-pkgs](https://github.com/nosDshell/nosd-pkgs) flake (package, Home Manager module, and NixOS module) |
-| Other | Clone this repository and run `qs -p <path-to-repo>/packages/nosdshell` |
+| Other | Clone this repository, build the daemon and QML bridge with `just tools` in `packages/nosdshell`, add `bridge/build/qml` to `QML_IMPORT_PATH`, then run `qs -p <path-to-repo>/packages/nosdshell` (the shell starts the daemon itself; without the `Nosd.Core` bridge it cannot start) |
 
 Run `nosdshell --version` to print the shell and Quickshell versions. Shell completions for `bash`, `zsh`, and `fish` install to standard paths and load automatically in new terminal sessions.
 

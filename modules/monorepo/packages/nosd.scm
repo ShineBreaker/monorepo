@@ -337,6 +337,5 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
      "nosDshell is a desktop shell for Wayland built on the @code{quickshell}
 framework, derived from Noctalia v4.  It renders every part of the shell —
 taskbar, launcher, control center, notifications, OSD, lock screen — in the
-visual language of deepin 15 (DDE 15).  It supports compositors like
-@code{niri}, @code{hyprland}, and @code{sway}.")
+visual language of deepin 15 (DDE 15).  It supports the @code{niri} and @code{sway} compositors.")
     (license license:gpl3+)))
