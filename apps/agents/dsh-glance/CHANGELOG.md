@@ -4,6 +4,10 @@ All notable changes to dsh-glance are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Disabled `text-autospace` in the WebKit compatibility stylesheet: WebKitGTK 2.50.3 inserts spacing only before CJK glyphs, so CJK–Latin text such as the running timer「2分38秒」rendered as「2 分38 秒」.
+
 ## [2.0.2] - 2026-12-31
 
 ### Changed

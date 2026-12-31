@@ -192,9 +192,15 @@ pub(super) fn shell_marker_script(opacity: f64, transparent: bool) -> String {
 ///   `text-overflow: ellipsis` 时，WebKitGTK 会把标签文字整段漏画；改回可见溢出并取消省略。
 ///
 /// 这两条只改 WebKit 下 DSH 菜单的绘制缺陷，不覆盖页面自身的主题样式。
+/// 另关掉 WebKitGTK 的 `text-autospace`：DSH 在 `body` 上开启它，Chromium 会在汉字与
+/// 拉丁/数字两侧对称插空，WebKitGTK 2.50.3 只在汉字前插空，运行计时
+/// 「2分38秒」于是被画成「2 分38 秒」；整页关闭后恢复紧排。
 const WEBKIT_COMPAT_CSS: &str = r#":root, body {
   --dsw-menu-backdrop-filter: none !important;
   --dsw-mask-blur: none !important;
+}
+body, body * {
+  text-autospace: no-autospace !important;
 }
 [style*="anchor-name"][style*="width: 0px"][style*="height: 0px"] {
   width: 1px !important;
@@ -1684,6 +1690,7 @@ mod tests {
         assert!(sheet.contains(":root, body {"));
         assert!(sheet.contains("--dsw-menu-backdrop-filter: none !important;"));
         assert!(sheet.contains("--dsw-mask-blur: none !important;"));
+        assert!(sheet.contains("text-autospace: no-autospace !important;"));
         assert!(sheet.contains("content-visibility: hidden !important;"));
         assert!(!sheet.contains(".bt-"));
     }
