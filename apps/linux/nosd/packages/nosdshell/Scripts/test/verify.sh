@@ -1978,9 +1978,30 @@ PYEOF
                           # also lands on the shared "ctxmenu" root.
                           call settings openTab dock/3 5
                           GX=""; GY=""
-                          for _i in 1 2 3 4 5 6; do
+                          # The dock page is long and the all-settings view only
+                          # snaps to the target tab once the dock tab reports
+                          # ready (7-9 s here). Its rows outside the viewport
+                          # still read visible, but their centre y is outside
+                          # the surface, so clicking there lands on nothing.
+                          # Scroll the content with real wheel events until the
+                          # gear is on screen, then click it.
+                          SCR_H=$(qs -p "$REPO" ipc call debug get cc-HEADLESS-1 "" height 2>/dev/null)
+                          case "$SCR_H" in "" | *[!0-9]*) SCR_H=1080 ;; esac
+                          SCR_W=$(qs -p "$REPO" ipc call debug get cc-HEADLESS-1 "" width 2>/dev/null)
+                          case "$SCR_W" in "" | *[!0-9]*) SCR_W=1920 ;; esac
+                          for _i in 1 2 3 4 5 6 7 8; do
                             read -r GX GY < <(item_centre cc-HEADLESS-1 widgetGear-right-Battery)
-                            [ -n "${GX:-}" ] && break || sleep 1
+                            [ -n "${GX:-}" ] && [ "${GY:-$SCR_H}" -lt "$SCR_H" ] && break
+                            GX=""; sleep 1
+                          done
+                          GSIGN=600
+                          for _i in $(seq 1 24); do
+                            read -r GX GY < <(item_centre cc-HEADLESS-1 widgetGear-right-Battery)
+                            [ -n "${GX:-}" ] || break
+                            { [ "$GY" -ge 0 ] && [ "$GY" -lt "$SCR_H" ]; } && break
+                            [ "$GY" -lt 0 ] && GSIGN=-600
+                            "$VINPUT" vinput scroll $((SCR_W - 220)) $((SCR_H / 2)) "$GSIGN" 2>>"$WORK/logs/vinput.log" || true
+                            sleep 0.3
                           done
                           if [ -z "${GX:-}" ]; then echo "FAIL battery-panel-toggles: widgetGear-right-Battery not found"; SCENE_FAIL=1
                           else
