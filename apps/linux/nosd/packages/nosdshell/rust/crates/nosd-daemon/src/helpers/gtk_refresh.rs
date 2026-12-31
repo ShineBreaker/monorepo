@@ -147,9 +147,9 @@ fn normalize_theme_for_mode(name: &str, mode: &str) -> String {
 /// match the requested `mode` for nosd / adw-gtk3 variants so switching between
 /// light and dark flips `nosd` <-> `nosd-dark` instead of sticking to one side.
 /// Falls back to the nosd-app-themes defaults when the key is missing.
-fn theme_for_mode(mode: &str) -> String {
+fn theme_for_mode(mode: &str, config: &Path) -> String {
     for version in ["gtk-3.0", "gtk-4.0"] {
-        let path = config_dir().join(version).join("settings.ini");
+        let path = config.join(version).join("settings.ini");
         if let Ok(text) = fs::read_to_string(&path) {
             if let Some(name) = read_gtk_theme_name(&text) {
                 return normalize_theme_for_mode(&name, mode);
@@ -185,7 +185,7 @@ fn sync_system_appearance(mode: &str, update_gtk_theme: bool) {
         println!("No gsettings or dconf found, skip system appearance sync");
         return;
     }
-    let target_theme = theme_for_mode(mode);
+    let target_theme = theme_for_mode(mode, &config_dir());
     let theme_available = update_gtk_theme && theme_exists(&target_theme);
     if update_gtk_theme && !theme_available {
         println!("Theme '{target_theme}' not found, skipping GTK theme set");
@@ -342,8 +342,7 @@ mod tests {
         assert_eq!(read_gtk_theme_name("[Settings]\ngtk-theme-name=\n"), None);
     }
 
-    // Runs alone (env vars are process-global) with the temp dir as
-    // XDG_CONFIG_HOME so it never touches the real user config.
+    // 显式传入测试目录，避免并行运行的模板测试读到错误的 XDG 根目录。
     #[test]
     fn theme_for_mode_flips_mode_and_falls_back() {
         let base = tmpdir("theme_mode");
@@ -351,23 +350,17 @@ mod tests {
         fs::create_dir_all(&gtk).unwrap();
         fs::write(gtk.join("settings.ini"), "[Settings]\ngtk-theme-name=nosd-dark\n").unwrap();
 
-        let old = env::var_os("XDG_CONFIG_HOME");
-        env::set_var("XDG_CONFIG_HOME", &base);
-        let light_from_dark_ini = theme_for_mode("light");
-        let dark_from_dark_ini = theme_for_mode("dark");
+        let light_from_dark_ini = theme_for_mode("light", &base);
+        let dark_from_dark_ini = theme_for_mode("dark", &base);
         fs::write(gtk.join("settings.ini"), "[Settings]\ngtk-theme-name=nosd\n").unwrap();
-        let dark_from_light_ini = theme_for_mode("dark");
+        let dark_from_light_ini = theme_for_mode("dark", &base);
         fs::write(gtk.join("settings.ini"), "[Settings]\ngtk-theme-name=adw-gtk3-dark\n").unwrap();
-        let adw_light = theme_for_mode("light");
+        let adw_light = theme_for_mode("light", &base);
         fs::write(gtk.join("settings.ini"), "[Settings]\ngtk-theme-name=Breeze\n").unwrap();
-        let custom_kept = theme_for_mode("light");
+        let custom_kept = theme_for_mode("light", &base);
         fs::remove_file(gtk.join("settings.ini")).unwrap();
-        let dark_fallback = theme_for_mode("dark");
-        let light_fallback = theme_for_mode("light");
-        match old {
-            Some(v) => env::set_var("XDG_CONFIG_HOME", v),
-            None => env::remove_var("XDG_CONFIG_HOME"),
-        }
+        let dark_fallback = theme_for_mode("dark", &base);
+        let light_fallback = theme_for_mode("light", &base);
 
         assert_eq!(light_from_dark_ini, "nosd");
         assert_eq!(dark_from_dark_ini, "nosd-dark");
