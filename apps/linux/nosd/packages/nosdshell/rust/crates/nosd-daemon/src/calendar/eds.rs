@@ -329,7 +329,7 @@ pub fn run_calendars(_args: &[String]) -> i32 {
 
 pub fn run_events(args: &[String]) -> i32 {
     if args.len() != 2 {
-        eprintln!("Usage: nosd-helpers eds-events <start_epoch> <end_epoch>");
+        eprintln!("Usage: nosd-daemon eds-events <start_epoch> <end_epoch>");
         return 2;
     }
     let (Ok(start_time), Ok(end_time)) = (args[0].parse::<i64>(), args[1].parse::<i64>()) else {

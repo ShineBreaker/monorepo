@@ -13,7 +13,7 @@ pub mod wl_probe;
 
 use std::process::ExitCode;
 
-/// 分派 nosd-helpers 兼容子命令。未知子命令返回 `None`。
+/// 分派兼容子命令。未知子命令返回 `None`。
 pub fn try_run_helper_subcommand(args: &[String]) -> Option<ExitCode> {
     let sub = args.first()?.as_str();
     let rest = &args[1..];
@@ -30,7 +30,7 @@ pub fn try_run_helper_subcommand(args: &[String]) -> Option<ExitCode> {
             Some("calendars") => crate::calendar::eds::run_calendars(&rest[1..]),
             Some("events") => crate::calendar::eds::run_events(&rest[1..]),
             _ => {
-                eprintln!("Usage: nosd-helpers eds <check|calendars|events> [ARGS...]");
+                eprintln!("Usage: nosd-daemon eds <check|calendars|events> [ARGS...]");
                 return Some(ExitCode::from(2));
             }
         },

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """theme-audit — GTK/Kvantum 主题控件级一致性审计。
 
-monorepo 共享管线：用 tools/nosd-theme（shell 同款渲染器）把仓库模板按
+monorepo 共享管线：用 `nosd-daemon theme`（shell 同款渲染器）把仓库模板按
 指定配色方案渲染到隔离 XDG 舞台，再分别用 PyGObject（GTK3/4，Xvfb）与
 PyQt6（offscreen，qt6ct→Kvantum 完整链）对控件做像素与几何测量，对照
 spec/tokens.toml 与跨端一致性契约逐条报告。
@@ -16,7 +16,7 @@ spec/tokens.toml 与跨端一致性契约逐条报告。
     tools/theme-audit/theme-audit.py showcase --scheme Deepin --mode dark  # 四列对照截图
 
 环境覆盖（Guix 自动探测失败时用）：
-    NOSD_THEME_BIN     nosd-theme 二进制路径
+    NOSD_DAEMON_BIN    nosd-daemon 二进制路径
     NOSD_PYQT_SITEPKG  PyQt6 site-packages（用 : 分隔可加 sip 包）
     NOSD_KVANTUM_PLUG  kvantum 的 lib/qt*/plugins 目录
     NOSD_GTK_TYPELIB   GI_TYPELIB_PATH 追加项
@@ -71,29 +71,27 @@ def newest(pattern):
     return hits[-1] if hits else None
 
 
-def _semver(path):
-    """从 ...-nosd-theme-X.Y.Z/bin/nosd-theme 提取版本元组，供排序。"""
-    m = re.search(r"nosd-theme-(\d+(?:\.\d+)*)", str(path))
+def _semver(path, name="nosd-daemon"):
+    """从 ...-<name>-X.Y.Z/bin/<name> 提取版本元组，供排序。"""
+    m = re.search(rf"{re.escape(name)}-(\d+(?:\.\d+)*)", str(path))
     return tuple(int(p) for p in m.group(1).split(".")) if m else ()
 
 
-def find_nosd_theme():
-    for cand in (
-        os.environ.get("NOSD_THEME_BIN"),
-        str(SHELL_PKG / "tools" / "nosd-theme" / "target" / "release" / "nosd-theme"),
-        str(SHELL_PKG / "tools" / "nosd-theme" / "target" / "debug" / "nosd-theme"),
-    ):
-        if cand and Path(cand).exists():
-            return cand
-    # store 里有两条版本线：独立的 nosd-theme-*（1.x 旧线）与随 shell 同版本
-    # 打包的 nosd-theme-<nosdshell 版本>（功能更全，含 accent 派生族）。按
-    # 语义版本取最新，而不是按文件名字典序。
-    store_bins = glob.glob("/gnu/store/*-nosd-theme-*/bin/nosd-theme")
-    store_bins.sort(key=lambda p: _semver(p), reverse=True)
-    for cand in store_bins + [shutil.which("nosd-theme")]:
-        if cand and Path(cand).exists():
-            return cand
-    sys.exit("找不到 nosd-theme 二进制：设 NOSD_THEME_BIN 或先 `just tools`")
+def find_theme_runner():
+    """返回 `nosd-daemon theme` 命令前缀。"""
+    daemons = []
+    if os.environ.get("NOSD_DAEMON_BIN"):
+        daemons.append(os.environ["NOSD_DAEMON_BIN"])
+    for profile in ("release", "debug"):
+        daemons.append(str(SHELL_PKG / "rust" / "target" / profile / "nosd-daemon"))
+    daemons.append(shutil.which("nosd-daemon"))
+    store_bins = glob.glob("/gnu/store/*-nosd-daemon-*/bin/nosd-daemon")
+    store_bins.sort(key=lambda p: _semver(p, "nosd-daemon"), reverse=True)
+    daemons.extend(store_bins)
+    for cand in daemons:
+        if cand and Path(cand).is_file():
+            return [str(cand), "theme"]
+    sys.exit("找不到 nosd-daemon：设 NOSD_DAEMON_BIN 或先 `just daemon`（或确认 PATH 中的 nosd-daemon）")
 
 
 def find_pyqt():
@@ -146,7 +144,7 @@ def run(cmd, env=None, capture=False):
                           capture_output=capture, text=True)
 
 
-def render(nosd_theme, scheme_json, mode, work):
+def render(runner, scheme_json, mode, work):
     """用 shell 同款渲染器出调色板与全部模板产物，返回 palette。"""
     pal_out = work / "palette.json"
     kv = work / "Kvantum" / "nosd"
@@ -167,13 +165,13 @@ def render(nosd_theme, scheme_json, mode, work):
         (SHELL_PKG / "Assets" / "Templates" / "qtct.conf",
          work / "qt6ct" / "colors" / "nosdshell.conf"),
     ]
-    cmd = [nosd_theme, "--scheme", scheme_json, "--mode", mode, "-o", pal_out]
+    cmd = [*runner, "--scheme", str(scheme_json), "--mode", mode, "-o", str(pal_out)]
     for src, dst in renders:
         dst.parent.mkdir(parents=True, exist_ok=True)
         cmd += ["-r", f"{src}:{dst}"]
     r = run(cmd, capture=True)
     if r.returncode != 0:
-        sys.exit(f"nosd-theme 渲染失败：{r.stderr or r.stdout}")
+        sys.exit(f"主题渲染失败：{' '.join(str(c) for c in cmd)}：{r.stderr or r.stdout}")
     palette = json.loads(Path(pal_out).read_text())[mode]
     return palette
 
@@ -467,7 +465,7 @@ def do_showcase(a, mode, work, outdir):
     work.mkdir(parents=True, exist_ok=True)
     sp = scheme_path(a.scheme)
     theme = THEME_FOR_MODE[mode]
-    palette = render(find_nosd_theme(), sp, mode, work)
+    palette = render(find_theme_runner(), sp, mode, work)
     cfg, data = make_stage(work, mode)
 
     shots = Path(outdir)
@@ -560,7 +558,7 @@ def evaluate(mode, palette, tokens, g4, g3, qt):
     else:
         res.append(("WARN", "gtk3 探针", "无数据（--skip-gtk3 或探针失败）"))
 
-    # 叠加梯档（nosd-theme 派生键；旧渲染器缺席时跳过，不阻断）
+    # 叠加梯档（theme 渲染器派生键；旧渲染器缺席时跳过，不阻断）
     ovl_hover = P.get("overlay_hover")
     ovl_field = P.get("overlay_field")
     ovl_strong = P.get("overlay_strong")
@@ -768,8 +766,7 @@ def do_one(args, mode, work):
     work.mkdir(parents=True, exist_ok=True)
     sp = scheme_path(args.scheme)
     theme = THEME_FOR_MODE[mode]
-    bin = find_nosd_theme()
-    palette = render(bin, sp, mode, work)
+    palette = render(find_theme_runner(), sp, mode, work)
     cfg, data = make_stage(work, mode)
     env = os.environ.copy()
     g4 = probe_gtk(4, theme, cfg, data, work, env)

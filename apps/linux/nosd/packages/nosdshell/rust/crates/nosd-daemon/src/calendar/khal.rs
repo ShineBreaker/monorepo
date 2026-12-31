@@ -214,7 +214,7 @@ pub fn load_events(
 
 pub fn run(args: &[String]) -> i32 {
     if args.len() != 2 {
-        eprintln!("Usage: nosd-helpers khal-events <YYYY-MM-DD> <duration>");
+        eprintln!("Usage: nosd-daemon khal-events <YYYY-MM-DD> <duration>");
         return 2;
     }
     let fmt = khal_date_format();

@@ -5,12 +5,12 @@
 //! 的隔离 sway——不会碰到用户会话里真实的输入设备。
 //!
 //! 用法：
-//!   nosd-helpers vinput move <x> <y> [W H]
-//!   nosd-helpers vinput click|rclick|mclick <x> <y> [W H]
-//!   nosd-helpers vinput jclick <x> <y> <dx> <dy> [W H]  // 按下-抖动-抬起，探拖拽阈值
-//!   nosd-helpers vinput drag <x1> <y1> <x2> <y2> [W H]  // 按住拖动
-//!   nosd-helpers vinput scroll <x> <y> <dy> [W H]
-//!   nosd-helpers vinput hold                             // 常驻，直到被 kill
+//!   nosd-daemon vinput move <x> <y> [W H]
+//!   nosd-daemon vinput click|rclick|mclick <x> <y> [W H]
+//!   nosd-daemon vinput jclick <x> <y> <dx> <dy> [W H]  // 按下-抖动-抬起，探拖拽阈值
+//!   nosd-daemon vinput drag <x1> <y1> <x2> <y2> [W H]  // 按住拖动
+//!   nosd-daemon vinput scroll <x> <y> <dy> [W H]
+//!   nosd-daemon vinput hold                             // 常驻，直到被 kill
 //!
 //! hold 只创建一个虚拟指针然后一直挂着。合成器没有真实输入设备时（verify 的
 //! 无头 sway），seat 的指针能力完全来自这些虚拟指针：每次操作的进程一退出，

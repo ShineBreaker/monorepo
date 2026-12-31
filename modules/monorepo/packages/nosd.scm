@@ -2,7 +2,7 @@
 ;;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 ;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;
-;;; nosDshell 与其 Rust 辅助工具的开发期包定义，源自 Noctalia v4 在
+;;; nosDshell 及其 Rust 守护进程、QML 桥接的开发期包定义，源自 Noctalia v4 在
 ;;; Rosenthal channel（https://codeberg.org/hako/Rosenthal）的打包配方。
 ;;; 源码取本仓库检出的 apps/linux/nosd，供 guix build -L 使用；版本跟随
 ;;; Commons/Version.qml。固定版本的正式定义在 jeans channel，由它 pin
@@ -17,21 +17,16 @@
   #:use-module (guix build-system cargo)
   #:use-module (guix build-system cmake)
   #:use-module (guix build-system copy)
-  #:use-module (srfi srfi-1)
   #:use-module (gnu packages admin)
-  #:use-module (gnu packages audio)
   #:use-module (gnu packages base)
   #:use-module (gnu packages bash)
   #:use-module (gnu packages calendar)
-  #:use-module (gnu packages fontutils)
   #:use-module (gnu packages freedesktop)
   #:use-module (gnu packages glib)
   #:use-module (gnu packages gnome)
   #:use-module (gnu packages guile)
   #:use-module (gnu packages hardware)
-  #:use-module (gnu packages imagemagick)
   #:use-module (gnu packages linux)
-  #:use-module (gnu packages python)
   #:use-module (gnu packages qt)
   #:use-module (gnu packages version-control)
   #:use-module (gnu packages window-management)
@@ -40,17 +35,16 @@
   #:use-module (monorepo utils))
 
 ;;;
-;;; nosDshell: a quickshell-based Wayland desktop shell and its Rust helpers.
+;;; nosDshell: a quickshell-based Wayland desktop shell with a Rust daemon.
 ;;;
 
-;; The three helper crates and the shell share one checkout: the tools/
-;; sub-trees evolve with the shell, so pinning them separately makes no
-;; sense.  They share %nosdshell-source; the version string follows
-;; Commons/Version.qml's baseVersion, the same source of truth
-;; tools/release/build.py reads.
+;; The daemon (with the former helper and theme CLIs embedded), the QML
+;; bridge and the shell share one checkout, so they share
+;; %nosdshell-source; the version string follows Commons/Version.qml's
+;; baseVersion, the same source of truth tools/release/build.py reads.
 ;;
-;; The checkout contains all components; every package phases into
-;; packages/nosdshell before building.
+;; Each package phases into its own subtree under packages/nosdshell
+;; (rust/, bridge/, or packages/nosdshell itself) before building.
 (define %source-dir (project-directory "apps/linux/nosd"))
 
 (define %nosdshell-version
@@ -107,58 +101,6 @@
      (modify-inputs (package-inputs quickshell)
        (prepend gcr)))))
 
-(define-public nosd-blur
-  (package
-    (name "nosd-blur")
-    (version %nosdshell-version)
-    (source %nosdshell-source)
-    (build-system cargo-build-system)
-    (arguments
-     (list #:install-source? #f
-           ;; The crate lives in packages/nosdshell/tools/nosd-blur inside
-           ;; the shared monorepo checkout.
-           #:phases #~(modify-phases %standard-phases
-                        (add-after 'unpack 'chdir
-                          (lambda _
-                            (chdir "packages/nosdshell/tools/nosd-blur"))))))
-    (inputs nosd-blur-cargo-inputs)
-    (home-page "https://github.com/nosDshell/nosd")
-    (synopsis "Pre-blur wallpapers for nosDshell")
-    (description
-     "nosd-blur produces a cover-resized, blurred variant of a wallpaper at
-exact screen size, so nosDshell surfaces (lock screen, launcher, session
-menu) can skip a live blur pass and just draw the cached image.")
-    (license mitnc-1.0)))
-
-(define-public nosd-theme
-  (package
-    (name "nosd-theme")
-    (version %nosdshell-version)
-    (source %nosdshell-source)
-    (build-system cargo-build-system)
-    (arguments
-     (list #:install-source? #f
-           #:phases #~(modify-phases %standard-phases
-                        (add-after 'unpack 'chdir
-                          (lambda _
-                            (chdir "packages/nosdshell/tools/nosd-theme"))))))
-    (inputs nosd-theme-cargo-inputs)
-    (home-page "https://github.com/nosDshell/nosd")
-    (synopsis "Material theme processor for nosDshell")
-    (description
-     "nosd-theme is the Rust port of the former nosDshell theming tree:
-wallpaper color extraction, Material tonal schemes and Matugen-compatible
-template rendering.")
-    (license license:gpl3+)))
-
-(define nosd-daemon-cargo-inputs
-  (delete-duplicates
-   (append nosd-helpers-cargo-inputs
-           nosd-blur-cargo-inputs
-           nosd-theme-cargo-inputs)
-   eq?))
-
-
 (define-public nosd-daemon
   (package
     (name "nosd-daemon")
@@ -212,8 +154,8 @@ Exec=~a/bin/nosd-daemon portal run~%"
 DBusName=org.freedesktop.impl.portal.desktop.nosdshell~%\
 Interfaces=org.freedesktop.impl.portal.Settings~%\
 UseIn=niri;sway;Hyprland;labwc;scroll;mangowc;~%")))))))))
-    ;; 成像/主题域需要 image + indexmap + toml 等已登记输入，
-    ;; 合并 helpers/blur/theme 三组并去掉重复包项。
+    ;; 全部依赖直接来自 rust-crates 的 nosd-daemon-cargo-inputs（对应
+    ;; packages/nosdshell/rust/Cargo.lock 的 registry crate 全集）。
     (inputs nosd-daemon-cargo-inputs)
     (home-page "https://github.com/nosDshell/nosd")
     (synopsis "Core daemon and control CLI for nosDshell")
@@ -349,30 +291,18 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
                     suffix
                     ,(map (compose dirname
                                    (cut search-input-file inputs <>))
-                          '("bin/bluetoothctl"
-                            "bin/brightnessctl"
-                            "bin/convert"
-                            "bin/ddcutil"
+                          '("bin/ddcutil"
                             "bin/dbus-send"
-                            "bin/elogind-inhibit"
                             "bin/fastfetch"
-                            "bin/fc-list"
                             "bin/find"
-                            "bin/getent"
                             "bin/git"
-                            "bin/grep"
                             "bin/khal"
                             "bin/ls"
-                            "bin/nmcli"
-                            "bin/nosd-blur"
                             "bin/nosd-daemon"
-                            "bin/nosd-theme"
                             "bin/nosdctl"
                             "bin/pgrep"
                             "bin/pkill"
-                            "bin/python3"
                             "bin/sh"
-                            "bin/which"
                             "bin/wlsunset"
                             "bin/wtype"))))
                 (chmod script #o555))))
@@ -383,34 +313,22 @@ exec ~a --config ~a/etc/xdg/quickshell/nosdshell \"$@\"~%"
                      args))))))
     (inputs
      (list bash-minimal
-           bluez
-           brightnessctl
            coreutils-minimal
            ddcutil
            dbus
-           elogind
            fastfetch-minimal
            findutils
-           fontconfig
            git-minimal
-           glibc
-           grep
            guile-3.0
-           imagemagick
            khal
-           network-manager
-           nosd-blur
            nosd-daemon
            nosd-qml-bridge
-           nosd-theme
            procps
-           python-minimal
            qtbase
            qtdeclarative
            qtmultimedia
            qtwayland
            quickshell-nosd-git
-           which
            wlsunset
            wtype))
     (home-page "https://github.com/nosDshell/nosd")

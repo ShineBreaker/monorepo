@@ -16,13 +16,17 @@ nosd-daemon — nosDshell 统一 UDS 核心服务与 ctl
 用法:
   nosd-daemon daemon [--socket PATH] [--debug-rpc]
   nosd-daemon ctl [--socket PATH] [--trace] <command>
+  nosd-daemon theme [THEME-OPTIONS...] [IMAGE_OR_JSON]
   nosd-daemon <helper-subcommand> [ARGS...]
   nosd-daemon --version | --help
   nosdctl [--socket PATH] [--trace] <command>
 
-helper 子命令（原 nosd-helpers）:
+helper 子命令:
   portal | vinput | wl-probe | apply | gtk-refresh | kde-apply |
   kde-apply-scheme | vscode-themes | eds | khal-events
+
+theme 子命令:
+  渲染调色板与模板（原 nosd-theme CLI），`nosd-daemon theme --help` 查看选项
 
 ctl 命令:
   ping
@@ -48,6 +52,9 @@ fn main() -> ExitCode {
         if let Some(code) = nosd_daemon::helpers::try_run_helper_subcommand(&rest) {
             return code;
         }
+    }
+    if !invoked_as_ctl && rest.first().map(String::as_str) == Some("theme") {
+        return ExitCode::from(nosd_daemon::theme_cli::run(&rest[1..]) as u8);
     }
     let result = if invoked_as_ctl {
         nosd_daemon::ctl::run(&rest)

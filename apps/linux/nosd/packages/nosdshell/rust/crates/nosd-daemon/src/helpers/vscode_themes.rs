@@ -45,7 +45,7 @@ pub fn find_themes(extensions_dir: &Path, prefix: &str) -> Vec<PathBuf> {
 pub fn run(args: &[String]) -> i32 {
     let dir_arg = args.first().map(String::as_str).unwrap_or("");
     if dir_arg.is_empty() {
-        eprintln!("Usage: nosd-helpers vscode-themes <extensions_dir> [prefix]");
+        eprintln!("Usage: nosd-daemon vscode-themes <extensions_dir> [prefix]");
         return 2;
     }
     let prefix = args.get(1).map(String::as_str).unwrap_or(DEFAULT_PREFIX);

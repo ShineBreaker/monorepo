@@ -109,7 +109,7 @@ fn notify_kde() {
 
 pub fn run(args: &[String]) -> i32 {
     let Some(name) = args.first() else {
-        eprintln!("Usage: nosd-helpers kde-apply-scheme <scheme-name>");
+        eprintln!("Usage: nosd-daemon kde-apply-scheme <scheme-name>");
         return 2;
     };
     let kglobals = kdeglobals_path();

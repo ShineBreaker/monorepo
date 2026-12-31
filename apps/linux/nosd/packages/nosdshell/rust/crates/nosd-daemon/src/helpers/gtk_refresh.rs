@@ -229,11 +229,11 @@ pub fn run(args: &[String]) -> i32 {
         rest = &rest[1..];
     }
     let Some(mode) = rest.first() else {
-        eprintln!("Usage: nosd-helpers gtk-refresh [--appearance-only] (dark|light)");
+        eprintln!("Usage: nosd-daemon gtk-refresh [--appearance-only] (dark|light)");
         return 1;
     };
     if (mode != "dark" && mode != "light") || rest.len() != 1 {
-        eprintln!("Usage: nosd-helpers gtk-refresh [--appearance-only] (dark|light)");
+        eprintln!("Usage: nosd-daemon gtk-refresh [--appearance-only] (dark|light)");
         return 1;
     }
     if appearance_only {

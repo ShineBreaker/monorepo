@@ -58,7 +58,7 @@ fn probe() -> Result<String, String> {
 
 pub fn run(args: &[String]) -> i32 {
     if !args.is_empty() {
-        eprintln!("Usage: nosd-helpers wl-probe");
+        eprintln!("Usage: nosd-daemon wl-probe");
         return 1;
     }
     match probe() {

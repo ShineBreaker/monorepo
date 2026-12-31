@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! `nosd-helpers portal`: a darkman-compatible session daemon that serves
+//! `nosd-daemon portal`: a darkman-compatible session daemon that serves
 //! the freedesktop Settings portal backend and the darkman D-Bus API from
 //! one process, one connection and one state.
 //!
@@ -588,7 +588,7 @@ async fn own_name(conn: &zbus::Connection, name: &'static str, required: bool) -
         Ok(_) => Ok(()),
         Err(e) if required => Err(format!("cannot own bus name {name}: {e}")),
         Err(e) => {
-            eprintln!("nosd-helpers portal: optional name {name} unavailable: {e}");
+            eprintln!("nosd-daemon portal: optional name {name} unavailable: {e}");
             Ok(())
         }
     }
@@ -628,9 +628,9 @@ async fn scheduler(d: Arc<Daemon>, lat: f64, lng: f64) {
 }
 
 fn print_usage() -> ! {
-    eprintln!("Usage: nosd-helpers portal <run|get|set|toggle> [dark|light]");
-    eprintln!("       nosd-helpers portal hooks <on|off>");
-    eprintln!("       nosd-helpers portal scheduler <on|off>");
+    eprintln!("Usage: nosd-daemon portal <run|get|set|toggle> [dark|light]");
+    eprintln!("       nosd-daemon portal hooks <on|off>");
+    eprintln!("       nosd-daemon portal scheduler <on|off>");
     std::process::exit(2);
 }
 
@@ -669,7 +669,7 @@ pub fn run(args: &[String]) -> i32 {
     match code {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("nosd-helpers portal: {e}");
+            eprintln!("nosd-daemon portal: {e}");
             1
         }
     }
@@ -877,7 +877,7 @@ async fn serve() -> Result<(), String> {
 
     let cfg = load_config();
     if cfg.usegeoclue {
-        eprintln!("nosd-helpers portal: usegeoclue is not supported; configure lat/lng in config.yaml");
+        eprintln!("nosd-daemon portal: usegeoclue is not supported; configure lat/lng in config.yaml");
     }
     if !cfg.dbusserver && !cfg.portal {
         return Err("config.yaml disables both dbusserver and portal; nothing to serve".into());
@@ -921,7 +921,7 @@ async fn serve() -> Result<(), String> {
     }
 
     eprintln!(
-        "nosd-helpers portal: serving mode={} (portal={}, darkman-api={})",
+        "nosd-daemon portal: serving mode={} (portal={}, darkman-api={})",
         daemon.mode().name(),
         cfg.portal,
         cfg.dbusserver
