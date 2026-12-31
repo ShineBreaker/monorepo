@@ -31,7 +31,7 @@
 
 - **双进程，常驻端不依赖 GTK** —— 常驻 `bot-glance` 守护进程采用纯 `wayland-client` + `wl_shm` + Cairo/Pango + 单线程 `libvpx` VP9-alpha，彻底剥离 GTK4、GStreamer、WebKit、Jieba 与 Zstd；复杂弹窗由按需拉起的 `bot-glance-ui` 承载，最后一个窗口关闭且发送、下载结束后，前端空闲 5 秒退出。守护进程继续运行，完整安装包仍包含 GTK 及其间接依赖。
 - **多后端与快捷派发** —— Quick Prompt 的 Bot 切换芯片可选择「跟随最近活跃」或指定某个 Alma / DSH Bot；短按伴侣或按下全局快捷键即可呼出快捷输入框，把文件直接拖上去就能带上路径派发。
-- **可插拔 DSH 前端** —— 在「设置 → 通用」选择官方 DeepSeek Harness Desktop（默认）或 `dsh-glance`。官方版打开主窗口；需要直达指定会话时选 `dsh-glance`。两个前端均需单独安装。
+- **可插拔 DSH 前端** —— 在「设置 → 连接」选择官方 DeepSeek Harness Desktop（默认）或 `dsh-glance`。官方版打开主窗口；需要直达指定会话时选 `dsh-glance`。两个前端均需单独安装。
 - **随包 DSH 插件的安装 profile** —— 在「连接 → 高级」选择随包插件检测、安装、更新与卸载所用的 profile。默认是官方桌面端使用的 `desktop`；`dsh web` 使用 `web`。
 
 ---
@@ -109,7 +109,7 @@ bot-glance
 启动后先以悬浮徽章或原生桌宠常驻，不会自动打开主窗口（`dsh.open_on_startup` 默认 `false`）。按需配置：
 
 1. 执行 `bot-glance --open-settings` 打开**五页原生设置中心**：在**连接**页管理 Alma / DSH 后端、插件与 DSH 会话默认项，在**外观**页选形态、逛宠物画廊/内嵌 Petdex 与立绘编辑器或实时调徽章，在**交互与台词**页调交互滑块与试看台词包，在**额度提醒**页用可视仪表与阈值胶囊配额，在**通用**页即时切换语言与 DSH 前端。
-2. 确认 `PATH` 中有官方的 `deepseek-harness` 命令，执行 `bot-glance --open-main` 打开工作区。已有配置若指定了 `dsh-glance`，可在「通用」中切换到官方版。
+2. 确认 `PATH` 中有官方的 `deepseek-harness` 命令，执行 `bot-glance --open-main` 打开工作区。已有配置若指定了 `dsh-glance`，可在「连接」中切换到官方版。
 3. DSH 后端未开启或所选前端不受支持时，`--open-main` / `--open-session` 会打开设置中心的后端页。
 
 ### 3. 配置全局快捷键（可选，niri 示例）

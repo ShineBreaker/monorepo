@@ -243,6 +243,19 @@ button.bg-nav-item.is-active {{
     border: none;
     box-shadow: none;
 }}
+.bg-about-icon {{
+    background-color: {accent_soft};
+    border-radius: 18px;
+    padding: 12px;
+}}
+.bg-featured-chip {{
+    background-color: {accent_soft};
+    color: {accent_ink};
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 12px;
+    font-weight: 700;
+}}
 .bg-divider {{
     background-color: {divider};
 }}

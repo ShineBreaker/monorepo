@@ -137,7 +137,11 @@ fn mode_graphic(
     area
 }
 
-pub(super) fn build(client: &SettingsEditor, window: &Window) -> ScrolledWindow {
+pub(super) fn build(
+    client: &SettingsEditor,
+    window: &Window,
+    on_language_changed: Rc<dyn Fn()>,
+) -> ScrolledWindow {
     let page = GtkBox::new(Orientation::Vertical, 16);
     page.append(&page_header(&i18n::t("wt.settings.nav_pet")));
 
@@ -262,6 +266,35 @@ pub(super) fn build(client: &SettingsEditor, window: &Window) -> ScrolledWindow 
             }
         });
     }
+
+    // 4. 界面语言：跟随系统或手动覆盖
+    let lang_card = section_card("");
+    let lang_seg = GtkBox::new(Orientation::Horizontal, 2);
+    lang_seg.add_css_class("bg-segmented");
+    for (tag, label) in [
+        ("auto", i18n::t("wt.settings.language_auto")),
+        ("zh-CN", i18n::t("wt.settings.language_zh")),
+        ("en", i18n::t("wt.settings.language_en")),
+    ] {
+        let btn = Button::with_label(&label);
+        if cfg.ui.language.eq_ignore_ascii_case(tag) {
+            btn.add_css_class("is-active");
+        }
+        let client = client.clone();
+        let on_lang = Rc::clone(&on_language_changed);
+        btn.connect_clicked(move |_| {
+            if save_config_update(&client, |c| c.ui.language = tag.to_owned()).is_ok() {
+                crate::refresh_locale();
+                on_lang();
+            }
+        });
+        lang_seg.append(&btn);
+    }
+    lang_card.append(&super::setting_row(
+        &i18n::t("wt.settings.language_title"),
+        &lang_seg,
+    ));
+    page.append(&lang_card);
 
     wrap_scroll(&page)
 }

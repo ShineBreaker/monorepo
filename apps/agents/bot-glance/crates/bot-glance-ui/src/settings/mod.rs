@@ -1,4 +1,4 @@
-//! 按需 GTK4 设置中心：5 页平铺导航（连接 / 外观 / 交互与台词 / 额度提醒 / 通用）+ 内嵌子视图。
+//! 按需 GTK4 设置中心：5 页平铺导航（连接 / 外观 / 交互与台词 / 额度提醒 / 关于）+ 内嵌子视图。
 //!
 //! 严格遵循 `docs/DESIGN.md`：
 //! - 5 页直达、零单条目分组头与装饰性大图标瓷砖；
@@ -72,7 +72,7 @@ impl SettingsPage {
             Self::Appearance => i18n::t("wt.settings.nav_pet"),
             Self::Interaction => i18n::t("wt.settings.nav_interaction"),
             Self::Quota => i18n::t("wt.settings.nav_quota_short"),
-            Self::General => i18n::t("wt.settings.nav_general_short"),
+            Self::General => i18n::t("wt.settings.nav_about"),
         }
     }
 
@@ -82,7 +82,7 @@ impl SettingsPage {
             Self::Appearance => Icon::Companion,
             Self::Interaction => Icon::Quote,
             Self::Quota => Icon::Gauge,
-            Self::General => Icon::Sliders,
+            Self::General => Icon::Info,
         }
     }
 
@@ -445,7 +445,15 @@ impl SettingsHost {
             host: Rc::downgrade(self),
             saved: self.saved.clone(),
         };
-        let page = appearance_page::build(&editor, &window);
+        let weak = Rc::downgrade(self);
+        let on_language_changed: Rc<dyn Fn()> = Rc::new(move || {
+            if let Some(h) = weak.upgrade() {
+                if h.is_open() {
+                    h.rebuild_window(h.current_page.get());
+                }
+            }
+        });
+        let page = appearance_page::build(&editor, &window, on_language_changed);
         if let Some(old) = stack.child_by_name(SettingsPage::Appearance.name()) {
             stack.remove(&old);
         }
@@ -520,23 +528,22 @@ impl SettingsHost {
         stack.set_hexpand(true);
         stack.set_vexpand(true);
 
+        let weak_lang = Rc::downgrade(self);
+        let on_language_changed: Rc<dyn Fn()> = Rc::new(move || {
+            if let Some(h) = weak_lang.upgrade() {
+                if h.is_open() {
+                    h.rebuild_window(h.current_page.get());
+                }
+            }
+        });
         let (backends_widget, backends_cb) = backends_page::build(&editor, &window);
         *self.backends_refresh.borrow_mut() = Some(backends_cb);
-        let appearance_widget = appearance_page::build(&editor, &window);
+        let appearance_widget =
+            appearance_page::build(&editor, &window, Rc::clone(&on_language_changed));
         let interaction_widget = interaction_page::build(&editor, &window);
         let (quota_widget, quota_cb) = quota_page::build(&editor);
         *self.quota_refresh.borrow_mut() = Some(quota_cb);
-        let weak_lang = Rc::downgrade(self);
-        let general_widget = general_page::build(
-            &editor,
-            Rc::new(move || {
-                if let Some(h) = weak_lang.upgrade() {
-                    if h.is_open() {
-                        h.rebuild_window(h.current_page.get());
-                    }
-                }
-            }),
-        );
+        let general_widget = general_page::build(&editor);
 
         stack.add_named(&backends_widget, Some(SettingsPage::Backends.name()));
         stack.add_named(&appearance_widget, Some(SettingsPage::Appearance.name()));

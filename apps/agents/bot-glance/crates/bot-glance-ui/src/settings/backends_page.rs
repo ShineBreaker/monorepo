@@ -15,6 +15,7 @@ use crate::icons::{self, Icon};
 use bot_glance_backend_api::BotProfile;
 use bot_glance_core::backend::{BackendDetection, BackendId, PluginState};
 use bot_glance_core::i18n;
+use bot_glance_shared::dsh_frontend;
 use bot_glance_shared::ipc::{BackendCommandDto, BackendStatusDto, UiRequestKind, UiStateSnapshot};
 use gtk4::prelude::*;
 use gtk4::{
@@ -650,6 +651,100 @@ fn build_backend_card(
         enabled_body.append(&sep);
 
         let dsh_box = GtkBox::new(Orientation::Vertical, 10);
+
+        // DSH 前端偏好：唤起官方桌面版或 dsh-glance（支持直达会话）
+        let fe_title = Label::new(Some(&i18n::t("wt.settings.dsh_frontend_title")));
+        fe_title.add_css_class("bg-body");
+        fe_title.set_halign(Align::Start);
+        dsh_box.append(&fe_title);
+
+        let fe_row = GtkBox::new(Orientation::Horizontal, 10);
+        fe_row.set_homogeneous(true);
+        let make_fe_card = |id: &'static str, title: String, cap: String| -> (Button, GtkBox) {
+            let btn = Button::new();
+            btn.add_css_class("bg-option-card");
+            btn.set_hexpand(true);
+            let top = GtkBox::new(Orientation::Horizontal, 8);
+            top.set_valign(Align::Center);
+            let txt_col = GtkBox::new(Orientation::Vertical, 2);
+            txt_col.set_hexpand(true);
+            let t = Label::new(Some(&title));
+            t.add_css_class("bg-heading");
+            t.set_halign(Align::Start);
+            let sub = Label::new(Some(&cap));
+            sub.add_css_class("bg-secondary");
+            sub.set_halign(Align::Start);
+            txt_col.append(&t);
+            txt_col.append(&sub);
+            top.append(&txt_col);
+            let check = GtkBox::new(Orientation::Horizontal, 0);
+            check.add_css_class("bg-pet-check");
+            check.set_valign(Align::Center);
+            check.append(&icons::widget(Icon::Check, 11));
+            check.set_visible(cfg.dsh.frontend == id);
+            top.append(&check);
+            btn.set_child(Some(&top));
+            if cfg.dsh.frontend == id {
+                btn.add_css_class("is-active");
+            }
+            (btn, check)
+        };
+        let (desktop_btn, desktop_check) = make_fe_card(
+            dsh_frontend::DESKTOP,
+            i18n::t("wt.settings.dsh_frontend_desktop_short"),
+            i18n::t("wt.settings.dsh_frontend_desktop_cap"),
+        );
+        let (glance_btn, glance_check) = make_fe_card(
+            dsh_frontend::GLANCE,
+            i18n::t("wt.settings.dsh_frontend_glance"),
+            i18n::t("wt.settings.dsh_frontend_glance_cap"),
+        );
+        for (id, btn, check, other_btn, other_check) in [
+            (
+                dsh_frontend::DESKTOP,
+                desktop_btn.clone(),
+                desktop_check.clone(),
+                glance_btn.clone(),
+                glance_check.clone(),
+            ),
+            (
+                dsh_frontend::GLANCE,
+                glance_btn.clone(),
+                glance_check.clone(),
+                desktop_btn.clone(),
+                desktop_check.clone(),
+            ),
+        ] {
+            let client = client.clone();
+            btn.connect_clicked(move |b| {
+                if save_config_update(&client, |c| c.dsh.frontend = id.to_owned()).is_ok() {
+                    b.add_css_class("is-active");
+                    check.set_visible(true);
+                    other_btn.remove_css_class("is-active");
+                    other_check.set_visible(false);
+                }
+            });
+        }
+        fe_row.append(&desktop_btn);
+        fe_row.append(&glance_btn);
+        dsh_box.append(&fe_row);
+
+        let startup_sw = Switch::new();
+        startup_sw.add_css_class("bg-switch");
+        startup_sw.set_active(cfg.dsh.open_on_startup);
+        startup_sw.connect_state_set({
+            let client = client.clone();
+            move |_, active| {
+                if save_config_update(&client, |c| c.dsh.open_on_startup = active).is_err() {
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            }
+        });
+        dsh_box.append(&setting_row(
+            &i18n::t("wt.settings.dsh_open_on_startup"),
+            &startup_sw,
+        ));
 
         let sep = Separator::new(Orientation::Horizontal);
         sep.add_css_class("bg-divider");

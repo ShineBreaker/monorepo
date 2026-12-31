@@ -31,7 +31,7 @@ Keeping a full browser window open all day just to check on your local `dsh web`
 
 - **Dual-process, zero-GTK resident footprint** — The resident `bot-glance` daemon uses pure `wayland-client` + `wl_shm` + Cairo/Pango + single-threaded `libvpx` VP9-alpha (no GTK4, no GStreamer, no WebKit, no Jieba, no Zstd). Complex windows live in `bot-glance-ui`, which exits five seconds after the last window closes and pending submissions or downloads finish. The daemon stays alive. GTK may still bring in graphics and media libraries through the UI package.
 - **Multi-backend Quick Prompt from anywhere** — The Quick Prompt target chip follows the most recently active Bot or pins a specific Alma / DSH Bot. Click your companion or hit a global shortcut to send a prompt—or drop files straight onto it—without opening the main window.
-- **Pluggable DSH frontend via `dsh://`** — Choose DeepSeek Harness Desktop (default) or `dsh-glance` in **Settings → General**. The official app opens its main window. Select `dsh-glance` for direct session links. Neither frontend is bundled.
+- **Pluggable DSH frontend via `dsh://`** — Choose DeepSeek Harness Desktop (default) or `dsh-glance` in **Settings → Connection**. The official app opens its main window. Select `dsh-glance` for direct session links. Neither frontend is bundled.
 - **Bundled DSH plugin profile** — **Connections → Advanced** selects the DSH profile where the bundled plugin is detected, installed, updated and removed. It defaults to `desktop` for DeepSeek Harness Desktop; choose `web` for a `dsh web` profile.
 
 ---

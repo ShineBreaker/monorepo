@@ -12,6 +12,10 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 - DS-Bot API endpoint and masked API token inputs in the DSH advanced settings, so the token can be entered without editing `config.toml`; DS-Bot binding now picks the bound bot from the live bot list (graphical picker with a "native sessions" option and refresh) instead of a raw Bot ID text input.
 
+### Changed
+
+- Settings Center: Interface language moved to Appearance; the DSH frontend cards and startup toggle moved into the DSH card on the Connection page; the former General page is now an About page with a brand hero and recommended projects (featured `dsh-glance`, DeepSeek Harness, `dsh-pet`).
+
 ## [1.0.2] - 2026-12-31
 
 ### Changed

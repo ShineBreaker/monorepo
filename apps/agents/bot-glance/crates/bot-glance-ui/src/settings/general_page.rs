@@ -1,20 +1,26 @@
-//! 设置页 5：「通用」—— 实时语言切换、均衡双选 DSH 前端卡片、一键打开/复制配置与日志目录及关于。
+//! 设置页 5：「关于」—— 品牌与版本、推荐项目、配置/日志路径与诊断。
 
 use super::widgets::open_in_file_manager;
-use super::{
-    page_header, save_config_update, section_card, setting_row, wrap_scroll, SettingsEditor,
-};
+use super::{page_header, png_image, section_card, setting_row, wrap_scroll, SettingsEditor};
 use crate::icons::{self, Icon};
 use bot_glance_core::i18n;
 use bot_glance_shared::config;
-use bot_glance_shared::dsh_frontend;
 use bot_glance_shared::logging;
 use bot_glance_shared::pet::menu;
 use gtk4::gdk;
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, ScrolledWindow, Separator, Switch};
+use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, ScrolledWindow, Separator};
 use std::path::PathBuf;
-use std::rc::Rc;
+
+const REPO_URL: &str = "https://github.com/ShineBreaker/monorepo";
+const DSH_GLANCE_URL: &str =
+    "https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/dsh-glance";
+const DSH_PET_URL: &str = "https://github.com/PC2005-cloud/dsh-pet";
+const DSH_URL: &str = "https://github.com/deepseek-ai";
+
+fn open_uri(uri: &str) {
+    let _ = gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>);
+}
 
 fn path_row(title: &str, path: Option<PathBuf>, open_tooltip: &str, feedback: &Label) -> GtkBox {
     let right = GtkBox::new(Orientation::Horizontal, 6);
@@ -55,9 +61,45 @@ fn path_row(title: &str, path: Option<PathBuf>, open_tooltip: &str, feedback: &L
     setting_row(title, &right)
 }
 
-pub(super) fn build(client: &SettingsEditor, on_language_changed: Rc<dyn Fn()>) -> ScrolledWindow {
+fn recommended_item(name: &str, description: &str, url: &'static str, featured: bool) -> Button {
+    let btn = Button::new();
+    btn.add_css_class("bg-option-card");
+    btn.set_hexpand(true);
+
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    row.set_valign(Align::Center);
+
+    let txt = GtkBox::new(Orientation::Vertical, 2);
+    txt.set_hexpand(true);
+    let title_row = GtkBox::new(Orientation::Horizontal, 8);
+    title_row.set_valign(Align::Center);
+    let title = Label::new(Some(name));
+    title.add_css_class("bg-heading");
+    title.set_halign(Align::Start);
+    title_row.append(&title);
+    if featured {
+        let badge = Label::new(Some(&i18n::t("wt.settings.about_featured")));
+        badge.add_css_class("bg-featured-chip");
+        title_row.append(&badge);
+    }
+    txt.append(&title_row);
+    let desc = Label::new(Some(description));
+    desc.add_css_class("bg-secondary");
+    desc.set_halign(Align::Start);
+    desc.set_wrap(true);
+    desc.set_xalign(0.0);
+    txt.append(&desc);
+    row.append(&txt);
+    row.append(&icons::widget(Icon::ChevronRight, 14));
+
+    btn.set_child(Some(&row));
+    btn.connect_clicked(move |_| open_uri(url));
+    btn
+}
+
+pub(super) fn build(client: &SettingsEditor) -> ScrolledWindow {
     let page = GtkBox::new(Orientation::Vertical, 16);
-    page.append(&page_header(&i18n::t("wt.settings.nav_general_short")));
+    page.append(&page_header(&i18n::t("wt.settings.nav_about")));
 
     let feedback = Label::new(None);
     feedback.add_css_class("bg-banner-ok");
@@ -66,144 +108,71 @@ pub(super) fn build(client: &SettingsEditor, on_language_changed: Rc<dyn Fn()>) 
     feedback.set_visible(false);
     page.append(&feedback);
 
-    let cfg = client.config();
+    // 卡片 1：品牌与版本
+    let hero = section_card("");
+    let hero_box = GtkBox::new(Orientation::Vertical, 6);
+    hero_box.set_halign(Align::Center);
+    hero_box.set_margin_top(6);
+    hero_box.set_margin_bottom(6);
 
-    // 卡片 1：语言与 DSH 前端偏好
-    let prefs_card = section_card("");
+    let icon_badge = GtkBox::new(Orientation::Vertical, 0);
+    icon_badge.add_css_class("bg-about-icon");
+    icon_badge.set_halign(Align::Center);
+    icon_badge.append(&png_image(super::APP_ICON_PNG, 56));
+    hero_box.append(&icon_badge);
 
-    let lang_seg = GtkBox::new(Orientation::Horizontal, 2);
-    lang_seg.add_css_class("bg-segmented");
-    for (tag, label) in [
-        ("auto", i18n::t("wt.settings.language_auto")),
-        ("zh-CN", i18n::t("wt.settings.language_zh")),
-        ("en", i18n::t("wt.settings.language_en")),
-    ] {
-        let btn = Button::with_label(&label);
-        if cfg.ui.language.eq_ignore_ascii_case(tag) {
-            btn.add_css_class("is-active");
-        }
-        let client = client.clone();
-        let on_lang = Rc::clone(&on_language_changed);
-        btn.connect_clicked(move |_| {
-            if save_config_update(&client, |c| c.ui.language = tag.to_owned()).is_ok() {
-                crate::refresh_locale();
-                on_lang();
-            }
-        });
-        lang_seg.append(&btn);
-    }
-    prefs_card.append(&setting_row(
-        &i18n::t("wt.settings.language_title"),
-        &lang_seg,
+    let app_name = Label::new(Some(&i18n::t("wt.settings.nav_brand")));
+    app_name.add_css_class("bg-title");
+    app_name.set_halign(Align::Center);
+    hero_box.append(&app_name);
+
+    let version = Label::new(Some(&i18n::t_args(
+        "wt.settings.brand_version",
+        &[("version", env!("CARGO_PKG_VERSION"))],
+    )));
+    version.add_css_class("bg-secondary");
+    version.set_halign(Align::Center);
+    hero_box.append(&version);
+
+    let tagline = Label::new(Some(&i18n::t("wt.settings.about_tagline")));
+    tagline.add_css_class("bg-secondary");
+    tagline.set_halign(Align::Center);
+    hero_box.append(&tagline);
+
+    let description = Label::new(Some(&i18n::t("wt.settings.general_description")));
+    description.add_css_class("bg-body");
+    description.set_halign(Align::Center);
+    description.set_justify(gtk4::Justification::Center);
+    description.set_wrap(true);
+    description.set_max_width_chars(52);
+    hero_box.append(&description);
+    hero.append(&hero_box);
+    page.append(&hero);
+
+    // 卡片 2：推荐项目
+    let rec_card = section_card(&i18n::t("wt.settings.about_recommended_title"));
+    rec_card.append(&recommended_item(
+        "dsh-glance",
+        &i18n::t("wt.settings.about_rec_glance_desc"),
+        DSH_GLANCE_URL,
+        true,
     ));
-
-    let sep = Separator::new(Orientation::Horizontal);
-    sep.add_css_class("bg-divider");
-    prefs_card.append(&sep);
-
-    // DSH 前端：均衡双选卡片（替代不对称大按钮与长段说明文字）
-    let fe_title = Label::new(Some(&i18n::t("wt.settings.dsh_frontend_title")));
-    fe_title.add_css_class("bg-body");
-    fe_title.set_halign(Align::Start);
-    prefs_card.append(&fe_title);
-
-    let fe_row = GtkBox::new(Orientation::Horizontal, 10);
-    fe_row.set_homogeneous(true);
-
-    let make_fe_card = |id: &'static str, title: String, cap: String| -> (Button, GtkBox) {
-        let btn = Button::new();
-        btn.add_css_class("bg-option-card");
-        btn.set_hexpand(true);
-        let top = GtkBox::new(Orientation::Horizontal, 8);
-        top.set_valign(Align::Center);
-        let txt_col = GtkBox::new(Orientation::Vertical, 2);
-        txt_col.set_hexpand(true);
-        let t = Label::new(Some(&title));
-        t.add_css_class("bg-heading");
-        t.set_halign(Align::Start);
-        let sub = Label::new(Some(&cap));
-        sub.add_css_class("bg-secondary");
-        sub.set_halign(Align::Start);
-        txt_col.append(&t);
-        txt_col.append(&sub);
-        top.append(&txt_col);
-
-        let check = GtkBox::new(Orientation::Horizontal, 0);
-        check.add_css_class("bg-pet-check");
-        check.set_valign(Align::Center);
-        check.append(&icons::widget(Icon::Check, 11));
-        check.set_visible(cfg.dsh.frontend == id);
-        top.append(&check);
-
-        btn.set_child(Some(&top));
-        if cfg.dsh.frontend == id {
-            btn.add_css_class("is-active");
-        }
-        (btn, check)
-    };
-
-    let (desktop_btn, desktop_check) = make_fe_card(
-        dsh_frontend::DESKTOP,
-        i18n::t("wt.settings.dsh_frontend_desktop_short"),
-        i18n::t("wt.settings.dsh_frontend_desktop_cap"),
-    );
-    let (glance_btn, glance_check) = make_fe_card(
-        dsh_frontend::GLANCE,
-        i18n::t("wt.settings.dsh_frontend_glance"),
-        i18n::t("wt.settings.dsh_frontend_glance_cap"),
-    );
-
-    for (id, btn, check, other_btn, other_check) in [
-        (
-            dsh_frontend::DESKTOP,
-            desktop_btn.clone(),
-            desktop_check.clone(),
-            glance_btn.clone(),
-            glance_check.clone(),
-        ),
-        (
-            dsh_frontend::GLANCE,
-            glance_btn.clone(),
-            glance_check.clone(),
-            desktop_btn.clone(),
-            desktop_check.clone(),
-        ),
-    ] {
-        let client = client.clone();
-        btn.connect_clicked(move |b| {
-            if save_config_update(&client, |c| c.dsh.frontend = id.to_owned()).is_ok() {
-                b.add_css_class("is-active");
-                check.set_visible(true);
-                other_btn.remove_css_class("is-active");
-                other_check.set_visible(false);
-            }
-        });
-    }
-    fe_row.append(&desktop_btn);
-    fe_row.append(&glance_btn);
-    prefs_card.append(&fe_row);
-
-    // 启动时打开 DSH 前端
-    let startup_sw = Switch::new();
-    startup_sw.add_css_class("bg-switch");
-    startup_sw.set_active(cfg.dsh.open_on_startup);
-    startup_sw.connect_state_set({
-        let client = client.clone();
-        move |_, active| {
-            if save_config_update(&client, |c| c.dsh.open_on_startup = active).is_err() {
-                return glib::Propagation::Stop;
-            }
-            glib::Propagation::Proceed
-        }
-    });
-    prefs_card.append(&setting_row(
-        &i18n::t("wt.settings.dsh_open_on_startup"),
-        &startup_sw,
+    rec_card.append(&recommended_item(
+        "DeepSeek Harness",
+        &i18n::t("wt.settings.about_rec_dsh_desc"),
+        DSH_URL,
+        false,
     ));
-    page.append(&prefs_card);
+    rec_card.append(&recommended_item(
+        "dsh-pet",
+        &i18n::t("wt.settings.about_rec_pet_desc"),
+        DSH_PET_URL,
+        false,
+    ));
+    page.append(&rec_card);
 
-    // 卡片 2：路径、诊断与关于
-    let about_card = section_card(&i18n::t("wt.settings.about_title"));
+    // 卡片 3：路径与诊断
+    let about_card = section_card(&i18n::t("wt.settings.about_paths_title"));
 
     let cfg_path = config::config_path().ok();
     let log_dir = logging::state_dir();
@@ -235,28 +204,13 @@ pub(super) fn build(client: &SettingsEditor, on_language_changed: Rc<dyn Fn()>) 
 
     let about_footer = GtkBox::new(Orientation::Horizontal, 12);
     about_footer.set_valign(Align::Center);
-    let about_txt = GtkBox::new(Orientation::Vertical, 4);
-    about_txt.set_hexpand(true);
-
-    let tagline = i18n::t("wt.settings.about_tagline");
-    let about_line = Label::new(Some(&i18n::t_args(
-        "wt.settings.about_version_line",
-        &[
-            ("version", env!("CARGO_PKG_VERSION")),
-            ("tagline", &tagline),
-        ],
-    )));
-    about_line.add_css_class("bg-body");
-    about_line.set_halign(Align::Start);
-    about_txt.append(&about_line);
-
     let attr_line = Label::new(Some(&menu::about_text()));
     attr_line.add_css_class("bg-secondary");
+    attr_line.set_hexpand(true);
     attr_line.set_halign(Align::Start);
     attr_line.set_wrap(true);
     attr_line.set_xalign(0.0);
-    about_txt.append(&attr_line);
-    about_footer.append(&about_txt);
+    about_footer.append(&attr_line);
 
     let copy_diag = icons::pill_button(
         Icon::Copy,
@@ -285,8 +239,19 @@ pub(super) fn build(client: &SettingsEditor, on_language_changed: Rc<dyn Fn()>) 
     });
     about_footer.append(&copy_diag);
     about_card.append(&about_footer);
-
     page.append(&about_card);
+
+    // 打开仓库入口（hero 下方一行幽灵按钮，保持单一主焦点）
+    let repo_row = GtkBox::new(Orientation::Horizontal, 8);
+    repo_row.set_halign(Align::Center);
+    let repo_btn = icons::pill_button(
+        Icon::OpenWindow,
+        &i18n::t("wt.settings.about_open_repo"),
+        "bg-btn-ghost",
+    );
+    repo_btn.connect_clicked(|_| open_uri(REPO_URL));
+    repo_row.append(&repo_btn);
+    page.append(&repo_row);
 
     wrap_scroll(&page)
 }
