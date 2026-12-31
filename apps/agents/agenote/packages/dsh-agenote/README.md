@@ -49,13 +49,13 @@ dsh plugin --profile <profile> add @agenote/dsh@<version>
 # 或在会话中让 agent 执行：plugin_manager install_bundle <本目录绝对路径>
 ```
 
-最快路径是从 npm 安装。本地 `link:` 方式则会在当前 profile 的 `package.json` 里登记依赖，并把 `dsh-agenote` 追加进 `dsh.profile.bundles`。
+最快路径是从 npm 安装。本地 `link:` 方式则会在当前 profile 的 `package.json` 里登记依赖，并把 `@agenote/dsh` 追加进 `dsh.profile.bundles`。
 
 profile 为 `patchReload: live` 时（web profile 默认如此），新 bundle 会**热挂载到已存在的会话**，无需重启即可生效——实测：安装后同一会话的下一轮就出现了 `agent/created` 注入的健康度摘要。
 
 两条注意事项：
 
-- `install_bundle` / `set_bundle` 在**运行中**的进程上可能返回 `application: failed` + `agenote (dsh-agenote): failed to import`。这是该次调用自身的诊断，**不代表 bundle 未被采用**——请以「冷启动日志无失败」与「会话里是否真的看到注入」为准，不要据此改代码。
+- `install_bundle` / `set_bundle` 在**运行中**的进程上可能返回 `application: failed` + `agenote (@agenote/dsh): failed to import`。这是该次调用自身的诊断，**不代表 bundle 未被采用**——请以「冷启动日志无失败」与「会话里是否真的看到注入」为准，不要据此改代码。
 - **改了源码之后**需要重启：运行中的进程持有旧的模块图，重新加载要冷启动。
 
 ### 依赖

@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+修好 0.3.1 的挂载行名：0.3.0 改 npm 包名时漏改 `cordis.patch.yml` 的 `name`，DSH 找不到 `dsh-agenote` 模块，整行无法导入。
+
+---
+
+### Fixed
+
+- `cordis.patch.yml` 挂载行改为精确包名 `@agenote/dsh`（0.3.0 起包已改名，行名仍是旧的 `dsh-agenote`）。
+- README 中 `dsh.profile.bundles` 与 `failed to import` 示例同步为 `@agenote/dsh`。
+
 ## [0.3.1] - 2026-12-31
 
 适配 dsh 0.4.0-rc.2：此前兼容区间停在 0.3.x，升到新运行时后整个插件被跳过，健康度摘要、记忆注入、完成信号与写入工具全部静默失效。

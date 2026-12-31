@@ -33,4 +33,4 @@
 # commands.js / tools.js 的 Config 声明里。
 - insert:
     - id: agenote
-      name: 'dsh-agenote'
+      name: '@agenote/dsh'
