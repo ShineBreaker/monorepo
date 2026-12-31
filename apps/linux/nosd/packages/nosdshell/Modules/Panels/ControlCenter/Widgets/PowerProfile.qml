@@ -8,6 +8,8 @@ import qs.Widgets
 
 // Performance
 NIconButtonHot {
+  id: root
+
   property ShellScreen screen
 
   readonly property var profileData: NosdCore.topic("hardware.power_profile").data

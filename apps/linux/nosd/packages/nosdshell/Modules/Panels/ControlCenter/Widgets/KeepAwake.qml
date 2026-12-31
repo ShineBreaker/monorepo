@@ -6,6 +6,8 @@ import qs.Services.Power
 import qs.Widgets
 
 NIconButtonHot {
+  id: root
+
   property ShellScreen screen
 
   readonly property bool isInhibited: NosdCore.topic("hardware.inhibit").data.inhibited === true

@@ -3481,5 +3481,10 @@ if grep -q "Quickshell has crashed" "$LOG"; then
   grep "Quickshell has crashed" "$LOG" | sed 's/\x1b\[[0-9;]*m//g' >&2
   exit 1
 fi
+# 控制中心的电源开关依赖具体布尔值，绑定到外层对象会让按钮静默失效。
+if grep -Eq 'ControlCenter/Widgets/(KeepAwake|PowerProfile)\.qml.*Unable to assign .* to bool' "$LOG"; then
+  echo "FAIL: invalid control-center power switch binding" >&2
+  exit 1
+fi
 [ "$STATUS" -ne 0 ] && exit "$STATUS"
 exit 0
