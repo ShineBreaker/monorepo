@@ -17,7 +17,10 @@ OSC 7501 映射 + 输入解析）、`btspoony/dsh-supervision`（root/child OSC 
 
 ```
 src/index.js            apply(ctx)：注册后端、工具、systemPrompt 段、skill、subagent provider、
-                        /atelier 命令、pre-execute 审批门、镜像与 OSC 上报
+                        /atelier 命令、pre-execute 审批门、镜像与 OSC 上报；导出 Config（schemastery）
+src/config.js           normalizeConfig + volatile 字段读取
+src/options.js          GET /api/atelier.options：后端可用性、PATH 上的 agent、pi 模型
+src/client.js           浏览器半侧：Plugins → dsh-atelier 的设置页（plugins.bundle.config 槽）
 src/registry.js         BackendRegistry：register / preferred / resolve(peer) / list / start / call
 src/tools.js            8 个 peer_* 工具（defineTool）
 src/state.js            后端记录 → PeerInfo；状态词映射
@@ -77,6 +80,24 @@ src/reverse/proxy.js    跑在后端终端里的 thin proxy
 - 输入 → `sessionController.prompt({requestId, sessionId, mode:'steer', content:[{type:'text',text}]})`；
   Esc → `sessionController.cancel({sessionId})`。
 - 归档/关闭会话？当前只处理 `agent/disposed`；归档不关终端（后续可接 `domain/changed`）。
+
+## 设置页与 volatile 配置
+
+- 插件导出 schemastery `Config`，三个字段标 `.volatile()`：`defaultBackend`、
+  `subagentAgent`、`subagentModel`（其余字段仍在 cordis patch 里改）。`apply` 用
+  `readVolatile()` 读当前值；`registry.preferred` 与 `subagent` 每次使用都读 live 值。
+- Host 在 `ctx.inject(['settings'])` 里 `settings.configure({ auto: false })`；浏览器侧
+  `src/client.js` 用 `ctx.configForms.get('atelier')` + `SettingsFormModel` 绑这三个字段，
+  注册 `plugins.bundle.config`（key = 包名 `dsh-atelier`，locale 命名空间 `atelierSettings`）。
+  client bundle 是手写 lazy-CJS factory（`window.__ModuleLoader__.load`），依赖
+  `@deepseek-ai/dsh-client-ui-primitives/client` 的 `SettingsForm(Model)` / `settingsTextField`。
+- 选项路由 `GET /api/atelier.options`（owner-only，`connection.fetch.register`）返回
+  `{ backends:[{id,available}], agents:[{id,available}], models:{ pi:['provider/model', …] } }`；
+  模型用 `<input list>` + datalist，无候选时退化为普通文本框。
+- `package.json` 声明 `dsh.client`（platform web + inject）与 `exports["./client"]`；
+  `@deepseek-ai/schemastery` 写进 peerDependencies（loader 的 peer 解析靠它；否则 schema 处于 absent）。
+- `subagent.command` / `subagent.template` 仍优先于 agent+model；agent+model 生成
+  `[agent, '--model', model]`（model 为空则只传 agent）。
 
 ## 审批门
 

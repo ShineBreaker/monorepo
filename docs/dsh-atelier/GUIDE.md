@@ -54,6 +54,22 @@
 控制通道：`$DSH_HOME/atelier/control.sock`（Unix socket，每行一条 JSON），
 协议见 `DESIGN.md`。
 
+## 设置页（Plugins → dsh-atelier）
+
+插件自带设置页（`src/client.js`，注册在 `plugins.bundle.config` 槽），编辑三个
+volatile 字段，保存即写入 profile 的 cordis patch 并即时生效：
+
+- **默认后端**：`herdr` / `nex` —— 也是 `peer_*`、镜像和 `subagent_atelier` 的默认后端
+  （调用里显式传的 `backend` 仍优先）。
+- **Agent**：`subagent_atelier` 运行的命令（`pi`、`claude`、`codex`、…；PATH 里能找到的
+  会在选项里标为可用）。
+- **模型**：作为 `--model` 传给该 agent；agent 为 `pi` 时候选来自 pi 的
+  `models.json`（`provider/model-id`）。
+
+选项来自 owner-only 路由 `GET /api/atelier.options`（`src/options.js`）：后端及可用性、
+PATH 上的 agent、pi 模型。`subagent.command`（argv）与 `subagent.template` 仍然覆盖
+agent+model。
+
 ## 配置
 
 见 `apps/agents/dsh-atelier/README.md` 的配置示例；插件在

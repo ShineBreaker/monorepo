@@ -30,7 +30,9 @@ The bundle layer inserts the plugin and the `subagent_atelier` tool
 ```yaml
 - id: atelier
   config:
-    defaultBackend: herdr          # herdr | nex
+    defaultBackend: herdr          # herdr | nex — also editable in Plugins → dsh-atelier
+    subagentAgent: pi              # agent command subagent_atelier runs (pi, claude, codex, …)
+    subagentModel: ''              # --model for that agent; empty uses its default
     backends:
       herdr: { enabled: true }     # hcPath optional (HC_BIN → HERDR_BIN_PATH → ~/.local/bin → PATH)
       nex:   { enabled: true }     # rexPath optional (REX_BIN → ~/.local/bin → PATH); inert without rex
@@ -39,11 +41,28 @@ The bundle layer inserts the plugin and the `subagent_atelier` tool
       backend: herdr               # which backend the mirror uses
     expose: off                    # off | osc — Layer 1: report the host's own state via OSC 7501
     subagent:
-      command: ['pi']              # or template: <herdr template name>
+      command: ['pi']              # optional argv override; or template: <herdr template name>
       timeoutSec: 1800
     maxResultBytes: 49152
     defaultWaitSec: 60
 ```
+
+## Settings page
+
+Plugins → **dsh-atelier** shows three pickers backed by the volatile Config
+fields (`defaultBackend`, `subagentAgent`, `subagentModel`); changes apply live
+and are saved to the profile patch:
+
+- **Default backend** — `herdr` or `nex` (default for `peer_*`, the mirror and
+  `subagent_atelier`; a call's own `backend` still overrides it).
+- **Agent** — the command `subagent_atelier` runs (`pi`, `claude`, `codex`, …;
+  those found on PATH are marked available).
+- **Model** — passed as `--model` to that agent; suggestions come from pi's
+  `models.json` when the agent is `pi`.
+
+Options come from the owner-only route `GET /api/atelier.options`
+(`src/options.js`): backends with availability, agents on PATH, and pi models.
+`subagent.command` (argv) and `subagent.template` still override agent+model.
 
 Approval follows the **current DSH session's** permission policy: `peer_start`,
 `peer_close (kill)` and `peer_send (force)` return `ask` from
@@ -55,6 +74,9 @@ Approval follows the **current DSH session's** permission policy: `peer_start`,
 ```
 src/
   index.js            plugin entry: backends, tools, systemPrompt, skill, commands, gate, mirror, osc
+  config.js           normalizeConfig + volatile-field reader
+  options.js          /api/atelier.options: backends, agents on PATH, pi models
+  client.js           browser half: settings page (Plugins → dsh-atelier)
   registry.js         backend registry + peer resolution (backend:id, bare ids)
   tools.js            the eight peer_* tools
   state.js            herdr Terminal / nex block → PeerInfo, state words

@@ -87,6 +87,14 @@ test('subagent provider: error state → error stopReason with safe diagnostic',
   await run.dispose()
 })
 
+test('subagent provider: agent + model from the settings build the command (unless command is set)', async () => {
+  const { adapter, registry } = fakeAdapter()
+  const p = new AtelierSubagentProvider({ registry, config: { subagent: { agent: 'claude', model: 'claude-opus-4' } } })
+  const run = await p.start(request())
+  await run.result
+  assert.deepEqual(adapter.calls.find(c => c[0] === 'start')[1].command, ['claude', '--model', 'claude-opus-4'])
+})
+
 test('subagent provider: refuses without command/template', async () => {
   const { registry } = fakeAdapter()
   const p = new AtelierSubagentProvider({ registry, config: { subagent: {} } })

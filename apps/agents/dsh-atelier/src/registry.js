@@ -30,14 +30,15 @@ export class BackendRegistry {
     return [...this.backends.keys()]
   }
 
-  /** The backend a call goes to when none was named. */
+  /** The backend a call goes to when none was named (`defaultBackend` may be a live getter). */
   preferred(explicit) {
     if (explicit) {
       const backend = this.backends.get(explicit)
       if (!backend) throw new AtelierError('BACKEND_UNKNOWN', `no backend "${explicit}"`, { hint: `Known backends: ${this.ids().join(', ') || '(none)'}` })
       return backend
     }
-    const first = this.backends.get(this.defaultBackend) ?? [...this.backends.values()][0]
+    const preferred = typeof this.defaultBackend === 'function' ? this.defaultBackend() : this.defaultBackend
+    const first = this.backends.get(preferred) ?? [...this.backends.values()][0]
     if (!first) throw new AtelierError('BACKEND_UNAVAILABLE', 'no terminal backend is registered')
     return first
   }

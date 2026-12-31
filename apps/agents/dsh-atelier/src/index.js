@@ -5,6 +5,8 @@
 // Reverse: each DSH session is mirrored into a backend terminal (proxy.js +
 // OSC 7501 + steer input), and an optional OSC reporter exposes the host's own
 // state when it runs inside a herdr/nex terminal.
+// Settings: three volatile fields (defaultBackend, subagentAgent,
+// subagentModel) with a page on the Plugins page (src/client.js).
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { homedir } from 'node:os'
@@ -18,39 +20,47 @@ import { AtelierSubagentProvider } from './subagent.js'
 import { createOscReporter, supervisorTerminal } from './reverse/osc.js'
 import { MirrorManager } from './reverse/mirror.js'
 import { SKILL, SKILL_DESCRIPTION, SKILL_WHEN } from './skill.js'
+import { atelierOptions, which, piModels } from './options.js'
+import { normalizeConfig, readVolatile } from './config.js'
 
 export const name = 'atelier'
 
 const PROXY_PATH = fileURLToPath(new URL('./reverse/proxy.js', import.meta.url))
 
-/** Normalized plugin configuration (defaults fill everything a patch may omit). */
-export function normalizeConfig(raw = {}) {
-  const c = raw && typeof raw === 'object' ? raw : {}
-  const herdr = c.backends?.herdr && typeof c.backends.herdr === 'object' ? c.backends.herdr : {}
-  const nex = c.backends?.nex && typeof c.backends.nex === 'object' ? c.backends.nex : {}
-  return {
-    defaultBackend: typeof c.defaultBackend === 'string' ? c.defaultBackend : 'herdr',
-    backends: {
-      herdr: { enabled: herdr.enabled !== false, hcPath: herdr.hcPath },
-      nex: { enabled: nex.enabled !== false, rexPath: nex.rexPath },
-    },
-    mirror: {
-      auto: c.mirror?.auto !== false,
-      backend: c.mirror?.backend,
-    },
-    expose: c.expose === 'osc' ? 'osc' : 'off',
-    subagent: {
-      backend: c.subagent?.backend,
-      command: Array.isArray(c.subagent?.command) ? c.subagent.command : undefined,
-      template: c.subagent?.template,
-      timeoutSec: Number.isFinite(c.subagent?.timeoutSec) ? c.subagent.timeoutSec : 1800,
-      readyTimeoutSec: Number.isFinite(c.subagent?.readyTimeoutSec) ? c.subagent.readyTimeoutSec : 20,
-    },
-    maxResultBytes: Number.isFinite(c.maxResultBytes) ? c.maxResultBytes : 48 * 1024,
-    defaultWaitSec: Number.isFinite(c.defaultWaitSec) ? c.defaultWaitSec : 60,
-    graceSeconds: Number.isFinite(c.graceSeconds) ? c.graceSeconds : 30,
-  }
-}
+/** Schemastery ships with DSH; a linked checkout may not resolve it, in which case there is no Config export. */
+const Schema = await import('@deepseek-ai/schemastery').then(m => m.default ?? m, () => null)
+
+// Volatile fields are the settings page's form; the rest stays in the profile
+// patch (cordis.patch.yml). Names are flat so the Settings form projects them.
+export const Config = Schema
+  ? Schema.object({
+    defaultBackend: Schema.union(['herdr', 'nex']).default('herdr').volatile()
+      .description('Default backend for the peer_* tools, the session mirror and subagent_atelier (herdr | nex)'),
+    subagentAgent: Schema.string().default('pi').volatile()
+      .description('Agent command subagent_atelier runs (pi, claude, codex, …)'),
+    subagentModel: Schema.string().default('').volatile()
+      .description('Model passed to that agent (--model); empty uses the agent default'),
+    backends: Schema.object({
+      herdr: Schema.object({ enabled: Schema.boolean().default(true), hcPath: Schema.string() }),
+      nex: Schema.object({ enabled: Schema.boolean().default(true), rexPath: Schema.string() }),
+    }),
+    mirror: Schema.object({
+      auto: Schema.boolean().default(true),
+      backend: Schema.union(['herdr', 'nex']),
+    }),
+    expose: Schema.union(['off', 'osc']).default('off'),
+    subagent: Schema.object({
+      backend: Schema.union(['herdr', 'nex']),
+      command: Schema.array(Schema.string()),
+      template: Schema.string(),
+      timeoutSec: Schema.number().default(1800),
+      readyTimeoutSec: Schema.number().default(20),
+    }),
+    maxResultBytes: Schema.number().default(48 * 1024),
+    defaultWaitSec: Schema.number().default(60),
+    graceSeconds: Schema.number().default(30),
+  })
+  : undefined
 
 /**
  * The `tools/pre-execute` decision for one tool call, or null to pass.
@@ -80,11 +90,32 @@ function atelierDir(env = process.env) {
 }
 
 export function apply(ctx, rawConfig = {}) {
-  const config = normalizeConfig(rawConfig)
+  const raw = rawConfig && typeof rawConfig === 'object' ? rawConfig : {}
+  const config = normalizeConfig(raw)
   const log = (...args) => {
     try { console.log('[atelier]', ...args) } catch {}
   }
-  const registry = new BackendRegistry({ log, defaultBackend: config.defaultBackend })
+  // Volatile fields are read live: the settings page can change them without
+  // reloading the plugin.
+  const liveDefaultBackend = () => {
+    const v = readVolatile(raw.defaultBackend)
+    return typeof v === 'string' && v ? v : config.defaultBackend
+  }
+  const liveSubagentAgent = () => {
+    const v = readVolatile(raw.subagentAgent)
+    return typeof v === 'string' && v ? v : config.subagentAgent
+  }
+  const liveSubagentModel = () => {
+    const v = readVolatile(raw.subagentModel)
+    return typeof v === 'string' ? v : config.subagentModel
+  }
+  const subagentConfig = {
+    ...config.subagent,
+    get agent() { return liveSubagentAgent() },
+    get model() { return liveSubagentModel() },
+  }
+
+  const registry = new BackendRegistry({ log, defaultBackend: () => liveDefaultBackend() })
   const disposers = []
 
   if (config.backends.herdr.enabled) {
@@ -136,8 +167,25 @@ export function apply(ctx, rawConfig = {}) {
   })
 
   ctx.inject(['subagents'], c => {
-    const provider = new AtelierSubagentProvider({ registry, config, log })
+    const provider = new AtelierSubagentProvider({ registry, config: { ...config, subagent: subagentConfig }, log })
     c.subagents.registerProvider(provider)
+  })
+
+  // The plugin has its own settings page on the Plugins page (src/client.js).
+  ctx.inject(['settings'], c => {
+    c.effect(() => c.settings.configure({ auto: false }, ctx.fiber), 'atelier: own settings page')
+  })
+
+  // Options for the settings pickers (backends, agents on PATH, pi models).
+  ctx.inject(['connection'], c => {
+    c.effect(() => c.connection.fetch.register({
+      path: '/api/atelier.options',
+      methods: ['GET'],
+      requestBody: 'buffered',
+      fetch: async () => new Response(JSON.stringify(atelierOptions()), {
+        headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+      }),
+    }), 'atelier: options route')
   })
 
   // Reverse layer 1: report this host's own state with OSC 7501 when asked.
@@ -189,3 +237,6 @@ export function apply(ctx, rawConfig = {}) {
     if (term) log(`inside a ${term} terminal; expose is off (set expose: osc to report status)`)
   }
 }
+
+// Re-exported for tests and other modules.
+export { which, piModels }

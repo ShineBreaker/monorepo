@@ -82,8 +82,11 @@ export class AtelierSubagentProvider {
       // the body plus the task, so the prompt is part of the launch.
       ref = await adapter.start({ template: sc.template, task: text, cwd, name })
     } else {
-      const command = Array.isArray(sc.command) && sc.command.length ? sc.command.map(String) : null
-      if (!command) throw new Error('subagent_atelier: configure subagent.command (argv) or subagent.template')
+      const explicit = Array.isArray(sc.command) && sc.command.length ? sc.command.map(String) : null
+      // The settings page picks an agent command and a model; subagent.command
+      // (argv) still wins when a config names it explicitly.
+      const command = explicit ?? (sc.agent ? [String(sc.agent), ...(sc.model ? ['--model', String(sc.model)] : [])] : null)
+      if (!command) throw new Error('subagent_atelier: configure subagentAgent/subagentModel (or subagent.command / subagent.template)')
       ref = await adapter.start({ command, cwd, name })
       await this.waitReady(adapter, ref, request.signal, (sc.readyTimeoutSec ?? 20) * 1000)
       if (request.signal?.aborted) {

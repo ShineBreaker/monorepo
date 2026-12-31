@@ -95,7 +95,8 @@ test('herdr IT: subagent_atelier provider with pi cheap-first returns its answer
   registry.register(backend)
   const provider = new AtelierSubagentProvider({
     registry,
-    config: { subagent: { command: PI, timeoutSec: 180, readyTimeoutSec: 30 } },
+    // The settings-page path: agent + model (builds `pi --model magpie/group/cheap-first`).
+    config: { subagent: { agent: 'pi', model: 'magpie/group/cheap-first', timeoutSec: 180, readyTimeoutSec: 30 } },
   })
   const ac = new AbortController()
   const run = await provider.start({
