@@ -1,7 +1,7 @@
+import Qt.labs.folderlistmodel
 import QtQuick
 import QtQuick.Controls
 import Quickshell
-import Quickshell.Io
 import qs.Commons
 import qs.Services.UI
 import qs.Widgets
@@ -27,8 +27,13 @@ NIconButton {
   readonly property bool fashionMode: dockPresentation === "fashion"
   readonly property bool onShellSurface: efficientMode || fashionMode
 
-  readonly property string trashFilesDir: (Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")) + "/Trash/files"
-  property bool isFull: false
+  readonly property string dataHome: Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")
+  readonly property string trashDir: dataHome + "/Trash"
+  readonly property string trashFilesDir: trashDir + "/files"
+  readonly property string trashDirUrl: "file://" + trashDir
+  readonly property string trashFilesUrl: "file://" + trashFilesDir
+
+  readonly property bool isFull: trashFilesPresent && trashFilesModel.count > 0
 
   baseSize: fashionMode ? Style.dockPluginCellSize : (efficientMode ? Style.dockPluginSize : Style.getCapsuleHeightForScreen(screenName))
   bgSize: fashionMode ? Style.dockPluginTileSize : -1
@@ -51,30 +56,45 @@ NIconButton {
     Quickshell.execDetached(["xdg-open", "trash:///"]);
   }
 
-  function refresh() {
-    listProc.running = true;
+  // 回收站目录的创建、丢弃文件、清空都由目录事件（FolderListModel 内部的
+  // QFileSystemWatcher）驱动，不再每 5 秒 fork 一个 ls。
+  // 目录不存在时 FolderListModel 会退回临时默认目录并且不再重读它，所以每
+  // 一级都先用上一级的列举确认存在（indexOf），确认后才把下一级挂上来；
+  // isFull 也只在 files 确认存在时才读计数（否则读到的是默认目录的条目）。
+  readonly property bool trashDirPresent: {
+    const n = dataHomeModel.count; // 列举变化后重新求值：indexOf 不建立绑定依赖
+    return n >= 0 && dataHomeModel.indexOf(trashDirUrl) !== -1;
   }
 
-  Timer {
-    interval: 5000
-    running: true
-    repeat: true
-    onTriggered: root.refresh()
+  readonly property bool trashFilesPresent: {
+    const n = trashDirModel.count;
+    return n >= 0 && trashDirModel.indexOf(trashFilesUrl) !== -1;
   }
 
-  Component.onCompleted: refresh()
+  FolderListModel {
+    id: dataHomeModel
+    folder: "file://" + root.dataHome
+    showDirs: true
+    showFiles: false
+    showDotAndDotDot: false
+  }
 
-  Process {
-    id: listProc
-    command: ["ls", "-A", root.trashFilesDir]
-    stdout: StdioCollector {
-      onStreamFinished: root.isFull = this.text.trim() !== ""
-    }
-    onExited: (exitCode, exitStatus) => {
-      // Missing trash directory just means the trash is empty
-      if (exitCode !== 0)
-        root.isFull = false;
-    }
+  FolderListModel {
+    id: trashDirModel
+    folder: root.trashDirPresent ? root.trashDirUrl : ""
+    showDirs: true
+    showFiles: false
+    showDotAndDotDot: false
+  }
+
+  FolderListModel {
+    id: trashFilesModel
+    folder: root.trashFilesPresent ? root.trashFilesUrl : ""
+    showDirs: true
+    showFiles: true
+    // ls -A 会列出隐藏项，删掉隐藏文件也算回收站非空。
+    showHidden: true
+    showDotAndDotDot: false
   }
 
   NPopupContextMenu {
@@ -126,7 +146,6 @@ NIconButton {
       PanelService.closeContextMenu(screen);
       if (action === "confirm-empty") {
         Quickshell.execDetached(["gio", "trash", "--empty"]);
-        root.refresh();
       }
     }
   }
