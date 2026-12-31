@@ -828,7 +828,8 @@ async fn serve() -> Result<(), String> {
         tokio::spawn(async move { scheduler(d, lat, lng).await });
     }
 
-    std::future::pending::<()>().await;
+    // 会话总线结束后无法再提供服务，释放实例锁并停止定时任务。
+    conn.closed().await;
     Ok(())
 }
 
