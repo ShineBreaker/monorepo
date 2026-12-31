@@ -4,6 +4,11 @@ All notable changes to dsh-glance are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- The standalone「桌面伴侣」settings page is gone: `dsh-glance-plugin` now extends the host appearance item (`settings.general.item`, id `appearance`) so its interface-style and color-scheme controls sit right below the existing light/dark/system switches in DSH General settings and DS Bot's Appearance page.
+- Fixed the connection-status flicker: a successful login writes `session`, and the credential file watcher used to reconnect unconditionally, looping write → reconnect → new cookie → write. It now reconnects only after the bridge gave up or needs setup.
+
 ## [2.0.1] - 2026-12-29
 
 ### Removed

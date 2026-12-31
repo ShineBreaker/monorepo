@@ -3,17 +3,33 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { messagesFor } from '../lib/i18n.js';
 
-test('设置页顶部给出原生设置中心说明，只展示外观分组与 7 个外观字段', async () => {
+test('外观项原位扩展 DSH 主题项：保留明暗三开关与 7 个外观字段，旧独立设置页已移除', async () => {
   const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
 
-  const hintZh = messagesFor('zh-CN')['ui.center_hint'];
-  const hintEn = messagesFor('en')['ui.center_hint'];
-  assert.match(hintZh, /外观设置在当前页面调整/);
-  assert.match(hintZh, /桌宠、素材下载、语言与多后端连接请使用 dsh-glance 原生设置中心/);
-  assert.match(hintEn, /appearance settings/i);
-  assert.match(hintEn, /native settings center/i);
-  assert.ok(code.includes("t('ui.center_hint')"), '设置页必须渲染顶部说明');
-  assert.ok(code.includes("'data-glance-center-hint': ''"));
+  for (const removed of ['ui.center_hint', 'ui.nav.label', 'ui.page.title', 'ui.dsbot.managed_go']) {
+    assert.equal(removed in messagesFor('zh-CN'), false, `${removed} 应随独立设置页一起移除`);
+    assert.equal(removed in messagesFor('en'), false, `${removed} 应随独立设置页一起移除`);
+  }
+  assert.equal(code.includes("t('ui.center_hint')"), false, '不再有旧设置页顶部说明');
+  assert.equal(code.includes("'data-glance-center-hint': ''"), false);
+  assert.equal(code.includes("ctx.slots.inject('settings.section'"), false, '不再注册独立设置页');
+  assert.equal(code.includes('function SettingsSection'), false);
+  assert.ok(code.includes("name: 'settings.general.item'"), '注册在通用设置的外观项里');
+  assert.ok(code.includes("id: 'appearance'"), '沿用主题项 id 原位扩展');
+  assert.ok(code.includes('priority: -1'), '更低 priority 遮蔽 DSH 原主题项');
+  assert.ok(code.includes("t('ui.appearance.title')"), '保留主题项的「外观」标题');
+  assert.ok(code.includes("t('ui.style.title')"), '界面样式作为内嵌分组标题');
+  assert.ok(code.includes("'data-glance-preference'"), '保留浅色/深色/跟随系统三开关');
+  assert.ok(code.includes("role: 'group'"));
+  for (const [key, zh, en] of [
+    ['ui.appearance.title', '外观', 'Appearance'],
+    ['ui.appearance.light', '浅色', 'Light'],
+    ['ui.appearance.dark', '深色', 'Dark'],
+    ['ui.appearance.system', '跟随系统', 'System'],
+  ]) {
+    assert.equal(messagesFor('zh-CN')[key], zh);
+    assert.equal(messagesFor('en')[key], en);
+  }
 
   // 分组只剩外观样式；桌宠、轻量模式、高级折叠与旧分组都不再存在。
   const style = code.indexOf("'data-glance-section': 'style'");
@@ -75,14 +91,18 @@ test('设置页顶部给出原生设置中心说明，只展示外观分组与 7
 
   for (const token of [
     '--dsw-alias-settings-card-fill',
-    '--dsw-alias-settings-card-stroke',
     '--dsw-radius-xl',
     '--dsw-alias-brand-primary',
     '--dsw-alias-bg-layer-3',
+    '--dsw-alias-bg-module-platform',
+    '--dsw-alias-appearance-selected-fill',
+    '--dsw-alias-appearance-selected-border',
   ]) {
     assert.ok(code.includes(token), `样式应使用 DSH token ${token}`);
   }
-  assert.match(code, /\.dsh-glance-center-hint\{[^}]*font-size:12px/);
+  assert.equal(code.includes('.dsh-glance-center-hint'), false);
+  assert.match(code, /\.dsh-glance-pref-cube\{[^}]*padding:20px 12px/);
+  assert.match(code, /\.dsh-glance-pref-cube\.is-selected\{[^}]*--dsw-alias-appearance-selected-fill/);
   assert.ok(code.includes("role: 'switch'"));
   assert.ok(code.includes("type: 'range'"));
   assert.ok(code.includes('dsh-glance-preview'));

@@ -138,7 +138,7 @@
   "mw.setup.operations_tray_title": "Tray & main window",
   "mw.setup.operations_tray_body": "· System tray: Click to open main window, right-click for menu\n· Closing the window hides it in the background and frees memory when idle\n· Shortcuts: Ctrl+W hide · Ctrl+F find · Ctrl+R / F5 reload · Ctrl+Shift+R hard reload · Alt+←/→ back/forward · Ctrl +/-/0 zoom",
   "mw.setup.operations_settings_title": "Settings",
-  "mw.setup.operations_settings_body": "· Configure appearance in DSH under Settings → Desktop Companion\n· Or edit ~/.config/dsh-glance/config.toml directly (most changes apply live)",
+  "mw.setup.operations_settings_body": "· Configure appearance below the theme switches in DSH General settings or DS Bot Appearance settings\n· Or edit ~/.config/dsh-glance/config.toml directly (most changes apply live)",
   "mw.setup.done_title": "All set",
   "mw.setup.back": "Back",
   "mw.setup.next": "Next",

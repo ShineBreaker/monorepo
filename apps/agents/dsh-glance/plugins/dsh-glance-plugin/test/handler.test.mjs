@@ -376,7 +376,7 @@ test('/i18n 与 /config 按 locale 矩阵解析语言（只读 ui.language 配�
   body = await response.json();
   assert.equal(body.locale, 'en');
   assert.equal(body.messages['schema.theme.palette.label'], 'Color palette');
-  assert.equal(body.messages['ui.nav.label'], 'Desktop Companion');
+  assert.equal(body.messages['ui.style.title'], 'Interface style');
   const configBody = await (
     await makeHandler(dir)(makeRequest('GET', undefined, { 'X-Dsh-Glance-Locale': 'zh-CN' }))
   ).json();

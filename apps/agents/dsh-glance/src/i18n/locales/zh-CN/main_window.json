@@ -138,7 +138,7 @@
   "mw.setup.operations_tray_title": "托盘与主窗口",
   "mw.setup.operations_tray_body": "· 托盘图标：左键打开主窗口，右键呼出菜单\n· 关闭主窗口仅隐藏到后台，闲置后自动释放内存\n· 快捷键：Ctrl+W 隐藏 · Ctrl+F 查找 · Ctrl+R / F5 刷新 · Ctrl+Shift+R 强制刷新 · Alt+←/→ 后退/前进 · Ctrl +/-/0 缩放",
   "mw.setup.operations_settings_title": "设置",
-  "mw.setup.operations_settings_body": "· 在 DSH「设置 → 桌面伴侣」中可图形化配置外观\n· 也可直接编辑 ~/.config/dsh-glance/config.toml，大部分改动即时生效",
+  "mw.setup.operations_settings_body": "· 在 DSH 通用设置或 DS Bot 外观设置的主题下方可图形化配置外观\n· 也可直接编辑 ~/.config/dsh-glance/config.toml，大部分改动即时生效",
   "mw.setup.done_title": "准备就绪",
   "mw.setup.back": "上一步",
   "mw.setup.next": "下一步",

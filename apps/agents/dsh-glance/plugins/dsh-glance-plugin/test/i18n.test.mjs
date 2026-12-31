@@ -228,8 +228,8 @@ test('resolveRequestLocale 遵循优先级与缺失/非法配置语义', () => {
 
 test('messagesFor 返回字典副本且隔离修改', () => {
   const copy = messagesFor('en');
-  copy['ui.nav.label'] = 'mutated';
-  assert.equal(messagesFor('en')['ui.nav.label'], 'Desktop Companion');
+  copy['ui.style.title'] = 'mutated';
+  assert.equal(messagesFor('en')['ui.style.title'], 'Interface style');
 });
 
 test('字典按 mtime 重读，重读失败沿用上一份有效字典，修复后恢复更新', async () => {
@@ -256,7 +256,7 @@ test('字典按 mtime 重读，重读失败沿用上一份有效字典，修复�
     }
 
     const loaded = await import(pathToFileURL(join(copyRoot, 'i18n.js')).href + `?v=${Date.now()}`);
-    assert.equal(loaded.messagesFor('zh-CN')['ui.nav.label'], '桌面伴侣');
+    assert.equal(loaded.messagesFor('zh-CN')['ui.style.title'], '界面样式');
 
     const zhKey = 'ui.reload.probe';
     writeFileSync(zhPath, JSON.stringify({ ...zhBase, [zhKey]: '热更新文案' }, null, 2));
@@ -265,8 +265,8 @@ test('字典按 mtime 重读，重读失败沿用上一份有效字典，修复�
     assert.equal(loaded.t('zh-CN', zhKey), '热更新文案');
     // en 字典不含新键，既有 en 文案不受 zh-CN 变动影响。
     assert.equal(Object.hasOwn(loaded.messagesFor('en'), zhKey), false);
-    assert.equal(loaded.messagesFor('en')['ui.nav.label'], 'Desktop Companion');
-    assert.equal(loaded.t('en', 'ui.nav.label'), 'Desktop Companion');
+    assert.equal(loaded.messagesFor('en')['ui.style.title'], 'Interface style');
+    assert.equal(loaded.t('en', 'ui.style.title'), 'Interface style');
 
     writeFileSync(enPath, JSON.stringify({ ...enBase, [zhKey]: 'Reloaded copy' }, null, 2));
     bumpMtime(enPath);
@@ -277,7 +277,7 @@ test('字典按 mtime 重读，重读失败沿用上一份有效字典，修复�
     // 坏 JSON 重读失败：不抛错、沿用上一份有效字典，并输出带文件名与错误信息的告警；
     // 缓存戳不前进，所以再次调用仍会尝试重读并告警。
     const zhValidSnapshot = loaded.messagesFor('zh-CN');
-    writeFileSync(zhPath, '{ "ui.nav.label": ');
+    writeFileSync(zhPath, '{ "ui.style.title": ');
     bumpMtime(zhPath);
     const originalWarn = console.warn;
     const warnings = [];
@@ -292,7 +292,7 @@ test('字典按 mtime 重读，重读失败沿用上一份有效字典，修复�
       assert.match(warnings[0], /zh-CN\.json/);
 
       // 每次取字典都重试，失败时各告警一次；字典内容保持上一份有效值。
-      assert.equal(loaded.t('zh-CN', 'ui.nav.label'), '桌面伴侣');
+      assert.equal(loaded.t('zh-CN', 'ui.style.title'), '界面样式');
       assert.equal(loaded.messagesFor('zh-CN')[zhKey], '热更新文案');
       assert.equal(warnings.length, 3);
     } finally {

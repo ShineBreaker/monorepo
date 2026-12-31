@@ -429,38 +429,37 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
 
 
       const CSS_TEXT = `
-.dsh-glance-settings{
+.dsh-glance-appearance{
   --glance-accent:var(--dsw-alias-brand-primary,var(--dsw-alias-state-business-primary,var(--base0D,#4176e6)));
   --glance-label:var(--dsw-alias-label-primary,var(--base05,inherit));
   --glance-secondary:var(--dsw-alias-label-secondary,var(--dsw-alias-label-tertiary,var(--base04,#6b7280)));
   --glance-tertiary:var(--dsw-alias-label-tertiary,var(--base04,#6b7280));
   --glance-card-bg:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-layer-2,var(--base02,transparent)));
-  --glance-card-stroke:var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l4,var(--base03,rgba(127,127,127,.28))));
   --glance-border:var(--dsw-alias-border-l2,var(--base03,rgba(127,127,127,.24)));
   --glance-field-border:var(--dsw-alias-border-l4,var(--base03,rgba(127,127,127,.4)));
   --glance-field-bg:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-1,var(--base01,transparent)));
   --glance-track:var(--dsw-alias-bg-layer-4,var(--base02,rgba(127,127,127,.24)));
   --glance-hover:var(--dsw-alias-interactive-bg-hover,var(--base02,rgba(127,127,127,.1)));
-  --glance-radius-card:var(--dsw-radius-xl,20px);
   --glance-radius-md:var(--dsw-radius-md,12px);
   --glance-radius-sm:var(--dsw-radius-sm,8px);
-  display:flex;flex-direction:column;gap:20px;width:100%;min-width:0;padding:8px 0 24px;
+  display:flex;flex-direction:column;gap:8px;width:100%;min-width:0;padding:16px 0;
   color:var(--glance-label);font-size:13px;line-height:20px;
 }
-.dsh-glance-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.dsh-glance-heading{display:flex;flex-direction:column;gap:3px;min-width:0}
-.dsh-glance-title{margin:0;font-size:18px;line-height:28px;font-weight:500;color:var(--glance-label)}
+.dsh-glance-appearance-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:22px;flex-wrap:wrap}
+.dsh-glance-appearance-title{margin:0;font-size:14px;line-height:22px;font-weight:400;color:var(--glance-label)}
+.dsh-glance-pref{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dsh-glance-pref-cube{box-sizing:border-box;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:20px 12px;border:0.5px solid transparent;border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-module-platform);font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary,var(--glance-label));cursor:pointer}
+@media (hover:hover){.dsh-glance-pref-cube:hover:not(.is-selected){background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-glance-pref-cube.is-selected{background:var(--dsw-alias-appearance-selected-fill);border-color:var(--dsw-alias-appearance-selected-border)}
+.dsh-glance-pref-cube:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 60%,transparent);outline-offset:2px}
+.dsh-glance-section-title{margin:0;font-size:13px;line-height:22px;font-weight:500;color:var(--glance-label)}
 .dsh-glance-path{color:var(--glance-secondary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
-.dsh-glance-loading{display:flex;align-items:center;padding:16px 0;color:var(--glance-tertiary)}
+.dsh-glance-loading{display:flex;align-items:center;padding:4px 0;color:var(--glance-tertiary)}
 .dsh-glance-spinner{display:inline-block;width:14px;height:14px;border:2px solid var(--glance-border);border-top-color:var(--glance-accent);border-radius:50%;animation:dsh-glance-spin .8s linear infinite}
 @keyframes dsh-glance-spin{to{transform:rotate(360deg)}}
-.dsh-glance-group{display:flex;flex-direction:column;gap:10px;min-width:0}
-.dsh-glance-group-head{display:flex;align-items:center;gap:6px;min-height:22px}
-.dsh-glance-group-icon{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:var(--glance-secondary)}
-.dsh-glance-group-title{margin:0;font-size:13px;line-height:22px;font-weight:500;color:var(--glance-label)}
-.dsh-glance-group-hint{margin-left:4px;font-size:12px;line-height:18px;color:var(--glance-tertiary)}
-.dsh-glance-card{min-width:0;padding:0 16px;border:0.5px solid var(--glance-card-stroke);border-radius:var(--glance-radius-card);background:var(--glance-card-bg)}
-.dsh-glance-center-hint{margin:0;padding:9px 12px;border:0.5px solid var(--glance-border);border-radius:var(--glance-radius-md);background:var(--glance-hover);color:var(--glance-secondary);font-size:12px;line-height:18px}
+.dsh-glance-body{display:flex;flex-direction:column;min-width:0}
+.dsh-glance-card{min-width:0}
+.dsh-glance-card + .dsh-glance-card{border-top:0.5px solid var(--glance-border)}
 .dsh-glance-row{padding:14px 0}
 .dsh-glance-row + .dsh-glance-row{border-top:0.5px solid var(--glance-border)}
 .dsh-glance-row-inline{display:flex;align-items:center;gap:14px;justify-content:space-between}
@@ -488,7 +487,7 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
 .dsh-glance-preview-title{font-size:12px;font-weight:600;line-height:16px}
 .dsh-glance-preview-bar{height:5px;border-radius:999px;background:rgba(255,255,255,.55)}
 .dsh-glance-preview-bar.is-short{width:58%}
-.dsh-glance-preview-caption{margin:0 0 14px;font-size:11px;line-height:16px;color:var(--glance-secondary)}
+.dsh-glance-preview-caption{margin:0;font-size:11px;line-height:16px;color:var(--glance-secondary)}
 .dsh-glance-slider{display:flex;flex-direction:column;gap:2px}
 .dsh-glance-slider-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .dsh-glance-value{flex:none;font-size:13px;line-height:20px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--glance-accent)}
@@ -685,6 +684,13 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
         { label: () => t('ui.blur.preset.extra_strong'), value: 96 },
       ];
 
+      // DSH 自带外观行的三个明暗开关，沿用其顺序与图标。
+      const PREFERENCE_CUBES = [
+        { id: 'light', label: () => t('ui.appearance.light') },
+        { id: 'dark', label: () => t('ui.appearance.dark') },
+        { id: 'system', label: () => t('ui.appearance.system') },
+      ];
+
       function ensureStyle() {
         if (typeof document === 'undefined' || !document.head) return;
         if (document.head.querySelector('style[data-plugin-css="dsh-glance"]')) return;
@@ -727,14 +733,6 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
         return scheme && theme.palette !== 'dsh' ? schemeColors(scheme.colors) : null;
       }
 
-      // 插件在设置导航里的名字；字典还没到时 DS Bot 的导航行也显示它。
-      const PLUGIN_LABEL = 'dsh-glance';
-
-      // 导航行显示过的每一个名字。DS Bot 只在它自己渲染导航时取一次名字，本插件换了界面语言
-      // 那一行也不会重画，所以跳转不能只认「现在的名字」。
-      const shownNavLabels = new Set([PLUGIN_LABEL]);
-      const navLabel = () => (currentMessages !== null ? t('ui.nav.label') : PLUGIN_LABEL);
-
       // 最近一次套用的配色与 schema：配色还没套用过时是 undefined，null 表示配置读不到。
       let appliedTheme;
       let appliedSchema = null;
@@ -742,13 +740,9 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
       // 交给 DS Bot 分块的东西：主题名、由暗到亮的灰阶坡道、浅色与深色界面各一个强调色，以及指引文案。
       // 强调色的取法与上面 DSH 调色板的映射一致：深色界面下，base24 的暗色方案改用亮色变体。
       function dsBotInput(theme, colors) {
-        // 字典每换一次都会重新下发，这里顺手把新名字记下。
-        shownNavLabels.add(navLabel());
         const note = {
           // 字典没到（或加载失败）时不显示指引，免得把键名原样摆出来。
           text: currentMessages !== null ? t('ui.dsbot.managed_note') : '',
-          action: currentMessages !== null ? t('ui.dsbot.managed_go') : '',
-          navLabels: [...shownNavLabels],
         };
         if (!colors) return { defaultLook: true, note };
         const useBase24 = theme.variant !== 'base16';
@@ -914,6 +908,37 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
             h('path', { d: 'M11.1 2.4v2.6H8.5' }),
           );
         }
+        // 外观三开关的图标（太阳 / 月亮 / 显示器），沿用 DSH 主题项同一套线稿。
+        if (name === 'light') {
+          return h(
+            'svg',
+            common,
+            h('path', { d: 'M8.0001 11.8117C10.1052 11.8117 11.8117 10.1052 11.8117 8.0001C11.8117 5.895 10.1052 4.1885 8.0001 4.1885C5.895 4.1885 4.1885 5.895 4.1885 8.0001C4.1885 10.1052 5.895 11.8117 8.0001 11.8117Z' }),
+            h('path', { d: 'M13.3899 8H15.1499' }),
+            h('path', { d: 'M11.8115 11.8115L13.0556 13.0556' }),
+            h('path', { d: 'M8 13.3901V15.1501' }),
+            h('path', { d: 'M4.1887 11.8115L2.9446 13.0556' }),
+            h('path', { d: 'M2.6101 8H0.8501' }),
+            h('path', { d: 'M4.1887 4.1886L2.9446 2.9445' }),
+            h('path', { d: 'M8 2.6101V0.8501' }),
+            h('path', { d: 'M11.8115 4.1886L13.0556 2.9445' }),
+          );
+        }
+        if (name === 'dark') {
+          return h('svg', common, h('path', {
+            d: 'M14.1127 8.7066C14.2576 8.606 14.4627 8.7136 14.4386 8.8883C14.2901 9.9657 13.8731 10.9912 13.2229 11.8692C12.479 12.8735 11.4613 13.6421 10.2917 14.0829C9.1222 14.5236 7.8504 14.6179 6.6287 14.3543C5.4069 14.0907 4.2871 13.4805 3.4033 12.5967C2.5196 11.7129 1.9093 10.5931 1.6457 9.3714C1.3821 8.1496 1.4764 6.8778 1.9171 5.7083C2.3579 4.5387 3.1265 3.521 4.1308 2.7771C5.0088 2.1269 6.0343 1.7099 7.1117 1.5614C7.2865 1.5373 7.394 1.7424 7.2934 1.8873C6.687 2.761 6.3789 3.8124 6.4231 4.8835C6.4739 6.1119 6.9847 7.2765 7.8541 8.1459C8.7236 9.0153 9.8881 9.5261 11.1166 9.5769C12.1876 9.6211 13.239 9.313 14.1127 8.7066Z',
+          }));
+        }
+        if (name === 'system') {
+          return h(
+            'svg',
+            common,
+            h('path', {
+              d: 'M13.5 2.5H2.5C1.9477 2.5 1.5 2.9477 1.5 3.5V11.5C1.5 12.0523 1.9477 12.5 2.5 12.5H13.5C14.0523 12.5 14.5 12.0523 14.5 11.5V3.5C14.5 2.9477 14.0523 2.5 13.5 2.5Z',
+            }),
+            h('path', { d: 'M5 14.5H11' }),
+          );
+        }
         return null;
       }
 
@@ -1070,7 +1095,10 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
         );
       }
 
-      function SettingsSection() {
+      function AppearanceSettings(props) {
+        const { usePreference, setThemePreference } = props || {};
+        const preference =
+          typeof usePreference === 'function' ? usePreference(value => value) : 'system';
         const [phase, setPhase] = useState('boot');
         const [i18nErrorStatus, setI18nErrorStatus] = useState(null);
         const [loadError, setLoadError] = useState('');
@@ -1290,22 +1318,44 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
           [persist],
         );
 
-        if (phase === 'i18n_error') {
-          return h(
-            'div',
-            { className: 'dsh-glance-settings' },
+        // 外观项的第一个子节点是标题：DSH 原生外观行在 DS Bot 里会把首子节点隐藏（那里由「主题」
+        // 分组标题承担），所以标题放在首位，DSH 通用设置页与 DS Bot 外观页都能得到正确的标题。
+        const appearanceTitle = currentMessages !== null ? t('ui.appearance.title') : '';
+        const rootTitle = h('h3', { className: 'dsh-glance-appearance-title' }, appearanceTitle);
+        const cubeRow = h(
+          'div',
+          {
+            className: 'dsh-glance-pref',
+            role: 'group',
+            'aria-label': appearanceTitle === '' ? undefined : appearanceTitle,
+          },
+          PREFERENCE_CUBES.map(cube =>
             h(
-              'div',
-              { className: 'dsh-glance-header' },
-              h(
-                'div',
-                { className: 'dsh-glance-heading' },
-                h('h2', { className: 'dsh-glance-title' }, 'dsh-glance'),
-              ),
+              'button',
+              {
+                key: cube.id,
+                type: 'button',
+                className: `dsh-glance-pref-cube${preference === cube.id ? ' is-selected' : ''}`,
+                'aria-pressed': preference === cube.id,
+                'data-glance-preference': cube.id,
+                onClick: () => {
+                  if (typeof setThemePreference === 'function') setThemePreference(cube.id);
+                },
+              },
+              h(Icon, { name: cube.id }),
+              currentMessages !== null ? cube.label() : '',
             ),
+          ),
+        );
+        const shell = (...children) =>
+          h('div', { className: 'dsh-glance-appearance' }, rootTitle, cubeRow, ...children);
+
+        if (phase === 'i18n_error') {
+          return shell(
             h(
               'div',
               { className: 'dsh-glance-actions' },
+              h('span', { className: 'dsh-glance-path' }, 'dsh-glance'),
               i18nErrorStatus !== null
                 ? h('span', { className: 'dsh-glance-path' }, `HTTP ${i18nErrorStatus}`)
                 : null,
@@ -1324,18 +1374,7 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
         }
 
         if (phase === 'boot' || currentMessages === null) {
-          return h(
-            'div',
-            { className: 'dsh-glance-settings' },
-            h(
-              'div',
-              { className: 'dsh-glance-header' },
-              h(
-                'div',
-                { className: 'dsh-glance-heading' },
-                h('h2', { className: 'dsh-glance-title' }, 'dsh-glance'),
-              ),
-            ),
+          return shell(
             h(
               'div',
               { className: 'dsh-glance-loading', role: 'status', 'aria-busy': 'true' },
@@ -1370,28 +1409,20 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
 
         const header = h(
           'div',
-          { className: 'dsh-glance-header' },
-          h(
-            'div',
-            { className: 'dsh-glance-heading' },
-            h('h2', { className: 'dsh-glance-title' }, t('ui.page.title')),
-          ),
+          { className: 'dsh-glance-appearance-head' },
+          h('h3', { className: 'dsh-glance-section-title' }, t('ui.style.title')),
           saveIndicator,
         );
 
         if (phase === 'loading') {
-          return h(
-            'div',
-            { className: 'dsh-glance-settings' },
+          return shell(
             header,
             h('div', { className: 'dsh-glance-loading' }, t('ui.loading.config')),
           );
         }
 
         if (phase === 'error') {
-          return h(
-            'div',
-            { className: 'dsh-glance-settings' },
+          return shell(
             header,
             h(
               'div',
@@ -1507,9 +1538,7 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
             }),
           );
 
-        return h(
-          'div',
-          { className: 'dsh-glance-settings' },
+        return shell(
           header,
           topErrors.length > 0
             ? h(
@@ -1520,20 +1549,8 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
               )
             : null,
           h(
-            'p',
-            { className: 'dsh-glance-center-hint', 'data-glance-center-hint': '' },
-            t('ui.center_hint'),
-          ),
-
-          h(
-            'section',
-            { className: 'dsh-glance-group', 'data-glance-section': 'style' },
-            h(
-              'div',
-              { className: 'dsh-glance-group-head' },
-              h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'palette' })),
-              h('h3', { className: 'dsh-glance-group-title' }, t('ui.style.title')),
-            ),
+            'div',
+            { className: 'dsh-glance-body', 'data-glance-section': 'style' },
             h(
               'div',
               { className: 'dsh-glance-card' },
@@ -1914,16 +1931,44 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
             ctx.effect(() => installShellCoordinator(), 'dsh-glance: shell coordinator');
           }
         }
-        ctx.slots.inject('settings.section', function* () {
+        // 扩展 DSH 自带的「外观」项（id: appearance）：以更低的 priority 遮蔽原注册，
+        // 保留浅色/深色/跟随系统三开关，并在其后接上 dsh-glance 的界面样式与配色方案。
+        // 这样 DSH 通用设置页与 DS Bot 外观页的「主题」分区（只渲染 appearance 项）都会带上它。
+        // 另用 preference 源把 DSH 主题偏好同步到三个开关；停用本插件时遮蔽自动解除。
+        const preferenceSource = {
+          getSnapshot: () => {
+            const snapshot =
+              themeRuntime && typeof themeRuntime.getTheme === 'function'
+                ? themeRuntime.getTheme()
+                : null;
+            const preference = snapshot ? snapshot.preference : null;
+            return preference === 'light' || preference === 'dark' || preference === 'system'
+              ? preference
+              : 'system';
+          },
+          subscribe: listener => {
+            if (typeof ctx.on !== 'function') return () => {};
+            const off = ctx.on('theme/change', () => listener());
+            return typeof off === 'function' ? off : () => {};
+          },
+        };
+        ctx.slots.inject('settings.general.item', function* () {
           yield ctx.slots.register(
             {
-              name: 'settings.section',
-              id: 'dsh-glance',
-              order: 40,
-              label: navLabel,
-              inject: () => ({}),
+              name: 'settings.general.item',
+              id: 'appearance',
+              order: 10,
+              priority: -1,
+              inject: () => ({
+                setThemePreference: preference => {
+                  if (themeRuntime && typeof themeRuntime.setTheme === 'function') {
+                    themeRuntime.setTheme(preference);
+                  }
+                },
+                hooks: { preference: preferenceSource },
+              }),
             },
-            SettingsSection,
+            AppearanceSettings,
           );
         });
       }

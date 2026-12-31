@@ -6,7 +6,7 @@ import { schemaEntries } from '../lib/schema.js';
 import { messagesFor } from '../lib/i18n.js';
 
 const RAMP = ['#000000', '#111111', '#222222', '#333333', '#666666', '#999999', '#cccccc', '#ffffff'];
-const NOTE = { text: '颜色说明', action: '前往', navLabels: ['dsh-glance', '桌面伴侣'] };
+const NOTE = { text: '颜色说明' };
 const HEX = /^#[0-9a-f]{6}$/;
 
 // 跨 vm 上下文的对象原型不同，比较前先过一遍 JSON。
@@ -369,7 +369,7 @@ function mountAppearancePage(browser) {
 
 const notesIn = browser => browser.document.body.querySelectorAll('[data-dsh-glance-dsbot-note]');
 
-test('指引：设置弹窗出现后插在「主题」区块后面，带文案和跳转按钮；重复同步不重复插入', async () => {
+test('指引：设置弹窗出现后插在「主题」区块后面，只带文案；重复同步不重复插入', async () => {
   const browser = fakeBrowser();
   const { dsBot } = await loadChunk(browser.globals, { dshBot: fakeHub() });
   dsBot.setTheme(schemeInput());
@@ -381,8 +381,7 @@ test('指引：设置弹窗出现后插在「主题」区块后面，带文案�
   const [note] = notesIn(browser);
   assert.equal(note.previousElementSibling, page.theme, '藏掉的主题网格与「颜色」区块共用这一条指引');
   assert.equal(note.children[0].textContent, NOTE.text);
-  assert.equal(note.children[1].tagName, 'BUTTON');
-  assert.equal(note.children[1].textContent, NOTE.action);
+  assert.equal(note.children.length, 1, '独立设置页已并入外观项，指引不再有跳转按钮');
   assert.deepEqual(
     browser.observers.map(observer => observer.target),
     [browser.document.body, browser.document.head, page.dialog],
@@ -414,73 +413,40 @@ test('指引：被界面重渲染挤掉后会重新插回；弹窗关闭后停�
   assert.equal(notesIn(browser).length, 0, '指引是弹窗的子孙，随弹窗一起移除');
 });
 
-test('指引：文案没到时不插入；跳转按钮按导航项的两个候选名字找「桌面伴侣」，找不到就静默不动', async () => {
+test('指引：文案没到时不插入；文案到了才显示', async () => {
   const browser = fakeBrowser();
   const { dsBot } = await loadChunk(browser.globals, { dshBot: fakeHub() });
-  dsBot.setTheme(schemeInput({ note: { text: '', action: '', navLabels: NOTE.navLabels } }));
+  dsBot.setTheme(schemeInput({ note: { text: '' } }));
   const page = mountAppearancePage(browser);
   browser.fire(browser.document.body);
   assert.equal(notesIn(browser).length, 0, '字典没到时不把键名摆出来');
 
-  let clicked = 0;
-  page.item.click = () => {
-    clicked += 1;
-  };
   dsBot.setTheme(schemeInput());
   browser.fire(page.dialog);
-  notesIn(browser)[0].children[1].click();
-  assert.equal(clicked, 1, 'DS Bot 的导航行可能仍显示注册名');
-
-  page.label.textContent = NOTE.navLabels[1];
-  notesIn(browser)[0].children[1].click();
-  assert.equal(clicked, 2, '字典到了之后显示本地化名字');
-
-  page.label.textContent = '不相关的项';
-  notesIn(browser)[0].children[1].click();
-  assert.equal(clicked, 2);
+  assert.equal(notesIn(browser).length, 1);
+  assert.equal(notesIn(browser)[0].children[0].textContent, NOTE.text);
 });
 
-test('指引：换了界面语言就原位换文案和按钮文字，不重建节点；按钮点的时候才读导航名', async () => {
+test('指引：换了界面语言就原位换文案，不重建节点', async () => {
   const browser = fakeBrowser();
   const { dsBot } = await loadChunk(browser.globals, { dshBot: fakeHub() });
-  const english = { text: 'Colors follow Desktop Companion', action: 'Open', navLabels: ['dsh-glance', 'Desktop Companion'] };
-  // 构建按钮时本插件的导航行还叫注册名。
-  dsBot.setTheme(schemeInput({ note: { ...NOTE, navLabels: ['dsh-glance'] } }));
+  const english = { text: 'Colors follow the color scheme in Interface style below' };
+  dsBot.setTheme(schemeInput({ note: NOTE }));
   const page = mountAppearancePage(browser);
   browser.fire(browser.document.body);
   const [note] = notesIn(browser);
-  const button = note.children[1];
-  let clicked = 0;
-  page.item.click = () => {
-    clicked += 1;
-  };
 
   // 弹窗一直开着、内部没有任何变化：只换了语言也要立刻跟上。
   dsBot.setTheme(schemeInput({ note: english }));
   assert.deepEqual(notesIn(browser), [note], '同一个节点，没有重建');
   assert.equal(note.children[0].textContent, english.text);
-  assert.equal(note.children[1], button);
-  assert.equal(button.textContent, english.action);
 
   // 弹窗内部的变化触发的同步同样只换文字。
   dsBot.setTheme(schemeInput({ note: { ...english, text: NOTE.text } }));
   browser.fire(page.dialog);
   assert.deepEqual(notesIn(browser), [note]);
   assert.equal(note.children[0].textContent, NOTE.text);
-
-  // 字典到了以后那一行改了名：按钮必须拿最新的名字去找。
-  page.label.textContent = 'Desktop Companion';
-  dsBot.setTheme(schemeInput({ note: english }));
-  button.click();
-  assert.equal(clicked, 1, '点的时候读最新的导航名，而不是构建按钮时记下的');
-
-  // 按钮文字没了就摘掉按钮，回来再加上。
-  dsBot.setTheme(schemeInput({ note: { ...english, action: '' } }));
-  assert.equal(note.children.length, 1, '没有按钮文字就不留空按钮');
-  assert.deepEqual(notesIn(browser), [note]);
-  dsBot.setTheme(schemeInput({ note: english }));
-  assert.equal(note.children.length, 2);
-  assert.equal(note.children[1].textContent, english.action);
+  assert.equal(note.children.length, 1);
 });
 
 test('clearTheme：注销全部主题、撤掉样式与指引、停止观察，可重复调用', async () => {
@@ -646,17 +612,7 @@ test('字典到达后主入口重新下发：主题名换成方案名，指引�
   browser.fire(browser.document.body);
   const [note] = notesIn(browser);
   assert.equal(note.children[0].textContent, messages['ui.dsbot.managed_note']);
-  assert.equal(note.children[1].textContent, messages['ui.dsbot.managed_go']);
-  page.label.textContent = 'dsh-glance';
-  let clicked = 0;
-  page.item.click = () => {
-    clicked += 1;
-  };
-  note.children[1].click();
-  assert.equal(clicked, 1, '导航行还显示注册名时能跳');
-  page.label.textContent = messages['ui.nav.label'];
-  note.children[1].click();
-  assert.equal(clicked, 2, '导航行重画成本地化名字后也能跳');
+  assert.equal(note.children.length, 1, '外观项已就地嵌入主题分区，不再需要跳转按钮');
 
   for (const cleanup of cleanups) cleanup();
   assert.ok(hub.registrations.every(record => record.released));

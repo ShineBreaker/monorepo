@@ -23,8 +23,6 @@
 [data-tour="theme-grid"],[data-setting="accent"],.bt-set-section:has([data-setting="color-accent"]){display:none!important}
 .${NOTE_CLASS}{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:10px 14px;border:0.5px solid var(--bt-line-2);border-radius:12px;background:var(--bt-card);color:var(--bt-ink-2);font-size:13px;line-height:20px}
 .${NOTE_CLASS}>span{flex:1;min-width:0}
-.${NOTE_CLASS}>button{flex:none;padding:4px 12px;border:0;border-radius:8px;background:var(--bt-accent);color:var(--bt-accent-ink);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
-.${NOTE_CLASS}>button:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 `;
 
   let hub = null;
@@ -201,20 +199,10 @@
     section.after(buildNote(note));
   }
 
-  // 指引还在原位时只换文字：界面语言一变文案就得跟着变，重建节点会丢掉按钮上的焦点。
+  // 指引还在原位时只换文字：界面语言一变文案就得跟着变。
   function updateNote(node, note) {
     const text = node.firstElementChild;
     if (text.textContent !== note.text) text.textContent = note.text;
-    const button = text.nextElementSibling;
-    if (!note.action) {
-      if (button) button.remove();
-      return;
-    }
-    if (button) {
-      if (button.textContent !== note.action) button.textContent = note.action;
-    } else {
-      node.appendChild(buildGoButton());
-    }
   }
 
   function buildNote(note) {
@@ -224,27 +212,7 @@
     const text = document.createElement('span');
     text.textContent = note.text;
     node.appendChild(text);
-    if (note.action) node.appendChild(buildGoButton());
     return node;
-  }
-
-  // 点的时候才读导航名：界面语言切了以后本插件那一行会跟着改名，构建按钮时记下的名字就过期了。
-  function buildGoButton() {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = pending.note.action;
-    button.addEventListener('click', () => jumpToCompanion(pending && pending.note && pending.note.navLabels));
-    return button;
-  }
-
-  // DS Bot 的导航行不会跟着本插件的字典刷新，那一项可能仍显示注册名，所以两个名字都认。
-  function jumpToCompanion(labels) {
-    const wanted = Array.isArray(labels) ? labels.map(label => String(label).trim()) : [];
-    const item = [...document.querySelectorAll('.bt-settings-nav .bt-settings-item')].find(element => {
-      const label = element.querySelector('.bt-settings-label');
-      return label !== null && wanted.includes(label.textContent.trim());
-    });
-    if (item) item.click();
   }
 
   // 设置弹窗是 body 的直接子节点：先只看 body 的增删，弹窗出现后再观察它的内部，

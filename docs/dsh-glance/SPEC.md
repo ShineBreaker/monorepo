@@ -49,12 +49,12 @@ custom_colors = ""
 language = "zh-CN"
 ```
 
-`theme` 与 `main_window` 由 `dsh-glance-plugin` 在 DSH 设置页「桌面伴侣」中图形化编辑；插件还同步 `launch-url` 到 `~/.config/dsh-glance/launch-url`。
+`theme` 与 `main_window` 由 `dsh-glance-plugin` 在 DSH/DS Bot 外观设置自带主题三开关下方（「界面样式」）图形化编辑；插件还同步 `launch-url` 到 `~/.config/dsh-glance/launch-url`。
 
 ## 4. 插件
 
 随包附带一个纯 JS DSH 插件（安装到 `share/dsh-glance/plugin`）：
 
-- `dsh-glance-plugin`：外观设置页、`config.toml` 读写、`launch-url` 同步、`window.__dshGlanceOpenUrl` 与 `dsh://session/<id>` 链接拦截。
+- `dsh-glance-plugin`：并入 DSH/DS Bot 外观设置的外观项、`config.toml` 读写、`launch-url` 同步、`window.__dshGlanceOpenUrl` 与 `dsh://session/<id>` 链接拦截。
 
 DS-Bot 的界面与设置面板适配已迁到 `bot-glance` 项目的 `bot-glance-dsh-plugin`。

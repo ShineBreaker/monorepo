@@ -104,7 +104,7 @@ function registerPlugin(loaded, react) {
 
 // 极简的钩子运行器：每个组件实例（按它在树里的位置）有自己的一组钩子槽位，
 // setState 同步重渲染，useEffect 只执行、不执行清理函数。
-function createHookHarness(Component) {
+function createHookHarness(Component, props = {}) {
   const scopes = new Map();
   let pendingEffects = [];
   let currentTree = null;
@@ -191,7 +191,7 @@ function createHookHarness(Component) {
     resetCursors();
     pendingEffects = [];
     active = scopeFor('root');
-    currentTree = Component({});
+    currentTree = Component(props);
     active = null;
     const effects = pendingEffects;
     pendingEffects = [];
@@ -271,7 +271,7 @@ async function waitFor(predicate, label = 'condition') {
   assert.fail(`等待超时：${label}`);
 }
 
-test('入口声明同包分块，工厂导出与 settings.section 注册形状符合 DSH 契约', async () => {
+test('入口声明同包分块，工厂导出与「外观」扩展项注册形状符合 DSH 契约', async () => {
   const { loaded, chunk, code } = await loadClient();
   assert.equal(loaded.id, 'dsh-glance-plugin');
   assert.equal(typeof loaded.factory, 'function');
@@ -298,16 +298,20 @@ test('入口声明同包分块，工厂导出与 settings.section 注册形状�
   assert.deepEqual([...plugin.inject], ['slots', 'theme']);
   assert.equal(typeof plugin.apply, 'function');
 
-  assert.equal(injectedKey, 'settings.section');
+  assert.equal(injectedKey, 'settings.general.item');
   assert.equal(typeof injectedCallback, 'function');
   assert.ok(registration, '应当通过 slots.register 注册组件');
-  assert.equal(registration.descriptor.name, 'settings.section');
-  assert.equal(registration.descriptor.id, 'dsh-glance');
-  assert.equal(registration.descriptor.order, 40);
-  // 无浏览器全局时 apply 不抛错，字典未加载前 label 返回品牌兜底。
-  assert.equal(registration.descriptor.label(), 'dsh-glance');
+  assert.equal(registration.descriptor.name, 'settings.general.item');
+  // 以更低的 priority 遮蔽 DSH 自带的「外观」项，在原位承载明暗三开关与界面样式。
+  assert.equal(registration.descriptor.id, 'appearance');
+  assert.equal(registration.descriptor.order, 10);
+  assert.equal(registration.descriptor.priority, -1);
+  assert.equal(registration.descriptor.label, undefined);
   assert.equal(typeof registration.descriptor.inject, 'function');
-  assert.deepEqual({ ...registration.descriptor.inject() }, {});
+  const injected = registration.descriptor.inject();
+  assert.equal(typeof injected.setThemePreference, 'function');
+  assert.equal(typeof injected.hooks.preference.getSnapshot, 'function');
+  assert.equal(typeof injected.hooks.preference.subscribe, 'function');
   assert.equal(typeof registration.component, 'function');
 
   assert.match(code, /data-plugin-css="dsh-glance"/);
@@ -322,7 +326,7 @@ test('入口声明同包分块，工厂导出与 settings.section 注册形状�
   assert.match(code, /i18n_error/);
 });
 
-test('apply 预取 /i18n 带语言请求头，字典到达后 label thunk 返回翻译', async () => {
+test('apply 预取 /i18n 带语言请求头', async () => {
   const calls = [];
   const fetchStub = async (url, init = {}) => {
     calls.push({ url, method: init.method ?? 'GET', headers: init.headers ?? {} });
@@ -332,7 +336,7 @@ test('apply 预取 /i18n 带语言请求头，字典到达后 label thunk 返回
       json: async () => ({
         ok: true,
         locale: 'en',
-        messages: { 'ui.nav.label': 'Desktop Companion' },
+        messages: { 'ui.style.title': 'Interface style' },
       }),
     };
   };
@@ -341,16 +345,12 @@ test('apply 预取 /i18n 带语言请求头，字典到达后 label thunk 返回
     navigator: { languages: ['en-US', 'zh-CN'] },
     fetch: fetchStub,
   });
-  const { registration } = registerPlugin(loaded, simpleReactStub());
-  const descriptor = registration.descriptor;
+  assert.ok(registerPlugin(loaded, simpleReactStub()).registration, '外观项照常注册');
 
   await waitFor(() => calls.length > 0, 'i18n prefetch');
   assert.equal(calls[0].url, 'http://example.test/app/api/dsh-glance/i18n');
   assert.equal(calls[0].method, 'GET');
   assert.equal(calls[0].headers['X-Dsh-Glance-Locale'], 'en-US,zh-CN');
-
-  await waitFor(() => descriptor.label() !== 'dsh-glance', 'translated label');
-  assert.equal(descriptor.label(), 'Desktop Companion');
 });
 
 test('加载器给不出同包分块时降级为「DS Bot 不在场」：设置页照常注册、配色照常下发，不抛错', async () => {
@@ -399,7 +399,11 @@ test('加载器给不出同包分块时降级为「DS Bot 不在场」：设置�
         },
       });
       injected().next();
-      assert.equal(registration.id, 'dsh-glance', `chunk=${JSON.stringify(chunk)}：设置页照常注册`);
+      assert.equal(
+        registration.id,
+        'appearance',
+        `chunk=${JSON.stringify(chunk)}：外观项照常注册`,
+      );
       plugin.applyTheme({ palette: 'nord', variant: 'base24', custom_colors: '' }, schemaEntries());
       assert.equal(overrides.length, 1, '配色照常下发');
       for (const cleanup of cleanups) cleanup();
@@ -411,7 +415,119 @@ test('加载器给不出同包分块时降级为「DS Bot 不在场」：设置�
   assert.match(warnings[0], /DS Bot chunk unavailable \(no such chunk\)/);
 });
 
-test('设置页中性壳、重试加载与外观自动保存', async () => {
+test('外观项原位扩展 DSH 主题项：保留三个明暗开关，读写主题服务，首子节点留给 DS Bot 隐藏标题', async () => {
+  const messages = messagesFor('zh-CN');
+  const fetchStub = async url => {
+    if (url.endsWith('/api/dsh-glance/i18n')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, locale: 'zh-CN', messages }) };
+    }
+    if (url.endsWith('/api/dsh-glance/config')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, config: defaultConfig(), schema: schemaEntries() }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => null };
+  };
+  const { loaded } = await loadClient({
+    document: { baseURI: 'http://example.test/', head: null, getElementById: () => null },
+    navigator: { languages: ['zh-CN'] },
+    setTimeout,
+    clearTimeout,
+    fetch: fetchStub,
+  });
+
+  let preference = 'light';
+  const chosen = [];
+  const themeListeners = [];
+  const theme = {
+    getTheme: () => ({ preference }),
+    setTheme: next => {
+      chosen.push(next);
+      preference = next;
+    },
+    overrideTokens: () => () => {},
+  };
+  let activeReactImpl = null;
+  const ReactProxy = {
+    createElement: (...args) => activeReactImpl.createElement(...args),
+    useState: (...args) => activeReactImpl.useState(...args),
+    useEffect: (...args) => activeReactImpl.useEffect(...args),
+    useCallback: (...args) => activeReactImpl.useCallback(...args),
+    useRef: (...args) => activeReactImpl.useRef(...args),
+  };
+  let captured = null;
+  let descriptor = null;
+  let injectedKey = null;
+  const plugin = loaded.factory(hostRequire(ReactProxy).require);
+  plugin.apply({
+    theme,
+    effect: () => {},
+    on(event, callback) {
+      if (event === 'theme/change') themeListeners.push(callback);
+      return () => {};
+    },
+    slots: {
+      inject(key, callback) {
+        injectedKey = key;
+        callback().next();
+        return callback;
+      },
+      register(desc, component) {
+        descriptor = desc;
+        captured = component;
+        return () => {};
+      },
+    },
+  });
+  assert.equal(injectedKey, 'settings.general.item');
+  assert.equal(descriptor.id, 'appearance');
+  assert.equal(descriptor.order, 10);
+  assert.equal(descriptor.priority, -1);
+
+  const injected = descriptor.inject();
+  assert.equal(injected.hooks.preference.getSnapshot(), 'light');
+  let notified = 0;
+  const unsubscribe = injected.hooks.preference.subscribe(() => {
+    notified += 1;
+  });
+  assert.equal(typeof unsubscribe, 'function');
+  for (const listener of themeListeners) listener();
+  assert.equal(notified, 1, 'DSH 主题切换会通知外观行重读偏好');
+  unsubscribe();
+
+  const harness = createHookHarness(captured, {
+    usePreference: selector => selector(preference),
+    setThemePreference: injected.setThemePreference,
+  });
+  activeReactImpl = harness.ReactImpl;
+  harness.mount();
+  await waitFor(
+    () => collectText(harness.tree()).join('').includes('界面样式'),
+    'embedded appearance ready',
+  );
+
+  const cube = (tree, id) =>
+    findAll(
+      tree,
+      node => node.type === 'button' && node.props['data-glance-preference'] === id,
+    )[0];
+  const tree = harness.tree();
+  assert.equal(tree.children[0].props.className, 'dsh-glance-appearance-title');
+  assert.equal(collectText(tree.children[0]).join(''), '外观');
+  assert.equal(cube(tree, 'light').props['aria-pressed'], true);
+  assert.equal(cube(tree, 'dark').props['aria-pressed'], false);
+  assert.equal(collectText(cube(tree, 'system').children).join(''), '跟随系统');
+
+  cube(tree, 'dark').props.onClick();
+  assert.deepEqual(chosen, ['dark'], '点击开关写回 DSH 主题服务');
+  harness.rerender();
+  assert.equal(cube(harness.tree(), 'dark').props['aria-pressed'], true);
+  assert.equal(cube(harness.tree(), 'light').props['aria-pressed'], false);
+});
+
+test('外观项中性壳、重试加载与外观自动保存', async () => {
   const calls = [];
   const zhMessages = messagesFor('zh-CN');
   let i18nAttempts = 0;
@@ -494,7 +610,7 @@ test('设置页中性壳、重试加载与外观自动保存', async () => {
 
   // 首次 /i18n 失败：只显示品牌名、HTTP 状态 token 与无文字 SVG 重试按钮。
   await waitFor(
-    () => findAll(harness.tree(), node => node.type === 'button').length > 0,
+    () => collectText(harness.tree()).join('').includes('HTTP 403'),
     'neutral error shell',
   );
   const errorTree = harness.tree();
@@ -512,12 +628,22 @@ test('设置页中性壳、重试加载与外观自动保存', async () => {
   // 重试：强制刷新 /i18n 后加载 /config。
   await retryButton.props.onClick();
   await waitFor(
-    () => collectText(harness.tree()).join('').includes('Desktop Companion'),
+    () => collectText(harness.tree()).join('').includes('Interface style'),
     'english settings page',
   );
   const readyText = collectText(harness.tree()).join('');
-  assert.ok(readyText.includes('native settings center'), '顶部说明指向原生设置中心');
+  assert.ok(readyText.includes('Appearance'), '内嵌后保留外观标题');
+  assert.ok(readyText.includes('Light') && readyText.includes('Dark') && readyText.includes('System'));
+  assert.equal(readyText.includes('native settings center'), false, '不再有旧设置页的顶部说明');
   assert.equal(readyText.includes('Advanced settings'), false);
+  assert.equal(
+    findAll(
+      harness.tree(),
+      node => node.type === 'button' && node.props['data-glance-preference'],
+    ).length,
+    3,
+    '明暗三开关原样保留',
+  );
   // 改动即自动保存：页面上不再有保存 / 重新加载按钮，也不显示配置文件路径。
   const buttonTexts = () =>
     findAll(harness.tree(), node => node.type === 'button').map(node =>
@@ -573,7 +699,7 @@ test('设置页中性壳、重试加载与外观自动保存', async () => {
   // 保存外观配置不再强制重取 /i18n 字典。
   assert.equal(calls.filter(call => call.url.endsWith('/api/dsh-glance/i18n')).length, i18nCallCount);
   // 中文文案保持可切换（由 /i18n 决定），这里只确认字典表本身未被破坏。
-  assert.equal(zhMessages['ui.page.title'].length > 0, true);
+  assert.equal(zhMessages['ui.style.title'], '界面样式');
 });
 
 // 挂起一个中文设置页：钩子走 createHookHarness，React 经代理转发到同一套钩子实现。
@@ -698,7 +824,7 @@ test('自动保存串行提交：在途期间的新改动不被服务端结果�
   assert.equal(posts.length, 2, '没有新改动就不再提交');
 });
 
-test('设置页初始挂载在字典未就绪时只渲染无文字骨架与品牌名', async () => {
+test('外观项初始挂载在字典未就绪时只渲染无文字骨架与三个明暗开关', async () => {
   const pending = new Promise(() => {});
   const { loaded } = await loadClient({
     document: { baseURI: 'http://example.test/', head: null, getElementById: () => null },
@@ -734,7 +860,14 @@ test('设置页初始挂载在字典未就绪时只渲染无文字骨架与品�
   harness.mount();
   const tree = harness.tree();
   const text = collectText(tree).join('');
-  assert.equal(text, 'dsh-glance');
+  assert.equal(text, '');
+  assert.equal(
+    findAll(
+      tree,
+      node => node.type === 'button' && node.props['data-glance-preference'],
+    ).length,
+    3,
+  );
   const statusNodes = findAll(
     tree,
     node => node.props.role === 'status' && node.props['aria-busy'] === 'true',
