@@ -16,6 +16,10 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/b
 
 - Settings Center: Interface language moved to Appearance; the DSH frontend cards and startup toggle moved into the DSH card on the Connection page; the former General page is now an About page with a brand hero and recommended projects (featured `dsh-glance`, DeepSeek Harness, `dsh-pet`).
 
+### Fixed
+
+- Quick Prompt, Big Bang, toasts and pet context menus now follow the companion layer (`pet.layer` in pet mode, `widget.layer` in badge mode) instead of always using the overlay layer.
+
 ## [1.0.2] - 2026-12-31
 
 ### Changed

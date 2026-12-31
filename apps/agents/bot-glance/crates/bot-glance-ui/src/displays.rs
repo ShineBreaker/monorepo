@@ -1,4 +1,5 @@
 //! GTK 浮窗共用定位器。守护进程负责给出桌宠所在的逻辑输出，GTK 负责测量窗口。
+use bot_glance_shared::config::{CompanionMode, Config};
 use bot_glance_shared::ipc::{AnchorRect, PopupAnchor};
 use bot_glance_shared::pet::geometry::{displays as gd, Rect};
 use gtk4::gdk;
@@ -36,6 +37,34 @@ pub fn preview_anchor() -> AnchorRect {
 pub fn layer_shell_supported() -> bool {
     gdk::Display::default().is_some_and(|d| d.backend().is_wayland())
         && gtk4_layer_shell::is_supported()
+}
+
+/// 浮层与桌宠/徽章共用同一层：桌宠模式跟随 `pet.layer`，徽章模式跟随 `widget.layer`。
+fn popup_layer(config: &Config) -> Layer {
+    let value = match config.pet.resolved_mode() {
+        CompanionMode::Badge => &config.widget.layer,
+        _ => &config.pet.layer,
+    };
+    match value.trim() {
+        "top" => Layer::Top,
+        "overlay" => Layer::Overlay,
+        _ => Layer::Overlay,
+    }
+}
+
+fn configured_popup_layer() -> Layer {
+    let Some(path) = bot_glance_shared::config::config_path().ok() else {
+        return Layer::Overlay;
+    };
+    let config = match std::fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        Ok(meta) if meta.is_file() => {
+            Config::load_existing_from_path_with_env(&path, |key| std::env::var(key).ok())
+                .unwrap_or_default()
+        }
+        _ => return Layer::Overlay,
+    };
+    popup_layer(&config)
 }
 
 fn find_monitor(target: Option<&PopupAnchor>, anchor: AnchorRect) -> Option<gdk::Monitor> {
@@ -122,7 +151,7 @@ impl Placement {
         }
         window.init_layer_shell();
         window.set_namespace(Some(namespace));
-        window.set_layer(Layer::Overlay);
+        window.set_layer(configured_popup_layer());
         window.set_keyboard_mode(if self.toast.get() {
             KeyboardMode::None
         } else {
@@ -234,5 +263,22 @@ mod tests {
         assert_eq!(prompt.inherit(&bang), anchors[1].body);
         prompt.follow(&anchors[..1]);
         assert_eq!(bang.inherit(&prompt), anchors[0].body);
+    }
+
+    #[test]
+    fn popup_layer_follows_companion_layer() {
+        let mut config = Config::default();
+        config.pet.layer = "top".into();
+        assert!(matches!(popup_layer(&config), Layer::Top));
+
+        config.pet.layer = "overlay".into();
+        assert!(matches!(popup_layer(&config), Layer::Overlay));
+
+        config.pet.mode = "badge".into();
+        config.widget.layer = "overlay".into();
+        assert!(matches!(popup_layer(&config), Layer::Overlay));
+
+        config.widget.layer = "top".into();
+        assert!(matches!(popup_layer(&config), Layer::Top));
     }
 }
