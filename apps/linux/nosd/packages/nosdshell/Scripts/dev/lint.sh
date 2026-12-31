@@ -58,6 +58,10 @@ if [ "$FAIL" -gt 0 ]; then
   popd > /dev/null
   exit 1
 fi
+# 图标表按静态引用裁剪，同时校验动态前缀和别名，不在 lint 中重写表。
+if ! python3 "$SCRIPT_DIR/trim-icons-tabler.py" --check; then
+  FAIL=1
+fi
 # The settings search index must match what the current sources generate
 # (lefthook's pre-commit rebuild is not available on this machine).
 if ! python3 "$REPO/Scripts/test/build-settings-search-index.py" --check; then

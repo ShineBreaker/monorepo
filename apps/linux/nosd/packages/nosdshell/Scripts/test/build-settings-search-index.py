@@ -72,7 +72,6 @@ TAB_LABELS = {
     "Location": "panels.region.title",
     "Connections": "panels.connections.title",
     "Notifications": "common.notifications",
-    "Plugins": "panels.plugins.title",
     "SessionMenu": "session-menu.title",
     "System": "panels.system.title",
     "UserInterface": "panels.user-interface.title",
