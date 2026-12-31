@@ -374,4 +374,3 @@ fn writer_loop(mut stream: UnixStream, rx: Receiver<Vec<u8>>) {
     }
     let _ = stream.shutdown(Shutdown::Both);
 }
-
