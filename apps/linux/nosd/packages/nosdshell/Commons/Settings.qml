@@ -68,15 +68,7 @@ Singleton {
     interval: 200
     onTriggered: {
       if (Date.now() < root.suppressExternalReloadUntil) {
-        // Watcher echo of our own write: the file on disk already matches
-        // the adapter, a reload would only re-parse what we just wrote.
-        // Fails open: if a slow filesystem delivers the echo after the
-        // window expires we just get one redundant reload, never a lost one
-        // (a real external change inside the window is caught by the next
-        // file change). The fresh-install write in onLoadFailed never opens
-        // this window on purpose: its reload is the only path that reaches
-        // onLoaded and completes the isLoaded gate (quickshell emits
-        // saved/saveFailed on write, never loaded).
+        // 自写通知无需重读。首装由写入完成回调显式加载。
         Logger.d("Settings", "Skipping reload, change is the echo of our own write");
         return;
       }
@@ -227,17 +219,12 @@ Singleton {
     // 失败按保存失败提示，绝不提前报成功。
     onSaved: root._onLocalWriteDone()
     onSaveFailed: function (error) {
-      root.notifySaveFailed("settings.json write failed (" + FileViewError.toString(error) + ")");
+      root._onLocalWriteFailed(error);
     }
 
     onFileChanged: scheduleExternalReload()
 
-    // Trigger initial load when path changes from empty to actual path
-    onPathChanged: {
-      if (path !== "") {
-        reload();
-      }
-    }
+    // FileView 在 path 就绪后自动预载，避免并发发起第二次读取。
     onLoaded: function () {
       if (root._migrationPending) {
         return;
@@ -270,12 +257,12 @@ Singleton {
       // 已加载后的外部热重载同样要过版本门：更高或更低版本的内容都不能让
       // saveTimer 把 adapter 里的快照写回文件。
       const loadedVersion = (rawJson && typeof rawJson.settingsVersion === "number") ? rawJson.settingsVersion : 0;
-      if (!root.isFreshInstall && rawJson && loadedVersion > settingsVersion) {
+      if (rawJson && loadedVersion > settingsVersion) {
         // 配置来自比本 shell 更新的版本：只读运行，既不降级 settingsVersion 也不回写文件。
         root._enterReadOnly("settings.json is at v" + loadedVersion + ", newer than v" + settingsVersion);
         return;
       }
-      if (!root.isFreshInstall && rawJson && loadedVersion < settingsVersion) {
+      if (rawJson && loadedVersion < settingsVersion) {
         root._startMigrationInDaemon();
         return;
       }
@@ -294,11 +281,9 @@ Singleton {
         return;
       }
       if (error.toString().includes("No such file") || error === 2) {
-        // File doesn't exist, create it with default values.
-        // No suppression window here on purpose: the watcher echo of this
-        // write is the only thing that reaches onLoaded and completes the
-        // isLoaded gate (quickshell never emits loaded from a write).
+        // 首次写入就使用当前版本，不能让下一次启动把新文件当作旧配置。
         root.isFreshInstall = true;
+        adapter.settingsVersion = settingsVersion;
         writeAdapter();
 
         // We started without settings, we should open the setupWizard —
@@ -336,7 +321,7 @@ Singleton {
     printErrors: false
     onSaved: root._onLocalWriteDone()
     onSaveFailed: function (error) {
-      root.notifySaveFailed("settings.json write failed (" + FileViewError.toString(error) + ")");
+      root._onLocalWriteFailed(error);
     }
   }
 
@@ -1502,7 +1487,26 @@ Singleton {
   // 那次热重载会把 adapter 倒回磁盘旧内容）。
   function _onLocalWriteDone() {
     suppressExternalReloadUntil = Date.now() + 500;
+    if (root.isFreshInstall && !root.isLoaded) {
+      // saved 发出时 FileView 仍在写入中；下一轮再读，避免被当成重复操作。
+      Qt.callLater(function () {
+        if (root.isFreshInstall && !root.isLoaded)
+          settingsFileView.reload();
+      });
+    }
     root.settingsSaved();
+  }
+
+  // 写盘失败：报错提示；首启写默认配置失败时同样没有 watcher echo 会把加载
+  // 闸门打开，直接以内存默认值启动，否则首启永久停在 isLoaded=false。
+  function _onLocalWriteFailed(error) {
+    root.notifySaveFailed("settings.json write failed (" + FileViewError.toString(error) + ")");
+    if (root.isFreshInstall && !root.isLoaded) {
+      Logger.e("Settings", "Fresh-install defaults could not be written; starting with in-memory defaults");
+      // 默认文件没能落盘：之后的加载一律走版本门，不能让 isFreshInstall 长期为 true。
+      root.isFreshInstall = false;
+      root.startWithInMemoryDefaults();
+    }
   }
 
   // 两条写入路径共用的保存失败提示：daemon 的 config.save 与断连时的本地写。
