@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -1071,61 +1072,59 @@ pub fn read_frame_payload(stream: &mut UnixStream) -> Result<Vec<u8>, String> {
 }
 
 /// SUBSCRIBE 已完成的持久事件连接（带流式半帧缓冲）。
+///
+/// fd 设成非阻塞，由调用方（`compositor` 工作线程）用 `poll(2)` 等待可读；
+/// 半帧留在 `buffer` 里等后续字节，不随 `WouldBlock` 丢失。
 pub struct SwayEventStream {
     stream: UnixStream,
     buffer: Vec<u8>,
     eof: bool,
 }
 
+impl AsFd for SwayEventStream {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.stream.as_fd()
+    }
+}
+
 pub enum SwayEventOutcome {
+    /// 至少一个完整事件；缓冲里可能还有剩余数据，调用方应继续读。
     Events(Vec<(u32, Value)>),
-    Timeout,
+    /// 当前没有可读数据（含半帧未凑齐）。
+    Pending,
+    /// 对端关闭且缓冲已取尽。
     Eof,
     Error(String),
 }
 
 impl SwayEventStream {
-    pub fn next_events(&mut self) -> SwayEventOutcome {
+    pub fn new(stream: UnixStream) -> io::Result<Self> {
+        stream.set_nonblocking(true)?;
+        Ok(Self {
+            stream,
+            buffer: Vec::new(),
+            eof: false,
+        })
+    }
+
+    /// 读取当前已到达的完整事件：一次调用把能读到的字节都收进缓冲，直到出现完整
+    /// 帧、读到 `WouldBlock` 或对端关闭。
+    pub fn read_available(&mut self) -> SwayEventOutcome {
         loop {
+            match self.take_events() {
+                Ok(events) if !events.is_empty() => return SwayEventOutcome::Events(events),
+                Ok(_) => {}
+                Err(err) => return SwayEventOutcome::Error(err),
+            }
             if self.eof {
-                let events = match self.take_events() {
-                    Ok(events) => events,
-                    Err(err) => return SwayEventOutcome::Error(err),
-                };
-                if !events.is_empty() {
-                    return SwayEventOutcome::Events(events);
-                }
                 return SwayEventOutcome::Eof;
             }
             let mut chunk = [0u8; 4096];
             match self.stream.read(&mut chunk) {
-                Ok(0) => {
-                    self.eof = true;
-                    match self.take_events() {
-                        Ok(events) if !events.is_empty() => {
-                            return SwayEventOutcome::Events(events);
-                        }
-                        Ok(_) => return SwayEventOutcome::Eof,
-                        Err(err) => return SwayEventOutcome::Error(err),
-                    }
-                }
-                Ok(read) => {
-                    self.buffer.extend_from_slice(&chunk[..read]);
-                    match self.take_events() {
-                        Ok(events) if !events.is_empty() => {
-                            return SwayEventOutcome::Events(events);
-                        }
-                        Ok(_) => {}
-                        Err(err) => return SwayEventOutcome::Error(err),
-                    }
-                }
-                Err(err)
-                    if matches!(
-                        err.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    return SwayEventOutcome::Timeout;
+                Ok(0) => self.eof = true,
+                Ok(read) => self.buffer.extend_from_slice(&chunk[..read]),
+                Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                    return SwayEventOutcome::Pending;
                 }
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
                 Err(err) => return SwayEventOutcome::Error(err.to_string()),
@@ -1186,14 +1185,7 @@ pub fn connect_event_stream(
             text_field(&reply, "error")
         ));
     }
-    stream
-        .set_read_timeout(Some(Duration::from_millis(50)))
-        .map_err(|err| err.to_string())?;
-    Ok(SwayEventStream {
-        stream,
-        buffer: Vec::new(),
-        eof: false,
-    })
+    SwayEventStream::new(stream).map_err(|err| err.to_string())
 }
 
 fn quote_shell_arg(arg: &str) -> String {
@@ -1351,5 +1343,65 @@ mod tests {
         header[6..10].copy_from_slice(&((MAX_IPC_PAYLOAD as u32) + 1).to_le_bytes());
         assert!(parse_header(&header).is_err());
         assert!(decode_ipc_frame(b"bogus").is_err());
+    }
+
+    fn events(outcome: SwayEventOutcome) -> Vec<(u32, Value)> {
+        match outcome {
+            SwayEventOutcome::Events(events) => events,
+            SwayEventOutcome::Pending => panic!("expected events, got Pending"),
+            SwayEventOutcome::Eof => panic!("expected events, got Eof"),
+            SwayEventOutcome::Error(err) => panic!("expected events, got error: {err}"),
+        }
+    }
+
+    fn is_pending(outcome: &SwayEventOutcome) -> bool {
+        matches!(outcome, SwayEventOutcome::Pending)
+    }
+
+    #[test]
+    fn event_stream_keeps_half_frames_and_drains_buffered_frames() {
+        let (mut writer, local) = UnixStream::pair().expect("socketpair");
+        let mut stream = SwayEventStream::new(local).expect("stream");
+
+        assert!(is_pending(&stream.read_available()));
+
+        let first = encode_json_frame(IPC_EVENT_WINDOW, &crate::json::parse(r#"{"change":"new"}"#).unwrap())
+            .expect("encode first");
+        let second = encode_json_frame(IPC_EVENT_WORKSPACE, &crate::json::parse(r#"{"change":"focus"}"#).unwrap())
+            .expect("encode second");
+
+        // 半帧先到：留在缓冲里等后续字节，不能被当成错误或丢掉。
+        writer
+            .write_all(&first[..I3_HEADER_LEN + 3])
+            .expect("write half frame");
+        assert!(is_pending(&stream.read_available()));
+
+        // 剩余的半帧 + 完整的一帧同批到达：两帧都要取到。
+        let mut rest = first[I3_HEADER_LEN + 3..].to_vec();
+        rest.extend_from_slice(&second);
+        writer.write_all(&rest).expect("write rest");
+        let mut drained = Vec::new();
+        loop {
+            let outcome = stream.read_available();
+            if is_pending(&outcome) {
+                break;
+            }
+            drained.extend(events(outcome));
+        }
+        assert_eq!(drained.len(), 2);
+        assert_eq!(drained[0].0, IPC_EVENT_WINDOW);
+        assert_eq!(drained[0].1.as_str("change"), Some("new"));
+        assert_eq!(drained[1].0, IPC_EVENT_WORKSPACE);
+        assert_eq!(drained[1].1.as_str("change"), Some("focus"));
+
+        // 对端关闭后已到达的帧仍然交出来，之后才是 Eof。
+        let third = encode_json_frame(IPC_EVENT_INPUT, &crate::json::parse(r#"{"change":"xkb_layout"}"#).unwrap())
+            .expect("encode third");
+        writer.write_all(&third).expect("write third");
+        drop(writer);
+        let last = events(stream.read_available());
+        assert_eq!(last.len(), 1);
+        assert_eq!(last[0].0, IPC_EVENT_INPUT);
+        assert!(matches!(stream.read_available(), SwayEventOutcome::Eof));
     }
 }

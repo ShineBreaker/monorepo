@@ -4,6 +4,7 @@ pub mod model;
 pub mod niri;
 pub mod sway;
 
+use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +14,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use nosd_protocol::{Call, ListOp, Reply, Value};
+use rustix::event::{eventfd, poll, EventfdFlags, Nsecs, PollFd, PollFlags, Secs, Timespec};
+use rustix::io::Errno;
 
 use crate::hub::{Hub, SharedHub};
 use crate::rpc::{error_reply, ok_reply};
@@ -27,6 +30,83 @@ pub use sway::SwayMachine;
 const INITIAL_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_BACKOFF: Duration = Duration::from_millis(2000);
 const SWAY_EVENTS: [&str; 4] = ["workspace", "window", "output", "input"];
+
+/// 合成器工作线程的唤醒 fd（eventfd）。
+///
+/// 阻塞在 `poll` 上的工作线程只在这条 fd 被写入时醒来：停机与
+/// `compositor.refresh_outputs` 都在把消息交出去之后写它，所以线程既能完全
+/// 阻塞（没有事件时零唤醒），也能立即响应控制命令。
+struct Waker {
+    fd: OwnedFd,
+}
+
+impl Waker {
+    fn new() -> rustix::io::Result<Self> {
+        eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).map(|fd| Self { fd })
+    }
+
+    /// 非阻塞写入（连写 1 次），任何线程都可调用。
+    fn wake(&self) {
+        let _ = rustix::io::write(&self.fd, &1u64.to_ne_bytes());
+    }
+
+    /// 清空唤醒计数：必须在读取控制命令之前调用，避免漏掉先发命令后写 fd 的唤醒。
+    fn drain(&self) {
+        let mut counter = [0u8; 8];
+        // NONBLOCK：没有待处理唤醒时立刻返回 EAGAIN。
+        while rustix::io::read(&self.fd, &mut counter).is_ok() {}
+    }
+}
+
+fn timespec_from(duration: Duration) -> Timespec {
+    Timespec {
+        tv_sec: duration.as_secs() as Secs,
+        tv_nsec: duration.subsec_nanos() as Nsecs,
+    }
+}
+
+/// 阻塞等待 `fds` 就绪或 `deadline` 到期；`deadline` 为 None 时无限等待。
+///
+/// 信号打断（EINTR）按剩余时间重试。返回 false 表示 poll 永久失败或截止时间
+/// 已到，调用方应按"没有新事件"处理，不得据此轮询。
+fn poll_until(fds: &mut [PollFd<'_>], deadline: Option<Instant>) -> bool {
+    loop {
+        let timeout = match deadline {
+            None => None,
+            Some(at) => match at.checked_duration_since(Instant::now()) {
+                Some(remaining) if !remaining.is_zero() => Some(timespec_from(remaining)),
+                _ => return true,
+            },
+        };
+        match poll(fds, timeout.as_ref()) {
+            Ok(_) => return true,
+            Err(Errno::INTR) => continue,
+            Err(_) => return false,
+        }
+    }
+}
+
+/// 断线后的退避等待：阻塞到 `deadline` 为止，期间被控制唤醒时仍然及时服务，
+/// 不做短间隔轮询。
+fn backoff_wait(waker: &Waker, stop: &AtomicBool, deadline: Instant, mut service: impl FnMut()) {
+    loop {
+        service();
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let remaining = match deadline.checked_duration_since(Instant::now()) {
+            Some(remaining) if !remaining.is_zero() => remaining,
+            _ => return,
+        };
+        let timeout = timespec_from(remaining);
+        let mut fds = [PollFd::new(&waker.fd, PollFlags::IN)];
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(_) => {}
+            Err(Errno::INTR) => {}
+            Err(_) => return,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackendKind {
@@ -161,11 +241,14 @@ struct Runtime {
     sway: Option<Arc<sway::SwayClient>>,
     cache: Arc<Mutex<CompositorSnapshot>>,
     command_tx: Mutex<Sender<BackendCommand>>,
+    /// 唤醒正在 `poll` 的工作线程。
+    waker: Arc<Waker>,
 }
 
 pub struct CompositorHandle {
     backend: BackendKind,
     stop_flag: Arc<AtomicBool>,
+    waker: Arc<Waker>,
     join: Option<JoinHandle<()>>,
 }
 
@@ -176,6 +259,8 @@ impl CompositorHandle {
 
     pub fn stop(&mut self) {
         self.stop_flag.store(true, Ordering::SeqCst);
+        // 唤醒阻塞在 poll 上的工作线程，否则停机要等下一个合成器事件。
+        self.waker.wake();
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }
@@ -213,6 +298,7 @@ pub fn start_with_paths(hub: SharedHub, paths: CompositorPaths) -> CompositorHan
         None
     };
     let sway_client = sway_socket.clone().map(|path| Arc::new(sway::SwayClient::new(path)));
+    let waker = Arc::new(Waker::new().expect("create compositor wake fd"));
 
     let runtime = Arc::new(Runtime {
         backend,
@@ -220,6 +306,7 @@ pub fn start_with_paths(hub: SharedHub, paths: CompositorPaths) -> CompositorHan
         sway: sway_client.clone(),
         cache: cache.clone(),
         command_tx: Mutex::new(command_tx),
+        waker: waker.clone(),
     });
     register_rpc(&hub, runtime);
 
@@ -236,9 +323,12 @@ pub fn start_with_paths(hub: SharedHub, paths: CompositorPaths) -> CompositorHan
             let machine = NiriMachine::new();
             publisher.publish(machine.state(), machine.workspaces(), machine.windows());
             let thread_stop = stop_flag.clone();
+            let thread_waker = waker.clone();
             let spawn = thread::Builder::new()
                 .name("nosd-compositor-niri".to_owned())
-                .spawn(move || run_niri(path, thread_stop, command_rx, publisher, machine));
+                .spawn(move || {
+                    run_niri(path, thread_stop, command_rx, publisher, machine, thread_waker)
+                });
             join = Some(spawn.expect("spawn niri compositor worker"));
         }
         BackendKind::Sway => {
@@ -247,9 +337,20 @@ pub fn start_with_paths(hub: SharedHub, paths: CompositorPaths) -> CompositorHan
             let machine = SwayMachine::new();
             publisher.publish(machine.state(), machine.workspaces(), machine.windows());
             let thread_stop = stop_flag.clone();
+            let thread_waker = waker.clone();
             let spawn = thread::Builder::new()
                 .name("nosd-compositor-sway".to_owned())
-                .spawn(move || run_sway(path, thread_stop, command_rx, publisher, machine, client));
+                .spawn(move || {
+                    run_sway(
+                        path,
+                        thread_stop,
+                        command_rx,
+                        publisher,
+                        machine,
+                        client,
+                        thread_waker,
+                    )
+                });
             join = Some(spawn.expect("spawn sway compositor worker"));
         }
     }
@@ -257,16 +358,20 @@ pub fn start_with_paths(hub: SharedHub, paths: CompositorPaths) -> CompositorHan
     CompositorHandle {
         backend,
         stop_flag,
+        waker,
         join,
     }
 }
 
-fn drain_niri_commands(
+fn service_niri_commands(
     path: &std::path::Path,
     machine: &mut NiriMachine,
     publisher: &mut Publisher,
     rx: &Receiver<BackendCommand>,
+    waker: &Waker,
 ) {
+    // 先清唤醒计数再取命令：发送方先发命令后写 eventfd，这样不会漏唤醒。
+    waker.drain();
     while let Ok(BackendCommand::RefreshOutputs { reply }) = rx.try_recv() {
         let result = niri::query_outputs(path).map(|outputs| {
             machine.apply_outputs(&outputs);
@@ -282,13 +387,14 @@ fn run_niri(
     rx: Receiver<BackendCommand>,
     mut publisher: Publisher,
     mut machine: NiriMachine,
+    waker: Arc<Waker>,
 ) {
     let mut backoff = INITIAL_BACKOFF;
     loop {
         if stop.load(Ordering::SeqCst) {
             break;
         }
-        drain_niri_commands(&path, &mut machine, &mut publisher, &rx);
+        service_niri_commands(&path, &mut machine, &mut publisher, &rx, &waker);
 
         match niri::connect_event_stream(&path) {
             Ok(mut stream) => {
@@ -298,32 +404,45 @@ fn run_niri(
                     machine.apply_outputs(&outputs);
                     publisher.publish(machine.state(), machine.workspaces(), machine.windows());
                 }
-                loop {
+                'events: loop {
                     if stop.load(Ordering::SeqCst) {
                         break;
                     }
-                    drain_niri_commands(&path, &mut machine, &mut publisher, &rx);
+                    service_niri_commands(&path, &mut machine, &mut publisher, &rx, &waker);
                     if machine.take_outputs_refresh() {
                         if let Ok(outputs) = niri::query_outputs(&path) {
                             machine.apply_outputs(&outputs);
                             publisher.publish(machine.state(), machine.workspaces(), machine.windows());
                         }
                     }
-                    match stream.next_lines() {
-                        niri::NiriReadOutcome::Lines(lines) => {
-                            healthy = true;
-                            for line in lines {
-                                if machine.apply_event_json(&line).is_ok() {
-                                    publisher.publish(
-                                        machine.state(),
-                                        machine.workspaces(),
-                                        machine.windows(),
-                                    );
+                    // 先把已到达的完整行（含一次读到的多行）全部消费掉，再阻塞等待。
+                    loop {
+                        match stream.read_available() {
+                            niri::NiriReadOutcome::Lines(lines) => {
+                                healthy = true;
+                                for line in lines {
+                                    if machine.apply_event_json(&line).is_ok() {
+                                        publisher.publish(
+                                            machine.state(),
+                                            machine.workspaces(),
+                                            machine.windows(),
+                                        );
+                                    }
                                 }
                             }
+                            niri::NiriReadOutcome::Pending => break,
+                            niri::NiriReadOutcome::Eof | niri::NiriReadOutcome::Error(_) => {
+                                break 'events;
+                            }
                         }
-                        niri::NiriReadOutcome::Timeout => {}
-                        niri::NiriReadOutcome::Eof | niri::NiriReadOutcome::Error(_) => break,
+                    }
+                    // 睡眠到「事件连接可读」或「控制 fd 被写入」为止，没有定时唤醒。
+                    let mut fds = [
+                        PollFd::new(&stream, PollFlags::IN),
+                        PollFd::new(&waker.fd, PollFlags::IN),
+                    ];
+                    if !poll_until(&mut fds, None) {
+                        break 'events;
                     }
                 }
                 if stop.load(Ordering::SeqCst) {
@@ -333,18 +452,16 @@ fn run_niri(
                     backoff = INITIAL_BACKOFF;
                 }
                 let deadline = Instant::now() + backoff;
-                while Instant::now() < deadline && !stop.load(Ordering::SeqCst) {
-                    drain_niri_commands(&path, &mut machine, &mut publisher, &rx);
-                    thread::sleep(Duration::from_millis(10));
-                }
+                backoff_wait(&waker, &stop, deadline, || {
+                    service_niri_commands(&path, &mut machine, &mut publisher, &rx, &waker)
+                });
                 backoff = (backoff * 2).min(MAX_BACKOFF);
             }
             Err(_) => {
                 let deadline = Instant::now() + backoff;
-                while Instant::now() < deadline && !stop.load(Ordering::SeqCst) {
-                    drain_niri_commands(&path, &mut machine, &mut publisher, &rx);
-                    thread::sleep(Duration::from_millis(10));
-                }
+                backoff_wait(&waker, &stop, deadline, || {
+                    service_niri_commands(&path, &mut machine, &mut publisher, &rx, &waker)
+                });
                 backoff = (backoff * 2).min(MAX_BACKOFF);
             }
         }
@@ -366,12 +483,15 @@ fn apply_sway_responses(client: &sway::SwayClient, machine: &mut SwayMachine) {
     }
 }
 
-fn drain_sway_commands(
+fn service_sway_commands(
     machine: &mut SwayMachine,
     publisher: &mut Publisher,
     rx: &Receiver<BackendCommand>,
     client: &sway::SwayClient,
+    waker: &Waker,
 ) {
+    // 先清唤醒计数再取命令：发送方先发命令后写 eventfd，这样不会漏唤醒。
+    waker.drain();
     while let Ok(BackendCommand::RefreshOutputs { reply }) = rx.try_recv() {
         let result = client.query_value(sway::IPC_GET_OUTPUTS).map(|outputs| {
             machine.apply_outputs(&outputs);
@@ -388,13 +508,14 @@ fn run_sway(
     mut publisher: Publisher,
     mut machine: SwayMachine,
     client: Arc<sway::SwayClient>,
+    waker: Arc<Waker>,
 ) {
     let mut backoff = INITIAL_BACKOFF;
     loop {
         if stop.load(Ordering::SeqCst) {
             break;
         }
-        drain_sway_commands(&mut machine, &mut publisher, &rx, &client);
+        service_sway_commands(&mut machine, &mut publisher, &rx, &client, &waker);
 
         match sway::connect_event_stream(&path, &SWAY_EVENTS) {
             Ok(mut stream) => {
@@ -402,43 +523,58 @@ fn run_sway(
                 let mut healthy = false;
                 apply_sway_responses(&client, &mut machine);
                 publisher.publish(machine.state(), machine.workspaces(), machine.windows());
-                loop {
+                'events: loop {
                     if stop.load(Ordering::SeqCst) {
                         break;
                     }
-                    drain_sway_commands(&mut machine, &mut publisher, &rx, &client);
+                    service_sway_commands(&mut machine, &mut publisher, &rx, &client, &waker);
                     if machine.take_outputs_refresh() {
                         if let Ok(outputs) = client.query_value(sway::IPC_GET_OUTPUTS) {
                             machine.apply_outputs(&outputs);
                         }
                     }
-                    match stream.next_events() {
-                        sway::SwayEventOutcome::Events(events) => {
-                            healthy = true;
-                            for (kind, payload) in events {
-                                let Some(event) = sway::event_name(kind) else {
-                                    continue;
-                                };
-                                machine.apply_event(event, &payload);
-                                if event == "window" {
-                                    let change = payload.as_str("change").unwrap_or_default();
-                                    if change == "new" || change == "move" {
-                                        apply_sway_responses(&client, &mut machine);
+                    // 先把已到达的完整事件（含一次读到的多帧）全部消费掉，再阻塞等待。
+                    loop {
+                        match stream.read_available() {
+                            sway::SwayEventOutcome::Events(events) => {
+                                healthy = true;
+                                for (kind, payload) in events {
+                                    let Some(event) = sway::event_name(kind) else {
+                                        continue;
+                                    };
+                                    machine.apply_event(event, &payload);
+                                    if event == "window" {
+                                        let change = payload.as_str("change").unwrap_or_default();
+                                        if change == "new" || change == "move" {
+                                            apply_sway_responses(&client, &mut machine);
+                                        }
+                                    } else if event == "output" && machine.take_outputs_refresh() {
+                                        if let Ok(outputs) =
+                                            client.query_value(sway::IPC_GET_OUTPUTS)
+                                        {
+                                            machine.apply_outputs(&outputs);
+                                        }
                                     }
-                                } else if event == "output" && machine.take_outputs_refresh() {
-                                    if let Ok(outputs) = client.query_value(sway::IPC_GET_OUTPUTS) {
-                                        machine.apply_outputs(&outputs);
-                                    }
+                                    publisher.publish(
+                                        machine.state(),
+                                        machine.workspaces(),
+                                        machine.windows(),
+                                    );
                                 }
-                                publisher.publish(
-                                    machine.state(),
-                                    machine.workspaces(),
-                                    machine.windows(),
-                                );
+                            }
+                            sway::SwayEventOutcome::Pending => break,
+                            sway::SwayEventOutcome::Eof | sway::SwayEventOutcome::Error(_) => {
+                                break 'events;
                             }
                         }
-                        sway::SwayEventOutcome::Timeout => {}
-                        sway::SwayEventOutcome::Eof | sway::SwayEventOutcome::Error(_) => break,
+                    }
+                    // 睡眠到「事件连接可读」或「控制 fd 被写入」为止，没有定时唤醒。
+                    let mut fds = [
+                        PollFd::new(&stream, PollFlags::IN),
+                        PollFd::new(&waker.fd, PollFlags::IN),
+                    ];
+                    if !poll_until(&mut fds, None) {
+                        break 'events;
                     }
                 }
                 if stop.load(Ordering::SeqCst) {
@@ -448,18 +584,16 @@ fn run_sway(
                     backoff = INITIAL_BACKOFF;
                 }
                 let deadline = Instant::now() + backoff;
-                while Instant::now() < deadline && !stop.load(Ordering::SeqCst) {
-                    drain_sway_commands(&mut machine, &mut publisher, &rx, &client);
-                    thread::sleep(Duration::from_millis(10));
-                }
+                backoff_wait(&waker, &stop, deadline, || {
+                    service_sway_commands(&mut machine, &mut publisher, &rx, &client, &waker)
+                });
                 backoff = (backoff * 2).min(MAX_BACKOFF);
             }
             Err(_) => {
                 let deadline = Instant::now() + backoff;
-                while Instant::now() < deadline && !stop.load(Ordering::SeqCst) {
-                    drain_sway_commands(&mut machine, &mut publisher, &rx, &client);
-                    thread::sleep(Duration::from_millis(10));
-                }
+                backoff_wait(&waker, &stop, deadline, || {
+                    service_sway_commands(&mut machine, &mut publisher, &rx, &client, &waker)
+                });
                 backoff = (backoff * 2).min(MAX_BACKOFF);
             }
         }
@@ -526,6 +660,8 @@ fn request_refresh_outputs(runtime: &Runtime) -> Result<(), String> {
             .send(BackendCommand::RefreshOutputs { reply: reply_tx })
             .map_err(|_| "compositor worker is not running".to_owned())?;
     }
+    // 命令入队后写唤醒 fd，让阻塞在 poll 的工作线程立刻处理。
+    runtime.waker.wake();
     reply_rx
         .recv_timeout(Duration::from_secs(3))
         .map_err(|_| "compositor worker did not reply in time".to_owned())?
@@ -1005,4 +1141,24 @@ fn register_rpc(hub: &Hub, runtime: Arc<Runtime>) {
             )
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waker_wake_wakes_blocked_poll() {
+        let waker = Waker::new().expect("eventfd");
+        let mut fds = [PollFd::new(&waker.fd, PollFlags::IN)];
+        // 没有任何唤醒时 poll 阻塞在 50ms 的等待上并报告超时（没有就绪 fd）。
+        assert_eq!(poll(&mut fds, Some(&timespec_from(Duration::from_millis(50)))).unwrap(), 0);
+        waker.wake();
+        let mut fds = [PollFd::new(&waker.fd, PollFlags::IN)];
+        assert_eq!(poll(&mut fds, Some(&timespec_from(Duration::from_millis(50)))).unwrap(), 1);
+        // drain 把计数清零，之后的唤醒等待又是完整的截止时间而不是立刻返回。
+        waker.drain();
+        let mut fds = [PollFd::new(&waker.fd, PollFlags::IN)];
+        assert_eq!(poll(&mut fds, Some(&timespec_from(Duration::from_millis(50)))).unwrap(), 0);
+    }
 }

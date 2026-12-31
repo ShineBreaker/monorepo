@@ -1872,6 +1872,14 @@ impl NiriMock {
         stream.write_all(b"\n").expect("write event newline");
         stream.flush().expect("flush event");
     }
+
+    /// 原样写入一段字节：用来拼半行/多行同批到达的场景。
+    fn send_raw(&self, bytes: &[u8]) {
+        let mut guard = self.shared.event_writer.lock().expect("writer lock");
+        let stream = guard.as_mut().expect("event stream connected");
+        stream.write_all(bytes).expect("write raw event bytes");
+        stream.flush().expect("flush raw event bytes");
+    }
 }
 
 impl Drop for NiriMock {
@@ -2039,6 +2047,14 @@ impl SwayMock {
         stream.write_all(&frame).expect("write sway event");
         stream.flush().expect("flush sway event");
     }
+
+    /// 原样写入一段字节：用来拼半帧/多帧同批到达的场景。
+    fn send_raw(&self, bytes: &[u8]) {
+        let mut guard = self.shared.event_stream.lock().expect("event stream lock");
+        let stream = guard.as_mut().expect("event stream connected");
+        stream.write_all(bytes).expect("write raw sway event bytes");
+        stream.flush().expect("flush raw sway event bytes");
+    }
 }
 
 impl Drop for SwayMock {
@@ -2143,4 +2159,232 @@ fn sway_mock_connection(mut stream: UnixStream, shared: Arc<SwayMockShared>) {
             }
         }
     }
+}
+
+/// 空闲的 niri 工作线程必须阻塞在 poll 上：控制命令立刻唤醒它、停机不卡住，
+/// 半行与同批到达的多行事件都不能丢。
+#[test]
+fn niri_worker_wakes_on_command_and_keeps_buffered_events() {
+    let dir = TempDir::new("niri-wake");
+    let socket_path = dir.path().join("niri.sock");
+    let outputs = json(
+        r#"{"eDP-1":{"name":"eDP-1","logical":{"x":0,"y":0,"width":1280,"height":720,"scale":1.0,"transform":"Normal"},"modes":[{"width":2560,"height":1440,"refresh_rate":60000}],"current_mode":0}}"#,
+    );
+    let initial_events = vec![
+        r#"{"WorkspacesChanged":{"workspaces":[{"id":1,"idx":1,"name":"one","output":"eDP-1","is_urgent":false,"is_active":true,"is_focused":true,"active_window_id":10}]}}"#.to_owned(),
+        format!(
+            r#"{{"WindowsChanged":{{"windows":[{},{}]}}}}"#,
+            niri_window_json(&NiriWindow {
+                id: 10,
+                title: "Terminal",
+                app_id: "foot",
+                pid: 4242,
+                workspace_id: 1,
+                is_focused: true,
+                ..Default::default()
+            }),
+            niri_window_json(&NiriWindow {
+                id: 11,
+                title: "Editor",
+                app_id: "helix",
+                pid: 4243,
+                workspace_id: 1,
+                pos_x: 1,
+                ..Default::default()
+            }),
+        ),
+        r#"{"KeyboardLayoutsChanged":{"keyboard_layouts":{"names":["us","cn"],"current_idx":0}}}"#.to_owned(),
+    ];
+    let mock = NiriMock::start(&socket_path, outputs, initial_events);
+
+    let hub = Arc::new(Hub::new("test".to_owned(), vec!["core".to_owned()]));
+    let mut compositor = compositor::start_with_paths(
+        hub.clone(),
+        CompositorPaths {
+            niri_socket: Some(socket_path.clone()),
+            sway_socket: None,
+        },
+    );
+    let server = RunningServer::start(hub.clone(), false, 128);
+    let mut caller = TestClient::connect(server.socket_path());
+    caller.handshake();
+    assert!(
+        wait_until(
+            || cached_value(&hub, TOPIC_STATE).get("focusedWindowId")
+                == Some(&Value::Text("10".to_owned())),
+            Duration::from_secs(3),
+        ),
+        "niri mock state did not become ready"
+    );
+    mock.wait_event_stream();
+
+    // 空闲态：refresh_outputs 必须靠唤醒 fd 立刻被处理（旧实现要等 50ms 读超时）。
+    mock.set_outputs(json(
+        r#"{"eDP-1":{"name":"eDP-1","logical":{"x":0,"y":0,"width":1280,"height":720,"scale":1.5,"transform":"Normal"},"modes":[{"width":2560,"height":1440,"refresh_rate":60000}],"current_mode":0}}"#,
+    ));
+    let started = Instant::now();
+    caller.call_ok("compositor.refresh_outputs", empty_args());
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "idle worker was not woken for refresh_outputs: {:?}",
+        started.elapsed()
+    );
+    assert!(
+        wait_until(
+            || cached_value(&hub, TOPIC_STATE)
+                .get("displayScales")
+                .and_then(|scales| scales.get("eDP-1"))
+                .and_then(|output| output.get("scale"))
+                == Some(&Value::Float(1.5)),
+            Duration::from_secs(3),
+        ),
+        "refresh_outputs did not update displayScales"
+    );
+
+    // 半行先到，线程读完半行后继续阻塞；随后剩余半行与两条新事件同批到达。
+    mock.send_raw(br#"{"WindowFocusChanged":{"id":1"#);
+    thread::sleep(Duration::from_millis(120));
+    mock.send_raw(
+        b"1}}\n{\"OverviewOpenedOrClosed\":{\"is_open\":true}}\n{\"KeyboardLayoutSwitched\":{\"idx\":1}}\n",
+    );
+    assert!(
+        wait_until(
+            || {
+                let state = cached_value(&hub, TOPIC_STATE);
+                state.get("focusedWindowId") == Some(&Value::Text("11".to_owned()))
+                    && state.get("overviewActive") == Some(&Value::Bool(true))
+                    && state.get("keyboardLayout") == Some(&Value::Text("cn".to_owned()))
+            },
+            Duration::from_secs(3),
+        ),
+        "buffered niri events were lost: {:?}",
+        hub.cached_state(TOPIC_STATE).map(|(_, value)| value)
+    );
+
+    // 停机必须靠唤醒 fd 立即结束，不等下一个合成器事件。
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let joiner = thread::spawn(move || {
+        compositor.stop();
+        let _ = done_tx.send(());
+    });
+    done_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("compositor.stop() must wake the idle worker");
+    joiner.join().expect("joiner thread");
+}
+
+/// 空闲的 sway 工作线程同样要阻塞在 poll 上，并且半帧与同批到达的多帧不能丢。
+#[test]
+fn sway_worker_wakes_on_command_and_keeps_buffered_frames() {
+    let dir = TempDir::new("sway-wake");
+    let socket_path = dir.path().join("sway.sock");
+    let workspaces = json(
+        r#"[
+            {"id":1101,"num":1,"name":"1","output":"eDP-1","visible":true,"focused":true,"urgent":false},
+            {"id":1102,"num":2,"name":"web","output":"eDP-1","visible":false,"focused":false,"urgent":false}
+        ]"#,
+    );
+    let tree = json(
+        r#"{
+            "id":1,"type":"root","name":"root","nodes":[
+                {"id":2,"type":"output","name":"eDP-1","nodes":[
+                    {"id":1101,"type":"workspace","num":1,"name":"1","output":"eDP-1","nodes":[
+                        {"id":2101,"type":"con","name":"Terminal","app_id":"foot","pid":111,"focused":true,"fullscreen_mode":0,"urgent":false},
+                        {"id":2102,"type":"con","name":"Editor","app_id":"helix","pid":112,"focused":false,"fullscreen_mode":0,"urgent":false}
+                    ]},
+                    {"id":1102,"type":"workspace","num":2,"name":"web","output":"eDP-1","nodes":[]}
+                ]}
+            ]
+        }"#,
+    );
+    let outputs = json(
+        r#"[{"name":"eDP-1","scale":2.0,"transform":"normal","current_mode":{"width":3840,"height":2160,"refresh":60000},"rect":{"x":0,"y":0,"width":1920,"height":1080}}]"#,
+    );
+    let inputs = json(
+        r#"[{"type":"keyboard","xkb_layout_names":["English (US)","Chinese"],"xkb_active_layout_index":0,"xkb_active_layout_name":"English (US)"}]"#,
+    );
+    let mock = SwayMock::start(&socket_path, workspaces, tree, outputs, inputs);
+
+    let hub = Arc::new(Hub::new("test".to_owned(), vec!["core".to_owned()]));
+    let mut compositor = compositor::start_with_paths(
+        hub.clone(),
+        CompositorPaths {
+            niri_socket: None,
+            sway_socket: Some(socket_path.clone()),
+        },
+    );
+    let server = RunningServer::start(hub.clone(), false, 128);
+    let mut caller = TestClient::connect(server.socket_path());
+    caller.handshake();
+    assert!(
+        wait_until(
+            || cached_value(&hub, TOPIC_STATE).get("focusedWindowId")
+                == Some(&Value::Text("2101".to_owned())),
+            Duration::from_secs(3),
+        ),
+        "sway mock state did not become ready"
+    );
+    mock.wait_event_stream();
+
+    // 空闲态：refresh_outputs 必须立刻被唤醒处理。
+    mock.set_outputs(json(
+        r#"[{"name":"eDP-1","scale":1.5,"transform":"normal","current_mode":{"width":3840,"height":2160,"refresh":60000},"rect":{"x":0,"y":0,"width":1920,"height":1080}}]"#,
+    ));
+    let started = Instant::now();
+    caller.call_ok("compositor.refresh_outputs", empty_args());
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "idle worker was not woken for refresh_outputs: {:?}",
+        started.elapsed()
+    );
+    assert!(
+        wait_until(
+            || cached_value(&hub, TOPIC_STATE)
+                .get("displayScales")
+                .and_then(|scales| scales.get("eDP-1"))
+                .and_then(|output| output.get("scale"))
+                == Some(&Value::Float(1.5)),
+            Duration::from_secs(3),
+        ),
+        "refresh_outputs did not update displayScales"
+    );
+
+    // 焦点帧先到一半，剩下的半帧与键盘布局帧同批到达。
+    let focus = sway::encode_json_frame(
+        IPC_EVENT_WINDOW,
+        &json(r#"{"change":"focus","container":{"id":2102,"name":"Editor","app_id":"helix","pid":112,"focused":true,"fullscreen_mode":0,"urgent":false,"type":"con"}}"#),
+    )
+    .expect("encode focus frame");
+    let layout = sway::encode_json_frame(
+        IPC_EVENT_INPUT,
+        &json(r#"{"change":"xkb_layout","input":{"type":"keyboard","xkb_active_layout_name":"Chinese","xkb_active_layout_index":1}}"#),
+    )
+    .expect("encode layout frame");
+    mock.send_raw(&focus[..10]);
+    thread::sleep(Duration::from_millis(120));
+    let mut rest = focus[10..].to_vec();
+    rest.extend_from_slice(&layout);
+    mock.send_raw(&rest);
+    assert!(
+        wait_until(
+            || {
+                let state = cached_value(&hub, TOPIC_STATE);
+                state.get("focusedWindowId") == Some(&Value::Text("2102".to_owned()))
+                    && state.get("keyboardLayout") == Some(&Value::Text("Chinese".to_owned()))
+            },
+            Duration::from_secs(3),
+        ),
+        "buffered sway events were lost: {:?}",
+        hub.cached_state(TOPIC_STATE).map(|(_, value)| value)
+    );
+
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let joiner = thread::spawn(move || {
+        compositor.stop();
+        let _ = done_tx.send(());
+    });
+    done_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("compositor.stop() must wake the idle worker");
+    joiner.join().expect("joiner thread");
 }

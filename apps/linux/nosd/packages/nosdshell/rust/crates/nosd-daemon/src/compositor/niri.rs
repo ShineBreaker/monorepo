@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
@@ -682,23 +683,35 @@ impl NiriMachine {
     }
 }
 
-/// Niri 点击流读取器：容忍读超时，保留半行缓冲。
+/// Niri 事件流读取器：非阻塞读，保留半行缓冲。
+///
+/// fd 设成非阻塞，由调用方（`compositor` 工作线程）用 `poll(2)` 等待可读，
+/// 不设读超时；半行留在 `buffer` 里等后续字节，不会随 `WouldBlock` 丢失。
 pub struct NiriLineStream {
     stream: UnixStream,
     buffer: Vec<u8>,
     eof: bool,
 }
 
+impl AsFd for NiriLineStream {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.stream.as_fd()
+    }
+}
+
 pub enum NiriReadOutcome {
+    /// 至少一行；缓冲里可能还有剩余数据，调用方应继续读。
     Lines(Vec<String>),
-    Timeout,
+    /// 当前没有可读数据（含半行未凑齐）。
+    Pending,
+    /// 对端关闭且缓冲已取尽。
     Eof,
     Error(io::Error),
 }
 
 impl NiriLineStream {
     pub fn new(stream: UnixStream) -> io::Result<Self> {
-        stream.set_read_timeout(Some(Duration::from_millis(50)))?;
+        stream.set_nonblocking(true)?;
         Ok(Self {
             stream,
             buffer: Vec::new(),
@@ -706,39 +719,23 @@ impl NiriLineStream {
         })
     }
 
-    pub fn next_lines(&mut self) -> NiriReadOutcome {
+    /// 读取当前已到达的完整行：一次调用把能读到的字节都收进缓冲，直到出现完整
+    /// 行、读到 `WouldBlock` 或对端关闭。
+    pub fn read_available(&mut self) -> NiriReadOutcome {
         loop {
+            let lines = self.take_lines();
+            if !lines.is_empty() {
+                return NiriReadOutcome::Lines(lines);
+            }
             if self.eof {
-                let lines = self.take_lines();
-                if !lines.is_empty() {
-                    return NiriReadOutcome::Lines(lines);
-                }
                 return NiriReadOutcome::Eof;
             }
             let mut chunk = [0u8; 4096];
             match self.stream.read(&mut chunk) {
-                Ok(0) => {
-                    self.eof = true;
-                    let lines = self.take_lines();
-                    if !lines.is_empty() {
-                        return NiriReadOutcome::Lines(lines);
-                    }
-                    return NiriReadOutcome::Eof;
-                }
-                Ok(read) => {
-                    self.buffer.extend_from_slice(&chunk[..read]);
-                    let lines = self.take_lines();
-                    if !lines.is_empty() {
-                        return NiriReadOutcome::Lines(lines);
-                    }
-                }
-                Err(err)
-                    if matches!(
-                        err.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    return NiriReadOutcome::Timeout;
+                Ok(0) => self.eof = true,
+                Ok(read) => self.buffer.extend_from_slice(&chunk[..read]),
+                Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                    return NiriReadOutcome::Pending;
                 }
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
                 Err(err) => return NiriReadOutcome::Error(err),
@@ -1074,5 +1071,58 @@ mod tests {
             crate::json::to_string(&spawn_action(&args).expect("spawn")),
             r#"{"Action":{"Spawn":{"command":["foot","-e","sh"]}}}"#
         );
+    }
+
+    fn lines(outcome: NiriReadOutcome) -> Vec<String> {
+        match outcome {
+            NiriReadOutcome::Lines(lines) => lines,
+            NiriReadOutcome::Pending => panic!("expected lines, got Pending"),
+            NiriReadOutcome::Eof => panic!("expected lines, got Eof"),
+            NiriReadOutcome::Error(err) => panic!("expected lines, got error: {err}"),
+        }
+    }
+
+    fn is_pending(outcome: &NiriReadOutcome) -> bool {
+        matches!(outcome, NiriReadOutcome::Pending)
+    }
+
+    #[test]
+    fn line_stream_keeps_half_frames_and_drains_buffered_lines() {
+        let (mut writer, local) = UnixStream::pair().expect("socketpair");
+        let mut stream = NiriLineStream::new(local).expect("stream");
+
+        // 没有任何数据时立即返回 Pending（不等超时）。
+        assert!(is_pending(&stream.read_available()));
+
+        // 半行先到：不能丢，也不能提前当成一行交出去。
+        writer.write_all(br#"{"OverviewOpenedOr"#).expect("write half");
+        assert!(is_pending(&stream.read_available()));
+
+        // 同一批字节里到达剩余的半行 + 另外两行：三行都要取到。
+        writer
+            .write_all(b"Closed\":{\"is_open\":true}}\n{\"a\":1}\n{\"b\":2}\n")
+            .expect("write rest");
+        let mut drained = Vec::new();
+        loop {
+            let outcome = stream.read_available();
+            if is_pending(&outcome) {
+                break;
+            }
+            drained.extend(lines(outcome));
+        }
+        assert_eq!(
+            drained,
+            vec![
+                r#"{"OverviewOpenedOrClosed":{"is_open":true}}"#.to_owned(),
+                r#"{"a":1}"#.to_owned(),
+                r#"{"b":2}"#.to_owned(),
+            ]
+        );
+
+        // 对端关闭前到达的整行仍要交出来，之后才是 Eof。
+        writer.write_all(b"{\"c\":3}\n").expect("write tail");
+        drop(writer);
+        assert_eq!(lines(stream.read_available()), vec![r#"{"c":3}"#.to_owned()]);
+        assert!(matches!(stream.read_available(), NiriReadOutcome::Eof));
     }
 }
