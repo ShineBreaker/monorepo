@@ -1572,8 +1572,18 @@ fn kitty_needs_current_theme_link(nosdshell_theme_path: &Path) -> bool {
     !Path::new(&home).join(".config/kitty/current-theme.conf").is_file()
 }
 
-fn run_shell(hook: &str) -> std::io::Result<()> {
-    std::process::Command::new("sh").arg("-c").arg(hook).status().map(|_| ())
+/// 执行模板 hook。非零退出必须报错，不能被当成成功吞掉。
+fn run_shell(hook: &str) -> Result<(), String> {
+    let status = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(hook)
+        .status()
+        .map_err(|err| format!("spawn hook failed: {err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("hook exited with {status}"))
+    }
 }
 
 fn run_shell_accent_hook(renderer: &TemplateRenderer, component: &str) -> Result<(), String> {
@@ -2086,6 +2096,16 @@ esc=a\b
         std::env::remove_var("XDG_CONFIG_HOME");
         assert!(xdg_root.join("app/out.txt").exists(), "xdg output not written");
         assert_eq!(std::fs::read_to_string(&marker).unwrap(), tpldir.to_string_lossy());
+    }
+
+    #[test]
+    fn run_shell_reports_non_zero_exit() {
+        assert!(run_shell("exit 0").is_ok());
+        let err = run_shell("exit 3").expect_err("非零退出必须报错");
+        assert!(
+            err.contains("3"),
+            "错误信息要带上退出状态，实际是: {err}"
+        );
     }
 
     #[test]

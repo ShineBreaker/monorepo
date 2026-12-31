@@ -1016,19 +1016,38 @@ fn handle_power_monitors(runtime: &Runtime, call: &Call, on: bool) -> Reply {
     }
 }
 
+/// 异步启动会话命令（`sh -c <command>`）。
+///
+/// RPC 不等命令结束，但子进程必须有人 `wait`：直接丢掉 `Child` 会在守护进程
+/// 存活期间留下僵尸。启动与回收失败都要报告给调用方或日志。
+fn spawn_session_command(command: &str) -> Result<(), String> {
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(command)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("failed to spawn session command: {err}"))?;
+    thread::Builder::new()
+        .name("nosd-session-command".to_owned())
+        .spawn(move || match child.wait() {
+            Ok(status) if !status.success() => {
+                eprintln!("session command failed: {status}");
+            }
+            Ok(_) => {}
+            Err(err) => eprintln!("session command wait failed: {err}"),
+        })
+        .map_err(|err| format!("failed to start session command reaper: {err}"))?;
+    Ok(())
+}
+
 fn handle_system_command(call: &Call, command: &str) -> Reply {
     let result = (|| -> Result<Value, String> {
         if !matches!(&call.args, Value::Map(_)) {
             return Err("args must be a map".to_owned());
         }
-        Command::new("sh")
-            .arg("-c")
-            .arg(command)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|err| format!("failed to spawn session command: {err}"))?;
+        spawn_session_command(command)?;
         Ok(ok_result())
     })();
     match result {
@@ -1160,5 +1179,45 @@ mod tests {
         waker.drain();
         let mut fds = [PollFd::new(&waker.fd, PollFlags::IN)];
         assert_eq!(poll(&mut fds, Some(&timespec_from(Duration::from_millis(50)))).unwrap(), 0);
+    }
+
+    #[test]
+    fn session_command_starts_async_and_is_reaped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let pid_path = dir.path().join("child.pid");
+        // 假命令：记下自己的 pid 后活一小会儿，模拟不阻塞 RPC 的会话命令。
+        let command = format!("echo $$ > {} && sleep 1", pid_path.display());
+        let started = Instant::now();
+        spawn_session_command(&command).expect("spawn session command");
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "spawn_session_command 必须异步返回，不等命令结束"
+        );
+
+        let mut pid = String::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while pid.is_empty() {
+            if let Ok(text) = std::fs::read_to_string(&pid_path) {
+                pid = text.trim().to_owned();
+            }
+            assert!(Instant::now() < deadline, "子进程没有写出 pid 文件");
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        // 子进程退出后必须被回收：僵尸会一直留在 /proc/<pid>（state Z）。
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                Err(_) => break,
+                Ok(stat) => {
+                    assert!(
+                        !stat.contains(") Z "),
+                        "子进程 {pid} 没有被回收，成了僵尸: {stat}"
+                    );
+                    assert!(Instant::now() < deadline, "子进程 {pid} 一直没退出: {stat}");
+                }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 }
