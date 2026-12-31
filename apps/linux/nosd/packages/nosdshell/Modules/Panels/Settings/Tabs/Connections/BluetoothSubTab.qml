@@ -338,6 +338,7 @@ Item {
 
           ColumnLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: Style.marginXXS
 
             NText {
@@ -347,6 +348,7 @@ Item {
               elide: Text.ElideRight
               color: Colors.onShell
               Layout.fillWidth: true
+              Layout.minimumWidth: 0
             }
 
             NText {
@@ -384,10 +386,6 @@ Item {
                 color: Colors.onShellTertiary
               }
             }
-          }
-
-          Item {
-            Layout.fillWidth: true
           }
 
           NIcon {
@@ -443,12 +441,15 @@ Item {
               }
             }
 
-            NButton {
+            NIconButton {
               visible: device.hovered && (entry?.connected ?? false) && !(entry?.disconnecting ?? false)
-              text: I18n.tr("common.disconnect")
-              fontSize: Style.fontSizeS
-              backgroundColor: Colors.overlay("strong")
-              textColor: Colors.onShell
+              icon: "bluetooth-off"
+              tooltipText: I18n.tr("common.disconnect")
+              baseSize: Style.baseWidgetSize * 0.75
+              colorBg: Colors.overlay("field")
+              colorFg: Colors.onShell
+              colorBorder: "transparent"
+              colorBorderHover: "transparent"
               onClicked: {
                 if (entry?.address) {
                   NosdCore.call("bluetooth.disconnect", {
