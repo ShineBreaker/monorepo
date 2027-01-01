@@ -19,7 +19,7 @@ use gtk4::{
     PropagationPhase, Stack,
 };
 use onboarding::{ConnectionPage, OnboardingPage};
-use std::cell::{Cell, RefCell};
+use std::cell::{OnceCell, RefCell};
 use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 use std::time::SystemTime;
@@ -86,10 +86,11 @@ pub struct MainWindow {
     status: StatusPage,
     bar: StatusBar,
     find: FindBar,
-    onboard: Rc<OnboardingPage>,
-    connect_page: Rc<ConnectionPage>,
-    /// 首次引导还没走完：在应用层调 `require_onboarding` 后为 true，直到点击完成。
-    onboarding_required: Cell<bool>,
+    // 正常直连时不构造引导控件，也不在主线程探测插件目录。
+    onboard: RefCell<Option<Rc<OnboardingPage>>>,
+    connect_page: OnceCell<Rc<ConnectionPage>>,
+    dsh_home: std::path::PathBuf,
+    on_retry: Rc<dyn Fn()>,
     appearance: RefCell<MainWindowConfig>,
     base: Url,
     state: RefCell<State>,
@@ -267,19 +268,6 @@ impl MainWindow {
                     }
                 }
             });
-            let connect_page = ConnectionPage::new(config.dsh.home.clone(), Rc::clone(&on_retry));
-            let finish: Rc<dyn Fn()> = {
-                let weak = Weak::clone(this);
-                Rc::new(move || {
-                    if let Some(main) = weak.upgrade() {
-                        main.finish_onboarding();
-                    }
-                })
-            };
-            let onboard =
-                OnboardingPage::new(config.dsh.home.clone(), Rc::clone(&on_retry), finish);
-            stack.add_named(&onboard.widget, Some(PAGE_ONBOARD));
-            stack.add_named(&connect_page.widget, Some(PAGE_CONNECT));
             {
                 let this = Weak::clone(this);
                 find.entry.connect_changed(move |_| {
@@ -351,9 +339,10 @@ impl MainWindow {
                 status,
                 bar,
                 find,
-                onboard,
-                connect_page,
-                onboarding_required: Cell::new(false),
+                onboard: RefCell::new(None),
+                connect_page: OnceCell::new(),
+                dsh_home: config.dsh.home.clone(),
+                on_retry,
                 appearance: RefCell::new(appearance),
                 base: config.dsh.url.clone(),
                 state: RefCell::new(State::default()),
@@ -400,17 +389,18 @@ impl MainWindow {
 
     /// 打开（或带回前台）主窗口。
     pub fn show(&self) {
-        self.disarm_idle();
-        self.withdraw_undrawn_page();
-        self.window.present();
-        self.set_webview_paused(false);
-        if self.onboarding_required.get() {
-            self.onboard.on_shown();
-            self.show_page(PAGE_ONBOARD);
-            log::debug!("main window: shown, {}", self.describe());
-            return;
+        let hidden = !self.window.is_visible();
+        if hidden {
+            self.disarm_idle();
+            self.withdraw_undrawn_page();
         }
-        if self.stack.visible_child_name().as_deref() == Some(PAGE_ONBOARD) {
+        self.window.present();
+        if hidden {
+            self.set_webview_paused(false);
+        }
+        if let Some(onboard) = self.onboard.borrow().as_ref() {
+            onboard.on_shown();
+            self.show_page(PAGE_ONBOARD);
             log::debug!("main window: shown, {}", self.describe());
             return;
         }
@@ -418,8 +408,7 @@ impl MainWindow {
             if matches!(self.state.borrow().bridge, BridgeSnapshot::Connected) {
                 self.enter_connected_web();
             } else {
-                let bridge = self.state.borrow().bridge.clone();
-                self.connect_page.on_shown(&bridge);
+                self.show_connect_page();
                 log::debug!("main window: shown, {}", self.describe());
                 return;
             }
@@ -444,14 +433,29 @@ impl MainWindow {
 
     /// 应用层在首次启动时调用：把向导定为当前页。实际显示窗口由 `show` 负责。
     pub fn require_onboarding(&self) {
-        self.onboarding_required.set(true);
-        self.onboard.on_shown();
+        let weak = self.weak.clone();
+        let page = OnboardingPage::new(
+            self.dsh_home.clone(),
+            Rc::clone(&self.on_retry),
+            Rc::new(move || {
+                if let Some(main) = weak.upgrade() {
+                    main.finish_onboarding();
+                }
+            }),
+        );
+        self.stack.add_named(&page.widget, Some(PAGE_ONBOARD));
+        self.onboard.replace(Some(page));
         self.show_page(PAGE_ONBOARD);
     }
 
     fn show_connect_page(&self) {
+        let page = self.connect_page.get_or_init(|| {
+            let page = ConnectionPage::new(self.dsh_home.clone(), Rc::clone(&self.on_retry));
+            self.stack.add_named(&page.widget, Some(PAGE_CONNECT));
+            page
+        });
         let bridge = self.state.borrow().bridge.clone();
-        self.connect_page.on_shown(&bridge);
+        page.on_shown(&bridge);
         self.show_page(PAGE_CONNECT);
     }
 
@@ -481,7 +485,7 @@ impl MainWindow {
     }
 
     fn finish_onboarding(&self) {
-        self.onboarding_required.set(false);
+        let onboard = self.onboard.take();
         let mut state = crate::onboarding::load_state();
         state.onboarding_completed = true;
         if let Err(error) = crate::onboarding::save_state(&state) {
@@ -493,6 +497,9 @@ impl MainWindow {
                 self.enter_connected_web();
             }
             _ => self.show_connect_page(),
+        }
+        if let Some(page) = onboard {
+            self.stack.remove(&page.widget);
         }
     }
 
@@ -574,10 +581,9 @@ impl MainWindow {
         }
     }
 
-    /// 打开主窗口并直达指定会话。
+    /// 调用方已激活主窗口；页面还没就绪时保留最后一次直达请求。
     pub fn open_session(&self, session_id: &str) {
         self.state.borrow_mut().pending_session = Some(session_id.to_owned());
-        self.show();
         if self.state.borrow().loaded {
             self.reveal_pending_session();
         }
@@ -596,13 +602,17 @@ impl MainWindow {
     /// 已安装的设置插件刚被换掉：DSH 客户端模块系统对已打开的页面不推送更新，页面会一直
     /// 停在旧版插件上，新的配色映射与外观快照都不会生效。这里重挂一次 WebView，让它
     /// 按新插件重新加载。页面没挂上时什么都不做，下次挂载自然会用新的副本。
-    pub fn reload_after_plugin_update(&self) {
-        if !self.has_webview() {
+    pub fn on_plugin_refresh(&self, result: crate::onboarding::PluginRefresh) {
+        use crate::onboarding::PluginRefresh;
+        if matches!(result, PluginRefresh::Failed(_)) {
+            log::warn!("DSH settings plugin refresh failed: {result:?}");
+        }
+        if result != PluginRefresh::Updated || !self.has_webview() {
             return;
         }
         log::info!("DSH settings plugin changed; reloading the page to pick it up");
         self.discard_webview();
-        if self.window.is_visible() {
+        if self.window.is_visible() && self.state.borrow().connected() {
             self.mount_webview();
         }
     }
@@ -641,11 +651,17 @@ impl MainWindow {
     /// 所以调用方在创建后要把最近的状态补送一次。
     pub fn on_bridge_status(&self, status: &BridgeSnapshot) {
         self.state.borrow_mut().bridge = status.clone();
-        self.onboard.on_bridge_status(status);
-        self.connect_page.on_bridge_status(status);
+        if let Some(onboard) = self.onboard.borrow().as_ref() {
+            onboard.on_bridge_status(status);
+            return;
+        }
         let current = self.stack.visible_child_name();
-        let in_setup =
-            current.as_deref() == Some(PAGE_ONBOARD) || current.as_deref() == Some(PAGE_CONNECT);
+        let in_setup = current.as_deref() == Some(PAGE_CONNECT);
+        if in_setup {
+            if let Some(page) = self.connect_page.get() {
+                page.on_bridge_status(status);
+            }
+        }
         match status {
             // 页面此刻露着，重试期间绝不换页，只在顶部提示。状态页在前面时状态页照常更新：
             // 上一次失败的错误页和「立即重试」不能在重连期间继续挂着。
@@ -659,12 +675,8 @@ impl MainWindow {
             }
             BridgeSnapshot::Connected => {
                 self.bar.hide();
-                if current.as_deref() == Some(PAGE_ONBOARD) {
-                    // 向导页留着，等用户看完操作说明并点完成。
-                } else if current.as_deref() == Some(PAGE_CONNECT) {
-                    if !self.onboarding_required.get() {
-                        self.enter_connected_web();
-                    }
+                if in_setup {
+                    self.enter_connected_web();
                 } else {
                     let (mounted, loaded) = {
                         let state = self.state.borrow();
@@ -695,14 +707,7 @@ impl MainWindow {
             }
             BridgeSnapshot::NeedsSetup(_) => {
                 self.bar.hide();
-                if current.as_deref() == Some(PAGE_ONBOARD) {
-                    // 向导里连接页已经在显示原因。
-                } else if current.as_deref() == Some(PAGE_CONNECT) {
-                    // 独立连接页自己更新。
-                } else if self.onboarding_required.get() {
-                    self.onboard.on_shown();
-                    self.show_page(PAGE_ONBOARD);
-                } else {
+                if !in_setup {
                     self.show_connect_page();
                 }
             }
@@ -1377,6 +1382,9 @@ mod tests {
             );
 
             let returning = MainWindow::new(&app, &Config::default(), || {});
+            returning.on_bridge_status(&BridgeSnapshot::Connected);
+            assert!(returning.stack.child_by_name(PAGE_ONBOARD).is_none());
+            assert!(returning.stack.child_by_name(PAGE_CONNECT).is_none());
             returning.on_bridge_status(&BridgeSnapshot::NeedsSetup(LocalizedMessage::new(
                 "mw.connect.needs_setup",
             )));
@@ -1889,7 +1897,8 @@ mod tests {
             };
             let main = MainWindow::new(&app, &Config::default(), || {});
 
-            main.reload_after_plugin_update();
+            use crate::onboarding::PluginRefresh;
+            main.on_plugin_refresh(PluginRefresh::Updated);
             assert!(!main.has_webview(), "nothing to remount when no page is up");
 
             // 用一个普通控件顶替 WebView：挂着页面的状态。
@@ -1898,7 +1907,20 @@ mod tests {
             main.page_loaded();
             assert!(main.has_webview());
             // 窗口看不见时页面撤下、等下次显示再挂：不再白挂一个没人看的页面。
-            main.reload_after_plugin_update();
+            for unchanged in [
+                PluginRefresh::NotInstalled,
+                PluginRefresh::UpToDate,
+                PluginRefresh::Unavailable,
+                PluginRefresh::Incompatible {
+                    runtime: "0.3".into(),
+                    requirement: ">=0.4".into(),
+                },
+                PluginRefresh::Failed(None),
+            ] {
+                main.on_plugin_refresh(unchanged);
+                assert!(main.has_webview());
+            }
+            main.on_plugin_refresh(PluginRefresh::Updated);
             assert!(
                 !main.has_webview(),
                 "the stale page is dropped even while hidden"

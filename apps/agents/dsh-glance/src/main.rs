@@ -18,26 +18,22 @@ pub mod window_types;
 
 use crate::main_window::{BridgeSnapshot, MainWindow};
 use gtk4::prelude::*;
-use std::cell::{Cell, RefCell};
+use std::cell::{OnceCell, RefCell};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
 
 const APPLICATION_ID: &str = "org.dsh.Glance";
 
-static RESIDENT: OnceLock<()> = OnceLock::new();
 static CONNECTION_GEN: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     static CONFIG: RefCell<Option<Rc<config::Config>>> = const { RefCell::new(None) };
-    static APPLICATION: RefCell<Option<gtk4::Application>> = const { RefCell::new(None) };
-    static MAIN_WINDOW: RefCell<Option<Rc<MainWindow>>> = const { RefCell::new(None) };
+    static MAIN_WINDOW: OnceCell<Rc<MainWindow>> = const { OnceCell::new() };
     static LAST_BRIDGE_STATUS: RefCell<Option<BridgeSnapshot>> = const { RefCell::new(None) };
     static STATUS_SENDER: RefCell<Option<async_channel::Sender<BridgeSnapshot>>> =
         const { RefCell::new(None) };
-    static RECEIVER_STARTED: Cell<bool> = const { Cell::new(false) };
 }
 
 #[cfg(test)]
@@ -328,26 +324,39 @@ fn load_config() -> Rc<config::Config> {
 }
 
 fn main() -> glib::ExitCode {
+    let config_path = config::config_path().unwrap_or_default();
+    let env_lookup = |key: &str| std::env::var(key).ok();
+    i18n::set_active(i18n::resolve_process_locale(&env_lookup, &config_path));
+    // 信息参数由调用方处理，既不要求显示器，也不唤醒已经隐藏的主实例。
+    let commands = match parse_command_line(std::env::args_os().skip(1)) {
+        Ok(commands) => commands,
+        Err(message) => {
+            eprintln!("{message}");
+            return glib::ExitCode::FAILURE;
+        }
+    };
+    let mut launch = vec![String::from("dsh-glance")];
+    for (command, arg) in commands.iter().zip(std::env::args_os().skip(1)) {
+        match command {
+            Command::Help => println!("{}", i18n::t("core.cli.usage")),
+            Command::Version => println!("dsh-glance {}", env!("CARGO_PKG_VERSION")),
+            Command::Open | Command::Session(_) => launch.push(arg.to_string_lossy().into_owned()),
+        }
+    }
+    if !commands.is_empty() && launch.len() == 1 {
+        return glib::ExitCode::SUCCESS;
+    }
     sanitize_guix_locpath();
     debug::init_from_env();
     logging::init();
     crash::init();
-    let config_path = config::config_path().unwrap_or_default();
-    let env_lookup = |key: &str| std::env::var(key).ok();
-    i18n::set_active(i18n::resolve_process_locale(&env_lookup, &config_path));
     let application = gtk4::Application::builder()
         .application_id(APPLICATION_ID)
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
-    application.connect_activate(activate);
+    application.connect_activate(|application| main_window(application).show());
     application.connect_command_line(|application, command_line| {
-        let remote = command_line.is_remote();
-        let arguments = command_line
-            .arguments()
-            .into_iter()
-            .skip(1)
-            .collect::<Vec<_>>();
-        log::debug!("command line received, remote={remote}: {arguments:?}");
+        let arguments = command_line.arguments().into_iter().skip(1);
         let commands = match parse_command_line(arguments) {
             Ok(commands) => commands,
             Err(message) => {
@@ -356,43 +365,24 @@ fn main() -> glib::ExitCode {
             }
         };
         application.activate();
-        let exit = glib::ExitCode::SUCCESS;
         for command in commands {
-            match command {
-                Command::Open => show_main_window(),
-                Command::Session(session_id) => open_session(&session_id),
-                Command::Help => {
-                    command_line.print_literal(&format!("{}\n", usage_text()));
-                }
-                Command::Version => {
-                    command_line
-                        .print_literal(&format!("dsh-glance {}\n", env!("CARGO_PKG_VERSION")));
-                }
+            if let Command::Session(session_id) = command {
+                main_window(application).open_session(&session_id);
             }
         }
-        if !remote {
-            // 第一个实例以无参数启动时也要把窗口显示出来。
-            show_main_window();
-        }
-        exit
+        glib::ExitCode::SUCCESS
     });
-    application.run()
+    application.run_with_args(&launch)
 }
 
-fn usage_text() -> String {
-    i18n::t("core.cli.usage")
+fn main_window(application: &gtk4::Application) -> Rc<MainWindow> {
+    MAIN_WINDOW.with(|slot| Rc::clone(slot.get_or_init(|| start(application))))
 }
 
-fn activate(application: &gtk4::Application) {
-    if RESIDENT.set(()).is_err() {
-        log::debug!("dsh-glance re-activated");
-        show_main_window();
-        return;
-    }
+fn start(application: &gtk4::Application) -> Rc<MainWindow> {
     std::mem::forget(application.hold());
     gtk4::Window::set_default_icon_name("dsh-glance");
     log::info!("dsh-glance activated");
-    APPLICATION.with(|slot| *slot.borrow_mut() = Some(application.clone()));
     log::info!("{}", blur::describe(gtk4::gdk::Display::default().as_ref()));
     let config = load_config();
     CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
@@ -401,59 +391,13 @@ fn activate(application: &gtk4::Application) {
         Rc::new(on_credentials_changed),
     );
     start_status_receiver();
-    ensure_main_window(application, &config);
-    let window = MAIN_WINDOW.with(|slot| slot.borrow().clone());
-    if let Some(window) = &window {
-        let state = onboarding::load_state();
-        if !state.onboarding_completed {
-            window.require_onboarding();
-        }
-        if let Some(status) = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone()) {
-            window.on_bridge_status(&status);
-        }
-        window.show();
+    let window = MainWindow::new(application, &config, request_connection);
+    if !onboarding::load_state().onboarding_completed {
+        window.require_onboarding();
     }
-    refresh_plugin_in_background(config.dsh.home.clone());
+    refresh_plugin_in_background(config.dsh.home.clone(), Rc::downgrade(&window));
     request_connection();
-}
-
-fn ensure_main_window(
-    application: &gtk4::Application,
-    config: &Rc<config::Config>,
-) -> Rc<MainWindow> {
-    if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
-        return window;
-    }
-    let window = MainWindow::new(application, config, || {
-        request_connection();
-    });
-    MAIN_WINDOW.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&window)));
     window
-}
-
-fn show_main_window() {
-    let Some(application) = APPLICATION.with(|slot| slot.borrow().clone()) else {
-        return;
-    };
-    let config = current_config();
-    let window = ensure_main_window(&application, &config);
-    if let Some(status) = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone()) {
-        window.on_bridge_status(&status);
-    }
-    window.show();
-}
-
-fn open_session(session_id: &str) {
-    let Some(application) = APPLICATION.with(|slot| slot.borrow().clone()) else {
-        return;
-    };
-    let config = current_config();
-    let window = ensure_main_window(&application, &config);
-    if let Some(status) = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone()) {
-        window.on_bridge_status(&status);
-    }
-    window.show();
-    window.open_session(session_id);
 }
 
 fn reload_configuration() {
@@ -468,7 +412,7 @@ fn reload_configuration() {
         log::info!("ui.language changed; restart dsh-glance to apply it");
     }
     CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
-    if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
+    if let Some(window) = MAIN_WINDOW.with(|slot| slot.get().cloned()) {
         window.apply_config(&config.main_window);
     }
     if previous_url.as_ref() != Some(&config.dsh.url) {
@@ -477,15 +421,12 @@ fn reload_configuration() {
 }
 
 fn start_status_receiver() {
-    if RECEIVER_STARTED.with(|slot| slot.replace(true)) {
-        return;
-    }
     let (sender, receiver) = async_channel::unbounded::<BridgeSnapshot>();
     STATUS_SENDER.with(|slot| *slot.borrow_mut() = Some(sender));
     glib::MainContext::default().spawn_local(async move {
         while let Ok(status) = receiver.recv().await {
             LAST_BRIDGE_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
-            if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
+            if let Some(window) = MAIN_WINDOW.with(|slot| slot.get().cloned()) {
                 window.on_bridge_status(&status);
             }
         }
@@ -512,31 +453,19 @@ fn on_credentials_changed() {
     file_watch::retry_bridge_after_credentials(status.as_ref(), &request_connection);
 }
 
-fn refresh_plugin_in_background(dsh_home: PathBuf) {
-    let result = std::thread::Builder::new()
-        .name("dsh-glance-plugin-refresh".to_owned())
-        .spawn(move || onboarding::refresh_installed_glance_plugin(&dsh_home));
-    match result {
-        Ok(handle) => {
-            let weak = Rc::downgrade(
-                &MAIN_WINDOW
-                    .with(|slot| slot.borrow().clone())
-                    .unwrap_or_else(|| unreachable!("main window exists")),
-            );
-            // 插件更新完成后页面需要重挂；用主线程轮询线程结果即可。
-            glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
-                if handle.is_finished() {
-                    if let Some(window) = weak.upgrade() {
-                        window.reload_after_plugin_update();
-                    }
-                    glib::ControlFlow::Break
-                } else {
-                    glib::ControlFlow::Continue
+fn refresh_plugin_in_background(dsh_home: PathBuf, window: std::rc::Weak<MainWindow>) {
+    let refresh =
+        gio::spawn_blocking(move || onboarding::refresh_installed_glance_plugin(&dsh_home));
+    glib::MainContext::default().spawn_local(async move {
+        match refresh.await {
+            Ok(result) => {
+                if let Some(window) = window.upgrade() {
+                    window.on_plugin_refresh(result);
                 }
-            });
+            }
+            Err(_) => log::warn!("DSH settings plugin refresh panicked"),
         }
-        Err(error) => log::warn!("cannot spawn the plugin refresh thread: {error}"),
-    }
+    });
 }
 
 pub(crate) fn open_config_dir() {
