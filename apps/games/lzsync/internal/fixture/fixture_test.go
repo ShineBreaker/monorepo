@@ -299,6 +299,9 @@ func (o *openedRO) firstInt(class, prop string) int64 {
 
 func mustBuild(t *testing.T, forkID string, ver uint64, seed Seed) forks.LibraryRef {
 	t.Helper()
+	if _, err := realmc.Load(); err != nil {
+		t.Skipf("realm-core 库不可用，跳过建库断言（§8.1 显式 SKIP）: %v", err)
+	}
 	ref, err := Build(context.Background(), Spec{
 		ForkID: forkID, SchemaVersion: ver, DataDir: t.TempDir(), Seed: seed,
 	})
