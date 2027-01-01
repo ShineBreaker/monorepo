@@ -31,6 +31,14 @@
 
 (define %source-dir (project-directory "apps/linux/guix-center"))
 
+(define %mygokit-dir (project-directory "packages/go/mygokit"))
+
+(define %mygokit-source
+  (local-file %mygokit-dir
+              "mygokit-src"
+              #:recursive? #t
+              #:select? (tracked-file-predicate %mygokit-dir)))
+
 (define %metadata
   (call-with-input-file (in-vicinity %source-dir "mygo.json")
     json->scm))
@@ -51,8 +59,8 @@
 ;;; $GOPATH/src 下；是真实文件而不是 union 的符号链接，mygo 的 go:embed 读得到。
 ;;; go.mod 里其余 indirect 模块只出现在模块图里，不参与编译，不必下载。
 (define %go-modules
-  '(("github.com/egoist/mygo" "v1.0.0-beta.16"
-     "1k1s253zpxrs5k8r4rdrryx3jbrgap4qvia1pmk26rv8977vkcsx")
+  '(("github.com/egoist/mygo" "v1.0.0-beta.20"
+     "00cgp2af4qmrmwdjxhxbdrpxlv8zz16xdy1crdzg8hndv88v4baa")
     ("github.com/ebitengine/purego" "v0.11.3"
      "1hkpbxwxf62xy24dwi0plrff3gql31xz1wj81fdb4qn68qr46jvr")
     ("github.com/go-text/typesetting" "v0.3.5"
@@ -124,6 +132,14 @@
                         (mkdir-p (dirname dest))
                         (rename-file top dest)))
                     '#$%go-module-archives)))
+      ;; go.mod 的 replace 指向仓库内共享 Go 模块 mygokit；GOPATH 模式不走
+      ;; replace，把同仓源码放到 replace 对应的 import-path 下。
+      (add-after 'unpack-go-modules 'copy-mygokit
+        (lambda _
+          (let ((dest (string-append (getenv "GOPATH")
+                                     "/src/github.com/shinebreaker/monorepo/packages/go/mygokit")))
+            (mkdir-p (dirname dest))
+            (copy-recursively #$%mygokit-source dest))))
       (replace 'build
         (lambda* (#:key import-path build-flags parallel-build?
                   #:allow-other-keys)

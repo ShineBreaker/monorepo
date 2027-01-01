@@ -2,7 +2,7 @@ module github.com/shinebreaker/monorepo/packages/go/mygokit
 
 go 1.27.3
 
-require github.com/egoist/mygo v1.0.0-beta.16
+require github.com/egoist/mygo v1.0.0-beta.20
 
 require (
 	github.com/ebitengine/purego v0.11.1 // indirect
