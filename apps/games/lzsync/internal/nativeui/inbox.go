@@ -6,8 +6,6 @@ package nativeui
 import (
 	"slices"
 
-	"github.com/egoist/mygo/ui"
-
 	"lzsync/internal/hub"
 	"lzsync/internal/logbuf"
 )
@@ -119,10 +117,10 @@ func LoadInbox(b Backend) ([]InboxItem, error) {
 }
 
 // refreshInbox 重取收件箱（由 Data 的 Effect 触发）；迟到的旧结果按 generation 丢弃。
-func refreshInbox(c *ui.Context, st *AppState) {
+func refreshInbox(st *AppState) {
 	st.inboxGen++
 	gen := st.inboxGen
-	Go(c, func() ([]InboxItem, error) { return LoadInbox(st.Backend) }, func(items []InboxItem, err error) {
+	Go(func() ([]InboxItem, error) { return LoadInbox(st.Backend) }, func(items []InboxItem, err error) {
 		if gen != st.inboxGen {
 			return
 		}
@@ -135,10 +133,10 @@ func refreshInbox(c *ui.Context, st *AppState) {
 }
 
 // refreshCounts 重取侧栏类目计数（由 Data 的 Effect 触发）；失败只影响徽标，不 toast。
-func refreshCounts(c *ui.Context, st *AppState) {
+func refreshCounts(st *AppState) {
 	st.countsGen++
 	gen := st.countsGen
-	Go(c, func() (map[string]int, error) { return st.Backend.HubCounts() }, func(m map[string]int, err error) {
+	Go(func() (map[string]int, error) { return st.Backend.HubCounts() }, func(m map[string]int, err error) {
 		if gen != st.countsGen {
 			return
 		}

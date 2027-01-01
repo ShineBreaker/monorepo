@@ -65,7 +65,6 @@ type settingsPage struct {
 
 // SettingsView 设置页：向当前父元素（壳层内容列）创建内容。
 func SettingsView(a *AppState) {
-	c := ui.Current()
 	page := &settingsPage{}
 	saver := &advSaver{} // 页面存活期唯一，高级项与日志区调试开关共用工作副本与串行落盘
 	snap := ui.NewSignal[*settingsSnapshot](nil)
@@ -83,17 +82,17 @@ func SettingsView(a *AppState) {
 		a.Lang.Get()
 		a.Data.Get()
 		page.gen++
-		loadSettings(c, a, snap, page, page.gen)
-		loadAdvanced(c, a, adv, debugLog, saver, page, page.gen)
-		loadLogs(c, a, logs, page)
+		loadSettings(a, snap, page, page.gen)
+		loadAdvanced(a, adv, debugLog, saver, page, page.gen)
+		loadLogs(a, logs, page)
 	})
 
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(setPane).Children(func() {
 			ui.Text(func() string { return T(a.Lang.Get(), "set.title") }).Style(TitleText)
-			basicsSection(c, a, lang, snap)
-			advancedSection(c, a, snap, adv, saver)
-			logsSection(c, a, snap, adv, debugLog, logs, page, saver)
+			basicsSection(a, lang, snap)
+			advancedSection(a, snap, adv, saver)
+			logsSection(a, snap, adv, debugLog, logs, page, saver)
 		})
 	})
 }
@@ -118,13 +117,13 @@ func fetchSettings(b Backend) (*settingsSnapshot, error) {
 }
 
 // loadSettings 取基础数据；gen 已过期则丢弃结果。
-func loadSettings(c *ui.Context, a *AppState, sig *ui.Signal[*settingsSnapshot], page *settingsPage, gen uint64) {
-	Go(c, func() (*settingsSnapshot, error) { return fetchSettings(a.Backend) }, func(v *settingsSnapshot, err error) {
+func loadSettings(a *AppState, sig *ui.Signal[*settingsSnapshot], page *settingsPage, gen uint64) {
+	Go(func() (*settingsSnapshot, error) { return fetchSettings(a.Backend) }, func(v *settingsSnapshot, err error) {
 		if gen != page.gen {
 			return
 		}
 		if err != nil {
-			a.Toast(c, ToastErr, err.Error())
+			a.Toast(ToastErr, err.Error())
 			return
 		}
 		sig.Set(v)
@@ -132,8 +131,8 @@ func loadSettings(c *ui.Context, a *AppState, sig *ui.Signal[*settingsSnapshot],
 }
 
 // loadAdvanced 取高级项；失败只 toast（基础行照常可用）。
-func loadAdvanced(c *ui.Context, a *AppState, sig *ui.Signal[*appsvc.AdvancedSettings], debugLog *ui.Signal[bool], saver *advSaver, page *settingsPage, gen uint64) {
-	Go(c, func() (*appsvc.AdvancedSettings, error) {
+func loadAdvanced(a *AppState, sig *ui.Signal[*appsvc.AdvancedSettings], debugLog *ui.Signal[bool], saver *advSaver, page *settingsPage, gen uint64) {
+	Go(func() (*appsvc.AdvancedSettings, error) {
 		v, err := a.Backend.Advanced()
 		return &v, err
 	}, func(v *appsvc.AdvancedSettings, err error) {
@@ -141,7 +140,7 @@ func loadAdvanced(c *ui.Context, a *AppState, sig *ui.Signal[*appsvc.AdvancedSet
 			return
 		}
 		if err != nil {
-			a.Toast(c, ToastErr, err.Error())
+			a.Toast(ToastErr, err.Error())
 			return
 		}
 		saver.seed(*v)
@@ -151,15 +150,15 @@ func loadAdvanced(c *ui.Context, a *AppState, sig *ui.Signal[*appsvc.AdvancedSet
 }
 
 // loadLogs 取日志尾部（500 行）：首屏与刷新按钮共用，各自占一代（旧结果丢弃）。
-func loadLogs(c *ui.Context, a *AppState, sig *ui.Signal[[]string], page *settingsPage) {
+func loadLogs(a *AppState, sig *ui.Signal[[]string], page *settingsPage) {
 	page.logsGen++
 	gen := page.logsGen
-	Go(c, func() ([]string, error) { return a.Backend.Logs(500) }, func(lines []string, err error) {
+	Go(func() ([]string, error) { return a.Backend.Logs(500) }, func(lines []string, err error) {
 		if gen != page.logsGen {
 			return
 		}
 		if err != nil {
-			a.Toast(c, ToastErr, err.Error())
+			a.Toast(ToastErr, err.Error())
 			return
 		}
 		sig.Set(lines)
@@ -169,7 +168,7 @@ func loadLogs(c *ui.Context, a *AppState, sig *ui.Signal[[]string], page *settin
 // ---------- 基础行 ----------
 
 // basicsSection 语言 / 基准端 / 存储 / 引擎 / 链接支持 / 守卫名单。
-func basicsSection(c *ui.Context, a *AppState, lang *ui.Signal[string], snap *ui.Signal[*settingsSnapshot]) {
+func basicsSection(a *AppState, lang *ui.Signal[string], snap *ui.Signal[*settingsSnapshot]) {
 	ui.Column().Style(setCard).Children(func() {
 		setRow(langText(a, "set.lang"), false, func() {
 			ui.Select(lang, []string{langZHLabel, langENLabel}).Style(s.Width(140)).
@@ -183,13 +182,13 @@ func basicsSection(c *ui.Context, a *AppState, lang *ui.Signal[string], snap *ui
 			if info == nil {
 				return
 			}
-			basicRows(c, a, info)
+			basicRows(a, info)
 		})
 	})
 }
 
 // basicRows 基础行中依赖后端数据的部分（基准端起）。
-func basicRows(c *ui.Context, a *AppState, snap *settingsSnapshot) {
+func basicRows(a *AppState, snap *settingsSnapshot) {
 	info := snap.info
 	base := baselineOf(info, snap.forks)
 	forks := forkOptions(snap.forks, base)
@@ -198,12 +197,12 @@ func basicRows(c *ui.Context, a *AppState, snap *settingsSnapshot) {
 		cur := ui.NewSignal(base)
 		ui.Select(cur, forks).Style(s.Width(140)).Label(langText(a, "set.baseline")).OnChange(func() {
 			fork := cur.Peek()
-			GoErr(c, func() error { return a.Backend.SetBaseline(fork) }, func(err error) {
+			GoErr(func() error { return a.Backend.SetBaseline(fork) }, func(err error) {
 				if err != nil {
-					a.Toast(c, ToastErr, err.Error())
+					a.Toast(ToastErr, err.Error())
 					return
 				}
-				a.Toast(c, ToastOK, T(a.Lang.Get(), "set.baselineSaved"))
+				a.Toast(ToastOK, T(a.Lang.Get(), "set.baselineSaved"))
 				a.Bump()
 			})
 		})
@@ -248,7 +247,7 @@ func basicRows(c *ui.Context, a *AppState, snap *settingsSnapshot) {
 // ---------- 高级行 ----------
 
 // advancedSection 高级项：就地编辑、改动即保存（design §6.4）。
-func advancedSection(c *ui.Context, a *AppState, snap *ui.Signal[*settingsSnapshot], adv *ui.Signal[*appsvc.AdvancedSettings], saver *advSaver) {
+func advancedSection(a *AppState, snap *ui.Signal[*settingsSnapshot], adv *ui.Signal[*appsvc.AdvancedSettings], saver *advSaver) {
 	ui.Column().Style(s.Gap(Space2)).Children(func() {
 		SectionTitle(langText(a, "set.advanced"))
 		ui.Dynamic(func() {
@@ -260,16 +259,16 @@ func advancedSection(c *ui.Context, a *AppState, snap *ui.Signal[*settingsSnapsh
 			if settings == nil || snapshot == nil {
 				return
 			}
-			advancedRows(c, a, settings, snapshot.forks, saver)
+			advancedRows(a, settings, snapshot.forks, saver)
 		})
 	})
 }
 
 // advancedRows 高级行本体；save 改共享工作副本后即存（改动即时生效，成功 toast「已保存」），
 // 落盘经 saver 串行。
-func advancedRows(c *ui.Context, a *AppState, adv *appsvc.AdvancedSettings, forks []string, saver *advSaver) {
+func advancedRows(a *AppState, adv *appsvc.AdvancedSettings, forks []string, saver *advSaver) {
 	save := func(mutate func(*appsvc.AdvancedSettings)) {
-		saver.mutate(c, a, mutate)
+		saver.mutate(a, mutate)
 	}
 
 	ui.Column().Style(setCard).Children(func() {
@@ -310,35 +309,35 @@ func (q *advSaver) seed(v appsvc.AdvancedSettings) {
 	q.work = &cp
 }
 
-func (q *advSaver) mutate(c *ui.Context, a *AppState, fn func(*appsvc.AdvancedSettings)) {
+func (q *advSaver) mutate(a *AppState, fn func(*appsvc.AdvancedSettings)) {
 	if q.work == nil {
 		return
 	}
 	fn(q.work)
-	q.save(c, a, advancedSettingsCopy(*q.work))
+	q.save(a, advancedSettingsCopy(*q.work))
 }
 
-func (q *advSaver) save(c *ui.Context, a *AppState, next appsvc.AdvancedSettings) {
+func (q *advSaver) save(a *AppState, next appsvc.AdvancedSettings) {
 	q.pending = &next
-	q.flush(c, a)
+	q.flush(a)
 }
 
-func (q *advSaver) flush(c *ui.Context, a *AppState) {
+func (q *advSaver) flush(a *AppState) {
 	if q.saving || q.pending == nil {
 		return
 	}
 	q.saving = true
 	next := *q.pending
 	q.pending = nil
-	GoErr(c, func() error { return a.Backend.SetAdvanced(next) }, func(err error) {
+	GoErr(func() error { return a.Backend.SetAdvanced(next) }, func(err error) {
 		q.saving = false
 		if err != nil {
-			a.Toast(c, ToastErr, err.Error())
+			a.Toast(ToastErr, err.Error())
 		} else {
-			a.Toast(c, ToastOK, T(a.Lang.Get(), "set.saved"))
+			a.Toast(ToastOK, T(a.Lang.Get(), "set.saved"))
 		}
 		// 失败也继续发最新一份：它是整份快照，不依赖前一次成功。
-		q.flush(c, a)
+		q.flush(a)
 	})
 }
 
@@ -352,10 +351,11 @@ func backupKeepRow(a *AppState, adv *appsvc.AdvancedSettings, save func(func(*ap
 			}
 			return T(a.Lang.Get(), "set.backupKeep.none")
 		}).Style(setValue)
-		ui.TextInput(keep).Style(setNum).Label(langText(a, "set.backupKeep")).OnChange(func() {
+		ui.TextInput(keep).OnChange(func() {
 			n := parseCount(keep.Peek(), 0)
 			save(func(x *appsvc.AdvancedSettings) { x.BackupKeep = n })
-		})
+		}).Style(setNum).Label(langText(a, "set.backupKeep"))
+
 	})
 }
 
@@ -390,7 +390,7 @@ func batchRows(a *AppState, adv *appsvc.AdvancedSettings, save func(func(*appsvc
 		}
 		name := func() string { return T(a.Lang.Get(), "set.batch") + " · " + kind }
 		setRow(name, true, func() {
-			ui.TextInput(text).Placeholder(placeholder).Style(setNum).Label(name).OnChange(func() {
+			ui.TextInput(text).Placeholder(placeholder).OnChange(func() {
 				field := strings.TrimSpace(text.Peek())
 				if field == "" {
 					save(func(x *appsvc.AdvancedSettings) {
@@ -407,7 +407,8 @@ func batchRows(a *AppState, adv *appsvc.AdvancedSettings, save func(func(*appsvc
 					}
 					x.BatchSizes[kind] = n
 				})
-			})
+			}).Style(setNum).Label(name)
+
 		})
 	}
 }
@@ -419,16 +420,18 @@ func guardExtraRows(a *AppState, adv *appsvc.AdvancedSettings, forks []string, s
 		text := ui.NewSignal(strings.Join(adv.GuardExtra[fork], ", "))
 		name := func() string { return T(a.Lang.Get(), "set.guardExtra") + " · " + fork }
 		setRow(name, true, func() {
-			ui.TextInput(text).Placeholder(langText(a, "set.guardExtra.hint")).Style(setInput).
-				Label(name).OnChange(func() {
-				names := splitNames(text.Peek())
-				save(func(x *appsvc.AdvancedSettings) {
-					if x.GuardExtra == nil {
-						x.GuardExtra = map[string][]string{}
-					}
-					x.GuardExtra[fork] = names
-				})
-			})
+			ui.TextInput(text).Placeholder(langText(a, "set.guardExtra.hint")).
+				OnChange(func() {
+					names := splitNames(text.Peek())
+					save(func(x *appsvc.AdvancedSettings) {
+						if x.GuardExtra == nil {
+							x.GuardExtra = map[string][]string{}
+						}
+						x.GuardExtra[fork] = names
+					})
+				}).Style(setInput).
+				Label(name)
+
 		})
 	}
 }
@@ -488,8 +491,9 @@ func iniKeysRow(a *AppState, adv *appsvc.AdvancedSettings, save func(func(*appsv
 // ---------- 日志 ----------
 
 // logsSection 日志尾部 500 行：调试级别开关 + 复制 + 手动刷新 + 日志文件路径，空则「暂无日志」。
-func logsSection(c *ui.Context, a *AppState, snap *ui.Signal[*settingsSnapshot],
+func logsSection(a *AppState, snap *ui.Signal[*settingsSnapshot],
 	adv *ui.Signal[*appsvc.AdvancedSettings], debugLog *ui.Signal[bool], logs *ui.Signal[[]string], page *settingsPage, saver *advSaver) {
+	c := ui.Current()
 	ui.Column().Style(s.Gap(Space2), s.Align(s.Stretch)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(Space2)).Children(func() {
 			SectionTitle(langText(a, "set.logs"))
@@ -503,7 +507,7 @@ func logsSection(c *ui.Context, a *AppState, snap *ui.Signal[*settingsSnapshot],
 				})).Role(ui.RoleSwitch).Checked(debugLog).Label(langText(a, "set.logs.debug")).OnClick(func() {
 					next := !debugLog.Peek()
 					debugLog.Set(next)
-					saver.mutate(c, a, func(x *appsvc.AdvancedSettings) { x.DebugLog = next })
+					saver.mutate(a, func(x *appsvc.AdvancedSettings) { x.DebugLog = next })
 				})
 			})
 			ui.Button(langText(a, "set.logs.copy")).Style(BtnStyle, BtnSmall).
@@ -515,14 +519,14 @@ func logsSection(c *ui.Context, a *AppState, snap *ui.Signal[*settingsSnapshot],
 					}
 					c.WriteClipboardThen(text, func(err error) {
 						if err != nil {
-							a.Toast(c, ToastErr, err.Error())
+							a.Toast(ToastErr, err.Error())
 							return
 						}
-						a.Toast(c, ToastOK, T(a.Lang.Get(), "set.logs.copied"))
+						a.Toast(ToastOK, T(a.Lang.Get(), "set.logs.copied"))
 					})
 				})
 			ui.Button(langText(a, "set.logs.refresh")).Style(BtnStyle, BtnSmall).OnClick(func() {
-				loadLogs(c, a, logs, page)
+				loadLogs(a, logs, page)
 			})
 		})
 		ui.Show(func() bool {

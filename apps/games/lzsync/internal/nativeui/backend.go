@@ -213,7 +213,8 @@ func (s *ServicesBackend) PickFile(defaultPath string) (string, error) {
 // Go 在 goroutine 上调用 fn，并把 (v, err) 经 c.Post 投递回主线程：view 调用
 // Backend 的唯一方式。fn 里不得碰 signal / ui.Current；done 在主线程跑（事件处理
 // 器语义），可在里面改 signal。
-func Go[T any](c *ui.Context, fn func() (T, error), done func(v T, err error)) {
+func Go[T any](fn func() (T, error), done func(v T, err error)) {
+	c := ui.Current()
 	go func() {
 		v, err := fn()
 		c.Post(func() { done(v, err) })
@@ -221,6 +222,6 @@ func Go[T any](c *ui.Context, fn func() (T, error), done func(v T, err error)) {
 }
 
 // GoErr 是 Go 的无返回值形态：fn 只报错。
-func GoErr(c *ui.Context, fn func() error, done func(err error)) {
-	Go(c, func() (struct{}, error) { return struct{}{}, fn() }, func(_ struct{}, err error) { done(err) })
+func GoErr(fn func() error, done func(err error)) {
+	Go(func() (struct{}, error) { return struct{}{}, fn() }, func(_ struct{}, err error) { done(err) })
 }

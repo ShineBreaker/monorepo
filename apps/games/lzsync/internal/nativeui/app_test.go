@@ -145,6 +145,7 @@ func TestAppStagedBar(t *testing.T) {
 	if c == nil {
 		t.Fatal("view 内取不到 Context")
 	}
+	run := func(fn func()) { c.Post(fn); tt.Frame() }
 	settle(t, tt, func() bool { return fake.called("HubCounts") == 1 })
 	if tt.HasText("已选") || tt.HasExactText("✕") {
 		t.Fatalf("空暂存不应显示条：%v", tt.Texts())
@@ -188,7 +189,7 @@ func TestAppStagedBar(t *testing.T) {
 	// 勾选轮：preparing 时「拉取中…」禁用；ready 时按钮变「写入 1 项」+ 目标摘要「delta +1」；
 	// ready 时点 ✕ 仅取消预览、不清空暂存；再次起步确认写入完成。
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "a", Action: StageWinner, Winner: "delta"})
-	st.Run.StartStaged(c, st)
+	run(func() { st.Run.StartStaged(st) })
 	if !tt.HasExactText("拉取中…") {
 		t.Fatalf("起步后：%v", tt.Texts())
 	}
@@ -202,7 +203,7 @@ func TestAppStagedBar(t *testing.T) {
 	if st.Run.Phase.Peek() != RunIdle || st.Staged.Len() != 1 {
 		t.Fatalf("ready 态 ✕ 应仅取消预览不清空暂存：phase=%v staged=%d", st.Run.Phase.Peek(), st.Staged.Len())
 	}
-	st.Run.StartStaged(c, st)
+	run(func() { st.Run.StartStaged(st) })
 	settle(t, tt, func() bool { return st.Run.Phase.Peek() == RunReady })
 	if err := tt.Click("写入 1 项"); err != nil {
 		t.Fatal(err)
@@ -225,14 +226,19 @@ func TestAppStagedBarLiveProgressAndCommitError(t *testing.T) {
 		Forks: []appsvc.ForkRunReport{{ForkID: "delta", Target: true, Error: "磁盘已满"}},
 	}
 	a := New(fake, Options{})
+
 	var c *ui.Context
 	tt := ui.NewTester(func() { c = ui.Current(); a.View() }, 1080, 720)
+	if c == nil {
+		t.Fatal("view 内取不到 Context")
+	}
+	run := func(fn func()) { c.Post(fn); tt.Frame() }
 	settle(t, tt, func() bool { return fake.called("HubCounts") == 1 })
 	st := a.State
 
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "a", Action: StageWinner, Winner: "lazer"})
 	fake.prepareGate = make(chan struct{})
-	st.Run.StartStaged(c, st)
+	run(func() { st.Run.StartStaged(st) })
 	// 拉取中实时进度文字显示在暂存条内
 	fake.hub.Emit(appsvc.ProgressEvent{Service: "run", Stage: "project", ForkID: "lazer", Current: 5, Total: 10, Message: "lazer · 只读投影：5/10"})
 	settle(t, tt, func() bool { return tt.HasExactText("lazer · 只读投影：5/10") })
@@ -258,13 +264,18 @@ func TestAppStagedBarUptodate(t *testing.T) {
 	// 勾选轮 0 项：「已是最新」成功色禁用，2 秒回 idle
 	fake := newFakeBackend()
 	a := New(fake, Options{})
+
 	var c *ui.Context
 	tt := ui.NewTester(func() { c = ui.Current(); a.View() }, 1080, 720)
+	if c == nil {
+		t.Fatal("view 内取不到 Context")
+	}
+	run := func(fn func()) { c.Post(fn); tt.Frame() }
 	settle(t, tt, func() bool { return fake.called("HubCounts") == 1 })
 	st := a.State
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "a", Action: StageSelect})
 	tt.Frame()
-	st.Run.StartStaged(c, st)
+	run(func() { st.Run.StartStaged(st) })
 	settle(t, tt, func() bool { return st.Run.Phase.Peek() == RunReady })
 	if !tt.HasExactText("已是最新") || countExact(tt, "同步") != 1 { // 仅侧栏保留「同步」，中枢与暂存条均切为「已是最新」
 		t.Fatalf("uptodate 态：%v", tt.Texts())

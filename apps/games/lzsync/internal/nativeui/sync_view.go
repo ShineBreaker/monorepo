@@ -129,8 +129,8 @@ func toggleSection(scope appsvc.SyncScope, section appsvc.Section) (appsvc.SyncS
 }
 
 // saveScope 保存同步范围：成功后写回页面数据（开关即时生效），失败只 toast、界面不动。
-func saveScope(c *ui.Context, a *AppState, data *ui.Signal[*syncData], next appsvc.SyncScope) {
-	data.Peek().saver.save(c, a, data, next)
+func saveScope(a *AppState, data *ui.Signal[*syncData], next appsvc.SyncScope) {
+	data.Peek().saver.save(a, data, next)
 }
 
 // scopeSaver 串行落盘同步范围：同一时刻只有一个 SetSyncScope 在途，在途期间的新改动只留
@@ -150,25 +150,25 @@ func (s *scopeSaver) scope(page appsvc.SyncScope) appsvc.SyncScope {
 	return page
 }
 
-func (s *scopeSaver) save(c *ui.Context, a *AppState, data *ui.Signal[*syncData], next appsvc.SyncScope) {
+func (s *scopeSaver) save(a *AppState, data *ui.Signal[*syncData], next appsvc.SyncScope) {
 	s.intent = &next
-	s.flush(c, a, data)
+	s.flush(a, data)
 }
 
-func (s *scopeSaver) flush(c *ui.Context, a *AppState, data *ui.Signal[*syncData]) {
+func (s *scopeSaver) flush(a *AppState, data *ui.Signal[*syncData]) {
 	if s.saving || s.intent == nil {
 		return
 	}
 	s.saving = true
 	sent := s.intent
 	next := *sent
-	GoErr(c, func() error { return a.Backend.SetSyncScope(next) }, func(err error) {
+	GoErr(func() error { return a.Backend.SetSyncScope(next) }, func(err error) {
 		s.saving = false
 		if s.intent == sent {
 			s.intent = nil // 没有更新的意图：基准回到页面值
 		}
 		if err != nil {
-			a.Toast(c, ToastErr, err.Error())
+			a.Toast(ToastErr, err.Error())
 		} else {
 			data.Update(func(d *syncData) *syncData {
 				cp := *d
@@ -176,26 +176,26 @@ func (s *scopeSaver) flush(c *ui.Context, a *AppState, data *ui.Signal[*syncData
 				return &cp
 			})
 		}
-		s.flush(c, a, data)
+		s.flush(a, data)
 	})
 }
 
 // scanClients 扫描。feedback = 「＋」菜单的手动扫描：0 个 → 引导提示，命中 → 「发现 N 个
 // 客户端」；首次打开的自动扫描静默（用户没点过东西，不弹提示）。命中则重载。
-func scanClients(c *ui.Context, a *AppState, feedback bool) {
-	Go(c, func() ([]forks.LibraryRef, error) { return a.Backend.Scan() }, func(found []forks.LibraryRef, err error) {
+func scanClients(a *AppState, feedback bool) {
+	Go(func() ([]forks.LibraryRef, error) { return a.Backend.Scan() }, func(found []forks.LibraryRef, err error) {
 		if err != nil {
-			a.Toast(c, ToastErr, err.Error())
+			a.Toast(ToastErr, err.Error())
 			return
 		}
 		if len(found) == 0 {
 			if feedback {
-				a.Toast(c, ToastInfo, T(a.Lang.Get(), "toast.scanNone"))
+				a.Toast(ToastInfo, T(a.Lang.Get(), "toast.scanNone"))
 			}
 			return
 		}
 		if feedback {
-			a.Toast(c, ToastOK, T(a.Lang.Get(), "toast.scanFound", len(found)))
+			a.Toast(ToastOK, T(a.Lang.Get(), "toast.scanFound", len(found)))
 		}
 		a.Bump()
 	})
@@ -205,7 +205,6 @@ func scanClients(c *ui.Context, a *AppState, feedback bool) {
 
 // SyncView 同步台页：向当前父元素创建内容。
 func SyncView(a *AppState) {
-	c := ui.Current()
 	data := ui.NewSignal[*syncData](nil) // nil = 未装载
 	saver := &scopeSaver{}               // 开关的翻转基准 + 串行落盘，页面存活期唯一
 	gen := uint64(0)                     // 装载代数：迟到结果丢弃；离页时作废在途请求
@@ -213,12 +212,12 @@ func SyncView(a *AppState) {
 		a.Data.Get()
 		gen++
 		g := gen
-		Go(c, func() (*syncData, error) { return loadSyncData(a.Backend) }, func(d *syncData, err error) {
+		Go(func() (*syncData, error) { return loadSyncData(a.Backend) }, func(d *syncData, err error) {
 			if g != gen {
 				return
 			}
 			if err != nil {
-				a.Toast(c, ToastErr, err.Error())
+				a.Toast(ToastErr, err.Error())
 				return
 			}
 			d.saver = saver
@@ -228,7 +227,7 @@ func SyncView(a *AppState) {
 				return
 			}
 			a.ScanTried = true
-			scanClients(c, a, false)
+			scanClients(a, false)
 		})
 	})
 	ui.OnCleanup(func() { gen++ })
@@ -338,7 +337,6 @@ func clientMain(a *AppState, card appsvc.LibraryCard) {
 
 // clientConfirmUI 就地两步确认：标签 + [动作][✕]；成功 toast 并重载，✕ 回原态。
 func clientConfirmUI(a *AppState, card appsvc.LibraryCard, cf *clientConfirm, confirm *ui.Signal[*clientConfirm]) {
-	c := ui.Current()
 	lang := a.Lang.Get()
 	var label, btn string
 	var danger bool
@@ -346,9 +344,9 @@ func clientConfirmUI(a *AppState, card appsvc.LibraryCard, cf *clientConfirm, co
 	if cf.remove {
 		label, btn, danger = T(lang, "client.remove"), T(lang, "client.remove"), true
 		run = func(done func(error)) {
-			GoErr(c, func() error { return a.Backend.RemoveFork(card.ForkID) }, func(err error) {
+			GoErr(func() error { return a.Backend.RemoveFork(card.ForkID) }, func(err error) {
 				if err == nil {
-					a.Toast(c, ToastOK, T(a.Lang.Get(), "toast.removed"))
+					a.Toast(ToastOK, T(a.Lang.Get(), "toast.removed"))
 					a.Bump()
 				}
 				done(err)
@@ -357,22 +355,21 @@ func clientConfirmUI(a *AppState, card appsvc.LibraryCard, cf *clientConfirm, co
 	} else {
 		label, btn = T(lang, "client.restoreAt", FormatBackupTime(cf.path)), T(lang, "decide.restore")
 		run = func(done func(error)) {
-			GoErr(c, func() error { return a.Backend.RestoreBackup(card.ForkID, cf.path) }, func(err error) {
+			GoErr(func() error { return a.Backend.RestoreBackup(card.ForkID, cf.path) }, func(err error) {
 				if err == nil {
-					a.Toast(c, ToastOK, T(a.Lang.Get(), "toast.restored"))
+					a.Toast(ToastOK, T(a.Lang.Get(), "toast.restored"))
 					a.Bump()
 				}
 				done(err)
 			})
 		}
 	}
-	InlineConfirm(c, a, label, btn, danger, run, func() { confirm.Set(nil) }).Style(s.Wrap(true))
+	InlineConfirm(a, label, btn, danger, run, func() { confirm.Set(nil) }).Style(s.Wrap(true))
 }
 
 // clientMenu ⋯ 菜单：还原…（选备份文件后就地确认）/ 移除（就地确认）。
 func clientMenu(a *AppState, card appsvc.LibraryCard, panel ui.Element, menuOpen *ui.Signal[bool],
 	confirm *ui.Signal[*clientConfirm], data *ui.Signal[*syncData]) {
-	c := ui.Current()
 	panel.Style(syncMenuPopoverStyle).Children(func() {
 		syncMenuItem(func() string { return T(a.Lang.Get(), "client.restore") }, nil, false, func() {
 			menuOpen.Set(false)
@@ -380,9 +377,9 @@ func clientMenu(a *AppState, card appsvc.LibraryCard, panel ui.Element, menuOpen
 			if d := data.Peek(); d != nil {
 				dir = d.backups
 			}
-			Go(c, func() (string, error) { return a.Backend.PickFile(dir) }, func(path string, err error) {
+			Go(func() (string, error) { return a.Backend.PickFile(dir) }, func(path string, err error) {
 				if err != nil {
-					a.Toast(c, ToastErr, err.Error())
+					a.Toast(ToastErr, err.Error())
 					return
 				}
 				if path != "" {
@@ -434,16 +431,15 @@ func pendingRow(a *AppState, p forks.LibraryRef) {
 
 // assignFork 指认未识别客户端：AssignFork → 从待指认列表摘除 → toast → 重载。
 func assignFork(a *AppState, realmPath, forkID string) {
-	c := ui.Current()
-	Go(c, func() (forks.LibraryRef, error) { return a.Backend.AssignFork(realmPath, forkID) }, func(_ forks.LibraryRef, err error) {
+	Go(func() (forks.LibraryRef, error) { return a.Backend.AssignFork(realmPath, forkID) }, func(_ forks.LibraryRef, err error) {
 		if err != nil {
-			a.Toast(c, ToastErr, err.Error())
+			a.Toast(ToastErr, err.Error())
 			return
 		}
 		a.PendingClients.Update(func(v []forks.LibraryRef) []forks.LibraryRef {
 			return slices.DeleteFunc(slices.Clone(v), func(p forks.LibraryRef) bool { return p.RealmPath == realmPath })
 		})
-		a.Toast(c, ToastOK, T(a.Lang.Get(), "toast.assigned"))
+		a.Toast(ToastOK, T(a.Lang.Get(), "toast.assigned"))
 		a.Bump()
 	})
 }
@@ -462,21 +458,20 @@ func addRow(a *AppState) {
 
 // addMenu 「＋」菜单：扫描（带反馈）/ 选择文件夹…（系统对话框 → 注册）。
 func addMenu(a *AppState, panel ui.Element, open *ui.Signal[bool]) {
-	c := ui.Current()
 	panel.Style(syncMenuPopoverStyle).Children(func() {
 		syncMenuItem(func() string { return T(a.Lang.Get(), "client.scan") }, IconScan, false, func() {
 			open.Set(false)
-			scanClients(c, a, true)
+			scanClients(a, true)
 		})
 		syncMenuItem(func() string { return T(a.Lang.Get(), "client.pickDir") }, IconFolder, false, func() {
 			open.Set(false)
-			Go(c, func() (string, error) { return a.Backend.PickFolder("") }, func(path string, err error) {
+			Go(func() (string, error) { return a.Backend.PickFolder("") }, func(path string, err error) {
 				if err != nil {
-					a.Toast(c, ToastErr, err.Error())
+					a.Toast(ToastErr, err.Error())
 					return
 				}
 				if path != "" {
-					a.RegisterPaths(c, []string{path})
+					a.RegisterPaths([]string{path})
 				}
 			})
 		})
@@ -522,7 +517,6 @@ func laneSkipped(a *AppState, forkID string) bool {
 // 按该端进度的填充（拉取从左向右、写入从右向左）、下轨中央胶囊（就绪 +N / 完成 ✓ N 或
 // ✕，点开报告）。
 func laneTrack(a *AppState, data *ui.Signal[*syncData], forkID string, pull bool, progress *ui.Memo[LaneProgress]) {
-	c := ui.Current()
 	key := "lane.write"
 	if pull {
 		key = "lane.pull"
@@ -566,7 +560,7 @@ func laneTrack(a *AppState, data *ui.Signal[*syncData], forkID string, pull bool
 			if !ok {
 				return
 			}
-			saveScope(c, a, data, next)
+			saveScope(a, data, next)
 		})
 	track.Children(func() {
 		// 线：拉取左 0 → 右 6（箭头位），写入左 6 → 右 0
@@ -694,7 +688,6 @@ func pillBox(pill *ui.Memo[syncPill]) ui.Element {
 // reportPopover 完成胶囊的报告：错误原文、新增 / 更新 / 跳过、备份文件名、失败批数
 // （「重续」按钮重跑一轮即从失败处续）、不支持数。面板每次打开重建，读报告用 Peek。
 func reportPopover(a *AppState, panel ui.Element, forkID string) {
-	c := ui.Current()
 	var fr *appsvc.ForkRunReport
 	unsupported := 0
 	if r := a.Run.Report.Peek(); r != nil {
@@ -740,7 +733,7 @@ func reportPopover(a *AppState, panel ui.Element, forkID string) {
 					ui.Text(func() string { return T(a.Lang.Get(), "result.failed", failed) }).
 						Style(s.FontSize(FontCaption), s.TextColor(ColorDanger), s.Grow(1))
 					ui.Button(func() string { return T(a.Lang.Get(), "result.resume") }).Style(BtnStyle, BtnSmall).
-						OnClick(func() { a.Run.StartAll(c, a) })
+						OnClick(func() { a.Run.StartAll(a) })
 				})
 			}
 		}
@@ -794,7 +787,6 @@ func hubCard(a *AppState, data *ui.Signal[*syncData]) {
 
 // sectionChip 板块胶囊：四类数据板块显示中枢计数；点击翻转参与开关并保存（失败只 toast）。
 func sectionChip(a *AppState, data *ui.Signal[*syncData], t appsvc.SectionToggle) {
-	c := ui.Current()
 	var count func() int
 	switch t.Section {
 	case appsvc.SectionBeatmaps, appsvc.SectionCollections, appsvc.SectionSkins, appsvc.SectionScores:
@@ -812,7 +804,7 @@ func sectionChip(a *AppState, data *ui.Signal[*syncData], t appsvc.SectionToggle
 			if !ok {
 				return
 			}
-			saveScope(c, a, data, next)
+			saveScope(a, data, next)
 		})
 }
 
@@ -855,7 +847,7 @@ func runSummary(a *AppState) {
 			if strings.HasPrefix(sk.Reason, "游戏运行中") {
 				clr = ColorWarn
 			}
-			ui.Text(sk.ForkID + ": " + TrBackend(sk.Reason)).Style(s.FontSize(FontCaption), s.TextColor(clr), s.MaxLines(2))
+			ui.Text(sk.ForkID+": "+TrBackend(sk.Reason)).Style(s.FontSize(FontCaption), s.TextColor(clr), s.MaxLines(2))
 		})
 	})
 }
@@ -947,7 +939,6 @@ func breakdownCounts(b map[string]int) (added, updated, skipped int) {
 // hubButtons 库卡按钮行（贴底）：主按钮（状态机）+ ✕ 中断（拉取 / 写入中）或「取消」放弃
 // 预览（就绪且有写入项）。
 func hubButtons(a *AppState, data *ui.Signal[*syncData]) {
-	c := ui.Current()
 	ui.Row().Style(s.MarginTop(s.AutoMargin), s.Gap(Space2), s.Align(s.Center)).Children(func() {
 		ui.Button(func() string { return hubMainLabel(a) }).
 			Style(BtnStyle, BtnMain, s.Dynamic(func() s.Attr {
@@ -965,10 +956,10 @@ func hubButtons(a *AppState, data *ui.Signal[*syncData]) {
 			OnClick(func() {
 				switch a.Run.Phase.Peek() {
 				case RunIdle, RunDone:
-					a.Run.StartAll(c, a)
+					a.Run.StartAll(a)
 				case RunReady:
 					if a.Run.Total.Peek() > 0 {
-						a.Run.Confirm(c, a)
+						a.Run.Confirm(a)
 					}
 				}
 			})
@@ -977,11 +968,11 @@ func hubButtons(a *AppState, data *ui.Signal[*syncData]) {
 			return p == RunPreparing || p == RunCommitting
 		}, func() {
 			IconButton(IconX, "").Label(func() string { return T(a.Lang.Get(), "btn.cancel") }).
-				OnClick(func() { a.Run.Cancel(c, a) })
+				OnClick(func() { a.Run.Cancel(a) })
 		}, func() {
 			ui.Show(func() bool { return a.Run.Phase.Get() == RunReady && a.Run.Total.Get() > 0 }, func() {
 				ui.Button(func() string { return T(a.Lang.Get(), "btn.cancel") }).Style(BtnStyle).
-					OnClick(func() { a.Run.Cancel(c, a) })
+					OnClick(func() { a.Run.Cancel(a) })
 			})
 		})
 	})
@@ -1095,7 +1086,6 @@ type syncMark struct {
 // （基准端前置带环；已拍板 winner 实环，未拍板弱化）+ 展开箭头。点行展开 / 收起，首次
 // 展开才取冲突详情。勾选 = 入暂存（已拍板 winner 则 winner，否则 select），取消 = 摘出。
 func inboxRow(a *AppState, it InboxItem) {
-	c := ui.Current()
 	open := ui.NewSignal(false)
 	detail := ui.NewSignal[*appsvc.ConflictDetail](nil)
 	requested := false // 冲突详情已请求（失败后复位，可重试）
@@ -1125,14 +1115,14 @@ func inboxRow(a *AppState, it InboxItem) {
 				return
 			}
 			requested = true
-			Go(c, func() (*appsvc.ConflictDetail, error) {
+			Go(func() (*appsvc.ConflictDetail, error) {
 				d, err := a.Backend.UnitConflict(it.Kind, it.ContentKey)
 				return &d, err
 			}, func(d *appsvc.ConflictDetail, err error) {
 				if err != nil {
 					requested = false
 					if it.Mode == InboxConflict {
-						a.Toast(c, ToastErr, err.Error())
+						a.Toast(ToastErr, err.Error())
 					} else {
 						// 待确认行取详情失败时回退到单卡「更新为新版本」+「不是同一谱面」
 						detail.Set(&appsvc.ConflictDetail{})

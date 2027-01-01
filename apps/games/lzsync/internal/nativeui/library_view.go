@@ -111,7 +111,6 @@ var (
 
 // LibraryView 资料库页（beatmap_set / collection / skin / score 共用）。
 func LibraryView(a *AppState, kind hub.EntityKind) {
-	c := ui.Current()
 	lang := a.Lang
 	items := ui.NewSignalFunc([]appsvc.LibraryItem{}, nil)
 	baseline := ui.NewSignal("")
@@ -129,7 +128,7 @@ func LibraryView(a *AppState, kind hub.EntityKind) {
 		a.Data.Get()
 		loadGen++
 		gen := loadGen
-		Go(c, func() (libPageData, error) {
+		Go(func() (libPageData, error) {
 			list, err := a.Backend.Library(kind)
 			if err != nil {
 				return libPageData{}, err
@@ -140,7 +139,7 @@ func LibraryView(a *AppState, kind hub.EntityKind) {
 				return
 			}
 			if err != nil {
-				a.Toast(c, ToastErr, err.Error())
+				a.Toast(ToastErr, err.Error())
 				items.Set(nil)
 			} else {
 				items.Set(d.items)
@@ -209,7 +208,7 @@ func LibraryView(a *AppState, kind hub.EntityKind) {
 
 		ui.List(rows, func(it appsvc.LibraryItem) string { return it.ContentKey },
 			func(it appsvc.LibraryItem, _ ui.ListRow) {
-				libraryRow(c, a, kind, it, baseline, expanded, details, loading)
+				libraryRow(a, kind, it, baseline, expanded, details, loading)
 			}).
 			EstimatedRowHeight(56).
 			Overscan(4).
@@ -224,7 +223,7 @@ func LibraryView(a *AppState, kind hub.EntityKind) {
 }
 
 // libraryRow 一行（虚拟列表行函数，只对可见行构建一次）。
-func libraryRow(c *ui.Context, a *AppState, kind hub.EntityKind, it appsvc.LibraryItem,
+func libraryRow(a *AppState, kind hub.EntityKind, it appsvc.LibraryItem,
 	baseline, expanded *ui.Signal[string],
 	details *ui.Signal[map[string]appsvc.ConflictDetail], loading map[string]bool) {
 	lang := a.Lang
@@ -286,7 +285,7 @@ func libraryRow(c *ui.Context, a *AppState, kind hub.EntityKind, it appsvc.Libra
 		main.Children(func() {
 			// 封面（仅谱面集）：懒加载，未就绪 / 失败时纯色卡。
 			if kind == hub.KindBeatmapSet {
-				a.Cover.Request(c, a.Backend, key)
+				a.Cover.Request(a.Backend, key)
 				ui.Image(func() ui.ImageSource {
 					if b := a.Cover.Get(key); b != nil {
 						return b
@@ -334,10 +333,11 @@ func libraryRow(c *ui.Context, a *AppState, kind hub.EntityKind, it appsvc.Libra
 				}
 				ui.Text(title).Style(s.FontSize(FontTitle), s.FontWeight(s.Bold), s.MaxLines(1),
 					s.TextColor(titleColor))
-				if sub != "" {
+				ui.Show(sub != "", func() {
 					ui.Text(sub).Style(s.FontSize(FontBody), s.TextColor(ColorTextMid), s.MaxLines(1))
-				}
-				if id := libOnlineID(it.IdentityKey); id != "" || (it.Deleted && it.DeletedAt > 0) {
+				})
+				id := libOnlineID(it.IdentityKey)
+				ui.Show(id != "" || (it.Deleted && it.DeletedAt > 0), func() {
 					ui.Row().Style(libMetaStyle).Children(func() {
 						if id != "" {
 							ui.Text("#"+id).Style(s.FontSize(FontCaption), s.TextColor(ColorTextLow))
@@ -348,7 +348,7 @@ func libraryRow(c *ui.Context, a *AppState, kind hub.EntityKind, it appsvc.Libra
 							}).Style(s.FontSize(FontCaption), s.TextColor(ColorTextLow))
 						}
 					})
-				}
+				})
 			})
 
 			// 逐端覆盖点：悬浮词表 + 原因（冲突不附原因）。
@@ -372,14 +372,14 @@ func libraryRow(c *ui.Context, a *AppState, kind hub.EntityKind, it appsvc.Libra
 
 		// 行内处置卡：冲突 / 待确认 / 已删除行展开。
 		ui.Show(func() bool { return actionable && open() }, func() {
-			libraryDetail(c, a, kind, it, baseline, details, loading, pick)
+			libraryDetail(a, kind, it, baseline, details, loading, pick)
 		})
 	})
 }
 
 // libraryDetail 展开的处置区：冲突 → 逐端取值卡（异步取 UnitConflict）；
 // 已删除 → 「恢复」；待确认 → 「更新为新版本」+ 虚线「不是同一谱面」。
-func libraryDetail(c *ui.Context, a *AppState, kind hub.EntityKind, it appsvc.LibraryItem,
+func libraryDetail(a *AppState, kind hub.EntityKind, it appsvc.LibraryItem,
 	baseline *ui.Signal[string], details *ui.Signal[map[string]appsvc.ConflictDetail],
 	loading map[string]bool, pick func(DecideAction)) {
 	lang := a.Lang
@@ -391,12 +391,12 @@ func libraryDetail(c *ui.Context, a *AppState, kind hub.EntityKind, it appsvc.Li
 			// 懒取一次：已缓存 / 在途不重复请求；结果只写 signal，由 Dynamic 重建卡片。
 			if _, ok := details.Peek()[key]; !ok && !loading[key] {
 				loading[key] = true
-				Go(c, func() (appsvc.ConflictDetail, error) {
+				Go(func() (appsvc.ConflictDetail, error) {
 					return a.Backend.UnitConflict(kind, key)
 				}, func(d appsvc.ConflictDetail, err error) {
 					delete(loading, key)
 					if err != nil {
-						a.Toast(c, ToastErr, err.Error())
+						a.Toast(ToastErr, err.Error())
 						return
 					}
 					details.Update(func(m map[string]appsvc.ConflictDetail) map[string]appsvc.ConflictDetail {
@@ -411,16 +411,17 @@ func libraryDetail(c *ui.Context, a *AppState, kind hub.EntityKind, it appsvc.Li
 			}
 			ui.Dynamic(func() {
 				d, ok := details.Get()[key]
-				if !ok {
-					ui.Text("…").Style(MutedText)
-					return
-				}
+				base := baseline.Get()
 				entry, staged := a.Staged.Get(kind, key)
 				winner := ""
 				if staged && entry.Action == StageWinner {
 					winner = entry.Winner
 				}
-				ConflictCards(a, d, winner, baseline.Get(), pick)
+				ui.Show(ok, func() {
+					ConflictCards(a, d, winner, base, pick)
+				}, func() {
+					ui.Text("…").Style(MutedText)
+				})
 			})
 		case it.Deleted && it.State == "ok":
 			SingleCard(func() string { return T(lang.Get(), "decide.restore") }, false,

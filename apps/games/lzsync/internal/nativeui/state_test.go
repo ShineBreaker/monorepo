@@ -21,15 +21,20 @@ import (
 	"lzsync/internal/hub"
 )
 
-// ctxView 建一个空 view 的 Tester，返回其 view 内取到的 Context（状态机方法要 c）。
-func ctxView(t *testing.T) (*ui.Tester, *ui.Context) {
+// ctxView 建一个空 view 的 Tester，返回它和「在窗口上下文里执行」的 runner：
+// 直接调用的状态机方法会读 ui.Current()，必须经窗口的 handler 上下文进入。
+func ctxView(t *testing.T) (*ui.Tester, func(func())) {
 	t.Helper()
 	var c *ui.Context
 	tt := ui.NewTester(func() { c = ui.Current() }, 200, 100)
 	if c == nil {
 		t.Fatal("view 内取不到 Context")
 	}
-	return tt, c
+	run := func(fn func()) {
+		c.Post(fn)
+		tt.Frame()
+	}
+	return tt, run
 }
 
 // settle 推帧直到 cond 成立：goroutine 侧的 Backend 调用经 c.Post 回来要等到下一帧。
@@ -195,7 +200,7 @@ func TestStagedTable(t *testing.T) {
 }
 
 func TestCoverCache(t *testing.T) {
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	raw := testPNG(4, 4, color.RGBA{R: 255, A: 255})
 	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw)
 	fake := newFakeBackend()
@@ -205,8 +210,8 @@ func TestCoverCache(t *testing.T) {
 	cache := NewCoverCache(2 * cost) // 按解码像素记账：够两张 4×4，远小于 data URL 长度
 
 	// 同键并发请求只打一次后端；成功后 Get 命中，记账是解码字节而非 data URL 长度
-	cache.Request(c, fake, "good")
-	cache.Request(c, fake, "good")
+	run(func() { cache.Request(fake, "good") })
+	run(func() { cache.Request(fake, "good") })
 	settle(t, tt, func() bool { return cache.Get("good") != nil })
 	if n := fake.called("CoverImage"); n != 1 {
 		t.Fatalf("CoverImage 调用 %d 次，应为 1（去重）", n)
@@ -219,12 +224,12 @@ func TestCoverCache(t *testing.T) {
 	}
 
 	// 坏数据：标记失败、不重试
-	cache.Request(c, fake, "bad")
+	run(func() { cache.Request(fake, "bad") })
 	settle(t, tt, func() bool { return fake.called("CoverImage") == 2 && !cache.loading["bad"] })
 	if cache.Get("bad") != nil {
 		t.Fatal("坏数据不应入缓存")
 	}
-	cache.Request(c, fake, "bad")
+	run(func() { cache.Request(fake, "bad") })
 	tt.Frame()
 	tt.Frame()
 	if n := fake.called("CoverImage"); n != 2 {
@@ -234,9 +239,9 @@ func TestCoverCache(t *testing.T) {
 	// 预算只够两张：第三张到来时淘汰最早的，用量始终不超预算
 	fake.covers["good2"] = dataURL
 	fake.covers["good3"] = dataURL
-	cache.Request(c, fake, "good2")
+	run(func() { cache.Request(fake, "good2") })
 	settle(t, tt, func() bool { return cache.Get("good2") != nil })
-	cache.Request(c, fake, "good3")
+	run(func() { cache.Request(fake, "good3") })
 	settle(t, tt, func() bool { return cache.Get("good3") != nil })
 	if cache.Get("good") != nil || cache.Get("good2") == nil {
 		t.Fatal("超出预算时最早的一张应被淘汰")
@@ -255,7 +260,7 @@ func TestCoverCache(t *testing.T) {
 // TestCoverCacheDecodedBudget 大封面缩边后按解码像素记账：data URL 比预算还长也不
 // 拒绝；单张解码成本就超预算的才跳过（不超预算、不重试）。
 func TestCoverCacheDecodedBudget(t *testing.T) {
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	// 1024×600 噪声图的字节数远超缩边后（512×300）的记账，按 data URL 长度会被误拒。
 	fake := newFakeBackend()
 	fake.covers["big"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(noisePNG(1024, 600))
@@ -275,7 +280,7 @@ func TestCoverCacheDecodedBudget(t *testing.T) {
 			t.Fatalf("%q 2000 毫秒内未加载完", key)
 		}
 	}
-	cache.Request(c, fake, "big")
+	run(func() { cache.Request(fake, "big") })
 	waitLoaded(cache, "big")
 	bmp := cache.Get("big")
 	if bmp == nil {
@@ -290,13 +295,13 @@ func TestCoverCacheDecodedBudget(t *testing.T) {
 
 	// 单张就超预算：不入缓存、用量不超预算，且按失败记不重试
 	tiny := NewCoverCache(cost - 1)
-	tiny.Request(c, fake, "big")
+	run(func() { tiny.Request(fake, "big") })
 	waitLoaded(tiny, "big")
 	if tiny.Get("big") != nil || tiny.used != 0 || len(tiny.order) != 0 || !tiny.failed["big"] {
 		t.Fatalf("超预算的单张应跳过：used=%d order=%d failed=%v", tiny.used, len(tiny.order), tiny.failed)
 	}
 	before := fake.called("CoverImage")
-	tiny.Request(c, fake, "big")
+	run(func() { tiny.Request(fake, "big") })
 	tt.Frame()
 	tt.Frame()
 	if fake.called("CoverImage") != before {
@@ -367,9 +372,9 @@ func TestRegisterPaths(t *testing.T) {
 	fake := newFakeBackend()
 	fake.registered["/p/delta"] = forks.LibraryRef{ForkID: "delta", RealmPath: "/p/delta"}
 	fake.registered["/p/dup"] = forks.LibraryRef{RealmPath: "/p/dup", DiskVersion: 7}
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
-	st.RegisterPaths(c, []string{"/p/delta", "/p/unknown", "/p/dup", "/p/dup"})
+	run(func() { st.RegisterPaths([]string{"/p/delta", "/p/unknown", "/p/dup", "/p/dup"}) })
 	settle(t, tt, func() bool { return fake.called("Register") == 4 && len(st.PendingClients.Peek()) == 2 })
 	refs := st.PendingClients.Peek()
 	if len(refs) != 2 || !slices.ContainsFunc(refs, func(r forks.LibraryRef) bool { return r.RealmPath == "/p/unknown" && r.ForkID == "" }) ||
@@ -378,7 +383,7 @@ func TestRegisterPaths(t *testing.T) {
 	}
 	// 注册出错：toast，不进待指派
 	fake.errs["Register"] = errCancelled
-	st.RegisterPaths(c, []string{"/p/fail"})
+	run(func() { st.RegisterPaths([]string{"/p/fail"}) })
 	settle(t, tt, func() bool { return fake.called("Register") == 5 && int(st.Data.Peek()) == 5 }) // 每次回调都 Bump
 	if len(st.PendingClients.Peek()) != 2 {
 		t.Fatal("失败的路径不应进待指派")
@@ -390,13 +395,13 @@ func TestRunStateFullRound(t *testing.T) {
 	fake := newFakeBackend()
 	fake.preview = appsvc.RunPreview{RunID: "r1", Targets: []appsvc.RunTargetPreview{{ForkID: "delta", Items: 2}, {ForkID: "g0v0", Items: 1}}}
 	fake.report = appsvc.RunReport{Forks: []appsvc.ForkRunReport{{ForkID: "delta"}}}
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
 	if !r.CanStart() || r.Phase.Peek() != RunIdle {
 		t.Fatal("初始应 idle 且可起步")
 	}
-	r.StartAll(c, st)
+	run(func() { r.StartAll(st) })
 	if r.Phase.Peek() != RunPreparing || r.Source.Peek() != RunAll {
 		t.Fatalf("起步后 %v/%v", r.Phase.Peek(), r.Source.Peek())
 	}
@@ -407,7 +412,7 @@ func TestRunStateFullRound(t *testing.T) {
 	if r.Total.Peek() != 3 || r.Preview.Peek() == nil || r.Preview.Peek().RunID != "r1" {
 		t.Fatalf("ready: total=%d preview=%+v", r.Total.Peek(), r.Preview.Peek())
 	}
-	r.Confirm(c, st)
+	run(func() { r.Confirm(st) })
 	if r.Phase.Peek() != RunCommitting {
 		t.Fatalf("确认后相位 %v", r.Phase.Peek())
 	}
@@ -420,12 +425,12 @@ func TestRunStateFullRound(t *testing.T) {
 	if r.Phase.Peek() != RunDone || !r.CanStart() {
 		t.Fatalf("全量轮 done 应保持且可再起步，现为 %v", r.Phase.Peek())
 	}
-	r.Confirm(c, st)
+	run(func() { r.Confirm(st) })
 	if len(fake.committed) != 1 {
 		t.Fatal("done 下 Confirm 应无操作")
 	}
 	// 再次全量轮：reset 清掉上轮报告
-	r.StartAll(c, st)
+	run(func() { r.StartAll(st) })
 	if r.Report.Peek() != nil || r.Phase.Peek() != RunPreparing {
 		t.Fatalf("再起步 report=%+v phase=%v", r.Report.Peek(), r.Phase.Peek())
 	}
@@ -436,10 +441,10 @@ func TestRunStateFullRound(t *testing.T) {
 func TestRunStateZeroItemsAutoIdle(t *testing.T) {
 	fake := newFakeBackend()
 	fake.preview = appsvc.RunPreview{RunID: "r0"}
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
-	r.StartAll(c, st)
+	run(func() { r.StartAll(st) })
 	settle(t, tt, func() bool { return r.Phase.Peek() == RunReady })
 	if r.Total.Peek() != 0 {
 		t.Fatalf("total = %d", r.Total.Peek())
@@ -459,15 +464,15 @@ func TestRunStateZeroItemsAutoIdle(t *testing.T) {
 func TestRunStateCancelWhilePreparing(t *testing.T) {
 	fake := newFakeBackend()
 	fake.prepareGate = make(chan struct{})
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
-	r.StartAll(c, st)
+	run(func() { r.StartAll(st) })
 	settle(t, tt, func() bool { return fake.called("PrepareRun") == 1 }) // goroutine 卡在门上
 	if r.Phase.Peek() != RunPreparing {
 		t.Fatalf("应在 preparing，现为 %v", r.Phase.Peek())
 	}
-	r.Cancel(c, st) // 置取消标志
+	run(func() { r.Cancel(st) }) // 置取消标志
 	if !fake.cancelled || r.Phase.Peek() != RunPreparing {
 		t.Fatal("Cancel 后应已通知后端、相位仍 preparing 直到在途调用返回")
 	}
@@ -481,10 +486,10 @@ func TestRunStateCancelWhilePreparing(t *testing.T) {
 	fake.cancelled = false
 	fake.mu.Unlock()
 	fake.preview = appsvc.RunPreview{RunID: "r9", Targets: []appsvc.RunTargetPreview{{ForkID: "delta", Items: 1}}}
-	r.StartAll(c, st)
+	run(func() { r.StartAll(st) })
 	settle(t, tt, func() bool { return r.Phase.Peek() == RunReady })
 	before := fake.called("CancelRun")
-	r.Cancel(c, st)
+	run(func() { r.Cancel(st) })
 	if r.Phase.Peek() != RunIdle || r.Preview.Peek() != nil || r.Total.Peek() != 0 || fake.called("CancelRun") != before {
 		t.Fatal("ready 取消应只丢本地预览")
 	}
@@ -494,10 +499,10 @@ func TestRunStateCancelWhilePreparing(t *testing.T) {
 func TestRunStatePrepareError(t *testing.T) {
 	fake := newFakeBackend()
 	fake.errs["PrepareRun"] = errCancelled
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
-	r.StartAll(c, st)
+	run(func() { r.StartAll(st) })
 	settle(t, tt, func() bool { return r.Phase.Peek() == RunIdle && fake.called("PrepareRun") == 1 })
 	if !r.CanStart() {
 		t.Fatal("失败后应可再次起步")
@@ -508,13 +513,13 @@ func TestRunStatePrepareError(t *testing.T) {
 func TestRunStateStagedRound(t *testing.T) {
 	fake := newFakeBackend()
 	fake.preview = appsvc.RunPreview{RunID: "r2", Targets: []appsvc.RunTargetPreview{{ForkID: "delta", Items: 1}}}
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "pick", Action: StageWinner, Winner: "delta"})
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "rej", Action: StageReject})
 	st.Staged.Put(StagedEntry{Kind: hub.KindCollection, ContentKey: "keep", Action: StageKeep})
-	r.StartStaged(c, st)
+	run(func() { r.StartStaged(st) })
 	settle(t, tt, func() bool { return r.Phase.Peek() == RunReady })
 	// 否决与保留已先处置并从表摘除；只剩勾选项进 PrepareSelected
 	if !slices.Equal(fake.rejected, []string{"beatmap_set|rej"}) {
@@ -529,7 +534,7 @@ func TestRunStateStagedRound(t *testing.T) {
 	if st.Staged.Len() != 1 || r.Source.Peek() != RunSelection || r.Total.Peek() != 1 {
 		t.Fatalf("staged=%d source=%v total=%d", st.Staged.Len(), r.Source.Peek(), r.Total.Peek())
 	}
-	r.Confirm(c, st)
+	run(func() { r.Confirm(st) })
 	settle(t, tt, func() bool { return r.Phase.Peek() == RunDone })
 	if r.DoneFlash.Peek() != 3 { // TS 闪示 execStaged.length：含已处置的否决 / 保留项
 		t.Fatalf("DoneFlash = %d", r.DoneFlash.Peek())
@@ -547,12 +552,12 @@ func TestRunStateStagedRound(t *testing.T) {
 
 func TestRunStateStagedDisposeOnly(t *testing.T) {
 	fake := newFakeBackend()
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "rej", Action: StageReject})
 	st.Staged.Put(StagedEntry{Kind: hub.KindCollection, ContentKey: "keep", Action: StageKeep})
-	r.StartStaged(c, st)
+	run(func() { r.StartStaged(st) })
 	// 无剩余勾选：直接闪示「✓ 2」，不 PrepareSelected
 	settle(t, tt, func() bool { return r.Phase.Peek() == RunDone })
 	if r.DoneFlash.Peek() != 2 || fake.called("PrepareSelected") != 0 || len(fake.kept) != 1 || len(fake.rejected) != 1 {
@@ -571,12 +576,12 @@ func TestRunStateStagedDisposeOnly(t *testing.T) {
 func TestRunStateStagedRejectErrorStops(t *testing.T) {
 	fake := newFakeBackend()
 	fake.errs["RejectPairing"] = errCancelled
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "rej", Action: StageReject})
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "pick", Action: StageSelect})
-	r.StartStaged(c, st)
+	run(func() { r.StartStaged(st) })
 	settle(t, tt, func() bool { return fake.called("RejectPairing") == 1 })
 	tt.Frame()
 	tt.Frame()
@@ -591,17 +596,17 @@ func TestRunStateStagedReentrant(t *testing.T) {
 	fake := newFakeBackend()
 	fake.preview = appsvc.RunPreview{RunID: "r3", Targets: []appsvc.RunTargetPreview{{ForkID: "delta", Items: 1}}}
 	fake.disposeGate = make(chan struct{})
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "rej", Action: StageReject})
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "pick", Action: StageSelect})
-	r.StartStaged(c, st)
+	run(func() { r.StartStaged(st) })
 	if r.Phase.Peek() != RunPreparing || r.Source.Peek() != RunSelection || r.CanStart() {
 		t.Fatalf("起步即应 busy：phase=%v source=%v canStart=%v", r.Phase.Peek(), r.Source.Peek(), r.CanStart())
 	}
 	settle(t, tt, func() bool { return fake.called("RejectPairing") == 1 }) // 否决卡在门上
-	r.StartStaged(c, st)                                                    // 处置链在途再点一次：无效
+	run(func() { r.StartStaged(st) })                                       // 处置链在途再点一次：无效
 	tt.Frame()
 	tt.Frame()
 	close(fake.disposeGate)
@@ -618,14 +623,14 @@ func TestRunStateStagedReentrant(t *testing.T) {
 func TestRunStateStagedCancelDuringDispose(t *testing.T) {
 	fake := newFakeBackend()
 	fake.disposeGate = make(chan struct{})
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "rej", Action: StageReject})
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "pick", Action: StageSelect})
-	r.StartStaged(c, st)
+	run(func() { r.StartStaged(st) })
 	settle(t, tt, func() bool { return fake.called("RejectPairing") == 1 })
-	r.Cancel(c, st)
+	run(func() { r.Cancel(st) })
 	if r.Phase.Peek() != RunIdle || !r.CanStart() || fake.called("CancelRun") != 0 {
 		t.Fatalf("处置链在途取消应直接回 idle：phase=%v cancelRun=%d", r.Phase.Peek(), fake.called("CancelRun"))
 	}
@@ -643,14 +648,14 @@ func TestRunStateStagedCancelDuringDispose(t *testing.T) {
 func TestRunStateZeroItemsReenterReady(t *testing.T) {
 	fake := newFakeBackend()
 	fake.preview = appsvc.RunPreview{RunID: "r0"}
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
-	r.StartAll(c, st)
+	run(func() { r.StartAll(st) })
 	settle(t, tt, func() bool { return r.Phase.Peek() == RunReady })
 	tt.Advance(500 * time.Millisecond)
-	r.Cancel(c, st)
-	r.StartAll(c, st)
+	run(func() { r.Cancel(st) })
+	run(func() { r.StartAll(st) })
 	settle(t, tt, func() bool { return r.Phase.Peek() == RunReady })
 	tt.Advance(1600 * time.Millisecond) // 旧定时器在首轮 ready 后 2 秒处触发
 	if r.Phase.Peek() != RunReady || r.Preview.Peek() == nil {
@@ -668,14 +673,14 @@ func TestRunStateZeroItemsReenterReady(t *testing.T) {
 func TestRunStateAfterDonePreservesRestaged(t *testing.T) {
 	fake := newFakeBackend()
 	fake.preview = appsvc.RunPreview{RunID: "r4", Targets: []appsvc.RunTargetPreview{{ForkID: "delta", Items: 2}}}
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
 	r := st.Run
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "pick", Action: StageSelect})
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "same", Action: StageSelect})
-	r.StartStaged(c, st)
+	run(func() { r.StartStaged(st) })
 	settle(t, tt, func() bool { return r.Phase.Peek() == RunReady })
-	r.Confirm(c, st)
+	run(func() { r.Confirm(st) })
 	settle(t, tt, func() bool { return r.Phase.Peek() == RunDone })
 	st.Staged.Put(StagedEntry{Kind: hub.KindBeatmapSet, ContentKey: "pick", Action: StageWinner, Winner: "delta"})
 	tt.Advance(1900 * time.Millisecond)
@@ -755,9 +760,9 @@ func TestRunStateZeroItemsFeedbackReasons(t *testing.T) {
 		RunID:   "r-skip-fork",
 		Skipped: []appsvc.RunSkippedFork{{ForkID: "lazer", Reason: "打开库失败: permission denied"}},
 	}
-	tt, c := ctxView(t)
+	tt, run := ctxView(t)
 	st := NewAppState(fake, 0)
-	st.Run.StartAll(c, st)
+	run(func() { st.Run.StartAll(st) })
 	settle(t, tt, func() bool { return st.Run.Phase.Peek() == RunReady })
 	if !tt.HasText("无可写入项（1 端被跳过）") || !tt.HasText("permission denied") {
 		t.Fatalf("跳过端 0 项应提示具体原因：%v", tt.Texts())
@@ -769,7 +774,7 @@ func TestRunStateZeroItemsFeedbackReasons(t *testing.T) {
 		RunID:   "r-skip-items",
 		Targets: []appsvc.RunTargetPreview{{ForkID: "delta", Items: 0, Breakdown: map[string]int{"beatmap_set|skip": 4}}},
 	}
-	st.Run.StartAll(c, st)
+	run(func() { st.Run.StartAll(st) })
 	settle(t, tt, func() bool { return st.Run.Phase.Peek() == RunReady })
 	if !tt.HasText("无可写入项（跳过 4 项）") {
 		t.Fatalf("跳过项 0 项应提示跳过项数：%v", tt.Texts())
@@ -778,7 +783,7 @@ func TestRunStateZeroItemsFeedbackReasons(t *testing.T) {
 
 	// 3) 真正已是最新 → 明确提示已是最新
 	fake.preview = appsvc.RunPreview{RunID: "r-clean"}
-	st.Run.StartAll(c, st)
+	run(func() { st.Run.StartAll(st) })
 	settle(t, tt, func() bool { return st.Run.Phase.Peek() == RunReady })
 	if !tt.HasText("已是最新，无需写入") {
 		t.Fatalf("0 项无跳过应提示已是最新：%v", tt.Texts())

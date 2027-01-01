@@ -57,7 +57,7 @@ func (a *App) Run() error {
 				return
 			}
 			paths := e.Paths
-			win.Update(func() { a.State.RegisterPaths(ui.Current(), paths) })
+			win.Update(func() { a.State.RegisterPaths(paths) })
 		})
 	})
 	return mygo.App.Run()
@@ -77,8 +77,8 @@ func (a *App) View() {
 	ui.OnCleanup(off)
 	ui.Effect(func() {
 		st.Data.Get()
-		refreshInbox(c, st)
-		refreshCounts(c, st)
+		refreshInbox(st)
+		refreshCounts(st)
 	})
 
 	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(ColorBase)).Children(func() {
@@ -104,7 +104,7 @@ func (a *App) View() {
 				})
 			})
 		})
-		stagedBar(c, st)
+		stagedBar(st)
 	})
 }
 
@@ -222,7 +222,7 @@ var doneFlash = s.Of(s.FontSize(FontStrong), s.FontWeight(s.Bold), s.TextColor(C
 // + ✕（运行或预演中取消当前轮，空闲时清空暂存）。
 // 外层绝对定位容器通栏、底部 12、居中，PassThrough 让指针穿过（CSS pointer-events: none）：
 // 只有条本身拦截点击。
-func stagedBar(c *ui.Context, st *AppState) {
+func stagedBar(st *AppState) {
 	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(Space3), s.Align(s.Center)).
 		PassThrough(true).Children(func() {
 		ui.Show(func() bool { return st.Run.DoneFlash.Get() > 0 }, func() {
@@ -242,7 +242,7 @@ func stagedBar(c *ui.Context, st *AppState) {
 					ui.Show(func() bool { return barHintText(st) != "" }, func() {
 						ui.Text(func() string { return barHintText(st) }).Style(barStatusStyle)
 					})
-					barGo(c, st)
+					barGo(st)
 					IconButton(IconX, "✕").
 						Tooltip(func() string {
 							if barCancelRun(st) {
@@ -252,7 +252,7 @@ func stagedBar(c *ui.Context, st *AppState) {
 						}).
 						OnClick(func() {
 							if barCancelRunPeek(st) {
-								st.Run.Cancel(c, st)
+								st.Run.Cancel(st)
 								return
 							}
 							st.Staged.Clear()
@@ -301,7 +301,7 @@ func barHintText(st *AppState) string {
 // barGo 暂存条主按钮（paintBar 的 phase 分支，全部绑定）：ready+勾选轮+有项 → 「写入 N 项」
 // 确认；ready+勾选轮+0 项 → 「已是最新」（成功色、禁用）；ready+全量轮 → 「同步」禁用
 // （确认在库卡）；preparing → 「拉取中…」禁用；committing → 「写入中…」禁用；其余 → 「同步」跑暂存。
-func barGo(c *ui.Context, st *AppState) {
+func barGo(st *AppState) {
 	ui.Button(func() string { return barGoLabel(st) }).Style(s.Dynamic(func() s.Attr {
 		if barGoUptodate(st) {
 			return BtnOk
@@ -317,10 +317,10 @@ func barGo(c *ui.Context, st *AppState) {
 		switch st.Run.Phase.Peek() {
 		case RunReady:
 			if barGoWriteN(st) {
-				st.Run.Confirm(c, st)
+				st.Run.Confirm(st)
 			}
 		case RunIdle, RunDone:
-			st.Run.StartStaged(c, st)
+			st.Run.StartStaged(st)
 		}
 	})
 }

@@ -68,12 +68,12 @@ func (c *CoverCache) Get(contentKey string) *ui.Bitmap {
 // Request 在行 / 组件创建时调用一次（view / For 体内）：已缓存、已失败或正在
 // 加载则直接返回；否则上 goroutine 取 data URL，主线程解码缩边后淘汰最旧项直到
 // 装得下，再写入并 bump Version。
-func (c *CoverCache) Request(ctx *ui.Context, b Backend, contentKey string) {
+func (c *CoverCache) Request(b Backend, contentKey string) {
 	if c.entries[contentKey] != nil || c.failed[contentKey] || c.loading[contentKey] {
 		return
 	}
 	c.loading[contentKey] = true
-	Go(ctx, func() ([]byte, error) {
+	Go(func() ([]byte, error) {
 		url, err := b.CoverImage(contentKey)
 		if err != nil {
 			return nil, err

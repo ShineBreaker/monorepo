@@ -120,12 +120,13 @@ const (
 
 // Toast 瞬态提示：err 停留 8 秒并落日志，warn 6 秒，其余 3.5-4 秒；均带关闭按钮。
 // msg 为已翻译文本（T(a.Lang.Get(), …)），在事件处理器 / Post 回调里调用。
-func (a *AppState) Toast(c *ui.Context, level ToastLevel, msg string) {
-	a.ToastDetail(c, level, msg, "")
+func (a *AppState) Toast(level ToastLevel, msg string) {
+	a.ToastDetail(level, msg, "")
 }
 
 // ToastDetail 带次行详情的提示（如逐端跳过/错误原因）。
-func (a *AppState) ToastDetail(c *ui.Context, level ToastLevel, title, desc string) {
+func (a *AppState) ToastDetail(level ToastLevel, title, desc string) {
+	c := ui.Current()
 	title = TrBackend(title)
 	desc = TrBackend(desc)
 	typ := ""
@@ -156,16 +157,16 @@ func (a *AppState) ToastDetail(c *ui.Context, level ToastLevel, title, desc stri
 
 // RegisterPaths 注册一组文件夹（「＋」选择文件夹与全局文件拖入共用）：逐个上
 // goroutine；识别成功的 toast 并在结果落地后 Bump，未识别的进 PendingClients，失败 toast。
-func (a *AppState) RegisterPaths(c *ui.Context, paths []string) {
+func (a *AppState) RegisterPaths(paths []string) {
 	for _, path := range paths {
-		Go(c, func() (forks.LibraryRef, error) { return a.Backend.Register(path) }, func(ref forks.LibraryRef, err error) {
+		Go(func() (forks.LibraryRef, error) { return a.Backend.Register(path) }, func(ref forks.LibraryRef, err error) {
 			defer a.Bump()
 			if err != nil {
-				a.Toast(c, ToastErr, err.Error())
+				a.Toast(ToastErr, err.Error())
 				return
 			}
 			if ref.ForkID != "" {
-				a.Toast(c, ToastOK, T(a.Lang.Get(), "toast.registered", ref.ForkID))
+				a.Toast(ToastOK, T(a.Lang.Get(), "toast.registered", ref.ForkID))
 				return
 			}
 			a.PendingClients.Update(func(v []forks.LibraryRef) []forks.LibraryRef {
@@ -414,20 +415,20 @@ func formatSkippedForks(skips []appsvc.RunSkippedFork) string {
 }
 
 // StartAll 库卡主按钮：全量轮。
-func (r *RunState) StartAll(c *ui.Context, a *AppState) {
+func (r *RunState) StartAll(a *AppState) {
 	if !r.CanStart() {
 		return
 	}
 	logbuf.Debugf("ui: StartAll 触发")
 	r.reset(RunAll)
-	r.prepare(c, a, a.Backend.PrepareRun)
+	r.prepare(a, a.Backend.PrepareRun)
 }
 
 // prepare 上 goroutine 预演；结果回来按代数校验（被取消 / 取代的一轮迟到结果丢弃）后
 // 进 ready / fail。
-func (r *RunState) prepare(c *ui.Context, a *AppState, run func() (appsvc.RunPreview, error)) {
+func (r *RunState) prepare(a *AppState, run func() (appsvc.RunPreview, error)) {
 	gen := r.gen
-	Go(c, func() (*appsvc.RunPreview, error) {
+	Go(func() (*appsvc.RunPreview, error) {
 		p, err := run()
 		return &p, err
 	}, func(p *appsvc.RunPreview, err error) {
@@ -435,10 +436,10 @@ func (r *RunState) prepare(c *ui.Context, a *AppState, run func() (appsvc.RunPre
 			return
 		}
 		if err != nil {
-			r.fail(c, a, err)
+			r.fail(a, err)
 			return
 		}
-		r.ready(c, a, p)
+		r.ready(a, p)
 	})
 }
 
@@ -446,7 +447,7 @@ func (r *RunState) prepare(c *ui.Context, a *AppState, run func() (appsvc.RunPre
 // （KeepDifference），最后勾选轮。前两类是「以后怎么判」的处置，不进本轮写入；
 // 每步失败即 toast 停止（此前已处置的项已从表摘除）。起步即进 busy：处置链在途
 // 期间不可再起步，取消则丢弃后续步骤。
-func (r *RunState) StartStaged(c *ui.Context, a *AppState) {
+func (r *RunState) StartStaged(a *AppState) {
 	if !r.CanStart() {
 		return
 	}
@@ -470,71 +471,72 @@ func (r *RunState) StartStaged(c *ui.Context, a *AppState) {
 	for _, e := range rest {
 		sel = append(sel, appsvc.Selection{Kind: e.Kind, ContentKey: e.ContentKey, Winner: e.Winner})
 	}
-	r.rejectStaged(c, a, rejects, keeps, sel, 0)
+	r.rejectStaged(a, rejects, keeps, sel, 0)
 }
 
 // rejectStaged 逐个否决配对：每个后端调用上 goroutine，串行推进（settled = 已否决数）。
 // 回调时处置链已被取消（disposing=false）就停。
-func (r *RunState) rejectStaged(c *ui.Context, a *AppState, rejects, keeps []StagedEntry, sel []appsvc.Selection, settled int) {
+func (r *RunState) rejectStaged(a *AppState, rejects, keeps []StagedEntry, sel []appsvc.Selection, settled int) {
 	if !r.disposing {
 		return
 	}
 	if len(rejects) > 0 {
 		e := rejects[0]
-		GoErr(c, func() error { return a.Backend.RejectPairing(e.Kind, e.ContentKey) }, func(err error) {
+		GoErr(func() error { return a.Backend.RejectPairing(e.Kind, e.ContentKey) }, func(err error) {
 			if !r.disposing {
 				return
 			}
 			if err != nil {
-				r.fail(c, a, err)
+				r.fail(a, err)
 				return
 			}
 			a.Staged.Remove(e.Kind, e.ContentKey)
-			r.rejectStaged(c, a, rejects[1:], keeps, sel, settled+1)
+			r.rejectStaged(a, rejects[1:], keeps, sel, settled+1)
 		})
 		return
 	}
 	if settled > 0 {
 		a.Bump()
-		a.Toast(c, ToastOK, T(a.Lang.Get(), "decide.rejected"))
+		a.Toast(ToastOK, T(a.Lang.Get(), "decide.rejected"))
 	}
 	if len(keeps) > 0 {
 		ks := make([]appsvc.Selection, 0, len(keeps))
 		for _, k := range keeps {
 			ks = append(ks, appsvc.Selection{Kind: k.Kind, ContentKey: k.ContentKey})
 		}
-		GoErr(c, func() error { return a.Backend.KeepDifference(ks) }, func(err error) {
+		GoErr(func() error { return a.Backend.KeepDifference(ks) }, func(err error) {
 			if !r.disposing {
 				return
 			}
 			if err != nil {
-				r.fail(c, a, err)
+				r.fail(a, err)
 				return
 			}
 			for _, k := range keeps {
 				a.Staged.Remove(k.Kind, k.ContentKey)
 			}
 			a.Bump()
-			r.prepareStaged(c, a, sel, settled+len(keeps))
+			r.prepareStaged(a, sel, settled+len(keeps))
 		})
 		return
 	}
-	r.prepareStaged(c, a, sel, settled)
+	r.prepareStaged(a, sel, settled)
 }
 
 // prepareStaged 勾选轮：无剩余勾选直接闪示，否则 PrepareSelected。
-func (r *RunState) prepareStaged(c *ui.Context, a *AppState, sel []appsvc.Selection, settled int) {
+func (r *RunState) prepareStaged(a *AppState, sel []appsvc.Selection, settled int) {
 	r.disposing = false
 	if len(sel) == 0 {
-		r.flashDone(c, settled)
+		r.flashDone(settled)
 		return
 	}
-	r.prepare(c, a, func() (appsvc.RunPreview, error) { return a.Backend.PrepareSelected(sel) })
+	r.prepare(a, func() (appsvc.RunPreview, error) { return a.Backend.PrepareSelected(sel) })
 }
 
 // ready 预览就绪：合计写入项；跳过端或 0 项均经右下角提示说明原因，避免静默回 idle。
 // 0 项时「已是最新」约 2 秒回 idle。定时器按代数守卫、离开 ready 或新一轮 reset 时取消。
-func (r *RunState) ready(c *ui.Context, a *AppState, p *appsvc.RunPreview) {
+func (r *RunState) ready(a *AppState, p *appsvc.RunPreview) {
+	c := ui.Current()
 	total := previewTotal(p)
 	r.Status.Set("")
 	r.Preview.Set(p)
@@ -544,7 +546,7 @@ func (r *RunState) ready(c *ui.Context, a *AppState, p *appsvc.RunPreview) {
 	lang := a.Lang.Peek()
 	if total > 0 {
 		if len(p.Skipped) > 0 {
-			a.ToastDetail(c, ToastWarn, T(lang, "toast.prepareSkipped", len(p.Skipped)), formatSkippedForks(p.Skipped))
+			a.ToastDetail(ToastWarn, T(lang, "toast.prepareSkipped", len(p.Skipped)), formatSkippedForks(p.Skipped))
 		}
 		return
 	}
@@ -560,11 +562,11 @@ func (r *RunState) ready(c *ui.Context, a *AppState, p *appsvc.RunPreview) {
 				break
 			}
 		}
-		a.ToastDetail(c, level, T(lang, "toast.zeroSkippedForks", len(p.Skipped)), formatSkippedForks(p.Skipped))
+		a.ToastDetail(level, T(lang, "toast.zeroSkippedForks", len(p.Skipped)), formatSkippedForks(p.Skipped))
 	case skippedItems > 0:
-		a.Toast(c, ToastWarn, T(lang, "toast.zeroSkippedItems", skippedItems))
+		a.Toast(ToastWarn, T(lang, "toast.zeroSkippedItems", skippedItems))
 	default:
-		a.Toast(c, ToastOK, T(lang, "toast.uptodate"))
+		a.Toast(ToastOK, T(lang, "toast.uptodate"))
 	}
 
 	gen := r.gen
@@ -578,7 +580,7 @@ func (r *RunState) ready(c *ui.Context, a *AppState, p *appsvc.RunPreview) {
 }
 
 // Confirm 二步确认：ready → committing → CommitRun → done；汇总逐端结果与错误并提示。
-func (r *RunState) Confirm(c *ui.Context, a *AppState) {
+func (r *RunState) Confirm(a *AppState) {
 	p := r.Preview.Peek()
 	if r.Phase.Peek() != RunReady || p == nil {
 		return
@@ -588,7 +590,7 @@ func (r *RunState) Confirm(c *ui.Context, a *AppState) {
 	r.cancelReady()
 	r.Status.Set("")
 	r.Phase.Set(RunCommitting)
-	Go(c, func() (*appsvc.RunReport, error) {
+	Go(func() (*appsvc.RunReport, error) {
 		rep, err := a.Backend.CommitRun(runID)
 		return &rep, err
 	}, func(rep *appsvc.RunReport, err error) {
@@ -596,20 +598,20 @@ func (r *RunState) Confirm(c *ui.Context, a *AppState) {
 			return
 		}
 		if err != nil {
-			r.fail(c, a, err)
+			r.fail(a, err)
 			return
 		}
 		r.Status.Set("")
-		hasErr := notifyRunReport(c, a, rep)
+		hasErr := notifyRunReport(a, rep)
 		r.Report.Set(rep)
 		r.Phase.Set(RunDone)
-		r.afterDone(c, a, source, hasErr)
+		r.afterDone(a, source, hasErr)
 		a.Bump()
 	})
 }
 
 // notifyRunReport 汇总 CommitRun 报告并弹右下角反馈：绝不静默吞掉单端失败或跳过。
-func notifyRunReport(c *ui.Context, a *AppState, rep *appsvc.RunReport) bool {
+func notifyRunReport(a *AppState, rep *appsvc.RunReport) bool {
 	lang := a.Lang.Peek()
 	applied := 0
 	var errParts, skipParts []string
@@ -643,22 +645,22 @@ func notifyRunReport(c *ui.Context, a *AppState, rep *appsvc.RunReport) bool {
 		desc := strings.Join(errParts, "；")
 		switch {
 		case errForks == 0 && rep.BaselineError != "":
-			a.Toast(c, ToastErr, rep.BaselineError)
+			a.Toast(ToastErr, rep.BaselineError)
 		case applied > 0:
-			a.ToastDetail(c, ToastErr, T(lang, "toast.syncPartialErr", applied, errForks), desc)
+			a.ToastDetail(ToastErr, T(lang, "toast.syncPartialErr", applied, errForks), desc)
 		default:
-			a.ToastDetail(c, ToastErr, T(lang, "toast.syncErr", errForks), desc)
+			a.ToastDetail(ToastErr, T(lang, "toast.syncErr", errForks), desc)
 		}
 		return true
 	}
 	if len(skipParts) > 0 {
-		a.ToastDetail(c, ToastWarn, T(lang, "toast.syncDoneSkipped", applied, len(skipParts)), strings.Join(skipParts, "；"))
+		a.ToastDetail(ToastWarn, T(lang, "toast.syncDoneSkipped", applied, len(skipParts)), strings.Join(skipParts, "；"))
 		return false
 	}
 	if applied > 0 {
-		a.Toast(c, ToastOK, T(lang, "toast.syncDone", applied))
+		a.Toast(ToastOK, T(lang, "toast.syncDone", applied))
 	} else {
-		a.Toast(c, ToastOK, T(lang, "toast.syncDoneEmpty"))
+		a.Toast(ToastOK, T(lang, "toast.syncDoneEmpty"))
 	}
 	return false
 }
@@ -666,7 +668,7 @@ func notifyRunReport(c *ui.Context, a *AppState, rep *appsvc.RunReport) bool {
 // Cancel 取消：ready → 本地丢弃预览；preparing/committing → CancelRun（后端让在途
 // 调用以错误返回，经 fail 回 idle；CancelRun 只是置取消标志，可直接调）；处置链
 // 在途时没有可取消的在途调用，直接作废后续步骤回 idle。
-func (r *RunState) Cancel(c *ui.Context, a *AppState) {
+func (r *RunState) Cancel(a *AppState) {
 	switch r.Phase.Peek() {
 	case RunReady:
 		r.cancelReady()
@@ -680,7 +682,7 @@ func (r *RunState) Cancel(c *ui.Context, a *AppState) {
 			r.execStaged = nil
 			r.Status.Set("")
 			r.Phase.Set(RunIdle)
-			a.Toast(c, ToastInfo, T(a.Lang.Peek(), "toast.cancelled"))
+			a.Toast(ToastInfo, T(a.Lang.Peek(), "toast.cancelled"))
 			return
 		}
 		a.Backend.CancelRun()
@@ -690,8 +692,8 @@ func (r *RunState) Cancel(c *ui.Context, a *AppState) {
 }
 
 // fail 失败回 idle：toast + 清预览 / 报告 / 轨道 / 状态。
-func (r *RunState) fail(c *ui.Context, a *AppState, err error) {
-	a.Toast(c, ToastErr, err.Error())
+func (r *RunState) fail(a *AppState, err error) {
+	a.Toast(ToastErr, err.Error())
 	r.disposing = false
 	r.execStaged = nil
 	r.Status.Set("")
@@ -718,7 +720,8 @@ func (r *RunState) cancelReady() {
 }
 
 // flashDone 处置类（否决 / 保留）完成闪示「✓ n」，1.8 秒后回 idle。
-func (r *RunState) flashDone(c *ui.Context, n int) {
+func (r *RunState) flashDone(n int) {
+	c := ui.Current()
 	r.cancelDone()
 	r.Phase.Set(RunDone)
 	r.DoneFlash.Set(n)
@@ -731,7 +734,8 @@ func (r *RunState) flashDone(c *ui.Context, n int) {
 
 // afterDone 勾选轮完成：无错误时已执行的暂存项在 1.8 秒闪示后从表摘除并回 idle；
 // 有错误时保留 RunDone 报告与暂存项，不假报「✓ N」，方便用户看报错或重试。全量轮不动暂存表。
-func (r *RunState) afterDone(c *ui.Context, a *AppState, source RunSource, hasErr bool) {
+func (r *RunState) afterDone(a *AppState, source RunSource, hasErr bool) {
+	c := ui.Current()
 	if source != RunSelection {
 		return
 	}

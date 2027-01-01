@@ -344,7 +344,7 @@ func (s *Shell) treeRowContent(r treeListRow) {
 				}
 			})
 			if r.HasChildren && !r.Expanded {
-				ui.Text(fmt.Sprintf("%d 项", r.ChildCount)).Style(
+				ui.Textf("%d 项", r.ChildCount).Style(
 					textStyleCaption(),
 					tabularNums(),
 					style.NoWrap(true),

@@ -89,7 +89,7 @@ func BadgePill[V ui.StringValue](text V, accent bool) ui.Element {
 // （后台调用由调用方经 Go/GoErr 完成，结束时调 done(err)）：成功回原态（onDone），
 // 失败 toast 并恢复可点；✕ 直接回原态。danger = 危险色按钮（移除），否则主按钮。
 // 调用方用 Show(confirming, …) 切回原内容，onDone 里置 confirming 为 false。
-func InlineConfirm(c *ui.Context, st *AppState, label, btn string, danger bool, run func(done func(error)), onDone func()) ui.Element {
+func InlineConfirm(st *AppState, label, btn string, danger bool, run func(done func(error)), onDone func()) ui.Element {
 	busy := ui.NewSignal(false)
 	action := BtnPrimary
 	if danger {
@@ -105,7 +105,7 @@ func InlineConfirm(c *ui.Context, st *AppState, label, btn string, danger bool, 
 			run(func(err error) {
 				busy.Set(false)
 				if err != nil {
-					st.Toast(c, ToastErr, err.Error())
+					st.Toast(ToastErr, err.Error())
 					return
 				}
 				onDone()
