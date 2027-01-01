@@ -51,8 +51,6 @@ struct State {
     /// 窗口可见期间画过的帧数，每画完一帧加一。窗口关着时帧时钟照样可能走完一轮，
     /// 但 GDK 不渲染，那样的帧不算。
     painted: u64,
-    /// 可见页最近一次回到状态页时已经画过的帧数。
-    status_since: u64,
     /// Web 页成为可见页时已经画过的帧数；再画过 [`SETTLE_FRAMES`] 帧，页面才算真的露面了。
     page_frame: Option<u64>,
 }
@@ -67,7 +65,6 @@ impl Default for State {
             loaded: false,
             pending_session: None,
             painted: 0,
-            status_since: 0,
             page_frame: None,
         }
     }
@@ -96,7 +93,7 @@ pub struct MainWindow {
     state: RefCell<State>,
     weak: Weak<Self>,
     /// 配置启用时的模糊登记；与窗口同寿命，提前 drop 会撤掉窗口上的登记。
-    _blur: Option<Blur>,
+    blur: RefCell<Option<Blur>>,
 }
 
 /// 原生页内查找条：浮在 overlay 右上角，对接 WebKit FindController。
@@ -347,7 +344,7 @@ impl MainWindow {
                 base: config.dsh.url.clone(),
                 state: RefCell::new(State::default()),
                 weak: Weak::<MainWindow>::clone(this),
-                _blur: blur,
+                blur: RefCell::new(blur),
             }
         })
     }
@@ -355,19 +352,35 @@ impl MainWindow {
     /// 配置热重载：透明 CSS 开启时窗口保持完全不透明（背景透明度由页面透明样式表承担），
     /// 并把新的透明度热更新到已挂载 WebView；关闭透明 CSS 时透明度直接落在窗口上。
     pub fn apply_config(&self, config: &MainWindowConfig) {
-        if config.inject_transparent_css {
-            self.window.set_opacity(1.0);
-        } else {
-            self.window.set_opacity(config.opacity);
-        }
+        let previous = self.appearance.replace(config.clone());
+        if (previous.idle_destroy_enabled != config.idle_destroy_enabled
+            || previous.idle_destroy_secs != config.idle_destroy_secs)
+            && !self.window.is_visible()
         {
-            let mut appearance = self.appearance.borrow_mut();
-            appearance.opacity = config.opacity;
-            appearance.blur_radius = config.blur_radius;
-            appearance.inject_transparent_css = config.inject_transparent_css;
+            self.arm_idle();
         }
-        let styling = self.appearance.borrow().clone();
-        install_style(&styling);
+        if previous.blur != config.blur {
+            // 同一个 Wayland surface 只允许有一个登记；关掉时归还旧句柄。
+            self.blur
+                .replace(config.blur.then(|| blur::attach(self.window.upcast_ref())));
+            self.window.queue_draw();
+        }
+        if blur::css_native()
+            && (previous.blur != config.blur
+                || (config.blur && previous.blur_radius != config.blur_radius))
+        {
+            install_style(config);
+        }
+        if previous.opacity == config.opacity
+            && previous.inject_transparent_css == config.inject_transparent_css
+        {
+            return;
+        }
+        self.window.set_opacity(if config.inject_transparent_css {
+            1.0
+        } else {
+            config.opacity
+        });
         if let Some(shell) = self.state.borrow().shell.clone() {
             if config.inject_transparent_css {
                 shell.update_transparent_css(config.opacity);
@@ -529,8 +542,16 @@ impl MainWindow {
 
     /// 记一帧，再看已经加载的页面现在能不能露面。
     fn count_frame(&self) {
-        self.state.borrow_mut().painted += 1;
-        self.reveal_if_due();
+        let frame = {
+            let mut state = self.state.borrow_mut();
+            state.painted += 1;
+            // 已切到 Web 页后只计帧，不再逐帧查询 GTK 控件或分配页名。
+            if state.page_frame.is_some() || !state.loaded || !state.connected() {
+                return;
+            }
+            state.painted
+        };
+        self.reveal_if_due(frame);
     }
 
     /// 此刻可见的是不是 Web 页。
@@ -563,17 +584,8 @@ impl MainWindow {
     /// 可见页还是状态页、页面已经加载、连接桥正常，而且状态页这一帧确实画过了，才让页面露面。
     /// 窗口背景全透明：渲染树是空的那一帧 GTK 不提交 buffer，合成器也就不会映射这个窗口，
     /// 而 WebKit 要等窗口可见才产出第一帧。所以第一帧永远交给状态页，页面只在它之后出现。
-    fn reveal_if_due(&self) {
-        let due = {
-            let state = self.state.borrow();
-            self.stack.visible_child_name().as_deref() == Some(PAGE_STATUS)
-                && self.has_webview()
-                && state.loaded
-                && state.connected()
-                && state.painted > state.status_since
-        };
-        if due {
-            let frame = self.state.borrow().painted;
+    fn reveal_if_due(&self, frame: u64) {
+        if self.stack.visible_child_name().as_deref() == Some(PAGE_STATUS) && self.has_webview() {
             self.state.borrow_mut().page_frame = Some(frame);
             self.stack.set_visible_child_name(PAGE_WEB);
             self.focus_webview();
@@ -647,8 +659,7 @@ impl MainWindow {
         )
     }
 
-    /// 连接桥某一时刻的状态决定主窗口显示什么。主窗口可能晚于连接桥的各个事件才创建，
-    /// 所以调用方在创建后要把最近的状态补送一次。
+    /// 连接桥事件只送给当前需要展示状态的页面。
     pub fn on_bridge_status(&self, status: &BridgeSnapshot) {
         self.state.borrow_mut().bridge = status.clone();
         if let Some(onboard) = self.onboard.borrow().as_ref() {
@@ -723,12 +734,7 @@ impl MainWindow {
             return glib::Propagation::Proceed;
         };
         match shortcut {
-            Shortcut::Hide => {
-                self.window.set_visible(false);
-                self.set_webview_paused(true);
-                self.arm_idle();
-                glib::Propagation::Stop
-            }
+            Shortcut::Hide => self.close(),
             Shortcut::Find => self.open_find(),
             Shortcut::Page(action) => self.run_on_page(action),
         }
@@ -1018,6 +1024,8 @@ impl MainWindow {
         let this = Weak::clone(&self.weak);
         let idle = glib::timeout_add_seconds_local(seconds, move || {
             if let Some(main) = this.upgrade() {
+                // 当前源由 Break 回收，撤页时不要再手动移除它。
+                main.state.borrow_mut().idle = None;
                 main.discard_webview();
                 log::info!("Main WebView destroyed after idle timeout");
             }
@@ -1079,8 +1087,7 @@ impl MainWindow {
     fn show_page(&self, page: &str) {
         if page == PAGE_STATUS {
             // 从这一刻起，状态页要再画出一帧，已加载的页面才有资格露面。
-            let painted = self.state.borrow().painted;
-            self.state.borrow_mut().status_since = painted;
+            self.state.borrow_mut().page_frame = None;
         }
         // 切页会发出通知，回调里可能要读状态：借用先在这里还掉。
         self.stack.set_visible_child_name(page);
@@ -1552,6 +1559,27 @@ mod tests {
                 main.state.borrow().idle.is_some(),
                 "a page is kept around, so it goes away once idle"
             );
+            let timer = || {
+                main.state
+                    .borrow()
+                    .idle
+                    .as_ref()
+                    .map(glib::SourceId::as_raw)
+            };
+            let initial = timer();
+            config.main_window.opacity = 0.7;
+            config.main_window.blur = false;
+            main.apply_config(&config.main_window);
+            assert_eq!(timer(), initial, "外观修改不能延长空闲倒计时");
+            config.main_window.idle_destroy_secs = 1;
+            main.apply_config(&config.main_window);
+            assert_ne!(timer(), initial);
+            config.main_window.idle_destroy_enabled = false;
+            main.apply_config(&config.main_window);
+            assert_eq!(timer(), None);
+            config.main_window.idle_destroy_enabled = true;
+            main.apply_config(&config.main_window);
+            assert!(timer().is_some());
             main.disarm_idle();
             assert!(
                 main.state.borrow().idle.is_none(),

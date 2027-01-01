@@ -401,21 +401,30 @@ fn start(application: &gtk4::Application) -> Rc<MainWindow> {
 }
 
 fn reload_configuration() {
-    let config = load_config();
-    let previous_url = CONFIG.with(|slot| slot.borrow().as_ref().map(|cfg| cfg.dsh.url.clone()));
-    let previous_language =
-        CONFIG.with(|slot| slot.borrow().as_ref().map(|cfg| cfg.ui.language.clone()));
-    if previous_url.as_ref() != Some(&config.dsh.url) {
-        log::info!("dsh.url changed; reconnecting to the new DSH base");
+    // 编辑器替换文件的间隙不能生成默认配置，也不能丢掉当前连接。
+    let config = match config::config_path().and_then(|path| {
+        config::Config::load_existing_from_path_with_env(path, |key| std::env::var(key).ok())
+    }) {
+        Ok(config) => config,
+        Err(error) => {
+            log::warn!("配置无法重新加载，保留当前设置：{error}");
+            return;
+        }
+    };
+    let previous = current_config();
+    if config == *previous {
+        return;
     }
-    if previous_language.as_ref() != Some(&config.ui.language) {
+    if previous.ui.language != config.ui.language {
         log::info!("ui.language changed; restart dsh-glance to apply it");
     }
+    let config = Rc::new(config);
     CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
     if let Some(window) = MAIN_WINDOW.with(|slot| slot.get().cloned()) {
         window.apply_config(&config.main_window);
     }
-    if previous_url.as_ref() != Some(&config.dsh.url) {
+    if previous.dsh.url != config.dsh.url {
+        log::info!("dsh.url changed; reconnecting to the new DSH base");
         request_connection();
     }
 }
