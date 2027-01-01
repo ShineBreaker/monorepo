@@ -24,8 +24,8 @@ type realmObjectPtr = unsafe.Pointer
 
 // 收藏夹白名单列（official v51 基线，hub DTO 的 realm 侧落点）。
 const (
-	clsCollection   = "BeatmapCollection"
-	colCollectionID = "ID"
+	clsCollection     = "BeatmapCollection"
+	colCollectionID   = "ID"
 	colCollectionName = "Name"
 	colCollectionMD5  = "BeatmapMD5Hashes"
 	colCollectionLast = "LastModified"
@@ -41,8 +41,8 @@ type collectionWriter struct {
 	allowed map[string]map[string]bool // 写入列交集面（nil = 不限制）
 	// pkID 为 true 表示目标库 BeatmapCollection.ID 是主键（真实库形态）；
 	// false 为无主键形态（fixture 镜像）——仅影响建行入口。
-	pkID    bool
-	absent  bool // 目标库无 BeatmapCollection 类或缺 Name 列
+	pkID      bool
+	absent    bool // 目标库无 BeatmapCollection 类或缺 Name 列
 	absentWhy string
 }
 

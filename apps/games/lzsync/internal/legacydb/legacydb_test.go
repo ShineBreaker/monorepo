@@ -64,7 +64,7 @@ var sampleEntry = BeatmapEntry{
 	Status:         4,
 	CircleCount:    100, SliderCount: 20, SpinnerCount: 3,
 	LastModified: time.Date(2026, 9, 24, 1, 2, 3, 0, time.UTC),
-	AR:            9.4, CS: 4, HP: 8, OD: 9,
+	AR:           9.4, CS: 4, HP: 8, OD: 9,
 	SliderVelocity: 1.4,
 	StarRatings: [4][]StarRating{
 		{{Mods: 0, Stars: 7.5}, {Mods: 64, Stars: 9.5}},
@@ -77,7 +77,7 @@ var sampleEntry = BeatmapEntry{
 	Mode:        2,
 	Source:      "stable-legacy", Tags: "yamero test",
 	OnlineOffset: 0, Font: "Arial",
-	LastPlayed: time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC),
+	LastPlayed:  time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC),
 	FolderName:  "2608394 Aiobahn feat KOTOKO - INTERNET YAMERO",
 	LastChecked: time.Date(2026, 9, 30, 12, 1, 0, 0, time.UTC),
 	UnknownInt:  7, ManiaScrollSpeed: 15,
@@ -170,11 +170,11 @@ func boolByte(b bool) byte {
 func buildOsuDB(version int, e BeatmapEntry) []byte {
 	w := &twriter{}
 	w.u32(uint32(version))
-	w.u32(1)   // folder count
-	w.u8(1)    // account unlocked
-	w.u64(0)   // date unlocked（0 = 占位）
-	w.str("")  // player
-	w.u32(1)   // beatmap count
+	w.u32(1)  // folder count
+	w.u8(1)   // account unlocked
+	w.u64(0)  // date unlocked（0 = 占位）
+	w.str("") // player
+	w.u32(1)  // beatmap count
 	writeEntry(w, version, e)
 	w.u32(1) // user permissions
 	return w.Bytes()

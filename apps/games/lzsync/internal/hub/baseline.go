@@ -16,7 +16,7 @@ import (
 )
 
 // BaselineKindGameIni 是 baseline 表中 game.ini 白名单键的伪 kind
-//（判定粒度 = 键名，value = 键值原文，§0.3）。
+// （判定粒度 = 键名，value = 键值原文，§0.3）。
 const BaselineKindGameIni = "game_ini"
 
 // BaselineAbsent 是「已知缺席」的取值哨兵（value 列；与「无行 = 无

@@ -8,7 +8,7 @@ import (
 )
 
 // rawIni 是覆盖方言全貌的夹具：[Section] 头、// 与 ;; 注释、键值行
-//（含等号无空格风格）、CRLF 行、空行、缺行尾换行。
+// （含等号无空格风格）、CRLF 行、空行、缺行尾换行。
 const rawIni = "[General]\n" +
 	"// framework comment\n" +
 	";; legacy comment\n" +
@@ -36,9 +36,9 @@ func TestParseDialect(t *testing.T) {
 		key  string // "" = 非键值行
 		sec  string
 	}{
-		{0, "", "General"},  // section 头
-		{1, "", "General"},  // // 注释
-		{2, "", "General"},  // ;; 注释
+		{0, "", "General"}, // section 头
+		{1, "", "General"}, // // 注释
+		{2, "", "General"}, // ;; 注释
 		{3, "Ruleset", "General"},
 		{4, "Token", "General"}, // 等号无空格风格
 		{5, "ShowStoryboard", "General"},

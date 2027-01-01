@@ -24,7 +24,7 @@ func NewGuidHex() string {
 }
 
 // parseGuid 把 Guid 字符串解析为 realm UUID 字节。空串解析为零值 UUID
-//（fixture 播种未写 ID 列的行投影即零值，投放侧如实还原）。
+// （fixture 播种未写 ID 列的行投影即零值，投放侧如实还原）。
 func parseGuid(s string) ([16]byte, error) {
 	var out [16]byte
 	if s == "" {

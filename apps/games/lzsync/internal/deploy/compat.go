@@ -336,7 +336,7 @@ func keyBindingActionAllowedIntersection(originFork, targetFork string, peers []
 // 原因统一带 IntersectionRejectPrefix 以便计入 Pending.Unsupported）。
 
 // ScoreIntersectionReject 成绩对全部目标端的兼容性预检：规则集可解析性
-//（G11 后专有规则集成绩也进 hub，靠此拦截出口）+ 逐 peer 跑
+// （G11 后专有规则集成绩也进 hub，靠此拦截出口）+ 逐 peer 跑
 // adaptScoreForTarget 的拒绝面（mod 名录外 / StatisticsJson 解析失败），
 // 首个拒绝返回带前缀原因；全过返回空串。
 func ScoreIntersectionReject(sc hub.Score, peers []string) string {

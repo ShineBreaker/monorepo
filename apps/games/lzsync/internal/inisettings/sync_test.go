@@ -22,7 +22,7 @@ import (
 )
 
 // targetIni 目标端夹具：白名单键（值与源不同）、红灯键、目标端无的键
-//（追加面）、delta 专有键、未知键、恶意注入行（键含空格与 =、值含 =、
+// （追加面）、delta 专有键、未知键、恶意注入行（键含空格与 =、值含 =、
 // CRLF 行）、注释与空行——同步后除白名单键行外逐字节不变的断言面。
 const targetIni = "[General]\n" +
 	"// comment line\n" +
@@ -44,16 +44,16 @@ const targetIni = "[General]\n" +
 // canonical 模拟 hub 快照的 canonical 键值（正常收集面 + 恶意塞入的
 // 红灯/白名单外键——执行期复核防线）。
 var canonical = map[string]string{
-	"Ruleset":          "fruits",
-	"ShowStoryboard":   "true", // 与目标不同 → 落地
-	"ShowFpsDisplay":   "false",
-	"MenuMusic":        "true", // 与目标一致 → 幂等跳过
-	"NewInTarget":      "",     // 不在白名单（不是 OsuSetting）→ 拒
-	"Skin":             "5df8f34c-204f-4d5f-b853-18b7f3e5b8d6", // 目标缺行 → 追加
-	"Token":            "hijacked.jwt",  // 红灯注入 → 拒
-	"Username":         "attacker",      // 红灯注入 → 拒
-	"ReleaseStream":    "G0V0",          // 红灯注入 → 拒
-	"MenuCursorFromSkin": "false",       // delta Own（对 lazer = 白名单外）→ 拒
+	"Ruleset":            "fruits",
+	"ShowStoryboard":     "true", // 与目标不同 → 落地
+	"ShowFpsDisplay":     "false",
+	"MenuMusic":          "true",                                 // 与目标一致 → 幂等跳过
+	"NewInTarget":        "",                                     // 不在白名单（不是 OsuSetting）→ 拒
+	"Skin":               "5df8f34c-204f-4d5f-b853-18b7f3e5b8d6", // 目标缺行 → 追加
+	"Token":              "hijacked.jwt",                         // 红灯注入 → 拒
+	"Username":           "attacker",                             // 红灯注入 → 拒
+	"ReleaseStream":      "G0V0",                                 // 红灯注入 → 拒
+	"MenuCursorFromSkin": "false",                                // delta Own（对 lazer = 白名单外）→ 拒
 }
 
 func setupSync(t *testing.T) (path string, backups *guard.Backups) {
@@ -138,7 +138,7 @@ func TestSyncFileWhitelistOnly(t *testing.T) {
 	gotLines := strings.Split(string(after), "\n")
 	wantLines := strings.Split(targetIni, "\n")
 	changed := map[int]bool{3: true, 7: true} // Ruleset 与 ShowStoryboard 行（0 基）
-	for i := 0; i < 16; i++ {                // targetIni 的 16 个内容行
+	for i := 0; i < 16; i++ {                 // targetIni 的 16 个内容行
 		if changed[i] {
 			continue
 		}
@@ -324,7 +324,6 @@ func backupDirEntries(t *testing.T, b *guard.Backups) []string {
 	t.Helper()
 	return dirEntries(t, b.Dir)
 }
-
 
 // TestSyncFileSourcePolicyRecheck 投放复核的源端面（SyncableKeys 语义）：
 // 收集侧前置滤除依赖收集时的 Profile 数据，未来某端 Own/红灯名单扩充后

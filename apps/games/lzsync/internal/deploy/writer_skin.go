@@ -111,7 +111,7 @@ func prepareSkinWriter(r *realmc.Realm, allowed map[string]map[string]bool) (*sk
 }
 
 // forkOwnSkinHit 判定皮肤指纹是否命中任一注册 fork 的专有皮肤声明
-//（§4.3：fork 知识只在 ForkProfile；投放侧泛化为全注册表判定——专有
+// （§4.3：fork 知识只在 ForkProfile；投放侧泛化为全注册表判定——专有
 // 皮肤属于其宿主 fork 自备，跨端落地无收益且可能覆盖目标端自备行）。
 // 判定通道：Guid 等值（固定常量类，D21）或 Name+Creator 双等值。
 func forkOwnSkinHit(profiles []forks.ForkProfile, guid, name, creator string) bool {
@@ -130,7 +130,7 @@ func forkOwnSkinHit(profiles []forks.ForkProfile, guid, name, creator string) bo
 
 // exec 执行单个皮肤计划项（§3.3 执行期现场复核 + 写入）。restore 标记
 // 恢复项：现场同键行已软删时唯有恢复项才允许写回 DeletePending=false
-//（HB2 删除不复活，谱面集写入器同款）。
+// （HB2 删除不复活，谱面集写入器同款）。
 func (w *skinWriter) exec(sk hub.Skin, action Action, restore bool) (applied, skipStat, string, error) {
 	if w.absent {
 		return applied{}, skipStat{reason: w.absentWhy, count: 1}, "", nil
@@ -212,7 +212,7 @@ func (w *skinWriter) exec(sk hub.Skin, action Action, restore bool) (applied, sk
 }
 
 // sameNameDifferentHash 判定目标库是否已有同名但不同内容键的皮肤行
-//（跨端 Name 弱键防线，stable-legacy §4：皮肤内容键两端不同构——
+// （跨端 Name 弱键防线，stable-legacy §4：皮肤内容键两端不同构——
 // lazer .ini+.json vs stable 目录规范化哈希，同名不同键的投放大概率是
 // 同一皮肤的两端变体，落地即重复皮肤。判不准就不动（B4 精神），确需
 // 导入可改名后重投）。

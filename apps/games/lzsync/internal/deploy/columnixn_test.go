@@ -32,11 +32,11 @@ func TestPrepareWritersRespectColumnIntersection(t *testing.T) {
 	allowed := map[string]map[string]bool{
 		"Score": {"Hash": true, "BeatmapHash": true, "TotalScore": true,
 			"BeatmapInfo": true, "Ruleset": true, "User": true, "Pauses": true, "Files": true},
-		"Beatmap":               {"Hash": true, "Hidden": true},
-		"Ruleset":               {"ShortName": true, "OnlineID": true, "Name": true, "InstantiationInfo": true, "Available": true},
-		"File":                  {"Hash": true},
-		"RealmNamedFileUsage":   {"File": true, "Filename": true},
-		"RealmUser":             {"OnlineID": true, "Username": true, "CountryString": true},
+		"Beatmap":             {"Hash": true, "Hidden": true},
+		"Ruleset":             {"ShortName": true, "OnlineID": true, "Name": true, "InstantiationInfo": true, "Available": true},
+		"File":                {"Hash": true},
+		"RealmNamedFileUsage": {"File": true, "Filename": true},
+		"RealmUser":           {"OnlineID": true, "Username": true, "CountryString": true},
 	}
 	w, err := prepareScoreWriter(r, allowed)
 	if err != nil || w == nil {

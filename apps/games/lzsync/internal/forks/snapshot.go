@@ -36,7 +36,7 @@ type ClassSnapshot struct {
 
 // StructureSnapshot 一次 (fork, diskVersion) 的完整结构档案。
 // SourcePath 记录采集时的来源库绝对路径：IdentifyCached 降级链第 ③ 段
-//（开库失败且文件名不可推断时）按它反查档案，取回 (ForkID, DiskVersion)。
+// （开库失败且文件名不可推断时）按它反查档案，取回 (ForkID, DiskVersion)。
 type StructureSnapshot struct {
 	ForkID      string
 	DiskVersion uint64

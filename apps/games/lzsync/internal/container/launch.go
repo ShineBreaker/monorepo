@@ -22,7 +22,7 @@ import (
 
 // OpenerCommand 返回指定平台的系统默认打开命令（纯函数，供测试与
 // OpenWithDefaultApp 复用）。Windows 走 rundll32 的文件关联协议处理器
-//（等价资源管理器双击），macOS 走 open，其余按 XDG 桌面约定走 xdg-open。
+// （等价资源管理器双击），macOS 走 open，其余按 XDG 桌面约定走 xdg-open。
 func OpenerCommand(goos string) []string {
 	switch goos {
 	case "windows":

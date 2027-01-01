@@ -217,7 +217,8 @@ func readCollectionOr(t *testing.T, r *realmc.Realm, name string) hub.Collection
 	return c
 }
 
-func equalUnordered(a, b []string) bool {	sa := append([]string(nil), a...)
+func equalUnordered(a, b []string) bool {
+	sa := append([]string(nil), a...)
 	sb := append([]string(nil), b...)
 	sort.Strings(sa)
 	sort.Strings(sb)
@@ -448,7 +449,8 @@ func TestHoldRealmHelper(t *testing.T) {
 }
 
 // waitOutput 从管道读直到包含标记或超时。
-func waitOutput(t *testing.T, r io.Reader, marker string, timeout time.Duration) bool {	t.Helper()
+func waitOutput(t *testing.T, r io.Reader, marker string, timeout time.Duration) bool {
+	t.Helper()
 	done := make(chan bool, 1)
 	go func() {
 		buf := make([]byte, 4096)

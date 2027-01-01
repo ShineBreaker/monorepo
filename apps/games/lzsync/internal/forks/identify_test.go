@@ -43,9 +43,9 @@ func TestMatchFingerprint(t *testing.T) {
 			want: "ez2lazer",
 		},
 		{
-			name:    "Ez专有列指纹命中",
-			view:    view(52, officialClasses, map[string][]string{"Score": {"JudgeMode", "TotalScore"}}),
-			want:    "ez2lazer",
+			name: "Ez专有列指纹命中",
+			view: view(52, officialClasses, map[string][]string{"Score": {"JudgeMode", "TotalScore"}}),
+			want: "ez2lazer",
 		},
 		{
 			name: "Ez编码版本即身份(无指纹)",
@@ -60,58 +60,58 @@ func TestMatchFingerprint(t *testing.T) {
 		{
 			// Profile 钉死当前修订（52012）；任一 Ez 修订号（过去的 52011、
 			// 将来的 52013）无指纹时都凭编码认身份，不随 Profile 抬版而失认。
-			name:    "Ez未来修订号凭编码仍认身份(无指纹)",
-			view:    view(52013, officialClasses, nil), dirName: "任意目录",
-			want:    "ez2lazer",
+			name: "Ez未来修订号凭编码仍认身份(无指纹)",
+			view: view(52013, officialClasses, nil), dirName: "任意目录",
+			want: "ez2lazer",
 		},
 		{
-			name:    "裸52版本不是Ez编码(无指纹、任意目录)",
-			view:    view(52, officialClasses, nil), dirName: "任意目录",
-			want:    "",
-		},
-		{
-			name:    "v51+deltalazer目录=delta",
-			view:    view(51, officialClasses, nil), dirName: "deltalazer",
-			want: "delta",
-		},
-		{
-			name:    "v51+development变体=delta",
-			view:    view(51, officialClasses, nil), dirName: "deltalazer-development",
-			want: "delta",
-		},
-		{
-			name:    "v51+osu目录=不识别(可能是历史官方库)",
-			view:    view(51, officialClasses, nil), dirName: "osu",
+			name: "裸52版本不是Ez编码(无指纹、任意目录)",
+			view: view(52, officialClasses, nil), dirName: "任意目录",
 			want: "",
 		},
 		{
-			name:    "v52+osu目录=lazer",
-			view:    view(52, officialClasses, nil), dirName: "osu",
+			name: "v51+deltalazer目录=delta",
+			view: view(51, officialClasses, nil), dirName: "deltalazer",
+			want: "delta",
+		},
+		{
+			name: "v51+development变体=delta",
+			view: view(51, officialClasses, nil), dirName: "deltalazer-development",
+			want: "delta",
+		},
+		{
+			name: "v51+osu目录=不识别(可能是历史官方库)",
+			view: view(51, officialClasses, nil), dirName: "osu",
+			want: "",
+		},
+		{
+			name: "v52+osu目录=lazer",
+			view: view(52, officialClasses, nil), dirName: "osu",
 			want: "lazer",
 		},
 		{
-			name:    "v52+g0v0目录=g0v0(结构全等靠目录消歧)",
-			view:    view(52, officialClasses, nil), dirName: "g0v0",
+			name: "v52+g0v0目录=g0v0(结构全等靠目录消歧)",
+			view: view(52, officialClasses, nil), dirName: "g0v0",
 			want: "g0v0",
 		},
 		{
-			name:    "v52+development变体=lazer",
-			view:    view(52, officialClasses, nil), dirName: "osu-development",
+			name: "v52+development变体=lazer",
+			view: view(52, officialClasses, nil), dirName: "osu-development",
 			want: "lazer",
 		},
 		{
-			name:    "v52+陌生目录=不识别(lazer/g0v0歧义)",
-			view:    view(52, officialClasses, nil), dirName: "my-custom-dir",
+			name: "v52+陌生目录=不识别(lazer/g0v0歧义)",
+			view: view(52, officialClasses, nil), dirName: "my-custom-dir",
 			want: "",
 		},
 		{
-			name:    "未知版本=不识别",
-			view:    view(49, officialClasses, nil), dirName: "osu",
+			name: "未知版本=不识别",
+			view: view(49, officialClasses, nil), dirName: "osu",
 			want: "",
 		},
 		{
-			name:    "未来官方版本=不识别",
-			view:    view(53, officialClasses, nil), dirName: "osu",
+			name: "未来官方版本=不识别",
+			view: view(53, officialClasses, nil), dirName: "osu",
 			want: "",
 		},
 	}

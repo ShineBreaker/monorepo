@@ -942,12 +942,12 @@ func TestDedupeSnapshotFirstWins(t *testing.T) {
 		t.Errorf("模组预设去重后 = %d，期望 1（首行 p1）", got)
 	}
 	for kind, want := range map[string]int{
-		"重复收藏夹名行丢弃（首个生效）":   1,
-		"重复键位行丢弃（首个生效）":     1,
+		"重复收藏夹名行丢弃（首个生效）":  1,
+		"重复键位行丢弃（首个生效）":    1,
 		"重复规则集设置行丢弃（首个生效）": 1,
 		"重复模组预设行丢弃（首个生效）":  1,
-		"重复皮肤行丢弃（首个生效）":     1,
-		"重复成绩行丢弃（首个生效）":     1,
+		"重复皮肤行丢弃（首个生效）":    1,
+		"重复成绩行丢弃（首个生效）":    1,
 	} {
 		if got := skips[kind]; got != want {
 			t.Errorf("skips[%q] = %d，期望 %d", kind, got, want)

@@ -190,7 +190,7 @@ CREATE TABLE IF NOT EXISTS mod_preset(
 //
 // 判定单位 = (fork_id, kind, identity, member)：
 //   - member 仅收藏夹逐成员判定使用（成员 = BeatmapMD5Hashes 单元素）；
-//     其他 kind 恒 ''；
+//     其他 kind 恒 ”；
 //   - kind 除实体类外含伪 kind "game_ini"（白名单键逐键判定，§0.3 表）；
 //   - value = 同步值指纹（谱面集 = 持有版本内容哈希、设置 = Value、键位 =
 //     该 action 的 KeyCombination 集合 JSON、收藏成员 = "0"/"1"、ini = 键

@@ -214,7 +214,7 @@ func TestLegacyCollectionMergeKeepsOthers(t *testing.T) {
 	stableDir := t.TempDir()
 	// 既有 collection.db 含另一条收藏（保留验证）+ 同名旧成员（替换验证）。
 	old := legacydb.CollectionDB{
-		Version:     20260924,
+		Version: 20260924,
 		Collections: []legacydb.Collection{
 			{Name: "keep-me", BeatmapMD5s: []string{"11"}},
 			{Name: "favourites", BeatmapMD5s: []string{"old1", "old2"}},

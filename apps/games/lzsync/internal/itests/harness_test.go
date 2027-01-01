@@ -3,7 +3,7 @@
 // 拦截与备份）与收仓四步失败注入（HB4）。链路全部走真实编排层
 // （collect.Runner / deploy.Runner / hub 对账），fixture 造库、realmc 动态
 // 会话做游戏侧现场注入（软删/物理删）。librealm 缺失时显式 SKIP
-//（§8.1 补充门：不得静默绿）。
+// （§8.1 补充门：不得静默绿）。
 package itests
 
 import (

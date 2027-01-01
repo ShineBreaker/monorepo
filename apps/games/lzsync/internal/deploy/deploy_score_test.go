@@ -719,7 +719,7 @@ func TestDeployScoreSoftDeleteGuard(t *testing.T) {
 	refB, err := fixture.Build(ctx, fixture.Spec{
 		ForkID: fixture.ForkLazer, SchemaVersion: fixture.VersionLazer,
 		DataDir: t.TempDir(),
-		Seed:   fixture.Seed{BeatmapSets: []hub.BeatmapSet{set}, Files: setFiles},
+		Seed:    fixture.Seed{BeatmapSets: []hub.BeatmapSet{set}, Files: setFiles},
 	})
 	if err != nil {
 		t.Fatalf("fixture.Build(B): %v", err)

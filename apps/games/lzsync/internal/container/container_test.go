@@ -129,7 +129,7 @@ func TestWriteOSZRejectsFilesWithoutDifficultyEntry(t *testing.T) {
 
 func TestWriteOSZRejectsTamperedBlob(t *testing.T) {
 	set, files := seedSet()
-	h := set.Files[2].Hash // audio.mp3
+	h := set.Files[2].Hash        // audio.mp3
 	files[h] = []byte("tampered") // 字节与哈希不符
 	var buf bytes.Buffer
 	err := WriteOSZ(&buf, set, memSource(files))

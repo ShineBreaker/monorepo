@@ -372,8 +372,8 @@ func projectSkin(rd *reader, obj unsafe.Pointer, snap *hub.Snapshot, count func(
 // LegacyTotalScore/PP）。
 //
 // §0.2-B1 收全：fork 专有规则集（OwnRulesets）、市场行（D8）、判定档
-//（R7）成绩一律入 hub；市场 OnlineID 与判定列原样带进 DTO
-//（RulesetOnlineID/JudgeMode/HealthMode），是否可导出在出口全局交集判定。
+// （R7）成绩一律入 hub；市场 OnlineID 与判定列原样带进 DTO
+// （RulesetOnlineID/JudgeMode/HealthMode），是否可导出在出口全局交集判定。
 func projectScore(rd *reader, obj unsafe.Pointer, snap *hub.Snapshot, count func(string),
 	judgeCols []string) error {
 	const cls = "Score"

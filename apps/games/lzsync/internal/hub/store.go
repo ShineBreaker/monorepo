@@ -406,14 +406,14 @@ FROM beatmap_set WHERE superseded_by IS NULL ORDER BY content_hash`)
 
 // ForkPresenceEntry 单行 presence 投影（数据浏览 x/y 聚合的数据源）。
 type ForkPresenceEntry struct {
-	ForkID     string
-	Kind       EntityKind
-	ContentKey string
+	ForkID      string
+	Kind        EntityKind
+	ContentKey  string
 	CollectedAt int64 // Unix 毫秒
 }
 
 // PresencePayloads 返回某 (kind, contentKey) 在各端的 presence 投影载荷
-//（fork → local_values JSON）。供 deploy 的 B7 同域本地字段取数（§0.2
+// （fork → local_values JSON）。供 deploy 的 B7 同域本地字段取数（§0.2
 // B7：新建行取同 ServerRealm 来源端的值）——只查单键，不全量拉 kind。
 func (s *Store) PresencePayloads(ctx context.Context, kind EntityKind, contentKey string) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx,

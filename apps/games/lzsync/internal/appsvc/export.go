@@ -34,7 +34,7 @@ func newRealExport(deps Deps, reg *registry) *realExport {
 }
 
 // ExportContainers 生成容器到临时目录并逐个拉起。生成阶段失败走 error
-//（坏数据宁失败不静默）；拉起失败只进 Note——容器已生成，用户可手动导入。
+// （坏数据宁失败不静默）；拉起失败只进 Note——容器已生成，用户可手动导入。
 func (s *realExport) ExportContainers(forkID string, kind hub.EntityKind, contentKeys []string) (ExportResult, error) {
 	if _, ok := s.reg.get(forkID); !ok {
 		return ExportResult{}, fmt.Errorf("appsvc: 目标 fork %q 未注册，请先在库管理页发现或注册", forkID)
@@ -93,7 +93,7 @@ func (s *realExport) exportOne(ctx context.Context, kind hub.EntityKind, key, di
 		return "", fmt.Errorf("appsvc: 建容器文件 %s: %w", path, err)
 	}
 	if err := write(f, openBlob); err != nil {
-		f.Close() //nolint:errcheck // 只读句柄失败无副作用
+		f.Close()       //nolint:errcheck // 只读句柄失败无副作用
 		os.Remove(path) //nolint:errcheck // 清理自己刚建的半成品
 		return "", fmt.Errorf("appsvc: 生成容器失败: %w", err)
 	}

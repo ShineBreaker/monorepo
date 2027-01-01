@@ -176,7 +176,7 @@ func TestBuildPlanGimmickNilFiles(t *testing.T) {
 }
 
 // TestBuildPlanGimmickMissingBlob 数据边界：仓内缺 .osu 副本 → 检测跳过
-//（无法检测 ≠ 无 gimmick），预演不报错不告警（缺文件的集在投放期
+// （无法检测 ≠ 无 gimmick），预演不报错不告警（缺文件的集在投放期
 // CopyMissing 自然失败并给全链错误）。
 func TestBuildPlanGimmickMissingBlob(t *testing.T) {
 	mustLib(t)
@@ -232,7 +232,6 @@ func TestOsuGimmickSectionScan(t *testing.T) {
 		t.Error("空路径（非规范哈希）应报错")
 	}
 }
-
 
 // TestGimmickSectionHeadersFromProfiles R6 名单数据化验收：专有 section
 // 头来自 ForkProfile 数据面（delta 的两个头在列），内核不再硬编码 fork

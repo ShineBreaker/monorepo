@@ -186,6 +186,7 @@ var lockedIniKeys = []string{"Token", "Username", "ReleaseStream"}
 //     delta 库成绩里出现、而 shared 集没有的官方 osu! 专属 mod——TC
 //     （Traceable）、TR、GR（Grow；Ez mania 同名 mod 亦合法）。osu!
 //     专属集摘录未展开的其余成员（如 SO/TP/WG/DF）无证据，暂不列入。
+//
 // 名录外 = 整条拒绝（宁拒勿杀，§5.4）：Ez 专有 mod（LAsMods 等）由此
 // 拦在官方端之外。Ez 独有 acronym 集合仍未取样（Ez 真机库成绩为 0 行）。
 var officialModAcronyms = []string{

@@ -169,13 +169,13 @@ func cloneCounts(m map[string]int) map[string]int {
 const dirStatsCacheThreshold = 256 // 小于此文件数的目录始终实时扫描（测试夹具 0 延迟）
 
 type dirStatEntry struct {
-	Size     int64 `json:"size"`
-	Count    int   `json:"count"`
-	CopyMode bool  `json:"copy_mode"`
-	DirMtime int64 `json:"dir_mtime"`
+	Size     int64  `json:"size"`
+	Count    int    `json:"count"`
+	CopyMode bool   `json:"copy_mode"`
+	DirMtime int64  `json:"dir_mtime"`
 	DBPath   string `json:"db_path"`
-	DBSize   int64 `json:"db_size"`
-	DBMtime  int64 `json:"db_mtime"`
+	DBSize   int64  `json:"db_size"`
+	DBMtime  int64  `json:"db_mtime"`
 }
 
 type dirStatsCache struct {

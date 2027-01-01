@@ -2,7 +2,7 @@
 // hub canonical payload + 内容寻址仓实体生成官方兼容容器（.osz/.osk/.osr），
 // 配套系统默认打开方式的客户端拉起（lazer 启动参数导入，go-realm-options
 // §5-1）。不碰任何 .realm——读不了库内现状是该路线的已知能力天花板
-//（go-realm-options §5），仅在无法部署 native 库或只需推送谱面/皮肤/
+// （go-realm-options §5），仅在无法部署 native 库或只需推送谱面/皮肤/
 // 成绩时使用（design.md §7-M3-5）。
 //
 // 分层：与 collect/deploy 同级的只读编排（hub DTO + filestore 字节 →
@@ -36,7 +36,7 @@ const (
 // set.Files.Filename 布局于 zip 根（收集链保证难度 .osu 以
 // 「难度名.osu」的 NamedFile 在场，collect/project.go readNamedFiles）。
 // 每个难度的实体必须在 Files 中可寻——缺任一难度的 .osu 即坏容器
-//（导入器按 .osu 解析难度），明确失败而非静默残缺。
+// （导入器按 .osu 解析难度），明确失败而非静默残缺。
 func WriteOSZ(w io.Writer, set hub.BeatmapSet, open BlobSource) error {
 	byHash, err := layoutCheck(set.Files)
 	if err != nil {
@@ -52,7 +52,7 @@ func WriteOSZ(w io.Writer, set hub.BeatmapSet, open BlobSource) error {
 }
 
 // WriteOSK 把皮肤写成官方兼容 .osk：文件按 skin.Files.Filename 布局
-//（skin.ini 即布局的一员，内容不做任何改写——文件字节是哈希体系的根，
+// （skin.ini 即布局的一员，内容不做任何改写——文件字节是哈希体系的根，
 // design.md §1「不做」清单）。
 func WriteOSK(w io.Writer, skin hub.Skin, open BlobSource) error {
 	if len(skin.Files) == 0 {

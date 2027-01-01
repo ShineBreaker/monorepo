@@ -2,7 +2,7 @@
 // Storage == forks.StorageLegacy 分派到本文件（gameini.go 的「文件级原子
 // 写独立编排」先例——stable 无 realm 事务，约束平移：S2 = collection.db
 // 写前备份；S9 = 临时产物→回读自检→rename 原子替换；S6 对偶 = 链接先行
-//（Songs/ 文件先落，osu!.db 行由游戏启动导入时自建——LZSync 永不写
+// （Songs/ 文件先落，osu!.db 行由游戏启动导入时自建——LZSync 永不写
 // osu!.db，stable-legacy §5）。占用防线：进程守卫（osu!.exe）+ S9 原子
 // 替换（即使竞态旧文件也一字不损）。
 package deploy
@@ -26,7 +26,7 @@ import (
 )
 
 // deployLegacy 是 stable 端投放编排：谱面集 = Songs/ 下链接目录落地
-//（EnsureLinked，字节在仓、游戏侧链接持有——与收集回链同一形态）；
+// （EnsureLinked，字节在仓、游戏侧链接持有——与收集回链同一形态）；
 // 收藏 = collection.db 整文件合并重写。skin 面随 P4 接入；其余 kind 计数
 // 跳过（stable 不同步成绩/键位/设置，§0 板块交集自然排除）。
 func (r *Runner) deployLegacy(ctx context.Context, plan Plan, prog ProgressFunc) (Report, error) {
@@ -517,7 +517,7 @@ func (r *Runner) loadLegacySetPayload(ctx context.Context, item PlanItem) (hub.B
 }
 
 // legacySetDifficultyHashes 读 Songs/ 集目录内全部 .osu 的 SHA-256 集合
-//（目录存在且含 .osu 才返回 ok；与收集侧难度 Hash 同键）。
+// （目录存在且含 .osu 才返回 ok；与收集侧难度 Hash 同键）。
 func legacySetDifficultyHashes(dir string) (map[string]bool, bool) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -576,7 +576,7 @@ func legacySetDirName(bs hub.BeatmapSet) string {
 }
 
 // sanitizeDirComponent 移除 Windows 保留字符与控制符并折叠空白
-//（wine 写 NTFS/FAT 名与游戏读取两侧安全）。
+// （wine 写 NTFS/FAT 名与游戏读取两侧安全）。
 func sanitizeDirComponent(s string) string {
 	const illegal = `\/:*?"<>|`
 	var b strings.Builder

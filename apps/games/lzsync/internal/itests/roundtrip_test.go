@@ -154,7 +154,7 @@ func TestCollectionFullChainRoundtrip(t *testing.T) {
 
 // TestCollectionTombstoneRestoreFullChain 恢复组全链（HB2/§5.4）：
 // 投放落地 → 游戏侧删除收藏夹 → 再收集生成 tombstone → 默认计划排除
-//（「恢复（已删除）」默认不勾选）→ 显式勾选投放 → 复活且 tombstone 同步清除。
+// （「恢复（已删除）」默认不勾选）→ 显式勾选投放 → 复活且 tombstone 同步清除。
 func TestCollectionTombstoneRestoreFullChain(t *testing.T) {
 	lib := mustLib(t)
 	ctx := context.Background()

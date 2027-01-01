@@ -130,7 +130,7 @@ func assertIntact(t *testing.T, path, wantContent string) {
 
 // TestAdoptSingleFileFailure 单文件失败：首文件收仓成功、次文件（父目录
 // 只读 → 步骤③ 临时名建链失败）计入 Failed，原文件完好原位；仓内无半成品
-//（次文件的完整副本按 HB4 语义保留——非半成品）。
+// （次文件的完整副本按 HB4 语义保留——非半成品）。
 func TestAdoptSingleFileFailure(t *testing.T) {
 	skipIfRoot(t)
 	skipIfWindows(t)

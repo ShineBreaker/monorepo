@@ -145,9 +145,9 @@ func (d *Document) Append(key, value string) {
 		section = d.lines[n-1].Section
 	}
 	d.lines = append(d.lines, Line{
-		Raw:       key + " = " + value,
-		Section:   section,
-		Key:       key,
+		Raw:        key + " = " + value,
+		Section:    section,
+		Key:        key,
 		valueStart: len(key) + 3,
 		valueEnd:   len(key) + 3 + len(value),
 	})

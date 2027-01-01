@@ -85,7 +85,6 @@ func TestCollectGameIniDeltaOwnExcluded(t *testing.T) {
 	}
 }
 
-
 func TestCollectGameIniUnknownForkRejected(t *testing.T) {
 	// 未注册 fork 的零值 Profile 使 CollectableKeys 排除面全空——红灯
 	// 键会原样入快照（S10 违反）；收集以 Profile 命中为前提，拒绝而非

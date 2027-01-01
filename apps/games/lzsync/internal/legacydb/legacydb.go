@@ -50,40 +50,40 @@ type TimingPoint struct {
 
 // BeatmapEntry 是单个难度的索引行（stable-legacy §1.3，字段名随原文档）。
 type BeatmapEntry struct {
-	Artist, ArtistUnicode       string
-	Title, TitleUnicode         string
-	Creator, DifficultyName     string
-	AudioFilename               string
-	MD5Hash                     string // 谱面 MD5 = .osu 文件 MD5（跨端对齐锚点，stable-legacy §4）
-	OsuFilename                 string
-	Status                      int    // Ranked 状态 0..7；0=未知（离线下载未提交）
-	CircleCount, SliderCount, SpinnerCount int
-	LastModified                time.Time
-	AR, CS, HP, OD              float32
-	SliderVelocity              float64
-	StarRatings                 [4][]StarRating // osu!/taiko/catch/mania（v<20140609 恒空）
-	DrainTimeSec, TotalTimeMs, PreviewTimeMs   int
-	TimingPoints                []TimingPoint
-	DifficultyID, BeatmapID, ThreadID          int
-	Grades                      [4]int
-	LocalOffset                 int16
-	StackLeniency               float32
-	Mode                        int // 0=osu! 1=taiko 2=catch 3=mania
-	Source, Tags                string
-	OnlineOffset                int16
-	Font                        string
-	Unplayed                    bool
-	LastPlayed                  time.Time
-	IsOsz2                      bool
-	FolderName                  string // 相对 Songs/ 的目录名（含 <setID> 前缀）
-	LastChecked                 time.Time
-	IgnoreSound, IgnoreSkin     bool
-	DisableStoryboard           bool
-	DisableVideo                bool
-	VisualOverride              bool
-	UnknownShort                uint16 // 仅 v<20140609（stable-legacy §1.3）
-	UnknownInt                  uint32 // 文档「最后修改时间(?)」，语义未确证
-	ManiaScrollSpeed            int
+	Artist, ArtistUnicode                    string
+	Title, TitleUnicode                      string
+	Creator, DifficultyName                  string
+	AudioFilename                            string
+	MD5Hash                                  string // 谱面 MD5 = .osu 文件 MD5（跨端对齐锚点，stable-legacy §4）
+	OsuFilename                              string
+	Status                                   int // Ranked 状态 0..7；0=未知（离线下载未提交）
+	CircleCount, SliderCount, SpinnerCount   int
+	LastModified                             time.Time
+	AR, CS, HP, OD                           float32
+	SliderVelocity                           float64
+	StarRatings                              [4][]StarRating // osu!/taiko/catch/mania（v<20140609 恒空）
+	DrainTimeSec, TotalTimeMs, PreviewTimeMs int
+	TimingPoints                             []TimingPoint
+	DifficultyID, BeatmapID, ThreadID        int
+	Grades                                   [4]int
+	LocalOffset                              int16
+	StackLeniency                            float32
+	Mode                                     int // 0=osu! 1=taiko 2=catch 3=mania
+	Source, Tags                             string
+	OnlineOffset                             int16
+	Font                                     string
+	Unplayed                                 bool
+	LastPlayed                               time.Time
+	IsOsz2                                   bool
+	FolderName                               string // 相对 Songs/ 的目录名（含 <setID> 前缀）
+	LastChecked                              time.Time
+	IgnoreSound, IgnoreSkin                  bool
+	DisableStoryboard                        bool
+	DisableVideo                             bool
+	VisualOverride                           bool
+	UnknownShort                             uint16 // 仅 v<20140609（stable-legacy §1.3）
+	UnknownInt                               uint32 // 文档「最后修改时间(?)」，语义未确证
+	ManiaScrollSpeed                         int
 }
 
 // CollectionDB 是 collection.db 的完整投影（stable-legacy §2）。

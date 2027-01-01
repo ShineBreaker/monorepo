@@ -49,7 +49,7 @@ type structureView struct {
 // P-3 的平台数据根解析由调用方完成并传入）。Ez 侧识别 client_<v>.realm
 // 版本化主库（旧号文件是前驱链遗留，fork-ez2lazer §2.2）。目录身份来自
 // DataDirName（release 与 -development 变体都认）；版本按降级链尽力探测
-//（开库失败时非 Ez 端呈 unknown-running，Ez 端可退到文件名推断）。
+// （开库失败时非 Ez 端呈 unknown-running，Ez 端可退到文件名推断）。
 // 数据根不存在视为「没装任何 fork」返回空集，不是错误。
 func Discover(dataRoot string) ([]LibraryRef, error) {
 	entries, err := os.ReadDir(dataRoot)
@@ -132,7 +132,7 @@ func Identify(realmPath string) (LibraryRef, error) {
 // 失败，go-realm-options §1.3-7）→ ② 文件名推断（仅 Ez 版本化文件名可退，
 // ezrealmsync-design §3.1-3）→ ③ 结构档案缓存（snaps 按 SourcePath 反查
 // 上次采集记录的 (fork, diskVersion)；snaps 为 nil 时跳过本段）→ ④ 未知
-//（运行中）。native 库不可用（P-2 降级模式）时开库段整体跳过、不报错。
+// （运行中）。native 库不可用（P-2 降级模式）时开库段整体跳过、不报错。
 func IdentifyCached(realmPath string, snaps *SnapshotStore) (LibraryRef, error) {
 	dir := filepath.Dir(realmPath)
 
@@ -211,9 +211,9 @@ func profileByDirName(name string) (ForkProfile, bool) {
 }
 
 // locateRealm 在数据目录内定位库文件。非 Ez 端按 RealmFilePat 字面名
-//（client.realm）；Ez 端取版本化 client_<v>.realm 中版本最大者——Ez 客户端
-//（含 release）打开的总是其当前版本号文件，旧号是前驱搜索链遗留
-//（client_52010 → … → client_52 → client_51011 → … → client.realm，
+// （client.realm）；Ez 端取版本化 client_<v>.realm 中版本最大者——Ez 客户端
+// （含 release）打开的总是其当前版本号文件，旧号是前驱搜索链遗留
+// （client_52010 → … → client_52 → client_51011 → … → client.realm，
 // fork-ez2lazer §2.2）；无版本化文件时回退链尾 client.realm。
 func locateRealm(dir string, p ForkProfile) (string, bool) {
 	if p.ID == "ez2lazer" {

@@ -18,7 +18,7 @@ import (
 )
 
 // settingsSourceSeed 源座种子（ez2lazer）：SettingsSeed + bms Ruleset 行
-//（bms 预设/设置/键位行随 SettingsSeed 装配，ExtraRulesets 先例）。
+// （bms 预设/设置/键位行随 SettingsSeed 装配，ExtraRulesets 先例）。
 func settingsSourceSeed(t *testing.T) fixture.Seed {
 	t.Helper()
 	seed, err := fixture.SettingsSeed()

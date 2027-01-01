@@ -152,10 +152,10 @@ func TestDeploySettingsFullChain(t *testing.T) {
 	defer ro.Close()
 	// 键位：全键段形态（null/null、bms/null、bms/4、bms/7）逐一读回。
 	wantKB := map[string]string{
-		hub.KeyBindingContentKey(nil, nil, 100, "Ctrl,Shift+Z"):          "Ctrl,Shift+Z",
-		hub.KeyBindingContentKey(&bmsName, nil, 3, "Space"):              "Space",
-		hub.KeyBindingContentKey(&bmsName, &mania4, 12, "F"):             "F",
-		hub.KeyBindingContentKey(&bmsName, &mania7, 12, "D,F,J,K"):       "D,F,J,K",
+		hub.KeyBindingContentKey(nil, nil, 100, "Ctrl,Shift+Z"):    "Ctrl,Shift+Z",
+		hub.KeyBindingContentKey(&bmsName, nil, 3, "Space"):        "Space",
+		hub.KeyBindingContentKey(&bmsName, &mania4, 12, "F"):       "F",
+		hub.KeyBindingContentKey(&bmsName, &mania7, 12, "D,F,J,K"): "D,F,J,K",
 	}
 	rd.eachKeyBinding(func(kb hub.KeyBinding) bool {
 		want, ok := wantKB[hub.KeyBindingContentKey(kb.RulesetName, kb.Variant, kb.ActionInt, kb.KeyCombination)]
@@ -322,7 +322,7 @@ func TestDeployKeyBindingActionDomainFilter(t *testing.T) {
 	applySettingsSnap(t, h, hub.Snapshot{
 		ForkID: "lazer", CollectedAt: t0,
 		KeyBindings: []hub.KeyBinding{
-			{ID: "44444444-0001-0000-0000-000000000001", ActionInt: 98, KeyCombination: "A"}, // delta 全局域内边界
+			{ID: "44444444-0001-0000-0000-000000000001", ActionInt: 98, KeyCombination: "A"},  // delta 全局域内边界
 			{ID: "44444444-0002-0000-0000-000000000002", ActionInt: 100, KeyCombination: "B"}, // 官方新增，delta 越域 → 跳
 			{ID: "44444444-0003-0000-0000-000000000003", RulesetName: &osuName,
 				ActionInt: 2, KeyCombination: "C"}, // 规则集域内 → 落
@@ -460,7 +460,6 @@ func TestSplitKindBatchesSettingsOrder(t *testing.T) {
 		t.Errorf("501 键位批数 = %d，期望 2", got)
 	}
 }
-
 
 // newSettingsReader 覆盖目标库只读读回的设置类三类断言面（collect 投影的
 // deploy 侧内联形态——往返逐字段断言的读回端）。

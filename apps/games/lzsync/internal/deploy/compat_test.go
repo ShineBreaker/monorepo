@@ -194,7 +194,7 @@ func TestDeployExternalSetGuard(t *testing.T) {
 }
 
 // TestDeployS8CrossRealmG0v0Bidirectional S8 跨服务器 OnlineID 双向
-//（g0v0 ServerRealm=g0v0.top vs 官方系 ppy，§4.4）：
+// （g0v0 ServerRealm=g0v0.top vs 官方系 ppy，§4.4）：
 //   - 官方 → g0v0 异域：新行 OnlineID 置 -1（不对拷官方服务器标识）；
 //   - g0v0 目标已有同键本地行（OnlineID=99001 服务器回填）：异域更新
 //     不触碰该列（保目标本地标识），其余白名单列照常 canonical 覆盖；

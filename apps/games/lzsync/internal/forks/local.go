@@ -20,13 +20,13 @@ var LocalFields = map[string]map[string]bool{
 		"Protected": true, // 用户标记的防清理位，按端独立
 	},
 	"Beatmap": {
-		"Status":            true, // StatusInt 同上
-		"StarRating":        true, // 难度星级：端内重算/上游刷新派生
-		"LastPlayed":        true, // 游玩史
-		"Hidden":            true, // 用户隐藏标记
-		"EditorTimestamp":   true, // 编辑器时间戳：端内编辑产物
-		"LastLocalUpdate":   true, // 端内更新时刻
-		"LastOnlineUpdate":  true, // 上游刷新时刻
+		"Status":           true, // StatusInt 同上
+		"StarRating":       true, // 难度星级：端内重算/上游刷新派生
+		"LastPlayed":       true, // 游玩史
+		"Hidden":           true, // 用户隐藏标记
+		"EditorTimestamp":  true, // 编辑器时间戳：端内编辑产物
+		"LastLocalUpdate":  true, // 端内更新时刻
+		"LastOnlineUpdate": true, // 上游刷新时刻
 	},
 	"BeatmapUserSettings": {
 		"Offset": true, // 端内偏移校准

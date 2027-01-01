@@ -395,7 +395,7 @@ func (r *Realm) ReleaseObject(obj unsafe.Pointer) {
 // ForEach 在已开启的读/写事务内遍历 class 全部行，对每行调用 fn。
 // obj 句柄仅在本次回调内有效（回调返回即释放，不得跨回调保存）。
 // fn 返回非 nil 错误立即中止遍历并原样上抛；行数为零是合法路径
-//（fn 不被调用）。收集投影的全表枚举依赖此原语（design §3.2 步骤②）。
+// （fn 不被调用）。收集投影的全表枚举依赖此原语（design §3.2 步骤②）。
 func (r *Realm) ForEach(classKey uint32, fn func(obj unsafe.Pointer) error) error {
 	results := r.lib.realmObjectFindAll(r.h, classKey)
 	if results == nil {

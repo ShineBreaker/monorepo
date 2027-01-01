@@ -298,7 +298,7 @@ func legacyProject(root string, store *filestore.Store, prog ProgressFunc) (hub.
 		if cdb, perr := legacydb.ParseCollectionDB(data); perr == nil {
 			for _, c := range cdb.Collections {
 				snap.Collections = append(snap.Collections, hub.Collection{
-					Name:            c.Name,
+					Name:             c.Name,
 					BeatmapMD5Hashes: c.BeatmapMD5s,
 				})
 			}
@@ -483,7 +483,7 @@ func projectLegacySet(dir string, dbRows []legacydb.BeatmapEntry, store *filesto
 }
 
 // projectLegacySkin 投影单个 Skins/ 皮肤目录。内容键 = 规范化目录哈希
-//（全部文件按相对路径排序，每项 "relpath\n"+文件 SHA-256 拼接后整体
+// （全部文件按相对路径排序，每项 "relpath\n"+文件 SHA-256 拼接后整体
 // SHA-256）——与 lazer 的 .ini+.json 哈希不同构，stable 皮肤作为该端
 // 变体自有其键（B2 各端分别存；跨端配对走 Name 弱键，stable-legacy §4）。
 func projectLegacySkin(dir, name string, store *filestore.Store, count func(string)) *hub.Skin {
@@ -625,7 +625,7 @@ type osuMeta struct {
 }
 
 // legacyRulesetName 把 stable 模式数字映射为 lazer 的 ShortName
-//（hub 端值域 osu/taiko/fruits/mania，与本机 lazer 真库实测一致）。
+// （hub 端值域 osu/taiko/fruits/mania，与本机 lazer 真库实测一致）。
 func legacyRulesetName(mode int) string {
 	switch mode {
 	case 1:
@@ -677,7 +677,7 @@ func legacyDirSetID(dirName string) int64 {
 // isRegularOrLink 判定目录项是否为实体文件：常规文件或符号链接。stable
 // 端收集/投放采用链接形态持有字节（回链后 Songs//Skins/ 内均为链接），
 // DirEntry.Type() 是链接自身的类型位、不含 IsRegular——链接必须显式放行
-//（读侧 os.ReadFile 跟随链接取内容，语义等价）。
+// （读侧 os.ReadFile 跟随链接取内容，语义等价）。
 func isRegularOrLink(t fs.FileMode) bool {
 	return t.IsRegular() || t&os.ModeSymlink != 0
 }

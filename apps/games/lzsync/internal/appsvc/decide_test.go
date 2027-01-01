@@ -1413,7 +1413,7 @@ func TestAssembleScoreAnchoredOnHiddenDifficultyIsSkipped(t *testing.T) {
 
 // TestAssembleWeakKeyGapFillNeedsConfirm B5（§0.3 谱面集补充）：弱键疑似
 // 配对用户确认前，缺席目标的自动补缺同样受门控——列入待处理，不 create
-//（否则与持有另一版本的端造出同谱面双版本）。确认（evidence 置位）后
+// （否则与持有另一版本的端造出同谱面双版本）。确认（evidence 置位）后
 // 补缺照常；否决分裂单位（"set:<hash>"）是用户处置后的独立补缺，不受门控。
 func TestAssembleWeakKeyGapFillNeedsConfirm(t *testing.T) {
 	assembled := func(evidence bool) (*decideOutcome, []deploy.PlanItem) {
