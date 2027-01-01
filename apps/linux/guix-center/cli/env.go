@@ -19,6 +19,7 @@ import (
 	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/cmdline"
 	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/priv"
 )
 
 // 命令行专用的哨兵：退出码的分派读它们。
@@ -39,9 +40,11 @@ type env struct {
 }
 
 // openApp 打开仓库的命令行侧 App：作业输出流进终端，代理与 git
-// 环境进非特权作业，密码经终端问答。打开失败是作业级失败（1）。
+// 环境进非特权作业，特权经 sudo 提权、密码在终端问答。打开失败是作业级失败（1）。
 func (e *env) openApp(p cmdline.Parsed) (*app.App, error) {
 	a := app.New()
+	// 命令行默认经 sudo 提权，不跟随设置项去触发桌面 polkit。
+	a.SetElevation(priv.Password)
 	mode := e.treeMode
 	if mode == "" {
 		mode = "auto"
@@ -78,10 +81,7 @@ func (e *env) answerPassword(a *app.App) {
 	if req == nil {
 		return
 	}
-	fmt.Fprintf(e.errOut, "需要密码以运行特权命令: %s\n", strings.Join(req.Argv, " "))
-	if req.Reason != "" {
-		fmt.Fprintf(e.errOut, "（polkit 不可用：%s）\n", req.Reason)
-	}
+	fmt.Fprintf(e.errOut, "需要密码以通过 sudo 运行特权命令: %s\n", strings.Join(req.Argv, " "))
 	password, err := readPassword(e.errOut)
 	if err != nil {
 		fmt.Fprintf(e.errOut, "读密码失败: %v\n", err)

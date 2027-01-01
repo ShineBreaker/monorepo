@@ -281,7 +281,7 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 ### 9.1 主路径：polkit
 
-- 包里带 `guix-center-helper` 与 `io.github.shinebreaker.guixcenter.privileged.policy`（`auth_admin_keep`，`exec.path` 指向助手）。应用执行特权命令时 `pkexec <助手> run <请求文件>`，请求是一个 JSON 临时文件（放在用户的运行时目录，内容只是命令与路径，不含密码）。
+- 包里带 `guix-center-helper` 与 `io.github.shinebreaker.guixcenter.privileged.policy`（`auth_admin_keep`，`exec.path` 指向助手）。图形界面执行特权命令时 `pkexec <助手> run <请求文件>`，请求是一个 JSON 临时文件（放在用户的运行时目录，内容只是命令与路径，不含密码）。
 - 本机 `wheel.rules` 把 wheel 组设为管理员身份，所以密码框要的是用户自己的密码，PAM `polkit-1` 指纹在前。认证代理由桌面提供（本机是 nosdshell 的 quickshell Polkit 模块）。
 - 包必须装进**系统** profile，策略才会被收进 `/etc/polkit-1/actions`。
 
@@ -291,7 +291,7 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 ### 9.2 兜底：应用内密码框 + sudo
 
-`pkexec` 失败且原因是 polkit 不可用（没有认证代理、`polkitd` 未运行、策略未装）时，界面提示「polkit 不可用，改用密码」并弹出应用自己的密码对话框（遮蔽输入，三次机会，说明文字写明将执行的命令）。确认后运行 `sudo -S -p '' -- <助手> run <请求文件>`，密码写在标准输入第一行，用完即清。两条路径走**同一个助手、同一份白名单**，差别只在谁来问密码。**用户取消 polkit 对话框不是兜底触发条件**：取消即 `ErrElevationDenied`，动作就此结束，不再弹密码框。设置项「提权方式」：自动（先 polkit，失败再密码框）、仅 polkit、仅密码框。
+`pkexec` 失败且原因是 polkit 不可用（没有认证代理、`polkitd` 未运行、策略未装）时，界面提示「polkit 不可用，改用密码」并弹出应用自己的密码对话框（遮蔽输入，三次机会，说明文字写明将执行的命令）。确认后运行 `sudo -S -p '' -- <助手> run <请求文件>`，密码写在标准输入第一行，用完即清。两条路径走**同一个助手、同一份白名单**，差别只在谁来问密码。**用户取消 polkit 对话框不是兜底触发条件**：取消即 `ErrElevationDenied`，动作就此结束，不再弹密码框。设置项「提权方式」：自动（先 polkit，失败再密码框）、仅 polkit、仅密码框。命令行不走 polkit：提权方式固定为仅密码框（sudo 路径），不受该设置项影响，密码从 `/dev/tty` 问答，见 §11.6。
 
 并发请求按到达顺序显示。每次答复绑定当前对话框对应的请求，取消作业会解除该作业的等待。
 
@@ -343,7 +343,7 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 **并行频道解析**：多选频道（`update -c` 可重复，GUI 勾选多个）或不选频道的全量更新（`update --guix`、GUI「更新频道」无勾选）都走同一条路径：先用一个 worker 求值 channels 文件枚举浮动频道（`%default-channels` 的隐式 guix 也会列出，固定 commit 的频道跳过）；枚举失败（不可求值的 channels 文件）回退原串行路径。随后每个频道由一个独立的 `guix repl` worker 并行执行 `(guix channels)` 的 `latest-channel-instances`（认证、预取、写入 Guix 仓库缓存），worker 输出 `name commit`；全部成功后把选中的浮动频道钉进合成的临时 channels 文件（多选时其余频道钉在部署基线；隐式 guix 用 `(inherit (car %default-channels))` 加 commit 钉住），再执行一次 `guix pull` 或 `time-machine --channels=… -- describe`。任一频道解析失败即中止，不写锁；并行只做网络解析与预取，Guix 构建与 profile 对齐仍单次执行。
 
-命令行的纪律：部署参数只来自设置（SystemFlags/BuildFlags/HomeFlags，留空的组回落默认值），命令行不加部署参数覆盖旗标；`--dry-run` 与真实运行同一命令构造来源，只打印 argv 并做只读校验；`--ask` 在真正运行前展示将执行的步骤并在 `/dev/tty` 问 y/N，非交互终端读不到答案即中止；特权只经助手白名单，polkit 不可用时密码从 `/dev/tty` 问答（ioctl 关回显），不读 stdin；代理（设置页地址优先，留空跟随环境变量，见 §7.3）与 `GIT_CONFIG_*` 变量只进非特权作业；第一个 SIGINT/SIGTERM 取消作业（130/143），第二个直接退。退出码 0 成功、1 失败、2 用法错误、3 提权被拒；失败时在错误行之下打印作业完整日志的路径。命令行分流在图形初始化之前，`env -i` 的纯终端里可用。
+命令行的纪律：部署参数只来自设置（SystemFlags/BuildFlags/HomeFlags，留空的组回落默认值），命令行不加部署参数覆盖旗标；`--dry-run` 与真实运行同一命令构造来源，只打印 argv 并做只读校验；`--ask` 在真正运行前展示将执行的步骤并在 `/dev/tty` 问 y/N，非交互终端读不到答案即中止；特权只经助手白名单，默认以 sudo 提权（不经过 polkit），密码从 `/dev/tty` 问答（ioctl 关回显），不读 stdin；代理（设置页地址优先，留空跟随环境变量，见 §7.3）与 `GIT_CONFIG_*` 变量只进非特权作业；第一个 SIGINT/SIGTERM 取消作业（130/143），第二个直接退。退出码 0 成功、1 失败、2 用法错误、3 提权被拒；失败时在错误行之下打印作业完整日志的路径。命令行分流在图形初始化之前，`env -i` 的纯终端里可用。
 
 ## 12. 架构
 

@@ -57,6 +57,18 @@ func New() *App {
 	return a
 }
 
+// SetElevation overrides how privilege is obtained for this App instance,
+// regardless of the saved setting. The CLI calls it with priv.Password so
+// privileged commands go through sudo in the terminal; the GUI leaves the
+// saved setting in charge.
+func (a *App) SetElevation(mode priv.Mode) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.priv != nil {
+		a.priv.Mode = mode
+	}
+}
+
 // Repo returns the opened repository, nil before Open.
 func (a *App) Repo() *config.Repo {
 	a.mu.Lock()

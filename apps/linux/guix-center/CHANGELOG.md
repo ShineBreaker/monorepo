@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 命令行默认经 sudo 提权，不再触发 polkit 认证。
+
 ## [1.8.0] - 2026-12-27
 
 ### Added

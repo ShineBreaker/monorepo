@@ -8,6 +8,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -77,6 +78,28 @@ func TestE2ERebuild(t *testing.T) {
 	tip := gitLog(t, e.Repo, "refs/guix-center/history")
 	if !strings.Contains(tip, "部署基线: system") {
 		t.Errorf("deployed baseline mark missing in history:\n%s", tip)
+	}
+}
+
+// TestE2ERebuildUsesSudoDespitePolkitSetting verifies the CLI forces sudo:
+// a saved polkit-only elevation setting neither invokes pkexec nor blocks
+// the terminal password prompt.
+func TestE2ERebuildUsesSudoDespitePolkitSetting(t *testing.T) {
+	e := testenv.New(t)
+	settings := filepath.Join(e.Home, ".config", "guix-center", "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"elevation":"polkit"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	allowPassword(t, "test-password")
+	code, out, errOut := e2e(t, e, "rebuild")
+	if code != 0 {
+		t.Fatalf("exit %d: %s\nstdout: %s", code, errOut, out)
+	}
+	if !e.Ran("sudo ") {
+		t.Errorf("rebuild should elevate through sudo:\n%s", e.Log())
+	}
+	if strings.Contains(out+errOut, "pkexec") || strings.Contains(out+errOut, "no authentication agent") {
+		t.Errorf("rebuild should not try polkit:\nstdout: %s\nstderr: %s", out, errOut)
 	}
 }
 
