@@ -4,6 +4,18 @@ All notable changes to dsh-glance are documented in this file.
 
 ## [Unreleased]
 
+## [2.0.5] - 2027-01-02
+
+### Fixed
+
+- Superseded connection attempts are cancelled and the page loads from the probed working address, so late login responses no longer overwrite the active session or report an error page as success.
+- WebKit navigation interruptions (downloads and reload cancellations) no longer discard the working page; initial-load failures still allow retry.
+- Idle policy changes now apply live, invalid config values no longer recreate the window, and duplicate launches merge with an on-demand initial page.
+
+### Changed
+
+- File drops read only the remaining byte budget, stream encoding through one buffer and hold the page weakly; paused-only animation styles and inherited `text-autospace` disablement cut style recalculation.
+
 ## [2.0.4] - 2027-01-01
 
 ### Fixed
