@@ -834,7 +834,7 @@ fn classify_navigation(
 }
 
 /// 脱敏 URI（去掉 userinfo、query 与 fragment），防止凭据或 OAuth token 写入日志。
-fn redact_uri_for_log(uri: &str) -> String {
+pub(super) fn redact_uri_for_log(uri: &str) -> String {
     match Url::parse(uri) {
         Ok(parsed) => match parsed.host_str() {
             Some(host) => match parsed.port() {
@@ -1313,8 +1313,8 @@ pub struct Shell {
     transparent_sheet: RefCell<Option<UserStyleSheet>>,
     shell_marker_script: RefCell<UserScript>,
     origin: Rc<RefCell<Option<Url>>>,
-    /// 最近一次加载失败过。失败之后 WebKit 照样会发出加载完成的信号，靠它把那次完成拦下。
-    failed: Cell<bool>,
+    /// 每个 load-failed 都紧跟一次 Finished，包括取消和下载分流。
+    skip_finished: Cell<bool>,
 }
 
 impl Shell {
@@ -1459,7 +1459,7 @@ impl Shell {
             transparent_sheet: RefCell::new(transparent_sheet),
             shell_marker_script: RefCell::new(shell_marker_script),
             origin,
-            failed: Cell::new(false),
+            skip_finished: Cell::new(false),
         }
     }
 
@@ -1513,14 +1513,12 @@ impl Shell {
         );
     }
 
-    /// 最近一次加载是不是以失败告终。失败之后 WebKit 照样会发出加载完成的信号，
-    /// 主窗口靠这个把那一次「完成」拦下。
-    pub(super) fn failed(&self) -> bool {
-        self.failed.get()
+    pub(super) fn take_failed_load(&self) -> bool {
+        self.skip_finished.take()
     }
 
     pub(super) fn mark_failed(&self) {
-        self.failed.set(true);
+        self.skip_finished.set(true);
     }
 
     /// 加载完成的时候页面是不是还停在空白页。WebKit 对浏览器封锁的端口（9、21、6000…）不发

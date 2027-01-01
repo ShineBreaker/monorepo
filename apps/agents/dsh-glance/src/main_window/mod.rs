@@ -44,7 +44,7 @@ struct State {
     /// 连接桥最近一次报告的状态。窗口撤下页面、重新显示时都按它决定状态页上写什么：
     /// 桥已经失败的时候，「立即重试」不能跟着页面一起没了。
     bridge: BridgeSnapshot,
-    /// 当前这个 WebView 成功完成过首次加载；直达会话要等它。
+    /// 当前文档已加载；后继导航提交新文档时重置，直达会话要等它。
     loaded: bool,
     /// WebView 可用后要打开的会话。
     pending_session: Option<String>,
@@ -883,18 +883,18 @@ impl MainWindow {
             let this = Weak::clone(&self.weak);
             let current = Rc::downgrade(&shell);
             shell.view.connect_load_changed(move |_, event| {
+                let (Some(main), Some(shell)) = (this.upgrade(), current.upgrade()) else {
+                    return;
+                };
+                if !main.is_current(&shell) {
+                    return;
+                }
+                if event == webkit6::LoadEvent::Committed {
+                    main.state.borrow_mut().loaded = false;
+                }
                 if matches!(event, webkit6::LoadEvent::Finished) {
-                    let (Some(main), Some(shell)) = (this.upgrade(), current.upgrade()) else {
-                        return;
-                    };
-                    let is_current = main
-                        .state
-                        .borrow()
-                        .shell
-                        .as_ref()
-                        .is_some_and(|current| Rc::ptr_eq(current, &shell));
                     // 加载失败之后 WebKit 照样发 Finished，那一次不算加载完成。
-                    if !is_current || shell.failed() {
+                    if shell.take_failed_load() {
                         return;
                     }
                     // 页面还停在空白页也不算：WebKit 对浏览器封锁的端口不发 load-failed，只是
@@ -914,13 +914,24 @@ impl MainWindow {
             let current = Rc::downgrade(&shell);
             // 失败之后 WebKit 紧接着还会发 Finished：失败要先记在页面上才拦得住那一次完成；
             // 换页则要等信号发完（见 [`when_page_is_current`]）。
-            shell.view.connect_load_failed(move |_, _, _, error| {
-                log::error!("cannot load the DSH WebUI: {}", error.message());
-                if let Some(shell) = current.upgrade() {
-                    shell.mark_failed();
-                }
+            shell.view.connect_load_failed(move |_, stage, _, error| {
+                let Some(shell) = current.upgrade() else {
+                    return true;
+                };
+                shell.mark_failed();
                 let message =
                     LocalizedMessage::new("mw.error.load_failed").text("error", error.message());
+                if navigation_interrupted(error) {
+                    log::debug!("WebKit navigation interrupted at {stage:?}: {error:?}");
+                    // 下载或取消一般保留旧文档；首载没有旧页时，等下一轮确认是否已有后继导航。
+                    when_page_is_current(&this, &current, move |main| {
+                        if !main.state.borrow().loaded && !shell.view.is_loading() {
+                            main.page_failed(message);
+                        }
+                    });
+                    return true;
+                }
+                log::error!("cannot load the DSH WebUI at {stage:?}: {error:?}");
                 when_page_is_current(&this, &current, move |main| main.page_failed(message));
                 // 用自己的错误页报告，不要 WebKit 自带的那张。
                 true
@@ -935,8 +946,9 @@ impl MainWindow {
                     log::error!("the WebKit process behind the DSH page is gone: {reason:?}");
                     let mut details = String::new();
                     let _ = writeln!(details, "reason: {reason:?}");
-                    let _ = writeln!(details, "uri: {:?}", view.uri());
-                    let _ = writeln!(details, "title: {:?}", view.title());
+                    if let Some(uri) = view.uri() {
+                        let _ = writeln!(details, "origin: {}", webview::redact_uri_for_log(&uri));
+                    }
                     let _ = writeln!(details, "webview: {}x{}", view.width(), view.height());
                     if let Some(main) = this.upgrade() {
                         let _ = writeln!(details, "{}", main.describe());
@@ -972,7 +984,10 @@ impl MainWindow {
         // 页面控件进窗口，可见页先不动：第一帧由状态页承担，理由见 [`Self::reveal_if_due`]。
         self.overlay.set_child(Some(&shell.view));
         let this = Weak::clone(&self.weak);
-        log::debug!("webview: mounted, loading {base}");
+        log::debug!(
+            "webview: mounted, loading {}",
+            webview::redact_uri_for_log(base.as_str())
+        );
         glib::MainContext::default().spawn_local(async move {
             if let Err(error) = shell.load(&base, &cookie).await {
                 log::error!(
@@ -986,6 +1001,14 @@ impl MainWindow {
                 });
             }
         });
+    }
+
+    fn is_current(&self, shell: &Rc<webview::Shell>) -> bool {
+        self.state
+            .borrow()
+            .shell
+            .as_ref()
+            .is_some_and(|current| Rc::ptr_eq(current, shell))
     }
 
     /// 页面成功加载完成；加载失败走的是 [`Self::page_failed`]。
@@ -1109,6 +1132,13 @@ impl MainWindow {
     }
 }
 
+/// 与 WebKitGTK 默认错误页的排除项一致，不能按翻译文案或单独的错误码判断。
+fn navigation_interrupted(error: &glib::Error) -> bool {
+    error.matches(webkit6::NetworkError::Cancelled)
+        || error.matches(webkit6::PolicyError::FrameLoadInterruptedByPolicyChange)
+        || error.matches(webkit6::MediaError::Load)
+}
+
 /// 页面的回调只在这个页面仍是窗口当前页面时才生效：页面被撤下或替换之后，它迟到的回调
 /// 不能改写新页面的状态。不在页面自己的信号处理过程中动手，等这一轮事件处理完再说。
 fn when_page_is_current(
@@ -1123,13 +1153,7 @@ fn when_page_is_current(
         let (Some(main), Some(shell)) = (this.upgrade(), shell.upgrade()) else {
             return;
         };
-        let is_current = main
-            .state
-            .borrow()
-            .shell
-            .as_ref()
-            .is_some_and(|current| Rc::ptr_eq(current, &shell));
-        if is_current {
+        if main.is_current(&shell) {
             action(&main);
         }
     });
@@ -1266,6 +1290,25 @@ mod tests {
 
     fn control() -> gdk::ModifierType {
         gdk::ModifierType::CONTROL_MASK
+    }
+
+    #[test]
+    fn navigation_interruptions_match_the_webkit_error_domain_and_code() {
+        use webkit6::{MediaError, NetworkError, PolicyError};
+        for error in [
+            glib::Error::new(NetworkError::Cancelled, ""),
+            glib::Error::new(PolicyError::FrameLoadInterruptedByPolicyChange, ""),
+            glib::Error::new(MediaError::Load, ""),
+        ] {
+            assert!(super::navigation_interrupted(&error));
+        }
+        for error in [
+            glib::Error::new(NetworkError::Transport, ""),
+            glib::Error::new(PolicyError::CannotUseRestrictedPort, ""),
+            glib::Error::new(NetworkError::__Unknown(204), ""),
+        ] {
+            assert!(!super::navigation_interrupted(&error));
+        }
     }
 
     #[test]
