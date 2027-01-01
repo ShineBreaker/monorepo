@@ -874,6 +874,7 @@ jobs:
         with:
           ref: ${{  needs.route.outputs.tag }}
           persist-credentials: false
+          lfs: true
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/games/lzsync/go.mod
@@ -922,6 +923,7 @@ jobs:
         with:
           ref: ${{  needs.route.outputs.tag }}
           persist-credentials: false
+          lfs: true
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/games/lzsync/go.mod
@@ -966,6 +968,7 @@ jobs:
         with:
           ref: ${{  needs.route.outputs.tag }}
           persist-credentials: false
+          lfs: true
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/games/lzsync/go.mod
