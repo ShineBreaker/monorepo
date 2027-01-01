@@ -1251,7 +1251,6 @@ test('原生壳层模式注册 dsh-glance:shell 令牌、托管样式表、暂�
     'DropOverlay',
     'DropZone',
     'backdrop-filter:none!important',
-    'animation-play-state:paused!important',
     'content-visibility:hidden!important',
     "[data-shortcut-modal='settings'][class$='_panel']",
   ]) {
@@ -1263,18 +1262,25 @@ test('原生壳层模式注册 dsh-glance:shell 令牌、托管样式表、暂�
   );
   assert.equal(rootProps.get('--dsh-glance-bg-alpha'), '0.9');
   assert.equal(typeof context.window.__dshGlanceSetPaused, 'function');
+  assert.equal(headNodes.some(node => node.attrs.get('data-plugin-css') === 'dsh-glance-paused'), false);
   context.window.__dshGlanceSetPaused(true);
   assert.equal(rootAttrs.get('data-dsh-glance-paused'), '1');
+  const pauseStyle = headNodes.find(node => node.attrs.get('data-plugin-css') === 'dsh-glance-paused');
+  assert.ok(pauseStyle);
+  assert.ok(pauseStyle.textContent.includes('animation-play-state:paused!important'));
   context.window.__dshGlanceSetPaused(false);
   assert.equal(rootAttrs.get('data-dsh-glance-paused'), undefined);
+  assert.equal(headNodes.some(node => node.attrs.get('data-plugin-css') === 'dsh-glance-paused'), false);
   document.hidden = true;
   document.visibilityState = 'hidden';
   for (const fn of [...(listeners.get('visibilitychange') || [])]) fn();
   assert.equal(rootAttrs.get('data-dsh-glance-paused'), '1');
+  assert.equal(headNodes.some(node => node.attrs.get('data-plugin-css') === 'dsh-glance-paused'), true);
   document.hidden = false;
   document.visibilityState = 'visible';
   for (const fn of [...(listeners.get('visibilitychange') || [])]) fn();
   assert.equal(rootAttrs.get('data-dsh-glance-paused'), undefined);
+  assert.equal(headNodes.some(node => node.attrs.get('data-plugin-css') === 'dsh-glance-paused'), false);
 
   const overlay = {
     nodeType: 1,
