@@ -4,6 +4,11 @@ All notable changes to dsh-glance are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- External links now open in the system default browser through GIO with a GDK launch context (xdg-activation aware), falling back to `xdg-open`, instead of the portal-only `GtkUriLauncher` path that did nothing on niri.
+- Dragging files into the main window now attaches them to the current session's composer through a synthetic `Files` drop (WebKitGTK only exposed `text/uri-list` with unreadable data, so DSH never accepted the files). When no visible session composer exists, the drop is swallowed without navigating or opening the file.
+
 ## [2.0.3] - 2027-01-01
 
 ### Added

@@ -8,6 +8,7 @@ use base64::Engine as _;
 use futures_util::future::{select, Either};
 use glib::translate::{from_glib_borrow, from_glib_none};
 use gtk4::gdk;
+use gtk4::gio::prelude::*;
 use gtk4::pango::prelude::FontExt as _;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -857,15 +858,290 @@ fn truncate_log_line(text: &str, limit: usize) -> String {
 }
 
 fn launch_external(view: &WebView, uri: &str) {
-    let parent = view.root().and_downcast::<gtk4::Window>();
     let safe_uri = redact_uri_for_log(uri);
-    gtk4::UriLauncher::new(uri).launch(
-        parent.as_ref(),
+    let context = view.display().app_launch_context();
+    // GIO + GDK 启动上下文：Wayland 上由 GDK 从最近一次输入取 xdg-activation token，
+    // 浏览器窗口能正常聚焦。GtkUriLauncher 在 niri 上走 portal 后点击链接没有反应。
+    let fallback_uri = uri.to_owned();
+    gtk4::gio::AppInfo::launch_default_for_uri_async(
+        uri,
+        Some(&context),
+        None::<&gtk4::gio::Cancellable>,
+        move |result| match result {
+            Ok(()) => log::debug!("handed {safe_uri} to the default browser"),
+            Err(error) => {
+                log::warn!(
+                        "cannot hand {safe_uri} to the default browser ({error}); falling back to xdg-open"
+                    );
+                spawn_xdg_open(&fallback_uri, &safe_uri);
+            }
+        },
+    );
+}
+
+/// GIO 找不到默认处理器时的兜底：`xdg-open` 走桌面环境自己的分派。
+fn spawn_xdg_open(uri: &str, safe_uri: &str) {
+    match std::process::Command::new("xdg-open")
+        .arg(uri)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(error) => log::warn!("cannot run xdg-open for {safe_uri}: {error}"),
+    }
+}
+
+/// 页面里是否有可用的会话输入框（对话框）：可见且未被模态弹窗或全屏面板遮住。
+/// `[data-composer-card]` 是 DSH 输入框（DS Bot 复用同一组件）。
+const COMPOSER_PROBE_SCRIPT: &str = r#";(() => {
+  const card = document.querySelector('[data-composer-card]');
+  if (!(card instanceof Element)) return false;
+  const rect = card.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return false;
+  const style = getComputedStyle(card);
+  if (style.display === 'none' || style.visibility === 'hidden') return false;
+  if (document.querySelector('[role="dialog"][aria-modal="true"]') !== null) return false;
+  const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + Math.min(rect.height / 2, 24));
+  return hit instanceof Node && (hit === card || card.contains(hit));
+})();"#;
+
+/// 文件内容经 base64 跨进页面时的体积上限。
+/// ponytail: 单文件 32 MiB、总 64 MiB；再大就走主机侧流式附件接口，不再用字符串桥。
+const DROP_FILE_LIMIT: u64 = 32 * 1024 * 1024;
+const DROP_TOTAL_LIMIT: u64 = 64 * 1024 * 1024;
+
+#[derive(serde::Serialize)]
+struct DroppedFilePayload {
+    name: String,
+    #[serde(rename = "type")]
+    media_type: String,
+    data: String,
+}
+
+fn mime_type_for_path(path: &Path) -> &'static str {
+    let extension = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase);
+    match extension.as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("svg") => "image/svg+xml",
+        Some("bmp") => "image/bmp",
+        Some("pdf") => "application/pdf",
+        Some("txt") => "text/plain",
+        Some("md") => "text/markdown",
+        Some("json") => "application/json",
+        Some("zip") => "application/zip",
+        _ => "application/octet-stream",
+    }
+}
+
+fn read_dropped_files(paths: &[PathBuf]) -> String {
+    let mut payload = Vec::new();
+    let mut total = 0u64;
+    for path in paths {
+        let Ok(metadata) = std::fs::metadata(path) else {
+            log::warn!("drop: cannot stat {}", path.display());
+            continue;
+        };
+        if !metadata.is_file() {
+            log::debug!("drop: skipped non-file {}", path.display());
+            continue;
+        }
+        if metadata.len() > DROP_FILE_LIMIT || total + metadata.len() > DROP_TOTAL_LIMIT {
+            log::warn!(
+                "drop: skipped {} ({} bytes; limit {DROP_FILE_LIMIT}/{DROP_TOTAL_LIMIT})",
+                path.display(),
+                metadata.len()
+            );
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(path) else {
+            log::warn!("drop: cannot read {}", path.display());
+            continue;
+        };
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        total += bytes.len() as u64;
+        payload.push(DroppedFilePayload {
+            name: name.to_owned(),
+            media_type: mime_type_for_path(path).to_owned(),
+            data: base64::engine::general_purpose::STANDARD.encode(&bytes),
+        });
+    }
+    serde_json::to_string(&payload).unwrap_or_else(|_| "[]".to_owned())
+}
+
+/// 在页面里合成一次带 `File` 的 `drop` 事件，落在会话输入框上，走 DSH 自己的附件逻辑。
+fn dropped_files_script(files_json: &str) -> String {
+    let files_json = files_json
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029");
+    format!(
+        r#";(() => {{
+  const files = {files_json};
+  if (!Array.isArray(files) || files.length === 0) return false;
+  const card = document.querySelector('[data-composer-card]');
+  if (!(card instanceof Element)) return false;
+  const transfer = new DataTransfer();
+  for (const file of files) {{
+    const binary = atob(file.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    transfer.items.add(new File([bytes], file.name, {{ type: file.type }}));
+  }}
+  const event = new Event('drop', {{ bubbles: true, cancelable: true }});
+  Object.defineProperty(event, 'dataTransfer', {{ value: transfer }});
+  card.dispatchEvent(event);
+  return true;
+}})();"#
+    )
+}
+
+/// WebKitGTK 把外部文件拖放只暴露成 `text/uri-list`（`dataTransfer.files` 为空，`getData` 也读不到），
+/// DSH 前端的附件拖放只认 `Files` 类型与 `File` 对象，所以浏览器里可用的“拖文件进会话”在这里完全不触发。
+/// 在 GTK 捕获阶段接管文件拖放：有会话输入框就读取文件并合成 drop 交回页面（附加给当前会话的 agent）；
+/// 没有输入框就不做任何事。GTK 原生文件拖拽和只提供 `text/uri-list` 的来源都走同一入口。
+fn watch_file_drops(view: &WebView) {
+    let formats = gdk::ContentFormatsBuilder::new()
+        .add_type(gdk::FileList::static_type())
+        .add_mime_type("text/uri-list")
+        .build();
+    let target = gtk4::DropTargetAsync::new(Some(formats), gdk::DragAction::COPY);
+    target.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let weak = view.downgrade();
+    target.connect_drop(move |_, drop, _, _| {
+        let Some(view) = weak.upgrade() else {
+            return false;
+        };
+        let drop = drop.clone();
+        let delivery_view = view.clone();
+        let read_drop = drop.clone();
+        let mimes = ["text/uri-list"];
+        drop.read_async(
+            &mimes,
+            glib::Priority::DEFAULT,
+            None::<&gtk4::gio::Cancellable>,
+            move |result| {
+                let Ok((stream, _mime)) = result else {
+                    log::warn!("drop: cannot read text/uri-list");
+                    read_drop.finish(gdk::DragAction::COPY);
+                    return;
+                };
+                let finished_drop = read_drop.clone();
+                stream.read_bytes_async(
+                    64 * 1024,
+                    glib::Priority::DEFAULT,
+                    None::<&gtk4::gio::Cancellable>,
+                    move |bytes| {
+                        finished_drop.finish(gdk::DragAction::COPY);
+                        let Ok(bytes) = bytes else {
+                            log::warn!("drop: cannot read the dropped URI list");
+                            return;
+                        };
+                        let Ok(raw) = std::str::from_utf8(bytes.as_ref()) else {
+                            log::warn!("drop: ignored non-UTF-8 URI list");
+                            return;
+                        };
+                        let paths = parse_dropped_uri_list(raw);
+                        if paths.is_empty() {
+                            log::debug!("drop ignored: no local files in the URI list");
+                            return;
+                        }
+                        deliver_dropped_files(&delivery_view, paths);
+                    },
+                );
+            },
+        );
+        true
+    });
+    view.add_controller(target);
+}
+
+/// 解析拖放提供的 `text/uri-list`：只取本地 `file://` URI，解码百分号转义。
+fn parse_dropped_uri_list(raw: &str) -> Vec<PathBuf> {
+    raw.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(decode_file_uri)
+        .collect()
+}
+
+fn decode_file_uri(line: &str) -> Option<PathBuf> {
+    let rest = line.strip_prefix("file://")?;
+    let path_part = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !path_part.starts_with('/') {
+        return None;
+    }
+    let src = path_part.as_bytes();
+    let mut bytes = Vec::with_capacity(src.len());
+    let mut index = 0;
+    while index < src.len() {
+        if src[index] == b'%' && index + 2 < src.len() {
+            let hi = (src[index + 1] as char).to_digit(16);
+            let lo = (src[index + 2] as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hi, lo) {
+                bytes.push((hi * 16 + lo) as u8);
+                index += 3;
+                continue;
+            }
+        }
+        bytes.push(src[index]);
+        index += 1;
+    }
+    String::from_utf8(bytes).ok().map(PathBuf::from)
+}
+
+fn deliver_dropped_files(view: &WebView, paths: Vec<PathBuf>) {
+    let callback_view = view.clone();
+    view.evaluate_javascript(
+        COMPOSER_PROBE_SCRIPT,
+        None,
+        None,
         None::<&gtk4::gio::Cancellable>,
         move |result| {
-            if let Err(error) = result {
-                log::warn!("cannot hand {safe_uri} to the default browser: {error}");
+            let has_composer =
+                matches!(&result, Ok(value) if value.is_boolean() && value.to_boolean());
+            if !has_composer {
+                log::debug!("drop ignored: no visible session composer");
+                return;
             }
+            let (sender, receiver) = async_channel::bounded::<String>(1);
+            std::thread::spawn(move || {
+                let payload = read_dropped_files(&paths);
+                let _ = sender.send_blocking(payload);
+            });
+            let view = callback_view.clone();
+            glib::MainContext::default().spawn_local(async move {
+                let Ok(files_json) = receiver.recv().await else {
+                    return;
+                };
+                if files_json == "[]" {
+                    return;
+                }
+                let script = dropped_files_script(&files_json);
+                view.evaluate_javascript(
+                    &script,
+                    None,
+                    None,
+                    None::<&gtk4::gio::Cancellable>,
+                    |result| {
+                        if let Err(error) = result {
+                            log::warn!("cannot deliver dropped files to the page: {error}");
+                        }
+                    },
+                );
+            });
         },
     );
 }
@@ -1160,6 +1436,7 @@ impl Shell {
         }
         let origin = Rc::new(RefCell::new(None));
         watch_navigation(&view, &origin);
+        watch_file_drops(&view);
         // 闭包挂在 `content` 上、而 `content` 又是 `view` 的 UserContentManager：强捕获 view
         // 就是引用环，撤下页面后 WebView 与它的 WebKitWebProcess 永远释放不掉。只留弱引用。
         content.connect_script_message_received(Some(PASTE_HANDLER), {
@@ -1838,6 +2115,67 @@ mod tests {
         assert_eq!(
             script,
             r#"window.__dshGlancePasteDeliver?.(7, "image/png", "A\"B");"#
+        );
+    }
+
+    #[test]
+    fn the_dropped_files_script_embeds_json_and_builds_a_synthetic_drop() {
+        use super::dropped_files_script;
+        let script =
+            dropped_files_script(r#"[{"name":"a\u2028b.png","type":"image/png","data":"AA=="}]"#);
+        assert!(script.contains("new DataTransfer()"), "{script}");
+        assert!(script.contains("new File([bytes]"), "{script}");
+        assert!(script.contains("'[data-composer-card]'"), "{script}");
+        assert!(script.contains("new Event('drop'"), "{script}");
+        assert!(
+            !script.contains('\u{2028}'),
+            "line separator must be escaped for older JS parsers"
+        );
+        assert!(script.contains("a\\u2028b.png"), "{script}");
+    }
+
+    #[test]
+    fn the_composer_probe_requires_a_visible_unoccluded_composer() {
+        use super::COMPOSER_PROBE_SCRIPT;
+        for needle in [
+            "[data-composer-card]",
+            "getBoundingClientRect",
+            "aria-modal",
+            "elementFromPoint",
+        ] {
+            assert!(COMPOSER_PROBE_SCRIPT.contains(needle), "{needle}");
+        }
+    }
+
+    #[test]
+    fn dropped_image_extensions_keep_their_image_media_types() {
+        use super::mime_type_for_path;
+        use std::path::Path;
+        for (path, expected) in [
+            ("shot.PNG", "image/png"),
+            ("photo.jpeg", "image/jpeg"),
+            ("anim.webp", "image/webp"),
+            ("notes.md", "text/markdown"),
+            ("blob.bin", "application/octet-stream"),
+            ("no-extension", "application/octet-stream"),
+        ] {
+            assert_eq!(mime_type_for_path(Path::new(path)), expected, "{path}");
+        }
+    }
+
+    #[test]
+    fn dropped_uri_lists_resolve_percent_encoded_local_paths() {
+        use super::parse_dropped_uri_list;
+        use std::path::PathBuf;
+        let paths = parse_dropped_uri_list(
+            "# comment\r\nexample\r\nfile:///home/me/a%20b.txt\r\nhttps://example.com/x\r\nfile://localhost/tmp/%E4%B8%AD.md\r\n",
+        );
+        assert_eq!(
+            paths,
+            vec![
+                PathBuf::from("/home/me/a b.txt"),
+                PathBuf::from("/tmp/中.md")
+            ]
         );
     }
 
