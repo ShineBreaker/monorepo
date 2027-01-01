@@ -769,7 +769,7 @@ jobs:
         run: go tool mygo build -platform linux/amd64,linux/arm64 -version "${TAG#guix-center-}" -o build
       - name: Create monorepo-layout source archive
         working-directory: ${{  github.workspace }}
-        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/source-archive.sh" "$TAG" apps/linux/guix-center
+        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/source-archive.sh" "$TAG" apps/linux/guix-center packages/go/mygokit
       - name: Assemble packages and checksums
         run: |
           mkdir -p release
@@ -1032,7 +1032,7 @@ jobs:
           test -s release-notes.md || { echo "Missing changelog section for $VERSION" >&2; exit 1; }
       - name: Create source archive
         working-directory: ${{  github.workspace }}
-        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/source-archive.sh" "$TAG" apps/games/lzsync
+        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/source-archive.sh" "$TAG" apps/games/lzsync packages/go/mygokit
       - name: Create GitHub Release
         working-directory: ${{  github.workspace }}
         env:
