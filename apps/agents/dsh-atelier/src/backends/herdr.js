@@ -10,6 +10,7 @@ import { accessSync, constants, statSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { homedir } from 'node:os'
 import { peerFromHerdr, waitResultFromHerdr } from '../state.js'
+import { HERDR_APP_SPACE } from '../herdr-app.js'
 
 export class HcError extends Error {
   constructor(message, kind = 'error', hint = '') {
@@ -207,7 +208,7 @@ export class HcClient {
 }
 
 export class HerdrBackend {
-  constructor({ hcPath, env = process.env, log = () => {}, client } = {}) {
+  constructor({ hcPath, env = process.env, log = () => {}, client, onShown } = {}) {
     this.id = 'herdr'
     this.capabilities = {
       events: false,
@@ -219,6 +220,7 @@ export class HerdrBackend {
     }
     this.env = env
     this.log = log
+    this.onShown = onShown
     this.resolvedPath = hcPath || resolveHcPath(undefined, env)
     this.client = client ?? new HcClient({ hcPath: this.resolvedPath, env, log })
   }
@@ -264,11 +266,18 @@ export class HerdrBackend {
     } else throw new Error('peer_start needs command, line or template')
     if (spec.cwd) params.cwd = spec.cwd
     if (spec.name) params.name = spec.name
-    if (spec.labels && typeof spec.labels === 'object') params.labels = spec.labels
+    const labels = { ...(spec.labels && typeof spec.labels === 'object' ? spec.labels : {}) }
+    // herdr-app adopts a terminal into its window only when it carries a
+    // `herdr.space` label; peer and subagent terminals ask to be shown there.
+    if (spec.showInApp && !labels['herdr.space']) labels['herdr.space'] = HERDR_APP_SPACE
+    if (Object.keys(labels).length) params.labels = labels
     if (spec.env && typeof spec.env === 'object' && Object.keys(spec.env).length) params.env = spec.env
     if (spec.keep !== undefined) params.keep = Boolean(spec.keep)
     if (spec.machine) params.on = spec.machine
     const result = await this.client.call('terminal.run', params, { timeoutMs: 30_000 })
+    if (spec.showInApp) {
+      try { this.onShown?.() } catch (error) { this.log(`onShown: ${error.message}`) }
+    }
     return { backend: 'herdr', id: result.address }
   }
 

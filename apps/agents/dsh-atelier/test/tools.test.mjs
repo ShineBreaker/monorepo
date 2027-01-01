@@ -104,3 +104,31 @@ test('a bare peer name resolves when unique, and errors when not found', async (
     return true
   })
 })
+
+test('peer_start asks herdr-app to show the terminal and mirrors it into a DSH view; peer_close closes it', async () => {
+  const adapter = fakeAdapter()
+  const registry = new BackendRegistry()
+  registry.register(adapter)
+  const opened = []
+  const closed = []
+  const views = {
+    open(agent, ref, opts) { opened.push([agent, ref, opts]); return Promise.resolve() },
+    close(ref) { closed.push(ref); return Promise.resolve() },
+  }
+  const defs = createTools({ registry, defineTool: x => x, views })
+  const byName = Object.fromEntries(defs.map(d => [d.name, d]))
+  const agent = { id: 'root' }
+
+  await byName.peer_start.execute({ command: ['bash'], name: 'review' }, { agent })
+  assert.equal(adapter.calls.find(c => c[0] === 'start')[1].showInApp, true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(opened.length, 1)
+  assert.equal(opened[0][0], agent)
+  assert.deepEqual(opened[0][1], { backend: 'herdr', id: 't2' })
+  assert.equal(opened[0][2].label, 'review')
+
+  await byName.peer_close.execute({ peer: 'herdr:t2' })
+  assert.deepEqual(closed, [{ backend: 'herdr', id: 't2' }])
+  await byName.peer_close.execute({ peer: 'herdr:t2', mode: 'interrupt' })
+  assert.equal(closed.length, 1)
+})

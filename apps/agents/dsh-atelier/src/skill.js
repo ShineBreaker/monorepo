@@ -24,6 +24,9 @@ the same backends; it runs once and reports its final text back.
 
 The user can see mirrored DSH sessions in a backend terminal named
 \`dsh-<short id>\`; text typed there arrives in this session as a user message.
+herdr terminals started by \`peer_start\` or \`subagent_atelier\` are also
+adopted by herdr-app into its \`dsh-atelier\` space and get a sidebar terminal
+tab here (running \`hc attach\`), so the person can watch or type into them.
 `
 
 export const SKILL_DESCRIPTION =

@@ -19,6 +19,8 @@ import { createTools } from './tools.js'
 import { AtelierSubagentProvider } from './subagent.js'
 import { createOscReporter, supervisorTerminal } from './reverse/osc.js'
 import { MirrorManager } from './reverse/mirror.js'
+import { DshTerminalViews } from './dshview.js'
+import { ensureHerdrAppSpace } from './herdr-app.js'
 import { SKILL, SKILL_DESCRIPTION, SKILL_WHEN } from './skill.js'
 import { atelierOptions, which, piModels } from './options.js'
 import { normalizeConfig, readVolatile } from './config.js'
@@ -117,9 +119,16 @@ export function apply(ctx, rawConfig = {}) {
 
   const registry = new BackendRegistry({ log, defaultBackend: () => liveDefaultBackend() })
   const disposers = []
+  let dshViews = null
 
   if (config.backends.herdr.enabled) {
-    disposers.push(registry.register(new HerdrBackend({ hcPath: config.backends.herdr.hcPath, log })))
+    disposers.push(registry.register(new HerdrBackend({
+      hcPath: config.backends.herdr.hcPath,
+      log,
+      // herdr-app creates its space unnamed when it adopts a labeled terminal;
+      // name the dedicated one once so it reads as "dsh-atelier" in the app.
+      onShown: () => { void ensureHerdrAppSpace({ env: process.env, stateDir: atelierDir(), log }) },
+    })))
   }
   if (config.backends.nex.enabled) {
     disposers.push(registry.register(new NexBackend({ rexPath: config.backends.nex.rexPath, log })))
@@ -135,7 +144,7 @@ export function apply(ctx, rawConfig = {}) {
   }, 'atelier: dispose backends')
 
   ctx.inject(['tools'], c => {
-    for (const definition of createTools({ registry, defineTool, config })) c.tools.register(definition)
+    for (const definition of createTools({ registry, defineTool, config, views: () => dshViews })) c.tools.register(definition)
   })
 
   ctx.on('tools/pre-execute', async (exec, next) => {
@@ -167,8 +176,25 @@ export function apply(ctx, rawConfig = {}) {
   })
 
   ctx.inject(['subagents'], c => {
-    const provider = new AtelierSubagentProvider({ registry, config: { ...config, subagent: subagentConfig }, log })
+    const provider = new AtelierSubagentProvider({ registry, config: { ...config, subagent: subagentConfig }, log, views: () => dshViews })
     c.subagents.registerProvider(provider)
+  })
+
+  // Every herdr peer/subagent terminal also gets a DSH sidebar terminal
+  // running `hc attach <ref>`, so it can be watched (and typed into) here too.
+  ctx.inject(['terminalController', 'sandboxPolicy'], c => {
+    const views = new DshTerminalViews({
+      controller: c.terminalController,
+      sandboxPolicy: c.sandboxPolicy,
+      agents: ctx.get?.('agents') ?? c.get?.('agents'),
+      hcPath: () => registry.get('herdr')?.resolvedPath ?? null,
+      log,
+    })
+    dshViews = views
+    c.effect(() => () => {
+      if (dshViews === views) dshViews = null
+      return views.dispose()
+    }, 'atelier: dsh terminals')
   })
 
   // The plugin has its own settings page on the Plugins page (src/client.js).

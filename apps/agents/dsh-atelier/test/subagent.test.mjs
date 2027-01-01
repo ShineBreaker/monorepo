@@ -100,3 +100,24 @@ test('subagent provider: refuses without command/template', async () => {
   const p = new AtelierSubagentProvider({ registry, config: { subagent: {} } })
   await assert.rejects(() => p.start(request()), /subagent\.command/)
 })
+
+test('subagent provider: started herdr terminal is shown in DSH and closed with the run', async () => {
+  const { adapter, registry } = fakeAdapter()
+  const opened = []
+  const closed = []
+  const views = {
+    open(agent, ref, opts) { opened.push([agent, ref, opts]); return Promise.resolve() },
+    close(ref) { closed.push(ref); return Promise.resolve() },
+  }
+  const parent = { id: 'parent' }
+  const p = new AtelierSubagentProvider({ registry, config: { subagent: { command: ['pi'] } }, views })
+  const run = await p.start(request({ parent, label: 'review' }))
+  await run.result
+  assert.equal(adapter.calls.find(c => c[0] === 'start')[1].showInApp, true)
+  assert.equal(opened.length, 1)
+  assert.equal(opened[0][0], parent)
+  assert.equal(opened[0][2].label, 'review')
+  assert.equal(closed.length, 0)
+  await run.dispose()
+  assert.deepEqual(closed, [{ backend: 'herdr', id: 't5' }])
+})

@@ -47,11 +47,13 @@ function clipped(text, max) {
 }
 
 /**
- * @param {{registry: import('./registry.js').BackendRegistry, defineTool: Function, config?: Record<string, any>}} opts
+ * @param {{registry: import('./registry.js').BackendRegistry, defineTool: Function, config?: Record<string, any>,
+ *          views?: Function|object}} opts  views mirrors started herdr terminals into DSH's sidebar
  */
-export function createTools({ registry, defineTool, config = {} }) {
+export function createTools({ registry, defineTool, config = {}, views }) {
   const maxResultBytes = config.maxResultBytes ?? 48 * 1024
   const defaultWaitSec = config.defaultWaitSec ?? 60
+  const getViews = () => (typeof views === 'function' ? views() : views)
 
   const resolvePeer = async (value) => registry.resolve(value)
 
@@ -128,8 +130,11 @@ export function createTools({ registry, defineTool, config = {} }) {
           keep: args.keep,
           split: args.split,
           env: args.env,
+          showInApp: true,
           signal: exec?.signal,
         })
+        const view = getViews()
+        if (view) void Promise.resolve(view.open(exec?.agent, ref, { label: args.name })).catch(() => {})
         return { peer: formatPeerRef(ref) }
       },
     }),
@@ -311,6 +316,8 @@ export function createTools({ registry, defineTool, config = {} }) {
             return { peer: formatPeerRef(ref), interrupted: true }
           }
           await adapter.close(ref)
+          const view = getViews()
+          if (view) await Promise.resolve(view.close(ref)).catch(() => {})
           return { peer: formatPeerRef(ref), closed: true }
         } catch (error) {
           throw mapBackendError(error, { peer: formatPeerRef(ref), backend: ref.backend })

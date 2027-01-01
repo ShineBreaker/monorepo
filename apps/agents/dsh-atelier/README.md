@@ -15,6 +15,13 @@ A DeepSeek Harness (DSH) plugin that puts DSH agents and the agents/terminals in
   (via `hc send` / `rex send`) arrives in the DSH session as a steer prompt.
   An optional OSC reporter exposes the host's own state when `dsh web` runs
   inside a herdr terminal or nex block (`expose: osc`).
+- **Both sides see started peers.** herdr terminals started by `peer_start` or
+  `subagent_atelier` carry the `herdr.space=dsh-atelier` label, so herdr-app
+  adopts them into its `dsh-atelier` space (one tab each, kept by the app).
+  The same terminals get a terminal tab in the caller's DSH sidebar Session
+  running `hc attach <id>`: the person can watch and type there; the tab is
+  closed when the peer ends, or released to the person if they took it over.
+  The DSH session mirror (`dsh-*`) is not shown this way.
 
 ## Install
 
@@ -89,6 +96,8 @@ src/
   reverse/osc.js      Layer 1 OSC 7501 reporter
   reverse/mirror.js   Layer 2 mirror manager (control socket + bridges)
   reverse/proxy.js    the program running in the mirrored terminal
+  dshview.js          DSH sidebar terminal per herdr peer (runs `hc attach`)
+  herdr-app.js        names the dedicated `dsh-atelier` herdr-app space once
 test/                 node:test unit tests + herdr integration (ATELIER_IT=1)
 ```
 

@@ -31,11 +31,12 @@ export class AtelierSubagentProvider {
   /**
    * @param {{registry: any, config?: any, log?: Function, env?: NodeJS.ProcessEnv}} opts
    */
-  constructor({ registry, config = {}, log = () => {}, env = process.env }) {
+  constructor({ registry, config = {}, log = () => {}, env = process.env, views }) {
     this.registry = registry
     this.config = config
     this.log = log
     this.env = env
+    this.views = views
     this.name = 'atelier'
     this.capabilities = { agentOptions: false, agentPreset: false, depthLimit: false }
     this.inheritsParentContext = false
@@ -43,6 +44,24 @@ export class AtelierSubagentProvider {
 
   subConfig() {
     return this.config.subagent ?? {}
+  }
+
+  getViews() {
+    return typeof this.views === 'function' ? this.views() : this.views
+  }
+
+  /** Mirror a started herdr terminal into a DSH sidebar terminal, without waiting for it. */
+  showView(request, ref, name) {
+    try {
+      const view = this.getViews()
+      if (view) void Promise.resolve(view.open(request.parent, ref, { label: request.label ?? name })).catch(() => {})
+    } catch {}
+  }
+
+  async closeView(ref) {
+    try {
+      await this.getViews()?.close?.(ref)
+    } catch {}
   }
 
   /** Poll a freshly started agent until it has reported status (herdr). */
@@ -80,17 +99,20 @@ export class AtelierSubagentProvider {
     if (sc.template) {
       // herdr templates wait for the agent's first status report, then send
       // the body plus the task, so the prompt is part of the launch.
-      ref = await adapter.start({ template: sc.template, task: text, cwd, name })
+      ref = await adapter.start({ template: sc.template, task: text, cwd, name, showInApp: true })
+      this.showView(request, ref, name)
     } else {
       const explicit = Array.isArray(sc.command) && sc.command.length ? sc.command.map(String) : null
       // The settings page picks an agent command and a model; subagent.command
       // (argv) still wins when a config names it explicitly.
       const command = explicit ?? (sc.agent ? [String(sc.agent), ...(sc.model ? ['--model', String(sc.model)] : [])] : null)
       if (!command) throw new Error('subagent_atelier: configure subagentAgent/subagentModel (or subagent.command / subagent.template)')
-      ref = await adapter.start({ command, cwd, name })
+      ref = await adapter.start({ command, cwd, name, showInApp: true })
+      this.showView(request, ref, name)
       await this.waitReady(adapter, ref, request.signal, (sc.readyTimeoutSec ?? 20) * 1000)
       if (request.signal?.aborted) {
         await adapter.close(ref).catch(() => {})
+        await this.closeView(ref)
         const error = new Error('aborted')
         error.name = 'AbortError'
         throw error
@@ -116,6 +138,7 @@ export class AtelierSubagentProvider {
     const dispose = async () => {
       if (disposed) return
       disposed = true
+      await this.closeView(ref)
       try { await adapter.interrupt(ref) } catch {}
       try { await adapter.close(ref) } catch {}
     }

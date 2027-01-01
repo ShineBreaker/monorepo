@@ -30,6 +30,21 @@
 `['pi', '--model', 'magpie/group/cheap-first']`，或 herdr `subagent.template`），
 它只执行一次并返回最终文本。
 
+### 两端都能看到协作终端（herdr）
+
+`peer_start` 与 `subagent_atelier` 在 herdr 上创建的终端同时出现在两边：
+
+- **herdr-app**：终端带 `herdr.space=dsh-atelier` 标签，app 自动接管（开
+  keep）并放进专用 space `dsh-atelier`，每个终端一个 tab；该 space 由
+  app 首次接管时创建，插件随后尽力把它命名为 `dsh-atelier`（一次性）。
+- **DSH**：调用方 Session 的右侧终端面板自动出现一个终端 tab，运行
+  `hc attach <id>`，可交互；peer/subagent 结束时关闭该 tab，若已被用户
+  接管则交还用户（release）而不关闭。
+
+范围只含 `peer_start` 与 `subagent_atelier`，DSH 会话镜像（`dsh-*`）不
+参与。nex 后端不受影响。DSH 侧受终端面板的 `maxAgentTerminals` /
+`maxTerminals` 限制，取不到时只记日志，不影响 herdr 协作本身。
+
 ## 反向：让后端看见 / 跟 DSH 说话
 
 ### 第 1 层：OSC 7501 上报器（可选，默认关）

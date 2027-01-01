@@ -95,5 +95,25 @@ test('herdr backend: missing terminal returns null from get and PEER-like error 
 test('resolveHcPath prefers explicit then env', () => {
   assert.equal(resolveHcPath('/bin/sh', {}), '/bin/sh')
   assert.equal(resolveHcPath(undefined, { HC_BIN: '/bin/sh', PATH: '' }), '/bin/sh')
-  assert.equal(resolveHcPath(undefined, { PATH: '/nonexistent' }), null)
+  assert.equal(resolveHcPath(undefined, { PATH: '/nonexistent', HOME: '/nonexistent' }), null)
+})
+
+test('herdr backend: showInApp labels the terminal for herdr-app and calls onShown', async () => {
+  let shown = 0
+  const b = new HerdrBackend({ hcPath: FAKE, onShown: () => { shown += 1 } })
+  try {
+    const ref = await b.start({ line: 'bash', showInApp: true })
+    assert.equal((await b.get(ref)).labels['herdr.space'], 'dsh-atelier')
+    assert.equal(shown, 1)
+
+    const plain = await b.start({ line: 'bash' })
+    assert.equal((await b.get(plain)).labels['herdr.space'], undefined)
+    assert.equal(shown, 1)
+
+    const explicit = await b.start({ line: 'bash', showInApp: true, labels: { 'herdr.space': 'elsewhere' } })
+    assert.equal((await b.get(explicit)).labels['herdr.space'], 'elsewhere')
+    assert.equal(shown, 2)
+  } finally {
+    b.dispose()
+  }
 })

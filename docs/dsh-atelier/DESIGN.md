@@ -32,6 +32,8 @@ src/backends/nex.js     runRex（execFile 包装）+ NexBackend
 src/reverse/osc.js      第 1 层：OSC 7501 上报器（宿主在终端里时）
 src/reverse/mirror.js   第 2 层：控制 socket + 每会话 bridge
 src/reverse/proxy.js    跑在后端终端里的 thin proxy
+src/dshview.js          每个 herdr peer/subagent 终端的 DSH 侧栏终端（hc attach）
+src/herdr-app.js        给 herdr-app 的 dsh-atelier 专用 space 命名（一次性）
 ```
 
 ## HerdrBackend：hc connect
@@ -90,6 +92,30 @@ src/reverse/proxy.js    跑在后端终端里的 thin proxy
 - 输入 → `sessionController.prompt({requestId, sessionId, mode:'steer', content:[{type:'text',text}]})`；
   Esc → `sessionController.cancel({sessionId})`。
 - 归档/关闭会话？当前只处理 `agent/disposed`；归档不关终端（后续可接 `domain/changed`）。
+
+## 协作终端在 herdr-app 与 DSH 两侧可见
+
+- **herdr-app**：herdr-app 只接管带 `herdr.space=<id>` 标签的活终端（自动
+  `terminal.keep`），没有标签的 herdr-core 终端留在后台。`HerdrBackend.start`
+  在 `showInApp: true` 时给 `terminal.run` 加 `herdr.space=dsh-atelier` 标签
+  （已有值不覆盖），因此 `peer_start` / `subagent_atelier` 的终端会自动进
+  herdr-app 的专用 space，每个终端一个 tab（不指定 `herdr.tab` 时 app 的
+  adopt 逻辑为每个终端新建 tab）。首次接管后 app 会以首个终端目录命名该
+  space，`herdr-app.js` 在收到 `onShown` 后尽力调用
+  `herdr-app do space.rename` 一次性改名为 `dsh-atelier`（标记文件
+  `$DSH_HOME/atelier/herdr-app-space-dsh-atelier.named`，失败下次再试）。
+- **DSH**：DSH 右侧终端面板只显示 `terminalController` 管理的终端。每个
+  herdr 终端启动后，`DshTerminalViews` 通过
+  `terminalController.openForAgent(parentAgent, …)` 在调用方的顶层 Session
+  （子代理调用时沿 `header.parentSession` 上溯）开一个 Agent 终端，等 shell
+  出提示符后写入 `exec <hc> attach <id>`。终端 tab 由侧栏自动显示、可交互；
+  `peer_close` 与 subagent `dispose` 时关闭该 terminal，若已 `user-control`
+  则 `release()` 交还用户。打开失败（无 terminalController、超过
+  `maxAgentTerminals` / `maxTerminals`、沙箱拒绝等）只记日志，不阻塞
+  `peer_start` / `subagent_atelier`。
+- 范围：只有 `peer_start` 与 `subagent_atelier` 传 `showInApp: true`；
+  `reverse/mirror.js` 的 `dsh-*` 镜像终端不加标签、不开 DSH 侧栏终端；nex
+  后端忽略 `showInApp`。
 
 ## 设置页与 volatile 配置
 
