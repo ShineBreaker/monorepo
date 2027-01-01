@@ -917,14 +917,6 @@ const COMPOSER_PROBE_SCRIPT: &str = r#";(() => {
 const DROP_FILE_LIMIT: u64 = 32 * 1024 * 1024;
 const DROP_TOTAL_LIMIT: u64 = 64 * 1024 * 1024;
 
-#[derive(serde::Serialize)]
-struct DroppedFilePayload {
-    name: String,
-    #[serde(rename = "type")]
-    media_type: String,
-    data: String,
-}
-
 fn mime_type_for_path(path: &Path) -> &'static str {
     let extension = path
         .extension()
@@ -946,9 +938,48 @@ fn mime_type_for_path(path: &Path) -> &'static str {
     }
 }
 
-fn read_dropped_files(paths: &[PathBuf]) -> String {
-    let mut payload = Vec::new();
+/// 把任意长度的输入按限额编码进输出；实际读取超过 `limit` 时截回原长并拒绝整件。
+fn encode_base64_limited(
+    reader: impl std::io::Read,
+    limit: u64,
+    output: &mut String,
+) -> std::io::Result<Option<u64>> {
+    let start = output.len();
+    let mut encoder = base64::write::EncoderStringWriter::from_consumer(
+        &mut *output,
+        &base64::engine::general_purpose::STANDARD,
+    );
+    let read = std::io::copy(&mut reader.take(limit.saturating_add(1)), &mut encoder);
+    let output = encoder.into_inner();
+    match read {
+        Ok(count) if count <= limit => Ok(Some(count)),
+        Ok(_) => {
+            output.truncate(start);
+            Ok(None)
+        }
+        Err(error) => {
+            output.truncate(start);
+            Err(error)
+        }
+    }
+}
+
+fn json_string_for_script(value: &str) -> Option<String> {
+    serde_json::to_string(value).ok().map(|json| {
+        json.replace('\u{2028}', "\\u2028")
+            .replace('\u{2029}', "\\u2029")
+    })
+}
+
+/// 在后台直接构造最终脚本，避免先得到整批 JSON、再替换转义并拼一次脚本。
+fn dropped_files_script(paths: &[PathBuf]) -> Option<String> {
+    let mut script = String::from(
+        r#";(() => {
+  const files = [
+"#,
+    );
     let mut total = 0u64;
+    let mut count = 0usize;
     for path in paths {
         let Ok(metadata) = std::fs::metadata(path) else {
             log::warn!("drop: cannot stat {}", path.display());
@@ -958,7 +989,9 @@ fn read_dropped_files(paths: &[PathBuf]) -> String {
             log::debug!("drop: skipped non-file {}", path.display());
             continue;
         }
-        if metadata.len() > DROP_FILE_LIMIT || total + metadata.len() > DROP_TOTAL_LIMIT {
+        let remaining = DROP_TOTAL_LIMIT.saturating_sub(total);
+        let limit = remaining.min(DROP_FILE_LIMIT);
+        if metadata.len() > limit {
             log::warn!(
                 "drop: skipped {} ({} bytes; limit {DROP_FILE_LIMIT}/{DROP_TOTAL_LIMIT})",
                 path.display(),
@@ -966,47 +999,74 @@ fn read_dropped_files(paths: &[PathBuf]) -> String {
             );
             continue;
         }
-        let Ok(bytes) = std::fs::read(path) else {
-            log::warn!("drop: cannot read {}", path.display());
-            continue;
-        };
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
-        total += bytes.len() as u64;
-        payload.push(DroppedFilePayload {
-            name: name.to_owned(),
-            media_type: mime_type_for_path(path).to_owned(),
-            data: base64::engine::general_purpose::STANDARD.encode(&bytes),
-        });
+        let Ok(file) = std::fs::File::open(path) else {
+            log::warn!("drop: cannot open {}", path.display());
+            continue;
+        };
+        let Ok(metadata) = file.metadata() else {
+            log::warn!("drop: cannot stat {}", path.display());
+            continue;
+        };
+        if !metadata.is_file() || metadata.len() > limit {
+            log::warn!("drop: skipped {} (changed while opening)", path.display());
+            continue;
+        }
+        let (Some(name), Some(mime)) = (
+            json_string_for_script(name),
+            json_string_for_script(mime_type_for_path(path)),
+        ) else {
+            continue;
+        };
+        let entry_start = script.len();
+        if count > 0 {
+            script.push(',');
+        }
+        script.push_str("{\"name\":");
+        script.push_str(&name);
+        script.push_str(",\"type\":");
+        script.push_str(&mime);
+        script.push_str(",\"data\":\"");
+        match encode_base64_limited(file, limit, &mut script) {
+            Ok(Some(read)) => {
+                script.push_str("\"}");
+                total += read;
+                count += 1;
+            }
+            Ok(None) => {
+                script.truncate(entry_start);
+                log::warn!("drop: skipped {} (grew past {limit} bytes)", path.display());
+            }
+            Err(error) => {
+                script.truncate(entry_start);
+                log::warn!("drop: cannot read {}: {error}", path.display());
+            }
+        }
     }
-    serde_json::to_string(&payload).unwrap_or_else(|_| "[]".to_owned())
-}
-
-/// 在页面里合成一次带 `File` 的 `drop` 事件，落在会话输入框上，走 DSH 自己的附件逻辑。
-fn dropped_files_script(files_json: &str) -> String {
-    let files_json = files_json
-        .replace('\u{2028}', "\\u2028")
-        .replace('\u{2029}', "\\u2029");
-    format!(
-        r#";(() => {{
-  const files = {files_json};
+    if count == 0 {
+        return None;
+    }
+    script.push_str(
+        r#"];
   if (!Array.isArray(files) || files.length === 0) return false;
   const card = document.querySelector('[data-composer-card]');
   if (!(card instanceof Element)) return false;
   const transfer = new DataTransfer();
-  for (const file of files) {{
+  for (const file of files) {
     const binary = atob(file.data);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-    transfer.items.add(new File([bytes], file.name, {{ type: file.type }}));
-  }}
-  const event = new Event('drop', {{ bubbles: true, cancelable: true }});
-  Object.defineProperty(event, 'dataTransfer', {{ value: transfer }});
+    transfer.items.add(new File([bytes], file.name, { type: file.type }));
+  }
+  const event = new Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'dataTransfer', { value: transfer });
   card.dispatchEvent(event);
   return true;
-}})();"#
-    )
+})();"#,
+    );
+    Some(script)
 }
 
 /// WebKitGTK 把外部文件拖放只暴露成 `text/uri-list`（`dataTransfer.files` 为空，`getData` 也读不到），
@@ -1104,7 +1164,7 @@ fn decode_file_uri(line: &str) -> Option<PathBuf> {
 }
 
 fn deliver_dropped_files(view: &WebView, paths: Vec<PathBuf>) {
-    let callback_view = view.clone();
+    let callback_view = view.downgrade();
     view.evaluate_javascript(
         COMPOSER_PROBE_SCRIPT,
         None,
@@ -1117,20 +1177,24 @@ fn deliver_dropped_files(view: &WebView, paths: Vec<PathBuf>) {
                 log::debug!("drop ignored: no visible session composer");
                 return;
             }
-            let (sender, receiver) = async_channel::bounded::<String>(1);
-            std::thread::spawn(move || {
-                let payload = read_dropped_files(&paths);
-                let _ = sender.send_blocking(payload);
-            });
+            let (sender, receiver) = async_channel::bounded::<Option<String>>(1);
+            if let Err(error) = std::thread::Builder::new()
+                .name("dsh-glance-drop-encode".to_owned())
+                .spawn(move || {
+                    let _ = sender.send_blocking(dropped_files_script(&paths));
+                })
+            {
+                log::warn!("cannot start dropped-file encoding: {error}");
+                return;
+            }
             let view = callback_view.clone();
             glib::MainContext::default().spawn_local(async move {
-                let Ok(files_json) = receiver.recv().await else {
+                let Ok(Some(script)) = receiver.recv().await else {
                     return;
                 };
-                if files_json == "[]" {
+                let Some(view) = view.upgrade() else {
                     return;
-                }
-                let script = dropped_files_script(&files_json);
+                };
                 view.evaluate_javascript(
                     &script,
                     None,
@@ -2121,8 +2185,13 @@ mod tests {
     #[test]
     fn the_dropped_files_script_embeds_json_and_builds_a_synthetic_drop() {
         use super::dropped_files_script;
-        let script =
-            dropped_files_script(r#"[{"name":"a\u2028b.png","type":"image/png","data":"AA=="}]"#);
+        use base64::Engine as _;
+        let directory =
+            std::env::temp_dir().join(format!("dsh-glance-drop-encode-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("temp dir");
+        let path = directory.join("a\u{2028}b.png");
+        std::fs::write(&path, b"hello").expect("fixture file");
+        let script = dropped_files_script(std::slice::from_ref(&path)).expect("script");
         assert!(script.contains("new DataTransfer()"), "{script}");
         assert!(script.contains("new File([bytes]"), "{script}");
         assert!(script.contains("'[data-composer-card]'"), "{script}");
@@ -2132,6 +2201,28 @@ mod tests {
             "line separator must be escaped for older JS parsers"
         );
         assert!(script.contains("a\\u2028b.png"), "{script}");
+        let encoded = base64::engine::general_purpose::STANDARD.encode(b"hello");
+        assert!(script.contains(&format!(r#""type":"image/png","data":"{encoded}""#)));
+        std::fs::remove_file(path).expect("remove fixture");
+        std::fs::remove_dir(directory).expect("remove temp dir");
+        assert!(dropped_files_script(&[]).is_none());
+    }
+
+    #[test]
+    fn dropped_file_encoding_does_not_grow_past_its_byte_limit() {
+        use base64::Engine as _;
+        let mut output = String::from("keep");
+        assert_eq!(
+            super::encode_base64_limited(std::io::repeat(b'x'), 1024, &mut output).unwrap(),
+            None
+        );
+        assert_eq!(output, "keep");
+        assert_eq!(
+            super::encode_base64_limited(&b"hello"[..], 5, &mut output).unwrap(),
+            Some(5)
+        );
+        let encoded = base64::engine::general_purpose::STANDARD.encode(b"hello");
+        assert_eq!(output, format!("keep{encoded}"));
     }
 
     #[test]
