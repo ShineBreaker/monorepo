@@ -72,7 +72,7 @@ impl ScoreState {
 
     /// 平均命中偏差（含当前 audio_offset）；无命中为 None。
     pub fn hit_dev_mean(&self) -> Option<f64> {
-        (self.hit_dev_count > 0).then(|| self.hit_dev_sum / self.hit_dev_count as f64)
+        (self.hit_dev_count > 0).then_some(self.hit_dev_sum / self.hit_dev_count as f64)
     }
 
     /// 记录一次判定（M3 接入 Judge）。

@@ -27,12 +27,14 @@ tracing   = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender   = "0.2"
 libc      = "0.2"
-spin_sleep = "1"
 anyhow    = "1"
 clap      = { version = "4", features = ["derive"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = { version = "0.13", optional = true }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+spin_sleep = "1"
 
 [profile.release]
 lto = true
