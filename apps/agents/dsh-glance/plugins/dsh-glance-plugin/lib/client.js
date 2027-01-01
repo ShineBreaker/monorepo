@@ -271,7 +271,6 @@ html[data-dsh-glance-shell='1'] [class*='DropOverlay'],html[data-dsh-glance-shel
 html[data-dsh-glance-shell='1'][data-dsh-glance-fullpanel='1'] div[class$='_frame'],html[data-dsh-glance-shell='1'][data-dsh-glance-fullpanel='1'] body>:not([data-dsh-glance-fullpanel-host='1']):not([role='menu']):not([role='listbox']):not([role='tooltip']):not([role='dialog']):not([role='alertdialog']):not([role='presentation']):not([role='status']):not([role='alert']):not([data-floating-ui-portal]):not(script):not(style){visibility:hidden!important;opacity:0!important;content-visibility:hidden!important;pointer-events:none!important}
 html[data-dsh-glance-shell='1'] [data-dsh-glance-fullpanel-host='1']{padding:0!important;background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html[data-dsh-glance-shell='1'] [data-shortcut-modal='settings'][class$='_panel']{box-sizing:border-box!important;margin:0!important;top:0!important;right:0!important;bottom:0!important;left:0!important;transform:none!important;width:100%!important;max-width:100%!important;height:100%!important;max-height:100%!important;border-width:0!important;border-radius:0!important;box-shadow:none!important}
-html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,html[data-dsh-glance-paused='1'] *::after{animation-play-state:paused!important}
 `;
 
       // 壳层协调器：禁用布局抖动动画、暂停隐藏态动画、同步全屏设置页官方标记，
@@ -296,11 +295,31 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
         }
 
         let manualPaused = false;
+        let pauseStyle = null;
+        const setPauseStyle = paused => {
+          if (!document.head) return;
+          if (paused) {
+            if (!pauseStyle) {
+              if (typeof document.createElement !== 'function') return;
+              pauseStyle = document.createElement('style');
+              pauseStyle.setAttribute('data-plugin-css', 'dsh-glance-paused');
+              pauseStyle.textContent =
+                '*,*::before,*::after{animation-play-state:paused!important}';
+            }
+            if (pauseStyle.parentNode !== document.head) document.head.appendChild(pauseStyle);
+          } else if (pauseStyle && typeof pauseStyle.remove === 'function') {
+            pauseStyle.remove();
+          } else if (pauseStyle && pauseStyle.parentNode && typeof pauseStyle.parentNode.removeChild === 'function') {
+            pauseStyle.parentNode.removeChild(pauseStyle);
+          }
+        };
         const applyPaused = () => {
           if (!root) return;
           const hidden = document.hidden === true || document.visibilityState === 'hidden';
-          if (manualPaused || hidden) root.setAttribute('data-dsh-glance-paused', '1');
+          const paused = manualPaused || hidden;
+          if (paused) root.setAttribute('data-dsh-glance-paused', '1');
           else root.removeAttribute('data-dsh-glance-paused');
+          setPauseStyle(paused);
         };
         const setPaused = paused => {
           manualPaused = Boolean(paused);
@@ -391,6 +410,7 @@ html[data-dsh-glance-paused='1'] *,html[data-dsh-glance-paused='1'] *::before,ht
           if (window.__dshGlanceSetPaused === setPaused) delete window.__dshGlanceSetPaused;
           if (root) root.removeAttribute('data-dsh-glance-paused');
           if (root) root.removeAttribute('data-dsh-glance-fullpanel');
+          setPauseStyle(false);
           if (typeof document.querySelectorAll === 'function') {
             const marked = document.querySelectorAll('[data-dsh-glance-fullpanel-host="1"]');
             for (let index = 0; index < marked.length; index += 1) {

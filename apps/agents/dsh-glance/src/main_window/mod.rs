@@ -19,7 +19,7 @@ use gtk4::{
     PropagationPhase, Stack,
 };
 use onboarding::{ConnectionPage, OnboardingPage};
-use std::cell::{Cell, RefCell};
+use std::cell::{OnceCell, RefCell};
 use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 use std::time::SystemTime;
@@ -44,15 +44,13 @@ struct State {
     /// 连接桥最近一次报告的状态。窗口撤下页面、重新显示时都按它决定状态页上写什么：
     /// 桥已经失败的时候，「立即重试」不能跟着页面一起没了。
     bridge: BridgeSnapshot,
-    /// 当前这个 WebView 成功完成过首次加载；直达会话要等它。
+    /// 当前文档已加载；后继导航提交新文档时重置，直达会话要等它。
     loaded: bool,
     /// WebView 可用后要打开的会话。
     pending_session: Option<String>,
     /// 窗口可见期间画过的帧数，每画完一帧加一。窗口关着时帧时钟照样可能走完一轮，
     /// 但 GDK 不渲染，那样的帧不算。
     painted: u64,
-    /// 可见页最近一次回到状态页时已经画过的帧数。
-    status_since: u64,
     /// Web 页成为可见页时已经画过的帧数；再画过 [`SETTLE_FRAMES`] 帧，页面才算真的露面了。
     page_frame: Option<u64>,
 }
@@ -67,7 +65,6 @@ impl Default for State {
             loaded: false,
             pending_session: None,
             painted: 0,
-            status_since: 0,
             page_frame: None,
         }
     }
@@ -86,16 +83,17 @@ pub struct MainWindow {
     status: StatusPage,
     bar: StatusBar,
     find: FindBar,
-    onboard: Rc<OnboardingPage>,
-    connect_page: Rc<ConnectionPage>,
-    /// 首次引导还没走完：在应用层调 `require_onboarding` 后为 true，直到点击完成。
-    onboarding_required: Cell<bool>,
+    // 正常直连时不构造引导控件，也不在主线程探测插件目录。
+    onboard: RefCell<Option<Rc<OnboardingPage>>>,
+    connect_page: OnceCell<Rc<ConnectionPage>>,
+    dsh_home: std::path::PathBuf,
+    on_retry: Rc<dyn Fn()>,
     appearance: RefCell<MainWindowConfig>,
-    base: Url,
+    base: RefCell<Url>,
     state: RefCell<State>,
     weak: Weak<Self>,
     /// 配置启用时的模糊登记；与窗口同寿命，提前 drop 会撤掉窗口上的登记。
-    _blur: Option<Blur>,
+    blur: RefCell<Option<Blur>>,
 }
 
 /// 原生页内查找条：浮在 overlay 右上角，对接 WebKit FindController。
@@ -267,19 +265,6 @@ impl MainWindow {
                     }
                 }
             });
-            let connect_page = ConnectionPage::new(config.dsh.home.clone(), Rc::clone(&on_retry));
-            let finish: Rc<dyn Fn()> = {
-                let weak = Weak::clone(this);
-                Rc::new(move || {
-                    if let Some(main) = weak.upgrade() {
-                        main.finish_onboarding();
-                    }
-                })
-            };
-            let onboard =
-                OnboardingPage::new(config.dsh.home.clone(), Rc::clone(&on_retry), finish);
-            stack.add_named(&onboard.widget, Some(PAGE_ONBOARD));
-            stack.add_named(&connect_page.widget, Some(PAGE_CONNECT));
             {
                 let this = Weak::clone(this);
                 find.entry.connect_changed(move |_| {
@@ -351,14 +336,15 @@ impl MainWindow {
                 status,
                 bar,
                 find,
-                onboard,
-                connect_page,
-                onboarding_required: Cell::new(false),
+                onboard: RefCell::new(None),
+                connect_page: OnceCell::new(),
+                dsh_home: config.dsh.home.clone(),
+                on_retry,
                 appearance: RefCell::new(appearance),
-                base: config.dsh.url.clone(),
+                base: RefCell::new(config.dsh.url.clone()),
                 state: RefCell::new(State::default()),
                 weak: Weak::<MainWindow>::clone(this),
-                _blur: blur,
+                blur: RefCell::new(blur),
             }
         })
     }
@@ -366,19 +352,35 @@ impl MainWindow {
     /// 配置热重载：透明 CSS 开启时窗口保持完全不透明（背景透明度由页面透明样式表承担），
     /// 并把新的透明度热更新到已挂载 WebView；关闭透明 CSS 时透明度直接落在窗口上。
     pub fn apply_config(&self, config: &MainWindowConfig) {
-        if config.inject_transparent_css {
-            self.window.set_opacity(1.0);
-        } else {
-            self.window.set_opacity(config.opacity);
-        }
+        let previous = self.appearance.replace(config.clone());
+        if (previous.idle_destroy_enabled != config.idle_destroy_enabled
+            || previous.idle_destroy_secs != config.idle_destroy_secs)
+            && !self.window.is_visible()
         {
-            let mut appearance = self.appearance.borrow_mut();
-            appearance.opacity = config.opacity;
-            appearance.blur_radius = config.blur_radius;
-            appearance.inject_transparent_css = config.inject_transparent_css;
+            self.arm_idle();
         }
-        let styling = self.appearance.borrow().clone();
-        install_style(&styling);
+        if previous.blur != config.blur {
+            // 同一个 Wayland surface 只允许有一个登记；关掉时归还旧句柄。
+            self.blur
+                .replace(config.blur.then(|| blur::attach(self.window.upcast_ref())));
+            self.window.queue_draw();
+        }
+        if blur::css_native()
+            && (previous.blur != config.blur
+                || (config.blur && previous.blur_radius != config.blur_radius))
+        {
+            install_style(config);
+        }
+        if previous.opacity == config.opacity
+            && previous.inject_transparent_css == config.inject_transparent_css
+        {
+            return;
+        }
+        self.window.set_opacity(if config.inject_transparent_css {
+            1.0
+        } else {
+            config.opacity
+        });
         if let Some(shell) = self.state.borrow().shell.clone() {
             if config.inject_transparent_css {
                 shell.update_transparent_css(config.opacity);
@@ -400,17 +402,18 @@ impl MainWindow {
 
     /// 打开（或带回前台）主窗口。
     pub fn show(&self) {
-        self.disarm_idle();
-        self.withdraw_undrawn_page();
-        self.window.present();
-        self.set_webview_paused(false);
-        if self.onboarding_required.get() {
-            self.onboard.on_shown();
-            self.show_page(PAGE_ONBOARD);
-            log::debug!("main window: shown, {}", self.describe());
-            return;
+        let hidden = !self.window.is_visible();
+        if hidden {
+            self.disarm_idle();
+            self.withdraw_undrawn_page();
         }
-        if self.stack.visible_child_name().as_deref() == Some(PAGE_ONBOARD) {
+        self.window.present();
+        if hidden {
+            self.set_webview_paused(false);
+        }
+        if let Some(onboard) = self.onboard.borrow().as_ref() {
+            onboard.on_shown();
+            self.show_page(PAGE_ONBOARD);
             log::debug!("main window: shown, {}", self.describe());
             return;
         }
@@ -418,8 +421,7 @@ impl MainWindow {
             if matches!(self.state.borrow().bridge, BridgeSnapshot::Connected) {
                 self.enter_connected_web();
             } else {
-                let bridge = self.state.borrow().bridge.clone();
-                self.connect_page.on_shown(&bridge);
+                self.show_connect_page();
                 log::debug!("main window: shown, {}", self.describe());
                 return;
             }
@@ -444,14 +446,29 @@ impl MainWindow {
 
     /// 应用层在首次启动时调用：把向导定为当前页。实际显示窗口由 `show` 负责。
     pub fn require_onboarding(&self) {
-        self.onboarding_required.set(true);
-        self.onboard.on_shown();
+        let weak = self.weak.clone();
+        let page = OnboardingPage::new(
+            self.dsh_home.clone(),
+            Rc::clone(&self.on_retry),
+            Rc::new(move || {
+                if let Some(main) = weak.upgrade() {
+                    main.finish_onboarding();
+                }
+            }),
+        );
+        self.stack.add_named(&page.widget, Some(PAGE_ONBOARD));
+        self.onboard.replace(Some(page));
         self.show_page(PAGE_ONBOARD);
     }
 
     fn show_connect_page(&self) {
+        let page = self.connect_page.get_or_init(|| {
+            let page = ConnectionPage::new(self.dsh_home.clone(), Rc::clone(&self.on_retry));
+            self.stack.add_named(&page.widget, Some(PAGE_CONNECT));
+            page
+        });
         let bridge = self.state.borrow().bridge.clone();
-        self.connect_page.on_shown(&bridge);
+        page.on_shown(&bridge);
         self.show_page(PAGE_CONNECT);
     }
 
@@ -463,6 +480,7 @@ impl MainWindow {
             (self.overlay.child().is_some(), state.loaded)
         };
         if loaded {
+            self.reveal_pending_session();
             if self.page_drawn() {
                 self.show_page(PAGE_WEB);
                 self.focus_webview();
@@ -481,7 +499,7 @@ impl MainWindow {
     }
 
     fn finish_onboarding(&self) {
-        self.onboarding_required.set(false);
+        let onboard = self.onboard.take();
         let mut state = crate::onboarding::load_state();
         state.onboarding_completed = true;
         if let Err(error) = crate::onboarding::save_state(&state) {
@@ -493,6 +511,9 @@ impl MainWindow {
                 self.enter_connected_web();
             }
             _ => self.show_connect_page(),
+        }
+        if let Some(page) = onboard {
+            self.stack.remove(&page.widget);
         }
     }
 
@@ -522,8 +543,16 @@ impl MainWindow {
 
     /// 记一帧，再看已经加载的页面现在能不能露面。
     fn count_frame(&self) {
-        self.state.borrow_mut().painted += 1;
-        self.reveal_if_due();
+        let frame = {
+            let mut state = self.state.borrow_mut();
+            state.painted += 1;
+            // 已切到 Web 页后只计帧，不再逐帧查询 GTK 控件或分配页名。
+            if state.page_frame.is_some() || !state.loaded || !state.connected() {
+                return;
+            }
+            state.painted
+        };
+        self.reveal_if_due(frame);
     }
 
     /// 此刻可见的是不是 Web 页。
@@ -556,17 +585,8 @@ impl MainWindow {
     /// 可见页还是状态页、页面已经加载、连接桥正常，而且状态页这一帧确实画过了，才让页面露面。
     /// 窗口背景全透明：渲染树是空的那一帧 GTK 不提交 buffer，合成器也就不会映射这个窗口，
     /// 而 WebKit 要等窗口可见才产出第一帧。所以第一帧永远交给状态页，页面只在它之后出现。
-    fn reveal_if_due(&self) {
-        let due = {
-            let state = self.state.borrow();
-            self.stack.visible_child_name().as_deref() == Some(PAGE_STATUS)
-                && self.has_webview()
-                && state.loaded
-                && state.connected()
-                && state.painted > state.status_since
-        };
-        if due {
-            let frame = self.state.borrow().painted;
+    fn reveal_if_due(&self, frame: u64) {
+        if self.stack.visible_child_name().as_deref() == Some(PAGE_STATUS) && self.has_webview() {
             self.state.borrow_mut().page_frame = Some(frame);
             self.stack.set_visible_child_name(PAGE_WEB);
             self.focus_webview();
@@ -574,13 +594,10 @@ impl MainWindow {
         }
     }
 
-    /// 打开主窗口并直达指定会话。
+    /// 调用方已激活主窗口；页面还没就绪时保留最后一次直达请求。
     pub fn open_session(&self, session_id: &str) {
         self.state.borrow_mut().pending_session = Some(session_id.to_owned());
-        self.show();
-        if self.state.borrow().loaded {
-            self.reveal_pending_session();
-        }
+        self.reveal_pending_session();
     }
 
     /// 此刻是否带着 WebView。挂载与撤下时 overlay 的子控件和 [`State::shell`] 总是一起变，
@@ -596,13 +613,17 @@ impl MainWindow {
     /// 已安装的设置插件刚被换掉：DSH 客户端模块系统对已打开的页面不推送更新，页面会一直
     /// 停在旧版插件上，新的配色映射与外观快照都不会生效。这里重挂一次 WebView，让它
     /// 按新插件重新加载。页面没挂上时什么都不做，下次挂载自然会用新的副本。
-    pub fn reload_after_plugin_update(&self) {
-        if !self.has_webview() {
+    pub fn on_plugin_refresh(&self, result: crate::onboarding::PluginRefresh) {
+        use crate::onboarding::PluginRefresh;
+        if matches!(result, PluginRefresh::Failed(_)) {
+            log::warn!("DSH settings plugin refresh failed: {result:?}");
+        }
+        if result != PluginRefresh::Updated || !self.has_webview() {
             return;
         }
         log::info!("DSH settings plugin changed; reloading the page to pick it up");
         self.discard_webview();
-        if self.window.is_visible() {
+        if self.window.is_visible() && self.state.borrow().connected() {
             self.mount_webview();
         }
     }
@@ -637,15 +658,30 @@ impl MainWindow {
         )
     }
 
-    /// 连接桥某一时刻的状态决定主窗口显示什么。主窗口可能晚于连接桥的各个事件才创建，
-    /// 所以调用方在创建后要把最近的状态补送一次。
+    /// 以探测成功的实际地址为准。重试期间保留原页，只有确认换站才撤下它。
+    pub fn set_connected_base(&self, base: Url) {
+        if *self.base.borrow() != base {
+            self.base.replace(base);
+            if self.has_webview() {
+                self.discard_webview();
+            }
+        }
+    }
+
+    /// 连接桥事件只送给当前需要展示状态的页面。
     pub fn on_bridge_status(&self, status: &BridgeSnapshot) {
         self.state.borrow_mut().bridge = status.clone();
-        self.onboard.on_bridge_status(status);
-        self.connect_page.on_bridge_status(status);
+        if let Some(onboard) = self.onboard.borrow().as_ref() {
+            onboard.on_bridge_status(status);
+            return;
+        }
         let current = self.stack.visible_child_name();
-        let in_setup =
-            current.as_deref() == Some(PAGE_ONBOARD) || current.as_deref() == Some(PAGE_CONNECT);
+        let in_setup = current.as_deref() == Some(PAGE_CONNECT);
+        if in_setup {
+            if let Some(page) = self.connect_page.get() {
+                page.on_bridge_status(status);
+            }
+        }
         match status {
             // 页面此刻露着，重试期间绝不换页，只在顶部提示。状态页在前面时状态页照常更新：
             // 上一次失败的错误页和「立即重试」不能在重连期间继续挂着。
@@ -659,18 +695,15 @@ impl MainWindow {
             }
             BridgeSnapshot::Connected => {
                 self.bar.hide();
-                if current.as_deref() == Some(PAGE_ONBOARD) {
-                    // 向导页留着，等用户看完操作说明并点完成。
-                } else if current.as_deref() == Some(PAGE_CONNECT) {
-                    if !self.onboarding_required.get() {
-                        self.enter_connected_web();
-                    }
+                if in_setup {
+                    self.enter_connected_web();
                 } else {
                     let (mounted, loaded) = {
                         let state = self.state.borrow();
                         (self.overlay.child().is_some(), state.loaded)
                     };
                     if loaded {
+                        self.reveal_pending_session();
                         // 页面加载过：已经露面的原样保留；还没露面的让帧时钟再走一帧，
                         // [`Self::reveal_if_due`] 会在状态页画完之后决定。
                         self.window.queue_draw();
@@ -695,14 +728,7 @@ impl MainWindow {
             }
             BridgeSnapshot::NeedsSetup(_) => {
                 self.bar.hide();
-                if current.as_deref() == Some(PAGE_ONBOARD) {
-                    // 向导里连接页已经在显示原因。
-                } else if current.as_deref() == Some(PAGE_CONNECT) {
-                    // 独立连接页自己更新。
-                } else if self.onboarding_required.get() {
-                    self.onboard.on_shown();
-                    self.show_page(PAGE_ONBOARD);
-                } else {
+                if !in_setup {
                     self.show_connect_page();
                 }
             }
@@ -718,12 +744,7 @@ impl MainWindow {
             return glib::Propagation::Proceed;
         };
         match shortcut {
-            Shortcut::Hide => {
-                self.window.set_visible(false);
-                self.set_webview_paused(true);
-                self.arm_idle();
-                glib::Propagation::Stop
-            }
+            Shortcut::Hide => self.close(),
             Shortcut::Find => self.open_find(),
             Shortcut::Page(action) => self.run_on_page(action),
         }
@@ -823,9 +844,7 @@ impl MainWindow {
 
     /// 第一次需要时才创建 WebView；连上 dsh web 之后 session 文件里才有可用的 cookie。
     fn mount_webview(&self) {
-        // 与连接桥同一条规则：启动行里的地址优先于配置，页面去的就是桥接连上的那个地址。
-        let launch_url = crate::auth::load_launch_url();
-        let base = crate::auth::dsh_base(launch_url.as_ref().ok(), &self.base);
+        let base = self.base.borrow().clone();
         let now = SystemTime::now();
         match crate::auth::load_session() {
             Ok(cookie) if cookie.is_valid_at(now) && cookie.matches_base(&base) => {
@@ -864,18 +883,18 @@ impl MainWindow {
             let this = Weak::clone(&self.weak);
             let current = Rc::downgrade(&shell);
             shell.view.connect_load_changed(move |_, event| {
+                let (Some(main), Some(shell)) = (this.upgrade(), current.upgrade()) else {
+                    return;
+                };
+                if !main.is_current(&shell) {
+                    return;
+                }
+                if event == webkit6::LoadEvent::Committed {
+                    main.state.borrow_mut().loaded = false;
+                }
                 if matches!(event, webkit6::LoadEvent::Finished) {
-                    let (Some(main), Some(shell)) = (this.upgrade(), current.upgrade()) else {
-                        return;
-                    };
-                    let is_current = main
-                        .state
-                        .borrow()
-                        .shell
-                        .as_ref()
-                        .is_some_and(|current| Rc::ptr_eq(current, &shell));
                     // 加载失败之后 WebKit 照样发 Finished，那一次不算加载完成。
-                    if !is_current || shell.failed() {
+                    if shell.take_failed_load() {
                         return;
                     }
                     // 页面还停在空白页也不算：WebKit 对浏览器封锁的端口不发 load-failed，只是
@@ -895,13 +914,24 @@ impl MainWindow {
             let current = Rc::downgrade(&shell);
             // 失败之后 WebKit 紧接着还会发 Finished：失败要先记在页面上才拦得住那一次完成；
             // 换页则要等信号发完（见 [`when_page_is_current`]）。
-            shell.view.connect_load_failed(move |_, _, _, error| {
-                log::error!("cannot load the DSH WebUI: {}", error.message());
-                if let Some(shell) = current.upgrade() {
-                    shell.mark_failed();
-                }
+            shell.view.connect_load_failed(move |_, stage, _, error| {
+                let Some(shell) = current.upgrade() else {
+                    return true;
+                };
+                shell.mark_failed();
                 let message =
                     LocalizedMessage::new("mw.error.load_failed").text("error", error.message());
+                if navigation_interrupted(error) {
+                    log::debug!("WebKit navigation interrupted at {stage:?}: {error:?}");
+                    // 下载或取消一般保留旧文档；首载没有旧页时，等下一轮确认是否已有后继导航。
+                    when_page_is_current(&this, &current, move |main| {
+                        if !main.state.borrow().loaded && !shell.view.is_loading() {
+                            main.page_failed(message);
+                        }
+                    });
+                    return true;
+                }
+                log::error!("cannot load the DSH WebUI at {stage:?}: {error:?}");
                 when_page_is_current(&this, &current, move |main| main.page_failed(message));
                 // 用自己的错误页报告，不要 WebKit 自带的那张。
                 true
@@ -916,8 +946,9 @@ impl MainWindow {
                     log::error!("the WebKit process behind the DSH page is gone: {reason:?}");
                     let mut details = String::new();
                     let _ = writeln!(details, "reason: {reason:?}");
-                    let _ = writeln!(details, "uri: {:?}", view.uri());
-                    let _ = writeln!(details, "title: {:?}", view.title());
+                    if let Some(uri) = view.uri() {
+                        let _ = writeln!(details, "origin: {}", webview::redact_uri_for_log(&uri));
+                    }
                     let _ = writeln!(details, "webview: {}x{}", view.width(), view.height());
                     if let Some(main) = this.upgrade() {
                         let _ = writeln!(details, "{}", main.describe());
@@ -953,7 +984,10 @@ impl MainWindow {
         // 页面控件进窗口，可见页先不动：第一帧由状态页承担，理由见 [`Self::reveal_if_due`]。
         self.overlay.set_child(Some(&shell.view));
         let this = Weak::clone(&self.weak);
-        log::debug!("webview: mounted, loading {base}");
+        log::debug!(
+            "webview: mounted, loading {}",
+            webview::redact_uri_for_log(base.as_str())
+        );
         glib::MainContext::default().spawn_local(async move {
             if let Err(error) = shell.load(&base, &cookie).await {
                 log::error!(
@@ -967,6 +1001,14 @@ impl MainWindow {
                 });
             }
         });
+    }
+
+    fn is_current(&self, shell: &Rc<webview::Shell>) -> bool {
+        self.state
+            .borrow()
+            .shell
+            .as_ref()
+            .is_some_and(|current| Rc::ptr_eq(current, shell))
     }
 
     /// 页面成功加载完成；加载失败走的是 [`Self::page_failed`]。
@@ -983,11 +1025,18 @@ impl MainWindow {
 
     /// 有待打开的会话就直达一次，之后清空，绝不重复；还没有页面时先留着，等页面加载完再说。
     fn reveal_pending_session(&self) {
-        let Some(shell) = self.state.borrow().shell.clone() else {
-            return;
-        };
-        let Some(session_id) = self.state.borrow_mut().pending_session.take() else {
-            return;
+        let (shell, session_id) = {
+            let mut state = self.state.borrow_mut();
+            if !state.loaded || !state.connected() {
+                return;
+            }
+            let Some(shell) = state.shell.clone() else {
+                return;
+            };
+            let Some(session_id) = state.pending_session.take() else {
+                return;
+            };
+            (shell, session_id)
         };
         glib::MainContext::default().spawn_local(async move {
             if let Err(error) = shell.open_session(&session_id).await {
@@ -1013,6 +1062,8 @@ impl MainWindow {
         let this = Weak::clone(&self.weak);
         let idle = glib::timeout_add_seconds_local(seconds, move || {
             if let Some(main) = this.upgrade() {
+                // 当前源由 Break 回收，撤页时不要再手动移除它。
+                main.state.borrow_mut().idle = None;
                 main.discard_webview();
                 log::info!("Main WebView destroyed after idle timeout");
             }
@@ -1074,12 +1125,18 @@ impl MainWindow {
     fn show_page(&self, page: &str) {
         if page == PAGE_STATUS {
             // 从这一刻起，状态页要再画出一帧，已加载的页面才有资格露面。
-            let painted = self.state.borrow().painted;
-            self.state.borrow_mut().status_since = painted;
+            self.state.borrow_mut().page_frame = None;
         }
         // 切页会发出通知，回调里可能要读状态：借用先在这里还掉。
         self.stack.set_visible_child_name(page);
     }
+}
+
+/// 与 WebKitGTK 默认错误页的排除项一致，不能按翻译文案或单独的错误码判断。
+fn navigation_interrupted(error: &glib::Error) -> bool {
+    error.matches(webkit6::NetworkError::Cancelled)
+        || error.matches(webkit6::PolicyError::FrameLoadInterruptedByPolicyChange)
+        || error.matches(webkit6::MediaError::Load)
 }
 
 /// 页面的回调只在这个页面仍是窗口当前页面时才生效：页面被撤下或替换之后，它迟到的回调
@@ -1096,13 +1153,7 @@ fn when_page_is_current(
         let (Some(main), Some(shell)) = (this.upgrade(), shell.upgrade()) else {
             return;
         };
-        let is_current = main
-            .state
-            .borrow()
-            .shell
-            .as_ref()
-            .is_some_and(|current| Rc::ptr_eq(current, &shell));
-        if is_current {
+        if main.is_current(&shell) {
             action(&main);
         }
     });
@@ -1242,6 +1293,25 @@ mod tests {
     }
 
     #[test]
+    fn navigation_interruptions_match_the_webkit_error_domain_and_code() {
+        use webkit6::{MediaError, NetworkError, PolicyError};
+        for error in [
+            glib::Error::new(NetworkError::Cancelled, ""),
+            glib::Error::new(PolicyError::FrameLoadInterruptedByPolicyChange, ""),
+            glib::Error::new(MediaError::Load, ""),
+        ] {
+            assert!(super::navigation_interrupted(&error));
+        }
+        for error in [
+            glib::Error::new(NetworkError::Transport, ""),
+            glib::Error::new(PolicyError::CannotUseRestrictedPort, ""),
+            glib::Error::new(NetworkError::__Unknown(204), ""),
+        ] {
+            assert!(!super::navigation_interrupted(&error));
+        }
+    }
+
+    #[test]
     fn the_documented_shortcuts_are_the_only_ones_intercepted() {
         use PageAction::{Back, Forward, Reload, ReloadBypassCache, Zoom, ZoomReset};
         use Shortcut::{Find, Hide, Page};
@@ -1288,7 +1358,7 @@ mod tests {
         }
     }
 
-    /// 连接桥先连上、主窗口后创建时，靠快照补上「已连接」。
+    /// 快照只传达展示状态，成功地址由窗口单独接收。
     #[test]
     fn a_snapshot_carries_the_failure_reason_and_the_retry_count() {
         use crate::dsh_client::{BridgeStatus, ConnectError};
@@ -1298,7 +1368,7 @@ mod tests {
             BridgeSnapshot::Connecting { attempt: 3 }
         );
         assert_eq!(
-            BridgeSnapshot::from(&BridgeStatus::Connected),
+            BridgeSnapshot::from(&BridgeStatus::Connected(Config::default().dsh.url)),
             BridgeSnapshot::Connected
         );
         let failed = BridgeStatus::Failed(ConnectError::Unreachable);
@@ -1377,6 +1447,9 @@ mod tests {
             );
 
             let returning = MainWindow::new(&app, &Config::default(), || {});
+            returning.on_bridge_status(&BridgeSnapshot::Connected);
+            assert!(returning.stack.child_by_name(PAGE_ONBOARD).is_none());
+            assert!(returning.stack.child_by_name(PAGE_CONNECT).is_none());
             returning.on_bridge_status(&BridgeSnapshot::NeedsSetup(LocalizedMessage::new(
                 "mw.connect.needs_setup",
             )));
@@ -1544,6 +1617,27 @@ mod tests {
                 main.state.borrow().idle.is_some(),
                 "a page is kept around, so it goes away once idle"
             );
+            let timer = || {
+                main.state
+                    .borrow()
+                    .idle
+                    .as_ref()
+                    .map(glib::SourceId::as_raw)
+            };
+            let initial = timer();
+            config.main_window.opacity = 0.7;
+            config.main_window.blur = false;
+            main.apply_config(&config.main_window);
+            assert_eq!(timer(), initial, "外观修改不能延长空闲倒计时");
+            config.main_window.idle_destroy_secs = 1;
+            main.apply_config(&config.main_window);
+            assert_ne!(timer(), initial);
+            config.main_window.idle_destroy_enabled = false;
+            main.apply_config(&config.main_window);
+            assert_eq!(timer(), None);
+            config.main_window.idle_destroy_enabled = true;
+            main.apply_config(&config.main_window);
+            assert!(timer().is_some());
             main.disarm_idle();
             assert!(
                 main.state.borrow().idle.is_none(),
@@ -1889,7 +1983,8 @@ mod tests {
             };
             let main = MainWindow::new(&app, &Config::default(), || {});
 
-            main.reload_after_plugin_update();
+            use crate::onboarding::PluginRefresh;
+            main.on_plugin_refresh(PluginRefresh::Updated);
             assert!(!main.has_webview(), "nothing to remount when no page is up");
 
             // 用一个普通控件顶替 WebView：挂着页面的状态。
@@ -1898,7 +1993,20 @@ mod tests {
             main.page_loaded();
             assert!(main.has_webview());
             // 窗口看不见时页面撤下、等下次显示再挂：不再白挂一个没人看的页面。
-            main.reload_after_plugin_update();
+            for unchanged in [
+                PluginRefresh::NotInstalled,
+                PluginRefresh::UpToDate,
+                PluginRefresh::Unavailable,
+                PluginRefresh::Incompatible {
+                    runtime: "0.3".into(),
+                    requirement: ">=0.4".into(),
+                },
+                PluginRefresh::Failed(None),
+            ] {
+                main.on_plugin_refresh(unchanged);
+                assert!(main.has_webview());
+            }
+            main.on_plugin_refresh(PluginRefresh::Updated);
             assert!(
                 !main.has_webview(),
                 "the stale page is dropped even while hidden"
@@ -1921,8 +2029,13 @@ mod tests {
                 return;
             };
             let main = MainWindow::new(&app, &Config::default(), || {});
-            main.state.borrow_mut().pending_session = Some("session-1".to_owned());
-            main.reveal_pending_session();
+            main.open_session("session-1");
+            main.overlay
+                .set_child(Some(&gtk4::Label::new(Some("page"))));
+            main.set_connected_base(Config::default().dsh.url);
+            assert!(main.has_webview(), "连接原地址不撤页");
+            main.set_connected_base(crate::auth::parse_base_url("http://localhost:3081/").unwrap());
+            assert!(!main.has_webview(), "换站不能保留旧页");
             assert_eq!(
                 main.state.borrow().pending_session.as_deref(),
                 Some("session-1"),

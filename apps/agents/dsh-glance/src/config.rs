@@ -387,7 +387,7 @@ fn check_range<T>(field: &'static str, value: T, min: T, max: T) -> Result<(), C
 where
     T: PartialOrd + fmt::Display + Copy,
 {
-    if value < min || value > max {
+    if !(min..=max).contains(&value) {
         return Err(ConfigError::OutOfRange {
             field,
             message: format!("{value} is outside {min}..={max}"),
@@ -464,5 +464,6 @@ mod tests {
         assert_eq!(config.theme.palette, "dsh");
         assert_eq!(config.ui.language, "zh-CN");
         assert!(config.validate().is_ok());
+        assert!(check_range("main_window.opacity", f64::NAN, 0.0, 1.0).is_err());
     }
 }

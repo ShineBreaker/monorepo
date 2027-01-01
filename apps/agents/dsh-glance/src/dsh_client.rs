@@ -46,8 +46,11 @@ impl From<auth::AuthError> for ConnectError {
 /// 连接桥对外报告的状态。
 #[derive(Debug)]
 pub enum BridgeStatus {
-    Connecting { attempt: usize },
-    Connected,
+    Connecting {
+        attempt: usize,
+    },
+    /// 本次探测实际命中的地址，可能来自启动行而非配置文件。
+    Connected(url::Url),
     NeedsSetup(ConnectError),
     Failed(ConnectError),
 }
