@@ -4,6 +4,8 @@ All notable changes to dsh-glance are documented in this file.
 
 ## [Unreleased]
 
+## [2.0.4] - 2027-01-01
+
 ### Fixed
 
 - External links now open in the system default browser through GIO with a GDK launch context (xdg-activation aware), falling back to `xdg-open`, instead of the portal-only `GtkUriLauncher` path that did nothing on niri.
