@@ -13,5 +13,6 @@
   "core.alma.no_handler": "未找到 alma:// 链接处理程序",
   "core.cli.usage": "用法：dsh-glance [dsh://open | dsh://session/<会话ID>]\n  dsh://open             显示并聚焦主窗口（上游协议）\n  dsh://session/<ID>     打开指定会话\n  --help                 显示帮助\n  --version              显示版本",
   "core.cli.eval_failed": "页面未响应：{error}",
-  "core.dsh.exchange_failed": "DSH 登录交换返回 HTTP {status}"
+  "core.dsh.exchange_failed": "DSH 登录交换返回 HTTP {status}",
+  "core.dsh.probe_failed": "DSH 首页返回 HTTP {status}，请检查服务地址和运行状态"
 }

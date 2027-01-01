@@ -45,7 +45,7 @@ impl From<&BridgeStatus> for BridgeSnapshot {
     fn from(status: &BridgeStatus) -> Self {
         match status {
             BridgeStatus::Connecting { attempt } => Self::Connecting { attempt: *attempt },
-            BridgeStatus::Connected => Self::Connected,
+            BridgeStatus::Connected(_) => Self::Connected,
             BridgeStatus::NeedsSetup(error) => Self::NeedsSetup(error.localize()),
             BridgeStatus::Failed(error) => Self::Failed(error.localize()),
         }

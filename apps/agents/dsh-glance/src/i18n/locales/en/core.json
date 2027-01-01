@@ -13,5 +13,6 @@
   "core.alma.no_handler": "No handler registered for alma://",
   "core.cli.usage": "Usage: dsh-glance [dsh://open | dsh://session/<session-id>]\n  dsh://open             Show and focus the main window (upstream protocol)\n  dsh://session/<ID>     Open the given session\n  --help                 Show this help\n  --version              Show version",
   "core.cli.eval_failed": "Page did not respond: {error}",
-  "core.dsh.exchange_failed": "DSH login exchange returned HTTP {status}"
+  "core.dsh.exchange_failed": "DSH login exchange returned HTTP {status}",
+  "core.dsh.probe_failed": "The DSH home page returned HTTP {status}. Check the URL and service status."
 }

@@ -89,7 +89,7 @@ pub struct MainWindow {
     dsh_home: std::path::PathBuf,
     on_retry: Rc<dyn Fn()>,
     appearance: RefCell<MainWindowConfig>,
-    base: Url,
+    base: RefCell<Url>,
     state: RefCell<State>,
     weak: Weak<Self>,
     /// 配置启用时的模糊登记；与窗口同寿命，提前 drop 会撤掉窗口上的登记。
@@ -341,7 +341,7 @@ impl MainWindow {
                 dsh_home: config.dsh.home.clone(),
                 on_retry,
                 appearance: RefCell::new(appearance),
-                base: config.dsh.url.clone(),
+                base: RefCell::new(config.dsh.url.clone()),
                 state: RefCell::new(State::default()),
                 weak: Weak::<MainWindow>::clone(this),
                 blur: RefCell::new(blur),
@@ -480,6 +480,7 @@ impl MainWindow {
             (self.overlay.child().is_some(), state.loaded)
         };
         if loaded {
+            self.reveal_pending_session();
             if self.page_drawn() {
                 self.show_page(PAGE_WEB);
                 self.focus_webview();
@@ -596,9 +597,7 @@ impl MainWindow {
     /// 调用方已激活主窗口；页面还没就绪时保留最后一次直达请求。
     pub fn open_session(&self, session_id: &str) {
         self.state.borrow_mut().pending_session = Some(session_id.to_owned());
-        if self.state.borrow().loaded {
-            self.reveal_pending_session();
-        }
+        self.reveal_pending_session();
     }
 
     /// 此刻是否带着 WebView。挂载与撤下时 overlay 的子控件和 [`State::shell`] 总是一起变，
@@ -659,6 +658,16 @@ impl MainWindow {
         )
     }
 
+    /// 以探测成功的实际地址为准。重试期间保留原页，只有确认换站才撤下它。
+    pub fn set_connected_base(&self, base: Url) {
+        if *self.base.borrow() != base {
+            self.base.replace(base);
+            if self.has_webview() {
+                self.discard_webview();
+            }
+        }
+    }
+
     /// 连接桥事件只送给当前需要展示状态的页面。
     pub fn on_bridge_status(&self, status: &BridgeSnapshot) {
         self.state.borrow_mut().bridge = status.clone();
@@ -694,6 +703,7 @@ impl MainWindow {
                         (self.overlay.child().is_some(), state.loaded)
                     };
                     if loaded {
+                        self.reveal_pending_session();
                         // 页面加载过：已经露面的原样保留；还没露面的让帧时钟再走一帧，
                         // [`Self::reveal_if_due`] 会在状态页画完之后决定。
                         self.window.queue_draw();
@@ -834,9 +844,7 @@ impl MainWindow {
 
     /// 第一次需要时才创建 WebView；连上 dsh web 之后 session 文件里才有可用的 cookie。
     fn mount_webview(&self) {
-        // 与连接桥同一条规则：启动行里的地址优先于配置，页面去的就是桥接连上的那个地址。
-        let launch_url = crate::auth::load_launch_url();
-        let base = crate::auth::dsh_base(launch_url.as_ref().ok(), &self.base);
+        let base = self.base.borrow().clone();
         let now = SystemTime::now();
         match crate::auth::load_session() {
             Ok(cookie) if cookie.is_valid_at(now) && cookie.matches_base(&base) => {
@@ -994,11 +1002,18 @@ impl MainWindow {
 
     /// 有待打开的会话就直达一次，之后清空，绝不重复；还没有页面时先留着，等页面加载完再说。
     fn reveal_pending_session(&self) {
-        let Some(shell) = self.state.borrow().shell.clone() else {
-            return;
-        };
-        let Some(session_id) = self.state.borrow_mut().pending_session.take() else {
-            return;
+        let (shell, session_id) = {
+            let mut state = self.state.borrow_mut();
+            if !state.loaded || !state.connected() {
+                return;
+            }
+            let Some(shell) = state.shell.clone() else {
+                return;
+            };
+            let Some(session_id) = state.pending_session.take() else {
+                return;
+            };
+            (shell, session_id)
         };
         glib::MainContext::default().spawn_local(async move {
             if let Err(error) = shell.open_session(&session_id).await {
@@ -1300,7 +1315,7 @@ mod tests {
         }
     }
 
-    /// 连接桥先连上、主窗口后创建时，靠快照补上「已连接」。
+    /// 快照只传达展示状态，成功地址由窗口单独接收。
     #[test]
     fn a_snapshot_carries_the_failure_reason_and_the_retry_count() {
         use crate::dsh_client::{BridgeStatus, ConnectError};
@@ -1310,7 +1325,7 @@ mod tests {
             BridgeSnapshot::Connecting { attempt: 3 }
         );
         assert_eq!(
-            BridgeSnapshot::from(&BridgeStatus::Connected),
+            BridgeSnapshot::from(&BridgeStatus::Connected(Config::default().dsh.url)),
             BridgeSnapshot::Connected
         );
         let failed = BridgeStatus::Failed(ConnectError::Unreachable);
@@ -1971,8 +1986,13 @@ mod tests {
                 return;
             };
             let main = MainWindow::new(&app, &Config::default(), || {});
-            main.state.borrow_mut().pending_session = Some("session-1".to_owned());
-            main.reveal_pending_session();
+            main.open_session("session-1");
+            main.overlay
+                .set_child(Some(&gtk4::Label::new(Some("page"))));
+            main.set_connected_base(Config::default().dsh.url);
+            assert!(main.has_webview(), "连接原地址不撤页");
+            main.set_connected_base(crate::auth::parse_base_url("http://localhost:3081/").unwrap());
+            assert!(!main.has_webview(), "换站不能保留旧页");
             assert_eq!(
                 main.state.borrow().pending_session.as_deref(),
                 Some("session-1"),

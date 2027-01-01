@@ -22,18 +22,14 @@ use std::cell::{OnceCell, RefCell};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 const APPLICATION_ID: &str = "org.dsh.Glance";
-
-static CONNECTION_GEN: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     static CONFIG: RefCell<Option<Rc<config::Config>>> = const { RefCell::new(None) };
     static MAIN_WINDOW: OnceCell<Rc<MainWindow>> = const { OnceCell::new() };
     static LAST_BRIDGE_STATUS: RefCell<Option<BridgeSnapshot>> = const { RefCell::new(None) };
-    static STATUS_SENDER: RefCell<Option<async_channel::Sender<BridgeSnapshot>>> =
-        const { RefCell::new(None) };
+    static CONNECTION: RefCell<Option<glib::JoinHandle<()>>> = const { RefCell::new(None) };
 }
 
 #[cfg(test)]
@@ -390,7 +386,6 @@ fn start(application: &gtk4::Application) -> Rc<MainWindow> {
         Rc::new(reload_configuration),
         Rc::new(on_credentials_changed),
     );
-    start_status_receiver();
     let window = MainWindow::new(application, &config, request_connection);
     if !onboarding::load_state().onboarding_completed {
         window.require_onboarding();
@@ -429,30 +424,40 @@ fn reload_configuration() {
     }
 }
 
-fn start_status_receiver() {
-    let (sender, receiver) = async_channel::unbounded::<BridgeSnapshot>();
-    STATUS_SENDER.with(|slot| *slot.borrow_mut() = Some(sender));
-    glib::MainContext::default().spawn_local(async move {
-        while let Ok(status) = receiver.recv().await {
-            LAST_BRIDGE_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
-            if let Some(window) = MAIN_WINDOW.with(|slot| slot.get().cloned()) {
-                window.on_bridge_status(&status);
-            }
+fn report_status(status: dsh_client::BridgeStatus) {
+    let snapshot = BridgeSnapshot::from(&status);
+    LAST_BRIDGE_STATUS.with(|slot| slot.replace(Some(snapshot.clone())));
+    if let Some(window) = MAIN_WINDOW.with(|slot| slot.get().cloned()) {
+        if let dsh_client::BridgeStatus::Connected(base) = status {
+            window.set_connected_base(base);
         }
-    });
+        window.on_bridge_status(&snapshot);
+    }
 }
 
 fn request_connection() {
-    let Some(sender) = STATUS_SENDER.with(|slot| slot.borrow().clone()) else {
-        return;
-    };
-    let config = current_config();
-    let generation = CONNECTION_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    connection::spawn((*config).clone(), generation, move |status| {
-        if CONNECTION_GEN.load(Ordering::SeqCst) == generation {
-            let _ = sender.send_blocking(status);
+    use dsh_client::{BridgeStatus, ConnectError};
+    // 接收任务与请求一一对应，替换时同时丢弃旧队列里尚未消费的结果。
+    if let Some(previous) = CONNECTION.with(|slot| slot.take()) {
+        previous.abort();
+    }
+    report_status(BridgeStatus::Connecting { attempt: 0 });
+    let receiver = connection::spawn(current_config().dsh.url.clone());
+    let task = glib::MainContext::default().spawn_local(async move {
+        loop {
+            // 线程或运行时未能启动时发送端会关闭，界面必须能退出等待并重试。
+            let status = receiver
+                .recv()
+                .await
+                .unwrap_or(BridgeStatus::Failed(ConnectError::Disconnected));
+            let connecting = matches!(status, BridgeStatus::Connecting { .. });
+            report_status(status);
+            if !connecting {
+                break;
+            }
         }
     });
+    CONNECTION.with(|slot| slot.replace(Some(task)));
 }
 
 /// 凭据文件变化：只有连接桥已经放弃或停在缺凭据状态才重连。已连接时不能重连：
